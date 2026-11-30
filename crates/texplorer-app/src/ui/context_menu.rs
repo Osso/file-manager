@@ -88,6 +88,7 @@ enum MenuAction {
     ComputeChecksums,
     CheckFileLocks,
     NewFolder(PaneSide, PathBuf),
+    GroupIntoNewFolder(PaneSide, PathBuf, Vec<PathBuf>),
     NewFile(PaneSide, PathBuf),
     CopyPath(String),
     CopyPaths(Vec<PathBuf>),
@@ -426,6 +427,33 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     danger: false,
                     action: MenuAction::BulkRename(*side),
                 });
+                let common_parent = selected_paths
+                    .first()
+                    .and_then(|p| p.parent())
+                    .filter(|parent| {
+                        selected_paths
+                            .iter()
+                            .all(|p| p.parent().is_some_and(|other| other == *parent))
+                    })
+                    .map(std::path::Path::to_path_buf);
+                if let Some(parent_dir) = common_parent {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-group-new-folder",
+                        label: if selected_paths.len() > 1 {
+                            format!("New Folder with Selection ({})", selected_paths.len()).into()
+                        } else {
+                            "New Folder with Selection".into()
+                        },
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
+                        danger: false,
+                        action: MenuAction::GroupIntoNewFolder(
+                            *side,
+                            parent_dir,
+                            selected_paths.clone(),
+                        ),
+                    });
+                }
                 rows.push(MenuRow::Item {
                     id: "ctx-compress-zip",
                     label: "Compress to ZIP".into(),
@@ -517,7 +545,11 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 rows.push(MenuRow::Item {
                     id: "ctx-win-shell-menu",
                     label: "Show Windows Menu".into(),
-                    shortcut: Some("Shift+RClick"),
+                    shortcut: Some(if ws.settings.native_context_menu_default {
+                        "Right Click"
+                    } else {
+                        "Shift+RClick"
+                    }),
                     icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
                     danger: false,
                     action: MenuAction::ShowWindowsMenu(selected_paths),
@@ -772,7 +804,11 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
             MenuRow::Item {
                 id: "ctx-bg-win-menu",
                 label: "Show Windows Menu".into(),
-                shortcut: Some("Shift+RClick"),
+                shortcut: Some(if ws.settings.native_context_menu_default {
+                    "Right Click"
+                } else {
+                    "Shift+RClick"
+                }),
                 icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
                 danger: false,
                 action: MenuAction::ShowWindowsBgMenu(directory.clone()),
@@ -1217,6 +1253,9 @@ fn execute_action(
         MenuAction::ComputeChecksums => ws.compute_checksums_for_selection(cx),
         MenuAction::CheckFileLocks => ws.check_locks_for_selection(cx),
         MenuAction::NewFolder(side, dir) => ws.open_new_folder_prompt(side, dir, window, cx),
+        MenuAction::GroupIntoNewFolder(side, parent, sources) => {
+            ws.open_group_into_new_folder_prompt(side, parent, sources, window, cx);
+        }
         MenuAction::NewFile(side, dir) => ws.open_new_file_prompt(side, dir, window, cx),
         MenuAction::CopyPath(text) => ws.copy_path_to_clipboard(&text, cx),
         MenuAction::CopyPaths(paths) => ws.copy_paths_to_clipboard(&paths, cx),

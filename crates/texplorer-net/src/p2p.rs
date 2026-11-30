@@ -2,7 +2,7 @@
 //! `iroh` (QUIC + TLS 1.3 + NAT/CGNAT hole-punching + encrypted relay fallback) plus
 //! lightweight UDP LAN discovery so nearby PCs running TExplorer appear automatically.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -93,6 +93,7 @@ pub enum P2pEvent {
         current_file: String,
         bytes_transferred: u64,
         total_bytes: u64,
+        speed_bytes_per_sec: f64,
     },
     TransferFinished {
         transfer_id: Uuid,
@@ -718,7 +719,9 @@ impl P2pService {
         files: &[PreparedFile],
     ) -> Result<u64, String> {
         let mut sent_total = 0u64;
-        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let now = Instant::now();
+        let mut speed_meter = TransferSpeedMeter::new(now);
+        let mut last_emit = now - Duration::from_secs(1);
         let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
 
         for file in files {
@@ -751,6 +754,8 @@ impl P2pService {
                 sent_total = sent_total.saturating_add(n as u64);
 
                 if last_emit.elapsed() >= Duration::from_millis(80) {
+                    let now = Instant::now();
+                    let speed_bytes_per_sec = speed_meter.record(now, sent_total);
                     (self.event_cb)(P2pEvent::TransferProgress {
                         transfer_id,
                         direction: P2pDirection::Send,
@@ -759,8 +764,9 @@ impl P2pService {
                         current_file: file.relative_path.clone(),
                         bytes_transferred: sent_total,
                         total_bytes,
+                        speed_bytes_per_sec,
                     });
-                    last_emit = Instant::now();
+                    last_emit = now;
                 }
             }
 
@@ -770,6 +776,7 @@ impl P2pService {
             write_frame(send, &trailer).await?;
         }
 
+        let final_speed = speed_meter.record(Instant::now(), sent_total);
         (self.event_cb)(P2pEvent::TransferProgress {
             transfer_id,
             direction: P2pDirection::Send,
@@ -778,6 +785,7 @@ impl P2pService {
             current_file: String::new(),
             bytes_transferred: sent_total,
             total_bytes,
+            speed_bytes_per_sec: final_speed,
         });
         Ok(sent_total)
     }
@@ -798,7 +806,9 @@ impl P2pService {
             .map_err(|e| format!("Failed creating destination \"{}\": {e}", dest_dir.display()))?;
 
         let mut received_total = 0u64;
-        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let now = Instant::now();
+        let mut speed_meter = TransferSpeedMeter::new(now);
+        let mut last_emit = now - Duration::from_secs(1);
         let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
 
         for file in files {
@@ -837,6 +847,8 @@ impl P2pService {
                 received_total = received_total.saturating_add(n as u64);
 
                 if last_emit.elapsed() >= Duration::from_millis(80) {
+                    let now = Instant::now();
+                    let speed_bytes_per_sec = speed_meter.record(now, received_total);
                     (self.event_cb)(P2pEvent::TransferProgress {
                         transfer_id,
                         direction: P2pDirection::Receive,
@@ -845,8 +857,9 @@ impl P2pService {
                         current_file: file.relative_path.clone(),
                         bytes_transferred: received_total,
                         total_bytes,
+                        speed_bytes_per_sec,
                     });
-                    last_emit = Instant::now();
+                    last_emit = now;
                 }
             }
 
@@ -866,6 +879,7 @@ impl P2pService {
             }
         }
 
+        let final_speed = speed_meter.record(Instant::now(), received_total);
         (self.event_cb)(P2pEvent::TransferProgress {
             transfer_id,
             direction: P2pDirection::Receive,
@@ -874,6 +888,7 @@ impl P2pService {
             current_file: String::new(),
             bytes_transferred: received_total,
             total_bytes,
+            speed_bytes_per_sec: final_speed,
         });
         Ok(received_total)
     }
@@ -1188,6 +1203,48 @@ fn constant_time_eq_16(a: &[u8; 16], b: &[u8; 16]) -> bool {
     diff == 0
 }
 
+/// Computes smooth, responsive transfer throughput (`bytes / sec`) over a 1.5 s sliding window
+/// so network bursts don't flicker wildly while real bandwidth shifts reflect quickly.
+struct TransferSpeedMeter {
+    started_at: Instant,
+    samples: VecDeque<(Instant, u64)>,
+}
+
+impl TransferSpeedMeter {
+    fn new(now: Instant) -> Self {
+        let mut samples = VecDeque::with_capacity(32);
+        samples.push_back((now, 0));
+        Self {
+            started_at: now,
+            samples,
+        }
+    }
+
+    fn record(&mut self, now: Instant, total_bytes: u64) -> f64 {
+        const WINDOW: Duration = Duration::from_millis(1500);
+        self.samples.push_back((now, total_bytes));
+        while self.samples.len() > 2
+            && self
+                .samples
+                .front()
+                .is_some_and(|(t, _)| now.saturating_duration_since(*t) > WINDOW)
+        {
+            self.samples.pop_front();
+        }
+        let (base_t, base_b) = self
+            .samples
+            .front()
+            .copied()
+            .unwrap_or((self.started_at, 0));
+        let dt = now.saturating_duration_since(base_t).as_secs_f64();
+        if dt > 0.02 {
+            total_bytes.saturating_sub(base_b) as f64 / dt
+        } else {
+            0.0
+        }
+    }
+}
+
 fn hex_lower(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -1234,5 +1291,27 @@ mod tests {
         assert_eq!(decoded.transfer_id, ticket.transfer_id);
         assert_eq!(decoded.sender_name, "PC-Daniel");
         assert_eq!(decoded.total_bytes, 1024);
+    }
+
+    #[test]
+    fn speed_meter_tracks_sliding_window_throughput() {
+        let t0 = Instant::now();
+        let mut meter = TransferSpeedMeter::new(t0);
+
+        // 10 MB in 500 ms -> ~20 MB/s
+        let s1 = meter.record(t0 + Duration::from_millis(500), 10_000_000);
+        assert!((s1 - 20_000_000.0).abs() < 1_000.0, "got {s1}");
+
+        // Continue at 20 MB/s through 1.5 s
+        let s2 = meter.record(t0 + Duration::from_millis(1500), 30_000_000);
+        assert!((s2 - 20_000_000.0).abs() < 1_000.0, "got {s2}");
+
+        // Drop to 5 MB/s over the next 2 seconds so old 20 MB/s samples slide out of window
+        let _ = meter.record(t0 + Duration::from_millis(2500), 35_000_000);
+        let s3 = meter.record(t0 + Duration::from_millis(3500), 40_000_000);
+        assert!(
+            s3 > 4_000_000.0 && s3 < 6_000_000.0,
+            "expected ~5 MB/s after window slide, got {s3}"
+        );
     }
 }

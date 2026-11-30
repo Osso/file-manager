@@ -1599,6 +1599,7 @@ impl Workspace {
                     current_file,
                     bytes_transferred,
                     total_bytes,
+                    speed_bytes_per_sec,
                 } => {
                     if let Some(existing) = self
                         .active_p2p_transfers
@@ -1608,6 +1609,7 @@ impl Workspace {
                         existing.current_file = current_file;
                         existing.bytes_transferred = bytes_transferred;
                         existing.total_bytes = total_bytes;
+                        existing.speed_bytes_per_sec = speed_bytes_per_sec;
                     } else {
                         self.active_p2p_transfers.push(ActiveP2pTransferUi {
                             transfer_id,
@@ -1617,6 +1619,7 @@ impl Workspace {
                             current_file,
                             bytes_transferred,
                             total_bytes,
+                            speed_bytes_per_sec,
                         });
                     }
                     cx.notify();
@@ -3458,8 +3461,9 @@ impl Workspace {
 
         self.sync_preview_for_selection(cx);
 
-        // Shift + Right Click invokes the native Windows Shell menu directly.
-        if ev.modifiers.shift {
+        // By default Shift + Right Click invokes the native Windows Shell menu directly.
+        // When `native_context_menu_default` is enabled, Right Click and Shift + Right Click swap.
+        if ev.modifiers.shift ^ self.settings.native_context_menu_default {
             let paths = self.selected_local_paths(side);
             if !paths.is_empty() {
                 self.show_native_windows_menu(paths, cx);
@@ -3484,7 +3488,7 @@ impl Workspace {
         match loc_opt {
             Some(Location::Local(directory)) => {
                 self.set_active_pane(side, cx);
-                if ev.modifiers.shift {
+                if ev.modifiers.shift ^ self.settings.native_context_menu_default {
                     self.context_menu = None;
                     self.show_native_windows_bg_menu(directory, cx);
                     return;
@@ -5387,6 +5391,31 @@ impl Workspace {
         );
     }
 
+    pub fn open_group_into_new_folder_prompt(
+        &mut self,
+        side: PaneSide,
+        parent: PathBuf,
+        sources: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if sources.is_empty() {
+            return;
+        }
+        self.open_text_prompt(
+            "New Folder with Selection",
+            "Create & Move",
+            "New folder",
+            TextPromptKind::GroupIntoNewFolder {
+                side,
+                parent,
+                sources,
+            },
+            window,
+            cx,
+        );
+    }
+
     pub fn open_new_file_prompt(
         &mut self,
         side: PaneSide,
@@ -5534,11 +5563,28 @@ impl Workspace {
         let outcome = match kind {
             TextPromptKind::NewFolder { side, parent } => {
                 texplorer_vfs::create_folder(&parent, &value)
-                    .map(|p| (side, p.clone(), UndoAction::CreateDir { path: p }))
+                    .map(|p| (side, p.clone(), UndoAction::CreateDir { path: p }, None))
             }
+            TextPromptKind::GroupIntoNewFolder {
+                side,
+                parent,
+                sources,
+            } => group_paths_into_new_folder(&parent, &value, &sources).map(|(folder, pairs)| {
+                let count = pairs.len();
+                let folder_name = folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| value.trim().to_string());
+                (
+                    side,
+                    folder.clone(),
+                    UndoAction::GroupIntoFolder { folder, pairs },
+                    Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
+                )
+            }),
             TextPromptKind::NewFile { side, parent } => {
                 texplorer_vfs::create_file(&parent, &value)
-                    .map(|p| (side, p.clone(), UndoAction::CreateFile { path: p }))
+                    .map(|p| (side, p.clone(), UndoAction::CreateFile { path: p }, None))
             }
             TextPromptKind::Rename { side, target } => {
                 texplorer_vfs::rename_item(&target, &value).map(|new_p| {
@@ -5549,6 +5595,7 @@ impl Workspace {
                             from: target,
                             to: new_p,
                         },
+                        None,
                     )
                 })
             }
@@ -5558,7 +5605,7 @@ impl Workspace {
         };
 
         match outcome {
-            Ok((side, created_path, undo_action)) => {
+            Ok((side, created_path, undo_action, success_toast)) => {
                 self.undo_history.push(undo_action);
                 let name = created_path
                     .file_name()
@@ -5568,6 +5615,9 @@ impl Workspace {
                 }
                 self.close_modal(cx);
                 self.refresh_pane(side, window, cx);
+                if let Some(msg) = success_toast {
+                    self.show_toast(msg, ToastKind::Success, window, cx);
+                }
                 self.focus_handle.focus(window, cx);
             }
             Err(err) => {
@@ -5591,6 +5641,45 @@ impl Workspace {
                                 })
                                 .await
                                 .unwrap_or_else(|e| Err(format!("Elevated folder worker failed: {e}")));
+                                let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
+                                    side,
+                                    result: res,
+                                });
+                            });
+                            return;
+                        }
+                        TextPromptKind::GroupIntoNewFolder {
+                            side,
+                            parent,
+                            sources,
+                        } => {
+                            self.close_modal(cx);
+                            tokio_runtime().spawn(async move {
+                                let res = tokio::task::spawn_blocking(move || {
+                                    let folder = elevated_new_item(&parent, &trimmed, true)
+                                        .map_err(|e| e.into_message())?;
+                                    let mut pairs = Vec::with_capacity(sources.len());
+                                    for src in &sources {
+                                        if let Some(file_name) = src.file_name() {
+                                            let dest = folder.join(file_name);
+                                            if src != &folder && src != &dest {
+                                                pairs.push((src.clone(), dest));
+                                            }
+                                        }
+                                    }
+                                    if !pairs.is_empty() {
+                                        texplorer_platform::elevated_transfer_paths(true, &pairs)
+                                            .map_err(|e| e.into_message())?;
+                                    }
+                                    Ok((
+                                        folder.clone(),
+                                        UndoAction::GroupIntoFolder { folder, pairs },
+                                    ))
+                                })
+                                .await
+                                .unwrap_or_else(|e| {
+                                    Err(format!("Elevated folder grouping worker failed: {e}"))
+                                });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
                                     side,
                                     result: res,
@@ -5905,6 +5994,12 @@ impl Workspace {
 
     pub fn toggle_sidebar_p2p_row(&mut self, cx: &mut Context<Self>) {
         self.settings.show_sidebar_p2p_row = !self.settings.show_sidebar_p2p_row;
+        let _ = self.settings.save();
+        cx.notify();
+    }
+
+    pub fn toggle_native_context_menu_default(&mut self, cx: &mut Context<Self>) {
+        self.settings.native_context_menu_default = !self.settings.native_context_menu_default;
         let _ = self.settings.save();
         cx.notify();
     }
@@ -8685,6 +8780,54 @@ fn format_quoted_paths_for_clipboard(paths: &[PathBuf]) -> String {
         .join(sep)
 }
 
+/// Creates a new folder named `folder_name` inside `parent` and atomically moves every item in
+/// `sources` into it. Rolls back already-moved items and removes the empty folder if any rename
+/// fails so partial/broken states are never left behind.
+fn group_paths_into_new_folder(
+    parent: &Path,
+    folder_name: &str,
+    sources: &[PathBuf],
+) -> Result<(PathBuf, Vec<(PathBuf, PathBuf)>), String> {
+    if sources.is_empty() {
+        return Err("No items selected to group.".to_string());
+    }
+    let folder = texplorer_vfs::create_folder(parent, folder_name)?;
+    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(sources.len());
+
+    for src in sources {
+        if src == &folder || !src.exists() {
+            continue;
+        }
+        let Some(file_name) = src.file_name() else {
+            continue;
+        };
+        let dest = folder.join(file_name);
+        if let Err(err) = std::fs::rename(src, &dest) {
+            // Roll back any items already moved so the operation stays clean on failure.
+            for (orig, placed) in moved.iter().rev() {
+                let _ = std::fs::rename(placed, orig);
+            }
+            let _ = std::fs::remove_dir(&folder);
+            return Err(format!(
+                "Failed moving \"{}\" into \"{}\": {err}",
+                file_name.to_string_lossy(),
+                folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ));
+        }
+        moved.push((src.clone(), dest));
+    }
+
+    if moved.is_empty() {
+        let _ = std::fs::remove_dir(&folder);
+        return Err("No selected items could be moved into the new folder.".to_string());
+    }
+
+    Ok((folder, moved))
+}
+
 #[cfg(test)]
 mod transfer_drop_tests {
     use super::*;
@@ -8847,5 +8990,47 @@ mod transfer_drop_tests {
         // Holding Ctrl/Shift while clicking rapidly never activates.
         assert!(!guard.register_click(file_c.clone(), 1, true));
         assert!(!guard.register_click(file_c, 2, true));
+    }
+
+    #[test]
+    fn groups_selected_items_into_new_folder_and_rejects_name_collisions() {
+        let root = std::env::temp_dir().join(format!(
+            "texplorer_group_into_folder_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let file_a = root.join("alpha.txt");
+        let file_b = root.join("beta.txt");
+        let sub = root.join("Sub");
+        std::fs::write(&file_a, b"a").unwrap();
+        std::fs::write(&file_b, b"b").unwrap();
+        std::fs::create_dir(&sub).unwrap();
+
+        // Colliding with an existing selected folder name must fail without moving items.
+        let collision = group_paths_into_new_folder(
+            &root,
+            "Sub",
+            &[file_a.clone(), file_b.clone(), sub.clone()],
+        );
+        assert!(collision.is_err());
+        assert!(file_a.exists() && file_b.exists() && sub.is_dir());
+
+        // Grouping into a brand new folder moves all items cleanly.
+        let (folder, pairs) = group_paths_into_new_folder(
+            &root,
+            "Bundle",
+            &[file_a.clone(), file_b.clone(), sub.clone()],
+        )
+        .unwrap();
+        assert_eq!(folder, root.join("Bundle"));
+        assert_eq!(pairs.len(), 3);
+        assert!(!file_a.exists() && !file_b.exists() && !sub.exists());
+        assert!(folder.join("alpha.txt").is_file());
+        assert!(folder.join("beta.txt").is_file());
+        assert!(folder.join("Sub").is_dir());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
