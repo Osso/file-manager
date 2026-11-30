@@ -3,7 +3,7 @@
 //! lightweight UDP LAN discovery so nearby PCs running TExplorer appear automatically.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
@@ -172,31 +172,39 @@ struct PeerRecord {
     last_seen: Instant,
 }
 
+type EventSubscriber = Arc<dyn Fn(P2pEvent) -> bool + Send + Sync>;
+
 /// Manages TExplorer's encrypted P2P QUIC endpoint, active share tickets, incoming confirmations,
 /// and automatic UDP LAN peer discovery.
+///
+/// Designed to be shared across multiple windows in the same process via [`P2pService::subscribe`]
+/// so only a single QUIC endpoint and LAN discovery beacon run per machine.
 #[derive(Clone)]
 pub struct P2pService {
     device_name: String,
     endpoint: Arc<Mutex<Option<Endpoint>>>,
+    ready_endpoint_id: Arc<StdMutex<Option<String>>>,
     shares: Arc<Mutex<HashMap<Uuid, ShareOffer>>>,
     pending_incoming: Arc<Mutex<HashMap<Uuid, oneshot::Sender<Option<PathBuf>>>>>,
     peers: Arc<StdMutex<HashMap<String, PeerRecord>>>,
-    event_cb: Arc<dyn Fn(P2pEvent) + Send + Sync>,
+    subscribers: Arc<StdMutex<Vec<EventSubscriber>>>,
 }
 
 impl P2pService {
     /// Creates a new `P2pService` and asynchronously boots the iroh QUIC endpoint + LAN discovery.
     pub fn start(
         device_name: impl Into<String>,
-        on_event: impl Fn(P2pEvent) + Send + Sync + 'static,
+        on_event: impl Fn(P2pEvent) -> bool + Send + Sync + 'static,
     ) -> Self {
+        let initial_sub: EventSubscriber = Arc::new(on_event);
         let service = Self {
             device_name: device_name.into(),
             endpoint: Arc::new(Mutex::new(None)),
+            ready_endpoint_id: Arc::new(StdMutex::new(None)),
             shares: Arc::new(Mutex::new(HashMap::new())),
             pending_incoming: Arc::new(Mutex::new(HashMap::new())),
             peers: Arc::new(StdMutex::new(HashMap::new())),
-            event_cb: Arc::new(on_event),
+            subscribers: Arc::new(StdMutex::new(vec![initial_sub])),
         };
 
         let boot_svc = service.clone();
@@ -212,7 +220,10 @@ impl P2pService {
                         let mut guard = boot_svc.endpoint.lock().await;
                         *guard = Some(ep.clone());
                     }
-                    (boot_svc.event_cb)(P2pEvent::EndpointReady {
+                    if let Ok(mut ready) = boot_svc.ready_endpoint_id.lock() {
+                        *ready = Some(id_str.clone());
+                    }
+                    boot_svc.emit(P2pEvent::EndpointReady {
                         device_name: boot_svc.device_name.clone(),
                         endpoint_id: id_str,
                     });
@@ -232,7 +243,7 @@ impl P2pService {
                     });
                 }
                 Err(err) => {
-                    (boot_svc.event_cb)(P2pEvent::EndpointError(format!(
+                    boot_svc.emit(P2pEvent::EndpointError(format!(
                         "Failed to start P2P endpoint: {err}"
                     )));
                 }
@@ -240,6 +251,51 @@ impl P2pService {
         });
 
         service
+    }
+
+    /// Registers an additional UI subscriber (e.g. a second window in the same process) and
+    /// immediately replays the current endpoint status and discovered LAN peers.
+    ///
+    /// Returning `false` from `on_event` automatically unsubscribes it when the window closes.
+    pub fn subscribe(&self, on_event: impl Fn(P2pEvent) -> bool + Send + Sync + 'static) {
+        let cb: EventSubscriber = Arc::new(on_event);
+        let ready_id = self
+            .ready_endpoint_id
+            .lock()
+            .ok()
+            .and_then(|g| g.clone());
+        let peers = self.nearby_peers();
+        let mut alive = true;
+        if let Some(endpoint_id) = ready_id {
+            alive = cb(P2pEvent::EndpointReady {
+                device_name: self.device_name.clone(),
+                endpoint_id,
+            });
+        }
+        if alive && !peers.is_empty() {
+            alive = cb(P2pEvent::PeersUpdated(peers));
+        }
+        if alive && let Ok(mut subs) = self.subscribers.lock() {
+            subs.push(cb);
+        }
+    }
+
+    fn emit(&self, event: P2pEvent) {
+        let subs: Vec<EventSubscriber> = match self.subscribers.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => return,
+        };
+        let mut dead_subs: Vec<EventSubscriber> = Vec::new();
+        for sub in &subs {
+            if !sub(event.clone()) {
+                dead_subs.push(sub.clone());
+            }
+        }
+        if !dead_subs.is_empty()
+            && let Ok(mut guard) = self.subscribers.lock()
+        {
+            guard.retain(|sub| !dead_subs.iter().any(|dead| Arc::ptr_eq(sub, dead)));
+        }
     }
 
     pub fn device_name(&self) -> &str {
@@ -326,7 +382,7 @@ impl P2pService {
 
         tokio::spawn(async move {
             let outcome = svc.pull_ticket_transfer(ep, ticket.clone(), dest_dir.clone()).await;
-            (svc.event_cb)(P2pEvent::TransferFinished {
+            svc.emit(P2pEvent::TransferFinished {
                 transfer_id,
                 direction: P2pDirection::Receive,
                 peer_name: ticket.sender_name,
@@ -361,7 +417,7 @@ impl P2pService {
             let outcome = svc
                 .push_to_peer_transfer(ep, peer, transfer_id, summary.clone(), total_bytes, files)
                 .await;
-            (svc.event_cb)(P2pEvent::TransferFinished {
+            svc.emit(P2pEvent::TransferFinished {
                 transfer_id,
                 direction: P2pDirection::Send,
                 peer_name,
@@ -615,7 +671,7 @@ impl P2pService {
                         let _ = send.finish();
                         let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
 
-                        (svc.event_cb)(P2pEvent::TransferFinished {
+                        svc.emit(P2pEvent::TransferFinished {
                             transfer_id,
                             direction: P2pDirection::Send,
                             peer_name: receiver_name,
@@ -641,7 +697,7 @@ impl P2pService {
                             .take(5)
                             .map(|f| f.relative_path.clone())
                             .collect();
-                        (svc.event_cb)(P2pEvent::IncomingOffer(IncomingP2pOffer {
+                        svc.emit(P2pEvent::IncomingOffer(IncomingP2pOffer {
                             transfer_id,
                             sender_name: sender_name.clone(),
                             summary: summary.clone(),
@@ -695,7 +751,7 @@ impl P2pService {
                             .await;
                         conn.close(0u32.into(), b"done");
 
-                        (svc.event_cb)(P2pEvent::TransferFinished {
+                        svc.emit(P2pEvent::TransferFinished {
                             transfer_id,
                             direction: P2pDirection::Receive,
                             peer_name: sender_name,
@@ -756,7 +812,7 @@ impl P2pService {
                 if last_emit.elapsed() >= Duration::from_millis(80) {
                     let now = Instant::now();
                     let speed_bytes_per_sec = speed_meter.record(now, sent_total);
-                    (self.event_cb)(P2pEvent::TransferProgress {
+                    self.emit(P2pEvent::TransferProgress {
                         transfer_id,
                         direction: P2pDirection::Send,
                         peer_name: peer_name.to_string(),
@@ -777,7 +833,7 @@ impl P2pService {
         }
 
         let final_speed = speed_meter.record(Instant::now(), sent_total);
-        (self.event_cb)(P2pEvent::TransferProgress {
+        self.emit(P2pEvent::TransferProgress {
             transfer_id,
             direction: P2pDirection::Send,
             peer_name: peer_name.to_string(),
@@ -849,7 +905,7 @@ impl P2pService {
                 if last_emit.elapsed() >= Duration::from_millis(80) {
                     let now = Instant::now();
                     let speed_bytes_per_sec = speed_meter.record(now, received_total);
-                    (self.event_cb)(P2pEvent::TransferProgress {
+                    self.emit(P2pEvent::TransferProgress {
                         transfer_id,
                         direction: P2pDirection::Receive,
                         peer_name: peer_name.to_string(),
@@ -880,7 +936,7 @@ impl P2pService {
         }
 
         let final_speed = speed_meter.record(Instant::now(), received_total);
-        (self.event_cb)(P2pEvent::TransferProgress {
+        self.emit(P2pEvent::TransferProgress {
             transfer_id,
             direction: P2pDirection::Receive,
             peer_name: peer_name.to_string(),
@@ -922,10 +978,12 @@ impl P2pService {
         if let Some(rsock) = recv_sock {
             let svc = self.clone();
             let own_id_clone = own_id.clone();
+            let ep_for_recv = ep.clone();
+            let primary_local_ip = detect_primary_local_ipv4();
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
                 loop {
-                    let Ok((n, _src)) = rsock.recv_from(&mut buf).await else {
+                    let Ok((n, src)) = rsock.recv_from(&mut buf).await else {
                         tokio::time::sleep(Duration::from_millis(500)).await;
                         continue;
                     };
@@ -936,7 +994,15 @@ impl P2pService {
                         continue;
                     }
                     let peer_id = beacon.addr.id.to_string();
-                    if peer_id == own_id_clone {
+                    let mut own_ips: Vec<IpAddr> = ep_for_recv
+                        .addr()
+                        .ip_addrs()
+                        .map(|sa| sa.ip())
+                        .collect();
+                    if let Some(ip) = primary_local_ip {
+                        own_ips.push(ip);
+                    }
+                    if is_self_beacon(&peer_id, &own_id_clone, src.ip(), &own_ips) {
                         continue;
                     }
                     let peer = NearbyPeer {
@@ -960,7 +1026,7 @@ impl P2pService {
                         false
                     };
                     if changed {
-                        (svc.event_cb)(P2pEvent::PeersUpdated(svc.nearby_peers()));
+                        svc.emit(P2pEvent::PeersUpdated(svc.nearby_peers()));
                     }
                 }
             });
@@ -994,10 +1060,26 @@ impl P2pService {
                 false
             };
             if pruned {
-                (self.event_cb)(P2pEvent::PeersUpdated(self.nearby_peers()));
+                self.emit(P2pEvent::PeersUpdated(self.nearby_peers()));
             }
         }
     }
+}
+
+/// Returns `true` when an incoming UDP LAN discovery beacon originated from this same machine
+/// (matching our endpoint ID, loopback, or any local interface IP — preventing duplicate self-peers
+/// when running multiple instances such as a dev build alongside an installed release).
+fn is_self_beacon(peer_id: &str, own_id: &str, src_ip: IpAddr, own_ips: &[IpAddr]) -> bool {
+    peer_id == own_id || src_ip.is_loopback() || own_ips.contains(&src_ip)
+}
+
+/// Resolves the machine's primary outbound LAN IPv4 address without sending any network packets.
+fn detect_primary_local_ipv4() -> Option<IpAddr> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    // UDP connect only queries the OS routing table; zero packets leave the interface.
+    sock.connect("192.0.2.1:80").ok()?;
+    let ip = sock.local_addr().ok()?.ip();
+    if ip.is_unspecified() { None } else { Some(ip) }
 }
 
 /// Encodes a `P2pTicket` into a compact copyable string prefixed with `texp1-`.
@@ -1313,5 +1395,22 @@ mod tests {
             s3 > 4_000_000.0 && s3 < 6_000_000.0,
             "expected ~5 MB/s after window slide, got {s3}"
         );
+    }
+
+    #[test]
+    fn filters_out_self_beacons_by_id_loopback_and_local_ip() {
+        let local_ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50));
+        let remote_ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 99));
+        let own_ips = [local_ip];
+
+        assert!(is_self_beacon("node-a", "node-a", remote_ip, &own_ips));
+        assert!(is_self_beacon(
+            "node-b",
+            "node-a",
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            &own_ips
+        ));
+        assert!(is_self_beacon("node-b", "node-a", local_ip, &own_ips));
+        assert!(!is_self_beacon("node-b", "node-a", remote_ip, &own_ips));
     }
 }

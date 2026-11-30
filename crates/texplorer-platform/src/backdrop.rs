@@ -1,9 +1,12 @@
 //! Native Windows DWM / Acrylic / Mica window backdrop controller.
 //!
-//! Works alongside GPUI's premultiplied-alpha DirectComposition swapchain:
+//! Works alongside GPUI's premultiplied-alpha DirectComposition swapchain (`WS_EX_NOREDIRECTIONBITMAP`):
 //! - Windows 11 22H2+ (build 22621+): uses native `DWMWA_SYSTEMBACKDROP_TYPE` for
 //!   Mica (`DWMSBT_MAINWINDOW`), Acrylic (`DWMSBT_TRANSIENTWINDOW` — zero drag lag),
-//!   and Mica Alt (`DWMSBT_TABBEDWINDOW`) with full-client glass frame extension.
+//!   and Mica Alt (`DWMSBT_TABBEDWINDOW`). Because GPUI already uses `WS_EX_NOREDIRECTIONBITMAP`,
+//!   we intentionally do NOT call `DwmExtendFrameIntoClientArea(-1)` — calling that on a
+//!   `WS_SYSMENU` window causes DWM to paint duplicate native caption buttons (`— □ ×`)
+//!   behind TExplorer's custom titlebar.
 //! - Windows 11 21H2 (build 22000..22621): uses `DWMWA_MICA_EFFECT` for Mica and
 //!   `SetWindowCompositionAttribute` for Acrylic.
 //! - Windows 10 1809+ (build 17763+): falls back cleanly to `SetWindowCompositionAttribute`
@@ -66,14 +69,6 @@ mod win_impl {
     const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
     #[repr(C)]
-    struct Margins {
-        cx_left_width: i32,
-        cx_right_width: i32,
-        cy_top_height: i32,
-        cy_bottom_height: i32,
-    }
-
-    #[repr(C)]
     struct AccentPolicy {
         accent_state: u32,
         accent_flags: u32,
@@ -106,8 +101,6 @@ mod win_impl {
             pvattribute: *const c_void,
             cbattribute: u32,
         ) -> i32;
-
-        fn DwmExtendFrameIntoClientArea(hwnd: HWND, pmarinset: *const Margins) -> i32;
     }
 
     pub fn windows_build_number() -> u32 {
@@ -160,27 +153,6 @@ mod win_impl {
         }
     }
 
-    fn extend_frame(hwnd: HWND, extend_full_client: bool) {
-        let m = if extend_full_client {
-            Margins {
-                cx_left_width: -1,
-                cx_right_width: -1,
-                cy_top_height: -1,
-                cy_bottom_height: -1,
-            }
-        } else {
-            Margins {
-                cx_left_width: 0,
-                cx_right_width: 0,
-                cy_top_height: 0,
-                cy_bottom_height: 0,
-            }
-        };
-        unsafe {
-            let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
-        }
-    }
-
     fn set_window_composition_attribute(
         hwnd: HWND,
         state: u32,
@@ -228,7 +200,6 @@ mod win_impl {
         if build < 17763 {
             return;
         }
-        extend_frame(hwnd, false);
         // Alpha = 1 triggers the OS Acrylic blur layer while letting GPUI's calibrated
         // theme surfaces control the exact dark/light tint color and opacity.
         set_window_composition_attribute(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, 0, 0x01_00_00_00);
@@ -246,12 +217,10 @@ mod win_impl {
             WindowBackdrop::None => {
                 set_window_composition_attribute(hwnd, ACCENT_DISABLED, 0, 0);
                 clear_dwm_system_backdrop(hwnd, build);
-                extend_frame(hwnd, false);
             }
             WindowBackdrop::Acrylic => {
                 if build >= 22621 {
                     set_window_composition_attribute(hwnd, ACCENT_DISABLED, 0, 0);
-                    extend_frame(hwnd, true);
                     if !set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW) {
                         apply_swca_acrylic_fallback(hwnd, build);
                     }
@@ -262,11 +231,9 @@ mod win_impl {
             WindowBackdrop::Mica => {
                 if build >= 22621 {
                     set_window_composition_attribute(hwnd, ACCENT_DISABLED, 0, 0);
-                    extend_frame(hwnd, true);
                     let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW);
                 } else if build >= 22000 {
                     set_window_composition_attribute(hwnd, ACCENT_DISABLED, 0, 0);
-                    extend_frame(hwnd, true);
                     let _ = set_dwm_u32(hwnd, DWMWA_MICA_EFFECT, 1);
                 } else {
                     apply_swca_acrylic_fallback(hwnd, build);
@@ -275,11 +242,9 @@ mod win_impl {
             WindowBackdrop::MicaAlt => {
                 if build >= 22621 {
                     set_window_composition_attribute(hwnd, ACCENT_DISABLED, 0, 0);
-                    extend_frame(hwnd, true);
                     let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TABBEDWINDOW);
                 } else if build >= 22000 {
                     set_window_composition_attribute(hwnd, ACCENT_DISABLED, 0, 0);
-                    extend_frame(hwnd, true);
                     let _ = set_dwm_u32(hwnd, DWMWA_MICA_EFFECT, 1);
                 } else {
                     apply_swca_acrylic_fallback(hwnd, build);
@@ -287,7 +252,6 @@ mod win_impl {
             }
             WindowBackdrop::Transparent => {
                 clear_dwm_system_backdrop(hwnd, build);
-                extend_frame(hwnd, false);
                 if build >= 17763 {
                     set_window_composition_attribute(
                         hwnd,

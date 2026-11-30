@@ -143,6 +143,7 @@ gpui_kit::actions!(
 );
 
 static TOKIO_RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+static SHARED_P2P_SERVICE: OnceLock<P2pService> = OnceLock::new();
 
 fn tokio_runtime() -> &'static tokio::runtime::Runtime {
     TOKIO_RT.get_or_init(|| {
@@ -486,6 +487,8 @@ pub struct Workspace {
     pub context_menu: Option<ContextMenuState>,
     pub active_modal: Option<ActiveModal>,
     pub settings_category: SettingsCategory,
+    pub backdrop_slider_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    backdrop_slider_dragging: bool,
     modal_subs: Vec<Subscription>,
     pub global_search: Option<GlobalSearchState>,
     global_search_subs: Vec<Subscription>,
@@ -671,6 +674,8 @@ impl Workspace {
             context_menu: None,
             active_modal: None,
             settings_category: SettingsCategory::Appearance,
+            backdrop_slider_bounds: Rc::new(Cell::new(None)),
+            backdrop_slider_dragging: false,
             modal_subs: Vec::new(),
             global_search: None,
             global_search_subs: Vec::new(),
@@ -791,13 +796,14 @@ impl Workspace {
         if let Some(svc) = &self.p2p_service {
             return svc.clone();
         }
-        let p2p_tx = self.bg_tx.clone();
-        let svc = {
-            let _rt_guard = tokio_runtime().enter();
-            P2pService::start(self.p2p_device_name.clone(), move |ev| {
-                let _ = p2p_tx.unbounded_send(BgEvent::P2p(ev));
+        let svc = SHARED_P2P_SERVICE
+            .get_or_init(|| {
+                let _rt_guard = tokio_runtime().enter();
+                P2pService::start(self.p2p_device_name.clone(), |_| true)
             })
-        };
+            .clone();
+        let p2p_tx = self.bg_tx.clone();
+        svc.subscribe(move |ev| p2p_tx.unbounded_send(BgEvent::P2p(ev)).is_ok());
         self.p2p_service = Some(svc.clone());
         svc
     }
@@ -987,6 +993,11 @@ impl Workspace {
 
     pub fn active_tab_mut(&mut self) -> Option<&mut TabUiState> {
         self.tabs.get_mut(self.active_tab_index)
+    }
+
+    /// Returns the most recently observed window geometry (size, position, monitor, maximized).
+    pub fn current_window_geometry(&self) -> Option<WindowGeometry> {
+        self.last_window_geometry
     }
 
     /// Resolves the active dynamic surface, text, accent, syntax, and backdrop palette.
@@ -3432,6 +3443,18 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.backdrop_slider_dragging {
+            if !ev.dragging() {
+                self.backdrop_slider_dragging = false;
+                let _ = self.settings.save();
+                self.broadcast_appearance_sync(cx);
+                cx.notify();
+                return;
+            }
+            self.set_backdrop_opacity_from_position(ev.position.x, false, cx);
+            return;
+        }
+
         if self
             .video_playback
             .as_ref()
@@ -3640,6 +3663,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.entry_claimed_mouse_down = false;
+        if self.backdrop_slider_dragging {
+            self.backdrop_slider_dragging = false;
+            let _ = self.settings.save();
+            self.broadcast_appearance_sync(cx);
+            cx.notify();
+        }
         let mut save_video_prefs = false;
         if let Some(video) = self.video_playback.as_mut() {
             if video.scrubbing {
@@ -6085,6 +6114,11 @@ impl Workspace {
     }
 
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
+        if self.backdrop_slider_dragging {
+            self.backdrop_slider_dragging = false;
+            let _ = self.settings.save();
+            self.broadcast_appearance_sync(cx);
+        }
         self.active_modal = None;
         self.modal_subs.clear();
         cx.notify();
@@ -6169,16 +6203,45 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn set_backdrop_opacity(&mut self, opacity: u8, cx: &mut Context<Self>) {
-        let clamped = WindowBackdrop::clamp_opacity(opacity);
-        if self.settings.backdrop_opacity == clamped {
-            return;
+    pub fn set_backdrop_opacity_from_position(
+        &mut self,
+        mouse_x: Pixels,
+        start_drag: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if start_drag {
+            self.backdrop_slider_dragging = true;
         }
-        self.settings.backdrop_opacity = clamped;
-        let _ = self.settings.save();
-        apply_theme(self.palette(), cx);
-        self.broadcast_appearance_sync(cx);
-        cx.notify();
+        let Some(bounds) = self.backdrop_slider_bounds.get() else {
+            return;
+        };
+        let width = f32::from(bounds.size.width).max(1.0);
+        let rel = ((f32::from(mouse_x) - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0);
+        let min = f32::from(WindowBackdrop::MIN_OPACITY);
+        let max = f32::from(WindowBackdrop::MAX_OPACITY);
+        let next = WindowBackdrop::clamp_opacity((min + rel * (max - min)).round() as u8);
+        if self.settings.backdrop_opacity != next {
+            self.settings.backdrop_opacity = next;
+            apply_theme(self.palette(), cx);
+            cx.notify();
+        }
+    }
+
+    pub fn nudge_backdrop_opacity(&mut self, delta: i16, cx: &mut Context<Self>) {
+        let cur = i16::from(WindowBackdrop::clamp_opacity(self.settings.backdrop_opacity));
+        let next = WindowBackdrop::clamp_opacity(
+            (cur + delta).clamp(
+                i16::from(WindowBackdrop::MIN_OPACITY),
+                i16::from(WindowBackdrop::MAX_OPACITY),
+            ) as u8,
+        );
+        if self.settings.backdrop_opacity != next {
+            self.settings.backdrop_opacity = next;
+            let _ = self.settings.save();
+            apply_theme(self.palette(), cx);
+            self.broadcast_appearance_sync(cx);
+            cx.notify();
+        }
     }
 
     pub fn set_size_unit(&mut self, unit: SizeUnit, cx: &mut Context<Self>) {

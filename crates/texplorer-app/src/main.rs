@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use texplorer_core::{
-    AppSession, AppSettings, DisplayArea, WindowBackdrop, resolve_window_restore,
+    AppSession, AppSettings, DisplayArea, WindowBackdrop, WindowGeometry, resolve_window_restore,
 };
 use texplorer_platform::{
     DefaultExplorerStatus, LaunchIntent, TrayCommand, TrayIconGuard, delegate_to_windows_explorer,
@@ -179,8 +179,31 @@ fn collect_display_areas(cx: &App) -> (Vec<Rc<dyn PlatformDisplay>>, Vec<Display
     (displays, display_areas)
 }
 
+fn latest_window_geometry(
+    windows: &RefCell<Vec<ManagedWindow>>,
+    cx: &App,
+) -> Option<WindowGeometry> {
+    let list = windows.borrow();
+    // Prefer the most recently opened visible window's live resized dimensions so opening a
+    // second window immediately matches the current window size without requiring a restart.
+    for w in list.iter().rev() {
+        if is_window_visible_hwnd(w.hwnd)
+            && let Some(geom) = w.workspace.read(cx).current_window_geometry()
+        {
+            return Some(geom);
+        }
+    }
+    for w in list.iter().rev() {
+        if let Some(geom) = w.workspace.read(cx).current_window_geometry() {
+            return Some(geom);
+        }
+    }
+    drop(list);
+    AppSession::load().and_then(|s| s.window)
+}
+
 fn resolve_window_options(
-    session: Option<&AppSession>,
+    saved_geometry: Option<WindowGeometry>,
     backdrop: WindowBackdrop,
     start_hidden: bool,
     cascade_offset: f32,
@@ -188,14 +211,15 @@ fn resolve_window_options(
 ) -> (WindowOptions, bool) {
     let (displays, display_areas) = collect_display_areas(cx);
     let mut saved_maximized = false;
-    let (display_id, bounds) = session
-        .and_then(|s| s.window)
+    let (display_id, bounds) = saved_geometry
         .and_then(|saved| resolve_window_restore(saved, &display_areas))
         .map(|(idx, g)| {
-            let rect = Bounds::new(
-                point(px(g.x + cascade_offset), px(g.y + cascade_offset)),
-                size(px(g.width), px(g.height)),
-            );
+            let area = &display_areas[idx];
+            let max_x = area.visible_x + (area.visible_width - g.width).max(0.0);
+            let max_y = area.visible_y + (area.visible_height - g.height).max(0.0);
+            let x = (g.x + cascade_offset).clamp(area.visible_x, max_x);
+            let y = (g.y + cascade_offset).clamp(area.visible_y, max_y);
+            let rect = Bounds::new(point(px(x), px(y)), size(px(g.width), px(g.height)));
             saved_maximized = g.maximized && cascade_offset == 0.0;
             let wb = if saved_maximized {
                 WindowBounds::Maximized(rect)
@@ -239,6 +263,7 @@ fn open_workspace_window(
     system_is_dark: bool,
     intent: LaunchIntent,
     session: Option<AppSession>,
+    saved_geometry: Option<WindowGeometry>,
     start_hidden: bool,
     cascade_offset: f32,
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
@@ -249,8 +274,9 @@ fn open_workspace_window(
 ) {
     let initial_backdrop = settings.window_backdrop;
     let initial_is_dark = settings.theme.resolves_dark(system_is_dark);
+    let resolved_geom = saved_geometry.or_else(|| session.as_ref().and_then(|s| s.window));
     let (options, saved_maximized) = resolve_window_options(
-        session.as_ref(),
+        resolved_geom,
         initial_backdrop,
         start_hidden,
         cascade_offset,
@@ -369,6 +395,9 @@ fn wake_managed_window(
         .update(cx, move |_root, window, cx| {
             window.activate_window();
             show_and_focus_window_hwnd(hwnd, was_maximized);
+            // Re-sync GPUI's cached mouse_position against the live Win32 cursor so no button
+            // (such as Close `×`) remains visibly stuck in hover state from before SW_HIDE.
+            window.bounds_changed(cx);
             workspace.update(cx, |ws, cx| {
                 ws.on_revealed_from_background(intent, window, cx);
             });
@@ -468,8 +497,10 @@ fn main() {
             .ok();
     }
 
+    let saved_session = AppSession::load();
+    let initial_window_geom = saved_session.as_ref().and_then(|s| s.window);
     let initial_session = if initial_settings.restore_tabs_on_startup && !effective_new_window {
-        AppSession::load()
+        saved_session
     } else {
         None
     };
@@ -558,6 +589,7 @@ fn main() {
                 system_is_dark,
                 launch_intent,
                 initial_session,
+                initial_window_geom,
                 start_hidden,
                 0.0,
                 windows.clone(),
@@ -652,8 +684,10 @@ fn main() {
                                     });
                                 } else {
                                     let settings = AppSettings::load();
+                                    let saved = AppSession::load();
+                                    let geom = saved.as_ref().and_then(|s| s.window);
                                     let session = if settings.restore_tabs_on_startup {
-                                        AppSession::load()
+                                        saved
                                     } else {
                                         None
                                     };
@@ -662,6 +696,7 @@ fn main() {
                                         system_prefers_dark_mode(),
                                         LaunchIntent::OpenDefault,
                                         session,
+                                        geom,
                                         false,
                                         0.0,
                                         ev_windows.clone(),
@@ -699,11 +734,13 @@ fn main() {
                                 } else {
                                     let settings = AppSettings::load();
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
+                                    let geom = latest_window_geometry(&ev_windows, cx);
                                     open_workspace_window(
                                         settings,
                                         system_prefers_dark_mode(),
                                         LaunchIntent::OpenDefault,
                                         None,
+                                        geom,
                                         false,
                                         offset,
                                         ev_windows.clone(),
@@ -759,11 +796,13 @@ fn main() {
                                 if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
                                     let settings = AppSettings::load();
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
+                                    let geom = latest_window_geometry(&ev_windows, cx);
                                     open_workspace_window(
                                         settings,
                                         system_prefers_dark_mode(),
                                         intent,
                                         None,
+                                        geom,
                                         false,
                                         offset,
                                         ev_windows.clone(),
@@ -792,8 +831,10 @@ fn main() {
                                     });
                                 } else {
                                     let settings = AppSettings::load();
+                                    let saved = AppSession::load();
+                                    let geom = saved.as_ref().and_then(|s| s.window);
                                     let session = if settings.restore_tabs_on_startup {
-                                        AppSession::load()
+                                        saved
                                     } else {
                                         None
                                     };
@@ -802,6 +843,7 @@ fn main() {
                                         system_prefers_dark_mode(),
                                         intent,
                                         session,
+                                        geom,
                                         false,
                                         0.0,
                                         ev_windows.clone(),

@@ -192,8 +192,11 @@ impl WindowBackdrop {
         Self::Transparent,
     ];
 
-    /// Curated surface tint opacity presets (percentage) when translucency is enabled.
-    pub const OPACITY_PRESETS: [u8; 4] = [50, 65, 78, 90];
+    /// Minimum surface tint opacity percentage supported by the backdrop slider.
+    pub const MIN_OPACITY: u8 = 35;
+
+    /// Maximum surface tint opacity percentage supported by the backdrop slider.
+    pub const MAX_OPACITY: u8 = 95;
 
     /// Default surface tint opacity percentage when a translucent backdrop is active.
     pub const DEFAULT_OPACITY: u8 = 78;
@@ -233,7 +236,7 @@ impl WindowBackdrop {
 
     #[inline]
     pub fn clamp_opacity(opacity: u8) -> u8 {
-        opacity.clamp(35, 95)
+        opacity.clamp(Self::MIN_OPACITY, Self::MAX_OPACITY)
     }
 }
 
