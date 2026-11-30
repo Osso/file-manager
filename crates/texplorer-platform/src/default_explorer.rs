@@ -107,6 +107,8 @@ const WIN_E_COMMAND_KEYS: [&str; 2] = [
 const RUN_AUTOSTART_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(target_os = "windows")]
 const WIN_E_RUN_VALUE: &str = "TExplorerWinE";
+#[cfg(target_os = "windows")]
+const PREWARM_RUN_VALUE: &str = "TExplorerPrewarm";
 
 /// Checks whether T Explorer is currently registered as the default Windows file manager.
 #[cfg(target_os = "windows")]
@@ -213,6 +215,38 @@ pub fn set_win_e_interception(enabled: bool) -> Result<(), String> {
 #[cfg(not(target_os = "windows"))]
 pub fn set_win_e_interception(_enabled: bool) -> Result<(), String> {
     Ok(())
+}
+
+/// Registers or removes the per-user Windows logon entry (`HKCU\...\Run\TExplorerPrewarm`)
+/// that starts TExplorer pre-warmed in the background (`--background`) so `Win+E` and direct
+/// launches open instantaneously even on the very first use after boot.
+#[cfg(target_os = "windows")]
+pub fn set_startup_prewarm(enabled: bool) -> Result<(), String> {
+    if enabled {
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Failed resolving current TExplorer executable path: {e}"))?;
+        let cmd = format!("\"{}\" --background", exe.display());
+        write_hkcu_string(RUN_AUTOSTART_KEY, PREWARM_RUN_VALUE, &cmd)?;
+    } else {
+        delete_hkcu_value(RUN_AUTOSTART_KEY, PREWARM_RUN_VALUE);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_startup_prewarm(_enabled: bool) -> Result<(), String> {
+    Ok(())
+}
+
+/// Returns `true` when TExplorer's Windows logon pre-warm entry is currently registered.
+#[cfg(target_os = "windows")]
+pub fn is_startup_prewarm_enabled() -> bool {
+    read_hkcu_string(RUN_AUTOSTART_KEY, PREWARM_RUN_VALUE).is_some()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_startup_prewarm_enabled() -> bool {
+    false
 }
 
 #[cfg(not(target_os = "windows"))]

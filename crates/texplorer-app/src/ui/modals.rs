@@ -1557,6 +1557,8 @@ fn render_settings_card(
                             .items_center()
                             .justify_between()
                             .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
                             .child(setting_label(
                                 "Native Windows Context Menu by Default",
                                 "Swaps Right-click and Shift + Right-click on local files and folders: Right-click opens the native Windows Shell menu directly, and Shift + Right-click opens TExplorer's menu.",
@@ -1573,6 +1575,58 @@ fn render_settings_card(
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.toggle_native_context_menu_default(cx);
+                                }),
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
+                            .child(setting_label(
+                                "Instant Launch (Keep Running in System Tray)",
+                                "Closing the last window hides TExplorer in the System Tray (0% idle CPU/GPU) so Win+E and relaunches open instantaneously (~15 ms). Right-click the tray icon or press Ctrl+Q to exit.",
+                                p,
+                            ))
+                            .child(choice_pill(
+                                "win-bg-prewarm-toggle",
+                                if ws.settings.keep_running_in_background {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                ws.settings.keep_running_in_background,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_keep_running_in_background(cx);
+                                }),
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(setting_label(
+                                "Pre-warm TExplorer at Windows Sign-in",
+                                "Starts TExplorer silently hidden in the System Tray when you sign in to Windows so even your very first Win+E opens instantly.",
+                                p,
+                            ))
+                            .child(choice_pill(
+                                "win-startup-prewarm-toggle",
+                                if ws.settings.start_minimized_with_windows {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                ws.settings.start_minimized_with_windows,
+                                p,
+                                cx.listener(|this, _, window, cx| {
+                                    this.toggle_start_minimized_with_windows(window, cx);
                                 }),
                             )),
                     )

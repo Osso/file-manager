@@ -6,13 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::{
-    Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point,
-    RenderImage, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
-    WindowBounds,
+    Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Global,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
+    Pixels, Point, RenderImage, ScrollStrategy, SharedString, Subscription,
+    UniformListScrollHandle, Window, WindowBounds,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -57,8 +57,9 @@ use texplorer_platform::{
     list_volumes, list_wsl_distros, load_network_password, move_to_trash, open_in_editor,
     open_item, open_terminal_here, pick_files_dialog, pick_folder_dialog,
     query_default_explorer_status, restore_windows_explorer, reveal_in_windows_explorer,
-    save_network_password, set_clipboard_files, set_win_e_interception, spawn_as_desktop_user,
-    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, watch_file_associations,
+    save_network_password, set_clipboard_files, set_startup_prewarm, set_win_e_interception,
+    spawn_as_desktop_user, spawn_video_player, start_native_file_drag, system_prefers_dark_mode,
+    watch_file_associations,
 };
 use texplorer_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_supported_archive,
@@ -150,7 +151,34 @@ fn tokio_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// Process-wide lifecycle commands sent from any `Workspace` window to `main.rs`.
+#[derive(Debug, Clone)]
+pub enum AppCommand {
+    /// Dynamically enables or disables the System Tray icon when the Instant Launch toggle changes.
+    SyncTrayEnabled(bool),
+    /// Forces a clean exit (bypassing hide-to-tray on `on_window_should_close`).
+    ForceQuit,
+}
+
+/// Shared process-level control state stored as a GPUI `Global`.
+pub struct AppCommandBus {
+    pub tx: UnboundedSender<AppCommand>,
+    pub force_quit: Arc<AtomicBool>,
+    pub keep_in_background: Arc<AtomicBool>,
+}
+
+impl Global for AppCommandBus {}
+
+/// Background events sent from worker tasks onto the GPUI UI thread.
 enum BgEvent {
+    StartupFastDataReady {
+        known_folders: Vec<KnownFolder>,
+        wsl_distros: Vec<(String, PathBuf)>,
+        default_explorer_status: DefaultExplorerStatus,
+        service_install_state: IndexServiceInstallState,
+    },
+    StartupVolumesReady(Vec<VolumeInfo>),
+    InitDeferredP2p,
     DirectoryLoaded {
         tab_id: Uuid,
         side: PaneSide,
@@ -163,7 +191,6 @@ enum BgEvent {
         side: PaneSide,
         directory: PathBuf,
     },
-    ExternalIntent(LaunchIntent),
     UpdateCheckFinished {
         manual: bool,
         result: Result<Option<UpdateInfo>, String>,
@@ -503,13 +530,14 @@ pub struct Workspace {
     remote_pool: RemoteClientPool,
     session_passwords: HashMap<Uuid, String>,
     session_sudo_passwords: HashMap<Uuid, String>,
-    p2p_service: P2pService,
+    p2p_service: Option<P2pService>,
     pub p2p_device_name: String,
     pub p2p_nearby_peers: Vec<NearbyPeer>,
     pub active_p2p_share: Option<ActiveP2pShare>,
     pub incoming_p2p_offers: Vec<IncomingP2pOffer>,
     pub active_p2p_transfers: Vec<ActiveP2pTransferUi>,
     pub disk_analyzer: DiskAnalyzerState,
+    deferred_panes: HashSet<(Uuid, PaneSide)>,
     bg_tx: UnboundedSender<BgEvent>,
 }
 
@@ -519,41 +547,68 @@ impl Workspace {
         system_is_dark: bool,
         initial_intent: LaunchIntent,
         initial_session: Option<AppSession>,
-        mut ipc_rx: UnboundedReceiver<LaunchIntent>,
+        start_hidden: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let (bg_tx, mut bg_rx) = unbounded::<BgEvent>();
-        let ipc_forward_tx = bg_tx.clone();
 
-        tokio_runtime().spawn(async move {
-            while let Some(intent) = ipc_rx.next().await {
-                let _ = ipc_forward_tx.unbounded_send(BgEvent::ExternalIntent(intent));
-            }
-        });
+        // Offload all filesystem/registry discovery off the UI thread so the first frame paints
+        // immediately (<1 ms) even when network drives or sleeping HDDs are slow to respond.
+        let fast_tx = bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-startup-probe".to_string())
+            .spawn(move || {
+                let known_folders = list_known_folders();
+                let wsl_distros = list_wsl_distros();
+                let default_explorer_status = query_default_explorer_status();
+                let service_install_state = query_service_install_state();
+                let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
+                    known_folders,
+                    wsl_distros,
+                    default_explorer_status,
+                    service_install_state,
+                });
+                let volumes = list_volumes();
+                let _ = fast_tx.unbounded_send(BgEvent::StartupVolumesReady(volumes));
+            })
+            .ok();
 
-        let volumes = list_volumes();
-        let known_folders = list_known_folders();
-        let wsl_distros = list_wsl_distros();
-        let default_explorer_status = query_default_explorer_status();
-        let service_install_state = query_service_install_state();
         let shell_worker = ShellWorker::spawn();
         let p2p_device_name = std::env::var("COMPUTERNAME")
             .or_else(|_| std::env::var("HOSTNAME"))
             .ok()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "TExplorer-PC".to_string());
-        let p2p_tx = bg_tx.clone();
-        let p2p_service = {
-            let _rt_guard = tokio_runtime().enter();
-            P2pService::start(p2p_device_name.clone(), move |ev| {
-                let _ = p2p_tx.unbounded_send(BgEvent::P2p(ev));
-            })
-        };
+
+        // Defer QUIC P2P endpoint boot until after the first frames have painted (also initialized
+        // immediately on-demand if the user opens P2P before the timer fires).
+        let p2p_init_tx = bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            let _ = p2p_init_tx.unbounded_send(BgEvent::InitDeferredP2p);
+        });
 
         let explicit_launch = match initial_intent {
             LaunchIntent::OpenLocation(path) => Some((Location::local(path), None)),
             LaunchIntent::SelectFile(path) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned());
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or(Location::Home);
+                Some((parent, name))
+            }
+            LaunchIntent::OpenNewWindow {
+                location: Some(path),
+                ..
+            } => Some((Location::local(path), None)),
+            LaunchIntent::OpenNewWindow {
+                select_file: Some(path),
+                ..
+            } => {
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned());
@@ -590,11 +645,11 @@ impl Workspace {
             focus_handle: cx.focus_handle(),
             settings,
             system_is_dark,
-            volumes,
-            known_folders,
-            wsl_distros,
-            default_explorer_status,
-            service_install_state,
+            volumes: Vec::new(),
+            known_folders: Vec::new(),
+            wsl_distros: Vec::new(),
+            default_explorer_status: DefaultExplorerStatus::Disabled,
+            service_install_state: IndexServiceInstallState::NotInstalled,
             service_live_status: None,
             service_busy: false,
             update_state: UpdateState::Idle,
@@ -658,13 +713,14 @@ impl Workspace {
             remote_pool: RemoteClientPool::new(),
             session_passwords: HashMap::new(),
             session_sudo_passwords: HashMap::new(),
-            p2p_service,
+            p2p_service: None,
             p2p_device_name,
             p2p_nearby_peers: Vec::new(),
             active_p2p_share: None,
             incoming_p2p_offers: Vec::new(),
             active_p2p_transfers: Vec::new(),
             disk_analyzer,
+            deferred_panes: HashSet::new(),
             bg_tx,
         };
 
@@ -709,11 +765,204 @@ impl Workspace {
         watch_file_associations(move || {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
         });
-        if ws.settings.auto_check_updates {
+        if ws.settings.auto_check_updates && !start_hidden {
             ws.check_for_updates(false, cx);
         }
-        ws.focus_handle.focus(window, cx);
+        if !start_hidden {
+            ws.focus_handle.focus(window, cx);
+        }
         ws
+    }
+
+    fn ensure_p2p_service(&mut self) -> P2pService {
+        if let Some(svc) = &self.p2p_service {
+            return svc.clone();
+        }
+        let p2p_tx = self.bg_tx.clone();
+        let svc = {
+            let _rt_guard = tokio_runtime().enter();
+            P2pService::start(self.p2p_device_name.clone(), move |ev| {
+                let _ = p2p_tx.unbounded_send(BgEvent::P2p(ev));
+            })
+        };
+        self.p2p_service = Some(svc.clone());
+        svc
+    }
+
+    fn refresh_volumes_async(&self) {
+        let tx = self.bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-vol-refresh".to_string())
+            .spawn(move || {
+                let volumes = list_volumes();
+                let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes));
+            })
+            .ok();
+    }
+
+    /// Saves state and releases transient preview/thumbnail memory before hiding the pre-warmed
+    /// window to the System Tray so idle background RAM/VRAM stays minimal.
+    pub fn prepare_for_background_hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_session(Some(window));
+        self.context_menu = None;
+        self.quicklook_open = false;
+        self.stop_video_playback();
+        self.preview_generation = self.preview_generation.wrapping_add(1);
+        self.preview_location = None;
+        let prev_payload = std::mem::replace(&mut self.preview_payload, PreviewPayload::Loading);
+        match prev_payload {
+            PreviewPayload::Image { image, .. }
+            | PreviewPayload::Pdf { image, .. }
+            | PreviewPayload::ShellThumbnail { image, .. } => {
+                let _ = window.drop_image(image);
+            }
+            _ => {}
+        }
+        for (_, (img, _, _)) in self.pdf_page_cache.drain() {
+            let _ = window.drop_image(img);
+        }
+        for img in self.thumbnails.clear_and_drain_images() {
+            let _ = window.drop_image(img);
+        }
+        for img in self.stale_gpu_images.drain(..) {
+            let _ = window.drop_image(img);
+        }
+        cx.notify();
+    }
+
+    /// Refreshes state and applies any incoming launch target immediately when waking a hidden
+    /// pre-warmed window from the System Tray or `Win+E`.
+    pub fn on_revealed_from_background(
+        &mut self,
+        intent: Option<LaunchIntent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.refresh_volumes_async();
+        match intent {
+            Some(LaunchIntent::OpenLocation(path))
+            | Some(LaunchIntent::OpenNewWindow {
+                location: Some(path),
+                ..
+            }) => {
+                self.handle_external_intent(LaunchIntent::OpenLocation(path), window, cx);
+            }
+            Some(LaunchIntent::SelectFile(path))
+            | Some(LaunchIntent::OpenNewWindow {
+                select_file: Some(path),
+                ..
+            }) => {
+                self.handle_external_intent(LaunchIntent::SelectFile(path), window, cx);
+            }
+            Some(LaunchIntent::DelegateToWindowsExplorer(raw)) => {
+                let _ = texplorer_platform::delegate_to_windows_explorer(&raw);
+            }
+            Some(LaunchIntent::EnableDefaultExplorer { intercept_win_e }) => {
+                self.settings.intercept_win_e = intercept_win_e;
+                self.enable_default_file_manager(cx);
+            }
+            Some(LaunchIntent::RestoreDefaultExplorer) => {
+                self.restore_default_file_manager(cx);
+            }
+            _ => {
+                if !self.settings.restore_tabs_on_startup {
+                    self.tabs.truncate(1);
+                    self.active_tab_index = 0;
+                    self.navigate_active_pane(Location::Home, window, cx);
+                } else {
+                    self.ensure_active_tab_loaded(cx);
+                    self.refresh_visible_panes(cx);
+                }
+            }
+        }
+        if self.settings.auto_check_updates && matches!(self.update_state, UpdateState::Idle) {
+            self.check_for_updates(false, cx);
+        }
+        self.sync_preview_for_selection(cx);
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Requests a true application exit (bypassing hide-to-tray in `on_window_should_close`).
+    pub fn request_app_quit(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
+        self.save_session(window);
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            bus.force_quit.store(true, Ordering::Release);
+            let _ = bus.tx.unbounded_send(AppCommand::ForceQuit);
+        } else {
+            cx.quit();
+        }
+    }
+
+    /// Handles an external launch intent forwarded over the single-instance Named Pipe.
+    pub fn handle_external_intent(
+        &mut self,
+        intent: LaunchIntent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.activate_window();
+        bring_current_process_window_to_front();
+        let open_in_tab = self.settings.show_tabs;
+        match intent {
+            LaunchIntent::OpenLocation(path)
+            | LaunchIntent::OpenNewWindow {
+                location: Some(path),
+                ..
+            } => {
+                let target = Location::local(path);
+                if open_in_tab {
+                    self.open_new_tab(target, window, cx);
+                } else {
+                    self.navigate_active_pane(target, window, cx);
+                }
+            }
+            LaunchIntent::SelectFile(path)
+            | LaunchIntent::OpenNewWindow {
+                select_file: Some(path),
+                ..
+            } => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned());
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or(Location::Home);
+                if open_in_tab {
+                    self.open_tab_with_selection(parent, name, window, cx);
+                } else {
+                    if let Some(tab) = self.active_tab_mut() {
+                        tab.model.active_pane_mut().pending_select_name = name;
+                    }
+                    self.navigate_active_pane(parent, window, cx);
+                }
+            }
+            LaunchIntent::OpenDefault
+            | LaunchIntent::OpenNewWindow {
+                location: None,
+                select_file: None,
+            } => {
+                if open_in_tab {
+                    self.open_new_tab(Location::Home, window, cx);
+                } else {
+                    self.navigate_active_pane(Location::Home, window, cx);
+                }
+            }
+            LaunchIntent::DelegateToWindowsExplorer(raw) => {
+                let _ = texplorer_platform::delegate_to_windows_explorer(&raw);
+            }
+            LaunchIntent::EnableDefaultExplorer { intercept_win_e } => {
+                self.settings.intercept_win_e = intercept_win_e;
+                self.enable_default_file_manager(cx);
+            }
+            LaunchIntent::RestoreDefaultExplorer => {
+                self.restore_default_file_manager(cx);
+            }
+            LaunchIntent::StartBackground
+            | LaunchIntent::RunWinEDaemon
+            | LaunchIntent::StopWinEDaemon => {}
+        }
     }
 
     pub fn active_tab(&self) -> Option<&TabUiState> {
@@ -966,55 +1215,24 @@ impl Workspace {
                     self.reload_pane_by_id(tab_id, side, cx);
                 }
             }
-            BgEvent::ExternalIntent(intent) => {
-                window.activate_window();
-                bring_current_process_window_to_front();
-                let open_in_tab = self.settings.show_tabs;
-                match intent {
-                    LaunchIntent::OpenLocation(path) => {
-                        let target = Location::local(path);
-                        if open_in_tab {
-                            self.open_new_tab(target, window, cx);
-                        } else {
-                            self.navigate_active_pane(target, window, cx);
-                        }
-                    }
-                    LaunchIntent::SelectFile(path) => {
-                        let name = path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned());
-                        let parent = path
-                            .parent()
-                            .map(Location::local)
-                            .unwrap_or(Location::Home);
-                        if open_in_tab {
-                            self.open_tab_with_selection(parent, name, window, cx);
-                        } else {
-                            if let Some(tab) = self.active_tab_mut() {
-                                tab.model.active_pane_mut().pending_select_name = name;
-                            }
-                            self.navigate_active_pane(parent, window, cx);
-                        }
-                    }
-                    LaunchIntent::OpenDefault => {
-                        if open_in_tab {
-                            self.open_new_tab(Location::Home, window, cx);
-                        } else {
-                            self.navigate_active_pane(Location::Home, window, cx);
-                        }
-                    }
-                    LaunchIntent::DelegateToWindowsExplorer(raw) => {
-                        let _ = texplorer_platform::delegate_to_windows_explorer(&raw);
-                    }
-                    LaunchIntent::EnableDefaultExplorer { intercept_win_e } => {
-                        self.settings.intercept_win_e = intercept_win_e;
-                        self.enable_default_file_manager(cx);
-                    }
-                    LaunchIntent::RestoreDefaultExplorer => {
-                        self.restore_default_file_manager(cx);
-                    }
-                    LaunchIntent::RunWinEDaemon | LaunchIntent::StopWinEDaemon => {}
-                }
+            BgEvent::StartupFastDataReady {
+                known_folders,
+                wsl_distros,
+                default_explorer_status,
+                service_install_state,
+            } => {
+                self.known_folders = known_folders;
+                self.wsl_distros = wsl_distros;
+                self.default_explorer_status = default_explorer_status;
+                self.service_install_state = service_install_state;
+                cx.notify();
+            }
+            BgEvent::StartupVolumesReady(volumes) => {
+                self.volumes = volumes;
+                cx.notify();
+            }
+            BgEvent::InitDeferredP2p => {
+                let _ = self.ensure_p2p_service();
             }
             BgEvent::DismissToast(id) => {
                 if self.toast.as_ref().is_some_and(|t| t.id == id) {
@@ -1073,7 +1291,7 @@ impl Workspace {
                         self.update_state = UpdateState::Failed(err);
                         cx.notify();
                     } else {
-                        cx.quit();
+                        self.request_app_quit(Some(window), cx);
                     }
                 }
                 Err(err) => {
@@ -1668,8 +1886,9 @@ impl Workspace {
             }
             BgEvent::P2pPickedSendPaths(res) => match res {
                 Ok(paths) if !paths.is_empty() => {
-                    if let Some(share) = self.active_p2p_share.take() {
-                        let svc = self.p2p_service.clone();
+                    if let Some(share) = self.active_p2p_share.take()
+                        && let Some(svc) = self.p2p_service.clone()
+                    {
                         tokio_runtime().spawn(async move {
                             svc.cancel_share_offer(share.transfer_id).await;
                         });
@@ -2277,7 +2496,34 @@ impl Workspace {
 
         if !self.tabs.is_empty() {
             self.active_tab_index = session.active_tab_index.min(self.tabs.len() - 1);
+            let active_tab_id = self.tabs[self.active_tab_index].model.id;
+            // Load ONLY the active tab immediately; defer inactive restored tabs until clicked
+            // so restoring 10 tabs is just as fast as opening 1.
             for (tab_id, side) in panes_to_load {
+                if tab_id == active_tab_id {
+                    self.reload_pane_by_id(tab_id, side, cx);
+                    self.rebind_watcher(tab_id, side);
+                } else {
+                    self.deferred_panes.insert((tab_id, side));
+                }
+            }
+        }
+    }
+
+    fn ensure_active_tab_loaded(&mut self, cx: &mut Context<Self>) {
+        let Some((tab_id, split_enabled)) = self
+            .active_tab()
+            .map(|t| (t.model.id, t.model.split_enabled))
+        else {
+            return;
+        };
+        let sides: &[PaneSide] = if split_enabled {
+            &[PaneSide::Left, PaneSide::Right]
+        } else {
+            &[PaneSide::Left]
+        };
+        for &side in sides {
+            if self.deferred_panes.remove(&(tab_id, side)) {
                 self.reload_pane_by_id(tab_id, side, cx);
                 self.rebind_watcher(tab_id, side);
             }
@@ -2324,7 +2570,7 @@ impl Workspace {
         }
     }
 
-    fn save_session(&mut self, window: Option<&Window>) {
+    pub fn save_session(&mut self, window: Option<&Window>) {
         if let Some(w) = window {
             self.capture_window_geometry(w, None);
         }
@@ -2379,6 +2625,7 @@ impl Workspace {
         if index < self.tabs.len() {
             self.active_tab_index = index;
             self.context_menu = None;
+            self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window));
             cx.notify();
@@ -2391,11 +2638,14 @@ impl Workspace {
             return;
         }
         if index < self.tabs.len() {
-            self.tabs.remove(index);
+            let removed_id = self.tabs.remove(index).model.id;
+            self.deferred_panes.remove(&(removed_id, PaneSide::Left));
+            self.deferred_panes.remove(&(removed_id, PaneSide::Right));
             if self.active_tab_index >= self.tabs.len() {
                 self.active_tab_index = self.tabs.len() - 1;
             }
             self.context_menu = None;
+            self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window));
             cx.notify();
@@ -2416,6 +2666,8 @@ impl Workspace {
             }
             self.reload_pane_by_id(tab_id, PaneSide::Right, cx);
             self.rebind_watcher(tab_id, PaneSide::Right);
+        } else if enabled {
+            self.ensure_active_tab_loaded(cx);
         }
         self.save_session(Some(window));
         cx.notify();
@@ -6004,6 +6256,52 @@ impl Workspace {
         cx.notify();
     }
 
+    pub fn toggle_keep_running_in_background(&mut self, cx: &mut Context<Self>) {
+        let next = !self.settings.keep_running_in_background;
+        self.settings.keep_running_in_background = next;
+        let _ = self.settings.save();
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            bus.keep_in_background.store(next, Ordering::Release);
+            let _ = bus.tx.unbounded_send(AppCommand::SyncTrayEnabled(next));
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_start_minimized_with_windows(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = !self.settings.start_minimized_with_windows;
+        match set_startup_prewarm(next) {
+            Ok(()) => {
+                self.settings.start_minimized_with_windows = next;
+                if next && !self.settings.keep_running_in_background {
+                    self.settings.keep_running_in_background = true;
+                    if let Some(bus) = cx.try_global::<AppCommandBus>() {
+                        bus.keep_in_background.store(true, Ordering::Release);
+                        let _ = bus.tx.unbounded_send(AppCommand::SyncTrayEnabled(true));
+                    }
+                }
+                let _ = self.settings.save();
+                self.show_toast(
+                    if next {
+                        "TExplorer will pre-warm silently in the System Tray at Windows sign-in."
+                    } else {
+                        "Removed TExplorer sign-in pre-warm entry."
+                    },
+                    ToastKind::Success,
+                    window,
+                    cx,
+                );
+            }
+            Err(err) => {
+                self.show_toast(err, ToastKind::Error, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
     pub fn reorder_pinned_folder(
         &mut self,
         from: PathBuf,
@@ -6932,7 +7230,7 @@ impl Workspace {
             );
             return;
         }
-        let svc = self.p2p_service.clone();
+        let svc = self.ensure_p2p_service();
         let peer_name = peer.device_name.clone();
         self.show_toast(
             format!("Sending P2P request to {peer_name}..."),
@@ -6959,6 +7257,7 @@ impl Workspace {
         self.quicklook_open = false;
         self.stop_video_playback();
         self.modal_subs.clear();
+        let _ = self.ensure_p2p_service();
 
         let dest_dir = self.default_p2p_dest_dir();
         let ticket_input =
@@ -7062,7 +7361,7 @@ impl Workspace {
             }
             _ => return,
         };
-        let svc = self.p2p_service.clone();
+        let svc = self.ensure_p2p_service();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let result = svc.create_share_offer(paths).await;
@@ -7078,10 +7377,11 @@ impl Workspace {
 
     pub fn stop_active_p2p_share(&mut self, cx: &mut Context<Self>) {
         if let Some(share) = self.active_p2p_share.take() {
-            let svc = self.p2p_service.clone();
-            tokio_runtime().spawn(async move {
-                svc.cancel_share_offer(share.transfer_id).await;
-            });
+            if let Some(svc) = self.p2p_service.clone() {
+                tokio_runtime().spawn(async move {
+                    svc.cancel_share_offer(share.transfer_id).await;
+                });
+            }
             self.set_toast_simple("Stopped P2P share", ToastKind::Info, cx);
         }
     }
@@ -7092,7 +7392,7 @@ impl Workspace {
             _ => return,
         };
         let peer_name = peer.device_name.clone();
-        let svc = self.p2p_service.clone();
+        let svc = self.ensure_p2p_service();
         let tx = self.bg_tx.clone();
         self.set_toast_simple(
             format!("Waiting for {peer_name} to accept P2P transfer..."),
@@ -7118,7 +7418,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let svc = self.p2p_service.clone();
+        let svc = self.ensure_p2p_service();
         let tx = self.bg_tx.clone();
         self.set_toast_simple("Connecting to P2P sender...", ToastKind::Info, cx);
         tokio_runtime().spawn(async move {
@@ -7149,7 +7449,7 @@ impl Workspace {
         } else {
             None
         };
-        let svc = self.p2p_service.clone();
+        let svc = self.ensure_p2p_service();
         tokio_runtime().spawn(async move {
             svc.respond_to_incoming(transfer_id, dest).await;
         });
@@ -8608,8 +8908,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
-                this.save_session(Some(window));
-                cx.quit();
+                this.request_app_quit(Some(window), cx);
             }))
             // Top 38px frameless header
             .child(render_header(self, window, cx))

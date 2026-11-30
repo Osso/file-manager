@@ -15,6 +15,7 @@ pub mod ole_drop;
 pub mod pdf_render;
 pub mod single_instance;
 pub mod theme_detect;
+pub mod tray;
 pub mod video_player;
 pub mod volumes;
 pub mod watcher;
@@ -27,8 +28,8 @@ pub use com_shell::{
 pub use credentials::{delete_network_password, load_network_password, save_network_password};
 pub use default_explorer::{
     DefaultExplorerStatus, delegate_to_windows_explorer, enable_default_explorer,
-    query_default_explorer_status, restore_windows_explorer, set_win_e_interception,
-    should_delegate_to_windows_explorer,
+    is_startup_prewarm_enabled, query_default_explorer_status, restore_windows_explorer,
+    set_startup_prewarm, set_win_e_interception, should_delegate_to_windows_explorer,
 };
 pub use dialogs::{pick_files_dialog, pick_folder_dialog};
 pub use elevated_fs::{
@@ -53,6 +54,7 @@ pub use single_instance::{
     start_single_instance_server, try_forward_to_running_instance,
 };
 pub use theme_detect::system_prefers_dark_mode;
+pub use tray::{TrayCommand, TrayIconGuard, start_system_tray};
 pub use video_player::{
     VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle, VideoStartOptions,
     fit_video_dimensions, spawn_video_player,
@@ -60,6 +62,7 @@ pub use video_player::{
 pub use volumes::{list_known_folders, list_volumes, list_wsl_distros};
 pub use watcher::{DirectoryWatcher, WatchEvent};
 pub use win_e_hook::{
-    bring_current_process_window_to_front, ensure_win_e_daemon_running, is_win_e_daemon_running,
-    run_win_e_daemon, start_win_e_daemon, stop_win_e_daemon,
+    bring_current_process_window_to_front, ensure_win_e_daemon_running, hide_window_hwnd,
+    is_win_e_daemon_running, is_window_maximized_hwnd, is_window_visible_hwnd, run_win_e_daemon,
+    show_and_focus_window_hwnd, start_win_e_daemon, stop_win_e_daemon,
 };

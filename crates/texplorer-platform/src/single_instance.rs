@@ -14,13 +14,39 @@ const APP_RUNNING_MUTEX: &str = "Local\\TExplorerAppRunningV1";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LaunchIntent {
     OpenDefault,
+    StartBackground,
     OpenLocation(PathBuf),
     SelectFile(PathBuf),
+    OpenNewWindow {
+        location: Option<PathBuf>,
+        select_file: Option<PathBuf>,
+    },
     DelegateToWindowsExplorer(String),
     EnableDefaultExplorer { intercept_win_e: bool },
     RestoreDefaultExplorer,
     RunWinEDaemon,
     StopWinEDaemon,
+}
+
+impl LaunchIntent {
+    /// Converts a navigation/default intent into an in-process `OpenNewWindow` IPC request.
+    pub fn into_new_window(self) -> Self {
+        match self {
+            Self::OpenDefault => Self::OpenNewWindow {
+                location: None,
+                select_file: None,
+            },
+            Self::OpenLocation(path) => Self::OpenNewWindow {
+                location: Some(path),
+                select_file: None,
+            },
+            Self::SelectFile(path) => Self::OpenNewWindow {
+                location: None,
+                select_file: Some(path),
+            },
+            other => other,
+        }
+    }
 }
 
 /// Parses process arguments (excluding `argv[0]`) into a `LaunchIntent` and `force_new_window`.
@@ -37,6 +63,9 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
         }
         if arg.eq_ignore_ascii_case("--stop-win-e-daemon") {
             return (LaunchIntent::StopWinEDaemon, false);
+        }
+        if arg.eq_ignore_ascii_case("--background") || arg.eq_ignore_ascii_case("--hidden") {
+            return (LaunchIntent::StartBackground, false);
         }
         if arg.eq_ignore_ascii_case("--restore-explorer")
             || arg.eq_ignore_ascii_case("--restore-default-explorer")
@@ -332,6 +361,21 @@ mod tests {
         assert_eq!(
             parse_cli_args(&["--stop-win-e-daemon".to_string()]),
             (LaunchIntent::StopWinEDaemon, false)
+        );
+        assert_eq!(
+            parse_cli_args(&["--background".to_string()]),
+            (LaunchIntent::StartBackground, false)
+        );
+        assert_eq!(
+            parse_cli_args(&["--hidden".to_string()]),
+            (LaunchIntent::StartBackground, false)
+        );
+        assert_eq!(
+            LaunchIntent::OpenLocation(PathBuf::from(r"X:\TExplorer")).into_new_window(),
+            LaunchIntent::OpenNewWindow {
+                location: Some(PathBuf::from(r"X:\TExplorer")),
+                select_file: None,
+            }
         );
         assert_eq!(
             parse_cli_args(&["--restore-explorer".to_string()]),

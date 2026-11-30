@@ -25,13 +25,13 @@ mod imp {
         VK_CONTROL, VK_LWIN, VK_MENU, VK_NONAME, VK_RWIN, VK_SHIFT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        ASFW_ANY, AllowSetForegroundWindow, CallNextHookEx, CreateWindowExW, DefWindowProcW,
-        DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW, GetMessageW,
-        GetWindowThreadProcessId, HHOOK, HWND_MESSAGE, IsIconic, IsWindowVisible, KBDLLHOOKSTRUCT,
-        MSG, PostMessageW, PostQuitMessage, RegisterClassW, SW_RESTORE, SetForegroundWindow,
-        SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-        WM_APP, WM_CLOSE, WM_ENDSESSION, WM_KEYDOWN, WM_KEYUP, WM_QUERYENDSESSION, WM_SYSKEYDOWN,
-        WM_SYSKEYUP, WNDCLASSW,
+        ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, CallNextHookEx, CreateWindowExW,
+        DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW, GetMessageW,
+        GetWindowThreadProcessId, HHOOK, HWND_MESSAGE, IsIconic, IsWindowVisible, IsZoomed,
+        KBDLLHOOKSTRUCT, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_RESTORE,
+        SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetForegroundWindow, SetWindowsHookExW, ShowWindow,
+        TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_ENDSESSION,
+        WM_KEYDOWN, WM_KEYUP, WM_QUERYENDSESSION, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
     };
 
     use crate::single_instance::{
@@ -123,6 +123,48 @@ mod imp {
         }
     }
 
+    /// Hides a specific top-level Win32 window without destroying its GPUI/DX12 context.
+    pub fn hide_window_hwnd(hwnd: isize) {
+        if hwnd != 0 {
+            unsafe {
+                let _ = ShowWindow(hwnd as HWND, SW_HIDE);
+            }
+        }
+    }
+
+    /// Reveals a hidden or minimized Win32 window immediately and brings it to the foreground.
+    pub fn show_and_focus_window_hwnd(hwnd: isize, maximized: bool) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let h = hwnd as HWND;
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            if IsWindowVisible(h) == 0 {
+                let cmd = if maximized {
+                    SW_SHOWMAXIMIZED
+                } else {
+                    SW_SHOWNORMAL
+                };
+                let _ = ShowWindow(h, cmd);
+            } else if IsIconic(h) != 0 {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+            let _ = BringWindowToTop(h);
+            let _ = SetForegroundWindow(h);
+        }
+    }
+
+    /// Returns `true` when the Win32 window is currently visible on screen.
+    pub fn is_window_visible_hwnd(hwnd: isize) -> bool {
+        hwnd != 0 && unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+    }
+
+    /// Returns `true` when the Win32 window is currently maximized.
+    pub fn is_window_maximized_hwnd(hwnd: isize) -> bool {
+        hwnd != 0 && unsafe { IsZoomed(hwnd as HWND) != 0 }
+    }
+
     /// Sends a harmless non-printing `VK_NONAME` keystroke while `Win` is held so Windows does
     /// not open the Start Menu when the user releases the `Win` key (same pattern as PowerToys).
     fn suppress_start_menu_on_win_release() {
@@ -168,12 +210,20 @@ mod imp {
             }
             let settings = texplorer_core::AppSettings::load();
             let open_new_window = settings.should_win_e_open_new_window();
-            if !open_new_window && try_forward_to_running_instance(&LaunchIntent::OpenDefault) {
+            let ipc_intent = if open_new_window {
+                LaunchIntent::OpenNewWindow {
+                    location: None,
+                    select_file: None,
+                }
+            } else {
+                LaunchIntent::OpenDefault
+            };
+            // Always try waking/opening inside an already-running (or pre-warmed tray) GPUI
+            // process via Named Pipe first (<1 ms), avoiding cold DX12 startup completely.
+            if try_forward_to_running_instance(&ipc_intent) {
                 return;
             }
             if let Ok(exe) = std::env::current_exe() {
-                // Only pass `--new-window` when another window is already open, so launching
-                // the very first window via Win+E still restores saved session tabs if enabled.
                 let pass_new_window = open_new_window && is_app_instance_running();
                 if crate::elevation::is_elevated() {
                     let parent = exe.parent().unwrap_or_else(|| Path::new("."));
@@ -378,14 +428,27 @@ mod imp {
 
     pub fn bring_current_process_window_to_front() {}
 
+    pub fn hide_window_hwnd(_hwnd: isize) {}
+
+    pub fn show_and_focus_window_hwnd(_hwnd: isize, _maximized: bool) {}
+
+    pub fn is_window_visible_hwnd(_hwnd: isize) -> bool {
+        true
+    }
+
+    pub fn is_window_maximized_hwnd(_hwnd: isize) -> bool {
+        false
+    }
+
     pub fn run_win_e_daemon() -> Result<(), String> {
         Ok(())
     }
 }
 
 pub use imp::{
-    bring_current_process_window_to_front, is_win_e_daemon_running, run_win_e_daemon,
-    start_win_e_daemon, stop_win_e_daemon,
+    bring_current_process_window_to_front, hide_window_hwnd, is_win_e_daemon_running,
+    is_window_maximized_hwnd, is_window_visible_hwnd, run_win_e_daemon,
+    show_and_focus_window_hwnd, start_win_e_daemon, stop_win_e_daemon,
 };
 
 /// Ensures the `Win+E` background daemon is running for `exe_path` if not already active.

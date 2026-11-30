@@ -287,6 +287,17 @@ impl ThumbnailCache {
         }
         drained
     }
+
+    /// Clears all cached and in-flight thumbnails and returns their GPU images for disposal
+    /// (used when hiding the pre-warmed window to the background to keep idle RAM/VRAM low).
+    pub fn clear_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
+        self.order.clear();
+        self.in_flight.clear();
+        self.entries
+            .drain()
+            .filter_map(|(_, img)| img)
+            .collect()
+    }
 }
 
 /// Converts raw top-down BGRA bytes (e.g. from Windows `IShellItemImageFactory`) into a GPUI `RenderImage`.
