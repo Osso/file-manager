@@ -54,7 +54,8 @@ use texplorer_platform::{
     bring_current_process_window_to_front, connect_smb_share, cursor_screen_pos,
     delete_network_password, delete_permanently_batch, disconnect_smb_share, elevated_new_item,
     elevated_rename_item, enable_default_explorer, get_clipboard_files, inspect_file_lock,
-    install_native_drop_target, is_access_denied_message, is_elevated, list_known_folders,
+    install_native_drop_target, is_access_denied_message, is_elevated, is_startup_prewarm_enabled,
+    list_known_folders,
     list_volumes, list_wsl_distros, load_network_password, move_to_trash, open_in_editor,
     open_item, open_terminal_here, pick_files_dialog, pick_folder_dialog,
     query_default_explorer_status, restore_windows_explorer, reveal_in_windows_explorer,
@@ -185,6 +186,7 @@ enum BgEvent {
         wsl_distros: Vec<(String, PathBuf)>,
         default_explorer_status: DefaultExplorerStatus,
         service_install_state: IndexServiceInstallState,
+        startup_prewarm_enabled: bool,
     },
     StartupVolumesReady(Vec<VolumeInfo>),
     InitDeferredP2p,
@@ -572,11 +574,13 @@ impl Workspace {
                 let wsl_distros = list_wsl_distros();
                 let default_explorer_status = query_default_explorer_status();
                 let service_install_state = query_service_install_state();
+                let startup_prewarm_enabled = is_startup_prewarm_enabled();
                 let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
                     known_folders,
                     wsl_distros,
                     default_explorer_status,
                     service_install_state,
+                    startup_prewarm_enabled,
                 });
                 let volumes = list_volumes();
                 let _ = fast_tx.unbounded_send(BgEvent::StartupVolumesReady(volumes));
@@ -1234,11 +1238,13 @@ impl Workspace {
                 wsl_distros,
                 default_explorer_status,
                 service_install_state,
+                startup_prewarm_enabled,
             } => {
                 self.known_folders = known_folders;
                 self.wsl_distros = wsl_distros;
                 self.default_explorer_status = default_explorer_status;
                 self.service_install_state = service_install_state;
+                self.settings.start_minimized_with_windows = startup_prewarm_enabled;
                 cx.notify();
             }
             BgEvent::StartupVolumesReady(volumes) => {
@@ -4720,6 +4726,7 @@ impl Workspace {
             apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         }
         self.default_explorer_status = query_default_explorer_status();
+        self.settings.start_minimized_with_windows = is_startup_prewarm_enabled();
         self.refresh_service_status(cx);
         self.context_menu = None;
         self.quicklook_open = false;

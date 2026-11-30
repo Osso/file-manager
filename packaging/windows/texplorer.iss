@@ -49,7 +49,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "defaultexplorer"; Description: "Set TExplorer as Default Windows File Manager (reversible, HKCU)"; GroupDescription: "Windows Integration:"; Flags: unchecked
 Name: "defaultexplorer\wine"; Description: "Also open TExplorer when pressing Win+E"; GroupDescription: "Windows Integration:"; Flags: unchecked
+Name: "prewarm"; Description: "Start TExplorer minimized in background at Windows sign-in (Instant Launch)"; GroupDescription: "Windows Integration:"; Flags: unchecked
 Name: "mftservice"; Description: "Install NTFS $MFT Instant Search Service (requires Administrator UAC)"; GroupDescription: "Windows Integration:"; Flags: unchecked
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TExplorerPrewarm"; ValueData: """{app}\texplorer.exe"" --background"; Tasks: prewarm; Flags: uninsdeletevalue
 
 [Files]
 Source: "{#BinaryPath}"; DestDir: "{app}"; DestName: "texplorer.exe"; Flags: ignoreversion
@@ -102,4 +106,29 @@ begin
     Exec(TaskkillPath, '/F /IM texplorer.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
   Sleep(400);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ExePath: String;
+  TaskkillPath: String;
+  ResultCode: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Always remove optional Instant Launch logon pre-warm entry even if enabled later in Settings. }
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'TExplorerPrewarm');
+    ExePath := ExpandConstant('{app}\texplorer.exe');
+    if FileExists(ExePath) then
+    begin
+      Exec(ExePath, '--stop-win-e-daemon', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
+    { Close any background/tray texplorer.exe instance before files are removed. }
+    TaskkillPath := ExpandConstant('{sys}\taskkill.exe');
+    if FileExists(TaskkillPath) then
+    begin
+      Exec(TaskkillPath, '/F /IM texplorer.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
+    Sleep(300);
+  end;
 end;
