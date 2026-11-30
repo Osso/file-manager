@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 use gpui_kit::{
     AnyView, App, Axis, ElementId, Entity, Hsla, MouseButton, SharedString, Window,
+    WindowBackgroundAppearance,
     assets::IconName as LucideIcon,
     base::{ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState},
     component::{
@@ -12,18 +13,24 @@ use gpui_kit::{
     },
     div, hsla,
     prelude::*,
-    px, rgb,
+    px, rgb, transparent_black,
 };
-use texplorer_core::{AccentPreset, DriveKind, FileKind, KnownFolderKind, SizeUnit, ThemePreset};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use texplorer_core::{
+    AccentPreset, DriveKind, FileKind, KnownFolderKind, SizeUnit, ThemePreset, WindowBackdrop,
+};
+use texplorer_platform::apply_window_backdrop;
 
 pub const RADIUS_ROW: f32 = 6.;
 pub const RADIUS_CONTROL: f32 = 4.;
 pub const UI_REM_SIZE: f32 = 19.5;
 
-/// Resolved flat surface, text, semantic, accent, and syntax color palette.
+/// Resolved flat surface, text, semantic, accent, syntax, and backdrop palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
     pub is_dark: bool,
+    pub backdrop: WindowBackdrop,
+    pub backdrop_opacity: u8,
     pub bg_base: u32,
     pub bg_surface: u32,
     pub bg_elevated: u32,
@@ -56,25 +63,262 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// Backdrop scrim opacity tuned per luminance mode so modals feel balanced in dark & light.
+    /// Returns `true` when any translucent Windows backdrop (Acrylic, Mica, Mica Alt, Transparent) is active.
+    #[inline]
+    pub fn is_translucent(self) -> bool {
+        self.backdrop.is_translucent()
+    }
+
+    /// Per-backdrop tint scale calibrated so Acrylic, Mica, Mica Alt, and Transparent each
+    /// balance desktop glass clarity with sharp text legibility.
+    #[inline]
+    fn backdrop_tint_base(self) -> f32 {
+        let user = f32::from(WindowBackdrop::clamp_opacity(self.backdrop_opacity)) / 100.0;
+        let mode_scale = match self.backdrop {
+            WindowBackdrop::None => 1.0,
+            WindowBackdrop::Acrylic => 1.0,
+            WindowBackdrop::Mica => 0.72,
+            WindowBackdrop::MicaAlt => 0.68,
+            WindowBackdrop::Transparent => 1.04,
+        };
+        (user * mode_scale).clamp(0.18, 0.96)
+    }
+
+    /// Root window canvas background: solid when opaque, fully transparent when translucent
+    /// so child panels never double-stack alpha over the root.
+    #[inline]
+    pub fn window_bg(self) -> Hsla {
+        if self.is_translucent() {
+            transparent_black()
+        } else {
+            solid(self.bg_base)
+        }
+    }
+
+    /// Pane wrapper container background: transparent when translucent so the navbar, file canvas,
+    /// and footer each paint a single clean layer.
+    #[inline]
+    pub fn pane_container_bg(self) -> Hsla {
+        if self.is_translucent() {
+            transparent_black()
+        } else {
+            solid(self.bg_base)
+        }
+    }
+
+    /// Top window titlebar / tab bar strip surface.
+    #[inline]
+    pub fn header_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                self.bg_elevated,
+                (self.backdrop_tint_base() * 0.62).clamp(0.14, 0.90),
+            )
+        } else {
+            solid(self.bg_elevated)
+        }
+    }
+
+    /// Left sidebar & right inspector glass rail surface.
+    #[inline]
+    pub fn sidebar_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                self.bg_surface,
+                (self.backdrop_tint_base() * 0.66).clamp(0.16, 0.92),
+            )
+        } else {
+            solid(self.bg_surface)
+        }
+    }
+
+    /// Pane navigation bar and bottom status footer surface.
+    #[inline]
+    pub fn chrome_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                self.bg_surface,
+                (self.backdrop_tint_base() * 0.76).clamp(0.20, 0.94),
+            )
+        } else {
+            solid(self.bg_surface)
+        }
+    }
+
+    /// Primary folder content surface (Details, Grid, Compact, Home, Disk Analyzer).
+    #[inline]
+    pub fn canvas_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                self.bg_base,
+                (self.backdrop_tint_base() * 0.86).clamp(0.24, 0.95),
+            )
+        } else {
+            solid(self.bg_base)
+        }
+    }
+
+    /// Elevated strip surface (e.g. Details table column header bar).
+    #[inline]
+    pub fn elevated_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                self.bg_elevated,
+                (self.backdrop_tint_base() * 0.82).clamp(0.22, 0.94),
+            )
+        } else {
+            solid(self.bg_elevated)
+        }
+    }
+
+    /// Interactive card surface over the main canvas (Home folders, drives, network tiles).
+    #[inline]
+    pub fn card_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(self.bg_surface, if self.is_dark { 0.42 } else { 0.56 })
+        } else {
+            solid(self.bg_surface)
+        }
+    }
+
+    /// Hovered card / grid tile surface over the main canvas.
+    #[inline]
+    pub fn card_hover_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(self.bg_elevated, if self.is_dark { 0.64 } else { 0.78 })
+        } else {
+            solid(self.bg_elevated)
+        }
+    }
+
+    /// Recessed input / pill container surface (address bar, quick filter, active tab).
+    #[inline]
+    pub fn input_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(self.bg_base, if self.is_dark { 0.48 } else { 0.66 })
+        } else {
+            solid(self.bg_base)
+        }
+    }
+
+    /// Subtle translucent hover highlight for rows, sidebar items, and toolbar buttons.
+    #[inline]
+    pub fn hover_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                if self.is_dark { 0xffffff } else { 0x000000 },
+                if self.is_dark { 0.08 } else { 0.05 },
+            )
+        } else {
+            solid(self.bg_hover)
+        }
+    }
+
+    /// Virtualized row outer gutter wrapper: transparent when translucent to avoid double-stacking.
+    #[inline]
+    pub fn row_outer_bg(self) -> Hsla {
+        if self.is_translucent() {
+            transparent_black()
+        } else {
+            solid(self.bg_base)
+        }
+    }
+
+    /// Even row fill inside Details/Compact views.
+    #[inline]
+    pub fn row_even_bg(self) -> Hsla {
+        if self.is_translucent() {
+            transparent_black()
+        } else {
+            solid(self.bg_base)
+        }
+    }
+
+    /// Subtle alternating zebra stripe inside Details view.
+    #[inline]
+    pub fn row_odd_bg(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                if self.is_dark { 0xffffff } else { 0x000000 },
+                if self.is_dark { 0.028 } else { 0.024 },
+            )
+        } else {
+            solid(self.bg_surface)
+        }
+    }
+
+    /// 1px structural divider / panel cut line (delicate glass hairline when translucent).
+    #[inline]
+    pub fn border_cut(self) -> Hsla {
+        if self.is_translucent() {
+            soft_tint(
+                if self.is_dark { 0xffffff } else { 0x000000 },
+                if self.is_dark { 0.10 } else { 0.09 },
+            )
+        } else {
+            solid(self.border_subtle)
+        }
+    }
+
+    /// Backdrop scrim opacity tuned per luminance mode so modals feel balanced in dark & light
+    /// while letting users preview Acrylic/Mica live behind the Settings modal.
     #[inline]
     pub fn backdrop_alpha(self) -> f32 {
-        if self.is_dark { 0.64 } else { 0.32 }
+        match (self.is_dark, self.is_translucent()) {
+            (true, false) => 0.64,
+            (false, false) => 0.32,
+            (true, true) => 0.42,
+            (false, true) => 0.22,
+        }
     }
 }
 
-/// Resolves the active `Palette` from the chosen `ThemePreset`, `AccentPreset`, and OS mode.
-pub fn resolve_palette(theme: ThemePreset, accent: AccentPreset, system_is_dark: bool) -> Palette {
+/// Maps `WindowBackdrop` to GPUI's `WindowBackgroundAppearance` so DirectX clears the swapchain
+/// with transparent premultiplied alpha whenever translucency is enabled.
+pub fn gpui_window_background(backdrop: WindowBackdrop) -> WindowBackgroundAppearance {
+    match backdrop {
+        WindowBackdrop::None => WindowBackgroundAppearance::Opaque,
+        WindowBackdrop::Acrylic => WindowBackgroundAppearance::Blurred,
+        WindowBackdrop::Mica => WindowBackgroundAppearance::MicaBackdrop,
+        WindowBackdrop::MicaAlt => WindowBackgroundAppearance::MicaAltBackdrop,
+        WindowBackdrop::Transparent => WindowBackgroundAppearance::Transparent,
+    }
+}
+
+/// Applies both GPUI's swapchain background mode and native Windows DWM/Acrylic backdrop state
+/// cleanly so live mode switches leave zero stale OS composition artifacts.
+pub fn apply_backdrop_to_window(window: &mut Window, backdrop: WindowBackdrop, is_dark: bool) {
+    window.set_background_appearance(gpui_window_background(backdrop));
+    if let Ok(wh) = HasWindowHandle::window_handle(window)
+        && let RawWindowHandle::Win32(win32) = wh.as_raw()
+    {
+        apply_window_backdrop(win32.hwnd.get(), backdrop, is_dark);
+    }
+    window.refresh();
+}
+
+/// Resolves the active `Palette` from the chosen `ThemePreset`, `AccentPreset`, OS mode,
+/// and window backdrop preferences.
+pub fn resolve_palette(
+    theme: ThemePreset,
+    accent: AccentPreset,
+    system_is_dark: bool,
+    backdrop: WindowBackdrop,
+    backdrop_opacity: u8,
+) -> Palette {
     let is_dark = theme.resolves_dark(system_is_dark);
     let accent_primary = accent.primary_hex_for(is_dark);
     let accent_hover = accent.hover_hex_for(is_dark);
     let accent_active = accent.active_hex_for(is_dark);
     let accent_fg = accent.text_on_accent_hex_for(is_dark);
+    let backdrop_opacity = WindowBackdrop::clamp_opacity(backdrop_opacity);
 
     match (theme, is_dark) {
         // Obsidian Dark (Neutral Carbon Black) flat surface palette
         (ThemePreset::ObsidianDark, _) => Palette {
             is_dark: true,
+            backdrop,
+            backdrop_opacity,
             bg_base: 0x09090b,
             bg_surface: 0x111113,
             bg_elevated: 0x18181b,
@@ -108,6 +352,8 @@ pub fn resolve_palette(theme: ThemePreset, accent: AccentPreset, system_is_dark:
         // Fluent / WinUI 3 Files Dark palette (deep matte-black surface hierarchy with Files accents & semantics)
         (_, true) => Palette {
             is_dark: true,
+            backdrop,
+            backdrop_opacity,
             bg_base: 0x111111,
             bg_surface: 0x0b0b0b,
             bg_elevated: 0x161616,
@@ -141,6 +387,8 @@ pub fn resolve_palette(theme: ThemePreset, accent: AccentPreset, system_is_dark:
         // Fluent / WinUI 3 Files Light palette (composited solid tokens from files-community/Files)
         (_, false) => Palette {
             is_dark: false,
+            backdrop,
+            backdrop_opacity,
             bg_base: 0xfafafa,
             bg_surface: 0xf2f2f2,
             bg_elevated: 0xffffff,
@@ -197,7 +445,7 @@ pub fn crisp_resize_handle_appearance(palette: Palette) -> ResizeHandleRenderer 
     Rc::new(move |handle: &ResizeHandleContext, _, _| {
         let axis = handle.axis();
         let (color, thick) = match handle.state() {
-            ResizeHandleState::Idle => (solid(palette.border_subtle), false),
+            ResizeHandleState::Idle => (palette.border_cut(), false),
             ResizeHandleState::Hovered => (solid(palette.resize_hover), true),
             ResizeHandleState::Pressed | ResizeHandleState::Dragging => {
                 (solid(palette.accent_primary), true)
@@ -239,11 +487,11 @@ pub fn apply_theme(p: Palette, cx: &mut App) {
         theme.font_size = px(15.5);
         theme.mono_font_size = px(13.5);
 
-        let bg_base = solid(p.bg_base);
-        let bg_surface = solid(p.bg_surface);
+        let bg_base = p.canvas_bg();
+        let bg_surface = p.sidebar_bg();
         let bg_elevated = solid(p.bg_elevated);
-        let bg_hover = solid(p.bg_hover);
-        let border = solid(p.border_subtle);
+        let bg_hover = p.hover_bg();
+        let border = p.border_cut();
         let fg = solid(p.text_primary);
         let fg_muted = solid(p.text_secondary);
 
@@ -333,12 +581,16 @@ pub fn apply_theme(p: Palette, cx: &mut App) {
         c.tab_active = bg_base;
         c.tab_active_foreground = fg;
 
-        c.title_bar = bg_elevated;
+        c.title_bar = p.header_bg();
         c.title_bar_border = border;
-        c.status_bar = bg_surface;
+        c.status_bar = p.chrome_bg();
         c.status_bar_border = border;
 
-        c.scrollbar = bg_base;
+        c.scrollbar = if p.is_translucent() {
+            transparent_black()
+        } else {
+            bg_base
+        };
         c.scrollbar_thumb = solid(p.border);
         c.scrollbar_thumb_hover = solid(p.resize_hover);
 
@@ -474,4 +726,51 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = y + i64::from(m <= 2);
     (year, m as u32, d as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opaque_backdrop_keeps_every_surface_solid_and_translucent_avoids_double_stacking() {
+        let opaque = resolve_palette(
+            ThemePreset::FilesDark,
+            AccentPreset::FilesBlue,
+            true,
+            WindowBackdrop::None,
+            WindowBackdrop::DEFAULT_OPACITY,
+        );
+        assert!(!opaque.is_translucent());
+        assert_eq!(opaque.window_bg().a, 1.0);
+        assert_eq!(opaque.pane_container_bg().a, 1.0);
+        assert_eq!(opaque.canvas_bg().a, 1.0);
+        assert_eq!(opaque.sidebar_bg().a, 1.0);
+        assert_eq!(opaque.header_bg().a, 1.0);
+        assert_eq!(opaque.row_outer_bg().a, 1.0);
+
+        for mode in [
+            WindowBackdrop::Acrylic,
+            WindowBackdrop::Mica,
+            WindowBackdrop::MicaAlt,
+            WindowBackdrop::Transparent,
+        ] {
+            let glass = resolve_palette(
+                ThemePreset::FilesDark,
+                AccentPreset::FilesBlue,
+                true,
+                mode,
+                78,
+            );
+            assert!(glass.is_translucent());
+            // Wrapper containers must stay alpha=0 so child panels never double-stack opacity.
+            assert_eq!(glass.window_bg().a, 0.0);
+            assert_eq!(glass.pane_container_bg().a, 0.0);
+            assert_eq!(glass.row_outer_bg().a, 0.0);
+            // Content panels stay semi-transparent with sidebar slightly glassier than file canvas.
+            assert!(glass.canvas_bg().a > 0.2 && glass.canvas_bg().a < 1.0);
+            assert!(glass.sidebar_bg().a > 0.1 && glass.sidebar_bg().a < glass.canvas_bg().a);
+            assert!(glass.header_bg().a > 0.1 && glass.header_bg().a < glass.canvas_bg().a);
+        }
+    }
 }

@@ -15,9 +15,10 @@ use gpui_kit::{
 };
 use texplorer_core::{
     AccentPreset, IconStyle, PaneSide, SidebarSection, SizeUnit, ThemePreset, ViewMode,
+    WindowBackdrop,
 };
 use texplorer_mft::IndexServiceInstallState;
-use texplorer_platform::DefaultExplorerStatus;
+use texplorer_platform::{DefaultExplorerStatus, supports_native_mica};
 use uuid::Uuid;
 
 use crate::theme::{
@@ -553,8 +554,8 @@ fn render_settings_card(
                                             s.bg(solid(p.bg_hover))
                                         }
                                     })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.set_theme(preset, cx);
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.set_theme(preset, window, cx);
                                     }))
                                     .child(
                                         div()
@@ -642,6 +643,90 @@ fn render_settings_card(
                             }),
                         )),
                 )
+                // Window Backdrop (Acrylic / Mica / Transparency — Off by default)
+                .child({
+                    let current_backdrop = ws.settings.window_backdrop;
+                    let current_opacity = WindowBackdrop::clamp_opacity(ws.settings.backdrop_opacity);
+                    let backdrop_note: SharedString = if matches!(
+                        current_backdrop,
+                        WindowBackdrop::Mica | WindowBackdrop::MicaAlt
+                    ) && !supports_native_mica()
+                    {
+                        "Windows 10 detected: using Acrylic blur fallback for Mica.".into()
+                    } else {
+                        current_backdrop.description().into()
+                    };
+
+                    v_flex()
+                        .p_3()
+                        .gap_2p5()
+                        .border_b_1()
+                        .border_color(solid(p.border_subtle))
+                        .child(setting_label_shared(
+                            "Window Backdrop (Acrylic & Transparency)",
+                            backdrop_note,
+                            p,
+                        ))
+                        .child(h_flex().flex_wrap().gap_1p5().children(
+                            WindowBackdrop::ALL.into_iter().map(|mode| {
+                                let id: &'static str = match mode {
+                                    WindowBackdrop::None => "backdrop-none",
+                                    WindowBackdrop::Acrylic => "backdrop-acrylic",
+                                    WindowBackdrop::Mica => "backdrop-mica",
+                                    WindowBackdrop::MicaAlt => "backdrop-mica-alt",
+                                    WindowBackdrop::Transparent => "backdrop-transparent",
+                                };
+                                choice_pill(
+                                    id,
+                                    mode.label(),
+                                    current_backdrop == mode,
+                                    p,
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.set_window_backdrop(mode, window, cx);
+                                    }),
+                                )
+                            }),
+                        ))
+                        .when(current_backdrop.is_translucent(), |el| {
+                            el.child(
+                                h_flex()
+                                    .pt_1()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(setting_label(
+                                        "Surface Opacity",
+                                        "Lower values reveal more desktop blur; higher values increase text contrast.",
+                                        p,
+                                    ))
+                                    .child(h_flex().flex_shrink_0().gap_1().children(
+                                        WindowBackdrop::OPACITY_PRESETS.into_iter().map(|pct| {
+                                            let id: &'static str = match pct {
+                                                50 => "backdrop-op-50",
+                                                65 => "backdrop-op-65",
+                                                78 => "backdrop-op-78",
+                                                _ => "backdrop-op-90",
+                                            };
+                                            let label: &'static str = match pct {
+                                                50 => "50%",
+                                                65 => "65%",
+                                                78 => "78%",
+                                                _ => "90%",
+                                            };
+                                            choice_pill(
+                                                id,
+                                                label,
+                                                current_opacity == pct,
+                                                p,
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.set_backdrop_opacity(pct, cx);
+                                                }),
+                                            )
+                                        }),
+                                    )),
+                            )
+                        })
+                })
                 // File & Folder Icon Style selector
                 .child(
                     v_flex()
@@ -1557,6 +1642,8 @@ fn render_settings_card(
                             .items_center()
                             .justify_between()
                             .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
                             .child(setting_label(
                                 "Native Windows Context Menu by Default",
                                 "Swaps Right-click and Shift + Right-click on local files and folders: Right-click opens the native Windows Shell menu directly, and Shift + Right-click opens TExplorer's menu.",
@@ -1573,6 +1660,58 @@ fn render_settings_card(
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.toggle_native_context_menu_default(cx);
+                                }),
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
+                            .child(setting_label(
+                                "Instant Launch (Keep Running in System Tray)",
+                                "Closing the last window hides TExplorer in the System Tray (0% idle CPU/GPU) so Win+E and relaunches open instantaneously (~15 ms). Right-click the tray icon or press Ctrl+Q to exit.",
+                                p,
+                            ))
+                            .child(choice_pill(
+                                "win-bg-prewarm-toggle",
+                                if ws.settings.keep_running_in_background {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                ws.settings.keep_running_in_background,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_keep_running_in_background(cx);
+                                }),
+                            )),
+                    )
+                    .child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(setting_label(
+                                "Pre-warm TExplorer at Windows Sign-in",
+                                "Starts TExplorer silently hidden in the System Tray when you sign in to Windows so even your very first Win+E opens instantly.",
+                                p,
+                            ))
+                            .child(choice_pill(
+                                "win-startup-prewarm-toggle",
+                                if ws.settings.start_minimized_with_windows {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                ws.settings.start_minimized_with_windows,
+                                p,
+                                cx.listener(|this, _, window, cx| {
+                                    this.toggle_start_minimized_with_windows(window, cx);
                                 }),
                             )),
                     )

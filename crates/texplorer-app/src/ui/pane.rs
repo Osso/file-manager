@@ -32,7 +32,7 @@ pub fn render_pane(
 ) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
-        return v_flex().size_full().bg(solid(p.bg_base)).into_any_element();
+        return v_flex().size_full().bg(p.canvas_bg()).into_any_element();
     };
     let pane_ui = tab.pane_ui(side);
     let model = tab.model.pane(side);
@@ -72,7 +72,7 @@ pub fn render_pane(
             .px_2()
             .items_center()
             .rounded(px(RADIUS_ROW))
-            .bg(solid(p.bg_base))
+            .bg(p.input_bg())
             .border_1()
             .border_color(solid(p.accent_primary))
             .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
@@ -103,9 +103,9 @@ pub fn render_pane(
             .items_center()
             .overflow_x_scroll()
             .rounded(px(RADIUS_ROW))
-            .bg(solid(p.bg_base))
+            .bg(p.input_bg())
             .border_1()
-            .border_color(solid(p.border_subtle))
+            .border_color(p.border_cut())
             .cursor_text()
             .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
             .on_mouse_down(
@@ -191,7 +191,7 @@ pub fn render_pane(
             PaneSide::Right => "pane-root-right",
         })
         .size_full()
-        .bg(solid(p.bg_base))
+        .bg(p.pane_container_bg())
         .overflow_hidden()
         .on_mouse_down(
             MouseButton::Left,
@@ -236,9 +236,9 @@ pub fn render_pane(
                 .gap_1p5()
                 .flex_shrink_0()
                 .items_center()
-                .bg(solid(p.bg_surface))
+                .bg(p.chrome_bg())
                 .border_b_1()
-                .border_color(solid(p.border_subtle))
+                .border_color(p.border_cut())
                 // History & Up navigation buttons
                 .child(
                     h_flex()
@@ -302,12 +302,12 @@ pub fn render_pane(
                             .flex_shrink_0()
                             .items_center()
                             .rounded(px(RADIUS_ROW))
-                            .bg(solid(p.bg_base))
+                            .bg(p.input_bg())
                             .border_1()
                             .border_color(if filter_non_empty {
                                 solid(p.accent_primary)
                             } else {
-                                solid(p.border_subtle)
+                                p.border_cut()
                             })
                             .child(
                                 Icon::new(LucideIcon::Search)
@@ -361,9 +361,9 @@ pub fn render_pane(
                             .gap_0p5()
                             .p_0p5()
                             .rounded(px(RADIUS_CONTROL))
-                            .bg(solid(p.bg_base))
+                            .bg(p.input_bg())
                             .border_1()
-                            .border_color(solid(p.border_subtle))
+                            .border_color(p.border_cut())
                             .child(view_mode_btn(
                                 side,
                                 ViewMode::Details,
@@ -458,9 +458,9 @@ pub fn render_pane(
                     .flex_shrink_0()
                     .items_center()
                     .justify_between()
-                    .bg(solid(p.bg_surface))
+                    .bg(p.chrome_bg())
                     .border_t_1()
-                    .border_color(solid(p.border_subtle))
+                    .border_color(p.border_cut())
                     .child(
                         div()
                             .truncate()

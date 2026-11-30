@@ -287,6 +287,17 @@ impl ThumbnailCache {
         }
         drained
     }
+
+    /// Clears all cached and in-flight thumbnails and returns their GPU images for disposal
+    /// (used when hiding the pre-warmed window to the background to keep idle RAM/VRAM low).
+    pub fn clear_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
+        self.order.clear();
+        self.in_flight.clear();
+        self.entries
+            .drain()
+            .filter_map(|(_, img)| img)
+            .collect()
+    }
 }
 
 /// Converts raw top-down BGRA bytes (e.g. from Windows `IShellItemImageFactory`) into a GPUI `RenderImage`.
@@ -1146,6 +1157,8 @@ mod tests {
             ThemePreset::FilesDark,
             AccentPreset::FilesBlue,
             true,
+            texplorer_core::WindowBackdrop::None,
+            texplorer_core::WindowBackdrop::DEFAULT_OPACITY,
         );
         let src = "pub fn answer() -> u32 {\n    // comment\n    let x = \"hi\";\n    42\n}";
         let lines = highlight_code_lines(src, "rs", 50, palette);

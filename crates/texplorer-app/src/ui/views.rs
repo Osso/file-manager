@@ -224,7 +224,7 @@ pub fn render_home_view(
             PaneSide::Right => "home-view-right",
         })
         .size_full()
-        .bg(solid(p.bg_base))
+        .bg(p.canvas_bg())
         .overflow_y_scrollbar()
         .p_5()
         .gap_6()
@@ -264,11 +264,11 @@ pub fn render_home_view(
                                         .items_center()
                                         .rounded(px(RADIUS_ROW))
                                         .cursor_pointer()
-                                        .bg(solid(p.bg_surface))
+                                        .bg(p.card_bg())
                                         .border_1()
-                                        .border_color(solid(p.border_subtle))
+                                        .border_color(p.border_cut())
                                         .hover(move |s| {
-                                            s.bg(solid(p.bg_elevated))
+                                            s.bg(p.card_hover_bg())
                                                 .border_color(solid(p.border))
                                         })
                                         .on_mouse_down(
@@ -399,11 +399,11 @@ pub fn render_home_view(
                                 .gap_2()
                                 .rounded(px(RADIUS_ROW))
                                 .cursor_pointer()
-                                .bg(solid(p.bg_surface))
+                                .bg(p.card_bg())
                                 .border_1()
-                                .border_color(solid(p.border_subtle))
+                                .border_color(p.border_cut())
                                 .hover(move |s| {
-                                    s.bg(solid(p.bg_elevated)).border_color(solid(p.border))
+                                    s.bg(p.card_hover_bg()).border_color(solid(p.border))
                                 })
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -561,15 +561,15 @@ pub fn render_home_view(
                                 .items_center()
                                 .rounded(px(RADIUS_ROW))
                                 .cursor_pointer()
-                                .bg(solid(p.bg_surface))
+                                .bg(p.card_bg())
                                 .border_1()
                                 .border_color(if p2p_active {
                                     soft_tint(p.status_success, 0.42)
                                 } else {
-                                    solid(p.border_subtle)
+                                    p.border_cut()
                                 })
                                 .hover(move |s| {
-                                    s.bg(solid(p.bg_elevated)).border_color(if p2p_active {
+                                    s.bg(p.card_hover_bg()).border_color(if p2p_active {
                                         solid(p.status_success)
                                     } else {
                                         solid(p.border)
@@ -673,11 +673,11 @@ pub fn render_home_view(
                                 .items_center()
                                 .rounded(px(RADIUS_ROW))
                                 .cursor_pointer()
-                                .bg(solid(p.bg_surface))
+                                .bg(p.card_bg())
                                 .border_1()
-                                .border_color(solid(p.border_subtle))
+                                .border_color(p.border_cut())
                                 .hover(move |s| {
-                                    s.bg(solid(p.bg_elevated)).border_color(solid(p.border))
+                                    s.bg(p.card_hover_bg()).border_color(solid(p.border))
                                 })
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -775,7 +775,7 @@ pub fn render_details_view(
 
     v_flex()
         .size_full()
-        .bg(solid(p.bg_base))
+        .bg(p.canvas_bg())
         .overflow_hidden()
         .when(native_drop_active, |el| {
             el.border_1().border_color(solid(p.accent_primary))
@@ -844,9 +844,9 @@ pub fn render_details_view(
                 .pl(px(6.))
                 .pr(px(layout.gutter_w))
                 .flex_shrink_0()
-                .bg(solid(p.bg_elevated))
+                .bg(p.elevated_bg())
                 .border_b_1()
-                .border_color(solid(p.border_subtle))
+                .border_color(p.border_cut())
                 .child(
                     h_flex()
                         .w_full()
@@ -1081,9 +1081,9 @@ fn render_details_rows(
             let row_bg = if selected {
                 soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
             } else if vis_idx % 2 == 1 {
-                solid(p.bg_surface)
+                p.row_odd_bg()
             } else {
-                solid(p.bg_base)
+                p.row_even_bg()
             };
 
             let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
@@ -1117,7 +1117,7 @@ fn render_details_rows(
                     if selected {
                         s
                     } else {
-                        s.bg(solid(p.bg_hover))
+                        s.bg(p.hover_bg())
                     }
                 })
                 .when_some(drag_payload, |el, payload| {
@@ -1294,7 +1294,7 @@ fn render_details_rows(
                 .h(px(32.))
                 .pl(px(6.))
                 .pr(px(layout.gutter_w))
-                .bg(solid(p.bg_base))
+                .bg(p.row_outer_bg())
                 .child(row)
                 .into_any_element()
         })
@@ -1333,7 +1333,7 @@ pub fn render_grid_view(
 
     v_flex()
         .size_full()
-        .bg(solid(p.bg_base))
+        .bg(p.canvas_bg())
         .overflow_hidden()
         .when(native_drop_active, |el| {
             el.border_1().border_color(solid(p.accent_primary))
@@ -1590,19 +1590,19 @@ fn render_grid_rows(
                             .bg(if selected_val {
                                 soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
                             } else {
-                                solid(p.bg_surface)
+                                p.card_bg()
                             })
                             .border_1()
                             .border_color(if selected_val {
                                 solid(p.accent_primary)
                             } else {
-                                solid(p.border_subtle)
+                                p.border_cut()
                             })
                             .hover(move |s| {
                                 if selected_val {
                                     s
                                 } else {
-                                    s.bg(solid(p.bg_elevated)).border_color(solid(p.border))
+                                    s.bg(p.card_hover_bg()).border_color(solid(p.border))
                                 }
                             })
                             .when_some(drag_payload, |el, payload| {
@@ -1751,7 +1751,7 @@ pub fn render_compact_view(
 
     v_flex()
         .size_full()
-        .bg(solid(p.bg_base))
+        .bg(p.canvas_bg())
         .overflow_hidden()
         .when(native_drop_active, |el| {
             el.border_1().border_color(solid(p.accent_primary))
@@ -1934,13 +1934,13 @@ fn render_compact_rows(
                 .bg(if selected {
                     soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
                 } else {
-                    solid(p.bg_base)
+                    p.row_even_bg()
                 })
                 .hover(move |s| {
                     if selected {
                         s
                     } else {
-                        s.bg(solid(p.bg_hover))
+                        s.bg(p.hover_bg())
                     }
                 })
                 .when_some(drag_payload, |el, payload| {
@@ -2009,7 +2009,7 @@ fn render_compact_rows(
                 .h(px(28.))
                 .pl(px(6.))
                 .pr(px(LIST_MARQUEE_GUTTER_PX))
-                .bg(solid(p.bg_base))
+                .bg(p.row_outer_bg())
                 .child(row)
                 .into_any_element()
         })

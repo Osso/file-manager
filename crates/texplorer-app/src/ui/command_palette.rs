@@ -449,7 +449,7 @@ pub fn execute_palette_command(
             ws.open_settings_category(crate::ui::modals::SettingsCategory::Updates, window, cx);
             ws.check_for_updates(true, cx);
         }
-        PaletteCommand::SetTheme(theme) => ws.set_theme(theme, cx),
+        PaletteCommand::SetTheme(theme) => ws.set_theme(theme, window, cx),
         PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
     }
 }

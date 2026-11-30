@@ -6,27 +6,37 @@ mod ui;
 mod updater;
 
 use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use futures_channel::mpsc::unbounded;
+use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_util::StreamExt as _;
 use gpui_kit::{
     assets::{Assets, icon_assets},
     *,
 };
-use texplorer_core::{AppSession, AppSettings, DisplayArea, resolve_window_restore};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use texplorer_core::{
+    AppSession, AppSettings, DisplayArea, WindowBackdrop, resolve_window_restore,
+};
 use texplorer_platform::{
-    DefaultExplorerStatus, LaunchIntent, delegate_to_windows_explorer, enable_default_explorer,
-    ensure_win_e_daemon_running, is_app_instance_running, parse_cli_args,
+    DefaultExplorerStatus, LaunchIntent, TrayCommand, TrayIconGuard, delegate_to_windows_explorer,
+    enable_default_explorer, ensure_win_e_daemon_running, hide_window_hwnd,
+    is_app_instance_running, is_window_maximized_hwnd, is_window_visible_hwnd, parse_cli_args,
     query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
-    start_single_instance_server, stop_win_e_daemon, system_prefers_dark_mode,
-    try_forward_to_running_instance,
+    show_and_focus_window_hwnd, start_single_instance_server, start_system_tray, stop_win_e_daemon,
+    system_prefers_dark_mode, try_forward_to_running_instance,
 };
 
 use crate::ui::workspace::{
-    CancelOrDismiss, CloseTab, CopySelected, CreateNewFolder, CutSelected, DeletePermanent,
-    DeleteToTrash, FocusAddressBar, FocusFilter, GoBack, GoForward, GoUp, NewTab, NextTab,
-    OpenBulkRename, OpenCommandPalette, OpenGlobalSearch, OpenSettings, PasteItems, PrevTab, Quit,
-    RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems, SwitchActivePane,
-    ToggleHiddenFiles, ToggleInspector, ToggleSidebar, ToggleSplitPane, UndoActionCmd, Workspace,
+    AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CopySelected, CreateNewFolder,
+    CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar, FocusFilter, GoBack, GoForward,
+    GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenGlobalSearch, OpenSettings,
+    PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems,
+    SwitchActivePane, ToggleHiddenFiles, ToggleInspector, ToggleSidebar, ToggleSplitPane,
+    UndoActionCmd, Workspace,
 };
 
 icon_assets!(
@@ -131,6 +141,241 @@ impl AssetSource for TExplorerAssets {
     }
 }
 
+enum AppEvent {
+    ExternalIntent(LaunchIntent),
+    Tray(TrayCommand),
+    Command(AppCommand),
+}
+
+struct ManagedWindow {
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    hwnd: isize,
+    was_maximized: Rc<Cell<bool>>,
+}
+
+fn collect_display_areas(cx: &App) -> (Vec<Rc<dyn PlatformDisplay>>, Vec<DisplayArea>) {
+    let displays = cx.displays();
+    let primary_id = cx.primary_display().map(|d| d.id());
+    let display_areas = displays
+        .iter()
+        .map(|d| {
+            let b = d.bounds();
+            let vb = d.visible_bounds();
+            DisplayArea {
+                uuid: d.uuid().ok(),
+                is_primary: Some(d.id()) == primary_id,
+                x: f32::from(b.origin.x),
+                y: f32::from(b.origin.y),
+                width: f32::from(b.size.width),
+                height: f32::from(b.size.height),
+                visible_x: f32::from(vb.origin.x),
+                visible_y: f32::from(vb.origin.y),
+                visible_width: f32::from(vb.size.width),
+                visible_height: f32::from(vb.size.height),
+            }
+        })
+        .collect();
+    (displays, display_areas)
+}
+
+fn resolve_window_options(
+    session: Option<&AppSession>,
+    backdrop: WindowBackdrop,
+    start_hidden: bool,
+    cascade_offset: f32,
+    cx: &App,
+) -> (WindowOptions, bool) {
+    let (displays, display_areas) = collect_display_areas(cx);
+    let mut saved_maximized = false;
+    let (display_id, bounds) = session
+        .and_then(|s| s.window)
+        .and_then(|saved| resolve_window_restore(saved, &display_areas))
+        .map(|(idx, g)| {
+            let rect = Bounds::new(
+                point(px(g.x + cascade_offset), px(g.y + cascade_offset)),
+                size(px(g.width), px(g.height)),
+            );
+            saved_maximized = g.maximized && cascade_offset == 0.0;
+            let wb = if saved_maximized {
+                WindowBounds::Maximized(rect)
+            } else {
+                WindowBounds::Windowed(rect)
+            };
+            (Some(displays[idx].id()), wb)
+        })
+        .unwrap_or_else(|| {
+            let mut b = WindowBounds::centered(size(px(1440.), px(900.)), cx);
+            if cascade_offset > 0.0
+                && let WindowBounds::Windowed(mut r) = b
+            {
+                r.origin.x += px(cascade_offset);
+                r.origin.y += px(cascade_offset);
+                b = WindowBounds::Windowed(r);
+            }
+            (None, b)
+        });
+
+    let options = WindowOptions {
+        window_bounds: Some(bounds),
+        display_id,
+        window_background: theme::gpui_window_background(backdrop),
+        show: !start_hidden,
+        focus: !start_hidden,
+        titlebar: Some(TitlebarOptions {
+            title: Some("TExplorer".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(9.), px(9.))),
+        }),
+        app_owns_titlebar_drag: true,
+        ..Default::default()
+    };
+    (options, saved_maximized)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_workspace_window(
+    settings: AppSettings,
+    system_is_dark: bool,
+    intent: LaunchIntent,
+    session: Option<AppSession>,
+    start_hidden: bool,
+    cascade_offset: f32,
+    windows: Rc<RefCell<Vec<ManagedWindow>>>,
+    tray_guard: Rc<RefCell<Option<TrayIconGuard>>>,
+    force_quit: Arc<AtomicBool>,
+    keep_in_background: Arc<AtomicBool>,
+    cx: &mut App,
+) {
+    let initial_backdrop = settings.window_backdrop;
+    let initial_is_dark = settings.theme.resolves_dark(system_is_dark);
+    let (options, saved_maximized) = resolve_window_options(
+        session.as_ref(),
+        initial_backdrop,
+        start_hidden,
+        cascade_offset,
+        cx,
+    );
+    let was_maximized = Rc::new(Cell::new(saved_maximized));
+    let hwnd_cell = Rc::new(Cell::new(0isize));
+    let hwnd_capture = hwnd_cell.clone();
+
+    let Ok((handle, workspace)) = gpui_kit::open_window(options, cx, move |window, cx| {
+        window.set_rem_size(px(theme::UI_REM_SIZE));
+        if let Ok(wh) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(win32) = wh.as_raw()
+        {
+            hwnd_capture.set(win32.hwnd.get());
+        }
+        theme::apply_backdrop_to_window(window, initial_backdrop, initial_is_dark);
+        cx.new(|cx| {
+            Workspace::new(
+                settings,
+                system_is_dark,
+                intent,
+                session,
+                start_hidden,
+                window,
+                cx,
+            )
+        })
+    }) else {
+        return;
+    };
+
+    let hwnd = hwnd_cell.get();
+    windows.borrow_mut().push(ManagedWindow {
+        handle,
+        workspace: workspace.clone(),
+        hwnd,
+        was_maximized: was_maximized.clone(),
+    });
+
+    let windows_for_close = windows.clone();
+    let tray_for_close = tray_guard.clone();
+    let ws_for_close = workspace.clone();
+    let was_max_for_close = was_maximized.clone();
+    let _ = handle.update(cx, move |_root, window, cx| {
+        window.on_window_should_close(cx, move |window, cx| {
+            if force_quit.load(Ordering::Acquire) {
+                ws_for_close.update(cx, |ws, _| ws.save_session(Some(window)));
+                windows_for_close
+                    .borrow_mut()
+                    .retain(|w| w.handle != handle);
+                return true;
+            }
+
+            let visible_count = windows_for_close
+                .borrow()
+                .iter()
+                .filter(|w| is_window_visible_hwnd(w.hwnd))
+                .count();
+
+            // Multi-window: closing any non-last window destroys just that window normally.
+            if visible_count > 1 {
+                ws_for_close.update(cx, |ws, _| ws.save_session(Some(window)));
+                windows_for_close
+                    .borrow_mut()
+                    .retain(|w| w.handle != handle);
+                return true;
+            }
+
+            // Instant Launch: hide the last window in the System Tray (0% CPU/GPU) instead of
+            // destroying the DX12 GPU context so Win+E / relaunch opens in ~15 ms.
+            if keep_in_background.load(Ordering::Acquire) {
+                was_max_for_close.set(is_window_maximized_hwnd(hwnd));
+                ws_for_close.update(cx, |ws, cx| {
+                    ws.prepare_for_background_hide(window, cx);
+                });
+                hide_window_hwnd(hwnd);
+                return false;
+            }
+
+            ws_for_close.update(cx, |ws, _| ws.save_session(Some(window)));
+            windows_for_close
+                .borrow_mut()
+                .retain(|w| w.handle != handle);
+            *tray_for_close.borrow_mut() = None;
+            cx.quit();
+            true
+        });
+    });
+}
+
+fn spawn_tray_if_needed(
+    tray_guard: &Rc<RefCell<Option<TrayIconGuard>>>,
+    app_ev_tx: &UnboundedSender<AppEvent>,
+) {
+    if tray_guard.borrow().is_some() {
+        return;
+    }
+    let tx = app_ev_tx.clone();
+    if let Some(guard) = start_system_tray(move |cmd| {
+        let _ = tx.unbounded_send(AppEvent::Tray(cmd));
+    }) {
+        *tray_guard.borrow_mut() = Some(guard);
+    }
+}
+
+fn wake_managed_window(
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    hwnd: isize,
+    was_maximized: bool,
+    intent: Option<LaunchIntent>,
+    cx: &mut App,
+) -> bool {
+    handle
+        .update(cx, move |_root, window, cx| {
+            window.activate_window();
+            show_and_focus_window_hwnd(hwnd, was_maximized);
+            workspace.update(cx, |ws, cx| {
+                ws.on_revealed_from_background(intent, window, cx);
+            });
+        })
+        .is_ok()
+}
+
 fn main() {
     let raw_args: Vec<String> = std::env::args().skip(1).collect();
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
@@ -172,31 +417,57 @@ fn main() {
             let _ = delegate_to_windows_explorer(target);
             return;
         }
+        LaunchIntent::StartBackground => {
+            // Never launch a duplicate pre-warmed background instance.
+            if is_app_instance_running() {
+                return;
+            }
+        }
         _ => {}
     }
 
     let initial_settings = AppSettings::load();
+    let start_hidden = matches!(launch_intent, LaunchIntent::StartBackground);
     let open_new_window_for_default = matches!(launch_intent, LaunchIntent::OpenDefault)
         && initial_settings.should_win_e_open_new_window()
         && is_app_instance_running();
     let effective_new_window = force_new_window || open_new_window_for_default;
 
-    if !effective_new_window && try_forward_to_running_instance(&launch_intent) {
-        return;
+    // Always try forwarding to an already-running (or pre-warmed tray) TExplorer GPUI process
+    // over Named Pipe (<1 ms) — even for new windows — so we reuse its warm DX12 GPU context.
+    if !start_hidden {
+        let forward_intent = if effective_new_window {
+            launch_intent.clone().into_new_window()
+        } else {
+            launch_intent.clone()
+        };
+        if try_forward_to_running_instance(&forward_intent) {
+            return;
+        }
     }
 
-    let (ipc_tx, ipc_rx) = unbounded::<LaunchIntent>();
+    let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
+    let ipc_ev_tx = app_ev_tx.clone();
     let _single_instance_guard = start_single_instance_server(move |intent| {
-        let _ = ipc_tx.unbounded_send(intent);
+        let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
     });
 
-    if initial_settings.intercept_win_e
-        && (initial_settings.replace_default_explorer
-            || query_default_explorer_status() == DefaultExplorerStatus::Enabled)
-        && let Ok(exe) = std::env::current_exe()
-    {
-        let _ = ensure_win_e_daemon_running(&exe);
+    // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
+    if initial_settings.intercept_win_e {
+        let replace_default = initial_settings.replace_default_explorer;
+        std::thread::Builder::new()
+            .name("texplorer-win-e-ensure".to_string())
+            .spawn(move || {
+                if (replace_default
+                    || query_default_explorer_status() == DefaultExplorerStatus::Enabled)
+                    && let Ok(exe) = std::env::current_exe()
+                {
+                    let _ = ensure_win_e_daemon_running(&exe);
+                }
+            })
+            .ok();
     }
+
     let initial_session = if initial_settings.restore_tabs_on_startup && !effective_new_window {
         AppSession::load()
     } else {
@@ -212,8 +483,30 @@ fn main() {
                 initial_settings.theme,
                 initial_settings.accent,
                 system_is_dark,
+                initial_settings.window_backdrop,
+                initial_settings.backdrop_opacity,
             );
             theme::apply_theme(initial_palette, cx);
+
+            let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
+            let force_quit = Arc::new(AtomicBool::new(false));
+            let keep_in_background =
+                Arc::new(AtomicBool::new(initial_settings.keep_running_in_background));
+            cx.set_global(AppCommandBus {
+                tx: cmd_tx,
+                force_quit: force_quit.clone(),
+                keep_in_background: keep_in_background.clone(),
+            });
+
+            let cmd_forward_tx = app_ev_tx.clone();
+            cx.spawn(async move |_| {
+                while let Some(cmd) = cmd_rx.next().await {
+                    if cmd_forward_tx.unbounded_send(AppEvent::Command(cmd)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
 
             cx.bind_keys([
                 KeyBinding::new("ctrl-t", NewTab, Some("TExplorerWorkspace")),
@@ -253,77 +546,276 @@ fn main() {
                 KeyBinding::new("ctrl-q", Quit, Some("TExplorerWorkspace")),
             ]);
 
-            let displays = cx.displays();
-            let primary_id = cx.primary_display().map(|d| d.id());
-            let display_areas: Vec<DisplayArea> = displays
-                .iter()
-                .map(|d| {
-                    let b = d.bounds();
-                    let vb = d.visible_bounds();
-                    DisplayArea {
-                        uuid: d.uuid().ok(),
-                        is_primary: Some(d.id()) == primary_id,
-                        x: f32::from(b.origin.x),
-                        y: f32::from(b.origin.y),
-                        width: f32::from(b.size.width),
-                        height: f32::from(b.size.height),
-                        visible_x: f32::from(vb.origin.x),
-                        visible_y: f32::from(vb.origin.y),
-                        visible_width: f32::from(vb.size.width),
-                        visible_height: f32::from(vb.size.height),
-                    }
-                })
-                .collect();
+            let windows: Rc<RefCell<Vec<ManagedWindow>>> = Rc::new(RefCell::new(Vec::new()));
+            let tray_guard: Rc<RefCell<Option<TrayIconGuard>>> = Rc::new(RefCell::new(None));
 
-            let (display_id, bounds) = initial_session
-                .as_ref()
-                .and_then(|s| s.window)
-                .and_then(|saved| resolve_window_restore(saved, &display_areas))
-                .map(|(idx, g)| {
-                    let rect = Bounds::new(
-                        point(px(g.x), px(g.y)),
-                        size(px(g.width), px(g.height)),
-                    );
-                    let wb = if g.maximized {
-                        WindowBounds::Maximized(rect)
-                    } else {
-                        WindowBounds::Windowed(rect)
-                    };
-                    (Some(displays[idx].id()), wb)
-                })
-                .unwrap_or_else(|| (None, WindowBounds::centered(size(px(1440.), px(900.)), cx)));
-            let options = WindowOptions {
-                window_bounds: Some(bounds),
-                display_id,
-                titlebar: Some(TitlebarOptions {
-                    title: Some("TExplorer".into()),
-                    appears_transparent: true,
-                    traffic_light_position: Some(point(px(9.), px(9.))),
-                }),
-                app_owns_titlebar_drag: true,
-                ..Default::default()
-            };
+            if initial_settings.keep_running_in_background || start_hidden {
+                spawn_tray_if_needed(&tray_guard, &app_ev_tx);
+            }
 
-            let settings_for_window = initial_settings.clone();
-            let intent_for_window = launch_intent.clone();
-            let mut session_for_window = initial_session.clone();
-            let mut ipc_rx_opt = Some(ipc_rx);
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                window.set_rem_size(px(theme::UI_REM_SIZE));
-                let rx = ipc_rx_opt.take().expect("single window initialization");
-                let session = session_for_window.take();
-                cx.new(|cx| {
-                    Workspace::new(
-                        settings_for_window,
-                        system_is_dark,
-                        intent_for_window,
-                        session,
-                        rx,
-                        window,
-                        cx,
-                    )
-                })
+            open_workspace_window(
+                initial_settings,
+                system_is_dark,
+                launch_intent,
+                initial_session,
+                start_hidden,
+                0.0,
+                windows.clone(),
+                tray_guard.clone(),
+                force_quit.clone(),
+                keep_in_background.clone(),
+                cx,
+            );
+
+            // Process-wide event loop handling IPC wakeups (Win+E / Explorer), System Tray actions,
+            // and multi-window creation inside this single warm GPUI process.
+            let ev_windows = windows.clone();
+            let ev_tray = tray_guard.clone();
+            let ev_tx = app_ev_tx.clone();
+            let ev_force_quit = force_quit.clone();
+            let ev_keep_bg = keep_in_background.clone();
+            cx.spawn(async move |cx| {
+                while let Some(event) = app_ev_rx.next().await {
+                    cx.update(|cx| {
+                        // Drop any closed window handles before routing events.
+                        let live_windows = cx.windows();
+                        ev_windows
+                            .borrow_mut()
+                            .retain(|w| live_windows.contains(&w.handle));
+
+                        match event {
+                            AppEvent::Command(AppCommand::SyncTrayEnabled(enabled)) => {
+                                ev_keep_bg.store(enabled, Ordering::Release);
+                                if enabled {
+                                    spawn_tray_if_needed(&ev_tray, &ev_tx);
+                                } else {
+                                    *ev_tray.borrow_mut() = None;
+                                }
+                            }
+                            AppEvent::Command(AppCommand::SyncAppearance {
+                                theme,
+                                accent,
+                                backdrop,
+                                backdrop_opacity,
+                            }) => {
+                                let targets: Vec<(AnyWindowHandle, Entity<Workspace>)> = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .map(|w| (w.handle, w.workspace.clone()))
+                                    .collect();
+                                for (handle, ws) in targets {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        ws.update(cx, |ws, cx| {
+                                            ws.sync_appearance_from_sibling(
+                                                theme,
+                                                accent,
+                                                backdrop,
+                                                backdrop_opacity,
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    });
+                                }
+                            }
+                            AppEvent::Command(AppCommand::ForceQuit)
+                            | AppEvent::Tray(TrayCommand::Quit) => {
+                                ev_force_quit.store(true, Ordering::Release);
+                                let first = ev_windows
+                                    .borrow()
+                                    .first()
+                                    .map(|w| (w.handle, w.workspace.clone()));
+                                if let Some((handle, ws)) = first {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        ws.update(cx, |ws, _| ws.save_session(Some(window)));
+                                    });
+                                }
+                                *ev_tray.borrow_mut() = None;
+                                cx.quit();
+                            }
+                            AppEvent::Tray(TrayCommand::ShowOrFocus) => {
+                                let hidden = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .find(|w| !is_window_visible_hwnd(w.hwnd))
+                                    .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
+                                if let Some((handle, ws, hwnd, was_max)) = hidden {
+                                    let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
+                                } else if let Some((handle, hwnd, was_max)) = ev_windows
+                                    .borrow()
+                                    .last()
+                                    .map(|w| (w.handle, w.hwnd, w.was_maximized.get()))
+                                {
+                                    let _ = handle.update(cx, |_, window, _| {
+                                        window.activate_window();
+                                        show_and_focus_window_hwnd(hwnd, was_max);
+                                    });
+                                } else {
+                                    let settings = AppSettings::load();
+                                    let session = if settings.restore_tabs_on_startup {
+                                        AppSession::load()
+                                    } else {
+                                        None
+                                    };
+                                    open_workspace_window(
+                                        settings,
+                                        system_prefers_dark_mode(),
+                                        LaunchIntent::OpenDefault,
+                                        session,
+                                        false,
+                                        0.0,
+                                        ev_windows.clone(),
+                                        ev_tray.clone(),
+                                        ev_force_quit.clone(),
+                                        ev_keep_bg.clone(),
+                                        cx,
+                                    );
+                                }
+                            }
+                            AppEvent::Tray(TrayCommand::NewWindow) => {
+                                let (hidden, visible_count) = {
+                                    let list = ev_windows.borrow();
+                                    let hidden = list
+                                        .iter()
+                                        .find(|w| !is_window_visible_hwnd(w.hwnd))
+                                        .map(|w| {
+                                            (
+                                                w.handle,
+                                                w.workspace.clone(),
+                                                w.hwnd,
+                                                w.was_maximized.get(),
+                                            )
+                                        });
+                                    let vis = list
+                                        .iter()
+                                        .filter(|w| is_window_visible_hwnd(w.hwnd))
+                                        .count();
+                                    (hidden, vis)
+                                };
+                                if visible_count == 0
+                                    && let Some((handle, ws, hwnd, was_max)) = hidden
+                                {
+                                    let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
+                                } else {
+                                    let settings = AppSettings::load();
+                                    let offset = (visible_count as f32).min(6.0) * 28.0;
+                                    open_workspace_window(
+                                        settings,
+                                        system_prefers_dark_mode(),
+                                        LaunchIntent::OpenDefault,
+                                        None,
+                                        false,
+                                        offset,
+                                        ev_windows.clone(),
+                                        ev_tray.clone(),
+                                        ev_force_quit.clone(),
+                                        ev_keep_bg.clone(),
+                                        cx,
+                                    );
+                                }
+                            }
+                            AppEvent::ExternalIntent(intent) => {
+                                if matches!(intent, LaunchIntent::StartBackground) {
+                                    return;
+                                }
+                                let (hidden, visible_count) = {
+                                    let list = ev_windows.borrow();
+                                    let hidden = list
+                                        .iter()
+                                        .find(|w| !is_window_visible_hwnd(w.hwnd))
+                                        .map(|w| {
+                                            (
+                                                w.handle,
+                                                w.workspace.clone(),
+                                                w.hwnd,
+                                                w.was_maximized.get(),
+                                            )
+                                        });
+                                    let vis = list
+                                        .iter()
+                                        .filter(|w| is_window_visible_hwnd(w.hwnd))
+                                        .count();
+                                    (hidden, vis)
+                                };
+
+                                // Fast path #1: wake an existing pre-warmed hidden window (~15 ms).
+                                if let Some((handle, ws, hwnd, was_max)) = hidden
+                                    && (visible_count == 0
+                                        || matches!(intent, LaunchIntent::OpenNewWindow { .. }))
+                                    && wake_managed_window(
+                                        handle,
+                                        ws,
+                                        hwnd,
+                                        was_max,
+                                        Some(intent.clone()),
+                                        cx,
+                                    )
+                                {
+                                    return;
+                                }
+
+                                // Fast path #2: open an additional window inside this same warm
+                                // GPUI process (~30 ms, sharing DX12 GPU & DirectWrite fonts).
+                                if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
+                                    let settings = AppSettings::load();
+                                    let offset = (visible_count as f32).min(6.0) * 28.0;
+                                    open_workspace_window(
+                                        settings,
+                                        system_prefers_dark_mode(),
+                                        intent,
+                                        None,
+                                        false,
+                                        offset,
+                                        ev_windows.clone(),
+                                        ev_tray.clone(),
+                                        ev_force_quit.clone(),
+                                        ev_keep_bg.clone(),
+                                        cx,
+                                    );
+                                    return;
+                                }
+
+                                // Fast path #3: forward into the active visible window as a tab/navigation.
+                                let target = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .rev()
+                                    .find(|w| is_window_visible_hwnd(w.hwnd))
+                                    .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
+                                if let Some((handle, ws, hwnd, was_max)) = target {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        window.activate_window();
+                                        show_and_focus_window_hwnd(hwnd, was_max);
+                                        ws.update(cx, |ws, cx| {
+                                            ws.handle_external_intent(intent, window, cx);
+                                        });
+                                    });
+                                } else {
+                                    let settings = AppSettings::load();
+                                    let session = if settings.restore_tabs_on_startup {
+                                        AppSession::load()
+                                    } else {
+                                        None
+                                    };
+                                    open_workspace_window(
+                                        settings,
+                                        system_prefers_dark_mode(),
+                                        intent,
+                                        session,
+                                        false,
+                                        0.0,
+                                        ev_windows.clone(),
+                                        ev_tray.clone(),
+                                        ev_force_quit.clone(),
+                                        ev_keep_bg.clone(),
+                                        cx,
+                                    );
+                                }
+                            }
+                        }
+                    });
+                }
             })
-            .expect("failed to open TExplorer window");
+            .detach();
         });
 }
