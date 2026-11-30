@@ -193,10 +193,10 @@ impl WindowBackdrop {
     ];
 
     /// Minimum surface tint opacity percentage supported by the backdrop slider.
-    pub const MIN_OPACITY: u8 = 35;
+    pub const MIN_OPACITY: u8 = 1;
 
     /// Maximum surface tint opacity percentage supported by the backdrop slider.
-    pub const MAX_OPACITY: u8 = 95;
+    pub const MAX_OPACITY: u8 = 99;
 
     /// Default surface tint opacity percentage when a translucent backdrop is active.
     pub const DEFAULT_OPACITY: u8 = 78;

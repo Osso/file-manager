@@ -6227,6 +6227,15 @@ impl Workspace {
         }
     }
 
+    pub fn finish_backdrop_opacity_drag(&mut self, cx: &mut Context<Self>) {
+        if self.backdrop_slider_dragging {
+            self.backdrop_slider_dragging = false;
+            let _ = self.settings.save();
+            self.broadcast_appearance_sync(cx);
+            cx.notify();
+        }
+    }
+
     pub fn nudge_backdrop_opacity(&mut self, delta: i16, cx: &mut Context<Self>) {
         let cur = i16::from(WindowBackdrop::clamp_opacity(self.settings.backdrop_opacity));
         let next = WindowBackdrop::clamp_opacity(

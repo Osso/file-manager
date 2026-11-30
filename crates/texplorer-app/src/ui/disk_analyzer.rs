@@ -22,7 +22,7 @@ use gpui_kit::{
     },
     div, fill, outline, point, prelude::*, px, relative, uniform_list,
 };
-use texplorer_core::{PaneSide, SizeUnit};
+use texplorer_core::{PaneSide, SizeUnit, VolumeInfo};
 use texplorer_disk::{
     DiskScanProgress, DiskScanTarget, DiskSortColumn, DiskSortSpec, DiskTree, ExtensionStat,
     NodeId, TREEMAP_LEGEND_ITEMS, TreemapLayout, VisibleRow, color_for_extension,
@@ -30,7 +30,7 @@ use texplorer_disk::{
 
 use crate::theme::{
     Palette, RADIUS_CONTROL, RADIUS_ROW, crisp_resize_handle_appearance, format_size,
-    format_timestamp, full_hit_input, soft_tint, solid,
+    format_timestamp, full_hit_input, soft_tint, solid, usage_bar_color,
 };
 use crate::ui::workspace::Workspace;
 
@@ -1131,9 +1131,9 @@ fn render_tree_header(
         .px_2()
         .flex_shrink_0()
         .items_center()
-        .bg(solid(p.bg_elevated))
+        .bg(p.elevated_bg())
         .border_b_1()
-        .border_color(solid(p.border_subtle))
+        .border_color(p.border_cut())
         .child(tree_header_cell(
             "da-hdr-name",
             "Name",
@@ -1146,7 +1146,7 @@ fn render_tree_header(
         ))
         .child(tree_header_cell(
             "da-hdr-pct",
-            "% of Parent",
+            "Usage / %",
             DiskSortColumn::PercentOfParent,
             sort,
             Some(120.),
@@ -1250,6 +1250,71 @@ fn tree_header_cell(
     })
 }
 
+fn normalize_drive_key(raw: &str) -> String {
+    raw.trim()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase()
+}
+
+fn find_volume_by_label<'a>(volumes: &'a [VolumeInfo], name: &str) -> Option<&'a VolumeInfo> {
+    let key = normalize_drive_key(name);
+    if key.is_empty() {
+        return None;
+    }
+    volumes.iter().find(|v| {
+        normalize_drive_key(&v.root_path.to_string_lossy()) == key
+            || normalize_drive_key(&v.short_name) == key
+    })
+}
+
+/// Resolves real OS disk capacity `(used_bytes, total_bytes)` for `This PC` and mounted drive
+/// rows so top-level drive bars show real capacity usage (not a misleading `100.0%` warning),
+/// while subdirectories and files return `None` to keep showing `% of Parent`.
+fn resolve_node_capacity(
+    target: Option<&DiskScanTarget>,
+    tree: &DiskTree,
+    volumes: &[VolumeInfo],
+    node_id: NodeId,
+    node_name: &str,
+    node_parent: Option<NodeId>,
+) -> Option<(u64, u64)> {
+    let root_id = tree.root;
+    if tree.is_virtual_multi_root {
+        if node_id == root_id {
+            let mut total_used = 0u64;
+            let mut total_cap = 0u64;
+            for child_id in tree.children(root_id) {
+                if let Some(child) = tree.get(child_id)
+                    && let Some(vol) = find_volume_by_label(volumes, &child.name)
+                    && vol.total_bytes > 0
+                {
+                    total_used = total_used.saturating_add(vol.used_bytes());
+                    total_cap = total_cap.saturating_add(vol.total_bytes);
+                }
+            }
+            return (total_cap > 0).then_some((total_used, total_cap));
+        }
+        if node_parent == Some(root_id) {
+            let vol = find_volume_by_label(volumes, node_name)?;
+            return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
+        }
+        return None;
+    }
+
+    if node_id == root_id {
+        if let Some(DiskScanTarget::Volume(target_vol)) = target {
+            let vol = find_volume_by_label(volumes, &target_vol.root_path.to_string_lossy())
+                .unwrap_or(target_vol);
+            return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
+        }
+        if let Some(vol) = find_volume_by_label(volumes, &tree.root_path.to_string_lossy()) {
+            return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
+        }
+    }
+
+    None
+}
+
 fn render_tree_rows(
     ws: &mut Workspace,
     range: Range<usize>,
@@ -1264,6 +1329,8 @@ fn render_tree_rows(
     let selected = da.selected_node;
     let is_multi_root = tree.is_virtual_multi_root;
     let root_id = tree.root;
+    let volumes = &ws.volumes;
+    let scan_target = da.target.as_ref();
 
     range
         .filter_map(|ix| {
@@ -1275,10 +1342,19 @@ fn render_tree_rows(
             let is_denied = node.is_access_denied();
             let is_symlink = node.is_symlink();
             let is_dir = node.is_dir();
+            let disk_capacity = resolve_node_capacity(
+                scan_target,
+                tree,
+                volumes,
+                node_id,
+                &node.name,
+                node.parent,
+            );
+            let is_single_vol_root = !is_multi_root && node_id == root_id && disk_capacity.is_some();
 
             let (icon_el, icon_color) = if is_multi_root && node_id == root_id {
                 (Icon::new(LucideIcon::Monitor), p.accent_primary)
-            } else if is_multi_root && node.parent == Some(root_id) {
+            } else if (is_multi_root && node.parent == Some(root_id)) || is_single_vol_root {
                 (Icon::new(LucideIcon::HardDrive), p.accent_primary)
             } else if is_denied {
                 (Icon::new(LucideIcon::Lock), p.status_error)
@@ -1295,7 +1371,28 @@ fn render_tree_rows(
             };
 
             let name_ss = SharedString::new(Arc::clone(&node.name));
-            let pct = row.percent_of_parent;
+            let (pct, bar_hex, capacity_subtitle): (f32, u32, Option<SharedString>) =
+                if let Some((used_bytes, total_bytes)) = disk_capacity {
+                    let frac = (used_bytes as f64 / total_bytes as f64).clamp(0.0, 1.0) as f32;
+                    let free_bytes = total_bytes.saturating_sub(used_bytes);
+                    let sub = format!(
+                        "{} / {}  •  {} free",
+                        format_size(used_bytes, unit),
+                        format_size(total_bytes, unit),
+                        format_size(free_bytes, unit),
+                    );
+                    (frac * 100.0, usage_bar_color(frac, p), Some(sub.into()))
+                } else {
+                    let parent_pct = row.percent_of_parent;
+                    let hex = if node_id == root_id {
+                        p.accent_primary
+                    } else if parent_pct >= 60.0 {
+                        p.status_warning
+                    } else {
+                        p.accent_primary
+                    };
+                    (parent_pct, hex, None)
+                };
             let pct_label: SharedString = format!("{pct:.1}%").into();
             let size_label: SharedString = format_size(node.logical_size, unit).into();
             let alloc_label: SharedString = format_size(node.allocated_size, unit).into();
@@ -1322,13 +1419,13 @@ fn render_tree_rows(
                     .items_center()
                     .bg(row_bg)
                     .border_b_1()
-                    .border_color(solid(p.border_subtle))
+                    .border_color(p.border_cut())
                     .cursor_pointer()
                     .hover(move |s| {
                         if is_selected {
                             s
                         } else {
-                            s.bg(solid(p.bg_elevated))
+                            s.bg(p.hover_bg())
                         }
                     })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -1407,20 +1504,43 @@ fn render_tree_rows(
                                     .child(icon_el.xsmall().text_color(solid(icon_color))),
                             )
                             .child(
-                                div()
+                                h_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .when(is_dir, |d| d.font_medium())
-                                    .text_color(if is_denied {
-                                        solid(p.status_error)
-                                    } else if is_hidden {
-                                        solid(p.text_muted)
-                                    } else {
-                                        solid(p.text_primary)
-                                    })
-                                    .child(name_ss),
+                                    .gap_2()
+                                    .items_center()
+                                    .overflow_hidden()
+                                    .child(
+                                        div()
+                                            .when(capacity_subtitle.is_none(), |d| {
+                                                d.flex_1().min_w_0()
+                                            })
+                                            .when(capacity_subtitle.is_some(), |d| {
+                                                d.flex_shrink_0()
+                                            })
+                                            .truncate()
+                                            .text_xs()
+                                            .when(is_dir, |d| d.font_medium())
+                                            .text_color(if is_denied {
+                                                solid(p.status_error)
+                                            } else if is_hidden {
+                                                solid(p.text_muted)
+                                            } else {
+                                                solid(p.text_primary)
+                                            })
+                                            .child(name_ss),
+                                    )
+                                    .when_some(capacity_subtitle, |el, sub| {
+                                        el.child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(11.5))
+                                                .text_color(solid(p.text_muted))
+                                                .child(sub),
+                                        )
+                                    }),
                             )
                             .when(is_denied, |el| {
                                 el.child(
@@ -1454,11 +1574,7 @@ fn render_tree_rows(
                                         div()
                                             .h_full()
                                             .w(relative((pct / 100.0).clamp(0.0, 1.0)))
-                                            .bg(solid(if pct >= 60.0 {
-                                                p.status_warning
-                                            } else {
-                                                p.accent_primary
-                                            })),
+                                            .bg(solid(bar_hex)),
                                     ),
                             )
                             .child(
@@ -2545,10 +2661,35 @@ fn render_summary_footer(
     let root = tree.get(tree.root);
     let total_logical = root.map(|r| r.logical_size).unwrap_or(0);
     let total_alloc = root.map(|r| r.allocated_size).unwrap_or(0);
+    let root_capacity = root.and_then(|r| {
+        resolve_node_capacity(
+            da.target.as_ref(),
+            tree,
+            &ws.volumes,
+            tree.root,
+            &r.name,
+            r.parent,
+        )
+    });
+    let size_summary = if let Some((used_bytes, total_bytes)) = root_capacity {
+        let free_bytes = total_bytes.saturating_sub(used_bytes);
+        let pct = (used_bytes as f64 / total_bytes as f64) * 100.0;
+        format!(
+            "{} / {} used ({pct:.1}% • {} free)  •  {} scanned",
+            format_size(used_bytes, unit),
+            format_size(total_bytes, unit),
+            format_size(free_bytes, unit),
+            format_size(total_logical, unit),
+        )
+    } else {
+        format!(
+            "{} ({} allocated)",
+            format_size(total_logical, unit),
+            format_size(total_alloc, unit),
+        )
+    };
     let summary: SharedString = format!(
-        "{} ({} allocated)  •  {} files, {} folders  •  {:.2}s ({})",
-        format_size(total_logical, unit),
-        format_size(total_alloc, unit),
+        "{size_summary}  •  {} files, {} folders  •  {:.2}s ({})",
         format_count(tree.total_files),
         format_count(tree.total_dirs),
         da.elapsed_ms as f64 / 1000.0,
@@ -2638,4 +2779,154 @@ fn format_parent_prefix(parent: &str) -> String {
     let tail_a = parts[parts.len() - 2];
     let tail_b = parts[parts.len() - 1];
     format!("{head}…{sep}{tail_a}{sep}{tail_b}{sep}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use texplorer_core::DriveKind;
+    use texplorer_disk::{NodeFlags, ScanEngineKind};
+
+    fn sample_volume(letter: &str, total_gb: u64, free_gb: u64) -> VolumeInfo {
+        let gb = 1_000_000_000u64;
+        VolumeInfo {
+            root_path: PathBuf::from(format!("{letter}:\\")),
+            short_name: format!("{letter}:"),
+            label: format!("Disk {letter}"),
+            file_system: "NTFS".to_string(),
+            kind: DriveKind::Fixed,
+            total_bytes: total_gb * gb,
+            free_bytes: free_gb * gb,
+        }
+    }
+
+    #[test]
+    fn resolve_node_capacity_multi_root_sums_scanned_drives_and_skips_subfolders() {
+        let mut tree = DiskTree::new_root(
+            "This PC",
+            PathBuf::new(),
+            true,
+            ScanEngineKind::Hybrid,
+        );
+        let c_id = tree.add_node(tree.root, "C:\\", 0, 0, 0, NodeFlags::DIR);
+        let e_id = tree.add_node(tree.root, "E:\\", 0, 0, 0, NodeFlags::DIR);
+        let users_id = tree.add_node(c_id, "Users", 0, 0, 0, NodeFlags::DIR);
+
+        let volumes = vec![
+            sample_volume("C", 1000, 600), // 400 GB used / 1000 GB total
+            sample_volume("E", 2000, 1200), // 800 GB used / 2000 GB total
+            sample_volume("Z", 500, 100), // not in tree — must not inflate This PC total
+        ];
+        let target = DiskScanTarget::AllFixedDrives;
+
+        // `This PC` sums only the scanned drives in the tree (C + E = 1200 / 3000 GB).
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&target),
+                &tree,
+                &volumes,
+                tree.root,
+                "This PC",
+                None,
+            ),
+            Some((1_200_000_000_000, 3_000_000_000_000))
+        );
+
+        // Drive rows match their OS volume capacity.
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&target),
+                &tree,
+                &volumes,
+                c_id,
+                "C:\\",
+                Some(tree.root),
+            ),
+            Some((400_000_000_000, 1_000_000_000_000))
+        );
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&target),
+                &tree,
+                &volumes,
+                e_id,
+                "E:\\",
+                Some(tree.root),
+            ),
+            Some((800_000_000_000, 2_000_000_000_000))
+        );
+
+        // Subfolders return None so they continue showing `% of Parent`.
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&target),
+                &tree,
+                &volumes,
+                users_id,
+                "Users",
+                Some(c_id),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn resolve_node_capacity_single_volume_root_uses_live_volume_and_skips_folders() {
+        let stale_c = sample_volume("C", 1000, 500);
+        let live_c = sample_volume("C", 1000, 620); // 380 GB used / 1000 GB total
+        let volumes = vec![live_c.clone()];
+
+        let mut vol_tree = DiskTree::new_root(
+            "C:\\",
+            PathBuf::from("C:\\"),
+            false,
+            ScanEngineKind::NtfsMft,
+        );
+        let games_id = vol_tree.add_node(vol_tree.root, "Games", 0, 0, 0, NodeFlags::DIR);
+        let vol_target = DiskScanTarget::Volume(stale_c);
+
+        // Root prefers live OS volume capacity over stale scan-time snapshot.
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&vol_target),
+                &vol_tree,
+                &volumes,
+                vol_tree.root,
+                "C:\\",
+                None,
+            ),
+            Some((380_000_000_000, 1_000_000_000_000))
+        );
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&vol_target),
+                &vol_tree,
+                &volumes,
+                games_id,
+                "Games",
+                Some(vol_tree.root),
+            ),
+            None
+        );
+
+        // Arbitrary subfolder scan has no drive capacity override.
+        let folder_tree = DiskTree::new_root(
+            "Projects",
+            PathBuf::from("C:\\Users\\demo\\Projects"),
+            false,
+            ScanEngineKind::ParallelWalk,
+        );
+        let folder_target = DiskScanTarget::Folder(PathBuf::from("C:\\Users\\demo\\Projects"));
+        assert_eq!(
+            resolve_node_capacity(
+                Some(&folder_target),
+                &folder_tree,
+                &volumes,
+                folder_tree.root,
+                "Projects",
+                None,
+            ),
+            None
+        );
+    }
 }
