@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    Context, Entity, MouseButton, MouseDownEvent, ScrollDelta, ScrollEvent, SharedString,
+    Context, DragMoveEvent, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Render, ScrollDelta,
+    ScrollEvent, SharedString, Window,
     assets::IconName as LucideIcon,
     canvas,
     component::{
@@ -33,6 +34,20 @@ use crate::ui::sidebar::{
 };
 use crate::ui::workspace::Workspace;
 use crate::updater::{CURRENT_VERSION, UpdateState, format_download_bytes};
+
+/// Drag token for smooth pointer-captured dragging of the Surface Opacity slider
+/// (uses GPUI's `DispatchPhase::Capture` `on_drag_move`, immune to modal `.occlude()`).
+#[derive(Clone)]
+struct DragBackdropOpacity;
+
+/// Invisible drag ghost so dragging the slider moves only the thumb smoothly.
+struct EmptySliderDragView;
+
+impl Render for EmptySliderDragView {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
 
 /// Active navigation section in the left rail of the Settings modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -743,10 +758,50 @@ fn render_settings_card(
                                                              ev: &MouseDownEvent,
                                                              _,
                                                              cx| {
-                                                                cx.stop_propagation();
                                                                 this.set_backdrop_opacity_from_position(
                                                                     ev.position.x,
                                                                     true,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ),
+                                                    )
+                                                    .on_drag(
+                                                        DragBackdropOpacity,
+                                                        |_, _, _, cx| {
+                                                            cx.stop_propagation();
+                                                            cx.new(|_| EmptySliderDragView)
+                                                        },
+                                                    )
+                                                    .on_drag_move::<DragBackdropOpacity>(
+                                                        cx.listener(
+                                                            |this,
+                                                             ev: &DragMoveEvent<DragBackdropOpacity>,
+                                                             _,
+                                                             cx| {
+                                                                this.set_backdrop_opacity_from_position(
+                                                                    ev.event.position.x,
+                                                                    true,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ),
+                                                    )
+                                                    .on_mouse_up(
+                                                        MouseButton::Left,
+                                                        cx.listener(
+                                                            |this, _: &MouseUpEvent, _, cx| {
+                                                                this.finish_backdrop_opacity_drag(
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ),
+                                                    )
+                                                    .on_mouse_up_out(
+                                                        MouseButton::Left,
+                                                        cx.listener(
+                                                            |this, _: &MouseUpEvent, _, cx| {
+                                                                this.finish_backdrop_opacity_drag(
                                                                     cx,
                                                                 );
                                                             },
