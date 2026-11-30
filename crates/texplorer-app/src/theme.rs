@@ -69,8 +69,16 @@ impl Palette {
         self.backdrop.is_translucent()
     }
 
+    /// Smoothly scales a normalized opacity `base` (`0.0..=1.0`) by `factor` in the middle
+    /// while hitting exact `0.0` at `0%` and exact `1.0` at `100%` with no sudden jump.
+    #[inline]
+    fn scale_surface_alpha(base: f32, factor: f32) -> f32 {
+        let b = base.clamp(0.0, 1.0);
+        (b * (factor + (1.0 - factor) * b)).clamp(0.0, 1.0)
+    }
+
     /// Per-backdrop tint scale calibrated so Acrylic, Mica, Mica Alt, and Transparent each
-    /// balance desktop glass clarity with sharp text legibility across the full 1%–99% range.
+    /// balance desktop glass clarity with sharp text legibility across the full 0%–100% range.
     #[inline]
     fn backdrop_tint_base(self) -> f32 {
         let user = f32::from(WindowBackdrop::clamp_opacity(self.backdrop_opacity)) / 100.0;
@@ -81,7 +89,7 @@ impl Palette {
             WindowBackdrop::MicaAlt => 0.74,
             WindowBackdrop::Transparent => 1.0,
         };
-        (user * mode_scale).clamp(0.01, 0.99)
+        Self::scale_surface_alpha(user, mode_scale)
     }
 
     /// Root window canvas background: solid when opaque, fully transparent when translucent
@@ -112,7 +120,7 @@ impl Palette {
         if self.is_translucent() {
             soft_tint(
                 self.bg_elevated,
-                (self.backdrop_tint_base() * 0.72).clamp(0.01, 0.98),
+                Self::scale_surface_alpha(self.backdrop_tint_base(), 0.72),
             )
         } else {
             solid(self.bg_elevated)
@@ -125,7 +133,7 @@ impl Palette {
         if self.is_translucent() {
             soft_tint(
                 self.bg_surface,
-                (self.backdrop_tint_base() * 0.76).clamp(0.01, 0.98),
+                Self::scale_surface_alpha(self.backdrop_tint_base(), 0.76),
             )
         } else {
             solid(self.bg_surface)
@@ -138,7 +146,7 @@ impl Palette {
         if self.is_translucent() {
             soft_tint(
                 self.bg_surface,
-                (self.backdrop_tint_base() * 0.86).clamp(0.01, 0.99),
+                Self::scale_surface_alpha(self.backdrop_tint_base(), 0.86),
             )
         } else {
             solid(self.bg_surface)
@@ -149,7 +157,7 @@ impl Palette {
     #[inline]
     pub fn canvas_bg(self) -> Hsla {
         if self.is_translucent() {
-            soft_tint(self.bg_base, self.backdrop_tint_base().clamp(0.01, 0.99))
+            soft_tint(self.bg_base, self.backdrop_tint_base())
         } else {
             solid(self.bg_base)
         }
@@ -161,7 +169,7 @@ impl Palette {
         if self.is_translucent() {
             soft_tint(
                 self.bg_elevated,
-                (self.backdrop_tint_base() * 0.92).clamp(0.01, 0.99),
+                Self::scale_surface_alpha(self.backdrop_tint_base(), 0.92),
             )
         } else {
             solid(self.bg_elevated)
@@ -175,7 +183,7 @@ impl Palette {
             let scale = if self.is_dark { 0.56 } else { 0.72 };
             soft_tint(
                 self.bg_surface,
-                (self.backdrop_tint_base() * scale).clamp(0.04, 0.92),
+                Self::scale_surface_alpha(self.backdrop_tint_base(), scale),
             )
         } else {
             solid(self.bg_surface)
@@ -774,22 +782,33 @@ mod tests {
             assert!(glass.header_bg().a > 0.1 && glass.header_bg().a < glass.canvas_bg().a);
         }
 
-        let ultra_clear = resolve_palette(
-            ThemePreset::FilesDark,
-            AccentPreset::FilesBlue,
-            true,
+        for mode in [
             WindowBackdrop::Acrylic,
-            1,
-        );
-        assert!(ultra_clear.canvas_bg().a <= 0.02);
+            WindowBackdrop::Mica,
+            WindowBackdrop::MicaAlt,
+            WindowBackdrop::Transparent,
+        ] {
+            let fully_clear = resolve_palette(
+                ThemePreset::FilesDark,
+                AccentPreset::FilesBlue,
+                true,
+                mode,
+                0,
+            );
+            assert_eq!(fully_clear.canvas_bg().a, 0.0);
+            assert_eq!(fully_clear.sidebar_bg().a, 0.0);
+            assert_eq!(fully_clear.header_bg().a, 0.0);
 
-        let nearly_solid = resolve_palette(
-            ThemePreset::FilesDark,
-            AccentPreset::FilesBlue,
-            true,
-            WindowBackdrop::Acrylic,
-            99,
-        );
-        assert!(nearly_solid.canvas_bg().a >= 0.98);
+            let fully_solid = resolve_palette(
+                ThemePreset::FilesDark,
+                AccentPreset::FilesBlue,
+                true,
+                mode,
+                100,
+            );
+            assert_eq!(fully_solid.canvas_bg().a, 1.0);
+            assert_eq!(fully_solid.sidebar_bg().a, 1.0);
+            assert_eq!(fully_solid.header_bg().a, 1.0);
+        }
     }
 }
