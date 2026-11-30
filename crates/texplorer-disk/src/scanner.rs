@@ -213,8 +213,7 @@ where
                 elapsed_ms: started.elapsed().as_millis() as u64,
             }));
             if let Ok(entries) = scan_volume_mft_entries(drive_letter, cancel) {
-                let cluster = cluster_size_for_path(path);
-                return Ok(build_tree_from_raw_mft(path, drive_letter, entries, cluster));
+                return Ok(build_tree_from_raw_mft(path, drive_letter, entries));
             }
         }
     }
@@ -369,12 +368,10 @@ where
             elapsed_ms: started.elapsed().as_millis() as u64,
         }));
         if let Ok(entries) = scan_volume_mft_entries(drive_letter, cancel) {
-            let cluster = cluster_size_for_path(&vol.root_path);
             return Some(build_tree_from_raw_mft(
                 &vol.root_path,
                 drive_letter,
                 entries,
-                cluster,
             ));
         }
     }
@@ -465,9 +462,7 @@ fn build_tree_from_raw_mft(
     root_path: &Path,
     drive_letter: char,
     entries: Vec<texplorer_mft::mft_raw::MergedMftEntry>,
-    cluster_size: u64,
 ) -> DiskTree {
-    let cluster = cluster_size.max(512);
     let root_name = format!("{}:\\", drive_letter.to_ascii_uppercase());
     let mut tree = DiskTree::new_root(
         root_name,
@@ -513,13 +508,7 @@ fn build_tree_from_raw_mft(
             let (logical, allocated) = if is_dir || is_sym || e.size == 0 {
                 (0, 0)
             } else {
-                let rem = e.size % cluster;
-                let alloc = if rem == 0 {
-                    e.size
-                } else {
-                    e.size.saturating_add(cluster - rem)
-                };
-                (e.size, alloc)
+                (e.size, e.allocated_size)
             };
             let nid = tree.add_node(
                 parent_id,
@@ -997,6 +986,10 @@ fn read_dir_full_info_batch(
                 let attrs = info.FileAttributes;
                 let is_dir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 let is_reparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+                let is_wof = !is_dir && is_reparse && info.EaSize == IO_REPARSE_TAG_WOF;
+                let is_cloud_placeholder = (attrs
+                    & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN))
+                    != 0;
 
                 let mut flags = NodeFlags::empty();
                 if is_dir {
@@ -1008,10 +1001,10 @@ fn read_dir_full_info_batch(
                 if (attrs & FILE_ATTRIBUTE_SYSTEM) != 0 {
                     flags |= NodeFlags::SYSTEM;
                 }
-                if is_reparse {
+                if is_reparse && !is_wof {
                     flags |= NodeFlags::REPARSE | NodeFlags::SYMLINK;
                 }
-                if (attrs & FILE_ATTRIBUTE_COMPRESSED) != 0 {
+                if (attrs & FILE_ATTRIBUTE_COMPRESSED) != 0 || is_wof {
                     flags |= NodeFlags::COMPRESSED;
                 }
                 if (attrs & FILE_ATTRIBUTE_SPARSE_FILE) != 0 {
@@ -1038,8 +1031,22 @@ fn read_dir_full_info_batch(
                 } else {
                     let logical_size = info.EndOfFile.max(0) as u64;
                     let raw_alloc = info.AllocationSize.max(0) as u64;
-                    let allocated_size = if is_reparse || logical_size == 0 {
+                    let allocated_size = if logical_size == 0
+                        || is_cloud_placeholder
+                        || (is_reparse && !is_wof)
+                    {
                         0
+                    } else if is_wof || flags.intersects(NodeFlags::COMPRESSED | NodeFlags::SPARSE)
+                    {
+                        get_compressed_file_size_on_disk(&dir_path.join(&name)).unwrap_or_else(
+                            || {
+                                if raw_alloc > 0 {
+                                    raw_alloc
+                                } else {
+                                    round_up_cluster(logical_size, cluster_size)
+                                }
+                            },
+                        )
                     } else if raw_alloc > 0 {
                         raw_alloc
                     } else if logical_size >= cluster_size {
@@ -1156,6 +1163,10 @@ fn read_dir_find_first_fallback(
             let attrs = find_data.dwFileAttributes;
             let is_dir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
             let is_reparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            let is_wof = !is_dir && is_reparse && find_data.dwReserved0 == IO_REPARSE_TAG_WOF;
+            let is_cloud_placeholder = (attrs
+                & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN))
+                != 0;
 
             let mut flags = NodeFlags::empty();
             if is_dir {
@@ -1167,10 +1178,10 @@ fn read_dir_find_first_fallback(
             if (attrs & FILE_ATTRIBUTE_SYSTEM) != 0 {
                 flags |= NodeFlags::SYSTEM;
             }
-            if is_reparse {
+            if is_reparse && !is_wof {
                 flags |= NodeFlags::REPARSE | NodeFlags::SYMLINK;
             }
-            if (attrs & FILE_ATTRIBUTE_COMPRESSED) != 0 {
+            if (attrs & FILE_ATTRIBUTE_COMPRESSED) != 0 || is_wof {
                 flags |= NodeFlags::COMPRESSED;
             }
             if (attrs & FILE_ATTRIBUTE_SPARSE_FILE) != 0 {
@@ -1200,8 +1211,14 @@ fn read_dir_find_first_fallback(
             } else {
                 let logical_size = ((u64::from(find_data.nFileSizeHigh)) << 32)
                     | u64::from(find_data.nFileSizeLow);
-                let allocated_size = if is_reparse || logical_size == 0 {
+                let allocated_size = if logical_size == 0
+                    || is_cloud_placeholder
+                    || (is_reparse && !is_wof)
+                {
                     0
+                } else if is_wof || flags.intersects(NodeFlags::COMPRESSED | NodeFlags::SPARSE) {
+                    get_compressed_file_size_on_disk(&dir_path.join(&name))
+                        .unwrap_or_else(|| round_up_cluster(logical_size, cluster_size))
                 } else {
                     round_up_cluster(logical_size, cluster_size)
                 };
@@ -1236,6 +1253,37 @@ fn read_dir_find_first_fallback(
         local_dirs,
         access_denied: false,
     }
+}
+
+#[cfg(target_os = "windows")]
+const IO_REPARSE_TAG_WOF: u32 = 0x8000_0017;
+
+#[cfg(target_os = "windows")]
+const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
+
+#[cfg(target_os = "windows")]
+const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+
+/// Queries the true physical byte size occupied on disk via `GetCompressedFileSizeW`.
+/// Only called on files flagged as NTFS-compressed, sparse, or WOF/CompactOS so normal
+/// file enumeration stays zero-syscall per file.
+#[cfg(target_os = "windows")]
+fn get_compressed_file_size_on_disk(path: &Path) -> Option<u64> {
+    use windows_sys::Win32::Foundation::{ERROR_SUCCESS, GetLastError};
+    use windows_sys::Win32::Storage::FileSystem::{GetCompressedFileSizeW, INVALID_FILE_SIZE};
+
+    let extended = make_win32_extended_path(path);
+    let mut wide: Vec<u16> = extended.encode_utf16().collect();
+    wide.push(0);
+    let mut high: u32 = 0;
+    let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+    if low == INVALID_FILE_SIZE {
+        let err = unsafe { GetLastError() };
+        if err != ERROR_SUCCESS {
+            return None;
+        }
+    }
+    Some((u64::from(high) << 32) | u64::from(low))
 }
 
 #[cfg(target_os = "windows")]

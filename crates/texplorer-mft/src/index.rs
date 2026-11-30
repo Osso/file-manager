@@ -12,7 +12,7 @@ use crate::protocol::{
 use crate::query::{ParsedQuery, QueryCandidate, parse_query};
 use crate::usn::UsnDelta;
 
-/// Compact node entry (~40 bytes + shared arena name slice).
+/// Compact node entry (~48 bytes + shared arena name slice).
 #[derive(Debug, Clone, Copy)]
 pub struct MftNode {
     pub parent_ref: u64,
@@ -21,6 +21,8 @@ pub struct MftNode {
     pub lower_offset: u32,
     pub lower_len: u16,
     pub size: u64,
+    /// Real physical bytes allocated on disk (`u64::MAX` = not yet queried, fall back to cluster-aligned `size`).
+    pub allocated_size: u64,
     pub modified_secs: i64,
     pub flags: u16,
 }
@@ -82,6 +84,7 @@ impl VolumeIndex {
             &root_name,
             0,
             0,
+            0,
             FLAG_IS_DIR,
         );
         idx.nodes.insert(NTFS_ROOT_RECORD_ID, root_node);
@@ -100,6 +103,7 @@ impl VolumeIndex {
                 entry.parent_ref,
                 &entry.name,
                 entry.size,
+                entry.allocated_size,
                 entry.modified_secs,
                 entry.flags,
             );
@@ -119,6 +123,7 @@ impl VolumeIndex {
         parent_ref: u64,
         name: &str,
         size: u64,
+        allocated_size: u64,
         modified_secs: i64,
         flags: u16,
     ) -> MftNode {
@@ -138,6 +143,7 @@ impl VolumeIndex {
             lower_offset,
             lower_len,
             size,
+            allocated_size,
             modified_secs,
             flags,
         }
@@ -304,6 +310,7 @@ impl VolumeIndex {
             UsnDelta::UpdateMetadata {
                 file_ref,
                 size,
+                allocated_size,
                 modified_secs,
             } => {
                 let Some(node) = self.nodes.get_mut(&file_ref) else {
@@ -316,6 +323,7 @@ impl VolumeIndex {
                 let old_size = node.size;
                 let parent_ref = node.parent_ref;
                 node.size = size;
+                node.allocated_size = allocated_size.unwrap_or(u64::MAX);
                 if modified_secs > 0 {
                     node.modified_secs = modified_secs;
                 }
@@ -336,17 +344,22 @@ impl VolumeIndex {
                     return;
                 }
                 let existing = self.nodes.get(&file_ref).copied();
-                let resolved_size = if (flags & FLAG_IS_DIR) != 0 || (flags & FLAG_IS_SYMLINK) != 0
-                {
-                    0
-                } else {
-                    size.or_else(|| existing.map(|e| e.size)).unwrap_or(0)
-                };
+                let (resolved_size, resolved_alloc) =
+                    if (flags & FLAG_IS_DIR) != 0 || (flags & FLAG_IS_SYMLINK) != 0 {
+                        (0, 0)
+                    } else if let Some(explicit) = size {
+                        (explicit, if explicit == 0 { 0 } else { u64::MAX })
+                    } else if let Some(prev) = existing {
+                        (prev.size, prev.allocated_size)
+                    } else {
+                        (0, 0)
+                    };
 
                 let new_node = self.intern_node(
                     parent_ref,
                     &name,
                     resolved_size,
+                    resolved_alloc,
                     modified_secs,
                     flags,
                 );
@@ -539,6 +552,8 @@ impl VolumeIndex {
                 let is_symlink = node.is_symlink();
                 let (logical_size, allocated_size) = if is_dir || is_symlink || node.size == 0 {
                     (0, 0)
+                } else if node.allocated_size != u64::MAX {
+                    (node.size, node.allocated_size)
                 } else {
                     let rem = node.size % cluster;
                     let alloc = if rem == 0 {
@@ -754,6 +769,7 @@ mod tests {
                 parent_ref: NTFS_ROOT_RECORD_ID,
                 name: "Projects".to_string(),
                 size: 0,
+                allocated_size: 0,
                 modified_secs: 100,
                 flags: FLAG_IS_DIR,
             },
@@ -762,6 +778,7 @@ mod tests {
                 parent_ref: 10,
                 name: "TExplorer".to_string(),
                 size: 0,
+                allocated_size: 0,
                 modified_secs: 101,
                 flags: FLAG_IS_DIR,
             },
@@ -770,6 +787,7 @@ mod tests {
                 parent_ref: 11,
                 name: "main.rs".to_string(),
                 size: 4096,
+                allocated_size: 4096,
                 modified_secs: 200,
                 flags: 0,
             },
@@ -778,6 +796,7 @@ mod tests {
                 parent_ref: 11,
                 name: "Cargo.toml".to_string(),
                 size: 1024,
+                allocated_size: 0,
                 modified_secs: 201,
                 flags: 0,
             },
