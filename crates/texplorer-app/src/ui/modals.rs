@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    Context, Entity, MouseButton, MouseDownEvent, SharedString,
+    Context, Entity, MouseButton, MouseDownEvent, ScrollDelta, ScrollEvent, SharedString,
     assets::IconName as LucideIcon,
+    canvas,
     component::{
         Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -11,7 +12,7 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, prelude::*, px,
+    div, prelude::*, px, relative,
 };
 use texplorer_core::{
     AccentPreset, IconStyle, PaneSide, SidebarSection, SizeUnit, ThemePreset, ViewMode,
@@ -688,6 +689,14 @@ fn render_settings_card(
                             }),
                         ))
                         .when(current_backdrop.is_translucent(), |el| {
+                            let min_op = f32::from(WindowBackdrop::MIN_OPACITY);
+                            let max_op = f32::from(WindowBackdrop::MAX_OPACITY);
+                            let progress = ((f32::from(current_opacity) - min_op)
+                                / (max_op - min_op).max(1.0))
+                            .clamp(0.0, 1.0);
+                            let opacity_label: SharedString = format!("{current_opacity}%").into();
+                            let slider_bounds = ws.backdrop_slider_bounds.clone();
+
                             el.child(
                                 h_flex()
                                     .pt_1()
@@ -696,34 +705,102 @@ fn render_settings_card(
                                     .gap_3()
                                     .child(setting_label(
                                         "Surface Opacity",
-                                        "Lower values reveal more desktop blur; higher values increase text contrast.",
+                                        "Drag or scroll to tune glass clarity vs. text contrast.",
                                         p,
                                     ))
-                                    .child(h_flex().flex_shrink_0().gap_1().children(
-                                        WindowBackdrop::OPACITY_PRESETS.into_iter().map(|pct| {
-                                            let id: &'static str = match pct {
-                                                50 => "backdrop-op-50",
-                                                65 => "backdrop-op-65",
-                                                78 => "backdrop-op-78",
-                                                _ => "backdrop-op-90",
-                                            };
-                                            let label: &'static str = match pct {
-                                                50 => "50%",
-                                                65 => "65%",
-                                                78 => "78%",
-                                                _ => "90%",
-                                            };
-                                            choice_pill(
-                                                id,
-                                                label,
-                                                current_opacity == pct,
-                                                p,
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.set_backdrop_opacity(pct, cx);
-                                                }),
+                                    .child(
+                                        h_flex()
+                                            .id("backdrop-opacity-slider-wrap")
+                                            .flex_shrink_0()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                                                cx.stop_propagation();
+                                                let dy = match ev.delta {
+                                                    ScrollDelta::Lines(pt) => pt.y,
+                                                    ScrollDelta::Pixels(pt) => {
+                                                        f32::from(pt.y) / 20.0
+                                                    }
+                                                };
+                                                if dy.abs() > 0.001 {
+                                                    let step = if dy > 0.0 { 2 } else { -2 };
+                                                    this.nudge_backdrop_opacity(step, cx);
+                                                }
+                                            }))
+                                            .child(
+                                                div()
+                                                    .id("backdrop-opacity-slider")
+                                                    .w(px(164.))
+                                                    .h(px(24.))
+                                                    .relative()
+                                                    .flex()
+                                                    .items_center()
+                                                    .cursor_pointer()
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        cx.listener(
+                                                            |this,
+                                                             ev: &MouseDownEvent,
+                                                             _,
+                                                             cx| {
+                                                                cx.stop_propagation();
+                                                                this.set_backdrop_opacity_from_position(
+                                                                    ev.position.x,
+                                                                    true,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .w_full()
+                                                            .h(px(4.))
+                                                            .rounded(px(999.))
+                                                            .bg(solid(p.border))
+                                                            .overflow_hidden()
+                                                            .child(
+                                                                div()
+                                                                    .h_full()
+                                                                    .w(relative(progress))
+                                                                    .bg(solid(p.accent_primary)),
+                                                            ),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .absolute()
+                                                            .top(px(6.))
+                                                            .left(relative(progress))
+                                                            .ml(px(-6.))
+                                                            .w(px(12.))
+                                                            .h(px(12.))
+                                                            .rounded(px(999.))
+                                                            .bg(solid(p.accent_primary))
+                                                            .border_2()
+                                                            .border_color(solid(p.bg_base)),
+                                                    )
+                                                    .child(
+                                                        canvas(
+                                                            move |bounds, _, _| {
+                                                                slider_bounds.set(Some(bounds));
+                                                            },
+                                                            |_, _, _, _| {},
+                                                        )
+                                                        .absolute()
+                                                        .inset_0(),
+                                                    ),
                                             )
-                                        }),
-                                    )),
+                                            .child(
+                                                div()
+                                                    .w(px(36.))
+                                                    .text_right()
+                                                    .font_family("Consolas")
+                                                    .text_xs()
+                                                    .font_medium()
+                                                    .text_color(solid(p.text_primary))
+                                                    .child(opacity_label),
+                                            ),
+                                    ),
                             )
                         })
                 })

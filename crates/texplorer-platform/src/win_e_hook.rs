@@ -16,7 +16,8 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Foundation::{
-        BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
+        BOOL, CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT,
+        WPARAM,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
@@ -26,12 +27,13 @@ mod imp {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, CallNextHookEx, CreateWindowExW,
-        DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW, GetMessageW,
-        GetWindowThreadProcessId, HHOOK, HWND_MESSAGE, IsIconic, IsWindowVisible, IsZoomed,
-        KBDLLHOOKSTRUCT, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_RESTORE,
-        SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetForegroundWindow, SetWindowsHookExW, ShowWindow,
-        TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_CLOSE, WM_ENDSESSION,
-        WM_KEYDOWN, WM_KEYUP, WM_QUERYENDSESSION, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
+        DefWindowProcW, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowExW, GetCursorPos,
+        GetMessageW, GetWindowRect, GetWindowThreadProcessId, HHOOK, HWND_MESSAGE, IsIconic,
+        IsWindowVisible, IsZoomed, KBDLLHOOKSTRUCT, MSG, PostMessageW, PostQuitMessage,
+        RegisterClassW, SW_HIDE, SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, SetForegroundWindow,
+        SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+        WM_APP, WM_CLOSE, WM_ENDSESSION, WM_KEYDOWN, WM_KEYUP, WM_QUERYENDSESSION, WM_SYSKEYDOWN,
+        WM_SYSKEYUP, WNDCLASSW,
     };
 
     use crate::single_instance::{
@@ -46,6 +48,7 @@ mod imp {
     const TEXPLORER_SYNTH_EXTRA_INFO: usize = 0x5445_5850;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const WM_MOUSELEAVE_MSG: u32 = 0x02A3;
 
     static DAEMON_HWND: AtomicIsize = AtomicIsize::new(0);
     static SWALLOWED_E: AtomicBool = AtomicBool::new(false);
@@ -123,11 +126,14 @@ mod imp {
         }
     }
 
-    /// Hides a specific top-level Win32 window without destroying its GPUI/DX12 context.
+    /// Hides a specific top-level Win32 window without destroying its GPUI/DX12 context,
+    /// and posts `WM_MOUSELEAVE` so GPUI clears any stuck hover state (e.g. the Close button).
     pub fn hide_window_hwnd(hwnd: isize) {
         if hwnd != 0 {
             unsafe {
-                let _ = ShowWindow(hwnd as HWND, SW_HIDE);
+                let h = hwnd as HWND;
+                let _ = ShowWindow(h, SW_HIDE);
+                let _ = PostMessageW(h, WM_MOUSELEAVE_MSG, 0, 0);
             }
         }
     }
@@ -152,6 +158,24 @@ mod imp {
             }
             let _ = BringWindowToTop(h);
             let _ = SetForegroundWindow(h);
+
+            // If the live cursor is outside the revealed window, ensure hover state is cleared.
+            let mut pt = POINT { x: 0, y: 0 };
+            let mut rect = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetCursorPos(&mut pt) != 0 && GetWindowRect(h, &mut rect) != 0 {
+                let inside = pt.x >= rect.left
+                    && pt.x < rect.right
+                    && pt.y >= rect.top
+                    && pt.y < rect.bottom;
+                if !inside {
+                    let _ = PostMessageW(h, WM_MOUSELEAVE_MSG, 0, 0);
+                }
+            }
         }
     }
 
