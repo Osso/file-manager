@@ -2,12 +2,13 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 
 use gpui_kit::{
-    App, Axis, ElementId, Entity, Hsla, MouseButton,
+    AnyView, App, Axis, ElementId, Entity, Hsla, MouseButton, SharedString, Window,
     assets::IconName as LucideIcon,
     base::{ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState},
     component::{
         Theme, ThemeMode,
         input::{Input, InputState},
+        tooltip::Tooltip,
     },
     div, hsla,
     prelude::*,
@@ -182,6 +183,13 @@ pub fn solid(hex: u32) -> Hsla {
 pub fn soft_tint(hex: u32, alpha: f32) -> Hsla {
     let base: Hsla = rgb(hex).into();
     hsla(base.h, base.s, base.l, alpha)
+}
+
+/// Builds a `gpui-kit` `Tooltip` showing a full path, clamped to the current window width so
+/// long paths remain readable even when the window is narrowed.
+pub fn path_tooltip(path: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
+    let max_w = (f32::from(window.viewport_size().width) - 40.0).clamp(180.0, 680.0);
+    Tooltip::new(path).max_w(px(max_w)).build(window, cx)
 }
 
 /// Crisp 1px flat panel cut divider at rest; expands cleanly to 2px on hover or drag.

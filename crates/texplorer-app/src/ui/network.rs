@@ -70,6 +70,7 @@ pub struct ActiveP2pTransferUi {
     pub current_file: String,
     pub bytes_transferred: u64,
     pub total_bytes: u64,
+    pub speed_bytes_per_sec: f64,
 }
 
 /// Renders the Connect to Server / Add Network Location modal (`SMB`, `SSH/SFTP`, `FTP`, `FTPS`).
@@ -1251,6 +1252,18 @@ fn render_p2p_transfer_card(
         format_size(xfer.bytes_transferred, unit),
         format_size(xfer.total_bytes, unit)
     );
+    let speed_label = if xfer.speed_bytes_per_sec >= 1.0 {
+        Some(format!(
+            "{}/s",
+            format_size(xfer.speed_bytes_per_sec.round() as u64, unit)
+        ))
+    } else {
+        None
+    };
+    let eta_label = format_p2p_eta(
+        xfer.total_bytes.saturating_sub(xfer.bytes_transferred),
+        xfer.speed_bytes_per_sec,
+    );
 
     v_flex()
         .id(("p2p-xfer-card", idx))
@@ -1319,11 +1332,63 @@ fn render_p2p_transfer_card(
                 ),
         )
         .child(
-            div()
-                .text_size(px(11.5))
-                .text_color(solid(p.text_muted))
-                .child(bytes_label),
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(solid(p.text_muted))
+                        .child(bytes_label),
+                )
+                .when_some(speed_label, |el, speed| {
+                    el.child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_medium()
+                                    .text_color(solid(p.text_secondary))
+                                    .child(speed),
+                            )
+                            .when_some(eta_label.clone(), |inner, eta| {
+                                inner.child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(solid(p.text_muted))
+                                        .child(format!("• {eta}")),
+                                )
+                            }),
+                    )
+                }),
         )
+}
+
+/// Formats estimated remaining transfer time (e.g. `"42s left"`, `"4m 08s left"`, `"1h 15m left"`).
+fn format_p2p_eta(remaining_bytes: u64, speed_bytes_per_sec: f64) -> Option<String> {
+    if remaining_bytes == 0 || !speed_bytes_per_sec.is_finite() || speed_bytes_per_sec < 1.0 {
+        return None;
+    }
+    let secs = (remaining_bytes as f64 / speed_bytes_per_sec).ceil() as u64;
+    if secs == 0 || secs > 99 * 86_400 {
+        return None;
+    }
+    if secs < 60 {
+        Some(format!("{secs}s left"))
+    } else if secs < 3600 {
+        let m = secs / 60;
+        let s = secs % 60;
+        Some(format!("{m}m {s:02}s left"))
+    } else {
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        Some(format!("{h}h {m:02}m left"))
+    }
 }
 
 fn render_incoming_offer_card(
@@ -1435,4 +1500,27 @@ fn labeled_input_row(
                 .border_color(solid(p.border))
                 .child(full_hit_input(hit_id, state, input)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_p2p_eta;
+
+    #[test]
+    fn formats_p2p_eta_across_seconds_minutes_and_hours() {
+        assert_eq!(format_p2p_eta(0, 10_000_000.0), None);
+        assert_eq!(format_p2p_eta(1_000, 0.0), None);
+        assert_eq!(
+            format_p2p_eta(42_000_000, 1_000_000.0).as_deref(),
+            Some("42s left")
+        );
+        assert_eq!(
+            format_p2p_eta(248_000_000, 1_000_000.0).as_deref(),
+            Some("4m 08s left")
+        );
+        assert_eq!(
+            format_p2p_eta(4_500_000_000, 1_000_000.0).as_deref(),
+            Some("1h 15m left")
+        );
+    }
 }

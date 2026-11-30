@@ -14,7 +14,7 @@ members = [
 default-members = ["crates/texplorer-app"]
 
 [workspace.package]
-version = "0.9.5"
+version = "0.9.6"
 edition = "2024"
 authors = ["Textic"]
 license = "MIT"

@@ -11,6 +11,10 @@ pub enum UndoAction {
     Rename { from: PathBuf, to: PathBuf },
     BulkRename { pairs: Vec<(PathBuf, PathBuf)> },
     Move { pairs: Vec<(PathBuf, PathBuf)> },
+    GroupIntoFolder {
+        folder: PathBuf,
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
     Copy { created: Vec<PathBuf> },
     CreateDir { path: PathBuf },
     CreateFile { path: PathBuf },
@@ -28,6 +32,13 @@ impl UndoAction {
             }
             Self::BulkRename { pairs } => format!("Bulk Rename {} item(s)", pairs.len()),
             Self::Move { pairs } => format!("Move {} item(s)", pairs.len()),
+            Self::GroupIntoFolder { folder, pairs } => {
+                let name = folder
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                format!("Group {} item(s) into \"{name}\"", pairs.len())
+            }
             Self::Copy { created } => format!("Copy {} item(s)", created.len()),
             Self::CreateDir { path } => {
                 let name = path
@@ -105,6 +116,48 @@ impl UndoAction {
                 undone.reverse();
                 Ok(Some(Self::Move { pairs: undone }))
             }
+            Self::GroupIntoFolder { folder, pairs } => {
+                let mut undone = Vec::new();
+                for (orig, dest) in pairs.iter().rev() {
+                    if !dest.exists() {
+                        continue;
+                    }
+                    if orig.exists() {
+                        return Err(format!(
+                            "Cannot undo grouping: \"{}\" already exists.",
+                            orig.display()
+                        ));
+                    }
+                    if let Some(parent) = orig.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    match std::fs::rename(dest, orig) {
+                        Ok(()) => {}
+                        Err(e)
+                            if (e.kind() == std::io::ErrorKind::PermissionDenied
+                                || e.raw_os_error() == Some(5))
+                                && !is_elevated() =>
+                        {
+                            elevated_transfer_paths(true, &[(dest.clone(), orig.clone())])
+                                .map_err(ElevatedOpError::into_message)?;
+                        }
+                        Err(_) => {
+                            copy_recursively_simple(dest, orig)?;
+                            remove_path_simple(dest)?;
+                        }
+                    }
+                    undone.push((orig.clone(), dest.clone()));
+                }
+                undone.reverse();
+                // Remove the created folder only if it is now empty (never delete newly added user files).
+                if folder.is_dir() {
+                    let _ = std::fs::remove_dir(folder);
+                }
+                Ok(Some(Self::GroupIntoFolder {
+                    folder: folder.clone(),
+                    pairs: undone,
+                }))
+            }
             Self::Copy { created } => {
                 let existing: Vec<PathBuf> =
                     created.iter().filter(|p| p.exists()).cloned().collect();
@@ -165,6 +218,26 @@ impl UndoAction {
                     }
                     if let Some(parent) = dest.parent() {
                         let _ = std::fs::create_dir_all(parent);
+                    }
+                    if std::fs::rename(orig, dest).is_err() {
+                        copy_recursively_simple(orig, dest)?;
+                        remove_path_simple(orig)?;
+                    }
+                }
+                Ok(self.clone())
+            }
+            Self::GroupIntoFolder { folder, pairs } => {
+                std::fs::create_dir_all(folder)
+                    .map_err(|e| format!("Failed to recreate folder for redo: {e}"))?;
+                for (orig, dest) in pairs {
+                    if !orig.exists() {
+                        continue;
+                    }
+                    if dest.exists() {
+                        return Err(format!(
+                            "Cannot redo grouping: \"{}\" already exists.",
+                            dest.display()
+                        ));
                     }
                     if std::fs::rename(orig, dest).is_err() {
                         copy_recursively_simple(orig, dest)?;
@@ -376,6 +449,44 @@ mod tests {
         assert!(f2.exists() && !moved.exists());
         hist.redo().unwrap();
         assert!(moved.exists() && !f2.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn undo_and_redo_group_into_folder_round_trip() {
+        let root = std::env::temp_dir().join(format!(
+            "texplorer_undo_group_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let f1 = root.join("a.txt");
+        let f2 = root.join("b.txt");
+        std::fs::write(&f1, b"1").unwrap();
+        std::fs::write(&f2, b"2").unwrap();
+
+        let grouped_dir = root.join("Grouped");
+        std::fs::create_dir(&grouped_dir).unwrap();
+        let d1 = grouped_dir.join("a.txt");
+        let d2 = grouped_dir.join("b.txt");
+        std::fs::rename(&f1, &d1).unwrap();
+        std::fs::rename(&f2, &d2).unwrap();
+
+        let mut hist = UndoHistory::default();
+        hist.push(UndoAction::GroupIntoFolder {
+            folder: grouped_dir.clone(),
+            pairs: vec![(f1.clone(), d1.clone()), (f2.clone(), d2.clone())],
+        });
+
+        hist.undo().unwrap();
+        assert!(f1.exists() && f2.exists());
+        assert!(!grouped_dir.exists());
+
+        hist.redo().unwrap();
+        assert!(grouped_dir.is_dir() && d1.exists() && d2.exists());
+        assert!(!f1.exists() && !f2.exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -104,6 +104,11 @@ pub enum ActiveModal {
 #[derive(Clone)]
 pub enum TextPromptKind {
     NewFolder { side: PaneSide, parent: PathBuf },
+    GroupIntoNewFolder {
+        side: PaneSide,
+        parent: PathBuf,
+        sources: Vec<PathBuf>,
+    },
     NewFile { side: PaneSide, parent: PathBuf },
     Rename { side: PaneSide, target: PathBuf },
     RemoteNewFolder {
@@ -129,9 +134,22 @@ pub fn render_active_modal(
         ActiveModal::TextPrompt {
             title,
             confirm_label,
+            kind,
             input,
-            ..
-        } => render_text_prompt_card(title, confirm_label, input, p, cx).into_any_element(),
+        } => {
+            let subtitle = match kind {
+                TextPromptKind::GroupIntoNewFolder { sources, .. } => {
+                    let n = sources.len();
+                    Some(if n == 1 {
+                        "Create a new folder and move 1 selected item into it.".to_string()
+                    } else {
+                        format!("Create a new folder and move {n} selected items into it.")
+                    })
+                }
+                _ => None,
+            };
+            render_text_prompt_card(title, confirm_label, subtitle, input, p, cx).into_any_element()
+        }
         ActiveModal::ConfirmPermanentDelete { paths, .. } => {
             render_delete_confirm_card(paths, p, cx).into_any_element()
         }
@@ -184,6 +202,7 @@ pub fn render_active_modal(
 fn render_text_prompt_card(
     title: &'static str,
     confirm_label: &'static str,
+    subtitle: Option<String>,
     input: &Entity<InputState>,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -228,6 +247,14 @@ fn render_text_prompt_card(
             v_flex()
                 .p_4()
                 .gap_3()
+                .when_some(subtitle, |el, text| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(solid(p.text_secondary))
+                            .child(text),
+                    )
+                })
                 .child(
                     div()
                         .w_full()
@@ -1484,6 +1511,8 @@ fn render_settings_card(
                             .items_center()
                             .justify_between()
                             .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
                             .child(setting_label(
                                 "Intercept Win+E Shortcut",
                                 "Opens TExplorer on Win+E across all Windows 10 & Windows 11 versions (including 26H2) via HKCU Shell routing and a tiny background shortcut listener (no reboot or UAC).",
@@ -1521,6 +1550,31 @@ fn render_settings_card(
                                         }),
                                     )),
                             ),
+                    )
+                    .child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(setting_label(
+                                "Native Windows Context Menu by Default",
+                                "Swaps Right-click and Shift + Right-click on local files and folders: Right-click opens the native Windows Shell menu directly, and Shift + Right-click opens TExplorer's menu.",
+                                p,
+                            ))
+                            .child(choice_pill(
+                                "win-native-ctx-toggle",
+                                if ws.settings.native_context_menu_default {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                ws.settings.native_context_menu_default,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_native_context_menu_default(cx);
+                                }),
+                            )),
                     )
                 }),
         );

@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 use texplorer_core::Location;
 
-use crate::theme::{Palette, RADIUS_CONTROL, soft_tint, solid};
+use crate::theme::{Palette, RADIUS_CONTROL, path_tooltip, soft_tint, solid};
 use crate::ui::workspace::Workspace;
 use crate::updater::UpdateState;
 
@@ -95,6 +95,8 @@ pub fn render_header(
                     .children(ws.tabs.iter().enumerate().map(|(idx, tab)| {
                         let is_active = idx == active_tab;
                         let title: SharedString = tab.model.title().into();
+                        let tab_full_path: SharedString =
+                            tab.model.active_pane_ref().location.display_path().into();
                         let is_split = tab.model.split_enabled;
                         let tab_icon = match tab.model.active_pane_ref().location {
                             Location::Home => LucideIcon::House,
@@ -114,6 +116,9 @@ pub fn render_header(
                             .items_center()
                             .rounded(px(RADIUS_CONTROL))
                             .cursor_pointer()
+                            .tooltip(move |window, cx| {
+                                path_tooltip(tab_full_path.clone(), window, cx)
+                            })
                             .bg(if is_active {
                                 solid(p.bg_base)
                             } else {

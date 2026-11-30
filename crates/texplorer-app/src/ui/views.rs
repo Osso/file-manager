@@ -522,8 +522,21 @@ pub fn render_home_view(
                             let active_count = ws.active_p2p_transfers.len();
                             let p2p_active = ws.is_p2p_active();
                             let peer_count = ws.p2p_nearby_peers.len();
+                            let total_speed_bps: f64 = ws
+                                .active_p2p_transfers
+                                .iter()
+                                .map(|t| t.speed_bytes_per_sec)
+                                .sum();
                             let subtitle: SharedString = if active_count > 0 {
-                                format!("{active_count} active encrypted transfer(s)").into()
+                                if total_speed_bps >= 1.0 {
+                                    format!(
+                                        "{active_count} active transfer(s) • {}/s",
+                                        format_size(total_speed_bps.round() as u64, unit)
+                                    )
+                                    .into()
+                                } else {
+                                    format!("{active_count} active encrypted transfer(s)").into()
+                                }
                             } else if ws.active_p2p_share.is_some() {
                                 "Sharing active • click to view code or stop".into()
                             } else if peer_count > 0 {

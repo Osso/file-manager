@@ -13,7 +13,8 @@ use gpui_kit::{
 use texplorer_core::{Location, PaneSide, ViewMode};
 
 use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, format_size, full_hit_input, soft_tint, solid,
+    Palette, RADIUS_CONTROL, RADIUS_ROW, format_size, full_hit_input, path_tooltip, soft_tint,
+    solid,
 };
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
@@ -59,7 +60,10 @@ pub fn render_pane(
         PaneSide::Right => "right",
     };
 
+    let full_path: SharedString = model.location.display_path().into();
+
     let address_bar = if editing_address {
+        let tooltip_path = full_path.clone();
         h_flex()
             .id((side_tag, 100usize))
             .flex_1()
@@ -71,6 +75,7 @@ pub fn render_pane(
             .bg(solid(p.bg_base))
             .border_1()
             .border_color(solid(p.accent_primary))
+            .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
             .child(
                 full_hit_input(
                     (side_tag, 101usize),
@@ -86,6 +91,7 @@ pub fn render_pane(
     } else {
         let crumbs = model.location.breadcrumbs();
         let last_idx = crumbs.len().saturating_sub(1);
+        let tooltip_path = full_path;
 
         h_flex()
             .id((side_tag, 102usize))
@@ -101,6 +107,7 @@ pub fn render_pane(
             .border_1()
             .border_color(solid(p.border_subtle))
             .cursor_text()
+            .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
