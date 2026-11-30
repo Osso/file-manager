@@ -165,6 +165,78 @@ impl AccentPreset {
     }
 }
 
+/// Optional window translucency and Windows DWM backdrop material.
+/// Defaults to `None` (crisp flat opaque surfaces).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WindowBackdrop {
+    /// Standard solid opaque surfaces (default).
+    #[default]
+    None,
+    /// Frosted Acrylic blur revealing live windows and desktop behind TExplorer.
+    Acrylic,
+    /// Windows 11 Mica wallpaper-tinted surface material (falls back to Acrylic on Windows 10).
+    Mica,
+    /// Windows 11 Mica Alt (tabbed-window) deeper wallpaper-tinted surface material.
+    MicaAlt,
+    /// Pure alpha transparency without background blur.
+    Transparent,
+}
+
+impl WindowBackdrop {
+    /// Ordered choices for the Settings -> Appearance selector.
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::Acrylic,
+        Self::Mica,
+        Self::MicaAlt,
+        Self::Transparent,
+    ];
+
+    /// Curated surface tint opacity presets (percentage) when translucency is enabled.
+    pub const OPACITY_PRESETS: [u8; 4] = [50, 65, 78, 90];
+
+    /// Default surface tint opacity percentage when a translucent backdrop is active.
+    pub const DEFAULT_OPACITY: u8 = 78;
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Off",
+            Self::Acrylic => "Acrylic",
+            Self::Mica => "Mica",
+            Self::MicaAlt => "Mica Alt",
+            Self::Transparent => "Transparent",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::None => "Solid flat surfaces with maximum contrast (default).",
+            Self::Acrylic => {
+                "Frosted glass blur behind the window using Windows Acrylic (smooth DWM on Win11)."
+            }
+            Self::Mica => {
+                "Subtle Windows 11 Mica material tinted by your desktop wallpaper (Acrylic fallback on Win10)."
+            }
+            Self::MicaAlt => {
+                "Richer Windows 11 Mica Alt material designed for tabbed explorer windows."
+            }
+            Self::Transparent => {
+                "Clean see-through glass tint over windows behind TExplorer without blur."
+            }
+        }
+    }
+
+    #[inline]
+    pub fn is_translucent(self) -> bool {
+        !matches!(self, Self::None)
+    }
+
+    #[inline]
+    pub fn clamp_opacity(opacity: u8) -> u8 {
+        opacity.clamp(35, 95)
+    }
+}
+
 /// Byte size formatting standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SizeUnit {
@@ -264,6 +336,8 @@ impl SidebarSection {
 pub struct AppSettings {
     pub theme: ThemePreset,
     pub accent: AccentPreset,
+    pub window_backdrop: WindowBackdrop,
+    pub backdrop_opacity: u8,
     pub icon_style: IconStyle,
     pub size_unit: SizeUnit,
     pub default_view_mode: ViewMode,
@@ -305,6 +379,8 @@ impl Default for AppSettings {
         Self {
             theme: ThemePreset::FilesSystem,
             accent: AccentPreset::FilesBlue,
+            window_backdrop: WindowBackdrop::None,
+            backdrop_opacity: WindowBackdrop::DEFAULT_OPACITY,
             icon_style: IconStyle::SystemFiles,
             size_unit: SizeUnit::Binary,
             default_view_mode: ViewMode::Details,
@@ -807,6 +883,13 @@ mod tests {
         settings.quicklook_video_muted = false;
         settings.quicklook_video_volume = 45;
         settings.pin_folder(PathBuf::from(r"X:\TExplorer"));
+
+        assert_eq!(settings.window_backdrop, WindowBackdrop::None);
+        assert!(!settings.window_backdrop.is_translucent());
+        assert_eq!(settings.backdrop_opacity, WindowBackdrop::DEFAULT_OPACITY);
+        settings.window_backdrop = WindowBackdrop::Acrylic;
+        settings.backdrop_opacity = 65;
+        assert!(settings.window_backdrop.is_translucent());
 
         let json = serde_json::to_string(&settings).unwrap();
         let parsed: AppSettings = serde_json::from_str(&json).unwrap();

@@ -1157,6 +1157,8 @@ mod tests {
             ThemePreset::FilesDark,
             AccentPreset::FilesBlue,
             true,
+            texplorer_core::WindowBackdrop::None,
+            texplorer_core::WindowBackdrop::DEFAULT_OPACITY,
         );
         let src = "pub fn answer() -> u32 {\n    // comment\n    let x = \"hi\";\n    42\n}";
         let lines = highlight_code_lines(src, "rs", 50, palette);

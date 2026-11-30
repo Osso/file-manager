@@ -18,7 +18,9 @@ use gpui_kit::{
     *,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use texplorer_core::{AppSession, AppSettings, DisplayArea, resolve_window_restore};
+use texplorer_core::{
+    AppSession, AppSettings, DisplayArea, WindowBackdrop, resolve_window_restore,
+};
 use texplorer_platform::{
     DefaultExplorerStatus, LaunchIntent, TrayCommand, TrayIconGuard, delegate_to_windows_explorer,
     enable_default_explorer, ensure_win_e_daemon_running, hide_window_hwnd,
@@ -179,6 +181,7 @@ fn collect_display_areas(cx: &App) -> (Vec<Rc<dyn PlatformDisplay>>, Vec<Display
 
 fn resolve_window_options(
     session: Option<&AppSession>,
+    backdrop: WindowBackdrop,
     start_hidden: bool,
     cascade_offset: f32,
     cx: &App,
@@ -216,6 +219,7 @@ fn resolve_window_options(
     let options = WindowOptions {
         window_bounds: Some(bounds),
         display_id,
+        window_background: theme::gpui_window_background(backdrop),
         show: !start_hidden,
         focus: !start_hidden,
         titlebar: Some(TitlebarOptions {
@@ -243,8 +247,15 @@ fn open_workspace_window(
     keep_in_background: Arc<AtomicBool>,
     cx: &mut App,
 ) {
-    let (options, saved_maximized) =
-        resolve_window_options(session.as_ref(), start_hidden, cascade_offset, cx);
+    let initial_backdrop = settings.window_backdrop;
+    let initial_is_dark = settings.theme.resolves_dark(system_is_dark);
+    let (options, saved_maximized) = resolve_window_options(
+        session.as_ref(),
+        initial_backdrop,
+        start_hidden,
+        cascade_offset,
+        cx,
+    );
     let was_maximized = Rc::new(Cell::new(saved_maximized));
     let hwnd_cell = Rc::new(Cell::new(0isize));
     let hwnd_capture = hwnd_cell.clone();
@@ -256,6 +267,7 @@ fn open_workspace_window(
         {
             hwnd_capture.set(win32.hwnd.get());
         }
+        theme::apply_backdrop_to_window(window, initial_backdrop, initial_is_dark);
         cx.new(|cx| {
             Workspace::new(
                 settings,
@@ -471,6 +483,8 @@ fn main() {
                 initial_settings.theme,
                 initial_settings.accent,
                 system_is_dark,
+                initial_settings.window_backdrop,
+                initial_settings.backdrop_opacity,
             );
             theme::apply_theme(initial_palette, cx);
 
@@ -576,6 +590,32 @@ fn main() {
                                     spawn_tray_if_needed(&ev_tray, &ev_tx);
                                 } else {
                                     *ev_tray.borrow_mut() = None;
+                                }
+                            }
+                            AppEvent::Command(AppCommand::SyncAppearance {
+                                theme,
+                                accent,
+                                backdrop,
+                                backdrop_opacity,
+                            }) => {
+                                let targets: Vec<(AnyWindowHandle, Entity<Workspace>)> = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .map(|w| (w.handle, w.workspace.clone()))
+                                    .collect();
+                                for (handle, ws) in targets {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        ws.update(cx, |ws, cx| {
+                                            ws.sync_appearance_from_sibling(
+                                                theme,
+                                                accent,
+                                                backdrop,
+                                                backdrop_opacity,
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    });
                                 }
                             }
                             AppEvent::Command(AppCommand::ForceQuit)

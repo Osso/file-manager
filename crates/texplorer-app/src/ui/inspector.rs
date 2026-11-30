@@ -44,7 +44,7 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
     v_flex()
         .id("inspector-panel")
         .size_full()
-        .bg(solid(p.bg_surface))
+        .bg(p.sidebar_bg())
         .overflow_hidden()
         .child(
             h_flex()
@@ -55,7 +55,7 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
                 .items_center()
                 .justify_between()
                 .border_b_1()
-                .border_color(solid(p.border_subtle))
+                .border_color(p.border_cut())
                 .child(
                     div()
                         .text_xs()

@@ -26,7 +26,8 @@ use texplorer_core::{
     AccentPreset, AppSession, AppSettings, FileEntry, FileKind, IconStyle, KnownFolder,
     KnownFolderKind, Location, NetworkConnection, NetworkProtocol, PaneSide, ParsedNetworkUri,
     SavedPaneState, SavedTabState, SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec,
-    SshAuthMode, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry, join_remote_path,
+    SshAuthMode, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry,
+    join_remote_path,
     normalize_remote_path, normalize_smb_share_path, parse_network_uri, sort_entries,
 };
 use texplorer_disk::{
@@ -76,7 +77,8 @@ use crate::preview::{
     raw_bgra_to_render_image, resolve_system_icon_target,
 };
 use crate::theme::{
-    Palette, RADIUS_ROW, apply_theme, crisp_resize_handle_appearance, resolve_palette, solid,
+    Palette, RADIUS_ROW, apply_backdrop_to_window, apply_theme, crisp_resize_handle_appearance,
+    resolve_palette, solid,
 };
 use crate::ui::bulk_rename::{BulkRenameState, render_bulk_rename_modal};
 use crate::ui::command_palette::{
@@ -156,6 +158,13 @@ fn tokio_runtime() -> &'static tokio::runtime::Runtime {
 pub enum AppCommand {
     /// Dynamically enables or disables the System Tray icon when the Instant Launch toggle changes.
     SyncTrayEnabled(bool),
+    /// Synchronizes theme, accent, and window backdrop across all live windows in this process.
+    SyncAppearance {
+        theme: ThemePreset,
+        accent: AccentPreset,
+        backdrop: WindowBackdrop,
+        backdrop_opacity: u8,
+    },
     /// Forces a clean exit (bypassing hide-to-tray on `on_window_should_close`).
     ForceQuit,
 }
@@ -838,6 +847,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.system_is_dark = system_prefers_dark_mode();
+        let palette = self.palette();
+        apply_backdrop_to_window(window, self.settings.window_backdrop, palette.is_dark);
         self.refresh_volumes_async();
         match intent {
             Some(LaunchIntent::OpenLocation(path))
@@ -973,12 +985,14 @@ impl Workspace {
         self.tabs.get_mut(self.active_tab_index)
     }
 
-    /// Resolves the active dynamic surface, text, accent, and syntax color palette.
+    /// Resolves the active dynamic surface, text, accent, syntax, and backdrop palette.
     pub fn palette(&self) -> Palette {
         resolve_palette(
             self.settings.theme,
             self.settings.accent,
             self.system_is_dark,
+            self.settings.window_backdrop,
+            self.settings.backdrop_opacity,
         )
     }
 
@@ -4698,10 +4712,12 @@ impl Workspace {
         self.open_settings_modal(window, cx);
     }
 
-    pub fn open_settings_modal(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_settings_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.system_is_dark = system_prefers_dark_mode();
         if self.settings.theme == ThemePreset::FilesSystem {
-            apply_theme(self.palette(), cx);
+            let p = self.palette();
+            apply_theme(p, cx);
+            apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         }
         self.default_explorer_status = query_default_explorer_status();
         self.refresh_service_status(cx);
@@ -6067,11 +6083,52 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, preset: ThemePreset, cx: &mut Context<Self>) {
+    fn broadcast_appearance_sync(&self, cx: &Context<Self>) {
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            let _ = bus.tx.unbounded_send(AppCommand::SyncAppearance {
+                theme: self.settings.theme,
+                accent: self.settings.accent,
+                backdrop: self.settings.window_backdrop,
+                backdrop_opacity: self.settings.backdrop_opacity,
+            });
+        }
+    }
+
+    pub fn sync_appearance_from_sibling(
+        &mut self,
+        theme: ThemePreset,
+        accent: AccentPreset,
+        backdrop: WindowBackdrop,
+        backdrop_opacity: u8,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped_opacity = WindowBackdrop::clamp_opacity(backdrop_opacity);
+        let changed = self.settings.theme != theme
+            || self.settings.accent != accent
+            || self.settings.window_backdrop != backdrop
+            || self.settings.backdrop_opacity != clamped_opacity;
+        if !changed {
+            return;
+        }
+        self.system_is_dark = system_prefers_dark_mode();
+        self.settings.theme = theme;
+        self.settings.accent = accent;
+        self.settings.window_backdrop = backdrop;
+        self.settings.backdrop_opacity = clamped_opacity;
+        let p = self.palette();
+        apply_backdrop_to_window(window, backdrop, p.is_dark);
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, preset: ThemePreset, window: &mut Window, cx: &mut Context<Self>) {
         self.system_is_dark = system_prefers_dark_mode();
         self.settings.theme = preset;
         let _ = self.settings.save();
-        apply_theme(self.palette(), cx);
+        let p = self.palette();
+        apply_theme(p, cx);
+        apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
+        self.broadcast_appearance_sync(cx);
         if self.settings.show_inspector || self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
@@ -6083,6 +6140,37 @@ impl Workspace {
         self.settings.accent = preset;
         let _ = self.settings.save();
         apply_theme(self.palette(), cx);
+        self.broadcast_appearance_sync(cx);
+        cx.notify();
+    }
+
+    pub fn set_window_backdrop(
+        &mut self,
+        backdrop: WindowBackdrop,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.window_backdrop == backdrop {
+            return;
+        }
+        self.settings.window_backdrop = backdrop;
+        let _ = self.settings.save();
+        let p = self.palette();
+        apply_theme(p, cx);
+        apply_backdrop_to_window(window, backdrop, p.is_dark);
+        self.broadcast_appearance_sync(cx);
+        cx.notify();
+    }
+
+    pub fn set_backdrop_opacity(&mut self, opacity: u8, cx: &mut Context<Self>) {
+        let clamped = WindowBackdrop::clamp_opacity(opacity);
+        if self.settings.backdrop_opacity == clamped {
+            return;
+        }
+        self.settings.backdrop_opacity = clamped;
+        let _ = self.settings.save();
+        apply_theme(self.palette(), cx);
+        self.broadcast_appearance_sync(cx);
         cx.notify();
     }
 
@@ -8521,7 +8609,7 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .size_full()
             .relative()
-            .bg(solid(p.bg_base))
+            .bg(p.window_bg())
             .text_color(solid(p.text_primary))
             .overflow_hidden()
             .on_key_down(cx.listener(Self::handle_key_down))

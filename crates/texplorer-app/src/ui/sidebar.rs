@@ -140,7 +140,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
     v_flex()
         .id("explorer-sidebar")
         .size_full()
-        .bg(solid(p.bg_surface))
+        .bg(p.sidebar_bg())
         .overflow_hidden()
         .on_mouse_down(
             MouseButton::Right,
@@ -170,17 +170,17 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         .rounded(px(RADIUS_CONTROL))
                         .cursor_pointer()
                         .bg(if is_home {
-                            solid(p.bg_elevated)
+                            p.card_hover_bg()
                         } else {
                             gpui_kit::transparent_black()
                         })
                         .border_1()
                         .border_color(if is_home {
-                            solid(p.border_subtle)
+                            p.border_cut()
                         } else {
                             gpui_kit::transparent_black()
                         })
-                        .hover(move |s| s.bg(solid(p.bg_elevated)))
+                        .hover(move |s| s.bg(p.hover_bg()))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.navigate_active_pane(Location::Home, window, cx);
                         }))
@@ -249,7 +249,7 @@ fn render_quick_access_section(
                     } else {
                         gpui_kit::transparent_black()
                     })
-                    .hover(move |s| s.bg(solid(p.bg_elevated)))
+                    .hover(move |s| s.bg(p.hover_bg()))
                     .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
                         cx.new(|_| SidebarDragGhost {
                             label: drag.label.clone(),
@@ -374,7 +374,7 @@ fn render_pinned_section(
                             } else {
                                 gpui_kit::transparent_black()
                             })
-                            .hover(move |s| s.bg(solid(p.bg_elevated)))
+                            .hover(move |s| s.bg(p.hover_bg()))
                             .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
                                 cx.new(|_| SidebarDragGhost {
                                     label: drag.label.clone(),
@@ -528,7 +528,7 @@ fn render_drives_section(
                     } else {
                         gpui_kit::transparent_black()
                     })
-                    .hover(move |s| s.bg(solid(p.bg_elevated)))
+                    .hover(move |s| s.bg(p.hover_bg()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -683,7 +683,7 @@ fn render_network_section(
                         .items_center()
                         .rounded(px(RADIUS_CONTROL))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(solid(p.bg_elevated)))
+                        .hover(move |s| s.bg(p.hover_bg()))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -718,7 +718,7 @@ fn render_network_section(
                         .items_center()
                         .rounded(px(RADIUS_CONTROL))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(solid(p.bg_elevated)))
+                        .hover(move |s| s.bg(p.hover_bg()))
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseDownEvent, window, cx| {
@@ -795,7 +795,7 @@ fn render_network_section(
                             .items_center()
                             .rounded(px(RADIUS_CONTROL))
                             .cursor_pointer()
-                            .hover(move |s| s.bg(solid(p.bg_elevated)))
+                            .hover(move |s| s.bg(p.hover_bg()))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -872,7 +872,7 @@ fn render_network_connection_row(
         } else {
             gpui_kit::transparent_black()
         })
-        .hover(move |s| s.bg(solid(p.bg_elevated)))
+        .hover(move |s| s.bg(p.hover_bg()))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -998,7 +998,7 @@ fn render_wsl_section(
                             } else {
                                 gpui_kit::transparent_black()
                             })
-                            .hover(move |s| s.bg(solid(p.bg_elevated)))
+                            .hover(move |s| s.bg(p.hover_bg()))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {

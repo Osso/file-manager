@@ -19,5 +19,7 @@ pub use network::{
 pub use session::{
     AppSession, DisplayArea, SavedPaneState, SavedTabState, WindowGeometry, resolve_window_restore,
 };
-pub use settings::{AccentPreset, AppSettings, IconStyle, SidebarSection, SizeUnit, ThemePreset};
+pub use settings::{
+    AccentPreset, AppSettings, IconStyle, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
+};
 pub use workspace_model::{PaneModel, PaneSide, SelectionSet, TabModel};

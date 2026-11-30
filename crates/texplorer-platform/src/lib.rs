@@ -1,5 +1,6 @@
 //! Platform abstraction and native Windows integration for T Explorer.
 
+pub mod backdrop;
 pub mod clipboard;
 pub mod com_shell;
 pub mod credentials;
@@ -21,6 +22,7 @@ pub mod volumes;
 pub mod watcher;
 pub mod win_e_hook;
 
+pub use backdrop::{apply_window_backdrop, supports_native_mica};
 pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
 pub use com_shell::{
     RawBgraImage, ShellWorker, SystemIconRequest, cursor_screen_pos, watch_file_associations,

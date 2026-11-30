@@ -43,9 +43,9 @@ pub fn render_header(
         .h(px(40.))
         .flex_shrink_0()
         .items_center()
-        .bg(solid(p.bg_elevated))
+        .bg(p.header_bg())
         .border_b_1()
-        .border_color(solid(p.border_subtle))
+        .border_color(p.border_cut())
         // Minimal text-only brand area without emblem icon (toggleable in Settings)
         .when(show_brand, |el| {
             el.child(
@@ -120,13 +120,13 @@ pub fn render_header(
                                 path_tooltip(tab_full_path.clone(), window, cx)
                             })
                             .bg(if is_active {
-                                solid(p.bg_base)
+                                p.input_bg()
                             } else {
                                 gpui_kit::transparent_black()
                             })
                             .border_1()
                             .border_color(if is_active {
-                                solid(p.border_subtle)
+                                p.border_cut()
                             } else {
                                 gpui_kit::transparent_black()
                             })
@@ -134,7 +134,7 @@ pub fn render_header(
                                 if is_active {
                                     s
                                 } else {
-                                    s.bg(solid(p.bg_hover))
+                                    s.bg(p.hover_bg())
                                 }
                             })
                             .on_mouse_down(
@@ -271,12 +271,12 @@ pub fn render_header(
                         .gap_1p5()
                         .rounded(px(RADIUS_CONTROL))
                         .cursor_pointer()
-                        .bg(solid(p.bg_base))
+                        .bg(p.input_bg())
                         .border_1()
-                        .border_color(solid(p.border_subtle))
+                        .border_color(p.border_cut())
                         .text_color(solid(p.text_secondary))
                         .hover(move |s| {
-                            s.bg(solid(p.bg_hover))
+                            s.bg(p.hover_bg())
                                 .border_color(solid(p.border))
                                 .text_color(solid(p.text_primary))
                         })
@@ -316,7 +316,7 @@ pub fn render_header(
                             if split_active {
                                 s
                             } else {
-                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                                s.bg(p.hover_bg()).text_color(solid(p.text_primary))
                             }
                         })
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -405,7 +405,7 @@ fn window_control_btn(
             if is_close {
                 s.bg(solid(p.status_error)).text_color(solid(p.danger_fg))
             } else {
-                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                s.bg(p.hover_bg()).text_color(solid(p.text_primary))
             }
         })
         .window_control_area(area)
