@@ -55,15 +55,16 @@ mod win_service {
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, ERROR_SERVICE_ALREADY_RUNNING,
         ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_EXISTS, ERROR_SERVICE_NOT_ACTIVE,
-        GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
+        ERROR_SUCCESS, GetLastError, HANDLE, INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::Security::Authorization::{
         ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
     use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_OVERLAPPED, FlushFileBuffers, GetDiskFreeSpaceW, GetDriveTypeW,
-        GetLogicalDriveStringsW, GetVolumeInformationW, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+        FILE_FLAG_OVERLAPPED, FlushFileBuffers, GetCompressedFileSizeW, GetDiskFreeSpaceW,
+        GetDriveTypeW, GetLogicalDriveStringsW, GetVolumeInformationW, INVALID_FILE_SIZE,
+        PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
     };
     use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Pipes::{
@@ -641,7 +642,7 @@ mod win_service {
                                 .collect();
                             drop(guard);
 
-                            let meta_updates: Vec<(u64, u64, i64)> = paths_to_stat
+                            let meta_updates: Vec<(u64, u64, Option<u64>, i64)> = paths_to_stat
                                 .into_par_iter()
                                 .filter_map(|(fref, path)| {
                                     let meta = std::fs::metadata(&path).ok()?;
@@ -656,17 +657,20 @@ mod win_service {
                                         })
                                         .map(|d| d.as_secs() as i64)
                                         .unwrap_or(0);
-                                    Some((fref, meta.len(), mtime))
+                                    let alloc = query_physical_allocated_size(&path);
+                                    Some((fref, meta.len(), alloc, mtime))
                                 })
                                 .collect();
                             if !meta_updates.is_empty()
                                 && let Ok(mut guard) = index.write()
                                 && let Some(vol) = guard.volumes.get_mut(&drive)
                             {
-                                for (file_ref, size, modified_secs) in meta_updates {
+                                for (file_ref, size, allocated_size, modified_secs) in meta_updates
+                                {
                                     vol.apply_usn_delta(UsnDelta::UpdateMetadata {
                                         file_ref,
                                         size,
+                                        allocated_size,
                                         modified_secs,
                                     });
                                 }
@@ -999,5 +1003,27 @@ mod win_service {
         } else {
             4096
         }
+    }
+
+    /// Queries true physical bytes on disk (accounting for NTFS compression, sparse ranges,
+    /// and WOF/CompactOS streams) for a file modified via the live USN journal.
+    fn query_physical_allocated_size(path: &str) -> Option<u64> {
+        let extended = if path.starts_with(r"\\?\") {
+            path.to_string()
+        } else if let Some(unc) = path.strip_prefix(r"\\") {
+            format!(r"\\?\UNC\{unc}")
+        } else {
+            format!(r"\\?\{path}")
+        };
+        let wide = to_wide(&extended);
+        let mut high: u32 = 0;
+        let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+        if low == INVALID_FILE_SIZE {
+            let err = unsafe { GetLastError() };
+            if err != ERROR_SUCCESS {
+                return None;
+            }
+        }
+        Some((u64::from(high) << 32) | u64::from(low))
     }
 }

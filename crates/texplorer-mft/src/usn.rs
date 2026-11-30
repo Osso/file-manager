@@ -40,6 +40,7 @@ pub enum UsnDelta {
     UpdateMetadata {
         file_ref: u64,
         size: u64,
+        allocated_size: Option<u64>,
         modified_secs: i64,
     },
 }

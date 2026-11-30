@@ -847,7 +847,8 @@ fn render_settings_card(
                                             )
                                             .child(
                                                 div()
-                                                    .w(px(36.))
+                                                    .w(px(40.))
+                                                    .flex_shrink_0()
                                                     .text_right()
                                                     .font_family("Consolas")
                                                     .text_xs()

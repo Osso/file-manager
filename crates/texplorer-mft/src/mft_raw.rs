@@ -25,6 +25,7 @@ const ATTR_END: u32 = 0xFFFF_FFFF;
 
 const ATTR_FLAG_COMPRESSED: u16 = 0x0001;
 const ATTR_FLAG_SPARSE: u16 = 0x8000;
+const IO_REPARSE_TAG_WOF: u32 = 0x8000_0017;
 
 const DOS_READONLY: u32 = 0x0001;
 const DOS_HIDDEN: u32 = 0x0002;
@@ -47,6 +48,12 @@ pub struct ParsedMftRecord {
     /// Higher is better: Win32/Win32+DOS (3) > POSIX (2) > DOS 8.3 (1) > none (0).
     pub name_priority: u8,
     pub logical_size: u64,
+    /// Real physical bytes allocated on disk (accounting for resident, sparse, NTFS-compressed,
+    /// and WOF/CompactOS streams).
+    pub allocated_size: u64,
+    /// Physical bytes allocated in the `WofCompressedData` alternate stream, if present.
+    pub wof_allocated_size: Option<u64>,
+    pub is_wof_reparse: bool,
     pub has_data_size: bool,
     pub modified_secs: i64,
     pub flags: u16,
@@ -59,6 +66,7 @@ pub struct MergedMftEntry {
     pub parent_ref: u64,
     pub name: String,
     pub size: u64,
+    pub allocated_size: u64,
     pub modified_secs: i64,
     pub flags: u16,
 }
@@ -252,6 +260,9 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
     let mut name: Option<String> = None;
     let mut name_priority: u8 = 0;
     let mut logical_size: u64 = 0;
+    let mut allocated_size: u64 = 0;
+    let mut wof_allocated_size: Option<u64> = None;
+    let mut is_wof_reparse = false;
     let mut has_data_size = false;
     let mut modified_secs: i64 = 0;
     let mut std_info_modified = false;
@@ -268,6 +279,7 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
         }
         let non_resident = rec[off + 8] != 0;
         let attr_name_len = rec[off + 9];
+        let attr_name_off = read_u16(rec, off + 10).unwrap_or(0) as usize;
         let attr_flags = read_u16(rec, off + 12).unwrap_or(0);
 
         match attr_type {
@@ -321,26 +333,92 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
                 if !non_resident && attr_len >= 24 {
                     let val_len = read_u32(rec, off + 16).unwrap_or(0) as u64;
                     logical_size = val_len;
+                    // Resident streams live inline inside the 1 KiB $MFT record (0 extra clusters).
+                    allocated_size = 0;
                     has_data_size = true;
                 } else if non_resident && attr_len >= 64 {
                     let lowest_vcn = read_u64(rec, off + 16).unwrap_or(1);
                     if lowest_vcn == 0 {
+                        let raw_alloc = read_u64(rec, off + 40).unwrap_or(0);
                         let real = read_u64(rec, off + 48).unwrap_or(0);
-                        if (attr_flags & (ATTR_FLAG_COMPRESSED | ATTR_FLAG_SPARSE)) != 0 {
+                        let run_off = read_u16(rec, off + 32).unwrap_or(0) as usize;
+                        let is_compressed_or_sparse =
+                            (attr_flags & (ATTR_FLAG_COMPRESSED | ATTR_FLAG_SPARSE)) != 0;
+                        if is_compressed_or_sparse {
                             flags |= FLAG_IS_COMPRESSED;
                         }
+                        // NTFS stores actual physical bytes on disk at offset 64 (`compressed_size`)
+                        // whenever a non-resident $DATA attribute is compressed or sparse.
+                        let physical_alloc = if is_compressed_or_sparse
+                            && run_off >= 72
+                            && attr_len >= 72
+                        {
+                            read_u64(rec, off + 64).unwrap_or(raw_alloc)
+                        } else {
+                            raw_alloc
+                        };
                         logical_size = real;
+                        allocated_size = physical_alloc;
                         has_data_size = true;
                     }
                 }
             }
+            ATTR_DATA
+                if attr_name_len == 17
+                    && (flags & FLAG_IS_DIR) == 0
+                    && is_wof_compressed_stream_name(rec, off, attr_len, attr_name_off) =>
+            {
+                if !non_resident && attr_len >= 24 {
+                    wof_allocated_size = Some(0);
+                } else if non_resident && attr_len >= 64 {
+                    let lowest_vcn = read_u64(rec, off + 16).unwrap_or(1);
+                    if lowest_vcn == 0 {
+                        let raw_alloc = read_u64(rec, off + 40).unwrap_or(0);
+                        let run_off = read_u16(rec, off + 32).unwrap_or(0) as usize;
+                        let is_compressed_or_sparse =
+                            (attr_flags & (ATTR_FLAG_COMPRESSED | ATTR_FLAG_SPARSE)) != 0;
+                        let physical_alloc = if is_compressed_or_sparse
+                            && run_off >= 72
+                            && attr_len >= 72
+                        {
+                            read_u64(rec, off + 64).unwrap_or(raw_alloc)
+                        } else {
+                            raw_alloc
+                        };
+                        wof_allocated_size = Some(physical_alloc);
+                    }
+                }
+            }
             ATTR_REPARSE_POINT => {
-                flags |= FLAG_IS_SYMLINK;
+                let mut is_wof = false;
+                if !non_resident && attr_len >= 24 {
+                    let val_len = read_u32(rec, off + 16).unwrap_or(0) as usize;
+                    let val_off = read_u16(rec, off + 20).unwrap_or(0) as usize;
+                    if val_len >= 4
+                        && val_off + 4 <= attr_len
+                        && read_u32(rec, off + val_off) == Some(IO_REPARSE_TAG_WOF)
+                    {
+                        is_wof = true;
+                    }
+                }
+                if is_wof && (flags & FLAG_IS_DIR) == 0 {
+                    is_wof_reparse = true;
+                    flags |= FLAG_IS_COMPRESSED;
+                } else {
+                    flags |= FLAG_IS_SYMLINK;
+                }
             }
             _ => {}
         }
 
         off += attr_len;
+    }
+
+    if is_wof_reparse && (flags & FLAG_IS_DIR) == 0 {
+        flags &= !FLAG_IS_SYMLINK;
+        if let Some(wof_alloc) = wof_allocated_size {
+            allocated_size = wof_alloc;
+        }
     }
 
     Some(ParsedMftRecord {
@@ -350,10 +428,34 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
         name,
         name_priority,
         logical_size,
+        allocated_size,
+        wof_allocated_size,
+        is_wof_reparse,
         has_data_size,
         modified_secs,
         flags,
     })
+}
+
+fn is_wof_compressed_stream_name(
+    rec: &[u8],
+    attr_off: usize,
+    attr_len: usize,
+    name_off: usize,
+) -> bool {
+    const TARGET: &[u8] = b"WofCompressedData";
+    let byte_len = TARGET.len() * 2;
+    if name_off + byte_len > attr_len {
+        return false;
+    }
+    let slice = &rec[attr_off + name_off..attr_off + name_off + byte_len];
+    for (i, &expected) in TARGET.iter().enumerate() {
+        let code_unit = u16::from_le_bytes([slice[i * 2], slice[i * 2 + 1]]);
+        if code_unit != u16::from(expected) {
+            return false;
+        }
+    }
+    true
 }
 
 pub fn apply_dos_flags(dos: u32, flags: &mut u16) {
@@ -381,6 +483,10 @@ pub fn merge_parsed_records(records: Vec<ParsedMftRecord>) -> Vec<MergedMftEntry
         name: String,
         name_priority: u8,
         size: u64,
+        allocated_size: u64,
+        wof_allocated_size: Option<u64>,
+        is_wof_reparse: bool,
+        has_data_size: bool,
         modified_secs: i64,
         flags: u16,
     }
@@ -403,6 +509,10 @@ pub fn merge_parsed_records(records: Vec<ParsedMftRecord>) -> Vec<MergedMftEntry
                 name: rec.name.unwrap_or_default(),
                 name_priority: rec.name_priority,
                 size: rec.logical_size,
+                allocated_size: rec.allocated_size,
+                wof_allocated_size: rec.wof_allocated_size,
+                is_wof_reparse: rec.is_wof_reparse,
+                has_data_size: rec.has_data_size,
                 modified_secs: rec.modified_secs,
                 flags: rec.flags,
             },
@@ -411,8 +521,16 @@ pub fn merge_parsed_records(records: Vec<ParsedMftRecord>) -> Vec<MergedMftEntry
 
     for ext in extensions {
         if let Some(base) = base_entries.get_mut(&ext.base_record_id) {
-            if ext.has_data_size && base.size == 0 && (base.flags & FLAG_IS_DIR) == 0 {
+            if ext.has_data_size && !base.has_data_size && (base.flags & FLAG_IS_DIR) == 0 {
                 base.size = ext.logical_size;
+                base.allocated_size = ext.allocated_size;
+                base.has_data_size = true;
+            }
+            if ext.wof_allocated_size.is_some() {
+                base.wof_allocated_size = ext.wof_allocated_size;
+            }
+            if ext.is_wof_reparse {
+                base.is_wof_reparse = true;
             }
             if let Some(ext_name) = ext.name
                 && (ext.name_priority > base.name_priority || base.name.is_empty())
@@ -431,14 +549,25 @@ pub fn merge_parsed_records(records: Vec<ParsedMftRecord>) -> Vec<MergedMftEntry
     base_entries
         .into_iter()
         .filter(|(id, e)| *id == NTFS_ROOT_RECORD_ID || (!e.name.is_empty() && e.parent_ref != *id))
-        .map(|(file_ref, e)| {
+        .map(|(file_ref, mut e)| {
             let is_dir = (e.flags & FLAG_IS_DIR) != 0;
+            if e.is_wof_reparse && !is_dir {
+                e.flags &= !FLAG_IS_SYMLINK;
+                if let Some(wof_alloc) = e.wof_allocated_size {
+                    e.allocated_size = wof_alloc;
+                }
+            }
             let is_symlink = (e.flags & FLAG_IS_SYMLINK) != 0;
             MergedMftEntry {
                 file_ref,
                 parent_ref: e.parent_ref,
                 name: e.name,
                 size: if is_dir || is_symlink { 0 } else { e.size },
+                allocated_size: if is_dir || is_symlink {
+                    0
+                } else {
+                    e.allocated_size
+                },
                 modified_secs: e.modified_secs,
                 flags: e.flags,
             }
@@ -739,6 +868,33 @@ mod tests {
         assert_eq!(parsed.name.as_deref(), Some("Cargo.toml"));
         assert_eq!(parsed.parent_id, NTFS_ROOT_RECORD_ID);
         assert_eq!(parsed.logical_size, 2048);
+        assert_eq!(parsed.allocated_size, 2048);
         assert_eq!(parsed.flags & FLAG_IS_DIR, 0);
+
+        // Sparse non-resident file: logical 100 MiB, virtual allocated 100 MiB, physical compressed_size 4 MiB.
+        let mut sparse_rec = make_synthetic_mft_record(
+            false,
+            NTFS_ROOT_RECORD_ID,
+            "vm.vhdx",
+            100 * 1024 * 1024,
+        );
+        // Locate ATTR_DATA header and convert it to a sparse non-resident attribute with run_off=72.
+        let mut off = 56usize;
+        while off + 16 <= sparse_rec.len() {
+            let t = read_u32(&sparse_rec, off).unwrap();
+            let l = read_u32(&sparse_rec, off + 4).unwrap() as usize;
+            if t == ATTR_DATA {
+                sparse_rec[off + 12..off + 14].copy_from_slice(&ATTR_FLAG_SPARSE.to_le_bytes());
+                sparse_rec[off + 32..off + 34].copy_from_slice(&72u16.to_le_bytes());
+                let physical_bytes = 4u64 * 1024 * 1024;
+                sparse_rec[off + 64..off + 72].copy_from_slice(&physical_bytes.to_le_bytes());
+                break;
+            }
+            off += l;
+        }
+        let parsed_sparse = parse_mft_record(&sparse_rec, 43).unwrap();
+        assert_eq!(parsed_sparse.logical_size, 100 * 1024 * 1024);
+        assert_eq!(parsed_sparse.allocated_size, 4 * 1024 * 1024);
+        assert_ne!(parsed_sparse.flags & FLAG_IS_COMPRESSED, 0);
     }
 }

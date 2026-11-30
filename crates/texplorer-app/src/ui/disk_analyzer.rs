@@ -1073,6 +1073,9 @@ fn render_tree_table(
 ) -> impl IntoElement {
     let da = &ws.disk_analyzer;
     let row_count = da.visible_rows.len();
+    let show_volume_cols = da.tree.as_ref().is_some_and(|tree| {
+        tree_has_volume_capacity_columns(da.target.as_ref(), tree, &ws.volumes)
+    });
 
     v_flex()
         .id("da-tree-table-root")
@@ -1084,7 +1087,7 @@ fn render_tree_table(
                 this.set_disk_list_hovered(None, cx);
             }
         }))
-        .child(render_tree_header(da.sort, p, cx))
+        .child(render_tree_header(da.sort, show_volume_cols, p, cx))
         .child(if row_count == 0 {
             v_flex()
                 .flex_1()
@@ -1122,6 +1125,7 @@ fn render_tree_table(
 
 fn render_tree_header(
     sort: DiskSortSpec,
+    show_volume_cols: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -1159,7 +1163,7 @@ fn render_tree_header(
             "Total Size",
             DiskSortColumn::LogicalSize,
             sort,
-            Some(96.),
+            Some(92.),
             true,
             p,
             cx,
@@ -1169,17 +1173,21 @@ fn render_tree_header(
             "Allocated",
             DiskSortColumn::AllocatedSize,
             sort,
-            Some(96.),
+            Some(92.),
             true,
             p,
             cx,
         ))
+        .when(show_volume_cols, |el| {
+            el.child(col_hdr_static("Free Space", Some(92.), true, p))
+                .child(col_hdr_static("Capacity", Some(92.), true, p))
+        })
         .child(tree_header_cell(
             "da-hdr-items",
             "Items",
             DiskSortColumn::ItemCount,
             sort,
-            Some(88.),
+            Some(84.),
             true,
             p,
             cx,
@@ -1189,7 +1197,7 @@ fn render_tree_header(
             "Modified",
             DiskSortColumn::Modified,
             sort,
-            Some(128.),
+            Some(124.),
             true,
             p,
             cx,
@@ -1315,6 +1323,17 @@ fn resolve_node_capacity(
     None
 }
 
+fn tree_has_volume_capacity_columns(
+    target: Option<&DiskScanTarget>,
+    tree: &DiskTree,
+    volumes: &[VolumeInfo],
+) -> bool {
+    let Some(root) = tree.get(tree.root) else {
+        return false;
+    };
+    resolve_node_capacity(target, tree, volumes, tree.root, &root.name, root.parent).is_some()
+}
+
 fn render_tree_rows(
     ws: &mut Workspace,
     range: Range<usize>,
@@ -1331,6 +1350,7 @@ fn render_tree_rows(
     let root_id = tree.root;
     let volumes = &ws.volumes;
     let scan_target = da.target.as_ref();
+    let show_volume_cols = tree_has_volume_capacity_columns(scan_target, tree, volumes);
 
     range
         .filter_map(|ix| {
@@ -1371,28 +1391,33 @@ fn render_tree_rows(
             };
 
             let name_ss = SharedString::new(Arc::clone(&node.name));
-            let (pct, bar_hex, capacity_subtitle): (f32, u32, Option<SharedString>) =
-                if let Some((used_bytes, total_bytes)) = disk_capacity {
-                    let frac = (used_bytes as f64 / total_bytes as f64).clamp(0.0, 1.0) as f32;
-                    let free_bytes = total_bytes.saturating_sub(used_bytes);
-                    let sub = format!(
-                        "{} / {}  •  {} free",
-                        format_size(used_bytes, unit),
-                        format_size(total_bytes, unit),
-                        format_size(free_bytes, unit),
-                    );
-                    (frac * 100.0, usage_bar_color(frac, p), Some(sub.into()))
+            let (pct, bar_hex, free_label, capacity_label, has_capacity): (
+                f32,
+                u32,
+                SharedString,
+                SharedString,
+                bool,
+            ) = if let Some((used_bytes, total_bytes)) = disk_capacity {
+                let frac = (used_bytes as f64 / total_bytes as f64).clamp(0.0, 1.0) as f32;
+                let free_bytes = total_bytes.saturating_sub(used_bytes);
+                (
+                    frac * 100.0,
+                    usage_bar_color(frac, p),
+                    format_size(free_bytes, unit).into(),
+                    format_size(total_bytes, unit).into(),
+                    true,
+                )
+            } else {
+                let parent_pct = row.percent_of_parent;
+                let hex = if node_id == root_id {
+                    p.accent_primary
+                } else if parent_pct >= 60.0 {
+                    p.status_warning
                 } else {
-                    let parent_pct = row.percent_of_parent;
-                    let hex = if node_id == root_id {
-                        p.accent_primary
-                    } else if parent_pct >= 60.0 {
-                        p.status_warning
-                    } else {
-                        p.accent_primary
-                    };
-                    (parent_pct, hex, None)
+                    p.accent_primary
                 };
+                (parent_pct, hex, "—".into(), "—".into(), false)
+            };
             let pct_label: SharedString = format!("{pct:.1}%").into();
             let size_label: SharedString = format_size(node.logical_size, unit).into();
             let alloc_label: SharedString = format_size(node.allocated_size, unit).into();
@@ -1504,43 +1529,20 @@ fn render_tree_rows(
                                     .child(icon_el.xsmall().text_color(solid(icon_color))),
                             )
                             .child(
-                                h_flex()
+                                div()
                                     .flex_1()
                                     .min_w_0()
-                                    .gap_2()
-                                    .items_center()
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .when(capacity_subtitle.is_none(), |d| {
-                                                d.flex_1().min_w_0()
-                                            })
-                                            .when(capacity_subtitle.is_some(), |d| {
-                                                d.flex_shrink_0()
-                                            })
-                                            .truncate()
-                                            .text_xs()
-                                            .when(is_dir, |d| d.font_medium())
-                                            .text_color(if is_denied {
-                                                solid(p.status_error)
-                                            } else if is_hidden {
-                                                solid(p.text_muted)
-                                            } else {
-                                                solid(p.text_primary)
-                                            })
-                                            .child(name_ss),
-                                    )
-                                    .when_some(capacity_subtitle, |el, sub| {
-                                        el.child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_size(px(11.5))
-                                                .text_color(solid(p.text_muted))
-                                                .child(sub),
-                                        )
-                                    }),
+                                    .truncate()
+                                    .text_xs()
+                                    .when(is_dir, |d| d.font_medium())
+                                    .text_color(if is_denied {
+                                        solid(p.status_error)
+                                    } else if is_hidden {
+                                        solid(p.text_muted)
+                                    } else {
+                                        solid(p.text_primary)
+                                    })
+                                    .child(name_ss),
                             )
                             .when(is_denied, |el| {
                                 el.child(
@@ -1555,7 +1557,7 @@ fn render_tree_rows(
                                 )
                             }),
                     )
-                    // % of Parent horizontal bar
+                    // Usage / % horizontal bar
                     .child(
                         h_flex()
                             .w(px(120.))
@@ -1590,7 +1592,7 @@ fn render_tree_rows(
                     // Total Size
                     .child(
                         div()
-                            .w(px(96.))
+                            .w(px(92.))
                             .flex_shrink_0()
                             .px_1p5()
                             .text_right()
@@ -1602,7 +1604,7 @@ fn render_tree_rows(
                     // Allocated Size
                     .child(
                         div()
-                            .w(px(96.))
+                            .w(px(92.))
                             .flex_shrink_0()
                             .px_1p5()
                             .text_right()
@@ -1610,10 +1612,42 @@ fn render_tree_rows(
                             .text_color(solid(p.text_secondary))
                             .child(alloc_label),
                     )
+                    // Free Space & Capacity (shown when scanning This PC or a mounted volume)
+                    .when(show_volume_cols, |el| {
+                        el.child(
+                            div()
+                                .w(px(92.))
+                                .flex_shrink_0()
+                                .px_1p5()
+                                .text_right()
+                                .text_xs()
+                                .when(has_capacity, |d| d.font_medium())
+                                .text_color(if has_capacity {
+                                    solid(p.text_primary)
+                                } else {
+                                    solid(p.text_muted)
+                                })
+                                .child(free_label),
+                        )
+                        .child(
+                            div()
+                                .w(px(92.))
+                                .flex_shrink_0()
+                                .px_1p5()
+                                .text_right()
+                                .text_xs()
+                                .text_color(if has_capacity {
+                                    solid(p.text_secondary)
+                                } else {
+                                    solid(p.text_muted)
+                                })
+                                .child(capacity_label),
+                        )
+                    })
                     // Items
                     .child(
                         div()
-                            .w(px(88.))
+                            .w(px(84.))
                             .flex_shrink_0()
                             .px_1p5()
                             .text_right()
@@ -1624,7 +1658,7 @@ fn render_tree_rows(
                     // Modified
                     .child(
                         div()
-                            .w(px(128.))
+                            .w(px(124.))
                             .flex_shrink_0()
                             .px_1p5()
                             .text_right()
@@ -2820,6 +2854,11 @@ mod tests {
         let target = DiskScanTarget::AllFixedDrives;
 
         // `This PC` sums only the scanned drives in the tree (C + E = 1200 / 3000 GB).
+        assert!(tree_has_volume_capacity_columns(
+            Some(&target),
+            &tree,
+            &volumes,
+        ));
         assert_eq!(
             resolve_node_capacity(
                 Some(&target),
@@ -2917,6 +2956,11 @@ mod tests {
             ScanEngineKind::ParallelWalk,
         );
         let folder_target = DiskScanTarget::Folder(PathBuf::from("C:\\Users\\demo\\Projects"));
+        assert!(!tree_has_volume_capacity_columns(
+            Some(&folder_target),
+            &folder_tree,
+            &volumes,
+        ));
         assert_eq!(
             resolve_node_capacity(
                 Some(&folder_target),
