@@ -27,8 +27,8 @@ use texplorer_core::{
     KnownFolderKind, Location, NetworkConnection, NetworkProtocol, PaneSide, ParsedNetworkUri,
     SavedPaneState, SavedTabState, SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec,
     SshAuthMode, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry,
-    join_remote_path,
-    normalize_remote_path, normalize_smb_share_path, parse_network_uri, sort_entries,
+    join_remote_path, normalize_remote_path, normalize_smb_share_path, parse_network_uri,
+    smb_path_matches_share, smb_server_host, smb_share_root, sort_entries,
 };
 use texplorer_disk::{
     DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan,
@@ -55,8 +55,8 @@ use texplorer_platform::{
     delete_network_password, delete_permanently_batch, disconnect_smb_share, elevated_new_item,
     elevated_rename_item, enable_default_explorer, get_clipboard_files, inspect_file_lock,
     install_native_drop_target, is_access_denied_message, is_elevated, is_startup_prewarm_enabled,
-    list_known_folders,
-    list_volumes, list_wsl_distros, load_network_password, move_to_trash, open_in_editor,
+    list_connected_smb_shares, list_known_folders, list_volumes, list_wsl_distros,
+    load_network_password, move_to_trash, open_in_editor,
     open_item, open_terminal_here, pick_files_dialog, pick_folder_dialog,
     query_default_explorer_status, restore_windows_explorer, reveal_in_windows_explorer,
     save_network_password, set_clipboard_files, set_startup_prewarm, set_win_e_interception,
@@ -287,7 +287,9 @@ enum BgEvent {
     NetworkTestFinished {
         result: Result<String, String>,
     },
+    SmbSessionsProbed(Vec<String>),
     SmbConnectFinished {
+        conn_id: Option<Uuid>,
         unc: String,
         new_tab: bool,
         in_split: bool,
@@ -542,6 +544,7 @@ pub struct Workspace {
     entry_double_click: DoubleClickGuard<(PaneSide, Location)>,
     disk_double_click: DoubleClickGuard<NodeId>,
     remote_pool: RemoteClientPool,
+    connected_smb_ids: HashSet<Uuid>,
     session_passwords: HashMap<Uuid, String>,
     session_sudo_passwords: HashMap<Uuid, String>,
     p2p_service: Option<P2pService>,
@@ -729,6 +732,7 @@ impl Workspace {
             entry_double_click: DoubleClickGuard::default(),
             disk_double_click: DoubleClickGuard::default(),
             remote_pool: RemoteClientPool::new(),
+            connected_smb_ids: HashSet::new(),
             session_passwords: HashMap::new(),
             session_sudo_passwords: HashMap::new(),
             p2p_service: None,
@@ -779,6 +783,7 @@ impl Workspace {
         }
 
         ws.refresh_service_status(cx);
+        ws.refresh_connected_smb_shares();
         let assoc_tx = ws.bg_tx.clone();
         watch_file_associations(move || {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
@@ -1160,6 +1165,7 @@ impl Workspace {
                 result,
             } => {
                 let mut uncached_folders: Vec<PathBuf> = Vec::new();
+                let mut loaded_local_path: Option<PathBuf> = None;
                 let calc_folders = self.settings.calculate_folder_sizes;
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
                     let pane = tab.model.pane_mut(side);
@@ -1169,6 +1175,9 @@ impl Workspace {
                     let is_local_dir = matches!(pane.location, Location::Local(_));
                     match result {
                         Ok(mut entries) => {
+                            if let Some(local) = pane.location.as_local_path() {
+                                loaded_local_path = Some(local.to_path_buf());
+                            }
                             let mut patched_cached_sizes = false;
                             if calc_folders && is_local_dir {
                                 for entry in &mut entries {
@@ -1214,6 +1223,9 @@ impl Workspace {
                             pane.selected_bytes = 0;
                             pane.error = Some(err);
                         }
+                    }
+                    if let Some(local_path) = loaded_local_path {
+                        self.mark_smb_path_connected(&local_path);
                     }
                     self.sync_preview_for_selection(cx);
                     if !uncached_folders.is_empty() {
@@ -1756,13 +1768,29 @@ impl Workspace {
                     cx.notify();
                 }
             }
+            BgEvent::SmbSessionsProbed(shares) => {
+                let mut changed = false;
+                for share in &shares {
+                    if self.mark_smb_path_connected(Path::new(share)) {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    cx.notify();
+                }
+            }
             BgEvent::SmbConnectFinished {
+                conn_id,
                 unc,
                 new_tab,
                 in_split,
                 result,
             } => match result {
                 Ok(connected_unc) => {
+                    if let Some(id) = conn_id {
+                        self.connected_smb_ids.insert(id);
+                    }
+                    self.mark_smb_path_connected(Path::new(&connected_unc));
                     let target = Location::local(connected_unc);
                     if in_split {
                         self.open_in_opposite_pane(target, window, cx);
@@ -1773,7 +1801,11 @@ impl Workspace {
                     }
                 }
                 Err(err) => {
+                    if let Some(id) = conn_id {
+                        self.connected_smb_ids.remove(&id);
+                    }
                     self.show_toast(format!("{unc}: {err}"), ToastKind::Error, window, cx);
+                    cx.notify();
                 }
             },
             BgEvent::RemoteOpFinished {
@@ -2470,6 +2502,31 @@ impl Workspace {
         cx.notify();
     }
 
+    fn sanitize_restored_location(&self, loc: Location) -> Location {
+        match &loc {
+            Location::Remote { connection_id, .. } => {
+                let allow_auto = self
+                    .settings
+                    .network_connection(*connection_id)
+                    .is_some_and(|c| c.auto_connect);
+                if allow_auto { loc } else { Location::Home }
+            }
+            Location::Local(path) => {
+                let blocked_manual_smb = self.settings.network_connections.iter().any(|c| {
+                    c.protocol == NetworkProtocol::Smb
+                        && !c.auto_connect
+                        && smb_path_matches_share(path, &c.host)
+                });
+                if blocked_manual_smb {
+                    Location::Home
+                } else {
+                    loc
+                }
+            }
+            _ => loc,
+        }
+    }
+
     fn restore_tabs_from_session(
         &mut self,
         session: AppSession,
@@ -2478,20 +2535,22 @@ impl Workspace {
     ) {
         let mut panes_to_load: Vec<(Uuid, PaneSide)> = Vec::new();
         for saved in session.tabs {
+            let left_loc = self.sanitize_restored_location(saved.left.location);
             let mut model = TabModel::new(
-                saved.left.location.clone(),
+                left_loc.clone(),
                 saved.left.view_mode,
                 saved.left.show_hidden,
             );
             model.left.sort = saved.left.sort;
             let tab_id = model.id;
             let left_ui =
-                self.create_pane_ui(tab_id, PaneSide::Left, &saved.left.location, window, cx);
+                self.create_pane_ui(tab_id, PaneSide::Left, &left_loc, window, cx);
             panes_to_load.push((tab_id, PaneSide::Left));
 
             let right_ui = if let Some(saved_right) = saved.right {
+                let right_loc = self.sanitize_restored_location(saved_right.location);
                 let mut r_model = texplorer_core::PaneModel::new(
-                    saved_right.location.clone(),
+                    right_loc.clone(),
                     saved_right.view_mode,
                     saved_right.show_hidden,
                 );
@@ -2506,7 +2565,7 @@ impl Workspace {
                 let ui = self.create_pane_ui(
                     tab_id,
                     PaneSide::Right,
-                    &saved_right.location,
+                    &right_loc,
                     window,
                     cx,
                 );
@@ -6560,20 +6619,62 @@ impl Workspace {
     // --- Network Connections (SMB, SSH/SFTP, FTP/FTPS) & Encrypted P2P Transfers ---
 
     pub fn is_network_connected(&self, id: Uuid) -> bool {
-        self.remote_pool.is_connected(id)
+        self.remote_pool.is_connected(id) || self.connected_smb_ids.contains(&id)
+    }
+
+    fn refresh_connected_smb_shares(&self) {
+        if !self
+            .settings
+            .network_connections
+            .iter()
+            .any(|c| c.protocol == NetworkProtocol::Smb)
+        {
+            return;
+        }
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            let shares = tokio::task::spawn_blocking(list_connected_smb_shares)
+                .await
+                .unwrap_or_default();
+            if !shares.is_empty() {
+                let _ = tx.unbounded_send(BgEvent::SmbSessionsProbed(shares));
+            }
+        });
+    }
+
+    fn mark_smb_path_connected(&mut self, path: &Path) -> bool {
+        let mut changed = false;
+        for conn in &self.settings.network_connections {
+            if conn.protocol == NetworkProtocol::Smb
+                && smb_path_matches_share(path, &conn.host)
+                && self.connected_smb_ids.insert(conn.id)
+            {
+                changed = true;
+            }
+        }
+        changed
     }
 
     fn resolve_remote_credentials(&self, id: Uuid) -> RemoteCredentials {
+        let allow_saved = self
+            .settings
+            .network_connection(id)
+            .map(|c| c.save_password)
+            .unwrap_or(true);
         let password = self
             .session_passwords
             .get(&id)
             .cloned()
-            .or_else(|| load_network_password(&id.to_string()));
+            .or_else(|| allow_saved.then(|| load_network_password(&id.to_string())).flatten());
         let sudo_password = self
             .session_sudo_passwords
             .get(&id)
             .cloned()
-            .or_else(|| load_network_password(&format!("{id}:sudo")));
+            .or_else(|| {
+                allow_saved
+                    .then(|| load_network_password(&format!("{id}:sudo")))
+                    .flatten()
+            });
         RemoteCredentials {
             password,
             sudo_password,
@@ -6597,6 +6698,8 @@ impl Workspace {
             protocol,
             auth_mode,
             sftp_sudo,
+            auto_connect,
+            save_password,
             init_name,
             init_host,
             init_port,
@@ -6610,13 +6713,21 @@ impl Workspace {
                 .session_passwords
                 .get(&conn.id)
                 .cloned()
-                .or_else(|| load_network_password(&conn.id.to_string()))
+                .or_else(|| {
+                    conn.save_password
+                        .then(|| load_network_password(&conn.id.to_string()))
+                        .flatten()
+                })
                 .unwrap_or_default();
             let stored_sudo_pass = self
                 .session_sudo_passwords
                 .get(&conn.id)
                 .cloned()
-                .or_else(|| load_network_password(&format!("{}:sudo", conn.id)))
+                .or_else(|| {
+                    conn.save_password
+                        .then(|| load_network_password(&format!("{}:sudo", conn.id)))
+                        .flatten()
+                })
                 .unwrap_or_default();
             let key_str = conn
                 .private_key_path
@@ -6631,6 +6742,8 @@ impl Workspace {
                 conn.protocol,
                 conn.auth_mode,
                 conn.sftp_sudo,
+                conn.auto_connect,
+                conn.save_password,
                 conn.name,
                 conn.host,
                 conn.port.to_string(),
@@ -6650,6 +6763,8 @@ impl Workspace {
                 uri.protocol,
                 SshAuthMode::Password,
                 false,
+                true,
+                true,
                 name_guess,
                 uri.host,
                 uri.port.to_string(),
@@ -6668,6 +6783,8 @@ impl Workspace {
                 NetworkProtocol::Smb,
                 SshAuthMode::Password,
                 false,
+                true,
+                true,
                 String::new(),
                 String::new(),
                 NetworkProtocol::Smb.default_port().to_string(),
@@ -6703,6 +6820,7 @@ impl Workspace {
             InputState::new(window, cx).placeholder("Auto-detected from system ~/.ssh")
         });
 
+        let focus_password = editing_id.is_some() && !auto_connect && !init_host.is_empty();
         name_input.update(cx, |s, cx| s.set_value(init_name, window, cx));
         host_input.update(cx, |s, cx| s.set_value(init_host, window, cx));
         port_input.update(cx, |s, cx| s.set_value(init_port, window, cx));
@@ -6711,13 +6829,19 @@ impl Workspace {
         password_input.update(cx, |s, cx| s.set_value(init_pass, window, cx));
         sudo_password_input.update(cx, |s, cx| s.set_value(init_sudo_pass, window, cx));
         key_path_input.update(cx, |s, cx| s.set_value(init_key, window, cx));
-        host_input.update(cx, |s, cx| s.focus(window, cx));
+        if focus_password {
+            password_input.update(cx, |s, cx| s.focus(window, cx));
+        } else {
+            host_input.update(cx, |s, cx| s.focus(window, cx));
+        }
 
         self.active_modal = Some(ActiveModal::NetworkConnect(NetworkConnectModalState {
             editing_id,
             protocol,
             auth_mode,
             sftp_sudo,
+            auto_connect,
+            save_password,
             name_input,
             host_input,
             port_input,
@@ -6786,6 +6910,22 @@ impl Workspace {
     pub fn toggle_network_modal_sftp_sudo(&mut self, cx: &mut Context<Self>) {
         if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
             form.sftp_sudo = !form.sftp_sudo;
+            form.status_message = None;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_network_modal_auto_connect(&mut self, cx: &mut Context<Self>) {
+        if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
+            form.auto_connect = !form.auto_connect;
+            form.status_message = None;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_network_modal_save_password(&mut self, cx: &mut Context<Self>) {
+        if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
+            form.save_password = !form.save_password;
             form.status_message = None;
             cx.notify();
         }
@@ -6864,7 +7004,8 @@ impl Workspace {
             auth_mode: form.auth_mode,
             private_key_path,
             sftp_sudo,
-            save_password: true,
+            save_password: form.save_password,
+            auto_connect: form.auto_connect,
         };
         Ok((conn, password, sudo_password))
     }
@@ -6959,9 +7100,14 @@ impl Workspace {
         if conn.sftp_sudo && !sudo_password.is_empty() {
             self.session_sudo_passwords
                 .insert(conn.id, sudo_password.clone());
-            if let Err(err) = save_network_password(&sudo_cred_key, &conn.username, &sudo_password)
-            {
-                self.show_toast(err, ToastKind::Error, window, cx);
+            if conn.save_password {
+                if let Err(err) =
+                    save_network_password(&sudo_cred_key, &conn.username, &sudo_password)
+                {
+                    self.show_toast(err, ToastKind::Error, window, cx);
+                }
+            } else {
+                let _ = delete_network_password(&sudo_cred_key);
             }
         } else {
             self.session_sudo_passwords.remove(&conn.id);
@@ -6971,7 +7117,7 @@ impl Workspace {
         self.settings.upsert_network_connection(conn.clone());
         let _ = self.settings.save();
         self.close_modal(cx);
-        self.open_network_connection(conn, false, window, cx);
+        self.open_network_connection_target(conn, false, false, true, window, cx);
     }
 
     pub fn open_network_connection(
@@ -6981,7 +7127,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_network_connection_target(conn, new_tab, false, window, cx);
+        self.open_network_connection_target(conn, new_tab, false, false, window, cx);
     }
 
     pub fn open_network_connection_in_split(
@@ -6990,7 +7136,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_network_connection_target(conn, false, true, window, cx);
+        self.open_network_connection_target(conn, false, true, false, window, cx);
     }
 
     fn open_network_connection_target(
@@ -6998,11 +7144,30 @@ impl Workspace {
         conn: NetworkConnection,
         new_tab: bool,
         in_split: bool,
+        explicit_connect: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let already_connected = self.is_network_connected(conn.id);
+        if !explicit_connect && !conn.auto_connect && !already_connected {
+            self.open_network_connect_modal(Some(conn), None, window, cx);
+            return;
+        }
+
         match conn.protocol {
             NetworkProtocol::Smb => {
+                if already_connected && !explicit_connect {
+                    let target = Location::local(conn.host);
+                    if in_split {
+                        self.open_in_opposite_pane(target, window, cx);
+                    } else if new_tab && self.settings.show_tabs {
+                        self.open_new_tab(target, window, cx);
+                    } else {
+                        self.navigate_active_pane(target, window, cx);
+                    }
+                    return;
+                }
+                let conn_id = conn.id;
                 let unc = conn.host.clone();
                 let user = conn.username.clone();
                 let pass = self
@@ -7025,6 +7190,7 @@ impl Workspace {
                     .await
                     .unwrap_or_else(|e| Err(format!("SMB connection worker failed: {e}")));
                     let _ = tx.unbounded_send(BgEvent::SmbConnectFinished {
+                        conn_id: Some(conn_id),
                         unc: unc_for_event,
                         new_tab,
                         in_split,
@@ -7119,20 +7285,103 @@ impl Workspace {
         self.set_toast_simple("Opening SSH terminal...", ToastKind::Info, cx);
     }
 
+    fn leave_panes_matching<F>(
+        &mut self,
+        predicate: F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        F: Fn(&Location) -> bool,
+    {
+        let mut panes_to_reload: Vec<(Uuid, PaneSide)> = Vec::new();
+        for tab in &mut self.tabs {
+            let tab_id = tab.model.id;
+            let mut sides = vec![PaneSide::Left];
+            if tab.model.right.is_some() {
+                sides.push(PaneSide::Right);
+            }
+            for side in sides {
+                if predicate(&tab.model.pane(side).location) {
+                    let home = Location::Home;
+                    let display = home.display_path();
+                    tab.model.pane_mut(side).navigate_to(home);
+                    // Drop the directory watcher first so Windows releases open handles on SMB shares.
+                    let ui = tab.pane_ui_mut(side);
+                    ui.watcher = None;
+                    ui.editing_address = false;
+                    ui.address_input
+                        .update(cx, |s, cx| s.set_value(display, window, cx));
+                    ui.filter_input
+                        .update(cx, |s, cx| s.set_value("", window, cx));
+                    panes_to_reload.push((tab_id, side));
+                }
+            }
+        }
+        if !panes_to_reload.is_empty() {
+            self.stop_video_playback();
+            for (tab_id, side) in panes_to_reload {
+                self.reload_pane_by_id(tab_id, side, cx);
+                self.rebind_watcher(tab_id, side);
+            }
+            self.save_session(Some(window));
+        }
+    }
+
+    fn should_cancel_smb_ipc(&self, unc: &str) -> bool {
+        let Some(target_host) = smb_server_host(unc) else {
+            return false;
+        };
+        !self.settings.network_connections.iter().any(|c| {
+            c.protocol == NetworkProtocol::Smb
+                && self.connected_smb_ids.contains(&c.id)
+                && smb_server_host(&c.host).as_deref() == Some(target_host.as_str())
+        })
+    }
+
     pub fn disconnect_network_connection(
         &mut self,
         conn: NetworkConnection,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = conn.id;
         let name = conn.display_name();
         let pool = self.remote_pool.clone();
         let tx = self.bg_tx.clone();
+        if !conn.save_password {
+            self.session_passwords.remove(&id);
+            self.session_sudo_passwords.remove(&id);
+        }
         if conn.protocol == NetworkProtocol::Smb {
             let unc = conn.host.clone();
+            let unc_match = unc.clone();
+            self.leave_panes_matching(
+                |loc| {
+                    loc.as_local_path()
+                        .is_some_and(|p| smb_path_matches_share(p, &unc_match))
+                },
+                window,
+                cx,
+            );
+            self.connected_smb_ids.remove(&id);
+            let same_unc_ids: Vec<Uuid> = self
+                .settings
+                .network_connections
+                .iter()
+                .filter(|c| {
+                    c.protocol == NetworkProtocol::Smb
+                        && smb_path_matches_share(Path::new(&c.host), &unc)
+                })
+                .map(|c| c.id)
+                .collect();
+            for cid in same_unc_ids {
+                self.connected_smb_ids.remove(&cid);
+            }
+            let cancel_ipc = self.should_cancel_smb_ipc(&unc);
             tokio_runtime().spawn(async move {
                 let res = tokio::task::spawn_blocking(move || {
-                    disconnect_smb_share(&unc).map(|()| Some(format!("Disconnected {name}")))
+                    disconnect_smb_share(&unc, cancel_ipc)
+                        .map(|()| Some(format!("Disconnected {name}")))
                 })
                 .await
                 .unwrap_or_else(|e| Err(format!("Disconnect failed: {e}")));
@@ -7142,6 +7391,11 @@ impl Workspace {
                 });
             });
         } else {
+            self.leave_panes_matching(
+                |loc| matches!(loc, Location::Remote { connection_id, .. } if *connection_id == id),
+                window,
+                cx,
+            );
             tokio_runtime().spawn(async move {
                 pool.disconnect(id).await;
                 let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
@@ -7153,9 +7407,57 @@ impl Workspace {
         cx.notify();
     }
 
+    pub fn disconnect_smb_unc(
+        &mut self,
+        unc: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let display = smb_share_root(Path::new(&unc)).unwrap_or_else(|| unc.clone());
+        let match_unc = display.clone();
+        self.leave_panes_matching(
+            |loc| {
+                loc.as_local_path()
+                    .is_some_and(|p| smb_path_matches_share(p, &match_unc))
+            },
+            window,
+            cx,
+        );
+        let matching_ids: Vec<Uuid> = self
+            .settings
+            .network_connections
+            .iter()
+            .filter(|c| {
+                c.protocol == NetworkProtocol::Smb
+                    && smb_path_matches_share(Path::new(&c.host), &display)
+            })
+            .map(|c| c.id)
+            .collect();
+        for cid in matching_ids {
+            self.connected_smb_ids.remove(&cid);
+        }
+        let cancel_ipc = self.should_cancel_smb_ipc(&display);
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            let label = display.clone();
+            let res = tokio::task::spawn_blocking(move || {
+                disconnect_smb_share(&display, cancel_ipc)
+                    .map(|()| Some(format!("Disconnected {label}")))
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Disconnect failed: {e}")));
+            let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
+                result: res,
+                refresh_side: None,
+            });
+        });
+        cx.notify();
+    }
+
     pub fn remove_network_connection(&mut self, id: Uuid, cx: &mut Context<Self>) {
         if self.settings.remove_network_connection(id) {
             let _ = self.settings.save();
+            self.connected_smb_ids.remove(&id);
             self.session_passwords.remove(&id);
             self.session_sudo_passwords.remove(&id);
             let _ = delete_network_password(&id.to_string());
