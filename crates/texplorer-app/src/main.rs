@@ -27,7 +27,7 @@ use texplorer_platform::{
     is_app_instance_running, is_window_maximized_hwnd, is_window_visible_hwnd, parse_cli_args,
     query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
     show_and_focus_window_hwnd, start_single_instance_server, start_system_tray, stop_win_e_daemon,
-    system_prefers_dark_mode, try_forward_to_running_instance,
+    system_prefers_dark_mode, try_forward_to_running_instance, wait_for_process_exit,
 };
 
 use crate::ui::workspace::{
@@ -406,7 +406,10 @@ fn wake_managed_window(
 }
 
 fn main() {
-    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(wait_pid) = updater::take_wait_pid_arg(&mut raw_args) {
+        wait_for_process_exit(wait_pid, std::time::Duration::from_secs(12));
+    }
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
 
     match &launch_intent {
@@ -480,6 +483,12 @@ fn main() {
     let _single_instance_guard = start_single_instance_server(move |intent| {
         let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
     });
+
+    // Clean up any leftover `.old` portable backups or staged installers off the UI thread.
+    std::thread::Builder::new()
+        .name("texplorer-update-cleanup".to_string())
+        .spawn(updater::cleanup_previous_update_artifacts)
+        .ok();
 
     // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
     if initial_settings.intercept_win_e {

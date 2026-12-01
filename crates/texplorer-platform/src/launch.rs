@@ -676,6 +676,93 @@ fn remove_dir_readonly(path: &Path) -> Result<(), DeleteRawError> {
     }
 }
 
+/// Launches an executable with Windows UAC elevation via `ShellExecuteW("runas")` (no PowerShell).
+pub fn launch_executable_elevated(
+    exe: &Path,
+    args_line: &str,
+    working_dir: Option<&Path>,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let verb: Vec<u16> = "runas\0".encode_utf16().collect();
+        let file: Vec<u16> = exe
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let params: Vec<u16> = args_line
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let dir_wide: Option<Vec<u16>> = working_dir.map(|d| {
+            d.as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect()
+        });
+
+        let rc = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                dir_wide.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+                SW_SHOWNORMAL,
+            )
+        } as isize;
+
+        if rc <= 32 {
+            if rc == 5 {
+                Err("Administrator permission was denied or cancelled.".to_string())
+            } else {
+                Err(format!(
+                    "Failed to launch elevated installer \"{}\" (ShellExecute code {rc}).",
+                    exe.display()
+                ))
+            }
+        } else {
+            Ok(())
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (exe, args_line, working_dir);
+        Err("Elevated executable launch is only supported on Windows.".to_string())
+    }
+}
+
+/// Waits up to `timeout` for a process identified by `pid` to terminate (kernel wait, zero polling).
+pub fn wait_for_process_exit(pid: u32, timeout: std::time::Duration) {
+    if pid == 0 || pid == std::process::id() {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        };
+
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        if !handle.is_null() {
+            let ms = timeout.as_millis().min(u32::MAX as u128) as u32;
+            unsafe {
+                let _ = WaitForSingleObject(handle, ms);
+                CloseHandle(handle);
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = timeout;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
