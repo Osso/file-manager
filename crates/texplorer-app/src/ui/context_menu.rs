@@ -8,7 +8,7 @@ use gpui_kit::{
 };
 use texplorer_core::{
     FileEntry, KnownFolder, KnownFolderKind, Location, NetworkConnection, NetworkProtocol,
-    PaneSide, SidebarSection, VolumeInfo,
+    PaneSide, SidebarSection, VolumeInfo, smb_path_matches_share, smb_share_root,
 };
 use texplorer_disk::{DiskScanTarget, NodeId};
 use uuid::Uuid;
@@ -118,6 +118,7 @@ enum MenuAction {
     OpenSshTerminal(Box<NetworkConnection>),
     EditNetworkConn(Box<NetworkConnection>),
     DisconnectNetworkConn(Box<NetworkConnection>),
+    DisconnectSmbUnc(String),
     RemoveNetworkConn(Uuid),
     DownloadRemoteEntry(PaneSide, Uuid, String, String),
     RemoteNewFolder(PaneSide, Uuid, String),
@@ -733,75 +734,110 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
             }
             rows
         }
-        ContextMenuTarget::PaneBackground { side, directory } => vec![
-            MenuRow::Item {
-                id: "ctx-bg-paste",
-                label: "Paste".into(),
-                shortcut: Some("Ctrl+V"),
-                icon: MenuIcon::Lucide(LucideIcon::Clipboard),
-                danger: false,
-                action: MenuAction::PasteInto(directory.clone()),
-            },
-            MenuRow::Separator,
-            MenuRow::Item {
-                id: "ctx-bg-new-folder",
-                label: "New Folder".into(),
-                shortcut: Some("Ctrl+Shift+N"),
-                icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
-                danger: false,
-                action: MenuAction::NewFolder(*side, directory.clone()),
-            },
-            MenuRow::Item {
-                id: "ctx-bg-new-file",
-                label: "New File".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::FilePlus),
-                danger: false,
-                action: MenuAction::NewFile(*side, directory.clone()),
-            },
-            MenuRow::Separator,
-            MenuRow::Item {
-                id: "ctx-bg-refresh",
-                label: "Refresh".into(),
-                shortcut: Some("F5"),
-                icon: MenuIcon::Lucide(LucideIcon::RefreshCw),
-                danger: false,
-                action: MenuAction::RefreshPane(*side),
-            },
-            MenuRow::Item {
-                id: "ctx-bg-copy-path",
-                label: "Copy Folder Path".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Copy),
-                danger: false,
-                action: MenuAction::CopyPath(directory.display().to_string()),
-            },
-            MenuRow::Item {
-                id: "ctx-bg-terminal",
-                label: "Open Terminal Here".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Terminal),
-                danger: false,
-                action: MenuAction::OpenTerminal(directory.clone()),
-            },
-            MenuRow::Item {
-                id: "ctx-bg-analyze",
-                label: "Analyze Folder Space".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::HardDrive),
-                danger: false,
-                action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(directory.clone())),
-            },
-            MenuRow::Item {
-                id: "ctx-bg-pin",
-                label: "Pin Current Folder".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Pin),
-                danger: false,
-                action: MenuAction::PinFolder(directory.clone()),
-            },
-            MenuRow::Separator,
-            MenuRow::Item {
+        ContextMenuTarget::PaneBackground { side, directory } => {
+            let mut rows = vec![
+                MenuRow::Item {
+                    id: "ctx-bg-paste",
+                    label: "Paste".into(),
+                    shortcut: Some("Ctrl+V"),
+                    icon: MenuIcon::Lucide(LucideIcon::Clipboard),
+                    danger: false,
+                    action: MenuAction::PasteInto(directory.clone()),
+                },
+                MenuRow::Separator,
+                MenuRow::Item {
+                    id: "ctx-bg-new-folder",
+                    label: "New Folder".into(),
+                    shortcut: Some("Ctrl+Shift+N"),
+                    icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
+                    danger: false,
+                    action: MenuAction::NewFolder(*side, directory.clone()),
+                },
+                MenuRow::Item {
+                    id: "ctx-bg-new-file",
+                    label: "New File".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::FilePlus),
+                    danger: false,
+                    action: MenuAction::NewFile(*side, directory.clone()),
+                },
+                MenuRow::Separator,
+                MenuRow::Item {
+                    id: "ctx-bg-refresh",
+                    label: "Refresh".into(),
+                    shortcut: Some("F5"),
+                    icon: MenuIcon::Lucide(LucideIcon::RefreshCw),
+                    danger: false,
+                    action: MenuAction::RefreshPane(*side),
+                },
+                MenuRow::Item {
+                    id: "ctx-bg-copy-path",
+                    label: "Copy Folder Path".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Copy),
+                    danger: false,
+                    action: MenuAction::CopyPath(directory.display().to_string()),
+                },
+                MenuRow::Item {
+                    id: "ctx-bg-terminal",
+                    label: "Open Terminal Here".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Terminal),
+                    danger: false,
+                    action: MenuAction::OpenTerminal(directory.clone()),
+                },
+                MenuRow::Item {
+                    id: "ctx-bg-analyze",
+                    label: "Analyze Folder Space".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::HardDrive),
+                    danger: false,
+                    action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(
+                        directory.clone(),
+                    )),
+                },
+                MenuRow::Item {
+                    id: "ctx-bg-pin",
+                    label: "Pin Current Folder".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Pin),
+                    danger: false,
+                    action: MenuAction::PinFolder(directory.clone()),
+                },
+            ];
+            if let Some(share_root) = smb_share_root(directory) {
+                rows.push(MenuRow::Separator);
+                if let Some(saved) = ws
+                    .settings
+                    .network_connections
+                    .iter()
+                    .find(|c| {
+                        c.protocol == NetworkProtocol::Smb
+                            && smb_path_matches_share(directory, &c.host)
+                    })
+                    .cloned()
+                {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-bg-smb-disconnect",
+                        label: format!("Disconnect \"{}\"", saved.display_name()).into(),
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::Unplug),
+                        danger: false,
+                        action: MenuAction::DisconnectNetworkConn(Box::new(saved)),
+                    });
+                } else {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-bg-smb-disconnect",
+                        label: "Disconnect SMB Share".into(),
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::Unplug),
+                        danger: false,
+                        action: MenuAction::DisconnectSmbUnc(share_root),
+                    });
+                }
+            }
+            rows.push(MenuRow::Separator);
+            rows.push(MenuRow::Item {
                 id: "ctx-bg-win-menu",
                 label: "Show Windows Menu".into(),
                 shortcut: Some(if ws.settings.native_context_menu_default {
@@ -812,16 +848,17 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
                 danger: false,
                 action: MenuAction::ShowWindowsBgMenu(directory.clone()),
-            },
-            MenuRow::Item {
+            });
+            rows.push(MenuRow::Item {
                 id: "ctx-bg-props",
                 label: "Folder Properties".into(),
                 shortcut: None,
                 icon: MenuIcon::Lucide(LucideIcon::Settings),
                 danger: false,
                 action: MenuAction::ShowProperties(directory.clone()),
-            },
-        ],
+            });
+            rows
+        }
         ContextMenuTarget::KnownFolder(folder) => {
             let loc = Location::local(&folder.path);
             let mut rows = vec![MenuRow::Item {
@@ -965,9 +1002,17 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
             rows
         }
         ContextMenuTarget::NetworkConnection(conn) => {
+            let connected = ws.is_network_connected(conn.id);
+            let open_label = if connected {
+                "Open"
+            } else if !conn.auto_connect {
+                "Connect..."
+            } else {
+                "Connect & Open"
+            };
             let mut rows = vec![MenuRow::Item {
                 id: "ctx-net-open",
-                label: "Connect & Open".into(),
+                label: open_label.into(),
                 shortcut: None,
                 icon: MenuIcon::Lucide(LucideIcon::FolderOpen),
                 danger: false,
@@ -1011,7 +1056,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 danger: false,
                 action: MenuAction::EditNetworkConn(Box::new(conn.clone())),
             });
-            if ws.is_network_connected(conn.id) || conn.protocol == NetworkProtocol::Smb {
+            if connected {
                 rows.push(MenuRow::Item {
                     id: "ctx-net-disconnect",
                     label: "Disconnect".into(),
@@ -1312,7 +1357,10 @@ fn execute_action(
             ws.open_network_connect_modal(Some(*conn), None, window, cx);
         }
         MenuAction::DisconnectNetworkConn(conn) => {
-            ws.disconnect_network_connection(*conn, cx);
+            ws.disconnect_network_connection(*conn, window, cx);
+        }
+        MenuAction::DisconnectSmbUnc(unc) => {
+            ws.disconnect_smb_unc(unc, window, cx);
         }
         MenuAction::RemoveNetworkConn(id) => {
             ws.remove_network_connection(id, cx);

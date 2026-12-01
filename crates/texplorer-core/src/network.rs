@@ -1,7 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+fn default_true() -> bool {
+    true
+}
 
 /// Supported remote network protocols in the sidebar Network section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -97,6 +101,11 @@ pub struct NetworkConnection {
     /// such as `/root` and `/etc` can be browsed without enabling direct root SSH login.
     pub sftp_sudo: bool,
     pub save_password: bool,
+    /// When `true` (default), saves credentials and connects automatically on click.
+    /// When `false`, credentials are not persisted and clicking while disconnected opens the
+    /// connect prompt first so stale/expired passwords never trigger automatic lockouts.
+    #[serde(default = "default_true")]
+    pub auto_connect: bool,
 }
 
 impl Default for NetworkConnection {
@@ -113,6 +122,7 @@ impl Default for NetworkConnection {
             private_key_path: None,
             sftp_sudo: false,
             save_password: true,
+            auto_connect: true,
         }
     }
 }
@@ -218,6 +228,55 @@ pub fn normalize_smb_share_path(raw: &str) -> Option<String> {
     Some(format!(r"\\{stripped}"))
 }
 
+/// Extracts the `\\server\share` root from any Windows UNC path (including nested subfolders).
+/// Returns `None` for non-UNC local paths or bare `\\server` paths without a share segment.
+pub fn smb_share_root(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| trimmed.strip_prefix(r"\\"))
+        .or_else(|| trimmed.strip_prefix("//"))?;
+    let mut parts = rest.split(['\\', '/']).filter(|s| !s.is_empty());
+    let server = parts.next()?;
+    let share = parts.next()?;
+    Some(format!(r"\\{server}\{share}"))
+}
+
+/// Extracts the `\\server` host prefix (lowercase) from any UNC/SMB share path.
+pub fn smb_server_host(raw: &str) -> Option<String> {
+    let norm = normalize_smb_share_path(raw)?;
+    let rest = norm.strip_prefix(r"\\")?;
+    let server = rest.split('\\').next().filter(|s| !s.is_empty())?;
+    Some(server.to_ascii_lowercase())
+}
+
+/// Returns the `\\server\IPC$` administrative share path for a UNC/SMB path so disconnecting
+/// can also flush Windows' cached SMB logon token for that host.
+pub fn smb_server_ipc_path(raw: &str) -> Option<String> {
+    let norm = normalize_smb_share_path(raw)?;
+    let rest = norm.strip_prefix(r"\\")?;
+    let server = rest.split('\\').next().filter(|s| !s.is_empty())?;
+    Some(format!(r"\\{server}\IPC$"))
+}
+
+/// Case-insensitive component-boundary match checking whether `path` is inside `share_unc`.
+pub fn smb_path_matches_share(path: &Path, share_unc: &str) -> bool {
+    let Some(norm_share) = normalize_smb_share_path(share_unc) else {
+        return false;
+    };
+    let raw = path.to_string_lossy();
+    let Some(norm_path) = normalize_smb_share_path(&raw) else {
+        return false;
+    };
+    let share_lower = norm_share.to_ascii_lowercase();
+    let path_lower = norm_path.to_ascii_lowercase();
+    path_lower == share_lower
+        || path_lower
+            .strip_prefix(&share_lower)
+            .is_some_and(|tail| tail.starts_with('\\'))
+}
+
 /// Parsed URI components from address-bar network shortcuts (`sftp://`, `ssh://`, `ftp://`, `ftps://`, `smb://`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedNetworkUri {
@@ -315,6 +374,23 @@ mod tests {
             normalize_smb_share_path(r"\\192.168.1.50\Share\"),
             Some(r"\\192.168.1.50\Share".to_string())
         );
+        assert_eq!(
+            smb_share_root(Path::new(r"\\192.168.1.50\Share\Sub\File.txt")),
+            Some(r"\\192.168.1.50\Share".to_string())
+        );
+        assert_eq!(smb_share_root(Path::new(r"C:\Users\demo")), None);
+        assert_eq!(
+            smb_server_ipc_path(r"\\NAS-01\Media\Movies"),
+            Some(r"\\NAS-01\IPC$".to_string())
+        );
+        assert!(smb_path_matches_share(
+            Path::new(r"\\nas-01\media\Sub"),
+            r"\\NAS-01\Media"
+        ));
+        assert!(!smb_path_matches_share(
+            Path::new(r"\\nas-01\media2\Sub"),
+            r"\\NAS-01\Media"
+        ));
     }
 
     #[test]
@@ -334,5 +410,35 @@ mod tests {
         let smb = parse_network_uri("smb://my-nas/backups").unwrap();
         assert_eq!(smb.protocol, NetworkProtocol::Smb);
         assert_eq!(smb.host, r"\\my-nas\backups");
+    }
+
+    #[test]
+    fn network_connection_auto_connect_and_save_password_are_independent_with_safe_defaults() {
+        let def = NetworkConnection::default();
+        assert!(def.auto_connect);
+        assert!(def.save_password);
+
+        // Legacy settings.json entries without `auto_connect` default safely to `true`.
+        let legacy: NetworkConnection = serde_json::from_str(
+            r#"{"name":"NAS","protocol":"smb","host":"\\\\nas\\share","save_password":true}"#,
+        )
+        .unwrap();
+        assert!(legacy.auto_connect);
+        assert!(legacy.save_password);
+
+        // Both toggles round-trip independently.
+        let manual_saved: NetworkConnection = serde_json::from_str(
+            r#"{"name":"Work","protocol":"smb","host":"\\\\pc\\share","auto_connect":false,"save_password":true}"#,
+        )
+        .unwrap();
+        assert!(!manual_saved.auto_connect);
+        assert!(manual_saved.save_password);
+
+        let auto_ephemeral: NetworkConnection = serde_json::from_str(
+            r#"{"name":"Temp","protocol":"smb","host":"\\\\pc\\pub","auto_connect":true,"save_password":false}"#,
+        )
+        .unwrap();
+        assert!(auto_ephemeral.auto_connect);
+        assert!(!auto_ephemeral.save_password);
     }
 }

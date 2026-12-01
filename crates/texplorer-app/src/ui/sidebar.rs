@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 use texplorer_core::{
     KnownFolderKind, Location, NetworkConnection, NetworkProtocol, SidebarSection,
+    smb_path_matches_share,
 };
 
 use crate::theme::{
@@ -839,9 +840,9 @@ fn render_network_connection_row(
 ) -> impl IntoElement + use<> {
     let active = match current_loc {
         Location::Remote { connection_id, .. } => *connection_id == conn.id,
-        Location::Local(path) => conn
-            .smb_unc_path()
-            .is_some_and(|unc| path.starts_with(&unc)),
+        Location::Local(path) => {
+            conn.protocol == NetworkProtocol::Smb && smb_path_matches_share(path, &conn.host)
+        }
         _ => false,
     };
     let connected = ws.is_network_connected(conn.id);

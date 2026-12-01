@@ -45,7 +45,7 @@ pub use launch::{
     spawn_as_desktop_user,
 };
 pub use locks::{FileLockStatus, LockingProcess, inspect_file_lock};
-pub use network_share::{connect_smb_share, disconnect_smb_share};
+pub use network_share::{connect_smb_share, disconnect_smb_share, list_connected_smb_shares};
 pub use ole_drag::{NativeDragOutcome, start_native_file_drag};
 pub use ole_drop::{NativeDropEvent, install_native_drop_target};
 pub use pdf_render::{

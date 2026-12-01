@@ -29,6 +29,8 @@ pub struct NetworkConnectModalState {
     pub protocol: NetworkProtocol,
     pub auth_mode: SshAuthMode,
     pub sftp_sudo: bool,
+    pub auto_connect: bool,
+    pub save_password: bool,
     pub name_input: Entity<InputState>,
     pub host_input: Entity<InputState>,
     pub port_input: Entity<InputState>,
@@ -141,6 +143,8 @@ pub fn render_network_connect_modal(
             v_flex()
                 .p_4()
                 .gap_3()
+                .max_h(px(680.))
+                .overflow_y_scrollbar()
                 // Protocol segmented pills
                 .child(
                     v_flex()
@@ -351,6 +355,156 @@ pub fn render_network_connect_modal(
                                 )),
                         ),
                 )
+                // Independent Auto-connect and Save password toggles (both enabled by default)
+                .child({
+                    let auto_on = form.auto_connect;
+                    let save_on = form.save_password;
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .px_2p5()
+                                .py_1p5()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .rounded(px(RADIUS_CONTROL))
+                                .bg(solid(p.bg_base))
+                                .border_1()
+                                .border_color(if auto_on {
+                                    solid(p.accent_primary)
+                                } else {
+                                    solid(p.border_subtle)
+                                })
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap(px(1.))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(solid(p.text_primary))
+                                                .child("Auto-connect"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(solid(p.text_muted))
+                                                .child(if auto_on {
+                                                    "Connects automatically when clicked or restored on startup."
+                                                } else {
+                                                    "Manual: prompts before connecting so expired credentials never lock your account."
+                                                }),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("net-auto-connect-toggle")
+                                        .flex_shrink_0()
+                                        .px_2p5()
+                                        .py_1()
+                                        .rounded(px(RADIUS_CONTROL))
+                                        .cursor_pointer()
+                                        .bg(if auto_on {
+                                            soft_tint(p.accent_primary, 0.16)
+                                        } else {
+                                            solid(p.bg_elevated)
+                                        })
+                                        .border_1()
+                                        .border_color(if auto_on {
+                                            solid(p.accent_primary)
+                                        } else {
+                                            solid(p.border)
+                                        })
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(if auto_on {
+                                            solid(p.accent_primary)
+                                        } else {
+                                            solid(p.text_secondary)
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_network_modal_auto_connect(cx);
+                                        }))
+                                        .child(if auto_on { "Enabled" } else { "Manual" }),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .px_2p5()
+                                .py_1p5()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .rounded(px(RADIUS_CONTROL))
+                                .bg(solid(p.bg_base))
+                                .border_1()
+                                .border_color(if save_on {
+                                    solid(p.accent_primary)
+                                } else {
+                                    solid(p.border_subtle)
+                                })
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap(px(1.))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(solid(p.text_primary))
+                                                .child("Save password"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(solid(p.text_muted))
+                                                .child(if save_on {
+                                                    "Stores password encrypted in Windows Credential Manager."
+                                                } else {
+                                                    "Session only: kept in memory while connected and cleared on disconnect."
+                                                }),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("net-save-password-toggle")
+                                        .flex_shrink_0()
+                                        .px_2p5()
+                                        .py_1()
+                                        .rounded(px(RADIUS_CONTROL))
+                                        .cursor_pointer()
+                                        .bg(if save_on {
+                                            soft_tint(p.accent_primary, 0.16)
+                                        } else {
+                                            solid(p.bg_elevated)
+                                        })
+                                        .border_1()
+                                        .border_color(if save_on {
+                                            solid(p.accent_primary)
+                                        } else {
+                                            solid(p.border)
+                                        })
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(if save_on {
+                                            solid(p.accent_primary)
+                                        } else {
+                                            solid(p.text_secondary)
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_network_modal_save_password(cx);
+                                        }))
+                                        .child(if save_on { "Enabled" } else { "Off" }),
+                                ),
+                        )
+                })
                 // Private Key Path (SSH key auth only — auto-detects system SSH key + native picker)
                 .when(is_key_auth, |el| {
                     el.child(

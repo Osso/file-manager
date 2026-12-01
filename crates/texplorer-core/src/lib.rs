@@ -14,7 +14,8 @@ pub use entry::{
 pub use location::{BreadcrumbSegment, Location, SearchScope};
 pub use network::{
     NetworkConnection, NetworkProtocol, ParsedNetworkUri, SshAuthMode, join_remote_path,
-    normalize_remote_path, normalize_smb_share_path, parse_network_uri,
+    normalize_remote_path, normalize_smb_share_path, parse_network_uri, smb_path_matches_share,
+    smb_server_host, smb_server_ipc_path, smb_share_root,
 };
 pub use session::{
     AppSession, DisplayArea, SavedPaneState, SavedTabState, WindowGeometry, resolve_window_restore,
