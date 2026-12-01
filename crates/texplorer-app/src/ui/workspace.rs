@@ -9792,10 +9792,12 @@ mod transfer_drop_tests {
 
     #[test]
     fn native_drop_never_duplicates_file_dragged_back_into_same_folder() {
+        #[cfg(target_os = "windows")]
         let dir = PathBuf::from(r"C:\Photos");
-        let img = PathBuf::from(r"C:\Photos\20260912_175648.jpg");
-        let sub = PathBuf::from(r"C:\Photos\Subfolder");
-        let other_drive = PathBuf::from(r"D:\Backup");
+        #[cfg(not(target_os = "windows"))]
+        let dir = PathBuf::from("/home/demo/Photos");
+        let img = dir.join("20260912_175648.jpg");
+        let sub = dir.join("Subfolder");
 
         // Dragged out of TExplorer (e.g. toward Chrome) and dropped back into the same folder:
         // must be a complete no-op instead of creating `... (2).jpg`.
@@ -9818,11 +9820,15 @@ mod transfer_drop_tests {
             resolve_native_drop_transfer(vec![img.clone()], &sub, true, false, false),
             Some((TransferKind::Move, vec![img.clone()]))
         );
-        // Dropping self-drag onto another drive copies it.
-        assert_eq!(
-            resolve_native_drop_transfer(vec![img.clone()], &other_drive, true, false, false),
-            Some((TransferKind::Copy, vec![img]))
-        );
+        // Dropping self-drag onto another Windows drive copies it.
+        #[cfg(target_os = "windows")]
+        {
+            let other_drive = PathBuf::from(r"D:\Backup");
+            assert_eq!(
+                resolve_native_drop_transfer(vec![img.clone()], &other_drive, true, false, false),
+                Some((TransferKind::Copy, vec![img]))
+            );
+        }
     }
 
     #[test]
