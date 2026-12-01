@@ -122,7 +122,33 @@ Instead of juggling Windows Explorer, a separate FTP/SFTP client, a LAN/Internet
 
 ## Installation
 
-Download the latest release from [**GitHub Releases**](https://github.com/Textic/TExplorer/releases/latest):
+### Quick Install (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1 | iex
+```
+
+[`install.ps1`](install.ps1) fetches the latest GitHub Release, **verifies its SHA-256 checksum against `SHA256SUMS.txt`**, and launches the Windows installer.
+
+<details>
+<summary><strong>Installer options (silent install, portable binary, specific version)</strong></summary>
+
+```powershell
+# Silent install (auto-launches TExplorer when done)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1))) -Silent
+
+# Download & verify the portable binary into %LOCALAPPDATA%\TExplorer\texplorer.exe
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1))) -Portable
+
+# Pin a specific release tag
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1))) -Version v0.10.5
+```
+
+</details>
+
+### Manual Download
+
+Download directly from [**GitHub Releases**](https://github.com/Textic/TExplorer/releases/latest) *(also works on machines where Group Policy restricts PowerShell)*:
 
 | Package | File | Best For |
 | :--- | :--- | :--- |
