@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use texplorer_core::{DriveKind, KnownFolder, KnownFolderKind, VolumeInfo};
+#[cfg(any(not(target_os = "linux"), test))]
+use texplorer_core::DriveKind;
+use texplorer_core::{KnownFolder, KnownFolderKind, VolumeInfo};
 
 /// Returns the list of standard user Quick Access folders available on this machine.
 pub fn list_known_folders() -> Vec<KnownFolder> {

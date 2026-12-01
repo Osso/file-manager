@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::default_explorer::{is_home_or_this_pc_namespace, should_delegate_to_windows_explorer};
 
 pub const SINGLE_INSTANCE_PIPE: &str = r"\\.\pipe\TExplorerSingleInstanceV1";
+#[cfg(target_os = "windows")]
 const APP_RUNNING_MUTEX: &str = "Local\\TExplorerAppRunningV1";
 
 /// Resolved command-line startup or IPC handoff action.

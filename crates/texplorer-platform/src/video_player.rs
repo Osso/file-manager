@@ -62,6 +62,7 @@ pub enum VideoNotify {
     Error(String),
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone, Copy)]
 enum VideoCommand {
     Play,
