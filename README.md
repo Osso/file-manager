@@ -4,12 +4,12 @@
 
 # TExplorer
 
-**Fast, GPU-accelerated Windows file explorer with built-in Disk Space Analyzer, instant `$MFT` search & encrypted P2P/SFTP/SMB transfers**  
+**Fast, GPU-accelerated Windows & Linux file explorer with built-in Disk Space Analyzer, instant search & encrypted P2P/SFTP/SMB transfers**  
 Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Electron, zero WebView.
 
 [![Latest Release](https://img.shields.io/github/v/release/Textic/TExplorer?style=flat-square&color=34d399)](https://github.com/Textic/TExplorer/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/Textic/TExplorer/ci.yml?style=flat-square&label=CI)](https://github.com/Textic/TExplorer/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D7?style=flat-square)](#installation)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20x64-0078D7?style=flat-square)](#installation)
 [![Rust](https://img.shields.io/badge/Rust-Edition%202024-orange?style=flat-square)](#building-from-source)
 [![Downloads](https://img.shields.io/github/downloads/Textic/TExplorer/total?style=flat-square&color=50c0ff)](https://github.com/Textic/TExplorer/releases)
 [![License: MIT](https://img.shields.io/github/license/Textic/TExplorer?style=flat-square)](LICENSE)
@@ -64,33 +64,30 @@ Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Ele
 
 ## Why TExplorer?
 
-Instead of juggling Windows Explorer, a separate FTP/SFTP client, a LAN/Internet transfer app, an Everything-style search tool, and a WizTree-style disk analyzer, **TExplorer brings all three workflows into one fast, native Rust binary**:
+Instead of juggling your default file manager, a separate FTP/SFTP client, a LAN/Internet transfer app, an Everything-style search tool, and a WizTree-style disk analyzer, **TExplorer brings all three workflows into one fast, native Rust binary for Windows and Linux**:
 
 | What you want to do | How TExplorer handles it |
 | :--- | :--- |
-| **1. Replace Windows Explorer with something fast & modern** | GPU-rendered **GPUI (DirectX 12)** UI at 60–144 FPS, **Instant Launch** via optional tray pre-warm, tabs & dual-pane split (`Ctrl+\` / `F3`), 100k+ item virtualization, native Windows shell icons & OLE drag-and-drop, **QuickLook** (`Space`), optional **Acrylic/Mica** backdrops, and reversible one-click `Win+E` / Default File Manager (`HKCU`, zero UAC). |
-| **2. Transfer files across PCs, LAN, Internet, or servers** | Built-in **end-to-end encrypted P2P** (`iroh` QUIC) with automatic LAN peer discovery + Internet share tickets (live speed & ETA), native **SMB**, **SFTP** (auto `~/.ssh` keys + optional `sudo` root elevation), **FTP & FTPS**, plus a `1 MiB` streaming async copy/move queue with conflict resolution and Undo/Redo. |
-| **3. Find huge files & reclaim disk space fast** | Built-in **Disk Space Analyzer** (hybrid `$MFT` + parallel Win32 scanner, interactive GPU **Treemap**, `Tree` / `Top Files` / `Extensions` views, real physical `Allocated` size for sparse/compressed/WOF files, `Free Space` & `Capacity` columns) paired with **`<10 ms` Global Search** (`Ctrl+K`, e.g. `size:>500mb ext:mp4;iso`). |
+| **1. Replace your file manager with something fast & modern** | GPU-rendered **GPUI (DirectX 12 on Windows, Vulkan on Linux)** at 60–144 FPS, tabs & dual-pane split (`Ctrl+\` / `F3`), 100k+ item virtualization, **QuickLook** (`Space`), native OS integration (Windows shell icons, OLE drag-and-drop, Acrylic/Mica backdrops & reversible `Win+E` on Windows; Wayland/X11, XDG Portals, Secret Service keyring & `inotify` on Linux). |
+| **2. Transfer files across PCs, LAN, Internet, or servers** | Built-in **end-to-end encrypted P2P** (`iroh` QUIC) with automatic LAN peer discovery + Internet share tickets (live speed & ETA), native **SMB** *(Windows)*, **SFTP** (auto `~/.ssh` keys + optional `sudo` root elevation), **FTP & FTPS**, plus a `1 MiB` streaming async copy/move queue with conflict resolution and Undo/Redo. |
+| **3. Find huge files & reclaim disk space fast** | Built-in **Disk Space Analyzer** (hybrid `$MFT`/Win32 scanner on Windows, parallel `statvfs`/`st_blocks` scanner on Linux, interactive GPU **Treemap**, `Tree` / `Top Files` / `Extensions` views, real physical `Allocated` size, `Free Space` & `Capacity` columns) paired with **Global Search** (`Ctrl+K`, e.g. `size:>500mb ext:mp4;iso`). |
 
 ---
 
 ## Features
 
-### 1. Fast, Modern Windows Explorer Replacement
-- **GPU-Accelerated GPUI Renderer:** Smooth 60–144 FPS rendering with `1px` surface dividers, custom frameless titlebar, and zero Electron/WebView overhead.
-- **Instant Launch & Single-Process Multi-Window:** Optional hide-to-tray (`Keep running in background`) and logon pre-warm (`--background`) keep a single warm DX12 context ready so pressing `Win+E` opens in milliseconds while freeing GPU thumbnail/icon textures when hidden.
-- **Themes, Accents & Optional Windows Backdrops:** Automatic **System (Files)**, **Files Dark**, **Files Light**, and **Obsidian Dark** themes with selectable accents (*Files Blue*, *Files Cobalt*, *Files Mint*, *Obsidian Emerald*, *Obsidian Violet*, *Obsidian Mono*), plus optional **Acrylic**, **Mica**, **Mica Alt**, and **Transparent** window backdrops (Off by default) with a smooth **0%–100% Surface Opacity** drag slider.
+### 1. Fast, Modern Cross-Platform File Explorer (Windows & Linux)
+- **GPU-Accelerated GPUI Renderer:** Smooth 60–144 FPS rendering (DirectX 12 on Windows, Vulkan on Linux Wayland/X11) with `1px` surface dividers, custom frameless titlebar, and zero Electron/WebView overhead.
+- **Instant Launch & Single-Process Multi-Window:** Reuses a single warm process via Named Pipes (Windows) or Unix Domain Sockets (Linux); on Windows, optional hide-to-tray (`Keep running in background`) and logon pre-warm (`--background`) make `Win+E` open in milliseconds while freeing GPU textures when hidden.
+- **Themes, Accents & Optional Windows Backdrops:** Automatic **System (Files)**, **Files Dark**, **Files Light**, and **Obsidian Dark** themes with selectable accents (*Files Blue*, *Files Cobalt*, *Files Mint*, *Obsidian Emerald*, *Obsidian Violet*, *Obsidian Mono*), plus optional **Acrylic**, **Mica**, **Mica Alt**, and **Transparent** window backdrops on Windows with a smooth **0%–100% Surface Opacity** drag slider.
 - **Virtualized High-Scale Lists:** Engineered for **100,000+ items** with off-thread sorting, zero-allocation live filtering, `O(1)` status bar totals, resizable/responsive Details columns, rubber-band marquee selection, and **Details / Grid / Compact** view modes.
 - **Tabs, Dual-Pane Split & Session Restore:** Scrollable tabs (`Ctrl+T` / `Ctrl+W`), independent per-tab Dual-Pane split (`Ctrl+\` or `F3`), live window-size inheritance for new windows, and automatic restoration of tabs, splits, and multi-monitor window bounds on startup.
-- **Native Windows Icons & Customizable Sidebar:** Real Windows shell icons for files (`.dll`, `.exe`, `.lnk`, `.pdf`, `.zip`, etc.) while keeping crisp vector folder icons by default — with an Appearance setting to switch to **System (+ Windows Folders)** or **Minimal** icons. Collapse, hide, or drag-to-reorder sidebar sections (*Quick Access*, *Pinned*, *Drives*, *Network*, *Linux / WSL*).
+- **Native OS Integration (Windows & Linux):**
+  - **Windows:** Real Windows shell icons (or **Minimal** vector icons), bidirectional Windows OLE drag-and-drop (WinRAR, 7-Zip, Explorer, Chrome, Discord, VS Code), native `CF_HDROP` clipboard, COM STA thumbnails, automatic UAC elevation fallback (`IFileOperation`), on-demand Windows context menu (`Shift+Right Click`), WSL distro detection, and reversible per-user `HKCU` Default File Manager & `Win+E` registration.
+  - **Linux (`x86_64`):** Native Wayland & X11 Vulkan rendering, `/proc/mounts` + `statvfs` volume discovery and drive usage, `inotify` live directory watching, **XDG Desktop Portal** native file/folder pickers, **Secret Service** keyring credential storage (GNOME Keyring / KWallet), Unix domain socket single-instance IPC, `/proc/<pid>/fd` open-file lock inspection, and FreeDesktop terminal/trash/file-manager integration.
 - **Universal QuickLook (`Space`) & Live Inspector (`Alt+P`):**
-  - **Native Multi-Page PDF Viewer:** Powered by Windows WinRT `Windows.Data.Pdf` (zero external DLLs) with page navigation (`←`/`→`, `PgUp`/`PgDn`, scroll wheel), page caching, and zoom (`Fit`–`200%`) across local, archived, and remote PDFs.
-  - **Built-In Video Player & Animated Media:** Hardware-friendly video playback with timeline scrubbing and volume/mute persistence (`K` / `M`), plus native multi-frame **GIF & WebP** animations.
-  - **Code, Markdown, Archives & Diagnostics:** Syntax-highlighted source code, rendered Markdown, live preview of files inside archives without extracting, Windows **Restart Manager** file-lock detection (shows locking processes & PIDs), and streaming **SHA-256 & MD5** checksum verification.
-- **Native Windows Shell Integration:**
-  - **Bidirectional Windows OLE Drag & Drop:** Drag files/folders straight from **WinRAR**, **7-Zip**, Windows `.zip` folders, or Explorer into TExplorer — and drag out into **Chrome**, **Edge**, **Discord**, **VS Code**, Desktop, or Explorer with native Shell icons.
-  - **Seamless Interoperability:** Native `CF_HDROP` clipboard, COM STA thumbnails, automatic **UAC elevation fallback (`IFileOperation`)** for protected folders (`C:\Program Files`, etc.), on-demand Windows context menu (`Shift+Right Click`), WSL distro detection, and de-elevated terminal/editor launches.
-  - **Reversible Default File Manager & `Win+E`:** Per-user `HKCU` registration (zero UAC), configurable `Win+E` behavior (**New Window** vs **New Tab**), automatic `explorer.exe` delegation for Control Panel/system CLSIDs, and one-click restoration.
+  - **Code, Images, Archives & Diagnostics:** Syntax-highlighted source code, rendered Markdown, live preview of files inside `.zip`/`.7z`/`.tar`/`.tar.gz` archives without extracting, multi-frame **GIF & WebP** animations, open-file lock detection (Windows Restart Manager / Linux `/proc/<pid>/fd`), and streaming **SHA-256 & MD5** checksum verification.
+  - **Native PDF & Video *(Windows)*:** Zero-dependency WinRT `Windows.Data.Pdf` multi-page PDF viewer (`←`/`→`, zoom `Fit`–`200%`) and hardware-friendly Media Foundation video playback (`K` / `M`, scrubbing).
 
 ### 2. File Transfers: Encrypted P2P (`LAN` + `Internet`), Network Drives & Async Queue
 - **End-to-End Encrypted P2P (`iroh` QUIC):** Send and receive files or entire folders over **LAN (automatic local peer discovery)** or **Internet (encrypted share tickets)** directly from TExplorer — with real-time transfer throughput, ETA, and native file/folder pickers.
@@ -122,7 +119,7 @@ Instead of juggling Windows Explorer, a separate FTP/SFTP client, a LAN/Internet
 
 ## Installation
 
-### Quick Install (PowerShell)
+### Windows (PowerShell)
 
 ```powershell
 irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1 | iex
@@ -131,7 +128,7 @@ irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1 | iex
 [`install.ps1`](install.ps1) fetches the latest GitHub Release, **verifies its SHA-256 checksum against `SHA256SUMS.txt`**, and launches the Windows installer.
 
 <details>
-<summary><strong>Installer options (silent install, portable binary, specific version)</strong></summary>
+<summary><strong>Windows installer options (silent install, portable binary, specific version)</strong></summary>
 
 ```powershell
 # Silent install (auto-launches TExplorer when done)
@@ -141,23 +138,57 @@ irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1 | iex
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1))) -Portable
 
 # Pin a specific release tag
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1))) -Version v0.10.5
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Textic/TExplorer/main/install.ps1))) -Version v1.0.0
+```
+
+</details>
+
+### Linux (`x86_64`)
+
+**Debian / Ubuntu / Docker** *(Recommended — installs the `.deb` package along with required X11/Wayland runtime libraries & Mesa Vulkan driver)*:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh -s -- --deb
+```
+
+**Universal Linux tarball** *(any `x86_64` distro — installs to `~/.local/bin/texplorer` + desktop entry & icons)*:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh
+```
+
+[`install.sh`](install.sh) fetches the latest GitHub Release, **verifies its SHA-256 checksum against `SHA256SUMS.txt`**, and installs TExplorer cleanly.
+
+<details>
+<summary><strong>Linux installer options (system-wide install, specific version, verify-only)</strong></summary>
+
+```bash
+# Install tarball system-wide into /usr/local/bin (requires root/sudo)
+curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh -s -- --system
+
+# Pin a specific release tag
+curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh -s -- --deb --version v1.0.0
+
+# Download & verify SHA-256 checksum without installing
+curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh -s -- --verify-only
 ```
 
 </details>
 
 ### Manual Download
 
-Download directly from [**GitHub Releases**](https://github.com/Textic/TExplorer/releases/latest) *(also works on machines where Group Policy restricts PowerShell)*:
+Download directly from [**GitHub Releases**](https://github.com/Textic/TExplorer/releases/latest):
 
-| Package | File | Best For |
-| :--- | :--- | :--- |
-| **Windows Installer** *(Recommended)* | `texplorer-vX.Y.Z-windows-x86_64-setup.exe` | Full setup with optional Default Explorer, `Win+E`, Instant Launch pre-warm, `$MFT` Service, and Start Menu shortcuts |
-| **Portable Binary** | `texplorer-vX.Y.Z-windows-x86_64.exe` | Standalone single executable with zero installation |
+| Platform | Package | File | Best For |
+| :--- | :--- | :--- | :--- |
+| **Windows** | **Installer** *(Recommended)* | `texplorer-vX.Y.Z-windows-x86_64-setup.exe` | Full setup with optional Default Explorer, `Win+E`, Instant Launch pre-warm, `$MFT` Service, and Start Menu shortcuts |
+| **Windows** | **Portable Binary** | `texplorer-vX.Y.Z-windows-x86_64.exe` | Standalone single executable with zero installation |
+| **Linux** | **`.deb` Package** *(Debian / Ubuntu)* | `texplorer-vX.Y.Z-linux-x86_64.deb` | System package (`/usr/bin/texplorer`, desktop entry, icons, automatic runtime + Vulkan dependencies) |
+| **Linux** | **Portable Archive** | `texplorer-vX.Y.Z-linux-x86_64.tar.gz` | Standalone binary + `.desktop` launcher & icons for any `x86_64` Linux distribution |
 
-> **Pure-Rust Native Auto-Updater:** TExplorer checks GitHub Releases automatically, verifies downloads against `SHA256SUMS.txt` and PE headers, and updates natively in Rust (zero `powershell.exe` or `.ps1` scripts — works cleanly even on machines where Group Policy restricts PowerShell), automatically reopening with your previous tabs intact.
+> **Pure-Rust Native Auto-Updater *(Windows)*:** TExplorer checks GitHub Releases automatically, verifies downloads against `SHA256SUMS.txt` and PE headers, and updates natively in Rust (zero `powershell.exe` or `.ps1` scripts — works cleanly even where Group Policy restricts PowerShell), automatically reopening with your previous tabs intact.
 >
-> **Safe & Reversible:** Setting TExplorer as your default file manager modifies only per-user `HKCU\Software\Classes` keys. Restore original Windows Explorer anytime from **Settings**, via `texplorer.exe --restore-explorer`, or automatically on uninstall.
+> **Safe & Reversible *(Windows)*:** Setting TExplorer as your default file manager modifies only per-user `HKCU\Software\Classes` keys. Restore original Windows Explorer anytime from **Settings**, via `texplorer.exe --restore-explorer`, or automatically on uninstall.
 
 ---
 
@@ -229,8 +260,8 @@ TExplorer is organized as a modular **9-crate Rust workspace**:
 | :--- | :--- |
 | [`texplorer-app`](crates/texplorer-app) | GPUI desktop UI, themes/backdrops, Disk Space Analyzer view, QuickLook/Inspector decoders, and pure-Rust GitHub self-updater |
 | [`texplorer-core`](crates/texplorer-core) | Domain models (`FileEntry`, `Location`, `PaneModel`, `SelectionSet`), sorting, network profiles, settings, and multi-monitor session persistence |
-| [`texplorer-disk`](crates/texplorer-disk) | Arena-backed `DiskTree` with instant bottom-up rollups, GPU squarified `TreemapLayout`, and hybrid `$MFT`/Win32 parallel scanner |
-| [`texplorer-platform`](crates/texplorer-platform) | Windows OS layer: Acrylic/Mica backdrops, Win32 System Tray, WinRT PDF renderer, Media Foundation video player, bidirectional OLE drag & drop, COM Shell thumbnails, SMB WNet sessions, Credential Manager, Restart Manager locks, single-instance IPC, and `Win+E` hook |
+| [`texplorer-disk`](crates/texplorer-disk) | Arena-backed `DiskTree` with instant bottom-up rollups, GPU squarified `TreemapLayout`, and hybrid `$MFT`/Win32 (Windows) + parallel `statvfs`/`st_blocks` (Linux) scanner |
+| [`texplorer-platform`](crates/texplorer-platform) | Cross-platform OS layer — **Windows:** Acrylic/Mica backdrops, Win32 System Tray, WinRT PDF, Media Foundation video, OLE drag & drop, COM thumbnails, SMB WNet, Credential Manager, Restart Manager locks, Named Pipe IPC, `Win+E` hook; **Linux:** `/proc/mounts` + `statvfs` drives, `inotify` watcher, XDG Portal dialogs, Secret Service keyring, Unix domain socket IPC, `/proc/<pid>/fd` locks, FreeDesktop launch/reveal |
 | [`texplorer-vfs`](crates/texplorer-vfs) | Local & archive virtual filesystem (`.zip`, `.7z`, `.tar`, `.tar.gz`), parallel search fallback, recursive folder sizes, and streaming `SHA-256`/`MD5` hashing |
 | [`texplorer-net`](crates/texplorer-net) | SFTP (`russh-sftp` + `~/.ssh/config`), FTP/FTPS (`suppaftp`), and end-to-end encrypted LAN/Internet P2P (`iroh` QUIC) |
 | [`texplorer-ops`](crates/texplorer-ops) | Async streaming copy/move transfer queue, conflict resolution, atomic Bulk Rename, and Undo/Redo history |
@@ -243,26 +274,34 @@ TExplorer is organized as a modular **9-crate Rust workspace**:
 
 | Flag | Behavior |
 | :--- | :--- |
-| `texplorer.exe <path>` | Open folder in running instance (or start a new window) |
-| `texplorer.exe --select <file>` | Open parent folder and highlight `<file>` |
-| `texplorer.exe --new-window` (`-n`) | Open a new window (reuses the warm process when running) |
-| `texplorer.exe --background` | Start pre-warmed in the System Tray with zero visible window (Instant Launch) |
-| `texplorer.exe --enable-default-explorer` | Register TExplorer as default per-user file manager (`HKCU`) |
-| `texplorer.exe --enable-default-explorer-win-e` | Register as default file manager and intercept `Win+E` |
-| `texplorer.exe --restore-explorer` | Restore original Windows Explorer associations immediately |
+| `texplorer <path>` | Open folder in running instance (or start a new window) |
+| `texplorer --select <file>` | Open parent folder and highlight `<file>` |
+| `texplorer --new-window` (`-n`) | Open a new window (reuses the running process) |
+| `texplorer --background` | *(Windows)* Start pre-warmed in the System Tray with zero visible window (Instant Launch) |
+| `texplorer --enable-default-explorer` | *(Windows)* Register TExplorer as default per-user file manager (`HKCU`) |
+| `texplorer --enable-default-explorer-win-e` | *(Windows)* Register as default file manager and intercept `Win+E` |
+| `texplorer --restore-explorer` | *(Windows)* Restore original Windows Explorer associations immediately |
 
 ---
 
 ## Building from Source
 
 ### Prerequisites
-- **Windows 10 / 11 (x64)**
-- **Rust toolchain** (Edition 2024, MSVC target `x86_64-pc-windows-msvc`)
-- **Inno Setup 6** *(optional, only required to build the Windows `.exe` installer)*
+
+- **Rust toolchain** (Edition 2024)
+- **Windows 10 / 11 (`x86_64`):** MSVC toolchain (`x86_64-pc-windows-msvc`), plus optional **Inno Setup 6** for building the `.exe` installer
+- **Linux (`x86_64`):** System development libraries (Debian / Ubuntu):
+
+```bash
+sudo apt-get update && sudo apt-get install -y \
+  pkg-config clang libdbus-1-dev libfontconfig1-dev libssl-dev \
+  libvulkan-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+  libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+```
 
 ### Commands
 
-```powershell
+```bash
 # Fast CI-profile lint & test verification
 cargo clippy --workspace --all-targets --locked --profile ci -- -D warnings
 cargo test --workspace --locked --profile ci
@@ -271,7 +310,10 @@ cargo test --workspace --locked --profile ci
 cargo run -p texplorer-app
 
 # Build optimized release binaries
+# Windows:
 cargo build --release -p texplorer-app -p texplorer-service --locked
+# Linux:
+cargo build --release -p texplorer-app --locked
 ```
 
 ---
