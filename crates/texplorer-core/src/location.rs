@@ -379,8 +379,9 @@ pub fn normalize_local_path(path: &Path) -> PathBuf {
 
     // Preserve drive roots such as `C:\` and UNC prefixes.
     let bytes = raw.as_bytes();
-    if bytes.len() == 2 && bytes[1] == b':' {
-        return PathBuf::from(format!("{raw}\\"));
+    if bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        let drive = (bytes[0] as char).to_ascii_uppercase();
+        return PathBuf::from(format!("{drive}:\\"));
     }
     if bytes.len() == 3 && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
         let drive = (bytes[0] as char).to_ascii_uppercase();
