@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
+#[cfg(target_os = "windows")]
 use serde::{Deserialize, Serialize};
+#[cfg(target_os = "windows")]
 use texplorer_core::AppSettings;
 
 /// Current registration state of T Explorer as the default Windows file manager.
@@ -71,6 +73,7 @@ pub fn delegate_to_windows_explorer(raw_arg: &str) -> Result<(), String> {
     }
 }
 
+#[cfg(target_os = "windows")]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct RegistryKeyBackup {
     subkey: String,
@@ -79,11 +82,13 @@ struct RegistryKeyBackup {
     delegate_execute: Option<String>,
 }
 
+#[cfg(target_os = "windows")]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ShellBackup {
     entries: Vec<RegistryKeyBackup>,
 }
 
+#[cfg(target_os = "windows")]
 fn backup_file_path() -> PathBuf {
     AppSettings::config_dir().join("shell_backup.json")
 }
