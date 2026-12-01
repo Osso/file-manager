@@ -7,39 +7,64 @@ fn target_name(conn_id: &str) -> String {
     format!("{TARGET_PREFIX}{conn_id}")
 }
 
-/// Saves or updates an encrypted credential for `conn_id` in Windows Credential Manager.
+/// Saves or updates an encrypted credential for `conn_id` in the OS secret store.
 pub fn save_network_password(conn_id: &str, username: &str, password: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         windows_impl::write_cred(&target_name(conn_id), username, password)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = username;
+        let entry = keyring::Entry::new("TExplorer", &target_name(conn_id))
+            .map_err(|e| format!("Failed opening Linux keyring entry: {e}"))?;
+        entry
+            .set_password(password)
+            .map_err(|e| format!("Failed saving password in Linux Secret Service keyring: {e}"))
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = (conn_id, username, password);
         Ok(())
     }
 }
 
-/// Loads a previously stored password for `conn_id` from Windows Credential Manager.
+/// Loads a previously stored password for `conn_id` from the OS secret store.
 pub fn load_network_password(conn_id: &str) -> Option<String> {
     #[cfg(target_os = "windows")]
     {
         windows_impl::read_cred(&target_name(conn_id))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let entry = keyring::Entry::new("TExplorer", &target_name(conn_id)).ok()?;
+        entry.get_password().ok()
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = conn_id;
         None
     }
 }
 
-/// Deletes any stored credential for `conn_id` from Windows Credential Manager.
+/// Deletes any stored credential for `conn_id` from the OS secret store.
 pub fn delete_network_password(conn_id: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         windows_impl::delete_cred(&target_name(conn_id))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let entry = keyring::Entry::new("TExplorer", &target_name(conn_id))
+            .map_err(|e| format!("Failed opening Linux keyring entry: {e}"))?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(format!(
+                "Failed deleting credential from Linux Secret Service keyring: {err}"
+            )),
+        }
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = conn_id;
         Ok(())

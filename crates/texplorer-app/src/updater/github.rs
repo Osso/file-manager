@@ -1,5 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -557,6 +558,7 @@ fn cleanup_old_executables_in_dir(dir: &Path, exe_name: &str) {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn build_inno_setup_args(install_dir: &str, log_path: &Path, all_users: bool) -> String {
     let scope_arg = if all_users {
         "/ALLUSERS"
@@ -573,6 +575,7 @@ fn build_inno_setup_args(install_dir: &str, log_path: &Path, all_users: bool) ->
 /// Performs a pure-Rust Windows portable binary swap without PowerShell or helper scripts:
 /// renames the running executable to `<exe>.old` (allowed by Windows while running), copies the
 /// verified replacement into place, and rolls back automatically if the copy fails.
+#[cfg(any(target_os = "windows", test))]
 fn swap_portable_executable(source_exe: &Path, target_exe: &Path) -> Result<PathBuf, String> {
     let target_name = target_exe
         .file_name()

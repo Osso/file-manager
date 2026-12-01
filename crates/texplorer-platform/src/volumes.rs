@@ -134,7 +134,12 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
     volumes
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn list_volumes() -> Vec<VolumeInfo> {
+    linux_impl::list_volumes()
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 pub fn list_volumes() -> Vec<VolumeInfo> {
     vec![VolumeInfo {
         root_path: PathBuf::from("/"),
@@ -145,6 +150,281 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
         total_bytes: 0,
         free_bytes: 0,
     }]
+}
+
+#[cfg(any(target_os = "linux", test))]
+mod linux_mounts {
+    use std::path::Path;
+
+    use texplorer_core::DriveKind;
+
+    /// Unescapes octal sequences used in `/proc/mounts` (e.g. `\040` for space).
+    pub(super) fn unescape_proc_mount_field(raw: &str) -> String {
+        let bytes = raw.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if bytes[i] == b'\\'
+                && i + 3 < bytes.len()
+                && bytes[i + 1].is_ascii_digit()
+                && bytes[i + 2].is_ascii_digit()
+                && bytes[i + 3].is_ascii_digit()
+            {
+                let d1 = bytes[i + 1] - b'0';
+                let d2 = bytes[i + 2] - b'0';
+                let d3 = bytes[i + 3] - b'0';
+                if d1 <= 3 && d2 <= 7 && d3 <= 7 {
+                    out.push((d1 << 6) | (d2 << 3) | d3);
+                    i += 4;
+                    continue;
+                }
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    pub(super) fn is_pseudo_fs(fs_type: &str) -> bool {
+        matches!(
+            fs_type,
+            "proc"
+                | "sysfs"
+                | "devtmpfs"
+                | "devpts"
+                | "tmpfs"
+                | "cgroup"
+                | "cgroup2"
+                | "pstore"
+                | "bpf"
+                | "tracefs"
+                | "debugfs"
+                | "securityfs"
+                | "configfs"
+                | "fusectl"
+                | "hugetlbfs"
+                | "mqueue"
+                | "autofs"
+                | "rpc_pipefs"
+                | "overlay"
+                | "squashfs"
+                | "nsfs"
+                | "efivarfs"
+                | "ramfs"
+                | "binfmt_misc"
+                | "selinuxfs"
+                | "fuse.portal"
+                | "fuse.lxcfs"
+                | "fuse.snapfuse"
+        )
+    }
+
+    pub(super) fn is_internal_mount_point(mount: &str) -> bool {
+        if mount == "/" {
+            return false;
+        }
+        const SKIP_PREFIXES: &[&str] = &[
+            "/proc",
+            "/sys",
+            "/dev",
+            "/boot",
+            "/snap/",
+            "/var/snap/",
+            "/var/lib/docker/",
+            "/var/lib/containers/",
+            "/var/lib/flatpak/",
+            "/run/docker/",
+            "/run/user/",
+            "/run/credentials/",
+            "/run/snapd/",
+        ];
+        if mount == "/snap" || mount == "/boot" || mount == "/run" {
+            return true;
+        }
+        SKIP_PREFIXES.iter().any(|prefix| mount.starts_with(prefix))
+    }
+
+    pub(super) fn classify_linux_drive_kind(
+        device: &str,
+        mount_point: &str,
+        fs_type: &str,
+    ) -> DriveKind {
+        let fs_lower = fs_type.to_ascii_lowercase();
+        if matches!(
+            fs_lower.as_str(),
+            "nfs" | "nfs4" | "cifs" | "smb3" | "smbfs" | "sshfs" | "fuse.sshfs" | "davfs" | "9p"
+        ) || device.starts_with("//")
+        {
+            return DriveKind::Network;
+        }
+        if matches!(fs_lower.as_str(), "iso9660" | "udf") {
+            return DriveKind::Optical;
+        }
+        if mount_point.starts_with("/media/") || mount_point.starts_with("/run/media/") {
+            return DriveKind::Removable;
+        }
+        if let Some(dev_name) = device.strip_prefix("/dev/") {
+            let base = dev_name.trim_end_matches(|c: char| c.is_ascii_digit());
+            let base = base.strip_suffix('p').unwrap_or(base);
+            let removable_sys = format!("/sys/block/{base}/removable");
+            if let Ok(content) = std::fs::read_to_string(&removable_sys)
+                && content.trim() == "1"
+            {
+                return DriveKind::Removable;
+            }
+        }
+        DriveKind::Fixed
+    }
+
+    pub(super) fn label_for_mount(mount_point: &str) -> String {
+        if mount_point == "/" {
+            return "Root".to_string();
+        }
+        Path::new(mount_point)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| mount_point.to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux_impl {
+    use std::collections::{HashMap, HashSet};
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+
+    use texplorer_core::{DriveKind, VolumeInfo};
+
+    use super::linux_mounts::{
+        classify_linux_drive_kind, is_internal_mount_point, is_pseudo_fs, label_for_mount,
+        unescape_proc_mount_field,
+    };
+
+    fn query_statvfs(path: &Path) -> Option<(u64, u64)> {
+        let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c_path.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        let unit = if st.f_frsize > 0 {
+            st.f_frsize as u64
+        } else {
+            st.f_bsize as u64
+        };
+        let total = (st.f_blocks as u64).saturating_mul(unit);
+        let free = (st.f_bavail as u64).saturating_mul(unit);
+        Some((total, free))
+    }
+
+    fn disk_labels_by_device() -> HashMap<PathBuf, String> {
+        let mut map = HashMap::new();
+        let Ok(rd) = std::fs::read_dir("/dev/disk/by-label") else {
+            return map;
+        };
+        for entry in rd.flatten() {
+            let label_raw = entry.file_name().to_string_lossy().into_owned();
+            let label = label_raw.replace("\\x20", " ");
+            if let Ok(target) = std::fs::canonicalize(entry.path()) {
+                map.insert(target, label);
+            }
+        }
+        map
+    }
+
+    pub fn list_volumes() -> Vec<VolumeInfo> {
+        let content = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+        let by_label = disk_labels_by_device();
+        let mut seen_mounts: HashSet<String> = HashSet::new();
+        let mut seen_devices: HashSet<String> = HashSet::new();
+        let mut volumes: Vec<VolumeInfo> = Vec::new();
+
+        for line in content.lines() {
+            let mut parts = line.split_whitespace();
+            let Some(dev_raw) = parts.next() else {
+                continue;
+            };
+            let Some(mount_raw) = parts.next() else {
+                continue;
+            };
+            let Some(fs_type) = parts.next() else {
+                continue;
+            };
+
+            if is_pseudo_fs(fs_type) {
+                continue;
+            }
+
+            let device = unescape_proc_mount_field(dev_raw);
+            let mount_point = unescape_proc_mount_field(mount_raw);
+            if is_internal_mount_point(&mount_point) {
+                continue;
+            }
+            if !seen_mounts.insert(mount_point.clone()) {
+                continue;
+            }
+            // Skip duplicate bind-mounts of the same block device (keep first / root mount).
+            if device.starts_with("/dev/") && !seen_devices.insert(device.clone()) {
+                continue;
+            }
+
+            let root_path = PathBuf::from(&mount_point);
+            let Some((total_bytes, free_bytes)) = query_statvfs(&root_path) else {
+                continue;
+            };
+            if total_bytes == 0 {
+                continue;
+            }
+
+            let kind = classify_linux_drive_kind(&device, &mount_point, fs_type);
+            let label = if mount_point == "/" {
+                "Root".to_string()
+            } else {
+                std::fs::canonicalize(&device)
+                    .ok()
+                    .and_then(|canon| by_label.get(&canon).cloned())
+                    .unwrap_or_else(|| label_for_mount(&mount_point))
+            };
+
+            let short_name = if mount_point == "/" {
+                "/".to_string()
+            } else {
+                mount_point.clone()
+            };
+
+            volumes.push(VolumeInfo {
+                root_path,
+                short_name,
+                label,
+                file_system: fs_type.to_ascii_uppercase(),
+                kind,
+                total_bytes,
+                free_bytes,
+            });
+        }
+
+        if volumes.is_empty() {
+            let (total_bytes, free_bytes) = query_statvfs(Path::new("/")).unwrap_or((0, 0));
+            volumes.push(VolumeInfo {
+                root_path: PathBuf::from("/"),
+                short_name: "/".to_string(),
+                label: "Root".to_string(),
+                file_system: "POSIX".to_string(),
+                kind: DriveKind::Fixed,
+                total_bytes,
+                free_bytes,
+            });
+        }
+
+        volumes.sort_by(|a, b| {
+            let a_root = a.short_name == "/";
+            let b_root = b.short_name == "/";
+            b_root.cmp(&a_root).then_with(|| a.short_name.cmp(&b.short_name))
+        });
+        volumes
+    }
 }
 
 /// Discovers installed WSL distributions via `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss`.
@@ -256,5 +536,30 @@ mod tests {
     fn lists_at_least_one_volume() {
         let vols = list_volumes();
         assert!(!vols.is_empty());
+    }
+
+    #[test]
+    fn unescapes_and_filters_linux_proc_mounts() {
+        assert_eq!(
+            linux_mounts::unescape_proc_mount_field(r"/media/user/My\040Drive"),
+            "/media/user/My Drive"
+        );
+        assert!(linux_mounts::is_pseudo_fs("proc"));
+        assert!(linux_mounts::is_pseudo_fs("tmpfs"));
+        assert!(!linux_mounts::is_pseudo_fs("ext4"));
+        assert!(!linux_mounts::is_pseudo_fs("btrfs"));
+        assert!(linux_mounts::is_internal_mount_point("/snap/core/123"));
+        assert!(!linux_mounts::is_internal_mount_point("/"));
+        assert!(!linux_mounts::is_internal_mount_point("/home"));
+        assert_eq!(
+            linux_mounts::classify_linux_drive_kind("//nas/share", "/mnt/nas", "cifs"),
+            DriveKind::Network
+        );
+        assert_eq!(
+            linux_mounts::classify_linux_drive_kind("/dev/sdb1", "/media/user/USB", "vfat"),
+            DriveKind::Removable
+        );
+        assert_eq!(linux_mounts::label_for_mount("/"), "Root");
+        assert_eq!(linux_mounts::label_for_mount("/mnt/games"), "games");
     }
 }

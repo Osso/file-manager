@@ -365,7 +365,7 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
                                         })),
                                 )
                             })
-                            .when_some(props_path, |el, path| {
+                            .when_some(props_path.filter(|_| cfg!(target_os = "windows")), |el, path| {
                                 el.child(
                                     Button::new("insp-props")
                                         .with_size(Size::Small)
@@ -428,12 +428,16 @@ fn render_lock_section(
             FileLockStatus::NotChecked => div()
                 .text_size(px(13.))
                 .text_color(solid(p.text_muted))
-                .child("Inspect which Windows processes hold open handles.")
+                .child("Inspect which processes hold open handles.")
                 .into_any_element(),
             FileLockStatus::Checking => div()
                 .text_size(px(13.))
                 .text_color(solid(p.status_info))
-                .child("Querying Windows Restart Manager...")
+                .child(if cfg!(target_os = "windows") {
+                    "Querying Windows Restart Manager..."
+                } else {
+                    "Inspecting open file descriptors..."
+                })
                 .into_any_element(),
             FileLockStatus::Unlocked => h_flex()
                 .gap_1p5()

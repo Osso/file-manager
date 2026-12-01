@@ -61,11 +61,20 @@ pub enum SettingsCategory {
 }
 
 impl SettingsCategory {
-    pub const ALL: [Self; 5] = [
+    #[cfg(target_os = "windows")]
+    pub const ALL: &'static [Self] = &[
         Self::Appearance,
         Self::Interface,
         Self::Search,
         Self::Windows,
+        Self::Updates,
+    ];
+
+    #[cfg(not(target_os = "windows"))]
+    pub const ALL: &'static [Self] = &[
+        Self::Appearance,
+        Self::Interface,
+        Self::Search,
         Self::Updates,
     ];
 
@@ -442,7 +451,7 @@ fn render_settings_card(
     let theme_subtitle: SharedString = if ws.settings.theme == ThemePreset::FilesSystem {
         let mode_label = if ws.system_is_dark { "Dark" } else { "Light" };
         format!(
-            "Follows Windows system mode using the Files palette (currently {mode_label})."
+            "Follows OS system mode using the Files palette (currently {mode_label})."
         )
         .into()
     } else {
@@ -659,8 +668,8 @@ fn render_settings_card(
                             }),
                         )),
                 )
-                // Window Backdrop (Acrylic / Mica / Transparency — Off by default)
-                .child({
+                // Window Backdrop (Acrylic / Mica / Transparency — Windows DWM only)
+                .when(is_windows, |el| el.child({
                     let current_backdrop = ws.settings.window_backdrop;
                     let current_opacity = WindowBackdrop::clamp_opacity(ws.settings.backdrop_opacity);
                     let backdrop_note: SharedString = if matches!(
@@ -859,9 +868,9 @@ fn render_settings_card(
                                     ),
                             )
                         })
-                })
-                // File & Folder Icon Style selector
-                .child(
+                }))
+                // File & Folder Icon Style selector (Windows Shell icons)
+                .when(is_windows, |el| el.child(
                     v_flex()
                         .p_3()
                         .gap_2()
@@ -914,7 +923,7 @@ fn render_settings_card(
                                     }),
                                 )),
                         ),
-                )
+                ))
                 // Size unit
                 .child(
                     h_flex()
@@ -1033,7 +1042,7 @@ fn render_settings_card(
                             }),
                         )),
                 )
-                .when(ws.settings.show_tabs, |el| {
+                .when(is_windows && ws.settings.show_tabs, |el| {
                     el.child(
                         h_flex()
                             .p_3()
@@ -1156,8 +1165,12 @@ fn render_settings_card(
                         )
                         .child({
                             let ordered = ws.settings.normalized_sidebar_order();
-                            v_flex().gap_1p5().children(ordered.into_iter().enumerate().map(
-                                |(idx, section)| {
+                            v_flex().gap_1p5().children(
+                                ordered
+                                    .into_iter()
+                                    .filter(|section| is_windows || *section != SidebarSection::LinuxWsl)
+                                    .enumerate()
+                                    .map(|(idx, section)| {
                                     let visible = ws.settings.is_sidebar_section_visible(section);
                                     let collapsed =
                                         ws.settings.is_sidebar_section_collapsed(section);
@@ -1528,109 +1541,111 @@ fn render_settings_card(
                 .border_1()
                 .border_color(solid(p.border_subtle))
                 .overflow_hidden()
-                .child(
-                    h_flex()
-                        .p_3()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(setting_label(
-                            "NTFS MFT + USN Index Service",
-                            "Read-only background service for <10 ms global search (Ctrl+K) and instant folder sizes without UAC.",
-                            p,
-                        ))
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded(px(RADIUS_CONTROL))
-                                        .bg(soft_tint(svc_badge_hex, 0.14))
-                                        .text_size(px(13.))
-                                        .font_medium()
-                                        .text_color(solid(svc_badge_hex))
-                                        .child(svc_badge_label),
-                                )
-                                .when(svc_supported && svc_not_installed, |el| {
-                                    el.child(
-                                        Button::new("svc-install")
-                                            .with_size(Size::XSmall)
-                                            .primary()
-                                            .disabled(svc_busy)
-                                            .label("Install & Start")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.install_mft_service(cx);
-                                            })),
-                                    )
-                                })
-                                .when(svc_supported && svc_stopped, |el| {
-                                    el.child(
-                                        Button::new("svc-start")
-                                            .with_size(Size::XSmall)
-                                            .primary()
-                                            .disabled(svc_busy)
-                                            .label("Start")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.start_mft_service(cx);
-                                            })),
-                                    )
-                                })
-                                .when(svc_supported && svc_running, |el| {
-                                    el.child(
-                                        Button::new("svc-rebuild")
-                                            .with_size(Size::XSmall)
-                                            .disabled(svc_busy)
-                                            .label("Rebuild")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.rebuild_mft_index(cx);
-                                            })),
-                                    )
+                .when(is_windows, |el| {
+                    el.child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
+                            .child(setting_label(
+                                "NTFS MFT + USN Index Service",
+                                "Read-only background service for <10 ms global search (Ctrl+K) and instant folder sizes without UAC.",
+                                p,
+                            ))
+                            .child(
+                                h_flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_1p5()
                                     .child(
-                                        Button::new("svc-uninstall")
-                                            .with_size(Size::XSmall)
-                                            .danger()
-                                            .disabled(svc_busy)
-                                            .label("Uninstall")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.uninstall_mft_service(cx);
-                                            })),
+                                        div()
+                                            .px_2()
+                                            .py_0p5()
+                                            .rounded(px(RADIUS_CONTROL))
+                                            .bg(soft_tint(svc_badge_hex, 0.14))
+                                            .text_size(px(13.))
+                                            .font_medium()
+                                            .text_color(solid(svc_badge_hex))
+                                            .child(svc_badge_label),
                                     )
+                                    .when(svc_supported && svc_not_installed, |el| {
+                                        el.child(
+                                            Button::new("svc-install")
+                                                .with_size(Size::XSmall)
+                                                .primary()
+                                                .disabled(svc_busy)
+                                                .label("Install & Start")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.install_mft_service(cx);
+                                                })),
+                                        )
+                                    })
+                                    .when(svc_supported && svc_stopped, |el| {
+                                        el.child(
+                                            Button::new("svc-start")
+                                                .with_size(Size::XSmall)
+                                                .primary()
+                                                .disabled(svc_busy)
+                                                .label("Start")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.start_mft_service(cx);
+                                                })),
+                                        )
+                                    })
+                                    .when(svc_supported && svc_running, |el| {
+                                        el.child(
+                                            Button::new("svc-rebuild")
+                                                .with_size(Size::XSmall)
+                                                .disabled(svc_busy)
+                                                .label("Rebuild")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.rebuild_mft_index(cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new("svc-uninstall")
+                                                .with_size(Size::XSmall)
+                                                .danger()
+                                                .disabled(svc_busy)
+                                                .label("Uninstall")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.uninstall_mft_service(cx);
+                                                })),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .p_3()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .border_b_1()
+                            .border_color(solid(p.border_subtle))
+                            .child(setting_label(
+                                "Use MFT Index Service",
+                                "Prefer the background NTFS index service over multi-threaded fallback walk when available.",
+                                p,
+                            ))
+                            .child(choice_pill(
+                                "set-use-mft",
+                                if ws.settings.use_mft_service {
+                                    "Enabled"
+                                } else {
+                                    "Disabled"
+                                },
+                                ws.settings.use_mft_service,
+                                p,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_use_mft_service(cx);
                                 }),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .p_3()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(setting_label(
-                            "Use MFT Index Service",
-                            "Prefer the background NTFS index service over multi-threaded fallback walk when available.",
-                            p,
-                        ))
-                        .child(choice_pill(
-                            "set-use-mft",
-                            if ws.settings.use_mft_service {
-                                "Enabled"
-                            } else {
-                                "Disabled"
-                            },
-                            ws.settings.use_mft_service,
-                            p,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_use_mft_service(cx);
-                            }),
-                        )),
-                )
+                            )),
+                    )
+                })
                 .child(
                     h_flex()
                         .p_3()
@@ -1639,7 +1654,11 @@ fn render_settings_card(
                         .gap_3()
                         .child(setting_label(
                             "Calculate Folder Sizes",
-                            "Resolve recursive folder byte totals in Details view (instant via MFT Service or background walk).",
+                            if is_windows {
+                                "Resolve recursive folder byte totals in Details view (instant via MFT Service or background walk)."
+                            } else {
+                                "Resolve recursive folder byte totals in Details view via multi-threaded background walk."
+                            },
                             p,
                         ))
                         .child(choice_pill(
@@ -2028,7 +2047,7 @@ fn render_settings_card(
                         .bg(solid(p.bg_base))
                         .border_r_1()
                         .border_color(solid(p.border_subtle))
-                        .children(SettingsCategory::ALL.into_iter().map(|cat| {
+                        .children(SettingsCategory::ALL.iter().copied().map(|cat| {
                             let selected = active_category == cat;
                             let dot_color: Option<u32> = match cat {
                                 SettingsCategory::Updates if has_update_badge => {

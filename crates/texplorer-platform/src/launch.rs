@@ -175,7 +175,35 @@ pub fn reveal_in_windows_explorer(path: &Path) -> Result<(), String> {
             .map(|_| ())
             .map_err(|e| format!("Failed to launch Windows Explorer: {e}"))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        if path.is_file() {
+            let uri = format!("file://{}", path.to_string_lossy());
+            let dbus_ok = Command::new("dbus-send")
+                .args([
+                    "--session",
+                    "--dest=org.freedesktop.FileManager1",
+                    "--type=method_call",
+                    "/org/freedesktop/FileManager1",
+                    "org.freedesktop.FileManager1.ShowItems",
+                    &format!("array:string:{uri}"),
+                    "string:",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if dbus_ok {
+                return Ok(());
+            }
+            if let Some(parent) = path.parent() {
+                return open_item(parent);
+            }
+        }
+        open_item(path)
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         open_item(path)
     }
@@ -397,7 +425,65 @@ pub fn open_terminal_here(path: &Path, preferred_cmd: &str) -> Result<(), String
             .map(|_| ())
             .map_err(|e| format!("Failed to launch terminal: {e}"))
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let preferred = preferred_cmd.trim();
+        let env_term = std::env::var("TERMINAL").ok();
+        let mut candidates: Vec<String> = Vec::new();
+        if !preferred.is_empty()
+            && !preferred.eq_ignore_ascii_case("wt.exe")
+            && !preferred.eq_ignore_ascii_case("wt")
+        {
+            candidates.push(preferred.to_string());
+        }
+        if let Some(term) = env_term.filter(|s| !s.trim().is_empty()) {
+            candidates.push(term.trim().to_string());
+        }
+        for fallback in [
+            "xdg-terminal-exec",
+            "ghostty",
+            "kitty",
+            "alacritty",
+            "wezterm",
+            "konsole",
+            "gnome-terminal",
+            "xfce4-terminal",
+            "foot",
+            "tilix",
+            "x-terminal-emulator",
+            "xterm",
+        ] {
+            candidates.push(fallback.to_string());
+        }
+
+        for bin in candidates {
+            let mut cmd = Command::new(&bin);
+            match bin.as_str() {
+                "wezterm" => {
+                    cmd.arg("start").arg("--cwd").arg(&dir);
+                }
+                "konsole" => {
+                    cmd.arg("--workdir").arg(&dir);
+                }
+                "alacritty" | "kitty" | "ghostty" | "foot" | "gnome-terminal"
+                | "xfce4-terminal" | "tilix" => {
+                    cmd.arg("--working-directory").arg(&dir);
+                }
+                _ => {
+                    cmd.current_dir(&dir);
+                }
+            }
+            cmd.current_dir(&dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if cmd.spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("No supported Linux terminal emulator found in PATH (set $TERMINAL or configure one in Settings).".to_string())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = preferred_cmd;
         Command::new("x-terminal-emulator")

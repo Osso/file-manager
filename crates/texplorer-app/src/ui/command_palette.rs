@@ -73,7 +73,11 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
         PaletteItem {
             id: "cp-global-search",
             category: "Search",
-            title: "Global File Search (MFT / Parallel)",
+            title: if cfg!(target_os = "windows") {
+                "Global File Search (MFT / Parallel)"
+            } else {
+                "Global File Search (Parallel)"
+            },
             shortcut: Some("Ctrl+K"),
             icon: LucideIcon::Search,
             cmd: PaletteCommand::GlobalSearch,
@@ -295,14 +299,6 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             cmd: PaletteCommand::OpenSettings,
         },
         PaletteItem {
-            id: "cp-mft-rebuild",
-            category: "Search",
-            title: "Rebuild NTFS $MFT Index Service",
-            shortcut: None,
-            icon: LucideIcon::RefreshCw,
-            cmd: PaletteCommand::RebuildMftIndex,
-        },
-        PaletteItem {
             id: "cp-updates",
             category: "App",
             title: "Check for TExplorer Updates",
@@ -311,6 +307,17 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             cmd: PaletteCommand::CheckUpdates,
         },
     ];
+
+    if cfg!(target_os = "windows") {
+        items.push(PaletteItem {
+            id: "cp-mft-rebuild",
+            category: "Search",
+            title: "Rebuild NTFS $MFT Index Service",
+            shortcut: None,
+            icon: LucideIcon::RefreshCw,
+            cmd: PaletteCommand::RebuildMftIndex,
+        });
+    }
 
     for theme in ThemePreset::ALL {
         let (id, title) = match theme {

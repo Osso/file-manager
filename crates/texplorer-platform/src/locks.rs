@@ -206,7 +206,74 @@ pub fn inspect_file_lock(path: &Path) -> FileLockStatus {
     FileLockStatus::Unlocked
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn inspect_file_lock(path: &Path) -> FileLockStatus {
+    use std::collections::BTreeSet;
+
+    if path.is_dir() {
+        return FileLockStatus::NotApplicable;
+    }
+    let Ok(target_canon) = std::fs::canonicalize(path) else {
+        return match std::fs::File::open(path) {
+            Ok(_) => FileLockStatus::Unlocked,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                FileLockStatus::AccessDenied
+            }
+            Err(e) => FileLockStatus::Error(e.to_string()),
+        };
+    };
+
+    let my_pid = std::process::id();
+    let mut seen: BTreeSet<(u32, String)> = BTreeSet::new();
+    let mut procs: Vec<LockingProcess> = Vec::new();
+
+    if let Ok(proc_dir) = std::fs::read_dir("/proc") {
+        for entry in proc_dir.flatten() {
+            let name = entry.file_name();
+            let Some(pid) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else {
+                continue;
+            };
+            if pid == my_pid {
+                continue;
+            }
+            let fd_dir = entry.path().join("fd");
+            let Ok(fds) = std::fs::read_dir(fd_dir) else {
+                continue;
+            };
+            for fd in fds.flatten() {
+                if let Ok(link) = std::fs::read_link(fd.path())
+                    && link == target_canon
+                {
+                    let proc_name = std::fs::read_to_string(entry.path().join("comm"))
+                        .map(|s| s.trim().to_string())
+                        .ok()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| format!("PID {pid}"));
+                    if seen.insert((pid, proc_name.clone())) {
+                        procs.push(LockingProcess {
+                            pid,
+                            name: proc_name,
+                            app_type: "Process".to_string(),
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    if !procs.is_empty() {
+        return FileLockStatus::LockedBy(procs);
+    }
+
+    match std::fs::File::open(path) {
+        Ok(_) => FileLockStatus::Unlocked,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => FileLockStatus::AccessDenied,
+        Err(e) => FileLockStatus::Error(e.to_string()),
+    }
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 pub fn inspect_file_lock(path: &Path) -> FileLockStatus {
     if path.is_dir() {
         return FileLockStatus::NotApplicable;

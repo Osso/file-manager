@@ -167,7 +167,33 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
     pipe.write_all(&payload).is_ok() && pipe.flush().is_ok()
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn linux_socket_path() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+        PathBuf::from(dir).join("texplorer-v1.sock")
+    } else {
+        let uid = unsafe { libc::geteuid() };
+        PathBuf::from(format!("/tmp/texplorer-{uid}-v1.sock"))
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+
+    let path = linux_socket_path();
+    let Ok(mut stream) = UnixStream::connect(&path) else {
+        return false;
+    };
+    let Ok(mut payload) = serde_json::to_vec(intent) else {
+        return false;
+    };
+    payload.push(b'\n');
+    stream.write_all(&payload).is_ok() && stream.flush().is_ok()
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 pub fn try_forward_to_running_instance(_intent: &LaunchIntent) -> bool {
     false
 }
@@ -196,7 +222,12 @@ pub fn is_app_instance_running() -> bool {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn is_app_instance_running() -> bool {
+    std::os::unix::net::UnixStream::connect(linux_socket_path()).is_ok()
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 pub fn is_app_instance_running() -> bool {
     false
 }
@@ -207,6 +238,8 @@ pub struct SingleInstanceGuard {
     thread: Option<JoinHandle<()>>,
     #[cfg(target_os = "windows")]
     instance_mutex: isize,
+    #[cfg(target_os = "linux")]
+    socket_path: Option<PathBuf>,
 }
 
 impl Drop for SingleInstanceGuard {
@@ -238,7 +271,19 @@ impl Drop for SingleInstanceGuard {
                 }
             }
         }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(path) = self.socket_path.take() {
+                let _ = std::os::unix::net::UnixStream::connect(&path);
+                if let Some(handle) = self.thread.take() {
+                    let _ = handle.join();
+                }
+                let _ = std::fs::remove_file(path);
+            } else if let Some(handle) = self.thread.take() {
+                let _ = handle.join();
+            }
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
         }
@@ -336,7 +381,69 @@ pub fn start_single_instance_server(
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn start_single_instance_server(
+    on_intent: impl Fn(LaunchIntent) + Send + 'static,
+) -> SingleInstanceGuard {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    let sock_path = linux_socket_path();
+    // Only remove a stale socket if nobody is actively listening on it.
+    if sock_path.exists() {
+        if UnixStream::connect(&sock_path).is_ok() {
+            return SingleInstanceGuard {
+                stop_flag: Arc::new(AtomicBool::new(false)),
+                thread: None,
+                socket_path: None,
+            };
+        }
+        let _ = std::fs::remove_file(&sock_path);
+    }
+
+    let Ok(listener) = UnixListener::bind(&sock_path) else {
+        return SingleInstanceGuard {
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            thread: None,
+            socket_path: None,
+        };
+    };
+    let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
+
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let stop_bg = stop_flag.clone();
+
+    let thread = thread::Builder::new()
+        .name("texplorer-single-instance".to_string())
+        .spawn(move || {
+            for conn in listener.incoming() {
+                if stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok(stream) = conn else {
+                    continue;
+                };
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_ok()
+                    && !line.trim().is_empty()
+                    && let Ok(intent) = serde_json::from_str::<LaunchIntent>(line.trim())
+                {
+                    on_intent(intent);
+                }
+            }
+        })
+        .ok();
+
+    SingleInstanceGuard {
+        stop_flag,
+        thread,
+        socket_path: Some(sock_path),
+    }
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 pub fn start_single_instance_server(
     _on_intent: impl Fn(LaunchIntent) + Send + 'static,
 ) -> SingleInstanceGuard {
