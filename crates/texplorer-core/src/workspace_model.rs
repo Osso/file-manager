@@ -203,6 +203,19 @@ impl PaneModel {
         }
     }
 
+    fn clear_entries_if_network_target(&mut self) {
+        let is_network = match &self.location {
+            Location::Remote { .. } | Location::Search { .. } => true,
+            Location::Local(path) => crate::smb_share_root(path).is_some(),
+            _ => false,
+        };
+        if is_network {
+            self.entries.clear();
+            self.filtered_indices.clear();
+            self.loading = true;
+        }
+    }
+
     /// Navigates to a new location, recording history unless already at that location.
     pub fn navigate_to(&mut self, target: Location) -> bool {
         if self.location == target {
@@ -218,6 +231,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
+        self.clear_entries_if_network_target();
         true
     }
 
@@ -274,6 +288,7 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.error = None;
         self.pending_select_name = child_name;
+        self.clear_entries_if_network_target();
         Some(prev)
     }
 
@@ -285,6 +300,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
+        self.clear_entries_if_network_target();
         Some(next)
     }
 

@@ -203,6 +203,12 @@ enum BgEvent {
         side: PaneSide,
         directory: PathBuf,
     },
+    WatcherReady {
+        tab_id: Uuid,
+        side: PaneSide,
+        generation: u64,
+        watcher: DirectoryWatcher,
+    },
     UpdateCheckFinished {
         manual: bool,
         result: Result<Option<UpdateInfo>, String>,
@@ -291,9 +297,11 @@ enum BgEvent {
     SmbConnectFinished {
         conn_id: Option<Uuid>,
         unc: String,
-        new_tab: bool,
-        in_split: bool,
-        result: Result<String, String>,
+        tab_id: Uuid,
+        side: PaneSide,
+        generation: u64,
+        sort: SortSpec,
+        result: Result<(String, Vec<FileEntry>), String>,
     },
     RemoteOpFinished {
         result: Result<Option<String>, String>,
@@ -1768,6 +1776,18 @@ impl Workspace {
                     cx.notify();
                 }
             }
+            BgEvent::WatcherReady {
+                tab_id,
+                side,
+                generation,
+                watcher,
+            } => {
+                if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id)
+                    && tab.model.pane(side).load_generation == generation
+                {
+                    tab.pane_ui_mut(side).watcher = Some(watcher);
+                }
+            }
             BgEvent::SmbSessionsProbed(shares) => {
                 let mut changed = false;
                 for share in &shares {
@@ -1782,27 +1802,45 @@ impl Workspace {
             BgEvent::SmbConnectFinished {
                 conn_id,
                 unc,
-                new_tab,
-                in_split,
+                tab_id,
+                side,
+                generation,
+                sort,
                 result,
             } => match result {
-                Ok(connected_unc) => {
+                Ok((connected_unc, entries)) => {
                     if let Some(id) = conn_id {
                         self.connected_smb_ids.insert(id);
                     }
                     self.mark_smb_path_connected(Path::new(&connected_unc));
-                    let target = Location::local(connected_unc);
-                    if in_split {
-                        self.open_in_opposite_pane(target, window, cx);
-                    } else if new_tab && self.settings.show_tabs {
-                        self.open_new_tab(target, window, cx);
-                    } else {
-                        self.navigate_active_pane(target, window, cx);
+                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
+                        let pane = tab.model.pane_mut(side);
+                        if pane.load_generation == generation {
+                            if pane.sort == sort {
+                                pane.set_presorted_entries(entries);
+                            } else {
+                                pane.set_entries(entries);
+                            }
+                            self.sync_preview_for_selection(cx);
+                            self.rebind_watcher(tab_id, side);
+                        }
                     }
+                    cx.notify();
                 }
                 Err(err) => {
                     if let Some(id) = conn_id {
                         self.connected_smb_ids.remove(&id);
+                    }
+                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
+                        let pane = tab.model.pane_mut(side);
+                        if pane.load_generation == generation {
+                            pane.loading = false;
+                            pane.entries.clear();
+                            pane.filtered_indices.clear();
+                            pane.selection.clear();
+                            pane.selected_bytes = 0;
+                            pane.error = Some(err.clone());
+                        }
                     }
                     self.show_toast(format!("{unc}: {err}"), ToastKind::Error, window, cx);
                     cx.notify();
@@ -3073,16 +3111,47 @@ impl Workspace {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        let dir_opt = tab
-            .model
-            .pane(side)
-            .location
-            .as_local_path()
-            .map(|p| p.to_path_buf());
+        let pane = tab.model.pane(side);
+        let generation = pane.load_generation;
+        let dir_opt = pane.location.as_local_path().map(|p| p.to_path_buf());
         let ui = tab.pane_ui_mut(side);
         ui.watcher = None;
-        if let Some(dir) = dir_opt
-            && dir.is_dir()
+        let Some(dir) = dir_opt else {
+            return;
+        };
+        // Never block the GPUI main thread with synchronous SMB `is_dir()` / `CreateFileW`
+        // network round-trips when attaching a directory watcher to a UNC share.
+        if smb_share_root(&dir).is_some() {
+            tokio_runtime().spawn(async move {
+                let tx_ev = tx.clone();
+                let watcher_opt = tokio::task::spawn_blocking(move || {
+                    if !dir.is_dir() {
+                        return None;
+                    }
+                    DirectoryWatcher::start(dir, move |ev| {
+                        let _ = tx_ev.unbounded_send(BgEvent::DirectoryChanged {
+                            tab_id,
+                            side,
+                            directory: ev.directory,
+                        });
+                    })
+                    .ok()
+                })
+                .await
+                .ok()
+                .flatten();
+                if let Some(watcher) = watcher_opt {
+                    let _ = tx.unbounded_send(BgEvent::WatcherReady {
+                        tab_id,
+                        side,
+                        generation,
+                        watcher,
+                    });
+                }
+            });
+            return;
+        }
+        if dir.is_dir()
             && let Ok(watcher) = DirectoryWatcher::start(dir, move |ev| {
                 let _ = tx.unbounded_send(BgEvent::DirectoryChanged {
                     tab_id,
@@ -3160,18 +3229,22 @@ impl Workspace {
         }
         if let Some(mut target) = Location::parse_user_input(raw) {
             if let Some(local) = target.as_local_path() {
-                if !local.exists() {
-                    self.show_toast(
-                        format!("Path not found: {}", local.display()),
-                        ToastKind::Error,
-                        window,
-                        cx,
-                    );
-                    cx.notify();
-                    return;
-                }
-                if local.is_file() && is_supported_archive(local) {
-                    target = Location::archive(local, "");
+                // Skip synchronous `exists()` / `is_file()` on SMB UNC shares so the UI thread
+                // switches immediately into the loading canvas without stalling on network I/O.
+                if smb_share_root(local).is_none() {
+                    if !local.exists() {
+                        self.show_toast(
+                            format!("Path not found: {}", local.display()),
+                            ToastKind::Error,
+                            window,
+                            cx,
+                        );
+                        cx.notify();
+                        return;
+                    }
+                    if local.is_file() && is_supported_archive(local) {
+                        target = Location::archive(local, "");
+                    }
                 }
             }
             self.navigate_pane(side, target, window, cx);
@@ -7139,6 +7212,109 @@ impl Workspace {
         self.open_network_connection_target(conn, false, true, false, window, cx);
     }
 
+    /// Immediately switches (or opens) the target pane to `target` in an empty loading state
+    /// without firing a directory list yet, so SMB connections switch views in <1 ms before the
+    /// background connect + list worker finishes.
+    fn prepare_pending_smb_pane(
+        &mut self,
+        target: Location,
+        new_tab: bool,
+        in_split: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Uuid, PaneSide, u64, SortSpec)> {
+        if in_split {
+            let was_split = self.tabs.get(self.active_tab_index)?.model.split_enabled;
+            let target_side = if was_split {
+                self.tabs[self.active_tab_index]
+                    .model
+                    .active_pane
+                    .opposite()
+            } else {
+                PaneSide::Right
+            };
+            if !was_split {
+                self.toggle_split_active_tab(window, cx);
+            }
+            let tab = self.active_tab_mut()?;
+            let tab_id = tab.model.id;
+            tab.model.active_pane = target_side;
+            let pane = tab.model.pane_mut(target_side);
+            pane.navigate_to(target.clone());
+            pane.entries.clear();
+            pane.filtered_indices.clear();
+            pane.loading = true;
+            pane.error = None;
+            pane.load_generation = pane.load_generation.wrapping_add(1);
+            let generation = pane.load_generation;
+            let sort = pane.sort;
+            let ui = tab.pane_ui_mut(target_side);
+            ui.watcher = None;
+            ui.editing_address = false;
+            let display = target.display_path();
+            ui.address_input
+                .update(cx, |s, cx| s.set_value(display, window, cx));
+            ui.filter_input
+                .update(cx, |s, cx| s.set_value("", window, cx));
+            self.save_session(Some(window));
+            self.focus_handle.focus(window, cx);
+            cx.notify();
+            return Some((tab_id, target_side, generation, sort));
+        }
+
+        if new_tab && self.settings.show_tabs {
+            let mut model = TabModel::new(
+                target.clone(),
+                self.settings.default_view_mode,
+                self.settings.show_hidden_files,
+            );
+            model.left.loading = true;
+            model.left.load_generation = model.left.load_generation.wrapping_add(1);
+            let tab_id = model.id;
+            let generation = model.left.load_generation;
+            let sort = model.left.sort;
+            let left_ui = self.create_pane_ui(tab_id, PaneSide::Left, &target, window, cx);
+            self.tabs.push(TabUiState {
+                model,
+                left_ui,
+                right_ui: None,
+            });
+            self.active_tab_index = self.tabs.len() - 1;
+            self.save_session(Some(window));
+            self.focus_handle.focus(window, cx);
+            cx.notify();
+            return Some((tab_id, PaneSide::Left, generation, sort));
+        }
+
+        let side = self
+            .active_tab()
+            .map(|t| t.model.active_pane)
+            .unwrap_or(PaneSide::Left);
+        let tab = self.active_tab_mut()?;
+        let tab_id = tab.model.id;
+        let pane = tab.model.pane_mut(side);
+        pane.navigate_to(target.clone());
+        pane.entries.clear();
+        pane.filtered_indices.clear();
+        pane.loading = true;
+        pane.error = None;
+        pane.load_generation = pane.load_generation.wrapping_add(1);
+        let generation = pane.load_generation;
+        let sort = pane.sort;
+        let ui = tab.pane_ui_mut(side);
+        ui.watcher = None;
+        ui.editing_address = false;
+        let display = target.display_path();
+        ui.address_input
+            .update(cx, |s, cx| s.set_value(display, window, cx));
+        ui.filter_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        self.save_session(Some(window));
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+        Some((tab_id, side, generation, sort))
+    }
+
     fn open_network_connection_target(
         &mut self,
         conn: NetworkConnection,
@@ -7169,6 +7345,15 @@ impl Workspace {
                 }
                 let conn_id = conn.id;
                 let unc = conn.host.clone();
+                let Some((tab_id, side, generation, sort)) = self.prepare_pending_smb_pane(
+                    Location::local(&unc),
+                    new_tab,
+                    in_split,
+                    window,
+                    cx,
+                ) else {
+                    return;
+                };
                 let user = conn.username.clone();
                 let pass = self
                     .resolve_remote_credentials(conn.id)
@@ -7178,22 +7363,28 @@ impl Workspace {
                 tokio_runtime().spawn(async move {
                     let unc_for_event = unc.clone();
                     let result = tokio::task::spawn_blocking(move || {
-                        if user.is_empty() && pass.is_empty() && Path::new(&unc).is_dir() {
-                            return Ok(unc);
-                        }
-                        connect_smb_share(
-                            &unc,
-                            (!user.is_empty()).then_some(user.as_str()),
-                            (!pass.is_empty()).then_some(pass.as_str()),
-                        )
+                        let connected = if user.is_empty() && pass.is_empty() && Path::new(&unc).is_dir() {
+                            unc
+                        } else {
+                            connect_smb_share(
+                                &unc,
+                                (!user.is_empty()).then_some(user.as_str()),
+                                (!pass.is_empty()).then_some(pass.as_str()),
+                            )?
+                        };
+                        let mut entries = texplorer_vfs::list_location(&Location::local(&connected))?;
+                        sort_entries(&mut entries, sort);
+                        Ok((connected, entries))
                     })
                     .await
                     .unwrap_or_else(|e| Err(format!("SMB connection worker failed: {e}")));
                     let _ = tx.unbounded_send(BgEvent::SmbConnectFinished {
                         conn_id: Some(conn_id),
                         unc: unc_for_event,
-                        new_tab,
-                        in_split,
+                        tab_id,
+                        side,
+                        generation,
+                        sort,
                         result,
                     });
                 });
