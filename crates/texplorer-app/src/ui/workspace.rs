@@ -1336,9 +1336,8 @@ impl Workspace {
                 Ok(staged) => {
                     self.update_state = UpdateState::Installing(info);
                     self.save_session(Some(window));
-                    let dark_mode = self.palette().is_dark;
                     cx.notify();
-                    if let Err(err) = spawn_detached_updater(&staged, dark_mode) {
+                    if let Err(err) = spawn_detached_updater(&staged) {
                         self.update_state = UpdateState::Failed(err);
                         cx.notify();
                     } else {

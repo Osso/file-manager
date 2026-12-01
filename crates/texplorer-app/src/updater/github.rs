@@ -473,29 +473,161 @@ fn verify_windows_pe_header(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn spawn_detached_updater(staged: &StagedUpdate, dark_mode: bool) -> Result<(), String> {
+pub fn spawn_detached_updater(staged: &StagedUpdate) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        spawn_windows_updater(staged, dark_mode)
+        apply_windows_update_native(staged)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (staged, dark_mode);
+        let _ = staged;
         Err("In-app self-update is currently supported on Windows only.".to_string())
     }
 }
 
-#[cfg(target_os = "windows")]
-const WIN_CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// Extracts and removes `--wait-pid <pid>` (or `--wait-pid=<pid>`) from CLI arguments before
+/// normal `parse_cli_args` runs so a newly relaunched portable binary waits for the previous
+/// instance to exit cleanly before binding the single-instance pipe.
+pub fn take_wait_pid_arg(args: &mut Vec<String>) -> Option<u32> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i].eq_ignore_ascii_case("--wait-pid") {
+            args.remove(i);
+            if i < args.len() {
+                let val = args.remove(i);
+                return val.trim().parse::<u32>().ok();
+            }
+            return None;
+        }
+        if let Some(rest) = args[i]
+            .strip_prefix("--wait-pid=")
+            .or_else(|| args[i].strip_prefix("--WAIT-PID="))
+        {
+            let pid = rest.trim().parse::<u32>().ok();
+            args.remove(i);
+            return pid;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Removes leftover `texplorer.exe.old*` backups (after portable self-updates) and finished
+/// staging directories inside the updates cache. Intended to run on a background thread after
+/// startup so cold start stays zero-cost.
+pub fn cleanup_previous_update_artifacts() {
+    // Give any exiting parent process or Inno Setup installer a brief moment to release locks.
+    std::thread::sleep(Duration::from_secs(2));
+
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+        && let Some(name) = exe.file_name().and_then(|n| n.to_str())
+    {
+        cleanup_old_executables_in_dir(dir, name);
+    }
+
+    let root = updates_root_dir();
+    if let Ok(entries) = fs::read_dir(&root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let _ = fs::remove_dir_all(&path);
+            }
+        }
+    }
+}
+
+fn cleanup_old_executables_in_dir(dir: &Path, exe_name: &str) {
+    let prefix = format!("{}.old", exe_name.to_ascii_lowercase());
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let lower = fname.to_ascii_lowercase();
+        if lower == prefix || lower.starts_with(&format!("{prefix}.")) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+fn build_inno_setup_args(install_dir: &str, log_path: &Path, all_users: bool) -> String {
+    let scope_arg = if all_users {
+        "/ALLUSERS"
+    } else {
+        "/CURRENTUSER"
+    };
+    let clean_dir = install_dir.trim_end_matches(['\\', '/']);
+    format!(
+        "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /SP- {scope_arg} /DIR=\"{clean_dir}\" /LOG=\"{}\" /RELAUNCH",
+        log_path.display()
+    )
+}
+
+/// Performs a pure-Rust Windows portable binary swap without PowerShell or helper scripts:
+/// renames the running executable to `<exe>.old` (allowed by Windows while running), copies the
+/// verified replacement into place, and rolls back automatically if the copy fails.
+fn swap_portable_executable(source_exe: &Path, target_exe: &Path) -> Result<PathBuf, String> {
+    let target_name = target_exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Current executable has no valid filename.".to_string())?;
+    let parent = target_exe
+        .parent()
+        .ok_or_else(|| "Current executable has no parent directory.".to_string())?;
+
+    let primary_backup = parent.join(format!("{target_name}.old"));
+    if primary_backup.exists() {
+        let _ = fs::remove_file(&primary_backup);
+    }
+    let backup_path = if primary_backup.exists() {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        parent.join(format!("{target_name}.old.{}-{ts}", std::process::id()))
+    } else {
+        primary_backup
+    };
+
+    fs::rename(target_exe, &backup_path)
+        .map_err(|e| format!("Failed preparing existing executable for replacement: {e}"))?;
+
+    if let Err(copy_err) = fs::copy(source_exe, target_exe) {
+        let _ = fs::rename(&backup_path, target_exe);
+        return Err(format!("Failed writing updated executable: {copy_err}"));
+    }
+
+    Ok(backup_path)
+}
+
 #[cfg(target_os = "windows")]
 const WIN_CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
 #[cfg(target_os = "windows")]
-fn spawn_windows_updater(staged: &StagedUpdate, dark_mode: bool) -> Result<(), String> {
+fn format_win32_launch_error(version_label: &str, err: std::io::Error) -> String {
+    if err.raw_os_error() == Some(1260) {
+        format!(
+            "Could not launch the TExplorer {version_label} updater because Windows Group Policy blocked executing the downloaded file (os error 1260). Download and run it manually from GitHub Releases (↗) or contact your IT administrator."
+        )
+    } else {
+        format!("Failed to launch TExplorer {version_label} updater: {err}")
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_update_native(staged: &StagedUpdate) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
 
-    let script_path = staged.stage_dir.join("apply-update.ps1");
-    let log_path = updates_root_dir().join("last-update.log");
+    // Stop any lightweight Win+E background daemon cleanly so no second `texplorer.exe` holds locks.
+    texplorer_platform::stop_win_e_daemon();
+
     let install_dir_path = staged
         .target_exe
         .parent()
@@ -505,330 +637,74 @@ fn spawn_windows_updater(staged: &StagedUpdate, dark_mode: bool) -> Result<(), S
         .trim_end_matches(['\\', '/'])
         .to_string();
 
-    let mode = match staged.kind {
-        InstallTargetKind::WindowsSetupInstaller => "setup",
-        InstallTargetKind::WindowsPortableExe => "portable",
-        _ => return Err("Unsupported Windows self-update mode.".to_string()),
-    };
+    match staged.kind {
+        InstallTargetKind::WindowsSetupInstaller => {
+            let dir_writable = is_dir_writable(install_dir_path);
+            let is_program_files = install_dir.to_ascii_lowercase().contains("\\program files");
+            let all_users = !dir_writable || is_program_files;
+            let needs_elevation = !dir_writable && !texplorer_platform::is_elevated();
+            let log_path = updates_root_dir().join("last-inno-setup.log");
+            let args_line = build_inno_setup_args(&install_dir, &log_path, all_users);
 
-    let dir_writable = is_dir_writable(install_dir_path);
-    let is_program_files = install_dir.to_ascii_lowercase().contains("\\program files");
-    let all_users = if !dir_writable || is_program_files {
-        "1"
-    } else {
-        "0"
-    };
-    let needs_elevation = if !dir_writable && !texplorer_platform::is_elevated() {
-        "1"
-    } else {
-        "0"
-    };
-
-    let ps1 = r#"$ErrorActionPreference = 'Stop'
-$pidToWait = [int]$env:TEXPLORER_PID
-$targetExe = $env:TEXPLORER_TARGET_EXE
-$sourceFile = $env:TEXPLORER_SOURCE_FILE
-$installDir = $env:TEXPLORER_INSTALL_DIR
-$stageDir = $env:TEXPLORER_STAGE_DIR
-$mode = $env:TEXPLORER_MODE
-$allUsers = $env:TEXPLORER_ALL_USERS
-$needsElevation = $env:TEXPLORER_NEEDS_ELEVATION
-$logFile = $env:TEXPLORER_LOG_FILE
-$newVersion = if ($env:TEXPLORER_NEW_VERSION) { $env:TEXPLORER_NEW_VERSION } else { 'latest' }
-$isDark = ($env:TEXPLORER_DARK_MODE -ne '0')
-
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-[System.Windows.Forms.Application]::EnableVisualStyles()
-
-$bgColor      = if ($isDark) { [System.Drawing.Color]::FromArgb(24, 24, 27) } else { [System.Drawing.Color]::FromArgb(250, 250, 250) }
-$borderColor  = if ($isDark) { [System.Drawing.Color]::FromArgb(46, 46, 52) } else { [System.Drawing.Color]::FromArgb(220, 220, 226) }
-$fgPrimary    = if ($isDark) { [System.Drawing.Color]::FromArgb(244, 244, 246) } else { [System.Drawing.Color]::FromArgb(24, 24, 27) }
-$fgSecondary  = if ($isDark) { [System.Drawing.Color]::FromArgb(161, 161, 170) } else { [System.Drawing.Color]::FromArgb(100, 100, 110) }
-$trackColor   = if ($isDark) { [System.Drawing.Color]::FromArgb(42, 42, 48) } else { [System.Drawing.Color]::FromArgb(228, 228, 232) }
-$accentColor  = if ($isDark) { [System.Drawing.Color]::FromArgb(80, 192, 255) } else { [System.Drawing.Color]::FromArgb(0, 112, 203) }
-$errorColor   = [System.Drawing.Color]::FromArgb(239, 68, 68)
-
-$form = New-Object System.Windows.Forms.Form
-$form.Text = "Updating TExplorer"
-$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-$form.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-$form.ClientSize = New-Object System.Drawing.Size(430, 152)
-$form.BackColor = $bgColor
-$form.TopMost = $true
-$form.ShowInTaskbar = $true
-try {
-    if ($targetExe -and (Test-Path -LiteralPath $targetExe)) {
-        $form.Icon = [System.Drawing.Icon]::ExtractAssociatedIcon($targetExe)
-    }
-} catch {}
-
-$form.Add_Paint({
-    param($s, $e)
-    $pen = New-Object System.Drawing.Pen($borderColor, 1)
-    $e.Graphics.DrawRectangle($pen, 0, 0, $s.ClientSize.Width - 1, $s.ClientSize.Height - 1)
-    $pen.Dispose()
-})
-
-$titleLbl = New-Object System.Windows.Forms.Label
-$titleLbl.Text = "Updating TExplorer to $newVersion"
-$titleLbl.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 11.5)
-$titleLbl.ForeColor = $fgPrimary
-$titleLbl.Location = New-Object System.Drawing.Point(22, 20)
-$titleLbl.Size = New-Object System.Drawing.Size(386, 26)
-$form.Controls.Add($titleLbl)
-
-$statusLbl = New-Object System.Windows.Forms.Label
-$statusLbl.Text = "Closing TExplorer..."
-$statusLbl.Font = New-Object System.Drawing.Font("Segoe UI", 9.5)
-$statusLbl.ForeColor = $fgSecondary
-$statusLbl.Location = New-Object System.Drawing.Point(22, 50)
-$statusLbl.Size = New-Object System.Drawing.Size(386, 22)
-$form.Controls.Add($statusLbl)
-
-$trackPanel = New-Object System.Windows.Forms.Panel
-$trackPanel.Location = New-Object System.Drawing.Point(22, 86)
-$trackPanel.Size = New-Object System.Drawing.Size(386, 8)
-$trackPanel.BackColor = $trackColor
-$form.Controls.Add($trackPanel)
-
-$fillPanel = New-Object System.Windows.Forms.Panel
-$fillPanel.Location = New-Object System.Drawing.Point(0, 0)
-$fillPanel.Size = New-Object System.Drawing.Size(24, 8)
-$fillPanel.BackColor = $accentColor
-$trackPanel.Controls.Add($fillPanel)
-
-$detailLbl = New-Object System.Windows.Forms.Label
-$detailLbl.Text = "TExplorer will reopen automatically once the update finishes."
-$detailLbl.Font = New-Object System.Drawing.Font("Segoe UI", 8.5)
-$detailLbl.ForeColor = $fgSecondary
-$detailLbl.Location = New-Object System.Drawing.Point(22, 108)
-$detailLbl.Size = New-Object System.Drawing.Size(386, 28)
-$form.Controls.Add($detailLbl)
-
-$closeBtn = New-Object System.Windows.Forms.Button
-$closeBtn.Text = "Close"
-$closeBtn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-$closeBtn.FlatAppearance.BorderColor = $borderColor
-$closeBtn.BackColor = $trackColor
-$closeBtn.ForeColor = $fgPrimary
-$closeBtn.Font = New-Object System.Drawing.Font("Segoe UI", 9)
-$closeBtn.Size = New-Object System.Drawing.Size(80, 28)
-$closeBtn.Location = New-Object System.Drawing.Point(328, 110)
-$closeBtn.Visible = $false
-$closeBtn.Add_Click({ $form.Close() })
-$form.Controls.Add($closeBtn)
-
-function Set-ProgressUi([string]$msg, [int]$pct) {
-    if ($pct -lt 0) { $pct = 0 }
-    if ($pct -gt 100) { $pct = 100 }
-    $statusLbl.Text = $msg
-    $fillPanel.Width = [int]([Math]::Round(386.0 * ($pct / 100.0)))
-    [System.Windows.Forms.Application]::DoEvents()
-}
-
-function Pump-Sleep([int]$ms) {
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    while ($sw.ElapsedMilliseconds -lt $ms) {
-        [System.Windows.Forms.Application]::DoEvents()
-        Start-Sleep -Milliseconds 30
-    }
-}
-
-$form.Show()
-$form.Activate()
-[System.Windows.Forms.Application]::DoEvents()
-
-try {
-    Set-ProgressUi "Closing TExplorer..." 12
-    for ($i = 0; $i -lt 150; $i++) {
-        if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) {
-            break
-        }
-        Pump-Sleep 150
-    }
-    # Stop the lightweight Win+E daemon and cleanly close any remaining TExplorer instances from this install folder.
-    try {
-        if ($targetExe -and (Test-Path -LiteralPath $targetExe)) {
-            $stopProc = Start-Process -FilePath $targetExe -ArgumentList '--stop-win-e-daemon' -WindowStyle Hidden -PassThru
-            if ($stopProc) { $null = $stopProc.WaitForExit(3000) }
-        }
-    } catch {}
-    try {
-        $remaining = @(Get-Process -Name 'texplorer' -ErrorAction SilentlyContinue | Where-Object {
-            try { (-not $_.Path) -or ($_.Path -ieq $targetExe) } catch { $true }
-        })
-        foreach ($p in $remaining) {
-            try { $null = $p.CloseMainWindow() } catch {}
-        }
-    } catch {}
-    for ($i = 0; $i -lt 15; $i++) {
-        $others = @()
-        try {
-            $others = @(Get-Process -Name 'texplorer' -ErrorAction SilentlyContinue | Where-Object {
-                try { (-not $_.Path) -or ($_.Path -ieq $targetExe) } catch { $true }
-            })
-        } catch {}
-        if ($others.Count -eq 0) {
-            break
-        }
-        Pump-Sleep 150
-    }
-    try {
-        $stubborn = @(Get-Process -Name 'texplorer' -ErrorAction SilentlyContinue | Where-Object {
-            try { (-not $_.Path) -or ($_.Path -ieq $targetExe) } catch { $true }
-        })
-        foreach ($p in $stubborn) {
-            try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}
-        }
-    } catch {}
-    Pump-Sleep 300
-
-    if ($mode -eq 'setup') {
-        Set-ProgressUi "Installing TExplorer $newVersion..." 30
-        $scopeArg = if ($allUsers -eq '1') { '/ALLUSERS' } else { '/CURRENTUSER' }
-        $innoLog = Join-Path $stageDir 'inno-setup.log'
-        $argsLine = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /SP- ' + $scopeArg + ' /DIR="' + $installDir + '" /LOG="' + $innoLog + '"'
-        if ($needsElevation -eq '1') {
-            $detailLbl.Text = "Waiting for administrator approval (UAC) and installer..."
-            [System.Windows.Forms.Application]::DoEvents()
-            $proc = Start-Process -FilePath $sourceFile -Verb RunAs -ArgumentList $argsLine -PassThru
-        } else {
-            $proc = Start-Process -FilePath $sourceFile -ArgumentList $argsLine -PassThru
-        }
-        # Touch Handle immediately so PowerShell 5.1 populates ExitCode reliably after exit.
-        try { $null = $proc.Handle } catch {}
-
-        $pct = 32.0
-        while (-not $proc.HasExited) {
-            if ($pct -lt 88.0) {
-                $pct = [Math]::Min(88.0, $pct + 1.2)
-                Set-ProgressUi "Installing TExplorer $newVersion..." ([int]$pct)
-            } else {
-                [System.Windows.Forms.Application]::DoEvents()
+            if needs_elevation {
+                return texplorer_platform::launch_executable_elevated(
+                    &staged.source_path,
+                    &args_line,
+                    Some(&staged.stage_dir),
+                );
             }
-            Start-Sleep -Milliseconds 120
-        }
-        try { $proc.Refresh() } catch {}
-        $exitCode = $proc.ExitCode
-        if ($null -ne $exitCode -and $exitCode -ne 0) {
-            throw "Installer exited with code $exitCode"
-        }
-    } else {
-        Set-ProgressUi "Replacing TExplorer executable..." 45
-        $copied = $false
-        for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            try {
-                Copy-Item -LiteralPath $sourceFile -Destination $targetExe -Force
-                $copied = $true
-                break
-            } catch {
-                Set-ProgressUi "Waiting for file lock to release..." ([Math]::Min(82, 45 + $attempt))
-                Pump-Sleep 180
-            }
-        }
-        if (-not $copied) {
-            throw "Failed to replace $targetExe"
-        }
-    }
 
-    Set-ProgressUi "Launching TExplorer $newVersion..." 95
-    $detailLbl.Text = "Update complete - opening TExplorer..."
-    [System.Windows.Forms.Application]::DoEvents()
+            let spawn_res = Command::new(&staged.source_path)
+                .raw_arg(&args_line)
+                .current_dir(&staged.stage_dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(WIN_CREATE_NEW_PROCESS_GROUP)
+                .spawn();
 
-    $launched = $null
-    if (Test-Path -LiteralPath $targetExe) {
-        $launched = Start-Process -FilePath $targetExe -WorkingDirectory $installDir -PassThru
-    } else {
-        $fallbackExe = Join-Path $installDir 'texplorer.exe'
-        if (Test-Path -LiteralPath $fallbackExe) {
-            $launched = Start-Process -FilePath $fallbackExe -WorkingDirectory $installDir -PassThru
-        }
-    }
-
-    Set-ProgressUi "TExplorer $newVersion is ready!" 100
-    if ($launched) {
-        for ($w = 0; $w -lt 40; $w++) {
-            try {
-                $launched.Refresh()
-                if ($launched.HasExited -or $launched.MainWindowHandle -ne [IntPtr]::Zero) {
-                    break
+            match spawn_res {
+                Ok(_) => Ok(()),
+                // ERROR_ELEVATION_REQUIRED (740): prompt via native UAC ShellExecuteW("runas").
+                Err(err) if err.raw_os_error() == Some(740) => {
+                    texplorer_platform::launch_executable_elevated(
+                        &staged.source_path,
+                        &args_line,
+                        Some(&staged.stage_dir),
+                    )
                 }
-            } catch {
-                break
-            }
-            Pump-Sleep 120
-        }
-    } else {
-        Pump-Sleep 600
-    }
-
-    $form.TopMost = $false
-    $form.Close()
-    $form.Dispose()
-
-    if ($stageDir -and (Test-Path -LiteralPath $stageDir)) {
-        Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-} catch {
-    $errMsg = $_.ToString()
-    try {
-        "$(Get-Date -Format o) UPDATE FAILED: $errMsg" | Out-File -LiteralPath $logFile -Encoding utf8
-        $innoLog = Join-Path $stageDir 'inno-setup.log'
-        if ($stageDir -and (Test-Path -LiteralPath $innoLog)) {
-            $tail = Get-Content -LiteralPath $innoLog -Tail 35 -ErrorAction SilentlyContinue
-            if ($tail) {
-                "--- Inno Setup log tail ---" | Out-File -LiteralPath $logFile -Append -Encoding utf8
-                $tail | Out-File -LiteralPath $logFile -Append -Encoding utf8
+                Err(err) => Err(format_win32_launch_error(&staged.version_label, err)),
             }
         }
-    } catch {}
-    $titleLbl.Text = "TExplorer update could not complete"
-    $statusLbl.Text = $errMsg
-    $statusLbl.ForeColor = $errorColor
-    $fillPanel.BackColor = $errorColor
-    $fillPanel.Width = 386
-    $detailLbl.Text = "Log saved to: $logFile"
-    $detailLbl.Size = New-Object System.Drawing.Size(296, 32)
-    $closeBtn.Visible = $true
-    [System.Windows.Forms.Application]::Run($form)
-    exit 1
-}
-"#;
-    fs::write(&script_path, ps1)
-        .map_err(|e| format!("Failed to write update helper script: {e}"))?;
+        InstallTargetKind::WindowsPortableExe => {
+            let backup_path = swap_portable_executable(&staged.source_path, &staged.target_exe)?;
+            let current_pid = std::process::id().to_string();
+            let relaunch_res = Command::new(&staged.target_exe)
+                .args(["--wait-pid", &current_pid])
+                .current_dir(install_dir_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(WIN_CREATE_NEW_PROCESS_GROUP)
+                .spawn();
 
-    Command::new("powershell.exe")
-        .args([
-            "-STA",
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-WindowStyle",
-            "Hidden",
-            "-File",
-        ])
-        .arg(&script_path)
-        .env("TEXPLORER_PID", std::process::id().to_string())
-        .env("TEXPLORER_TARGET_EXE", &staged.target_exe)
-        .env("TEXPLORER_SOURCE_FILE", &staged.source_path)
-        .env("TEXPLORER_INSTALL_DIR", install_dir)
-        .env("TEXPLORER_STAGE_DIR", &staged.stage_dir)
-        .env("TEXPLORER_MODE", mode)
-        .env("TEXPLORER_ALL_USERS", all_users)
-        .env("TEXPLORER_NEEDS_ELEVATION", needs_elevation)
-        .env("TEXPLORER_LOG_FILE", log_path)
-        .env("TEXPLORER_NEW_VERSION", &staged.version_label)
-        .env("TEXPLORER_DARK_MODE", if dark_mode { "1" } else { "0" })
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(WIN_CREATE_NO_WINDOW | WIN_CREATE_NEW_PROCESS_GROUP)
-        .spawn()
-        .map_err(|e| format!("Failed to launch background updater: {e}"))?;
-
-    Ok(())
+            match relaunch_res {
+                Ok(_) => {
+                    let _ = fs::remove_dir_all(&staged.stage_dir);
+                    Ok(())
+                }
+                Err(err) => {
+                    // Roll back so the user is never left with an unlaunchable binary.
+                    let _ = fs::remove_file(&staged.target_exe);
+                    let _ = fs::rename(&backup_path, &staged.target_exe);
+                    Err(format_win32_launch_error(&staged.version_label, err))
+                }
+            }
+        }
+        InstallTargetKind::ManualBrowserFallback => {
+            Err("Automatic self-update is unavailable for this installation.".to_string())
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -1178,5 +1054,69 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  texplorer-v0.6
                 "https://github.com/Textic/TExplorer/releases/download/v0.6.1/texplorer-v0.6.1-windows-x86_64-setup.exe".to_string()
             )
         );
+    }
+
+    #[test]
+    fn native_updater_builds_inno_args_parses_wait_pid_and_swaps_portable_exe() {
+        let user_args = build_inno_setup_args(
+            r"C:\Users\Demo\AppData\Local\Programs\TExplorer\",
+            Path::new(r"C:\Users\Demo\AppData\Local\TExplorer\updates\last-inno-setup.log"),
+            false,
+        );
+        assert!(user_args.contains("/SILENT"));
+        assert!(user_args.contains("/CURRENTUSER"));
+        assert!(user_args.contains(r#"/DIR="C:\Users\Demo\AppData\Local\Programs\TExplorer""#));
+        assert!(user_args.contains("/RELAUNCH"));
+
+        let admin_args = build_inno_setup_args(
+            r"C:\Program Files\TExplorer",
+            Path::new(r"C:\Temp\inno.log"),
+            true,
+        );
+        assert!(admin_args.contains("/ALLUSERS"));
+        assert!(admin_args.contains("/RELAUNCH"));
+
+        let mut args1 = vec![
+            "--wait-pid".to_string(),
+            "4242".to_string(),
+            r"C:\Projects".to_string(),
+        ];
+        assert_eq!(take_wait_pid_arg(&mut args1), Some(4242));
+        assert_eq!(args1, vec![r"C:\Projects".to_string()]);
+
+        let mut args2 = vec!["--wait-pid=9876".to_string()];
+        assert_eq!(take_wait_pid_arg(&mut args2), Some(9876));
+        assert!(args2.is_empty());
+
+        // Portable rename-swap + cleanup test in an isolated temp folder.
+        let tmp = std::env::temp_dir().join(format!(
+            "texplorer_native_upd_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let target = tmp.join("texplorer.exe");
+        let source = tmp.join("new.exe");
+        let keep = tmp.join("README.md");
+        fs::write(&target, b"OLD_BINARY").unwrap();
+        fs::write(&source, b"NEW_BINARY").unwrap();
+        fs::write(&keep, b"docs").unwrap();
+
+        let backup = swap_portable_executable(&source, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"NEW_BINARY");
+        assert_eq!(fs::read(&backup).unwrap(), b"OLD_BINARY");
+
+        // Rollback check if source does not exist.
+        let missing = tmp.join("missing.exe");
+        assert!(swap_portable_executable(&missing, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"NEW_BINARY");
+
+        // Cleanup deletes only `.old*` backups, keeping the active exe and other files.
+        cleanup_old_executables_in_dir(&tmp, "texplorer.exe");
+        assert!(!backup.exists());
+        assert!(target.exists());
+        assert!(keep.exists());
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.10.4"
+  #define MyAppVersion "0.10.5"
 #endif
 #ifndef BinaryPath
   #define BinaryPath "..\..\target\release\texplorer.exe"
@@ -11,7 +11,7 @@
   #define OutputDir "..\..\dist"
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "texplorer-v0.10.4-windows-x86_64-setup"
+  #define OutputBaseFilename "texplorer-v0.10.5-windows-x86_64-setup"
 #endif
 
 [Setup]
@@ -72,6 +72,7 @@ Filename: "{app}\texplorer-service.exe"; Parameters: "--install"; Verb: "runas";
 Filename: "{app}\texplorer.exe"; Parameters: "--enable-default-explorer"; Tasks: defaultexplorer and not defaultexplorer\wine; Flags: runhidden waituntilterminated runasoriginaluser
 Filename: "{app}\texplorer.exe"; Parameters: "--enable-default-explorer-win-e"; Tasks: defaultexplorer\wine; Flags: runhidden waituntilterminated runasoriginaluser
 Filename: "{app}\texplorer.exe"; Description: "{cm:LaunchProgram,TExplorer}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\texplorer.exe"; Flags: nowait runasoriginaluser; Check: ShouldAutoRelaunch
 
 [UninstallRun]
 ; Always stop/remove the optional MFT Index Service and restore Windows Explorer HKCU associations on uninstall
@@ -79,6 +80,21 @@ Filename: "{app}\texplorer-service.exe"; Parameters: "--uninstall"; RunOnceId: "
 Filename: "{app}\texplorer.exe"; Parameters: "--restore-explorer"; RunOnceId: "RestoreWindowsExplorer"; Flags: runhidden waituntilterminated
 
 [Code]
+function ShouldAutoRelaunch: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ExePath: String;
