@@ -116,7 +116,27 @@ pub fn cluster_size_for_path(path: &Path) -> u64 {
         }
         4096
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
+            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+            if unsafe { libc::statvfs(c_path.as_ptr(), &mut st) } == 0 {
+                let unit = if st.f_frsize > 0 {
+                    st.f_frsize as u64
+                } else {
+                    st.f_bsize as u64
+                };
+                if unit > 0 {
+                    return unit;
+                }
+            }
+        }
+        4096
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = path;
         4096
@@ -706,15 +726,43 @@ where
     }));
 
     let (root_children, _) = scan_io_pool().install(|| {
-        walk_dir_recursive(
-            root_path,
-            cluster_size,
-            cancel,
-            &counters,
-            started,
-            on_event,
-            0,
-        )
+        #[cfg(target_os = "windows")]
+        {
+            walk_dir_recursive(
+                root_path,
+                cluster_size,
+                cancel,
+                &counters,
+                started,
+                on_event,
+                0,
+            )
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            #[cfg(target_os = "linux")]
+            let stay_on_dev = {
+                use std::os::unix::fs::MetadataExt;
+                if root_path == Path::new("/") {
+                    std::fs::symlink_metadata(root_path).ok().map(|m| m.dev())
+                } else {
+                    None
+                }
+            };
+            #[cfg(not(target_os = "linux"))]
+            let stay_on_dev: Option<u64> = None;
+
+            walk_dir_recursive(
+                root_path,
+                cluster_size,
+                stay_on_dev,
+                cancel,
+                &counters,
+                started,
+                on_event,
+                0,
+            )
+        }
     });
 
     if cancel.load(Ordering::Relaxed) {
@@ -1327,9 +1375,27 @@ fn i64_filetime_to_unix_secs(ticks: i64) -> i64 {
 }
 
 #[cfg(not(target_os = "windows"))]
+fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        matches!(
+            path.to_str(),
+            Some("/proc" | "/sys" | "/dev" | "/run")
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+#[allow(clippy::too_many_arguments)]
 fn walk_dir_recursive<F>(
     dir_path: &Path,
     cluster_size: u64,
+    stay_on_dev: Option<u64>,
     cancel: &Arc<AtomicBool>,
     counters: &Arc<WalkCounters>,
     started: Instant,
@@ -1339,6 +1405,8 @@ fn walk_dir_recursive<F>(
 where
     F: Fn(DiskScanEvent) + Send + Sync + 'static,
 {
+    #[cfg(target_os = "linux")]
+    use std::os::unix::fs::MetadataExt;
     use std::time::UNIX_EPOCH;
 
     if cancel.load(Ordering::Relaxed) || depth > 128 {
@@ -1364,9 +1432,20 @@ where
             break;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Ok(meta) = entry.metadata() else {
+        let child_path = entry.path();
+        if is_linux_virtual_pseudo_dir(&child_path) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&child_path) else {
             continue;
         };
+        #[cfg(target_os = "linux")]
+        if let Some(root_dev) = stay_on_dev
+            && meta.dev() != root_dev
+        {
+            continue;
+        }
+
         let modified_ts = meta
             .modified()
             .ok()
@@ -1393,16 +1472,32 @@ where
                     children: Vec::new(),
                 });
             } else {
-                subdirs.push((name, entry.path(), modified_ts, flags));
+                subdirs.push((name, child_path, modified_ts, flags));
             }
         } else {
             let sz = meta.len();
+            #[cfg(target_os = "linux")]
+            let allocated_size = {
+                let _ = cluster_size;
+                if flags.contains(NodeFlags::SYMLINK) {
+                    0
+                } else {
+                    let phys = meta.blocks().saturating_mul(512);
+                    if phys < sz && sz > 0 {
+                        flags |= NodeFlags::SPARSE;
+                    }
+                    phys
+                }
+            };
+            #[cfg(not(target_os = "linux"))]
+            let allocated_size = round_up_cluster(sz, cluster_size);
+
             counters.files.fetch_add(1, Ordering::Relaxed);
             counters.bytes.fetch_add(sz, Ordering::Relaxed);
             files.push(TempNode {
                 name,
                 logical_size: sz,
-                allocated_size: round_up_cluster(sz, cluster_size),
+                allocated_size,
                 modified_ts,
                 flags,
                 children: Vec::new(),
@@ -1418,6 +1513,7 @@ where
             let (children, denied) = walk_dir_recursive(
                 &child_path,
                 cluster_size,
+                stay_on_dev,
                 cancel,
                 counters,
                 started,
@@ -1442,6 +1538,7 @@ where
     (files, false)
 }
 
+#[cfg(not(target_os = "linux"))]
 #[inline]
 fn round_up_cluster(size: u64, cluster: u64) -> u64 {
     if size == 0 {

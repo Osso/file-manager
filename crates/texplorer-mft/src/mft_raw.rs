@@ -5,7 +5,9 @@
 //! extension records into compact `RawMftEntry` records ready for `VolumeIndex`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "windows")]
+use std::sync::atomic::Ordering;
 
 use crate::protocol::{
     FLAG_IS_COMPRESSED, FLAG_IS_DIR, FLAG_IS_HIDDEN, FLAG_IS_READONLY, FLAG_IS_SYMLINK,

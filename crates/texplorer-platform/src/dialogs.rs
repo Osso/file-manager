@@ -11,10 +11,18 @@ pub fn pick_folder_dialog(title: &str, initial_dir: Option<&Path>) -> Result<Opt
     {
         imp::pick_folder(title, initial_dir)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(dir) = initial_dir.filter(|p| p.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        Ok(dialog.pick_folder())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = (title, initial_dir);
-        Err("Native folder picker is only supported on Windows.".to_string())
+        Err("Native folder picker is not supported on this platform.".to_string())
     }
 }
 
@@ -24,10 +32,18 @@ pub fn pick_files_dialog(title: &str, initial_dir: Option<&Path>) -> Result<Vec<
     {
         imp::pick_files(title, initial_dir)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(dir) = initial_dir.filter(|p| p.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        Ok(dialog.pick_files().unwrap_or_default())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     {
         let _ = (title, initial_dir);
-        Err("Native file picker is only supported on Windows.".to_string())
+        Err("Native file picker is not supported on this platform.".to_string())
     }
 }
 

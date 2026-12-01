@@ -379,6 +379,7 @@ pub fn cursor_screen_pos() -> (i32, i32) {
 
 /// Unpremultiplies 32-bit BGRA pixels in place when the bitmap carries valid premultiplied alpha
 /// (`b <= a && g <= a && r <= a` for all pixels), matching GPUI's straight-alpha sprite blending.
+#[cfg(any(target_os = "windows", test))]
 fn unpremultiply_bgra_if_valid(bgra: &mut [u8]) {
     let mut has_semi_transparent = false;
     for px in bgra.as_chunks::<4>().0 {

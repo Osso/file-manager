@@ -114,8 +114,10 @@ impl Location {
             } => {
                 if inner_path.is_empty() {
                     archive_path.to_string_lossy().into_owned()
-                } else {
+                } else if cfg!(target_os = "windows") {
                     format!("{}\\{}", archive_path.display(), inner_path.replace('/', "\\"))
+                } else {
+                    format!("{}/{}", archive_path.display(), inner_path)
                 }
             }
             Self::Remote {
@@ -377,8 +379,9 @@ pub fn normalize_local_path(path: &Path) -> PathBuf {
 
     // Preserve drive roots such as `C:\` and UNC prefixes.
     let bytes = raw.as_bytes();
-    if bytes.len() == 2 && bytes[1] == b':' {
-        return PathBuf::from(format!("{raw}\\"));
+    if bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        let drive = (bytes[0] as char).to_ascii_uppercase();
+        return PathBuf::from(format!("{drive}:\\"));
     }
     if bytes.len() == 3 && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
         let drive = (bytes[0] as char).to_ascii_uppercase();
@@ -393,7 +396,12 @@ pub fn normalize_local_path(path: &Path) -> PathBuf {
             rest.to_string()
         }
     } else if raw.len() > 1 {
-        raw.trim_end_matches(['\\', '/']).to_string()
+        let s = raw.trim_end_matches(['\\', '/']).to_string();
+        if s.is_empty() && raw.starts_with('/') {
+            "/".to_string()
+        } else {
+            s
+        }
     } else {
         raw.to_string()
     };
@@ -480,42 +488,77 @@ mod tests {
             normalize_local_path(Path::new("x:\\TExplorer\\")),
             PathBuf::from("X:\\TExplorer")
         );
+        #[cfg(target_os = "windows")]
         assert_eq!(
             normalize_local_path(Path::new("d:/Projects/Rust/")),
             PathBuf::from("D:\\Projects\\Rust")
         );
+        #[cfg(not(target_os = "windows"))]
+        {
+            assert_eq!(
+                normalize_local_path(Path::new("/home/demo/Projects/")),
+                PathBuf::from("/home/demo/Projects")
+            );
+            assert_eq!(normalize_local_path(Path::new("/")), PathBuf::from("/"));
+            assert_eq!(normalize_local_path(Path::new("///")), PathBuf::from("/"));
+        }
     }
 
     #[test]
     fn builds_breadcrumbs_and_parents() {
-        let loc = Location::local(r"X:\Projects\TExplorer");
-        assert_eq!(loc.tab_title(), "TExplorer");
+        #[cfg(target_os = "windows")]
+        {
+            let loc = Location::local(r"X:\Projects\TExplorer");
+            assert_eq!(loc.tab_title(), "TExplorer");
 
-        let crumbs = loc.breadcrumbs();
-        assert_eq!(crumbs.len(), 4);
-        assert_eq!(crumbs[0].label, "Home");
-        assert_eq!(crumbs[1].label, "X:");
-        assert_eq!(crumbs[2].label, "Projects");
-        assert_eq!(crumbs[3].label, "TExplorer");
+            let crumbs = loc.breadcrumbs();
+            assert_eq!(crumbs.len(), 4);
+            assert_eq!(crumbs[0].label, "Home");
+            assert_eq!(crumbs[1].label, "X:");
+            assert_eq!(crumbs[2].label, "Projects");
+            assert_eq!(crumbs[3].label, "TExplorer");
 
-        assert_eq!(loc.parent(), Some(Location::local(r"X:\Projects")));
-        assert_eq!(
-            Location::local(r"X:\").parent(),
-            Some(Location::Home)
-        );
+            assert_eq!(loc.parent(), Some(Location::local(r"X:\Projects")));
+            assert_eq!(
+                Location::local(r"X:\").parent(),
+                Some(Location::Home)
+            );
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let loc = Location::local("/home/demo/Projects/TExplorer");
+            assert_eq!(loc.tab_title(), "TExplorer");
+
+            let crumbs = loc.breadcrumbs();
+            assert_eq!(crumbs.len(), 6);
+            assert_eq!(crumbs[0].label, "Home");
+            assert_eq!(crumbs[1].label, "/");
+            assert_eq!(crumbs[2].label, "home");
+            assert_eq!(crumbs[3].label, "demo");
+            assert_eq!(crumbs[4].label, "Projects");
+            assert_eq!(crumbs[5].label, "TExplorer");
+
+            assert_eq!(loc.parent(), Some(Location::local("/home/demo/Projects")));
+            assert_eq!(Location::local("/").parent(), Some(Location::Home));
+        }
         assert_eq!(Location::Home.parent(), None);
     }
 
     #[test]
     fn normalizes_archive_locations_and_parents() {
-        let arch = Location::archive(r"X:\bundle.zip", r"\src\ui\mod.rs\");
+        #[cfg(target_os = "windows")]
+        let (archive_file, parent_dir) = (r"X:\bundle.zip", r"X:\");
+        #[cfg(not(target_os = "windows"))]
+        let (archive_file, parent_dir) = ("/tmp/bundle.zip", "/tmp");
+
+        let arch = Location::archive(archive_file, r"\src\ui\mod.rs\");
         assert_eq!(arch.tab_title(), "mod.rs");
         assert_eq!(
             arch.parent(),
-            Some(Location::archive(r"X:\bundle.zip", "src/ui"))
+            Some(Location::archive(archive_file, "src/ui"))
         );
-        let root_arch = Location::archive(r"X:\bundle.zip", "");
-        assert_eq!(root_arch.parent(), Some(Location::local(r"X:\")));
+        let root_arch = Location::archive(archive_file, "");
+        assert_eq!(root_arch.parent(), Some(Location::local(parent_dir)));
     }
 
     #[test]

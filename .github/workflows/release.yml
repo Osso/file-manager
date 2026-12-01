@@ -16,9 +16,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  release:
-    name: Build & Publish Release (windows-x86_64)
-    runs-on: windows-latest
+  resolve-version:
+    name: Resolve Release Version
+    runs-on: ubuntu-24.04
+    outputs:
+      already_tagged: ${{ steps.ver.outputs.already_tagged }}
+      cargo_version: ${{ steps.ver.outputs.cargo_version }}
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
     steps:
       - name: Checkout repository with full tag history
         uses: actions/checkout@v4
@@ -72,8 +77,16 @@ jobs:
           Write-Output "version=$nextVersion" >> $env:GITHUB_OUTPUT
           Write-Output "tag=$nextTag" >> $env:GITHUB_OUTPUT
 
+  build-windows:
+    name: Build & Package (windows-x86_64)
+    needs: resolve-version
+    if: needs.resolve-version.outputs.already_tagged != 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Exclude build directories from Windows Defender
-        if: steps.ver.outputs.already_tagged != 'true'
         shell: pwsh
         run: |
           try {
@@ -82,11 +95,9 @@ jobs:
           } catch {}
 
       - name: Install Rust toolchain
-        if: steps.ver.outputs.already_tagged != 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Enable lld-link for faster Windows linking
-        if: steps.ver.outputs.already_tagged != 'true'
         shell: pwsh
         run: |
           $lld = (Get-Command lld-link.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
@@ -99,25 +110,23 @@ jobs:
           }
 
       - name: Restore Cargo cache
-        if: steps.ver.outputs.already_tagged != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-windows-x86_64-v2
           cache-on-failure: true
 
       - name: Sync build version in runner Cargo.toml
-        if: steps.ver.outputs.already_tagged != 'true' && steps.ver.outputs.version != steps.ver.outputs.cargo_version
+        if: needs.resolve-version.outputs.version != needs.resolve-version.outputs.cargo_version
         shell: pwsh
         run: |
           $raw = Get-Content -Path "Cargo.toml" -Raw
-          $updated = $raw -replace '(?m)^(version\s*=\s*")\d+\.\d+\.\d+(")', "`${1}${{ steps.ver.outputs.version }}`${2}"
+          $updated = $raw -replace '(?m)^(version\s*=\s*")\d+\.\d+\.\d+(")', "`${1}${{ needs.resolve-version.outputs.version }}`${2}"
           Set-Content -Path "Cargo.toml" -Value $updated -NoNewline
 
       - name: Build release binaries, test & package Windows installer
-        if: steps.ver.outputs.already_tagged != 'true'
         shell: pwsh
         run: |
-          $lockFlag = if ("${{ steps.ver.outputs.version }}" -eq "${{ steps.ver.outputs.cargo_version }}") { "--locked" } else { $null }
+          $lockFlag = if ("${{ needs.resolve-version.outputs.version }}" -eq "${{ needs.resolve-version.outputs.cargo_version }}") { "--locked" } else { $null }
           $buildArgs = @("build", "--release", "-p", "texplorer-app", "-p", "texplorer-service")
           $testArgs = @("test", "--workspace", "--release")
           if ($lockFlag) {
@@ -131,29 +140,125 @@ jobs:
           & .\packaging\windows\build-setup.ps1 `
             -BinaryPath "target\release\texplorer.exe" `
             -ServiceBinaryPath "target\release\texplorer-service.exe" `
-            -Version "${{ steps.ver.outputs.version }}" `
-            -Tag "${{ steps.ver.outputs.tag }}" `
+            -Version "${{ needs.resolve-version.outputs.version }}" `
+            -Tag "${{ needs.resolve-version.outputs.tag }}" `
             -OutDir "dist"
 
-      - name: Generate SHA-256 checksums and publish GitHub Release
-        if: steps.ver.outputs.already_tagged != 'true'
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build & Package (linux-x86_64)
+    needs: resolve-version
+    if: needs.resolve-version.outputs.already_tagged != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GUI & system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            clang \
+            mold \
+            dpkg \
+            libssl-dev \
+            libdbus-1-dev \
+            libfontconfig1-dev \
+            libvulkan-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Enable mold linker for faster Linux builds
+        run: echo "RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+
+      - name: Restore Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-linux-x86_64-v1
+          cache-on-failure: true
+
+      - name: Sync build version in runner Cargo.toml
+        if: needs.resolve-version.outputs.version != needs.resolve-version.outputs.cargo_version
         shell: pwsh
+        run: |
+          $raw = Get-Content -Path "Cargo.toml" -Raw
+          $updated = $raw -replace '(?m)^(version\s*=\s*")\d+\.\d+\.\d+(")', "`${1}${{ needs.resolve-version.outputs.version }}`${2}"
+          Set-Content -Path "Cargo.toml" -Value $updated -NoNewline
+
+      - name: Build release binary, test & package Linux .tar.gz and .deb
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOCK_FLAG=()
+          if [ "${{ needs.resolve-version.outputs.version }}" = "${{ needs.resolve-version.outputs.cargo_version }}" ]; then
+            LOCK_FLAG=(--locked)
+          fi
+          cargo build --release -p texplorer-app "${LOCK_FLAG[@]}"
+          cargo test --workspace --release "${LOCK_FLAG[@]}"
+          bash ./packaging/linux/build-linux.sh \
+            "target/release/texplorer" \
+            "${{ needs.resolve-version.outputs.version }}" \
+            "${{ needs.resolve-version.outputs.tag }}" \
+            "dist"
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [resolve-version, build-windows, build-linux]
+    if: needs.resolve-version.outputs.already_tagged != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Windows & Linux release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate unified SHA-256 checksums and publish GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $distDir = (Resolve-Path "dist").Path
-          $files = Get-ChildItem -Path $distDir -File | Sort-Object Name
-          $lines = foreach ($f in $files) {
-            $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($f.Name)"
-          }
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::WriteAllText((Join-Path $distDir "SHA256SUMS.txt"), ($lines -join "`n") + "`n", $utf8NoBom)
+          set -euo pipefail
+          rm -f dist/SHA256SUMS.txt
+          (
+            cd dist
+            LC_ALL=C ls -1 | sort | while IFS= read -r fname; do
+              [ -f "$fname" ] || continue
+              [ "$fname" = "SHA256SUMS.txt" ] && continue
+              sha256sum "$fname"
+            done
+          ) > SHA256SUMS.txt
+          mv SHA256SUMS.txt dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
 
-          $tag = "${{ steps.ver.outputs.tag }}"
-          $assets = Get-ChildItem -Path $distDir -File | Select-Object -ExpandProperty FullName
-          gh release create "$tag" `
-            --target "${{ github.sha }}" `
-            --title "TExplorer $tag" `
-            --generate-notes `
-            @assets
+          TAG="${{ needs.resolve-version.outputs.tag }}"
+          gh release create "$TAG" \
+            --target "${{ github.sha }}" \
+            --title "TExplorer $TAG" \
+            --generate-notes \
+            dist/*

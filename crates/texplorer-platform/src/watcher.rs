@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "windows")]
 use std::thread::{self, JoinHandle};
 
 /// Notification emitted when the contents of a watched directory change externally.
@@ -14,7 +15,10 @@ pub struct DirectoryWatcher {
     stop_flag: Arc<AtomicBool>,
     #[cfg(target_os = "windows")]
     stop_event: usize,
+    #[cfg(target_os = "windows")]
     thread: Option<JoinHandle<()>>,
+    #[cfg(target_os = "linux")]
+    _watcher: Option<notify::RecommendedWatcher>,
 }
 
 impl DirectoryWatcher {
@@ -170,14 +174,60 @@ impl DirectoryWatcher {
         })
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    pub fn start(
+        directory: PathBuf,
+        on_change: impl Fn(WatchEvent) + Send + 'static,
+    ) -> Result<Self, String> {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+
+        use notify::{RecursiveMode, Watcher as _};
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_bg = stop_flag.clone();
+        let watch_dir = directory.clone();
+        let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1)));
+
+        let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if stop_bg.load(Ordering::Acquire) {
+                return;
+            }
+            let Ok(event) = res else {
+                return;
+            };
+            // Ignore pure access-only events to prevent refresh storms when reading thumbnails/previews.
+            if matches!(event.kind, notify::EventKind::Access(_)) {
+                return;
+            }
+            if let Ok(mut guard) = last_emit.lock()
+                && guard.elapsed() >= Duration::from_millis(120)
+            {
+                *guard = Instant::now();
+                on_change(WatchEvent {
+                    directory: watch_dir.clone(),
+                });
+            }
+        })
+        .map_err(|e| format!("Failed creating Linux directory watcher: {e}"))?;
+
+        watcher
+            .watch(&directory, RecursiveMode::NonRecursive)
+            .map_err(|e| format!("Failed watching \"{}\": {e}", directory.display()))?;
+
+        Ok(Self {
+            stop_flag,
+            _watcher: Some(watcher),
+        })
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
     pub fn start(
         _directory: PathBuf,
         _on_change: impl Fn(WatchEvent) + Send + 'static,
     ) -> Result<Self, String> {
         Ok(Self {
             stop_flag: Arc::new(AtomicBool::new(false)),
-            thread: None,
         })
     }
 }
@@ -196,9 +246,10 @@ impl Drop for DirectoryWatcher {
             }
             CloseHandle(stop_h);
         }
-        #[cfg(not(target_os = "windows"))]
-        if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
+        #[cfg(target_os = "linux")]
+        {
+            // Dropping the notify watcher cleanly closes inotify FDs and stops its thread.
+            self._watcher = None;
         }
     }
 }

@@ -33,7 +33,12 @@ pub fn is_elevated() -> bool {
     info_ok != 0 && elevation.TokenIsElevated != 0
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+pub fn is_elevated() -> bool {
+    unsafe { libc::geteuid() == 0 }
+}
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
 pub fn is_elevated() -> bool {
     false
 }

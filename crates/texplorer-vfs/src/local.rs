@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use texplorer_core::{
-    EntryFlags, FileEntry, Location, classify_extension, location::normalize_local_path,
-};
+#[cfg(target_os = "windows")]
+use texplorer_core::location::normalize_local_path;
+use texplorer_core::{EntryFlags, FileEntry, Location, classify_extension};
 
 /// Fast local directory enumerator using `FindFirstFileExW` (`FIND_FIRST_EX_LARGE_FETCH`
 /// + `FindExInfoBasic`) on Windows for high throughput on large folders.

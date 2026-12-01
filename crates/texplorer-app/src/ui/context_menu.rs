@@ -543,39 +543,53 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 }
 
                 rows.push(MenuRow::Separator);
-                rows.push(MenuRow::Item {
-                    id: "ctx-win-shell-menu",
-                    label: "Show Windows Menu".into(),
-                    shortcut: Some(if ws.settings.native_context_menu_default {
-                        "Right Click"
-                    } else {
-                        "Shift+RClick"
-                    }),
-                    icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
-                    danger: false,
-                    action: MenuAction::ShowWindowsMenu(selected_paths),
-                });
+                if cfg!(target_os = "windows") {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-win-shell-menu",
+                        label: "Show Windows Menu".into(),
+                        shortcut: Some(if ws.settings.native_context_menu_default {
+                            "Right Click"
+                        } else {
+                            "Shift+RClick"
+                        }),
+                        icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
+                        danger: false,
+                        action: MenuAction::ShowWindowsMenu(selected_paths),
+                    });
+                }
                 rows.push(MenuRow::Item {
                     id: "ctx-win-explorer",
-                    label: "Reveal in Windows Explorer".into(),
+                    label: if cfg!(target_os = "windows") {
+                        "Reveal in Windows Explorer"
+                    } else {
+                        "Reveal in File Manager"
+                    }
+                    .into(),
                     shortcut: None,
                     icon: MenuIcon::Lucide(LucideIcon::Folder),
                     danger: false,
                     action: MenuAction::RevealInWindowsExplorer(path_buf.clone()),
                 });
-                rows.push(MenuRow::Item {
-                    id: "ctx-props",
-                    label: "Properties".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Settings),
-                    danger: false,
-                    action: MenuAction::ShowProperties(path_buf),
-                });
+                if cfg!(target_os = "windows") {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-props",
+                        label: "Properties".into(),
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::Settings),
+                        danger: false,
+                        action: MenuAction::ShowProperties(path_buf),
+                    });
+                }
 
                 rows.push(MenuRow::Separator);
                 rows.push(MenuRow::Item {
                     id: "ctx-trash",
-                    label: "Move to Recycle Bin".into(),
+                    label: if cfg!(target_os = "windows") {
+                        "Move to Recycle Bin"
+                    } else {
+                        "Move to Trash"
+                    }
+                    .into(),
                     shortcut: Some("Del"),
                     icon: MenuIcon::Kit(IconName::Delete),
                     danger: true,
@@ -836,27 +850,29 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     });
                 }
             }
-            rows.push(MenuRow::Separator);
-            rows.push(MenuRow::Item {
-                id: "ctx-bg-win-menu",
-                label: "Show Windows Menu".into(),
-                shortcut: Some(if ws.settings.native_context_menu_default {
-                    "Right Click"
-                } else {
-                    "Shift+RClick"
-                }),
-                icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
-                danger: false,
-                action: MenuAction::ShowWindowsBgMenu(directory.clone()),
-            });
-            rows.push(MenuRow::Item {
-                id: "ctx-bg-props",
-                label: "Folder Properties".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Settings),
-                danger: false,
-                action: MenuAction::ShowProperties(directory.clone()),
-            });
+            if cfg!(target_os = "windows") {
+                rows.push(MenuRow::Separator);
+                rows.push(MenuRow::Item {
+                    id: "ctx-bg-win-menu",
+                    label: "Show Windows Menu".into(),
+                    shortcut: Some(if ws.settings.native_context_menu_default {
+                        "Right Click"
+                    } else {
+                        "Shift+RClick"
+                    }),
+                    icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
+                    danger: false,
+                    action: MenuAction::ShowWindowsBgMenu(directory.clone()),
+                });
+                rows.push(MenuRow::Item {
+                    id: "ctx-bg-props",
+                    label: "Folder Properties".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Settings),
+                    danger: false,
+                    action: MenuAction::ShowProperties(directory.clone()),
+                });
+            }
             rows
         }
         ContextMenuTarget::KnownFolder(folder) => {
@@ -981,14 +997,18 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     danger: false,
                     action: MenuAction::OpenTerminal(vol.root_path.clone()),
                 },
-                MenuRow::Item {
+            ]);
+            if cfg!(target_os = "windows") {
+                rows.push(MenuRow::Item {
                     id: "ctx-vol-props",
                     label: "Drive Properties".into(),
                     shortcut: None,
                     icon: MenuIcon::Lucide(LucideIcon::Settings),
                     danger: false,
                     action: MenuAction::ShowProperties(vol.root_path.clone()),
-                },
+                });
+            }
+            rows.extend([
                 MenuRow::Separator,
                 MenuRow::Item {
                     id: "ctx-vol-customize",
@@ -1232,20 +1252,27 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 });
                 rows.push(MenuRow::Item {
                     id: "ctx-da-win-explorer",
-                    label: "Reveal in Windows Explorer".into(),
+                    label: if cfg!(target_os = "windows") {
+                        "Reveal in Windows Explorer"
+                    } else {
+                        "Reveal in File Manager"
+                    }
+                    .into(),
                     shortcut: None,
                     icon: MenuIcon::Lucide(LucideIcon::Folder),
                     danger: false,
                     action: MenuAction::RevealInWindowsExplorer(local_path.clone()),
                 });
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-props",
-                    label: "Properties".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Settings),
-                    danger: false,
-                    action: MenuAction::ShowProperties(local_path.clone()),
-                });
+                if cfg!(target_os = "windows") {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-da-props",
+                        label: "Properties".into(),
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::Settings),
+                        danger: false,
+                        action: MenuAction::ShowProperties(local_path.clone()),
+                    });
+                }
             }
             if *can_delete {
                 if !rows.is_empty() {
@@ -1253,7 +1280,12 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 }
                 rows.push(MenuRow::Item {
                     id: "ctx-da-trash",
-                    label: "Move to Recycle Bin".into(),
+                    label: if cfg!(target_os = "windows") {
+                        "Move to Recycle Bin"
+                    } else {
+                        "Move to Trash"
+                    }
+                    .into(),
                     shortcut: None,
                     icon: MenuIcon::Kit(IconName::Delete),
                     danger: true,

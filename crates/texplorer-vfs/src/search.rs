@@ -149,6 +149,9 @@ fn parallel_fallback_search(
                 break;
             }
             let path = item.path();
+            if is_linux_virtual_pseudo_dir(&path) {
+                continue;
+            }
             if let Ok(meta) = item.metadata() {
                 check_and_record(
                     &path,
@@ -231,6 +234,9 @@ fn walk_dir_iterative(
                 return;
             }
             let path = item.path();
+            if is_linux_virtual_pseudo_dir(&path) {
+                continue;
+            }
             let Ok(meta) = std::fs::symlink_metadata(&path) else {
                 continue;
             };
@@ -396,18 +402,27 @@ fn resolve_fallback_roots(scope: &SearchScope) -> Vec<PathBuf> {
     }
 }
 
-fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
+fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
     }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::fs::MetadataExt;
-        (meta.file_attributes() & 0x0400) != 0
+        meta.file_type().is_symlink() || (meta.file_attributes() & 0x0400) != 0
     }
     #[cfg(not(target_os = "windows"))]
     {
-        false
+        meta.file_type().is_symlink()
     }
 }
 
