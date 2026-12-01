@@ -68,6 +68,7 @@ impl UpdateState {
     }
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct StagedUpdate {
     pub kind: InstallTargetKind,

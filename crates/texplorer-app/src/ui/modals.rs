@@ -56,6 +56,7 @@ pub enum SettingsCategory {
     Appearance,
     Interface,
     Search,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     Windows,
     Updates,
 }
