@@ -32,32 +32,25 @@ Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Ele
   <sub><em>TExplorer Home view — Quick Access, live drive usage, Network (SMB / SFTP / FTP), P2P File Transfer, Disk Space Analyzer, and Live Inspector.</em></sub>
 </div>
 
-<!--
-  Feature Gallery — drop matching PNGs into assets/screenshots/ and uncomment this block:
-  - assets/screenshots/disk-analyzer.png  (Disk Space Analyzer: Tree + Squarified Treemap)
-  - assets/screenshots/p2p-transfer.png   (Encrypted P2P Transfer modal over LAN / Internet)
-  - assets/screenshots/quicklook.png      (QuickLook preview: PDF / Video / Code)
-  - assets/screenshots/dual-pane.png      (Dual-Pane split view with Details & Inspector)
-
 <br />
 <table>
   <tr>
     <td width="50%">
       <img src="assets/screenshots/disk-analyzer.png" alt="Disk Space Analyzer with GPU Treemap" width="100%" />
       <br />
-      <sub><em>Built-in Disk Space Analyzer — hybrid $MFT/parallel scan, GPU squarified treemap, real physical allocated size, Free Space & Capacity.</em></sub>
+      <sub><em>Built-in Disk Space Analyzer — hybrid $MFT/parallel scan, GPU squarified treemap, real physical allocated size, Free Space &amp; Capacity.</em></sub>
     </td>
     <td width="50%">
       <img src="assets/screenshots/p2p-transfer.png" alt="Encrypted P2P File Transfer" width="100%" />
       <br />
-      <sub><em>End-to-end encrypted P2P file & folder transfer over LAN auto-discovery or Internet share tickets (iroh QUIC).</em></sub>
+      <sub><em>End-to-end encrypted P2P file &amp; folder transfer over LAN auto-discovery or Internet share tickets (iroh QUIC).</em></sub>
     </td>
   </tr>
   <tr>
     <td width="50%">
       <img src="assets/screenshots/quicklook.png" alt="Universal QuickLook Preview" width="100%" />
       <br />
-      <sub><em>Instant Spacebar QuickLook — native WinRT PDF viewer, hardware video playback, GIF/WebP, code & archive preview.</em></sub>
+      <sub><em>Instant Spacebar QuickLook — syntax-highlighted code, native WinRT PDF viewer, hardware video playback, GIF/WebP &amp; archive preview.</em></sub>
     </td>
     <td width="50%">
       <img src="assets/screenshots/dual-pane.png" alt="Dual-Pane Split View" width="100%" />
@@ -66,7 +59,6 @@ Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Ele
     </td>
   </tr>
 </table>
--->
 
 ---
 
