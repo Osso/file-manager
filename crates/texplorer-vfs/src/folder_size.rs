@@ -102,17 +102,14 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
 }
 
 fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::fs::MetadataExt;
-        (meta.file_attributes() & 0x0400) != 0
+        meta.file_type().is_symlink() || (meta.file_attributes() & 0x0400) != 0
     }
     #[cfg(not(target_os = "windows"))]
     {
-        false
+        meta.file_type().is_symlink()
     }
 }
 
