@@ -251,6 +251,7 @@ fn resolve_window_options(
             appears_transparent: true,
             traffic_light_position: Some(point(px(9.), px(9.))),
         }),
+        window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
         app_owns_titlebar_drag: true,
         ..Default::default()
     };

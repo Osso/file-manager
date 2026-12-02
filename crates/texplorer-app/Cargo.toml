@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 chrono.workspace = true
 dirs.workspace = true
+flate2.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 gpui-kit.workspace = true
@@ -23,6 +24,7 @@ reqwest.workspace = true
 serde.workspace = true
 sha2.workspace = true
 smallvec.workspace = true
+tar.workspace = true
 texplorer-core = { path = "../texplorer-core" }
 texplorer-disk = { path = "../texplorer-disk" }
 texplorer-mft = { path = "../texplorer-mft" }

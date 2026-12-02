@@ -221,6 +221,9 @@ enum BgEvent {
         info: UpdateInfo,
         result: Result<StagedUpdate, String>,
     },
+    UpdateInstallFinished {
+        result: Result<(), String>,
+    },
     ThumbnailReady {
         generation: u64,
         key: ThumbnailKey,
@@ -499,6 +502,7 @@ pub struct Workspace {
     pub settings_category: SettingsCategory,
     pub backdrop_slider_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     backdrop_slider_dragging: bool,
+    pub(crate) titlebar_drag_armed: bool,
     modal_subs: Vec<Subscription>,
     pub global_search: Option<GlobalSearchState>,
     global_search_subs: Vec<Subscription>,
@@ -687,6 +691,7 @@ impl Workspace {
             settings_category: SettingsCategory::Appearance,
             backdrop_slider_bounds: Rc::new(Cell::new(None)),
             backdrop_slider_dragging: false,
+            titlebar_drag_armed: false,
             modal_subs: Vec::new(),
             global_search: None,
             global_search_subs: Vec::new(),
@@ -1337,12 +1342,23 @@ impl Workspace {
                     self.update_state = UpdateState::Installing(info);
                     self.save_session(Some(window));
                     cx.notify();
-                    if let Err(err) = spawn_detached_updater(&staged) {
-                        self.update_state = UpdateState::Failed(err);
-                        cx.notify();
-                    } else {
-                        self.request_app_quit(Some(window), cx);
-                    }
+                    let tx = self.bg_tx.clone();
+                    tokio_runtime().spawn_blocking(move || {
+                        let install_result = spawn_detached_updater(&staged);
+                        let _ = tx.unbounded_send(BgEvent::UpdateInstallFinished {
+                            result: install_result,
+                        });
+                    });
+                }
+                Err(err) => {
+                    self.update_state = UpdateState::Failed(err);
+                    cx.notify();
+                }
+            },
+            BgEvent::UpdateInstallFinished { result } => match result {
+                Ok(()) => {
+                    self.save_session(Some(window));
+                    self.request_app_quit(Some(window), cx);
                 }
                 Err(err) => {
                     self.update_state = UpdateState::Failed(err);

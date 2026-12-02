@@ -1,13 +1,15 @@
 use std::fs::{self, OpenOptions};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use flate2::read::GzDecoder;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use tar::Archive;
 use tokio::io::AsyncWriteExt;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -20,6 +22,8 @@ const SHA256SUMS_ASSET: &str = "SHA256SUMS.txt";
 pub enum InstallTargetKind {
     WindowsSetupInstaller,
     WindowsPortableExe,
+    LinuxDebPackage,
+    LinuxTarball,
     ManualBrowserFallback,
 }
 
@@ -68,7 +72,7 @@ impl UpdateState {
     }
 }
 
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub struct StagedUpdate {
     pub kind: InstallTargetKind,
@@ -125,20 +129,85 @@ pub fn parse_sha256_for_asset(sums_text: &str, asset_name: &str) -> Option<Strin
 
 pub fn detect_install_kind_for(
     os: &str,
+    arch: &str,
     has_windows_uninstaller: bool,
+    is_linux_deb_install: bool,
+    linux_deb_can_elevate: bool,
     target_dir_writable: bool,
 ) -> InstallTargetKind {
-    if os == "windows" {
-        if has_windows_uninstaller {
-            InstallTargetKind::WindowsSetupInstaller
-        } else if target_dir_writable {
-            InstallTargetKind::WindowsPortableExe
-        } else {
-            InstallTargetKind::ManualBrowserFallback
-        }
-    } else {
-        InstallTargetKind::ManualBrowserFallback
+    if arch != "x86_64" {
+        return InstallTargetKind::ManualBrowserFallback;
     }
+    match os {
+        "windows" => {
+            if has_windows_uninstaller {
+                InstallTargetKind::WindowsSetupInstaller
+            } else if target_dir_writable {
+                InstallTargetKind::WindowsPortableExe
+            } else {
+                InstallTargetKind::ManualBrowserFallback
+            }
+        }
+        "linux" => {
+            if is_linux_deb_install && linux_deb_can_elevate {
+                InstallTargetKind::LinuxDebPackage
+            } else if target_dir_writable {
+                InstallTargetKind::LinuxTarball
+            } else {
+                InstallTargetKind::ManualBrowserFallback
+            }
+        }
+        _ => InstallTargetKind::ManualBrowserFallback,
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinuxElevationMethod {
+    DirectRoot,
+    PasswordlessSudo,
+    Pkexec,
+}
+
+#[cfg(target_os = "linux")]
+fn command_exists_in_path(name: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| dir.join(name).is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_deb_elevation_method() -> Option<LinuxElevationMethod> {
+    if !command_exists_in_path("dpkg") {
+        return None;
+    }
+    if texplorer_platform::is_elevated() {
+        return Some(LinuxElevationMethod::DirectRoot);
+    }
+    if command_exists_in_path("sudo")
+        && Command::new("sudo")
+            .args(["-n", "true"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    {
+        return Some(LinuxElevationMethod::PasswordlessSudo);
+    }
+    if command_exists_in_path("pkexec") {
+        return Some(LinuxElevationMethod::Pkexec);
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn is_linux_dpkg_installation(exe_path: &Path) -> bool {
+    let canonical = fs::canonicalize(exe_path).unwrap_or_else(|_| exe_path.to_path_buf());
+    canonical == Path::new("/usr/bin/texplorer")
+        && (Path::new("/var/lib/dpkg/info/texplorer.list").is_file()
+            || Path::new("/var/lib/dpkg/info/texplorer:amd64.list").is_file())
 }
 
 pub fn detect_install_kind() -> InstallTargetKind {
@@ -146,14 +215,31 @@ pub fn detect_install_kind() -> InstallTargetKind {
         return InstallTargetKind::ManualBrowserFallback;
     };
     let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
     let exe_dir = exe_path.parent();
     let has_win_uninstaller = os == "windows"
         && exe_dir
             .map(|d| d.join("unins000.exe").is_file())
             .unwrap_or(false);
+    #[cfg(target_os = "linux")]
+    let (is_linux_deb, linux_can_elevate) = {
+        let deb = is_linux_dpkg_installation(&exe_path);
+        let elev = deb && detect_linux_deb_elevation_method().is_some();
+        (deb, elev)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (is_linux_deb, linux_can_elevate) = (false, false);
+
     let target_dir_writable = exe_dir.is_some_and(is_dir_writable);
 
-    detect_install_kind_for(os, has_win_uninstaller, target_dir_writable)
+    detect_install_kind_for(
+        os,
+        arch,
+        has_win_uninstaller,
+        is_linux_deb,
+        linux_can_elevate,
+        target_dir_writable,
+    )
 }
 
 fn is_dir_writable(dir: &Path) -> bool {
@@ -196,6 +282,11 @@ pub fn pick_asset_for_install<'a>(
             "windows-x86_64.zip",
             ".exe",
         ],
+        (InstallTargetKind::LinuxDebPackage, "linux") => {
+            &["linux-x86_64.deb", "linux-x86_64.tar.gz"]
+        }
+        (InstallTargetKind::LinuxTarball, "linux") => &["linux-x86_64.tar.gz"],
+        (_, "linux") => &["linux-x86_64.deb", "linux-x86_64.tar.gz"],
         _ => &[],
     };
 
@@ -217,20 +308,30 @@ fn resolve_install_kind_for_asset(
     os: &str,
 ) -> InstallTargetKind {
     let lower = asset_name.to_ascii_lowercase();
-    if os == "windows" {
-        if lower.ends_with("-setup.exe") {
-            InstallTargetKind::WindowsSetupInstaller
-        } else if lower.ends_with(".exe") {
-            if preferred == InstallTargetKind::ManualBrowserFallback {
-                InstallTargetKind::ManualBrowserFallback
+    match os {
+        "windows" => {
+            if lower.ends_with("-setup.exe") {
+                InstallTargetKind::WindowsSetupInstaller
+            } else if lower.ends_with(".exe") {
+                if preferred == InstallTargetKind::ManualBrowserFallback {
+                    InstallTargetKind::ManualBrowserFallback
+                } else {
+                    InstallTargetKind::WindowsPortableExe
+                }
             } else {
-                InstallTargetKind::WindowsPortableExe
+                InstallTargetKind::ManualBrowserFallback
             }
-        } else {
-            InstallTargetKind::ManualBrowserFallback
         }
-    } else {
-        InstallTargetKind::ManualBrowserFallback
+        "linux" => {
+            if lower.ends_with(".deb") && preferred == InstallTargetKind::LinuxDebPackage {
+                InstallTargetKind::LinuxDebPackage
+            } else if lower.ends_with(".tar.gz") && preferred == InstallTargetKind::LinuxTarball {
+                InstallTargetKind::LinuxTarball
+            } else {
+                InstallTargetKind::ManualBrowserFallback
+            }
+        }
+        _ => InstallTargetKind::ManualBrowserFallback,
     }
 }
 
@@ -289,23 +390,43 @@ where
         ));
     }
 
-    verify_windows_pe_header(&download_path).inspect_err(|_| {
-        let _ = fs::remove_dir_all(&stage_dir);
-    })?;
+    let source_path = match info.install_kind {
+        InstallTargetKind::WindowsSetupInstaller | InstallTargetKind::WindowsPortableExe => {
+            verify_windows_pe_header(&download_path).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&stage_dir);
+            })?;
+            download_path
+        }
+        InstallTargetKind::LinuxDebPackage => {
+            verify_deb_archive_header(&download_path).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&stage_dir);
+            })?;
+            download_path
+        }
+        InstallTargetKind::LinuxTarball => {
+            extract_linux_tarball_binary(&download_path, &stage_dir).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&stage_dir);
+            })?
+        }
+        InstallTargetKind::ManualBrowserFallback => {
+            let _ = fs::remove_dir_all(&stage_dir);
+            return Err("Automatic install is unavailable for this installation.".to_string());
+        }
+    };
 
     Ok(StagedUpdate {
         kind: info.install_kind,
         version_label: info.tag_name.clone(),
         target_exe,
-        source_path: download_path,
+        source_path,
         stage_dir,
     })
 }
 
 fn preflight_target_writable(target_exe: &Path, kind: InstallTargetKind) -> Result<(), String> {
     match kind {
-        InstallTargetKind::WindowsSetupInstaller => Ok(()),
-        InstallTargetKind::WindowsPortableExe => {
+        InstallTargetKind::WindowsSetupInstaller | InstallTargetKind::LinuxDebPackage => Ok(()),
+        InstallTargetKind::WindowsPortableExe | InstallTargetKind::LinuxTarball => {
             let dir = target_exe
                 .parent()
                 .ok_or_else(|| "Current executable has no parent directory.".to_string())?;
@@ -476,15 +597,98 @@ fn verify_windows_pe_header(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn verify_deb_archive_header(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| format!("Cannot read downloaded .deb: {e}"))?;
+    let mut magic = [0u8; 8];
+    f.read_exact(&mut magic)
+        .map_err(|_| "Downloaded Debian package is truncated or invalid.".to_string())?;
+    if &magic != b"!<arch>\n" {
+        return Err("Downloaded file is not a valid Debian (.deb) package.".to_string());
+    }
+    Ok(())
+}
+
+fn verify_linux_elf_header(path: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let mut f = fs::File::open(path).map_err(|e| format!("Cannot read extracted binary: {e}"))?;
+    let mut magic = [0u8; 4];
+    f.read_exact(&mut magic)
+        .map_err(|_| "Extracted Linux executable is truncated or invalid.".to_string())?;
+    if &magic != b"\x7FELF" {
+        return Err("Extracted file is not a valid Linux ELF executable.".to_string());
+    }
+    Ok(())
+}
+
+fn extract_linux_tarball_binary(tarball_path: &Path, stage_dir: &Path) -> Result<PathBuf, String> {
+    const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
+    let file =
+        fs::File::open(tarball_path).map_err(|e| format!("Cannot open downloaded archive: {e}"))?;
+    let gz = GzDecoder::new(file);
+    let mut archive = Archive::new(gz);
+    let entries = archive
+        .entries()
+        .map_err(|e| format!("Invalid .tar.gz update archive: {e}"))?;
+
+    for entry_res in entries {
+        let mut entry =
+            entry_res.map_err(|e| format!("Corrupted entry in update archive: {e}"))?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let Ok(rel_path) = entry.path() else {
+            continue;
+        };
+        if rel_path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+        {
+            continue;
+        }
+        let is_target_binary = rel_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n == "texplorer");
+        if !is_target_binary {
+            continue;
+        }
+        if entry.size() > MAX_BINARY_BYTES {
+            return Err("Update binary inside archive exceeds safety size limit.".to_string());
+        }
+
+        let extracted_path = stage_dir.join("texplorer.extracted");
+        let mut out = fs::File::create(&extracted_path)
+            .map_err(|e| format!("Failed creating extracted update binary: {e}"))?;
+        std::io::copy(&mut entry, &mut out)
+            .map_err(|e| format!("Failed extracting update binary: {e}"))?;
+        drop(out);
+
+        verify_linux_elf_header(&extracted_path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&extracted_path, fs::Permissions::from_mode(0o755));
+        }
+        return Ok(extracted_path);
+    }
+
+    Err("Update archive did not contain the expected `texplorer` binary.".to_string())
+}
+
 pub fn spawn_detached_updater(staged: &StagedUpdate) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         apply_windows_update_native(staged)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        apply_linux_update_native(staged)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = staged;
-        Err("In-app self-update is currently supported on Windows only.".to_string())
+        Err("In-app self-update is currently supported on Windows and Linux only.".to_string())
     }
 }
 
@@ -574,10 +778,10 @@ fn build_inno_setup_args(install_dir: &str, log_path: &Path, all_users: bool) ->
     )
 }
 
-/// Performs a pure-Rust Windows portable binary swap without PowerShell or helper scripts:
-/// renames the running executable to `<exe>.old` (allowed by Windows while running), copies the
-/// verified replacement into place, and rolls back automatically if the copy fails.
-#[cfg(any(target_os = "windows", test))]
+/// Performs a pure-Rust portable binary swap without helper scripts:
+/// renames the running executable to `<exe>.old` (allowed on both Windows and Linux while running),
+/// copies the verified replacement into place, and rolls back automatically if the copy fails.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 fn swap_portable_executable(source_exe: &Path, target_exe: &Path) -> Result<PathBuf, String> {
     let target_name = target_exe
         .file_name()
@@ -607,6 +811,16 @@ fn swap_portable_executable(source_exe: &Path, target_exe: &Path) -> Result<Path
     if let Err(copy_err) = fs::copy(source_exe, target_exe) {
         let _ = fs::rename(&backup_path, target_exe);
         return Err(format!("Failed writing updated executable: {copy_err}"));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(perm_err) = fs::set_permissions(target_exe, fs::Permissions::from_mode(0o755)) {
+            let _ = fs::remove_file(target_exe);
+            let _ = fs::rename(&backup_path, target_exe);
+            return Err(format!("Failed marking updated executable as runnable: {perm_err}"));
+        }
     }
 
     Ok(backup_path)
@@ -706,7 +920,186 @@ fn apply_windows_update_native(staged: &StagedUpdate) -> Result<(), String> {
                 }
             }
         }
-        InstallTargetKind::ManualBrowserFallback => {
+        InstallTargetKind::LinuxDebPackage
+        | InstallTargetKind::LinuxTarball
+        | InstallTargetKind::ManualBrowserFallback => {
+            Err("Automatic self-update is unavailable for this installation.".to_string())
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn run_linux_deb_install(deb_path: &Path, version_label: &str) -> Result<(), String> {
+    let method = detect_linux_deb_elevation_method().ok_or_else(|| {
+        "Cannot elevate to install .deb package; update via terminal: curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh -s -- --deb".to_string()
+    })?;
+    let deb_str = deb_path
+        .to_str()
+        .ok_or_else(|| "Downloaded .deb path contains invalid UTF-8.".to_string())?;
+
+    let run_cmd = |program: &str, args: &[&str]| -> Result<std::process::Output, String> {
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("Failed invoking `{program}` for TExplorer {version_label}: {e}"))
+    };
+
+    let output = match method {
+        LinuxElevationMethod::DirectRoot => Command::new("dpkg")
+            .args(["-i", deb_str])
+            .env("DEBIAN_FRONTEND", "noninteractive")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("Failed running dpkg for TExplorer {version_label}: {e}"))?,
+        LinuxElevationMethod::PasswordlessSudo => run_cmd(
+            "sudo",
+            &[
+                "-n",
+                "env",
+                "DEBIAN_FRONTEND=noninteractive",
+                "dpkg",
+                "-i",
+                deb_str,
+            ],
+        )?,
+        LinuxElevationMethod::Pkexec => run_cmd(
+            "pkexec",
+            &[
+                "env",
+                "DEBIAN_FRONTEND=noninteractive",
+                "dpkg",
+                "-i",
+                deb_str,
+            ],
+        )?,
+    };
+
+    if output.status.success() {
+        return Ok(());
+    }
+
+    // If dpkg reported unmet dependencies and we have non-interactive privilege, fix via apt-get.
+    if matches!(
+        method,
+        LinuxElevationMethod::DirectRoot | LinuxElevationMethod::PasswordlessSudo
+    ) && command_exists_in_path("apt-get")
+    {
+        let fix_out = match method {
+            LinuxElevationMethod::DirectRoot => Command::new("apt-get")
+                .args(["install", "-y", "-f"])
+                .env("DEBIAN_FRONTEND", "noninteractive")
+                .stdin(Stdio::null())
+                .output(),
+            LinuxElevationMethod::PasswordlessSudo => Command::new("sudo")
+                .args([
+                    "-n",
+                    "env",
+                    "DEBIAN_FRONTEND=noninteractive",
+                    "apt-get",
+                    "install",
+                    "-y",
+                    "-f",
+                ])
+                .stdin(Stdio::null())
+                .output(),
+            LinuxElevationMethod::Pkexec => unreachable!(),
+        };
+        if let Ok(out) = fix_out
+            && out.status.success()
+        {
+            return Ok(());
+        }
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let code = output.status.code();
+    if method == LinuxElevationMethod::Pkexec {
+        if code == Some(126) {
+            return Err("Update canceled by user.".to_string());
+        }
+        if code == Some(127)
+            || stderr.contains("No authentication agent")
+            || stderr.contains("Error getting authority")
+        {
+            return Err(
+                "No Polkit authentication agent available to elevate .deb install. Update in a terminal with: curl -fsSL https://raw.githubusercontent.com/Textic/TExplorer/main/install.sh | sh -s -- --deb".to_string(),
+            );
+        }
+    }
+
+    let detail = if stderr.is_empty() {
+        format!("exit code {:?}", code)
+    } else {
+        stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or(stderr.as_str())
+            .to_string()
+    };
+    Err(format!(
+        "Failed installing TExplorer {version_label} .deb package: {detail}"
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_update_native(staged: &StagedUpdate) -> Result<(), String> {
+    let install_dir_path = staged
+        .target_exe
+        .parent()
+        .ok_or_else(|| "Current executable has no parent directory.".to_string())?;
+    let current_pid = std::process::id().to_string();
+
+    match staged.kind {
+        InstallTargetKind::LinuxTarball => {
+            let backup_path = swap_portable_executable(&staged.source_path, &staged.target_exe)?;
+            let relaunch_res = Command::new(&staged.target_exe)
+                .args(["--wait-pid", &current_pid])
+                .current_dir(install_dir_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+
+            match relaunch_res {
+                Ok(_) => {
+                    let _ = fs::remove_dir_all(&staged.stage_dir);
+                    Ok(())
+                }
+                Err(err) => {
+                    let _ = fs::remove_file(&staged.target_exe);
+                    let _ = fs::rename(&backup_path, &staged.target_exe);
+                    Err(format!(
+                        "Failed relaunching TExplorer {}: {err}",
+                        staged.version_label
+                    ))
+                }
+            }
+        }
+        InstallTargetKind::LinuxDebPackage => {
+            let install_res = run_linux_deb_install(&staged.source_path, &staged.version_label);
+            let _ = fs::remove_dir_all(&staged.stage_dir);
+            install_res?;
+
+            Command::new(&staged.target_exe)
+                .args(["--wait-pid", &current_pid])
+                .current_dir(install_dir_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map(|_| ())
+                .map_err(|err| {
+                    format!(
+                        "Updated to TExplorer {}, but failed to relaunch automatically: {err}",
+                        staged.version_label
+                    )
+                })
+        }
+        InstallTargetKind::WindowsSetupInstaller
+        | InstallTargetKind::WindowsPortableExe
+        | InstallTargetKind::ManualBrowserFallback => {
             Err("Automatic self-update is unavailable for this installation.".to_string())
         }
     }
@@ -1121,6 +1514,125 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  texplorer-v0.6
         assert!(!backup.exists());
         assert!(target.exists());
         assert!(keep.exists());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detects_and_picks_linux_deb_and_tarball_assets_and_verifies_payloads() {
+        assert_eq!(
+            detect_install_kind_for("linux", "x86_64", false, true, true, false),
+            InstallTargetKind::LinuxDebPackage
+        );
+        assert_eq!(
+            detect_install_kind_for("linux", "x86_64", false, true, false, false),
+            InstallTargetKind::ManualBrowserFallback
+        );
+        assert_eq!(
+            detect_install_kind_for("linux", "x86_64", false, false, false, true),
+            InstallTargetKind::LinuxTarball
+        );
+        assert_eq!(
+            detect_install_kind_for("linux", "aarch64", false, false, false, true),
+            InstallTargetKind::ManualBrowserFallback
+        );
+
+        let assets = vec![
+            (
+                "texplorer-v1.0.1-windows-x86_64-setup.exe".to_string(),
+                "https://example.com/setup.exe".to_string(),
+            ),
+            (
+                "texplorer-v1.0.1-linux-x86_64.deb".to_string(),
+                "https://example.com/texplorer.deb".to_string(),
+            ),
+            (
+                "texplorer-v1.0.1-linux-x86_64.tar.gz".to_string(),
+                "https://example.com/texplorer.tar.gz".to_string(),
+            ),
+        ];
+
+        assert_eq!(
+            pick_asset_for_install(&assets, InstallTargetKind::LinuxDebPackage, "linux"),
+            Some((
+                "texplorer-v1.0.1-linux-x86_64.deb",
+                "https://example.com/texplorer.deb",
+                InstallTargetKind::LinuxDebPackage,
+            ))
+        );
+        assert_eq!(
+            pick_asset_for_install(&assets, InstallTargetKind::LinuxTarball, "linux"),
+            Some((
+                "texplorer-v1.0.1-linux-x86_64.tar.gz",
+                "https://example.com/texplorer.tar.gz",
+                InstallTargetKind::LinuxTarball,
+            ))
+        );
+        assert_eq!(
+            pick_asset_for_install(&assets, InstallTargetKind::ManualBrowserFallback, "linux"),
+            Some((
+                "texplorer-v1.0.1-linux-x86_64.deb",
+                "https://example.com/texplorer.deb",
+                InstallTargetKind::ManualBrowserFallback,
+            ))
+        );
+
+        let tmp = std::env::temp_dir().join(format!(
+            "texplorer_linux_upd_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        // Debian `ar` header verification.
+        let valid_deb = tmp.join("valid.deb");
+        fs::write(&valid_deb, b"!<arch>\ndebian-binary").unwrap();
+        assert!(verify_deb_archive_header(&valid_deb).is_ok());
+
+        let bad_deb = tmp.join("bad.deb");
+        fs::write(&bad_deb, b"NOT_A_DEB").unwrap();
+        assert!(verify_deb_archive_header(&bad_deb).is_err());
+
+        // Real `.tar.gz` extraction + ELF magic verification.
+        let valid_tar = tmp.join("valid.tar.gz");
+        {
+            let f = fs::File::create(&valid_tar).unwrap();
+            let enc = flate2::write::GzEncoder::new(f, flate2::Compression::fast());
+            let mut builder = tar::Builder::new(enc);
+            let elf_bytes = b"\x7FELF\x02\x01\x01\x00fake-binary";
+            let mut header = tar::Header::new_gnu();
+            header.set_size(elf_bytes.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            builder
+                .append_data(
+                    &mut header,
+                    "texplorer-v1.0.1-linux-x86_64/texplorer",
+                    &elf_bytes[..],
+                )
+                .unwrap();
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        let extracted = extract_linux_tarball_binary(&valid_tar, &tmp).unwrap();
+        assert!(fs::read(&extracted).unwrap().starts_with(b"\x7FELF"));
+
+        // Non-ELF payload inside tarball must be rejected.
+        let bad_tar = tmp.join("bad.tar.gz");
+        {
+            let f = fs::File::create(&bad_tar).unwrap();
+            let enc = flate2::write::GzEncoder::new(f, flate2::Compression::fast());
+            let mut builder = tar::Builder::new(enc);
+            let bad_bytes = b"#!/bin/sh\necho nope\n";
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bad_bytes.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, "texplorer", &bad_bytes[..])
+                .unwrap();
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+        assert!(extract_linux_tarball_binary(&bad_tar, &tmp).is_err());
 
         let _ = fs::remove_dir_all(&tmp);
     }
