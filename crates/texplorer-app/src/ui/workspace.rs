@@ -99,7 +99,7 @@ use crate::ui::pane::render_pane;
 use crate::ui::quicklook::render_quicklook_modal;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::transfers::{render_conflict_modal, render_transfer_drawer};
-use crate::ui::views::DraggedEntries;
+use crate::ui::views::{DraggedArchiveEntries, DraggedEntries};
 use crate::updater::{
     self, REPO_URL, StagedUpdate, UpdateInfo, UpdateState, open_url_in_browser,
     spawn_detached_updater,
@@ -553,6 +553,7 @@ pub struct Workspace {
     pub marquee: Option<MarqueeSelection>,
     pub column_resize: Option<ColumnResizeState>,
     entry_claimed_mouse_down: bool,
+    pending_collapse_selection: Option<(Uuid, PaneSide, usize)>,
     entry_double_click: DoubleClickGuard<(PaneSide, Location)>,
     disk_double_click: DoubleClickGuard<NodeId>,
     remote_pool: RemoteClientPool,
@@ -742,6 +743,7 @@ impl Workspace {
             marquee: None,
             column_resize: None,
             entry_claimed_mouse_down: false,
+            pending_collapse_selection: None,
             entry_double_click: DoubleClickGuard::default(),
             disk_double_click: DoubleClickGuard::default(),
             remote_pool: RemoteClientPool::new(),
@@ -2873,6 +2875,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.pending_collapse_selection = None;
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -3380,28 +3383,29 @@ impl Workspace {
         if clicked_entry.is_none() {
             self.entry_double_click.reset();
         }
-        let open_target = {
+        let (open_target, next_pending_collapse) = {
             let Some(tab) = self.active_tab_mut() else {
                 return;
             };
+            let tab_id = tab.model.id;
             tab.model.active_pane = side;
             let pane = tab.model.pane_mut(side);
             if is_double_click {
                 pane.selection.select_only(vis_idx);
                 pane.recompute_selection_bytes();
-                clicked_entry
+                (clicked_entry, None)
             } else {
-                if ev.modifiers.shift {
-                    pane.selection.select_range(vis_idx, ev.modifiers.control);
-                } else if ev.modifiers.control {
-                    pane.selection.toggle(vis_idx);
-                } else {
-                    pane.selection.select_only(vis_idx);
-                }
+                let defer_collapse = apply_entry_left_mouse_down_selection(
+                    &mut pane.selection,
+                    vis_idx,
+                    ev.modifiers.shift,
+                    ev.modifiers.control,
+                );
                 pane.recompute_selection_bytes();
-                None
+                (None, defer_collapse.then_some((tab_id, side, vis_idx)))
             }
         };
+        self.pending_collapse_selection = next_pending_collapse;
 
         self.focus_handle.focus(window, cx);
         if let Some((loc, is_dir)) = open_target {
@@ -3450,6 +3454,7 @@ impl Workspace {
         if std::mem::take(&mut self.entry_claimed_mouse_down) {
             return;
         }
+        self.pending_collapse_selection = None;
         self.entry_double_click.reset();
         self.context_menu = None;
         self.focus_handle.focus(window, cx);
@@ -3543,6 +3548,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // An internal or external drag has started; preserve the multi-selection instead of
+        // collapsing to the clicked row on mouse-up.
+        self.pending_collapse_selection = None;
+
+        // On Linux (Wayland), GPUI handles native external file drags directly via
+        // `external_drag_payload`; only Windows hands off to Win32 OLE `SHDoDragDrop` here.
+        if !cfg!(target_os = "windows") {
+            return;
+        }
         if self.external_ole_drag_active || !ev.event.dragging() {
             return;
         }
@@ -3810,6 +3824,29 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.entry_claimed_mouse_down = false;
+        if let Some((col_tab_id, col_side, col_idx)) = self.pending_collapse_selection.take()
+            && !cx.has_active_drag()
+            && !self.external_ole_drag_active
+        {
+            let collapsed = if let Some(tab) = self.active_tab_mut()
+                && tab.model.id == col_tab_id
+            {
+                let pane = tab.model.pane_mut(col_side);
+                if pane.visible_entry(col_idx).is_some() {
+                    pane.selection.select_only(col_idx);
+                    pane.recompute_selection_bytes();
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if collapsed {
+                self.sync_preview_for_selection(cx);
+                cx.notify();
+            }
+        }
         if self.backdrop_slider_dragging {
             self.backdrop_slider_dragging = false;
             let _ = self.settings.save();
@@ -3893,6 +3930,7 @@ impl Workspace {
         ev: &MouseDownEvent,
         cx: &mut Context<Self>,
     ) {
+        self.pending_collapse_selection = None;
         self.entry_double_click.reset();
         let entry_opt = {
             let Some(tab) = self.active_tab_mut() else {
@@ -8191,6 +8229,7 @@ impl Workspace {
         if self.is_modal_blocking() || !self.focus_handle.is_focused(window) {
             return;
         }
+        self.pending_collapse_selection = None;
         let key = ev.keystroke.key.as_str();
         let mods = ev.keystroke.modifiers;
 
@@ -9201,6 +9240,9 @@ impl Render for Workspace {
             .overflow_hidden()
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_drag_move::<DraggedEntries>(cx.listener(Self::handle_entries_drag_move))
+            .on_drag_move::<DraggedArchiveEntries>(cx.listener(|this, _, _, _| {
+                this.pending_collapse_selection = None;
+            }))
             .on_mouse_move(cx.listener(Self::handle_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
@@ -9802,6 +9844,31 @@ fn group_paths_into_new_folder(
     Ok((folder, moved))
 }
 
+/// Updates a pane's `SelectionSet` on primary mouse-down over `vis_idx`.
+///
+/// Returns `true` when `vis_idx` was already part of a multi-selection (`len() > 1`) with no
+/// modifier keys held, meaning the collapse to `select_only(vis_idx)` must be deferred until
+/// mouse-up so dragging any selected item carries the entire selection instead of collapsing it.
+fn apply_entry_left_mouse_down_selection(
+    selection: &mut texplorer_core::SelectionSet,
+    vis_idx: usize,
+    shift: bool,
+    control: bool,
+) -> bool {
+    if shift {
+        selection.select_range(vis_idx, control);
+        false
+    } else if control {
+        selection.toggle(vis_idx);
+        false
+    } else if selection.contains(vis_idx) && selection.len() > 1 {
+        true
+    } else {
+        selection.select_only(vis_idx);
+        false
+    }
+}
+
 #[cfg(test)]
 mod transfer_drop_tests {
     use super::*;
@@ -10012,5 +10079,39 @@ mod transfer_drop_tests {
         assert!(folder.join("Sub").is_dir());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn multi_select_mouse_down_preserves_selection_for_drag_and_defers_collapse() {
+        let mut sel = texplorer_core::SelectionSet::default();
+        sel.select_only(0);
+        sel.toggle(2);
+        sel.toggle(4);
+        assert_eq!(sel.len(), 3);
+
+        // Plain MouseDown on an already-selected item inside a multi-selection must keep all 3
+        // selected and request deferred collapse on MouseUp (if no drag begins).
+        let defer = apply_entry_left_mouse_down_selection(&mut sel, 2, false, false);
+        assert!(defer);
+        assert_eq!(sel.len(), 3);
+        assert!(sel.contains(0) && sel.contains(2) && sel.contains(4));
+
+        // Plain MouseDown on an unselected item collapses immediately without deferring.
+        let defer_unselected = apply_entry_left_mouse_down_selection(&mut sel, 1, false, false);
+        assert!(!defer_unselected);
+        assert_eq!(sel.len(), 1);
+        assert!(sel.contains(1));
+
+        // Plain MouseDown on the sole selected item does not need deferred collapse.
+        let defer_single = apply_entry_left_mouse_down_selection(&mut sel, 1, false, false);
+        assert!(!defer_single);
+        assert_eq!(sel.len(), 1);
+
+        // Shift/Ctrl modifiers still update immediately and never defer collapse.
+        assert!(!apply_entry_left_mouse_down_selection(&mut sel, 3, true, false));
+        assert_eq!(sel.len(), 3);
+        assert!(!apply_entry_left_mouse_down_selection(&mut sel, 2, false, true));
+        assert_eq!(sel.len(), 2);
+        assert!(!sel.contains(2));
     }
 }

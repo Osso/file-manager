@@ -2,8 +2,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use gpui_kit::{
-    Context, ExternalPaths, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point, Render,
-    SharedString, Window,
+    Context, ExternalDragPayload, ExternalPaths, FileDragPaths, MouseButton, MouseDownEvent,
+    ObjectFit, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex,
@@ -1121,13 +1121,20 @@ fn render_details_rows(
                     }
                 })
                 .when_some(drag_payload, |el, payload| {
-                    el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                    let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
                         cx.new(|_| DragBadgeView {
                             label: drag.label.clone(),
                             palette: p,
                             cursor_offset,
                         })
-                    })
+                    });
+                    if cfg!(target_os = "linux") {
+                        el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
+                            build_external_drag_payload(drag)
+                        })
+                    } else {
+                        el
+                    }
                 })
                 .when_some(archive_drag_payload, |el, payload| {
                     el.on_drag(payload, move |drag, cursor_offset, _, cx| {
@@ -1606,13 +1613,20 @@ fn render_grid_rows(
                                 }
                             })
                             .when_some(drag_payload, |el, payload| {
-                                el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                                let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
                                     cx.new(|_| DragBadgeView {
                                         label: drag.label.clone(),
                                         palette: p,
                                         cursor_offset,
                                     })
-                                })
+                                });
+                                if cfg!(target_os = "linux") {
+                                    el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
+                                        build_external_drag_payload(drag)
+                                    })
+                                } else {
+                                    el
+                                }
                             })
                             .when_some(archive_drag_payload, |el, payload| {
                                 el.on_drag(payload, move |drag, cursor_offset, _, cx| {
@@ -1944,13 +1958,20 @@ fn render_compact_rows(
                     }
                 })
                 .when_some(drag_payload, |el, payload| {
-                    el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                    let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
                         cx.new(|_| DragBadgeView {
                             label: drag.label.clone(),
                             palette: p,
                             cursor_offset,
                         })
-                    })
+                    });
+                    if cfg!(target_os = "linux") {
+                        el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
+                            build_external_drag_payload(drag)
+                        })
+                    } else {
+                        el
+                    }
                 })
                 .when_some(archive_drag_payload, |el, payload| {
                     el.on_drag(payload, move |drag, cursor_offset, _, cx| {
@@ -2014,6 +2035,14 @@ fn render_compact_rows(
                 .into_any_element()
         })
         .collect()
+}
+
+fn build_external_drag_payload(drag: &DraggedEntries) -> Option<ExternalDragPayload> {
+    if drag.paths.is_empty() {
+        return None;
+    }
+    let entries = drag.paths.iter().map(|p| (p.clone(), p.is_dir()));
+    Some(ExternalDragPayload::Files(FileDragPaths::new(entries)))
 }
 
 fn build_drag_payload(
