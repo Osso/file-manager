@@ -186,7 +186,7 @@ Download directly from [**GitHub Releases**](https://github.com/Textic/TExplorer
 | **Linux** | **`.deb` Package** *(Debian / Ubuntu)* | `texplorer-vX.Y.Z-linux-x86_64.deb` | System package (`/usr/bin/texplorer`, desktop entry, icons, automatic runtime + Vulkan dependencies) |
 | **Linux** | **Portable Archive** | `texplorer-vX.Y.Z-linux-x86_64.tar.gz` | Standalone binary + `.desktop` launcher & icons for any `x86_64` Linux distribution |
 
-> **Pure-Rust Native Auto-Updater *(Windows)*:** TExplorer checks GitHub Releases automatically, verifies downloads against `SHA256SUMS.txt` and PE headers, and updates natively in Rust (zero `powershell.exe` or `.ps1` scripts — works cleanly even where Group Policy restricts PowerShell), automatically reopening with your previous tabs intact.
+> **Pure-Rust Native Auto-Updater (Windows & Linux):** TExplorer checks GitHub Releases automatically, verifies downloads against `SHA256SUMS.txt` plus PE / ELF / `.deb` headers, and updates natively in-app (Windows installer or portable swap, Linux `.deb` via `dpkg`/`pkexec`/`sudo` or portable `.tar.gz` binary swap), automatically reopening with your previous tabs intact.
 >
 > **Safe & Reversible *(Windows)*:** Setting TExplorer as your default file manager modifies only per-user `HKCU\Software\Classes` keys. Restore original Windows Explorer anytime from **Settings**, via `texplorer.exe --restore-explorer`, or automatically on uninstall.
 

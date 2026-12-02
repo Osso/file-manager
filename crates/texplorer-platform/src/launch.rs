@@ -843,7 +843,29 @@ pub fn wait_for_process_exit(pid: u32, timeout: std::time::Duration) {
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(raw_pid) = i32::try_from(pid) else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + timeout;
+        while std::time::Instant::now() < deadline {
+            // `kill(pid, 0)` checks process existence without delivering a signal.
+            let rc = unsafe { libc::kill(raw_pid, 0) };
+            if rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+                return;
+            }
+            // Treat unreaped zombies ('Z') as exited so we don't stall waiting for a dead parent.
+            if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                && let Some((_, after_comm)) = stat.rsplit_once(')')
+                && after_comm.trim_start().starts_with('Z')
+            {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = timeout;
     }
