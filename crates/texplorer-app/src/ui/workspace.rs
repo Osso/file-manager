@@ -87,7 +87,9 @@ use crate::ui::command_palette::{
     render_command_palette_modal,
 };
 use crate::ui::context_menu::{ContextMenuState, ContextMenuTarget, render_context_menu};
-use crate::ui::disk_analyzer::{DiskAnalyzerState, DiskAnalyzerTab, DiskTrashConfirm};
+use crate::ui::disk_analyzer::{
+    DiskAnalyzerState, DiskAnalyzerTab, DiskTrashConfirm, is_deletable_disk_path,
+};
 use crate::ui::global_search::{GlobalSearchState, render_global_search_modal};
 use crate::ui::header::render_header;
 use crate::ui::inspector::{HashInspectState, render_inspector};
@@ -328,6 +330,7 @@ enum BgEvent {
         node_id: NodeId,
         path: PathBuf,
         name: String,
+        permanent: bool,
         result: Result<(), String>,
     },
     P2p(P2pEvent),
@@ -2118,10 +2121,16 @@ impl Workspace {
                 node_id,
                 path,
                 name,
+                permanent,
                 result,
             } => {
                 self.disk_analyzer.trashing = false;
                 self.disk_analyzer.confirm_trash = None;
+                let trash_dest = if cfg!(target_os = "windows") {
+                    "Recycle Bin"
+                } else {
+                    "Trash"
+                };
                 match result {
                     Ok(()) => {
                         if let Some(ref mut tree_arc) = self.disk_analyzer.tree {
@@ -2145,20 +2154,20 @@ impl Workspace {
                             self.invalidate_folder_sizes_under(parent);
                             self.refresh_panes_showing(parent, cx);
                         }
-                        self.show_toast(
-                            format!("Moved \"{name}\" to Recycle Bin"),
-                            ToastKind::Success,
-                            window,
-                            cx,
-                        );
+                        let msg = if permanent {
+                            format!("Permanently deleted \"{name}\"")
+                        } else {
+                            format!("Moved \"{name}\" to {trash_dest}")
+                        };
+                        self.show_toast(msg, ToastKind::Success, window, cx);
                     }
                     Err(err) => {
-                        self.show_toast(
-                            format!("Failed moving \"{name}\" to Recycle Bin: {err}"),
-                            ToastKind::Error,
-                            window,
-                            cx,
-                        );
+                        let msg = if permanent {
+                            format!("Failed permanently deleting \"{name}\": {err}")
+                        } else {
+                            format!("Failed moving \"{name}\" to {trash_dest}: {err}")
+                        };
+                        self.show_toast(msg, ToastKind::Error, window, cx);
                     }
                 }
                 cx.notify();
@@ -9007,7 +9016,8 @@ impl Workspace {
         let current_tm_root = self.disk_analyzer.treemap_root.unwrap_or(root_id);
         let can_zoom_in = is_dir && node_id != current_tm_root;
         let can_zoom_out = current_tm_root != root_id;
-        let can_delete = node_id != root_id && path.is_some();
+        let can_delete =
+            node_id != root_id && path.as_deref().is_some_and(is_deletable_disk_path);
 
         self.disk_analyzer.selected_node = Some(node_id);
         self.open_context_menu(
@@ -9097,6 +9107,14 @@ impl Workspace {
     }
 
     pub fn prompt_trash_disk_node(&mut self, id: NodeId, cx: &mut Context<Self>) {
+        self.prompt_delete_disk_node(id, false, cx);
+    }
+
+    pub fn prompt_permanent_delete_disk_node(&mut self, id: NodeId, cx: &mut Context<Self>) {
+        self.prompt_delete_disk_node(id, true, cx);
+    }
+
+    fn prompt_delete_disk_node(&mut self, id: NodeId, permanent: bool, cx: &mut Context<Self>) {
         let Some(tree) = &self.disk_analyzer.tree else {
             return;
         };
@@ -9109,12 +9127,16 @@ impl Workspace {
         let Some(path) = tree.full_path(id) else {
             return;
         };
+        if !is_deletable_disk_path(&path) {
+            return;
+        }
         self.disk_analyzer.confirm_trash = Some(DiskTrashConfirm {
             node_id: id,
             path,
             name: node.name.to_string(),
             is_dir: node.is_dir(),
             size_bytes: node.logical_size,
+            permanent,
         });
         cx.notify();
     }
@@ -9130,7 +9152,7 @@ impl Workspace {
         let Some(confirm) = self.disk_analyzer.confirm_trash.clone() else {
             return;
         };
-        if self.disk_analyzer.trashing {
+        if self.disk_analyzer.trashing || !is_deletable_disk_path(&confirm.path) {
             return;
         }
         self.disk_analyzer.trashing = true;
@@ -9138,15 +9160,23 @@ impl Workspace {
         let node_id = confirm.node_id;
         let path = confirm.path.clone();
         let name = confirm.name.clone();
+        let permanent = confirm.permanent;
         tokio_runtime().spawn(async move {
-            let path_for_trash = path.clone();
-            let result = tokio::task::spawn_blocking(move || move_to_trash(&[path_for_trash]))
-                .await
-                .unwrap_or_else(|e| Err(format!("Recycle Bin task panicked: {e}")));
+            let path_for_op = path.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                if permanent {
+                    delete_permanently_batch(&[path_for_op])
+                } else {
+                    move_to_trash(&[path_for_op])
+                }
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Delete worker panicked: {e}")));
             let _ = tx.unbounded_send(BgEvent::DiskTrashFinished {
                 node_id,
                 path,
                 name,
+                permanent,
                 result,
             });
         });
@@ -9573,6 +9603,15 @@ impl Render for Workspace {
                     .active_tab()
                     .map(|t| t.model.active_pane)
                     .unwrap_or(PaneSide::Left);
+                if this
+                    .active_tab()
+                    .is_some_and(|t| t.model.pane(side).location == Location::DiskAnalyzer)
+                {
+                    if let Some(nid) = this.disk_analyzer.selected_node {
+                        this.prompt_trash_disk_node(nid, cx);
+                    }
+                    return;
+                }
                 let remote_target = this.active_tab().and_then(|t| {
                     let entry = t.model.pane(side).primary_selected_entry()?;
                     let (conn_id, _, rpath) = entry.location.as_remote()?;
@@ -9592,6 +9631,15 @@ impl Render for Workspace {
                     .active_tab()
                     .map(|t| t.model.active_pane)
                     .unwrap_or(PaneSide::Left);
+                if this
+                    .active_tab()
+                    .is_some_and(|t| t.model.pane(side).location == Location::DiskAnalyzer)
+                {
+                    if let Some(nid) = this.disk_analyzer.selected_node {
+                        this.prompt_permanent_delete_disk_node(nid, cx);
+                    }
+                    return;
+                }
                 this.prompt_permanent_delete(side, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
@@ -9600,6 +9648,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
                 if this.context_menu.is_some() {
                     this.dismiss_context_menu(cx);
+                } else if this.disk_analyzer.confirm_trash.is_some() {
+                    this.cancel_trash_disk_node(cx);
                 } else if this.command_palette.is_some() {
                     this.close_command_palette(window, cx);
                 } else if this.bulk_rename.is_some() {

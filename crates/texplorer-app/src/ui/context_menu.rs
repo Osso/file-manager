@@ -113,6 +113,7 @@ enum MenuAction {
     DiskZoomIn(NodeId),
     DiskZoomOut,
     DiskPromptTrash(NodeId),
+    DiskPromptPermanentDelete(NodeId),
     OpenNetworkConn(Box<NetworkConnection>, bool),
     OpenNetworkConnSplit(Box<NetworkConnection>),
     OpenSshTerminal(Box<NetworkConnection>),
@@ -1286,10 +1287,18 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                         "Move to Trash"
                     }
                     .into(),
-                    shortcut: None,
+                    shortcut: Some("Del"),
                     icon: MenuIcon::Kit(IconName::Delete),
                     danger: true,
                     action: MenuAction::DiskPromptTrash(*node_id),
+                });
+                rows.push(MenuRow::Item {
+                    id: "ctx-da-perm-delete",
+                    label: "Delete Permanently...".into(),
+                    shortcut: Some("Shift+Del"),
+                    icon: MenuIcon::Lucide(LucideIcon::TriangleAlert),
+                    danger: true,
+                    action: MenuAction::DiskPromptPermanentDelete(*node_id),
                 });
             }
             rows
@@ -1375,6 +1384,9 @@ fn execute_action(
         }
         MenuAction::DiskPromptTrash(nid) => {
             ws.prompt_trash_disk_node(nid, cx);
+        }
+        MenuAction::DiskPromptPermanentDelete(nid) => {
+            ws.prompt_permanent_delete_disk_node(nid, cx);
         }
         MenuAction::OpenNetworkConn(conn, new_tab) => {
             ws.open_network_connection(*conn, new_tab, window, cx);
