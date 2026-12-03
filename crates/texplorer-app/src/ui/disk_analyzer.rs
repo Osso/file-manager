@@ -74,6 +74,13 @@ pub struct DiskTrashConfirm {
     pub name: String,
     pub is_dir: bool,
     pub size_bytes: u64,
+    pub permanent: bool,
+}
+
+/// Returns `true` only when `path` is a real file or subdirectory and NOT a filesystem / drive
+/// root (such as `C:\` or `/`), preventing catastrophic deletion of an entire mounted volume.
+pub fn is_deletable_disk_path(path: &std::path::Path) -> bool {
+    path.parent().is_some()
 }
 
 /// Complete live state for the built-in Disk Space Analyzer workspace view.
@@ -514,9 +521,12 @@ fn render_subtab_action_bar(
         .and_then(|id| da.tree.as_ref().and_then(|t| t.full_path(id)))
         .is_some();
     let selected_is_deletable = selected_id.is_some_and(|id| {
-        da.tree
-            .as_ref()
-            .is_some_and(|t| id != t.root && t.full_path(id).is_some())
+        da.tree.as_ref().is_some_and(|t| {
+            id != t.root
+                && t.full_path(id)
+                    .as_deref()
+                    .is_some_and(is_deletable_disk_path)
+        })
     });
 
     h_flex()
@@ -725,15 +735,54 @@ fn render_subtab_action_bar(
                 })
                 .when(selected_is_deletable, |el| {
                     let nid = selected_id.unwrap_or(0);
+                    let trash_tooltip = if cfg!(target_os = "windows") {
+                        "Move to Recycle Bin (Del)"
+                    } else {
+                        "Move to Trash (Del)"
+                    };
                     el.child(
                         Button::new("da-act-trash")
                             .with_size(Size::XSmall)
                             .ghost()
                             .icon(IconName::Delete)
-                            .tooltip("Move to Recycle Bin")
+                            .tooltip(trash_tooltip)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.prompt_trash_disk_node(nid, cx);
                             })),
+                    )
+                    .child(
+                        div()
+                            .id("da-act-perm-delete")
+                            .h(px(26.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .rounded(px(RADIUS_CONTROL))
+                            .cursor_pointer()
+                            .bg(soft_tint(p.status_error, 0.12))
+                            .border_1()
+                            .border_color(soft_tint(p.status_error, 0.28))
+                            .text_xs()
+                            .font_medium()
+                            .text_color(solid(p.status_error))
+                            .hover(move |s| {
+                                s.bg(soft_tint(p.status_error, 0.22))
+                                    .border_color(soft_tint(p.status_error, 0.45))
+                            })
+                            .tooltip(|window, cx| {
+                                let tip: SharedString = if cfg!(target_os = "windows") {
+                                    "Delete Permanently without Recycle Bin (Shift+Del)".into()
+                                } else {
+                                    "Delete Permanently without Trash (Shift+Del)".into()
+                                };
+                                crate::theme::path_tooltip(tip, window, cx)
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.prompt_permanent_delete_disk_node(nid, cx);
+                            }))
+                            .child(Icon::new(LucideIcon::TriangleAlert).xsmall())
+                            .child("Delete Permanently"),
                     )
                 })
                 .when(active_tab == DiskAnalyzerTab::Tree, |el| {
@@ -820,13 +869,38 @@ fn render_trash_confirm_bar(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let kind_str = if confirm.is_dir { "folder" } else { "file" };
-    let headline: SharedString = format!(
-        "Move {kind_str} \"{}\" ({}) to Recycle Bin?",
-        confirm.name,
-        format_size(confirm.size_bytes, unit)
-    )
-    .into();
+    let trash_dest = if cfg!(target_os = "windows") {
+        "Recycle Bin"
+    } else {
+        "Trash"
+    };
+    let headline: SharedString = if confirm.permanent {
+        format!(
+            "Permanently delete {kind_str} \"{}\" ({})? This cannot be undone.",
+            confirm.name,
+            format_size(confirm.size_bytes, unit)
+        )
+        .into()
+    } else {
+        format!(
+            "Move {kind_str} \"{}\" ({}) to {trash_dest}?",
+            confirm.name,
+            format_size(confirm.size_bytes, unit)
+        )
+        .into()
+    };
     let path_str: SharedString = confirm.path.to_string_lossy().into_owned().into();
+    let confirm_label: SharedString = if confirm.permanent {
+        if trashing {
+            "Deleting...".into()
+        } else {
+            "Delete Permanently".into()
+        }
+    } else if trashing {
+        "Moving...".into()
+    } else {
+        format!("Move to {trash_dest}").into()
+    };
 
     h_flex()
         .w_full()
@@ -836,9 +910,15 @@ fn render_trash_confirm_bar(
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .bg(soft_tint(p.status_error, 0.12))
+        .bg(soft_tint(
+            p.status_error,
+            if confirm.permanent { 0.16 } else { 0.11 },
+        ))
         .border_b_1()
-        .border_color(soft_tint(p.status_error, 0.35))
+        .border_color(soft_tint(
+            p.status_error,
+            if confirm.permanent { 0.45 } else { 0.32 },
+        ))
         .child(
             h_flex()
                 .flex_1()
@@ -892,11 +972,7 @@ fn render_trash_confirm_bar(
                         .danger()
                         .disabled(trashing)
                         .icon(IconName::Delete)
-                        .label(if trashing {
-                            "Moving..."
-                        } else {
-                            "Move to Recycle Bin"
-                        })
+                        .label(confirm_label)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.confirm_trash_disk_node(window, cx);
                         })),
@@ -2972,5 +3048,21 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn is_deletable_disk_path_blocks_filesystem_roots_and_allows_children() {
+        assert!(!is_deletable_disk_path(std::path::Path::new("/")));
+        assert!(is_deletable_disk_path(std::path::Path::new(
+            "/home/demo/big.iso"
+        )));
+        #[cfg(target_os = "windows")]
+        {
+            assert!(!is_deletable_disk_path(std::path::Path::new(r"C:\")));
+            assert!(!is_deletable_disk_path(std::path::Path::new(r"D:\")));
+            assert!(is_deletable_disk_path(std::path::Path::new(
+                r"C:\Games\LargeAsset.pak"
+            )));
+        }
     }
 }
