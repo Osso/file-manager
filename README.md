@@ -27,9 +27,9 @@ Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Ele
 ---
 
 <div align="center">
-  <img src="assets/screenshots/home.png" alt="TExplorer Home View" width="100%" />
+  <img src="assets/screenshots/demo.webp" alt="TExplorer Demo — Home, Details Column Resize, QuickLook, Disk Space Analyzer, MFT Search, Dual-Pane &amp; P2P Transfer" width="100%" />
   <br />
-  <sub><em>TExplorer Home view — Quick Access, live drive usage, Network (SMB / SFTP / FTP), P2P File Transfer, Disk Space Analyzer, and Live Inspector.</em></sub>
+  <sub><em>Live demo (24s loop) — Home &amp; Drives, Windows-style resizable Details columns, Spacebar QuickLook, built-in Disk Space Analyzer + GPU Treemap (0.07s via $MFT), Ctrl+K instant search, Dual-Pane + Live Inspector, and encrypted P2P file transfer.</em></sub>
 </div>
 
 <br />
