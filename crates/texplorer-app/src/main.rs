@@ -247,7 +247,14 @@ fn resolve_window_options(
         show: !start_hidden,
         focus: !start_hidden,
         titlebar: Some(TitlebarOptions {
-            title: Some("TExplorer".into()),
+            title: Some(
+                if cfg!(debug_assertions) {
+                    "TExplorer (Dev)"
+                } else {
+                    "TExplorer"
+                }
+                .into(),
+            ),
             appears_transparent: true,
             traffic_light_position: Some(point(px(9.), px(9.))),
         }),
@@ -406,11 +413,26 @@ fn wake_managed_window(
         .is_ok()
 }
 
+fn take_standalone_arg(args: &mut Vec<String>) -> bool {
+    let mut found = false;
+    args.retain(|arg| {
+        if arg.eq_ignore_ascii_case("--standalone") || arg.eq_ignore_ascii_case("--no-single-instance") {
+            found = true;
+            false
+        } else {
+            true
+        }
+    });
+    found
+}
+
 fn main() {
     let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(wait_pid) = updater::take_wait_pid_arg(&mut raw_args) {
         wait_for_process_exit(wait_pid, std::time::Duration::from_secs(12));
     }
+    let standalone = take_standalone_arg(&mut raw_args);
+    let is_dev_or_standalone = cfg!(debug_assertions) || standalone;
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
 
     match &launch_intent {
@@ -461,14 +483,17 @@ fn main() {
 
     let initial_settings = AppSettings::load();
     let start_hidden = matches!(launch_intent, LaunchIntent::StartBackground);
-    let open_new_window_for_default = matches!(launch_intent, LaunchIntent::OpenDefault)
+    let open_new_window_for_default = !standalone
+        && matches!(launch_intent, LaunchIntent::OpenDefault)
         && initial_settings.should_win_e_open_new_window()
         && is_app_instance_running();
     let effective_new_window = force_new_window || open_new_window_for_default;
 
     // Always try forwarding to an already-running (or pre-warmed tray) TExplorer GPUI process
     // over Named Pipe (<1 ms) — even for new windows — so we reuse its warm DX12 GPU context.
-    if !start_hidden {
+    // Skipped under `--standalone`; debug (`cargo run`) uses its own isolated dev pipe so it never
+    // accidentally wakes up an installed release TExplorer.
+    if !start_hidden && !standalone {
         let forward_intent = if effective_new_window {
             launch_intent.clone().into_new_window()
         } else {
@@ -481,18 +506,25 @@ fn main() {
 
     let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
     let ipc_ev_tx = app_ev_tx.clone();
-    let _single_instance_guard = start_single_instance_server(move |intent| {
-        let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
-    });
+    let _single_instance_guard = if standalone {
+        None
+    } else {
+        Some(start_single_instance_server(move |intent| {
+            let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
+        }))
+    };
 
     // Clean up any leftover `.old` portable backups or staged installers off the UI thread.
-    std::thread::Builder::new()
-        .name("texplorer-update-cleanup".to_string())
-        .spawn(updater::cleanup_previous_update_artifacts)
-        .ok();
+    if !is_dev_or_standalone {
+        std::thread::Builder::new()
+            .name("texplorer-update-cleanup".to_string())
+            .spawn(updater::cleanup_previous_update_artifacts)
+            .ok();
+    }
 
     // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
-    if initial_settings.intercept_win_e {
+    // Never touch the installed Win+E daemon from a `cargo run` dev build or `--standalone` test.
+    if initial_settings.intercept_win_e && !is_dev_or_standalone {
         let replace_default = initial_settings.replace_default_explorer;
         std::thread::Builder::new()
             .name("texplorer-win-e-ensure".to_string())
@@ -531,8 +563,9 @@ fn main() {
 
             let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
             let force_quit = Arc::new(AtomicBool::new(false));
-            let keep_in_background =
-                Arc::new(AtomicBool::new(initial_settings.keep_running_in_background));
+            let keep_in_background = Arc::new(AtomicBool::new(
+                initial_settings.keep_running_in_background && !is_dev_or_standalone,
+            ));
             cx.set_global(AppCommandBus {
                 tx: cmd_tx,
                 force_quit: force_quit.clone(),
@@ -590,7 +623,9 @@ fn main() {
             let windows: Rc<RefCell<Vec<ManagedWindow>>> = Rc::new(RefCell::new(Vec::new()));
             let tray_guard: Rc<RefCell<Option<TrayIconGuard>>> = Rc::new(RefCell::new(None));
 
-            if initial_settings.keep_running_in_background || start_hidden {
+            if (initial_settings.keep_running_in_background || start_hidden)
+                && !is_dev_or_standalone
+            {
                 spawn_tray_if_needed(&tray_guard, &app_ev_tx);
             }
 

@@ -97,11 +97,13 @@ use crate::ui::modals::{ActiveModal, SettingsCategory, TextPromptKind, render_ac
 use crate::ui::network::{
     ActiveP2pTransferUi, NetworkConnectModalState, P2pModalState, P2pModalTab, render_p2p_overlays,
 };
-use crate::ui::pane::render_pane;
+use crate::ui::pane::{render_pane, render_top_nav_bar};
 use crate::ui::quicklook::render_quicklook_modal;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::transfers::{render_conflict_modal, render_transfer_drawer};
-use crate::ui::views::{DraggedArchiveEntries, DraggedEntries};
+use crate::ui::views::{
+    DETAILS_DRAG_MIN_NAME_PX, DraggedArchiveEntries, DraggedEntries, compute_details_column_layout,
+};
 use crate::updater::{
     self, REPO_URL, StagedUpdate, UpdateInfo, UpdateState, open_url_in_browser,
     spawn_detached_updater,
@@ -413,21 +415,29 @@ impl TabUiState {
     }
 }
 
-/// Active divider handle when drag-resizing columns in Details view.
+/// Active column whose right-edge divider is being drag-resized in Details view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnDivider {
-    NameModified,
-    ModifiedType,
-    TypeSize,
+    Name,
+    Modified,
+    Type,
+    Size,
 }
 
 #[derive(Debug, Clone)]
 pub struct ColumnResizeState {
+    pub side: PaneSide,
     pub divider: ColumnDivider,
     pub start_x: f32,
+    pub pane_avail_cols: f32,
+    pub start_name: f32,
     pub start_modified: f32,
     pub start_type: f32,
     pub start_size: f32,
+    pub show_modified: bool,
+    pub show_type: bool,
+    pub show_size: bool,
+    pub moved: bool,
 }
 
 /// Live rubber-band / marquee drag selection state (click empty pane space + drag).
@@ -2707,14 +2717,19 @@ impl Workspace {
     }
 
     fn sync_window_title(&mut self, window: &mut Window) {
+        let app_name = if cfg!(debug_assertions) {
+            "TExplorer (Dev)"
+        } else {
+            "TExplorer"
+        };
         let desired = match self.active_tab().map(|t| t.model.active_pane_ref().location.clone()) {
-            Some(Location::Home) | None => "TExplorer".to_string(),
+            Some(Location::Home) | None => app_name.to_string(),
             Some(loc) => {
                 let tab_title = loc.tab_title();
                 if tab_title.is_empty() || tab_title.eq_ignore_ascii_case("Home") {
-                    "TExplorer".to_string()
+                    app_name.to_string()
                 } else {
-                    format!("TExplorer - {tab_title}")
+                    format!("{app_name} - {tab_title}")
                 }
             }
         };
@@ -3511,24 +3526,54 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Returns the clamped `(modified, type, size)` column widths for Details view.
-    pub fn details_column_widths(&self) -> (f32, f32, f32) {
+    /// Returns the live measured width (in logical px) of `side`, falling back to
+    /// `estimated_pane_width` before the list's first layout pass.
+    pub fn measured_pane_width(&self, side: PaneSide) -> f32 {
+        let Some(tab) = self.active_tab() else {
+            return self.estimated_pane_width(false);
+        };
+        let measured_w: f32 = tab
+            .pane_ui(side)
+            .scroll_handle
+            .0
+            .borrow()
+            .base_handle
+            .bounds()
+            .size
+            .width
+            .into();
+        if measured_w > 60.0 {
+            measured_w
+        } else {
+            self.estimated_pane_width(tab.model.split_enabled)
+        }
+    }
+
+    /// Returns the clamped `(name, modified, type, size)` column widths for Details view.
+    /// `name` is `None` when `details_col_name == 0` (auto-fit to remaining pane width).
+    pub fn details_column_widths(&self) -> (Option<f32>, f32, f32, f32) {
+        let name = (self.settings.details_col_name > 0).then(|| {
+            f32::from(self.settings.details_col_name).clamp(DETAILS_DRAG_MIN_NAME_PX, 2000.0)
+        });
         (
-            f32::from(self.settings.details_col_modified).clamp(96.0, 360.0),
-            f32::from(self.settings.details_col_type).clamp(76.0, 360.0),
-            f32::from(self.settings.details_col_size).clamp(68.0, 260.0),
+            name,
+            f32::from(self.settings.details_col_modified).clamp(96.0, 420.0),
+            f32::from(self.settings.details_col_type).clamp(76.0, 420.0),
+            f32::from(self.settings.details_col_size).clamp(68.0, 300.0),
         )
     }
 
     /// Starts drag-resizing a Details view column divider (double-click resets all widths).
     pub fn begin_column_resize(
         &mut self,
+        side: PaneSide,
         divider: ColumnDivider,
         ev: &MouseDownEvent,
         cx: &mut Context<Self>,
     ) {
         if ev.click_count >= 2 {
             self.column_resize = None;
+            self.settings.details_col_name = 0;
             self.settings.details_col_modified = 164;
             self.settings.details_col_type = 144;
             self.settings.details_col_size = 106;
@@ -3536,13 +3581,36 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let (start_modified, start_type, start_size) = self.details_column_widths();
+        let (pref_name, pref_mod, pref_type, pref_size) = self.details_column_widths();
+        let pane_w = self.measured_pane_width(side);
+        let layout =
+            compute_details_column_layout(pane_w, pref_name, pref_mod, pref_type, pref_size);
+        let pane_avail_cols = (layout.avail_w - layout.min_gutter_w).max(DETAILS_DRAG_MIN_NAME_PX);
         self.column_resize = Some(ColumnResizeState {
+            side,
             divider,
             start_x: ev.position.x.into(),
-            start_modified,
-            start_type,
-            start_size,
+            pane_avail_cols,
+            start_name: layout.name_w,
+            start_modified: if layout.show_modified {
+                layout.mod_w
+            } else {
+                pref_mod
+            },
+            start_type: if layout.show_type {
+                layout.type_w
+            } else {
+                pref_type
+            },
+            start_size: if layout.show_size {
+                layout.size_w
+            } else {
+                pref_size
+            },
+            show_modified: layout.show_modified,
+            show_type: layout.show_type,
+            show_size: layout.show_size,
+            moved: false,
         });
         cx.notify();
     }
@@ -3661,30 +3729,18 @@ impl Workspace {
             }
             let curr_x: f32 = ev.position.x.into();
             let dx = curr_x - resize.start_x;
-            match resize.divider {
-                ColumnDivider::NameModified => {
-                    let next_mod = (resize.start_modified - dx).clamp(96.0, 360.0);
-                    self.settings.details_col_modified = next_mod.round() as u16;
-                }
-                ColumnDivider::ModifiedType => {
-                    let min_delta = -(resize.start_modified - 96.0);
-                    let max_delta = (resize.start_type - 76.0).min(360.0 - resize.start_modified);
-                    let clamped = dx.clamp(min_delta, max_delta.max(min_delta));
-                    self.settings.details_col_modified =
-                        (resize.start_modified + clamped).clamp(96.0, 360.0).round() as u16;
-                    self.settings.details_col_type =
-                        (resize.start_type - clamped).clamp(76.0, 360.0).round() as u16;
-                }
-                ColumnDivider::TypeSize => {
-                    let min_delta = -(resize.start_type - 76.0);
-                    let max_delta = (resize.start_size - 68.0).min(360.0 - resize.start_type);
-                    let clamped = dx.clamp(min_delta, max_delta.max(min_delta));
-                    self.settings.details_col_type =
-                        (resize.start_type + clamped).clamp(76.0, 360.0).round() as u16;
-                    self.settings.details_col_size =
-                        (resize.start_size - clamped).clamp(68.0, 260.0).round() as u16;
-                }
+            if !resize.moved && dx.abs() < 1.0 {
+                return;
             }
+            if let Some(state) = self.column_resize.as_mut() {
+                state.moved = true;
+            }
+            let (next_name, next_mod, next_type, next_size) =
+                compute_column_resize_drag(&resize, dx);
+            self.settings.details_col_name = next_name;
+            self.settings.details_col_modified = next_mod;
+            self.settings.details_col_type = next_type;
+            self.settings.details_col_size = next_size;
             cx.notify();
             return;
         }
@@ -3882,8 +3938,10 @@ impl Workspace {
     }
 
     fn finish_column_resize(&mut self, cx: &mut Context<Self>) {
-        if self.column_resize.take().is_some() {
-            let _ = self.settings.save();
+        if let Some(resize) = self.column_resize.take() {
+            if resize.moved {
+                let _ = self.settings.save();
+            }
             cx.notify();
         }
     }
@@ -9677,8 +9735,10 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
                 this.request_app_quit(Some(window), cx);
             }))
-            // Top 38px frameless header
+            // Top 40px frameless header
             .child(render_header(self, window, cx))
+            // Full-width navigation & address bar spanning above Sidebar & Inspector
+            .child(render_top_nav_bar(self, cx))
             // Edge-to-edge split body
             .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
             // Bottom-right floating transfer queue drawer
@@ -9825,6 +9885,93 @@ fn compute_marquee_hits(
             hits
         }
     }
+}
+
+/// Computes updated `(name, modified, type, size)` Details column widths during a Windows
+/// Explorer–style right-edge divider drag.
+///
+/// Shrinking any column narrows only that column (shifting trailing columns leftward and opening
+/// more empty space on the right). Widening a column consumes available extra right-side space
+/// first up to `resize.pane_avail_cols` (preserving the minimum right gutter), and when widening a
+/// secondary column while already flush with the minimum right gutter, yields width from `Name`
+/// down to `DETAILS_DRAG_MIN_NAME_PX`.
+fn compute_column_resize_drag(resize: &ColumnResizeState, dx: f32) -> (u16, u16, u16, u16) {
+    let vis_mod = if resize.show_modified {
+        resize.start_modified
+    } else {
+        0.0
+    };
+    let vis_type = if resize.show_type {
+        resize.start_type
+    } else {
+        0.0
+    };
+    let vis_size = if resize.show_size {
+        resize.start_size
+    } else {
+        0.0
+    };
+
+    let (next_name, next_mod, next_type, next_size) = match resize.divider {
+        ColumnDivider::Name => {
+            let max_name = (resize.pane_avail_cols - vis_mod - vis_type - vis_size)
+                .clamp(DETAILS_DRAG_MIN_NAME_PX, 2000.0);
+            let next_name = (resize.start_name + dx).clamp(DETAILS_DRAG_MIN_NAME_PX, max_name);
+            (
+                next_name,
+                resize.start_modified,
+                resize.start_type,
+                resize.start_size,
+            )
+        }
+        ColumnDivider::Modified => {
+            let other_sec = vis_type + vis_size;
+            let max_mod =
+                (resize.pane_avail_cols - DETAILS_DRAG_MIN_NAME_PX - other_sec).clamp(96.0, 420.0);
+            let next_mod = (resize.start_modified + dx).clamp(96.0, max_mod);
+            let overflow =
+                (resize.start_name + next_mod + other_sec - resize.pane_avail_cols).max(0.0);
+            let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
+            (next_name, next_mod, resize.start_type, resize.start_size)
+        }
+        ColumnDivider::Type => {
+            let other_sec = vis_mod + vis_size;
+            let max_type =
+                (resize.pane_avail_cols - DETAILS_DRAG_MIN_NAME_PX - other_sec).clamp(76.0, 420.0);
+            let next_type = (resize.start_type + dx).clamp(76.0, max_type);
+            let overflow =
+                (resize.start_name + next_type + other_sec - resize.pane_avail_cols).max(0.0);
+            let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
+            (
+                next_name,
+                resize.start_modified,
+                next_type,
+                resize.start_size,
+            )
+        }
+        ColumnDivider::Size => {
+            let other_sec = vis_mod + vis_type;
+            let max_size =
+                (resize.pane_avail_cols - DETAILS_DRAG_MIN_NAME_PX - other_sec).clamp(68.0, 300.0);
+            let next_size = (resize.start_size + dx).clamp(68.0, max_size);
+            let overflow =
+                (resize.start_name + next_size + other_sec - resize.pane_avail_cols).max(0.0);
+            let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
+            (
+                next_name,
+                resize.start_modified,
+                resize.start_type,
+                next_size,
+            )
+        }
+    };
+
+    (
+        next_name.round() as u16,
+        next_mod.round() as u16,
+        next_type.round() as u16,
+        next_size.round() as u16,
+    )
 }
 
 /// Wraps a path string in double quotes (`"..."`) matching Windows Explorer's "Copy as path".
@@ -10163,5 +10310,69 @@ mod transfer_drop_tests {
         assert!(!apply_entry_left_mouse_down_selection(&mut sel, 2, false, true));
         assert_eq!(sel.len(), 2);
         assert!(!sel.contains(2));
+    }
+
+    #[test]
+    fn windows_style_column_resize_drag_shifts_columns_and_preserves_right_gutter() {
+        // 1000px pane -> avail = 974, min_gutter = 44 -> pane_avail_cols = 930.
+        // Initial auto-fit: Name=516, Mod=164, Type=144, Size=106 (total = 930).
+        let base = ColumnResizeState {
+            side: PaneSide::Left,
+            divider: ColumnDivider::Name,
+            start_x: 526.0,
+            pane_avail_cols: 930.0,
+            start_name: 516.0,
+            start_modified: 164.0,
+            start_type: 144.0,
+            start_size: 106.0,
+            show_modified: true,
+            show_type: true,
+            show_size: true,
+            moved: true,
+        };
+
+        // Dragging Name left by 200px shrinks ONLY Name; Date Modified/Type/Size stay unchanged!
+        let (n, m, t, s) = compute_column_resize_drag(&base, -200.0);
+        assert_eq!((n, m, t, s), (316, 164, 144, 106));
+
+        // Dragging Name right past pane_avail_cols clamps at 516 (preserving >= 44px right gutter).
+        let (n2, m2, t2, s2) = compute_column_resize_drag(&base, 150.0);
+        assert_eq!((n2, m2, t2, s2), (516, 164, 144, 106));
+
+        // Dragging Date Modified left shrinks ONLY Date Modified, keeping Name anchored.
+        let mod_drag = ColumnResizeState {
+            divider: ColumnDivider::Modified,
+            start_name: 316.0,
+            ..base.clone()
+        };
+        assert_eq!(
+            compute_column_resize_drag(&mod_drag, -40.0),
+            (316, 124, 144, 106)
+        );
+        // Dragging Date Modified right into extra right space grows Date Modified without changing Name.
+        assert_eq!(
+            compute_column_resize_drag(&mod_drag, 60.0),
+            (316, 224, 144, 106)
+        );
+
+        // Dragging Date Modified right while flush against the right gutter gently yields from Name.
+        let mod_flush = ColumnResizeState {
+            divider: ColumnDivider::Modified,
+            ..base.clone()
+        };
+        assert_eq!(
+            compute_column_resize_drag(&mod_flush, 40.0),
+            (476, 204, 144, 106)
+        );
+
+        // Dragging Size left shrinks ONLY Size, opening more empty space on the right.
+        let size_drag = ColumnResizeState {
+            divider: ColumnDivider::Size,
+            ..base
+        };
+        assert_eq!(
+            compute_column_resize_drag(&size_drag, -30.0),
+            (516, 164, 144, 76)
+        );
     }
 }

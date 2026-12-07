@@ -7,9 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::default_explorer::{is_home_or_this_pc_namespace, should_delegate_to_windows_explorer};
 
+#[cfg(not(debug_assertions))]
 pub const SINGLE_INSTANCE_PIPE: &str = r"\\.\pipe\TExplorerSingleInstanceV1";
-#[cfg(target_os = "windows")]
+#[cfg(debug_assertions)]
+pub const SINGLE_INSTANCE_PIPE: &str = r"\\.\pipe\TExplorerSingleInstanceDevV1";
+
+#[cfg(all(target_os = "windows", not(debug_assertions)))]
 const APP_RUNNING_MUTEX: &str = "Local\\TExplorerAppRunningV1";
+#[cfg(all(target_os = "windows", debug_assertions))]
+const APP_RUNNING_MUTEX: &str = "Local\\TExplorerAppRunningDevV1";
 
 /// Resolved command-line startup or IPC handoff action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,11 +176,20 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
 
 #[cfg(target_os = "linux")]
 fn linux_socket_path() -> PathBuf {
+    let sock_name = if cfg!(debug_assertions) {
+        "texplorer-dev-v1.sock"
+    } else {
+        "texplorer-v1.sock"
+    };
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-        PathBuf::from(dir).join("texplorer-v1.sock")
+        PathBuf::from(dir).join(sock_name)
     } else {
         let uid = unsafe { libc::geteuid() };
-        PathBuf::from(format!("/tmp/texplorer-{uid}-v1.sock"))
+        if cfg!(debug_assertions) {
+            PathBuf::from(format!("/tmp/texplorer-{uid}-dev-v1.sock"))
+        } else {
+            PathBuf::from(format!("/tmp/texplorer-{uid}-v1.sock"))
+        }
     }
 }
 

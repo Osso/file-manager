@@ -368,6 +368,7 @@ pub struct AppSettings {
     pub pinned_folders: Vec<PathBuf>,
     pub network_connections: Vec<NetworkConnection>,
     pub show_sidebar_p2p_row: bool,
+    pub details_col_name: u16,
     pub details_col_modified: u16,
     pub details_col_type: u16,
     pub details_col_size: u16,
@@ -411,6 +412,7 @@ impl Default for AppSettings {
             pinned_folders: Vec::new(),
             network_connections: Vec::new(),
             show_sidebar_p2p_row: false,
+            details_col_name: 0,
             details_col_modified: 164,
             details_col_type: 144,
             details_col_size: 106,
@@ -893,6 +895,8 @@ mod tests {
         settings.window_backdrop = WindowBackdrop::Acrylic;
         settings.backdrop_opacity = 65;
         assert!(settings.window_backdrop.is_translucent());
+        assert_eq!(settings.details_col_name, 0);
+        settings.details_col_name = 280;
 
         let json = serde_json::to_string(&settings).unwrap();
         let parsed: AppSettings = serde_json::from_str(&json).unwrap();

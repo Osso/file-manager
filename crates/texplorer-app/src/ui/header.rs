@@ -72,7 +72,11 @@ pub fn render_header(
                         .text_xs()
                         .font_semibold()
                         .text_color(solid(p.text_primary))
-                        .child("TExplorer"),
+                        .child(if cfg!(debug_assertions) {
+                            "TExplorer (Dev)"
+                        } else {
+                            "TExplorer"
+                        }),
                 ),
             )
         })
