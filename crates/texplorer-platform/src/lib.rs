@@ -32,6 +32,7 @@ pub use default_explorer::{
     DefaultExplorerStatus, delegate_to_windows_explorer, enable_default_explorer,
     is_startup_prewarm_enabled, query_default_explorer_status, restore_windows_explorer,
     set_startup_prewarm, set_win_e_interception, should_delegate_to_windows_explorer,
+    try_navigate_foreground_windows_explorer,
 };
 pub use dialogs::{pick_files_dialog, pick_folder_dialog};
 pub use elevated_fs::{

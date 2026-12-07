@@ -27,7 +27,8 @@ use texplorer_platform::{
     is_app_instance_running, is_window_maximized_hwnd, is_window_visible_hwnd, parse_cli_args,
     query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
     show_and_focus_window_hwnd, start_single_instance_server, start_system_tray, stop_win_e_daemon,
-    system_prefers_dark_mode, try_forward_to_running_instance, wait_for_process_exit,
+    system_prefers_dark_mode, try_forward_to_running_instance,
+    try_navigate_foreground_windows_explorer, wait_for_process_exit,
 };
 
 use crate::ui::workspace::{
@@ -247,7 +248,14 @@ fn resolve_window_options(
         show: !start_hidden,
         focus: !start_hidden,
         titlebar: Some(TitlebarOptions {
-            title: Some("TExplorer".into()),
+            title: Some(
+                if cfg!(debug_assertions) {
+                    "TExplorer (Dev)"
+                } else {
+                    "TExplorer"
+                }
+                .into(),
+            ),
             appears_transparent: true,
             traffic_light_position: Some(point(px(9.), px(9.))),
         }),
@@ -406,11 +414,51 @@ fn wake_managed_window(
         .is_ok()
 }
 
+fn take_standalone_arg(args: &mut Vec<String>) -> bool {
+    let mut found = false;
+    args.retain(|arg| {
+        if arg.eq_ignore_ascii_case("--standalone") || arg.eq_ignore_ascii_case("--no-single-instance") {
+            found = true;
+            false
+        } else {
+            true
+        }
+    });
+    found
+}
+
+/// Returns the single positional path or shell namespace argument when Windows Shell invokes
+/// `"texplorer.exe" "%1"` from a folder/drive verb without explicit TExplorer CLI flags.
+fn extract_shell_folder_open_arg(args: &[String]) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    let arg = args[0].trim();
+    if arg.is_empty() || arg.starts_with('-') || arg.starts_with('/') {
+        return None;
+    }
+    Some(arg)
+}
+
 fn main() {
     let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(wait_pid) = updater::take_wait_pid_arg(&mut raw_args) {
         wait_for_process_exit(wait_pid, std::time::Duration::from_secs(12));
     }
+    let standalone = take_standalone_arg(&mut raw_args);
+    let is_dev_or_standalone = cfg!(debug_assertions) || standalone;
+
+    // If the user explicitly opened native Windows File Explorer (`CabinetWClass`) and
+    // double-clicked a subfolder or drive inside it while TExplorer is registered as the default
+    // file manager, navigate that active Windows Explorer tab in-place instead of hijacking into
+    // TExplorer. Desktop (`Progman`/`WorkerW`), Win+E, browsers, and other apps still open TExplorer.
+    if !standalone
+        && let Some(shell_target) = extract_shell_folder_open_arg(&raw_args)
+        && try_navigate_foreground_windows_explorer(shell_target)
+    {
+        return;
+    }
+
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
 
     match &launch_intent {
@@ -461,14 +509,17 @@ fn main() {
 
     let initial_settings = AppSettings::load();
     let start_hidden = matches!(launch_intent, LaunchIntent::StartBackground);
-    let open_new_window_for_default = matches!(launch_intent, LaunchIntent::OpenDefault)
+    let open_new_window_for_default = !standalone
+        && matches!(launch_intent, LaunchIntent::OpenDefault)
         && initial_settings.should_win_e_open_new_window()
         && is_app_instance_running();
     let effective_new_window = force_new_window || open_new_window_for_default;
 
     // Always try forwarding to an already-running (or pre-warmed tray) TExplorer GPUI process
     // over Named Pipe (<1 ms) — even for new windows — so we reuse its warm DX12 GPU context.
-    if !start_hidden {
+    // Skipped under `--standalone`; debug (`cargo run`) uses its own isolated dev pipe so it never
+    // accidentally wakes up an installed release TExplorer.
+    if !start_hidden && !standalone {
         let forward_intent = if effective_new_window {
             launch_intent.clone().into_new_window()
         } else {
@@ -481,18 +532,25 @@ fn main() {
 
     let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
     let ipc_ev_tx = app_ev_tx.clone();
-    let _single_instance_guard = start_single_instance_server(move |intent| {
-        let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
-    });
+    let _single_instance_guard = if standalone {
+        None
+    } else {
+        Some(start_single_instance_server(move |intent| {
+            let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
+        }))
+    };
 
     // Clean up any leftover `.old` portable backups or staged installers off the UI thread.
-    std::thread::Builder::new()
-        .name("texplorer-update-cleanup".to_string())
-        .spawn(updater::cleanup_previous_update_artifacts)
-        .ok();
+    if !is_dev_or_standalone {
+        std::thread::Builder::new()
+            .name("texplorer-update-cleanup".to_string())
+            .spawn(updater::cleanup_previous_update_artifacts)
+            .ok();
+    }
 
     // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
-    if initial_settings.intercept_win_e {
+    // Never touch the installed Win+E daemon from a `cargo run` dev build or `--standalone` test.
+    if initial_settings.intercept_win_e && !is_dev_or_standalone {
         let replace_default = initial_settings.replace_default_explorer;
         std::thread::Builder::new()
             .name("texplorer-win-e-ensure".to_string())
@@ -531,8 +589,9 @@ fn main() {
 
             let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
             let force_quit = Arc::new(AtomicBool::new(false));
-            let keep_in_background =
-                Arc::new(AtomicBool::new(initial_settings.keep_running_in_background));
+            let keep_in_background = Arc::new(AtomicBool::new(
+                initial_settings.keep_running_in_background && !is_dev_or_standalone,
+            ));
             cx.set_global(AppCommandBus {
                 tx: cmd_tx,
                 force_quit: force_quit.clone(),
@@ -590,7 +649,9 @@ fn main() {
             let windows: Rc<RefCell<Vec<ManagedWindow>>> = Rc::new(RefCell::new(Vec::new()));
             let tray_guard: Rc<RefCell<Option<TrayIconGuard>>> = Rc::new(RefCell::new(None));
 
-            if initial_settings.keep_running_in_background || start_hidden {
+            if (initial_settings.keep_running_in_background || start_hidden)
+                && !is_dev_or_standalone
+            {
                 spawn_tray_if_needed(&tray_guard, &app_ev_tx);
             }
 
@@ -870,4 +931,33 @@ fn main() {
             })
             .detach();
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_shell_folder_open_arg;
+
+    #[test]
+    fn extracts_only_plain_single_shell_folder_open_arg() {
+        assert_eq!(
+            extract_shell_folder_open_arg(&[r"C:\Users\Demo\Downloads\Work".to_string()]),
+            Some(r"C:\Users\Demo\Downloads\Work")
+        );
+        assert_eq!(extract_shell_folder_open_arg(&[]), None);
+        assert_eq!(
+            extract_shell_folder_open_arg(&["--new-window".to_string()]),
+            None
+        );
+        assert_eq!(
+            extract_shell_folder_open_arg(&[
+                "--new-window".to_string(),
+                r"C:\Users\Demo\Downloads".to_string(),
+            ]),
+            None
+        );
+        assert_eq!(
+            extract_shell_folder_open_arg(&[r"/select,C:\Users\Demo\file.txt".to_string()]),
+            None
+        );
+    }
 }

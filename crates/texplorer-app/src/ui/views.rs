@@ -19,124 +19,195 @@ use crate::theme::{
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::workspace::{ColumnDivider, Workspace, is_valid_internal_drop_target};
 
-const LIST_MARQUEE_GUTTER_PX: f32 = 44.0;
+pub const LIST_MARQUEE_GUTTER_PX: f32 = 44.0;
+pub const DETAILS_DRAG_MIN_NAME_PX: f32 = 96.0;
 const DETAILS_MIN_NAME_PX: f32 = 160.0;
 const DETAILS_MIN_MODIFIED_PX: f32 = 118.0;
 const DETAILS_MIN_TYPE_PX: f32 = 84.0;
 const DETAILS_MIN_SIZE_PX: f32 = 72.0;
-const DETAILS_ROW_CHROME_PX: f32 = 28.0;
+const DETAILS_ROW_CHROME_PX: f32 = 26.0;
 
-/// Responsive column visibility and pixel widths for Details view so `Name` never collides with
-/// `Date Modified`, `Type`, or `Size` in narrow split panes or when the Inspector/Sidebar is open.
+/// Responsive column visibility and pixel widths for Details view.
+///
+/// Columns lay out sequentially from left to right (like Windows File Explorer), leaving at least
+/// `min_gutter_w` of empty breathing space to the right of the last visible column. Shrinking any
+/// column shifts trailing columns leftward and expands `gutter_w` for marquee selection and folder
+/// background context menus.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DetailsColumnLayout {
     pub show_modified: bool,
     pub show_type: bool,
     pub show_size: bool,
+    pub name_w: f32,
     pub mod_w: f32,
     pub type_w: f32,
     pub size_w: f32,
+    pub total_cols_w: f32,
+    pub avail_w: f32,
+    pub min_gutter_w: f32,
     pub gutter_w: f32,
 }
 
 pub fn compute_details_column_layout(
     pane_width: f32,
+    pref_name: Option<f32>,
     pref_mod: f32,
     pref_type: f32,
     pref_size: f32,
 ) -> DetailsColumnLayout {
     let avail = (pane_width - DETAILS_ROW_CHROME_PX).max(100.0);
-    let full_need = DETAILS_MIN_NAME_PX + pref_mod + pref_type + pref_size + LIST_MARQUEE_GUTTER_PX;
+    let eff_min_name = pref_name
+        .map(|w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, DETAILS_MIN_NAME_PX))
+        .unwrap_or(DETAILS_MIN_NAME_PX);
+
+    let full_need = eff_min_name + pref_mod + pref_type + pref_size + LIST_MARQUEE_GUTTER_PX;
     if avail >= full_need {
+        let max_name = (avail - pref_mod - pref_type - pref_size - LIST_MARQUEE_GUTTER_PX)
+            .max(eff_min_name)
+            .floor();
+        let name_w = pref_name
+            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
+            .floor();
+        let total_cols_w = name_w + pref_mod + pref_type + pref_size;
+        let gutter_w = (avail - total_cols_w).max(LIST_MARQUEE_GUTTER_PX);
         return DetailsColumnLayout {
             show_modified: true,
             show_type: true,
             show_size: true,
+            name_w,
             mod_w: pref_mod,
             type_w: pref_type,
             size_w: pref_size,
-            gutter_w: LIST_MARQUEE_GUTTER_PX,
+            total_cols_w,
+            avail_w: avail,
+            min_gutter_w: LIST_MARQUEE_GUTTER_PX,
+            gutter_w,
         };
     }
 
-    // Step 1: Fit all 4 columns by reducing the right gutter and smoothly compressing right columns
-    // toward their readable minimums while preserving at least `DETAILS_MIN_NAME_PX` for Name.
+    let min_mod = pref_mod.min(DETAILS_MIN_MODIFIED_PX);
+    let min_type = pref_type.min(DETAILS_MIN_TYPE_PX);
+    let min_size = pref_size.min(DETAILS_MIN_SIZE_PX);
+
+    // Step 1: Fit all 4 columns by reducing the minimum right gutter and smoothly compressing
+    // secondary columns toward their readable minimums while preserving `eff_min_name` for Name.
     let compact_gutter = 24.0;
-    let min_all_four = DETAILS_MIN_NAME_PX
-        + DETAILS_MIN_MODIFIED_PX
-        + DETAILS_MIN_TYPE_PX
-        + DETAILS_MIN_SIZE_PX
-        + compact_gutter;
+    let min_all_four = eff_min_name + min_mod + min_type + min_size + compact_gutter;
     if avail >= min_all_four {
-        let budget = (avail - DETAILS_MIN_NAME_PX - compact_gutter).max(0.0);
-        let min_sum = DETAILS_MIN_MODIFIED_PX + DETAILS_MIN_TYPE_PX + DETAILS_MIN_SIZE_PX;
+        let budget = (avail - eff_min_name - compact_gutter).max(0.0);
+        let min_sum = min_mod + min_type + min_size;
         let pref_sum = pref_mod + pref_type + pref_size;
         let extra = (budget - min_sum).max(0.0);
         let span = (pref_sum - min_sum).max(1.0);
         let t = (extra / span).clamp(0.0, 1.0);
-        let mod_w = (DETAILS_MIN_MODIFIED_PX + (pref_mod - DETAILS_MIN_MODIFIED_PX) * t).floor();
-        let type_w = (DETAILS_MIN_TYPE_PX + (pref_type - DETAILS_MIN_TYPE_PX) * t).floor();
-        let size_w = (DETAILS_MIN_SIZE_PX + (pref_size - DETAILS_MIN_SIZE_PX) * t).floor();
+        let mod_w = (min_mod + (pref_mod - min_mod) * t).floor();
+        let type_w = (min_type + (pref_type - min_type) * t).floor();
+        let size_w = (min_size + (pref_size - min_size) * t).floor();
+        let max_name = (avail - mod_w - type_w - size_w - compact_gutter)
+            .max(eff_min_name)
+            .floor();
+        let name_w = pref_name
+            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
+            .floor();
+        let total_cols_w = name_w + mod_w + type_w + size_w;
+        let gutter_w = (avail - total_cols_w).max(compact_gutter);
         return DetailsColumnLayout {
             show_modified: true,
             show_type: true,
             show_size: true,
+            name_w,
             mod_w,
             type_w,
             size_w,
-            gutter_w: compact_gutter,
+            total_cols_w,
+            avail_w: avail,
+            min_gutter_w: compact_gutter,
+            gutter_w,
         };
     }
 
     // Step 2: Hide `Type` first when a split pane + side panel leaves limited width.
     let mod_size_gutter = 20.0;
-    let min_mod_size =
-        DETAILS_MIN_NAME_PX + DETAILS_MIN_MODIFIED_PX + DETAILS_MIN_SIZE_PX + mod_size_gutter;
+    let min_mod_size = eff_min_name + min_mod + min_size + mod_size_gutter;
     if avail >= min_mod_size {
-        let budget = (avail - DETAILS_MIN_NAME_PX - mod_size_gutter).max(0.0);
-        let min_sum = DETAILS_MIN_MODIFIED_PX + DETAILS_MIN_SIZE_PX;
+        let budget = (avail - eff_min_name - mod_size_gutter).max(0.0);
+        let min_sum = min_mod + min_size;
         let pref_sum = pref_mod + pref_size;
         let extra = (budget - min_sum).max(0.0);
         let span = (pref_sum - min_sum).max(1.0);
         let t = (extra / span).clamp(0.0, 1.0);
-        let mod_w = (DETAILS_MIN_MODIFIED_PX + (pref_mod - DETAILS_MIN_MODIFIED_PX) * t).floor();
-        let size_w = (DETAILS_MIN_SIZE_PX + (pref_size - DETAILS_MIN_SIZE_PX) * t).floor();
+        let mod_w = (min_mod + (pref_mod - min_mod) * t).floor();
+        let size_w = (min_size + (pref_size - min_size) * t).floor();
+        let max_name = (avail - mod_w - size_w - mod_size_gutter)
+            .max(eff_min_name)
+            .floor();
+        let name_w = pref_name
+            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
+            .floor();
+        let total_cols_w = name_w + mod_w + size_w;
+        let gutter_w = (avail - total_cols_w).max(mod_size_gutter);
         return DetailsColumnLayout {
             show_modified: true,
             show_type: false,
             show_size: true,
+            name_w,
             mod_w,
             type_w: 0.0,
             size_w,
-            gutter_w: mod_size_gutter,
+            total_cols_w,
+            avail_w: avail,
+            min_gutter_w: mod_size_gutter,
+            gutter_w,
         };
     }
 
     // Step 3: Hide `Date Modified`, keeping `Name` + `Size`.
     let size_gutter = 16.0;
-    let min_size_only = DETAILS_MIN_NAME_PX + DETAILS_MIN_SIZE_PX + size_gutter;
+    let min_size_only = eff_min_name + min_size + size_gutter;
     if avail >= min_size_only {
-        let size_w = pref_size.min((avail - DETAILS_MIN_NAME_PX - size_gutter).max(DETAILS_MIN_SIZE_PX));
+        let size_w = pref_size
+            .min((avail - eff_min_name - size_gutter).max(min_size))
+            .floor();
+        let max_name = (avail - size_w - size_gutter).max(eff_min_name).floor();
+        let name_w = pref_name
+            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
+            .floor();
+        let total_cols_w = name_w + size_w;
+        let gutter_w = (avail - total_cols_w).max(size_gutter);
         return DetailsColumnLayout {
             show_modified: false,
             show_type: false,
             show_size: true,
+            name_w,
             mod_w: 0.0,
             type_w: 0.0,
-            size_w: size_w.floor(),
-            gutter_w: size_gutter,
+            size_w,
+            total_cols_w,
+            avail_w: avail,
+            min_gutter_w: size_gutter,
+            gutter_w,
         };
     }
 
     // Step 4: Ultra-narrow fallback — `Name` only.
+    let tiny_gutter = 12.0;
+    let max_name = (avail - tiny_gutter).max(60.0).floor();
+    let name_w = pref_name
+        .map_or(max_name, |w| w.clamp(60.0, max_name))
+        .floor();
+    let gutter_w = (avail - name_w).max(tiny_gutter);
     DetailsColumnLayout {
         show_modified: false,
         show_type: false,
         show_size: false,
+        name_w,
         mod_w: 0.0,
         type_w: 0.0,
         size_w: 0.0,
-        gutter_w: 12.0,
+        total_cols_w: name_w,
+        avail_w: avail,
+        min_gutter_w: tiny_gutter,
+        gutter_w,
     }
 }
 
@@ -743,23 +814,15 @@ pub fn render_details_view(
     let sort = model.sort;
     let is_loading = model.loading;
     let error = model.error.clone();
-    let (col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
-    let measured_w: f32 = pane_ui
-        .scroll_handle
-        .0
-        .borrow()
-        .base_handle
-        .bounds()
-        .size
-        .width
-        .into();
-    let pane_w = if measured_w > 60.0 {
-        measured_w
-    } else {
-        ws.estimated_pane_width(tab.model.split_enabled)
-    };
-    let layout = compute_details_column_layout(pane_w, col_mod_w, col_type_w, col_size_w);
-    let active_divider = ws.column_resize.as_ref().map(|r| r.divider);
+    let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
+    let pane_w = ws.measured_pane_width(side);
+    let layout =
+        compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
+    let active_divider = ws.column_resize.as_ref().map(|r| (r.side, r.divider));
+    let x_name = 10.0 + layout.name_w;
+    let x_mod = x_name + if layout.show_modified { layout.mod_w } else { 0.0 };
+    let x_type = x_mod + if layout.show_type { layout.type_w } else { 0.0 };
+    let x_size = x_type + if layout.show_size { layout.size_w } else { 0.0 };
     let pane_dir = model.location.as_local_path().map(|path| path.to_path_buf());
     let list_id = match side {
         PaneSide::Left => "details-list-left",
@@ -842,84 +905,134 @@ pub fn render_details_view(
                 .w_full()
                 .h(px(34.))
                 .pl(px(6.))
-                .pr(px(layout.gutter_w))
                 .flex_shrink_0()
                 .bg(p.elevated_bg())
                 .border_b_1()
                 .border_color(p.border_cut())
                 .child(
                     h_flex()
+                        .relative()
                         .w_full()
                         .h_full()
-                        .px_2p5()
+                        .pl(px(10.))
                         .items_center()
                         .overflow_hidden()
-                        .child(sort_header_cell(
-                            side,
-                            "Name",
-                            SortColumn::Name,
-                            sort,
-                            None,
-                            false,
-                            p,
-                            cx,
-                        ))
-                        .when(layout.show_modified, |el| {
-                            el.child(resizable_header_column(
-                                side,
-                                ColumnDivider::NameModified,
-                                active_divider == Some(ColumnDivider::NameModified),
-                                layout.mod_w,
-                                sort_header_cell(
+                        .child(
+                            h_flex()
+                                .w(px(layout.name_w))
+                                .h_full()
+                                .flex_shrink_0()
+                                .pr_2()
+                                .items_center()
+                                .child(sort_header_cell(
                                     side,
-                                    "Date Modified",
-                                    SortColumn::Modified,
+                                    "Name",
+                                    SortColumn::Name,
                                     sort,
                                     None,
                                     false,
                                     p,
                                     cx,
-                                ),
+                                )),
+                        )
+                        .when(layout.show_modified, |el| {
+                            el.child(
+                                h_flex()
+                                    .w(px(layout.mod_w))
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .pl_2()
+                                    .pr_2()
+                                    .items_center()
+                                    .child(sort_header_cell(
+                                        side,
+                                        "Date Modified",
+                                        SortColumn::Modified,
+                                        sort,
+                                        None,
+                                        false,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                        })
+                        .when(layout.show_type, |el| {
+                            el.child(
+                                h_flex()
+                                    .w(px(layout.type_w))
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .pl_2()
+                                    .pr_2()
+                                    .items_center()
+                                    .child(sort_header_cell(
+                                        side,
+                                        "Type",
+                                        SortColumn::Type,
+                                        sort,
+                                        None,
+                                        false,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                        })
+                        .when(layout.show_size, |el| {
+                            el.child(
+                                h_flex()
+                                    .w(px(layout.size_w))
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .pl_2()
+                                    .pr_2()
+                                    .items_center()
+                                    .child(sort_header_cell(
+                                        side,
+                                        "Size",
+                                        SortColumn::Size,
+                                        sort,
+                                        None,
+                                        true,
+                                        p,
+                                        cx,
+                                    )),
+                            )
+                        })
+                        .child(div().flex_1().h_full())
+                        .child(column_resize_handle(
+                            side,
+                            ColumnDivider::Name,
+                            x_name,
+                            active_divider == Some((side, ColumnDivider::Name)),
+                            p,
+                            cx,
+                        ))
+                        .when(layout.show_modified, |el| {
+                            el.child(column_resize_handle(
+                                side,
+                                ColumnDivider::Modified,
+                                x_mod,
+                                active_divider == Some((side, ColumnDivider::Modified)),
                                 p,
                                 cx,
                             ))
                         })
                         .when(layout.show_type, |el| {
-                            el.child(resizable_header_column(
+                            el.child(column_resize_handle(
                                 side,
-                                ColumnDivider::ModifiedType,
-                                active_divider == Some(ColumnDivider::ModifiedType),
-                                layout.type_w,
-                                sort_header_cell(
-                                    side,
-                                    "Type",
-                                    SortColumn::Type,
-                                    sort,
-                                    None,
-                                    false,
-                                    p,
-                                    cx,
-                                ),
+                                ColumnDivider::Type,
+                                x_type,
+                                active_divider == Some((side, ColumnDivider::Type)),
                                 p,
                                 cx,
                             ))
                         })
                         .when(layout.show_size, |el| {
-                            el.child(resizable_header_column(
+                            el.child(column_resize_handle(
                                 side,
-                                ColumnDivider::TypeSize,
-                                active_divider == Some(ColumnDivider::TypeSize),
-                                layout.size_w,
-                                sort_header_cell(
-                                    side,
-                                    "Size",
-                                    SortColumn::Size,
-                                    sort,
-                                    None,
-                                    true,
-                                    p,
-                                    cx,
-                                ),
+                                ColumnDivider::Size,
+                                x_size,
+                                active_divider == Some((side, ColumnDivider::Size)),
                                 p,
                                 cx,
                             ))
@@ -1019,27 +1132,14 @@ fn render_details_rows(
 ) -> Vec<gpui_kit::AnyElement> {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
-    let (col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
+    let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
+    let pane_w = ws.measured_pane_width(side);
+    let layout =
+        compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
 
     let Some(tab) = ws.active_tab() else {
         return Vec::new();
     };
-    let measured_w: f32 = tab
-        .pane_ui(side)
-        .scroll_handle
-        .0
-        .borrow()
-        .base_handle
-        .bounds()
-        .size
-        .width
-        .into();
-    let pane_w = if measured_w > 60.0 {
-        measured_w
-    } else {
-        ws.estimated_pane_width(tab.model.split_enabled)
-    };
-    let layout = compute_details_column_layout(pane_w, col_mod_w, col_type_w, col_size_w);
 
     let mut visible_items = Vec::with_capacity(range.len());
     {
@@ -1100,9 +1200,10 @@ fn render_details_rows(
                     },
                     vis_idx,
                 ))
-                .w_full()
+                .w(px(layout.total_cols_w + 20.0))
+                .flex_shrink_0()
                 .h_full()
-                .px_2p5()
+                .px(px(10.))
                 .items_center()
                 .rounded(px(RADIUS_CONTROL))
                 .cursor_pointer()
@@ -1216,7 +1317,8 @@ fn render_details_rows(
                 )
                 .child(
                     h_flex()
-                        .flex_1()
+                        .w(px(layout.name_w))
+                        .flex_shrink_0()
                         .min_w_0()
                         .overflow_hidden()
                         .pr_2()
@@ -1262,6 +1364,7 @@ fn render_details_rows(
                             .flex_shrink_0()
                             .overflow_hidden()
                             .pl_2()
+                            .pr_2()
                             .truncate()
                             .text_xs()
                             .text_color(solid(p.text_secondary))
@@ -1275,6 +1378,7 @@ fn render_details_rows(
                             .flex_shrink_0()
                             .overflow_hidden()
                             .pl_2()
+                            .pr_2()
                             .truncate()
                             .text_xs()
                             .text_color(solid(p.text_muted))
@@ -1288,6 +1392,7 @@ fn render_details_rows(
                             .flex_shrink_0()
                             .overflow_hidden()
                             .pl_2()
+                            .pr_2()
                             .text_right()
                             .truncate()
                             .text_xs()
@@ -1296,11 +1401,10 @@ fn render_details_rows(
                     )
                 });
 
-            div()
+            h_flex()
                 .w_full()
                 .h(px(32.))
                 .pl(px(6.))
-                .pr(px(layout.gutter_w))
                 .bg(p.row_outer_bg())
                 .child(row)
                 .into_any_element()
@@ -2098,65 +2202,55 @@ fn build_archive_drag_payload(
 
 /// Wraps a fixed-width Details header cell with a draggable left-edge column resize handle
 /// (double-click any divider to reset default widths).
-#[allow(clippy::too_many_arguments)]
-fn resizable_header_column(
+fn column_resize_handle(
     side: PaneSide,
     divider: ColumnDivider,
+    boundary_x: f32,
     active: bool,
-    width_px: f32,
-    header_cell: impl IntoElement,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let div_id = match (side, divider) {
-        (PaneSide::Left, ColumnDivider::NameModified) => "col-div-l-nm",
-        (PaneSide::Left, ColumnDivider::ModifiedType) => "col-div-l-mt",
-        (PaneSide::Left, ColumnDivider::TypeSize) => "col-div-l-ts",
-        (PaneSide::Right, ColumnDivider::NameModified) => "col-div-r-nm",
-        (PaneSide::Right, ColumnDivider::ModifiedType) => "col-div-r-mt",
-        (PaneSide::Right, ColumnDivider::TypeSize) => "col-div-r-ts",
+        (PaneSide::Left, ColumnDivider::Name) => "col-div-l-name",
+        (PaneSide::Left, ColumnDivider::Modified) => "col-div-l-mod",
+        (PaneSide::Left, ColumnDivider::Type) => "col-div-l-type",
+        (PaneSide::Left, ColumnDivider::Size) => "col-div-l-size",
+        (PaneSide::Right, ColumnDivider::Name) => "col-div-r-name",
+        (PaneSide::Right, ColumnDivider::Modified) => "col-div-r-mod",
+        (PaneSide::Right, ColumnDivider::Type) => "col-div-r-type",
+        (PaneSide::Right, ColumnDivider::Size) => "col-div-r-size",
     };
 
-    h_flex()
-        .relative()
-        .w(px(width_px))
-        .h_full()
-        .flex_shrink_0()
-        .pl_2()
+    div()
+        .id(div_id)
+        .absolute()
+        .left(px(boundary_x - 4.5))
+        .top_0()
+        .bottom_0()
+        .w(px(9.))
+        .flex()
         .items_center()
-        .child(header_cell)
+        .justify_center()
+        .cursor_col_resize()
+        .hover(move |s| s.bg(soft_tint(p.accent_primary, 0.2)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.prevent_default();
+                this.begin_column_resize(side, divider, ev, cx);
+            }),
+        )
         .child(
             div()
-                .id(div_id)
-                .absolute()
-                .left(px(-4.))
-                .top_0()
-                .bottom_0()
-                .w(px(9.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_col_resize()
-                .hover(move |s| s.bg(soft_tint(p.accent_primary, 0.2)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        window.prevent_default();
-                        this.begin_column_resize(divider, ev, cx);
-                    }),
-                )
-                .child(
-                    div()
-                        .w(if active { px(2.) } else { px(1.) })
-                        .h(px(16.))
-                        .rounded(px(1.))
-                        .bg(if active {
-                            solid(p.accent_primary)
-                        } else {
-                            solid(p.border_subtle)
-                        }),
-                ),
+                .w(if active { px(2.) } else { px(1.) })
+                .h(px(16.))
+                .rounded(px(1.))
+                .bg(if active {
+                    solid(p.accent_primary)
+                } else {
+                    solid(p.border_subtle)
+                }),
         )
 }
 
@@ -2278,32 +2372,51 @@ mod tests {
 
     #[test]
     fn details_layout_preserves_name_space_and_hides_secondary_columns_when_narrow() {
-        // Wide single pane shows all 4 columns at full preferred widths.
-        let wide = compute_details_column_layout(1000.0, 164.0, 144.0, 106.0);
+        // Wide single pane (auto-fit Name) shows all 4 columns and reserves minimum right gutter.
+        let wide = compute_details_column_layout(1000.0, None, 164.0, 144.0, 106.0);
         assert!(wide.show_modified && wide.show_type && wide.show_size);
         assert_eq!(wide.mod_w, 164.0);
         assert_eq!(wide.type_w, 144.0);
         assert_eq!(wide.size_w, 106.0);
+        assert_eq!(wide.gutter_w, LIST_MARQUEE_GUTTER_PX);
+        assert_eq!(
+            wide.total_cols_w + wide.gutter_w,
+            1000.0 - DETAILS_ROW_CHROME_PX
+        );
+
+        // Shrinking Name shifts trailing columns leftward and expands right-side empty space.
+        let shrunk = compute_details_column_layout(1000.0, Some(240.0), 164.0, 144.0, 106.0);
+        assert!(shrunk.show_modified && shrunk.show_type && shrunk.show_size);
+        assert_eq!(shrunk.name_w, 240.0);
+        assert_eq!(shrunk.mod_w, 164.0);
+        assert_eq!(shrunk.type_w, 144.0);
+        assert_eq!(shrunk.size_w, 106.0);
+        assert_eq!(shrunk.total_cols_w, 654.0);
+        assert_eq!(shrunk.gutter_w, 1000.0 - DETAILS_ROW_CHROME_PX - 654.0);
+        assert!(shrunk.gutter_w > LIST_MARQUEE_GUTTER_PX);
+
+        // Excessive Name width clamps so right-side empty space never drops below the minimum.
+        let clamped = compute_details_column_layout(1000.0, Some(900.0), 164.0, 144.0, 106.0);
+        assert_eq!(clamped.gutter_w, LIST_MARQUEE_GUTTER_PX);
+        assert_eq!(clamped.name_w, wide.name_w);
 
         // Medium split pane compresses secondary columns while preserving >= 160px for Name.
-        let mid = compute_details_column_layout(500.0, 164.0, 144.0, 106.0);
+        let mid = compute_details_column_layout(500.0, None, 164.0, 144.0, 106.0);
         assert!(mid.show_modified && mid.show_type && mid.show_size);
-        let name_space_mid = 500.0 - DETAILS_ROW_CHROME_PX - mid.gutter_w - mid.mod_w - mid.type_w - mid.size_w;
-        assert!(name_space_mid >= DETAILS_MIN_NAME_PX);
+        assert!(mid.name_w >= DETAILS_MIN_NAME_PX);
 
         // Narrow split pane + Inspector/Sidebar hides Type first so Name stays legible.
-        let narrow = compute_details_column_layout(420.0, 164.0, 144.0, 106.0);
+        let narrow = compute_details_column_layout(420.0, None, 164.0, 144.0, 106.0);
         assert!(narrow.show_modified && !narrow.show_type && narrow.show_size);
-        let name_space_narrow =
-            420.0 - DETAILS_ROW_CHROME_PX - narrow.gutter_w - narrow.mod_w - narrow.size_w;
-        assert!(name_space_narrow >= DETAILS_MIN_NAME_PX);
+        assert!(narrow.name_w >= DETAILS_MIN_NAME_PX);
 
         // Very narrow pane hides Date Modified too, keeping Name + Size.
-        let very_narrow = compute_details_column_layout(310.0, 164.0, 144.0, 106.0);
+        let very_narrow = compute_details_column_layout(310.0, None, 164.0, 144.0, 106.0);
         assert!(!very_narrow.show_modified && !very_narrow.show_type && very_narrow.show_size);
+        assert!(very_narrow.name_w >= DETAILS_MIN_NAME_PX);
 
         // Ultra-narrow pane renders Name only.
-        let tiny = compute_details_column_layout(220.0, 164.0, 144.0, 106.0);
+        let tiny = compute_details_column_layout(220.0, None, 164.0, 144.0, 106.0);
         assert!(!tiny.show_modified && !tiny.show_type && !tiny.show_size);
     }
 }
