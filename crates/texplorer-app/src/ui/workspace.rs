@@ -97,7 +97,7 @@ use crate::ui::modals::{ActiveModal, SettingsCategory, TextPromptKind, render_ac
 use crate::ui::network::{
     ActiveP2pTransferUi, NetworkConnectModalState, P2pModalState, P2pModalTab, render_p2p_overlays,
 };
-use crate::ui::pane::{render_pane, render_top_nav_bar};
+use crate::ui::pane::render_pane;
 use crate::ui::quicklook::render_quicklook_modal;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::transfers::{render_conflict_modal, render_transfer_drawer};
@@ -9761,8 +9761,6 @@ impl Render for Workspace {
             }))
             // Top 40px frameless header
             .child(render_header(self, window, cx))
-            // Full-width navigation & address bar spanning above Sidebar & Inspector
-            .child(render_top_nav_bar(self, cx))
             // Edge-to-edge split body
             .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
             // Bottom-right floating transfer queue drawer
