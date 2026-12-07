@@ -27,7 +27,8 @@ use texplorer_platform::{
     is_app_instance_running, is_window_maximized_hwnd, is_window_visible_hwnd, parse_cli_args,
     query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
     show_and_focus_window_hwnd, start_single_instance_server, start_system_tray, stop_win_e_daemon,
-    system_prefers_dark_mode, try_forward_to_running_instance, wait_for_process_exit,
+    system_prefers_dark_mode, try_forward_to_running_instance,
+    try_navigate_foreground_windows_explorer, wait_for_process_exit,
 };
 
 use crate::ui::workspace::{
@@ -426,6 +427,19 @@ fn take_standalone_arg(args: &mut Vec<String>) -> bool {
     found
 }
 
+/// Returns the single positional path or shell namespace argument when Windows Shell invokes
+/// `"texplorer.exe" "%1"` from a folder/drive verb without explicit TExplorer CLI flags.
+fn extract_shell_folder_open_arg(args: &[String]) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    let arg = args[0].trim();
+    if arg.is_empty() || arg.starts_with('-') || arg.starts_with('/') {
+        return None;
+    }
+    Some(arg)
+}
+
 fn main() {
     let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(wait_pid) = updater::take_wait_pid_arg(&mut raw_args) {
@@ -433,6 +447,18 @@ fn main() {
     }
     let standalone = take_standalone_arg(&mut raw_args);
     let is_dev_or_standalone = cfg!(debug_assertions) || standalone;
+
+    // If the user explicitly opened native Windows File Explorer (`CabinetWClass`) and
+    // double-clicked a subfolder or drive inside it while TExplorer is registered as the default
+    // file manager, navigate that active Windows Explorer tab in-place instead of hijacking into
+    // TExplorer. Desktop (`Progman`/`WorkerW`), Win+E, browsers, and other apps still open TExplorer.
+    if !standalone
+        && let Some(shell_target) = extract_shell_folder_open_arg(&raw_args)
+        && try_navigate_foreground_windows_explorer(shell_target)
+    {
+        return;
+    }
+
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
 
     match &launch_intent {
@@ -905,4 +931,33 @@ fn main() {
             })
             .detach();
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_shell_folder_open_arg;
+
+    #[test]
+    fn extracts_only_plain_single_shell_folder_open_arg() {
+        assert_eq!(
+            extract_shell_folder_open_arg(&[r"C:\Users\Demo\Downloads\Work".to_string()]),
+            Some(r"C:\Users\Demo\Downloads\Work")
+        );
+        assert_eq!(extract_shell_folder_open_arg(&[]), None);
+        assert_eq!(
+            extract_shell_folder_open_arg(&["--new-window".to_string()]),
+            None
+        );
+        assert_eq!(
+            extract_shell_folder_open_arg(&[
+                "--new-window".to_string(),
+                r"C:\Users\Demo\Downloads".to_string(),
+            ]),
+            None
+        );
+        assert_eq!(
+            extract_shell_folder_open_arg(&[r"/select,C:\Users\Demo\file.txt".to_string()]),
+            None
+        );
+    }
 }

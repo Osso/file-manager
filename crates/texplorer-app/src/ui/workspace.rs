@@ -102,7 +102,8 @@ use crate::ui::quicklook::render_quicklook_modal;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::transfers::{render_conflict_modal, render_transfer_drawer};
 use crate::ui::views::{
-    DETAILS_DRAG_MIN_NAME_PX, DraggedArchiveEntries, DraggedEntries, compute_details_column_layout,
+    DETAILS_DRAG_MIN_NAME_PX, DraggedArchiveEntries, DraggedEntries, LIST_MARQUEE_GUTTER_PX,
+    compute_details_column_layout,
 };
 use crate::updater::{
     self, REPO_URL, StagedUpdate, UpdateInfo, UpdateState, open_url_in_browser,
@@ -3779,6 +3780,8 @@ impl Workspace {
 
         let split_enabled = self.active_tab().is_some_and(|t| t.model.split_enabled);
         let grid_cols = self.grid_view_columns(split_enabled);
+        let (col_name_w, col_mod_w, col_type_w, col_size_w) = self.details_column_widths();
+        let details_pane_w = self.measured_pane_width(side);
 
         let Some(tab) = self.active_tab_mut() else {
             self.marquee = None;
@@ -3852,12 +3855,33 @@ impl Workspace {
         let rect_top = origin_content_y.min(curr_content_y);
         let rect_bottom = origin_content_y.max(curr_content_y);
 
+        let row_x_bounds = match view_mode {
+            ViewMode::Details => {
+                let pane_w = if bounds_w > 60.0 {
+                    bounds_w
+                } else {
+                    details_pane_w
+                };
+                let layout = compute_details_column_layout(
+                    pane_w,
+                    col_name_w,
+                    col_mod_w,
+                    col_type_w,
+                    col_size_w,
+                );
+                (6.0, (6.0 + layout.total_cols_w + 20.0).min(bounds_w))
+            }
+            ViewMode::Compact => (6.0, (bounds_w - LIST_MARQUEE_GUTTER_PX).max(6.0)),
+            ViewMode::Grid => (0.0, bounds_w),
+        };
+
         let hits = compute_marquee_hits(
             view_mode,
             total,
             grid_cols,
             row_h,
             bounds_w,
+            row_x_bounds,
             rect_left,
             rect_top,
             rect_right,
@@ -9830,6 +9854,7 @@ fn compute_marquee_hits(
     grid_cols: usize,
     row_h: f32,
     bounds_w: f32,
+    row_x_bounds: (f32, f32),
     rect_left: f32,
     rect_top: f32,
     rect_right: f32,
@@ -9840,6 +9865,10 @@ fn compute_marquee_hits(
     }
     match view_mode {
         ViewMode::Details | ViewMode::Compact => {
+            let (row_left, row_right) = row_x_bounds;
+            if rect_right <= row_left || rect_left >= row_right {
+                return Vec::new();
+            }
             let max_y = (total as f32) * row_h;
             if rect_bottom <= 0.0 || rect_top >= max_y {
                 return Vec::new();
@@ -10120,6 +10149,7 @@ mod transfer_drop_tests {
             4,
             32.0,
             600.0,
+            (6.0, 520.0),
             100.0,
             70.0,
             300.0,
@@ -10134,12 +10164,43 @@ mod transfer_drop_tests {
             4,
             32.0,
             600.0,
+            (6.0, 520.0),
             100.0,
             200.0,
             300.0,
             360.0,
         );
         assert!(empty_hits.is_empty());
+
+        // Dragging strictly in the empty right space past the last Details column must NOT select rows.
+        let right_empty_hits = compute_marquee_hits(
+            ViewMode::Details,
+            5,
+            4,
+            32.0,
+            1000.0,
+            (6.0, 680.0),
+            740.0,
+            20.0,
+            880.0,
+            140.0,
+        );
+        assert!(right_empty_hits.is_empty());
+
+        // Dragging from the empty right space leftward so the box overlaps the rows DOES select them.
+        let cross_hits = compute_marquee_hits(
+            ViewMode::Details,
+            5,
+            4,
+            32.0,
+            1000.0,
+            (6.0, 680.0),
+            650.0,
+            34.0,
+            880.0,
+            120.0,
+        );
+        assert_eq!(cross_hits, vec![1, 2, 3]);
 
         // Grid 2D intersection across 3 columns (6 items, 2 rows of 136px).
         let grid_hits = compute_marquee_hits(
@@ -10148,6 +10209,7 @@ mod transfer_drop_tests {
             3,
             136.0,
             624.0,
+            (0.0, 624.0),
             230.0,
             10.0,
             580.0,

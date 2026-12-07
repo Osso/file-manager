@@ -53,10 +53,183 @@ pub fn should_delegate_to_windows_explorer(arg: &str) -> bool {
         || lower.contains("::{")
 }
 
+/// If the current foreground window is a native Windows File Explorer window (`CabinetWClass`)
+/// — e.g. the user explicitly opened Windows Explorer and double-clicked a subfolder or drive
+/// inside it while TExplorer is registered as the default file manager — navigates that exact
+/// active Windows Explorer tab in-place via `IShellBrowser::BrowseObject` instead of hijacking
+/// navigation into TExplorer.
+///
+/// Returns `true` when the active Windows Explorer tab was navigated in-place so the caller can
+/// exit immediately without opening TExplorer. Always returns `false` on non-Windows platforms or
+/// when the foreground window is Desktop (`Progman`/`WorkerW`), Chrome, VS Code, Terminal, etc.
+pub fn try_navigate_foreground_windows_explorer(target: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        try_navigate_foreground_windows_explorer_win(target)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = target;
+        false
+    }
+}
+
+/// Returns `true` when a Win32 top-level window class name belongs to Windows File Explorer's
+/// folder browser frame (`CabinetWClass`). Desktop windows (`Progman`/`WorkerW`) return `false`
+/// so double-clicking folders on the Desktop still opens TExplorer.
+pub fn is_windows_explorer_window_class(class_name: &str) -> bool {
+    class_name.eq_ignore_ascii_case("CabinetWClass")
+}
+
+#[cfg(target_os = "windows")]
+fn try_navigate_foreground_windows_explorer_win(target: &str) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+        IServiceProvider,
+    };
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows::Win32::UI::Shell::{
+        ILFree, IShellBrowser, IShellWindows, IWebBrowser2, SBSP_ABSOLUTE, SBSP_SAMEBROWSER,
+        SHParseDisplayName, SID_STopLevelBrowser, ShellWindows,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, GetClassNameW, GetForegroundWindow,
+    };
+    use windows::core::{BSTR, Interface, PCWSTR, VARIANT, w};
+
+    let cleaned = target.trim().trim_matches('"');
+    if cleaned.is_empty() {
+        return false;
+    }
+    let lower = cleaned.to_ascii_lowercase();
+    if !lower.starts_with("::{")
+        && !lower.starts_with("shell:")
+        && std::path::Path::new(cleaned).is_file()
+    {
+        return false;
+    }
+
+    unsafe {
+        let fg_hwnd = GetForegroundWindow();
+        if fg_hwnd.is_invalid() {
+            return false;
+        }
+        let mut class_buf = [0u16; 128];
+        let class_len = GetClassNameW(fg_hwnd, &mut class_buf);
+        if class_len <= 0 {
+            return false;
+        }
+        let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+        if !is_windows_explorer_window_class(&class_name) {
+            return false;
+        }
+
+        // On Windows 11 multi-tab File Explorer, the active tab's `ShellTabWindowClass` child
+        // sits first in Z-order directly beneath `CabinetWClass`.
+        let active_tab_hwnd = FindWindowExW(
+            fg_hwnd,
+            HWND::default(),
+            w!("ShellTabWindowClass"),
+            PCWSTR::null(),
+        )
+        .unwrap_or_default();
+
+        struct ComGuard(bool);
+        impl Drop for ComGuard {
+            fn drop(&mut self) {
+                if self.0 {
+                    unsafe {
+                        CoUninitialize();
+                    }
+                }
+            }
+        }
+        let com_init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com_guard = ComGuard(com_init.is_ok());
+
+        let Ok(shell_windows) =
+            CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL)
+        else {
+            return false;
+        };
+        let Ok(count) = shell_windows.Count() else {
+            return false;
+        };
+
+        let mut matched: Option<(IWebBrowser2, Option<IShellBrowser>)> = None;
+        let mut fallback: Option<(IWebBrowser2, Option<IShellBrowser>)> = None;
+
+        for i in 0..count {
+            let idx = VARIANT::from(i);
+            let Ok(dispatch) = shell_windows.Item(&idx) else {
+                continue;
+            };
+            let Ok(web_browser) = dispatch.cast::<IWebBrowser2>() else {
+                continue;
+            };
+            let Ok(win_hwnd) = web_browser.HWND() else {
+                continue;
+            };
+            if win_hwnd.0 != fg_hwnd.0 as isize {
+                continue;
+            }
+            let shell_browser = web_browser
+                .cast::<IServiceProvider>()
+                .ok()
+                .and_then(|sp| sp.QueryService::<IShellBrowser>(&SID_STopLevelBrowser).ok());
+
+            if !active_tab_hwnd.is_invalid()
+                && shell_browser
+                    .as_ref()
+                    .and_then(|sb| sb.GetWindow().ok())
+                    .is_some_and(|tab_hwnd| tab_hwnd == active_tab_hwnd)
+            {
+                matched = Some((web_browser, shell_browser));
+                break;
+            }
+            if fallback.is_none() {
+                fallback = Some((web_browser, shell_browser));
+            }
+        }
+
+        let Some((web_browser, shell_browser)) = matched.or(fallback) else {
+            return false;
+        };
+
+        // Prefer native `IShellBrowser::BrowseObject` (handles filesystem paths, UNC, and virtual
+        // shell CLSIDs identically to Windows Explorer's built-in handler).
+        if let Some(browser) = shell_browser {
+            let wide_target = to_wide(cleaned);
+            let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+            if SHParseDisplayName(PCWSTR(wide_target.as_ptr()), None, &mut pidl, 0, None).is_ok()
+                && !pidl.is_null()
+            {
+                let ok = browser
+                    .BrowseObject(pidl as *const ITEMIDLIST, SBSP_SAMEBROWSER | SBSP_ABSOLUTE)
+                    .is_ok();
+                ILFree(Some(pidl as *const ITEMIDLIST));
+                if ok {
+                    return true;
+                }
+            }
+        }
+
+        // Fallback to OLE Automation `IWebBrowser2::Navigate2` (always marshals out-of-process).
+        let url_var = VARIANT::from(BSTR::from(cleaned));
+        web_browser
+            .Navigate2(&url_var, None, None, None, None)
+            .is_ok()
+    }
+}
+
 /// Delegates a system shell namespace or virtual folder argument back to `explorer.exe`.
 pub fn delegate_to_windows_explorer(raw_arg: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        if try_navigate_foreground_windows_explorer_win(raw_arg) {
+            return Ok(());
+        }
         use std::os::windows::process::CommandExt;
         use std::process::Command;
 
@@ -508,5 +681,14 @@ mod tests {
         assert!(!should_delegate_to_windows_explorer(r"C:\Users\Admin"));
         assert!(!should_delegate_to_windows_explorer(r"X:\TExplorer"));
         assert!(!should_delegate_to_windows_explorer(r"\\wsl.localhost\Ubuntu"));
+    }
+
+    #[test]
+    fn recognizes_only_file_explorer_window_class_not_desktop() {
+        assert!(is_windows_explorer_window_class("CabinetWClass"));
+        assert!(is_windows_explorer_window_class("cabinetwclass"));
+        assert!(!is_windows_explorer_window_class("Progman"));
+        assert!(!is_windows_explorer_window_class("WorkerW"));
+        assert!(!is_windows_explorer_window_class("Chrome_WidgetWin_1"));
     }
 }
