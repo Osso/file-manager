@@ -1,5 +1,5 @@
 use gpui_kit::{
-    Context, MouseButton, MouseDownEvent, NavigationDirection, SharedString,
+    Context, MouseButton, MouseDownEvent, NavigationDirection, Point, ScrollEvent, SharedString,
     assets::IconName as LucideIcon,
     component::{
         Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
@@ -60,7 +60,21 @@ pub fn render_pane(
         PaneSide::Right => "right",
     };
 
-    let full_path: SharedString = model.location.display_path().into();
+    let full_path_str = model.location.display_path();
+    {
+        let mut last_path = pane_ui.crumb_last_path.borrow_mut();
+        if *last_path != full_path_str {
+            *last_path = full_path_str.clone();
+            pane_ui.crumb_pin_end.set(true);
+        }
+    }
+    if !editing_address && pane_ui.crumb_pin_end.get() {
+        pane_ui.crumb_scroll.set_offset(Point {
+            x: px(-1_000_000.0),
+            y: px(0.0),
+        });
+    }
+    let full_path: SharedString = full_path_str.into();
 
     let address_bar = if editing_address {
         let tooltip_path = full_path.clone();
@@ -116,16 +130,29 @@ pub fn render_pane(
                     }
                 }),
             )
-            // Breadcrumb viewport: left-aligned when the path fits, right-anchored (`justify_end`)
-            // when overflowing so the rightmost/current folder segments always remain visible.
+            .on_scroll(cx.listener(
+                move |this, ev: &ScrollEvent, window, cx| {
+                    this.scroll_pane_breadcrumbs(side, ev, window, cx);
+                },
+            ))
+            // Horizontally scrollable breadcrumb viewport: starts pinned to the rightmost/current
+            // folder on navigation (clamped to 0 when the path fits), and lets the user scroll
+            // smoothly left/right with the mouse wheel while hovering the address bar.
             .child(
                 h_flex()
+                    .id((side_tag, 105usize))
                     .min_w_0()
                     .h_full()
-                    .overflow_hidden()
-                    .justify_end()
+                    .overflow_x_scroll()
+                    .track_scroll(&pane_ui.crumb_scroll)
                     .items_center()
                     .gap_0p5()
+                    .on_scroll(cx.listener(
+                        move |this, _: &ScrollEvent, _, cx| {
+                            this.unpin_pane_breadcrumbs(side);
+                            cx.stop_propagation();
+                        },
+                    ))
                     .children(crumbs.into_iter().enumerate().map(|(i, seg)| {
                         let is_last = i == last_idx;
                         let target = seg.target;

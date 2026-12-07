@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,8 +11,8 @@ use futures_util::StreamExt as _;
 use gpui_kit::{
     Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Global,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
-    Pixels, Point, RenderImage, ScrollStrategy, SharedString, Subscription,
-    UniformListScrollHandle, Window, WindowBounds,
+    Pixels, Point, RenderImage, ScrollEvent, ScrollHandle, ScrollStrategy, SharedString,
+    Subscription, UniformListScrollHandle, Window, WindowBounds,
     component::{
         h_flex,
         input::{InputEvent, InputState},
@@ -386,6 +386,9 @@ pub struct TransferJobState {
 /// UI-bound state for a single explorer pane.
 pub struct PaneUiState {
     pub scroll_handle: UniformListScrollHandle,
+    pub crumb_scroll: ScrollHandle,
+    pub crumb_pin_end: Cell<bool>,
+    pub crumb_last_path: RefCell<String>,
     pub address_input: Entity<InputState>,
     pub filter_input: Entity<InputState>,
     pub editing_address: bool,
@@ -1171,6 +1174,9 @@ impl Workspace {
 
         PaneUiState {
             scroll_handle: UniformListScrollHandle::new(),
+            crumb_scroll: ScrollHandle::new(),
+            crumb_pin_end: Cell::new(true),
+            crumb_last_path: RefCell::new(String::new()),
             address_input,
             filter_input,
             editing_address: false,
@@ -3205,6 +3211,55 @@ impl Workspace {
         {
             ui.watcher = Some(watcher);
         }
+    }
+
+    /// Updates `crumb_pin_end` after GPUI's native horizontal scroll listener moves the
+    /// breadcrumb viewport so user scrolling leftward isn't overwritten on repaint while returning
+    /// to the rightmost end automatically re-pins it for future resizes.
+    pub fn unpin_pane_breadcrumbs(&mut self, side: PaneSide) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let ui = tab.pane_ui(side);
+        let max_x: f32 = ui.crumb_scroll.max_offset().x.into();
+        let curr_x: f32 = ui.crumb_scroll.offset().x.into();
+        ui.crumb_pin_end
+            .set(max_x <= 0.5 || curr_x <= -max_x + 0.5);
+    }
+
+    /// Scrolls a pane's breadcrumb viewport horizontally when wheel-scrolling over the empty
+    /// right-side click zone of the address bar.
+    pub fn scroll_pane_breadcrumbs(
+        &mut self,
+        side: PaneSide,
+        ev: &ScrollEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let ui = tab.pane_ui(side);
+        let max_x: f32 = ui.crumb_scroll.max_offset().x.into();
+        if max_x <= 0.5 {
+            return;
+        }
+        let delta = ev.delta.pixel_delta(window.line_height());
+        let raw_x: f32 = delta.x.into();
+        let raw_y: f32 = delta.y.into();
+        let dx = if raw_x.abs() > 0.01 { raw_x } else { raw_y };
+        if dx.abs() <= 0.01 {
+            return;
+        }
+        let curr_x: f32 = ui.crumb_scroll.offset().x.into();
+        let (next_x, pinned_end) = compute_breadcrumb_scroll_offset(curr_x, max_x, dx);
+        ui.crumb_pin_end.set(pinned_end);
+        ui.crumb_scroll.set_offset(Point {
+            x: px(next_x),
+            y: px(0.),
+        });
+        cx.stop_propagation();
+        cx.notify();
     }
 
     pub fn begin_edit_address(
@@ -10001,6 +10056,16 @@ fn compute_column_resize_drag(resize: &ColumnResizeState, dx: f32) -> (u16, u16,
     )
 }
 
+/// Computes the next clamped horizontal scroll offset (`-max_x..=0.0`) and whether the
+/// breadcrumb bar remains pinned to the rightmost (current folder) end.
+fn compute_breadcrumb_scroll_offset(curr_x: f32, max_x: f32, dx: f32) -> (f32, bool) {
+    if max_x <= 0.5 {
+        return (0.0, true);
+    }
+    let next_x = (curr_x + dx).clamp(-max_x, 0.0);
+    (next_x, next_x <= -max_x + 0.5)
+}
+
 /// Wraps a path string in double quotes (`"..."`) matching Windows Explorer's "Copy as path".
 fn quote_path_for_clipboard(raw: &str) -> String {
     if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
@@ -10434,5 +10499,26 @@ mod transfer_drop_tests {
             compute_column_resize_drag(&size_drag, -30.0),
             (516, 164, 144, 76)
         );
+    }
+
+    #[test]
+    fn breadcrumb_wheel_scroll_unpins_left_and_repins_at_right_end() {
+        // Starting pinned at right end (-280px), wheel-up (+80px) scrolls left and unpins.
+        let (x1, pinned1) = compute_breadcrumb_scroll_offset(-280.0, 280.0, 80.0);
+        assert_eq!(x1, -200.0);
+        assert!(!pinned1);
+
+        // Scrolling past left start clamps cleanly at 0.0 and stays unpinned.
+        let (x2, pinned2) = compute_breadcrumb_scroll_offset(x1, 280.0, 500.0);
+        assert_eq!(x2, 0.0);
+        assert!(!pinned2);
+
+        // Scrolling back all the way right clamps at -280.0 and automatically re-pins to end.
+        let (x3, pinned3) = compute_breadcrumb_scroll_offset(x2, 280.0, -400.0);
+        assert_eq!(x3, -280.0);
+        assert!(pinned3);
+
+        // Short paths with no horizontal overflow stay at 0.0 and pinned.
+        assert_eq!(compute_breadcrumb_scroll_offset(0.0, 0.0, 40.0), (0.0, true));
     }
 }
