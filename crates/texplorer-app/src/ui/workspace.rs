@@ -1892,6 +1892,9 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            BgEvent::NativeDrop(drop_ev) => {
+                self.handle_native_drop_event(drop_ev, window, cx);
+            }
             BgEvent::DiskScan { generation, event } => {
                 if generation != self.disk_analyzer.scan_generation {
                     return;

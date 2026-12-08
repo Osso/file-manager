@@ -5,7 +5,7 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
         Icon, IconName, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonCustomVariant, ButtonVariants as _},
+        button::{Button, ButtonVariants as _},
         h_flex,
         scroll::ScrollableElement as _,
         v_flex,
