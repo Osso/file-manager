@@ -6,11 +6,7 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value as TomlVal
 
 /// Generates a clean, commented starter `config.toml` tailored for dotfiles & Linux/Windows ricing.
 pub fn render_starter_config_toml(settings: &AppSettings) -> String {
-    let mut doc = STARTER_TEMPLATE
-        .parse::<DocumentMut>()
-        .expect("built-in starter config.toml must be valid TOML");
-    apply_settings_to_toml_doc(&mut doc, settings);
-    doc.to_string()
+    render_settings_preserving_comments(None, settings)
 }
 
 /// Updates an existing `config.toml` document in-place (preserving user comments and layout)
@@ -69,161 +65,181 @@ fn set_opt_hex(table: &mut Table, key: &str, value: Option<u32>) {
     }
 }
 
-fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
-    // [appearance]
-    {
-        let t = ensure_table(doc, "appearance");
-        t["theme"] = toml_edit::value(s.theme.as_toml_str());
-        t["accent"] = toml_edit::value(s.accent.as_toml_str());
-        set_opt_str(t, "theme_file", &s.theme_file);
-        t["window_backdrop"] = toml_edit::value(s.window_backdrop.as_toml_str());
-        t["backdrop_opacity"] = toml_edit::value(i64::from(s.backdrop_opacity));
-        t["icon_style"] = toml_edit::value(s.icon_style.as_toml_str());
-        t["icon_theme"] = toml_edit::value(s.icon_theme.as_str());
-        set_opt_str(t, "font_family", &s.font_family);
-        set_opt_str(t, "mono_font_family", &s.mono_font_family);
-        t["font_size_px"] = toml_edit::value(i64::from(s.font_size_px));
-        t["mono_font_size_px"] = toml_edit::value(i64::from(s.mono_font_size_px));
-        t["ui_scale_pct"] = toml_edit::value(i64::from(s.ui_scale_pct));
-        t["grid_item_size"] = toml_edit::value(i64::from(s.grid_item_size));
-        t["radius"] = toml_edit::value(i64::from(s.radius));
-        t["row_radius"] = toml_edit::value(i64::from(s.row_radius));
-    }
+fn apply_settings_to_toml_doc(doc: &mut DocumentMut, settings: &AppSettings) {
+    update_appearance(doc, settings);
+    update_colors(doc, settings);
+    update_layout(doc, settings);
+    update_behavior(doc, settings);
+    update_tools(doc, settings);
+    update_scripts(doc, settings);
+}
 
-    // [colors] — only write keys that are actually overridden (preserve commented examples)
-    if !s.colors.is_empty() || doc.contains_key("colors") {
-        let t = ensure_table(doc, "colors");
-        set_opt_hex(t, "bg_base", s.colors.bg_base);
-        set_opt_hex(t, "bg_surface", s.colors.bg_surface);
-        set_opt_hex(t, "bg_elevated", s.colors.bg_elevated);
-        set_opt_hex(t, "bg_hover", s.colors.bg_hover);
-        set_opt_hex(t, "border_subtle", s.colors.border_subtle);
-        set_opt_hex(t, "border", s.colors.border);
-        set_opt_hex(t, "resize_hover", s.colors.resize_hover);
-        set_opt_hex(t, "text_primary", s.colors.text_primary);
-        set_opt_hex(t, "text_secondary", s.colors.text_secondary);
-        set_opt_hex(t, "text_muted", s.colors.text_muted);
-        set_opt_hex(t, "accent", s.colors.accent);
-        set_opt_hex(t, "accent_hover", s.colors.accent_hover);
-        set_opt_hex(t, "accent_active", s.colors.accent_active);
-        set_opt_hex(t, "accent_fg", s.colors.accent_fg);
-        set_opt_hex(t, "status_success", s.colors.status_success);
-        set_opt_hex(t, "status_warning", s.colors.status_warning);
-        set_opt_hex(t, "status_error", s.colors.status_error);
-        set_opt_hex(t, "status_info", s.colors.status_info);
-        set_opt_hex(t, "status_violet", s.colors.status_violet);
-        set_opt_hex(t, "media_video", s.colors.media_video);
-        set_opt_hex(t, "media_audio", s.colors.media_audio);
-        set_opt_hex(t, "syntax_keyword", s.colors.syntax_keyword);
-        set_opt_hex(t, "syntax_string", s.colors.syntax_string);
-        set_opt_hex(t, "syntax_comment", s.colors.syntax_comment);
-        set_opt_hex(t, "syntax_type", s.colors.syntax_type);
-        set_opt_hex(t, "syntax_number", s.colors.syntax_number);
-        set_opt_hex(t, "danger_hover", s.colors.danger_hover);
-        set_opt_hex(t, "danger_active", s.colors.danger_active);
-        set_opt_hex(t, "danger_fg", s.colors.danger_fg);
-    }
+fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
+    let table = ensure_table(doc, "appearance");
+    table["theme"] = toml_edit::value(settings.theme.as_toml_str());
+    table["accent"] = toml_edit::value(settings.accent.as_toml_str());
+    set_opt_str(table, "theme_file", &settings.theme_file);
+    table["window_backdrop"] = toml_edit::value(settings.window_backdrop.as_toml_str());
+    table["backdrop_opacity"] = toml_edit::value(i64::from(settings.backdrop_opacity));
+    table["icon_style"] = toml_edit::value(settings.icon_style.as_toml_str());
+    table["icon_theme"] = toml_edit::value(settings.icon_theme.as_str());
+    set_opt_str(table, "font_family", &settings.font_family);
+    set_opt_str(table, "mono_font_family", &settings.mono_font_family);
+    table["font_size_px"] = toml_edit::value(i64::from(settings.font_size_px));
+    table["mono_font_size_px"] = toml_edit::value(i64::from(settings.mono_font_size_px));
+    table["ui_scale_pct"] = toml_edit::value(i64::from(settings.ui_scale_pct));
+    table["grid_item_size"] = toml_edit::value(i64::from(settings.grid_item_size));
+    table["radius"] = toml_edit::value(i64::from(settings.radius));
+    table["row_radius"] = toml_edit::value(i64::from(settings.row_radius));
+}
 
-    // [layout]
-    {
-        let t = ensure_table(doc, "layout");
-        t["size_unit"] = toml_edit::value(s.size_unit.as_toml_str());
-        t["default_view_mode"] = toml_edit::value(s.default_view_mode.as_toml_str());
-        t["default_group_by"] = toml_edit::value(s.default_group_by.as_toml_str());
-        t["show_tabs"] = toml_edit::value(s.show_tabs);
-        t["show_brand_title"] = toml_edit::value(s.show_brand_title);
-        t["show_hidden_files"] = toml_edit::value(s.show_hidden_files);
-        t["show_file_extensions"] = toml_edit::value(s.show_file_extensions);
-        t["show_sidebar"] = toml_edit::value(s.show_sidebar);
-        t["show_inspector"] = toml_edit::value(s.show_inspector);
-        t["details_col_name"] = toml_edit::value(i64::from(s.details_col_name));
-        t["details_col_modified"] = toml_edit::value(i64::from(s.details_col_modified));
-        t["details_col_type"] = toml_edit::value(i64::from(s.details_col_type));
-        t["details_col_size"] = toml_edit::value(i64::from(s.details_col_size));
-        t["sidebar_section_order"] = toml_str_array(
-            s.sidebar_section_order
-                .iter()
-                .map(|sec| sec.as_toml_str().to_string()),
-        );
-        t["hidden_sidebar_sections"] = toml_str_array(
-            s.hidden_sidebar_sections
-                .iter()
-                .map(|sec| sec.as_toml_str().to_string()),
-        );
-        t["collapsed_sidebar_sections"] = toml_str_array(
-            s.collapsed_sidebar_sections
-                .iter()
-                .map(|sec| sec.as_toml_str().to_string()),
-        );
-        t["quick_access_order"] = toml_str_array(
-            s.quick_access_order
-                .iter()
-                .filter_map(|k| serde_json::to_value(k).ok())
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
-        );
-        t["hidden_quick_access"] = toml_str_array(
-            s.hidden_quick_access
-                .iter()
-                .filter_map(|k| serde_json::to_value(k).ok())
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
-        );
-        t["pinned_folders"] = toml_str_array(
-            s.pinned_folders
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned()),
-        );
+fn update_colors(doc: &mut DocumentMut, settings: &AppSettings) {
+    // Only write keys that are actually overridden (preserve commented examples).
+    if !settings.colors.is_empty() || doc.contains_key("colors") {
+        let table = ensure_table(doc, "colors");
+        set_opt_hex(table, "bg_base", settings.colors.bg_base);
+        set_opt_hex(table, "bg_surface", settings.colors.bg_surface);
+        set_opt_hex(table, "bg_elevated", settings.colors.bg_elevated);
+        set_opt_hex(table, "bg_hover", settings.colors.bg_hover);
+        set_opt_hex(table, "border_subtle", settings.colors.border_subtle);
+        set_opt_hex(table, "border", settings.colors.border);
+        set_opt_hex(table, "resize_hover", settings.colors.resize_hover);
+        set_opt_hex(table, "text_primary", settings.colors.text_primary);
+        set_opt_hex(table, "text_secondary", settings.colors.text_secondary);
+        set_opt_hex(table, "text_muted", settings.colors.text_muted);
+        set_opt_hex(table, "accent", settings.colors.accent);
+        set_opt_hex(table, "accent_hover", settings.colors.accent_hover);
+        set_opt_hex(table, "accent_active", settings.colors.accent_active);
+        set_opt_hex(table, "accent_fg", settings.colors.accent_fg);
+        set_opt_hex(table, "status_success", settings.colors.status_success);
+        set_opt_hex(table, "status_warning", settings.colors.status_warning);
+        set_opt_hex(table, "status_error", settings.colors.status_error);
+        set_opt_hex(table, "status_info", settings.colors.status_info);
+        set_opt_hex(table, "status_violet", settings.colors.status_violet);
+        set_opt_hex(table, "media_video", settings.colors.media_video);
+        set_opt_hex(table, "media_audio", settings.colors.media_audio);
+        set_opt_hex(table, "syntax_keyword", settings.colors.syntax_keyword);
+        set_opt_hex(table, "syntax_string", settings.colors.syntax_string);
+        set_opt_hex(table, "syntax_comment", settings.colors.syntax_comment);
+        set_opt_hex(table, "syntax_type", settings.colors.syntax_type);
+        set_opt_hex(table, "syntax_number", settings.colors.syntax_number);
+        set_opt_hex(table, "danger_hover", settings.colors.danger_hover);
+        set_opt_hex(table, "danger_active", settings.colors.danger_active);
+        set_opt_hex(table, "danger_fg", settings.colors.danger_fg);
     }
+}
 
-    // [behavior]
-    {
-        let t = ensure_table(doc, "behavior");
-        t["calculate_folder_sizes"] = toml_edit::value(s.calculate_folder_sizes);
-        t["use_mft_service"] = toml_edit::value(s.use_mft_service);
-        t["replace_default_explorer"] = toml_edit::value(s.replace_default_explorer);
-        t["intercept_win_e"] = toml_edit::value(s.intercept_win_e);
-        t["win_e_new_window"] = toml_edit::value(s.win_e_new_window);
-        t["keep_running_in_background"] = toml_edit::value(s.keep_running_in_background);
-        t["start_minimized_with_windows"] = toml_edit::value(s.start_minimized_with_windows);
-        t["native_context_menu_default"] = toml_edit::value(s.native_context_menu_default);
-        t["restore_tabs_on_startup"] = toml_edit::value(s.restore_tabs_on_startup);
-        t["sync_gtk_bookmarks"] = toml_edit::value(s.sync_gtk_bookmarks);
-    }
+fn update_layout(doc: &mut DocumentMut, settings: &AppSettings) {
+    let table = ensure_table(doc, "layout");
+    table["size_unit"] = toml_edit::value(settings.size_unit.as_toml_str());
+    table["default_view_mode"] = toml_edit::value(settings.default_view_mode.as_toml_str());
+    table["default_group_by"] = toml_edit::value(settings.default_group_by.as_toml_str());
+    table["show_tabs"] = toml_edit::value(settings.show_tabs);
+    table["show_brand_title"] = toml_edit::value(settings.show_brand_title);
+    table["show_hidden_files"] = toml_edit::value(settings.show_hidden_files);
+    table["show_file_extensions"] = toml_edit::value(settings.show_file_extensions);
+    table["show_sidebar"] = toml_edit::value(settings.show_sidebar);
+    table["show_inspector"] = toml_edit::value(settings.show_inspector);
+    table["details_col_name"] = toml_edit::value(i64::from(settings.details_col_name));
+    table["details_col_modified"] = toml_edit::value(i64::from(settings.details_col_modified));
+    table["details_col_type"] = toml_edit::value(i64::from(settings.details_col_type));
+    table["details_col_size"] = toml_edit::value(i64::from(settings.details_col_size));
+    update_sidebar_layout(table, settings);
+}
 
-    // [tools]
-    {
-        let t = ensure_table(doc, "tools");
-        t["terminal_command"] = toml_edit::value(s.terminal_command.as_str());
-        t["editor_command"] = toml_edit::value(s.editor_command.as_str());
-        t["quicklook_video_muted"] = toml_edit::value(s.quicklook_video_muted);
-        t["quicklook_video_volume"] = toml_edit::value(i64::from(s.quicklook_video_volume));
-    }
+fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
+    table["sidebar_section_order"] = toml_str_array(
+        settings
+            .sidebar_section_order
+            .iter()
+            .map(|sec| sec.as_toml_str().to_string()),
+    );
+    table["hidden_sidebar_sections"] = toml_str_array(
+        settings
+            .hidden_sidebar_sections
+            .iter()
+            .map(|sec| sec.as_toml_str().to_string()),
+    );
+    table["collapsed_sidebar_sections"] = toml_str_array(
+        settings
+            .collapsed_sidebar_sections
+            .iter()
+            .map(|sec| sec.as_toml_str().to_string()),
+    );
+    table["quick_access_order"] = toml_str_array(
+        settings
+            .quick_access_order
+            .iter()
+            .filter_map(|k| serde_json::to_value(k).ok())
+            .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
+    );
+    table["hidden_quick_access"] = toml_str_array(
+        settings
+            .hidden_quick_access
+            .iter()
+            .filter_map(|k| serde_json::to_value(k).ok())
+            .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
+    );
+    table["pinned_folders"] = toml_str_array(
+        settings
+            .pinned_folders
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned()),
+    );
+}
 
-    // [[scripts]]
-    if s.scripts.is_empty() {
+fn update_behavior(doc: &mut DocumentMut, settings: &AppSettings) {
+    let table = ensure_table(doc, "behavior");
+    table["calculate_folder_sizes"] = toml_edit::value(settings.calculate_folder_sizes);
+    table["use_mft_service"] = toml_edit::value(settings.use_mft_service);
+    table["replace_default_explorer"] = toml_edit::value(settings.replace_default_explorer);
+    table["intercept_win_e"] = toml_edit::value(settings.intercept_win_e);
+    table["win_e_new_window"] = toml_edit::value(settings.win_e_new_window);
+    table["keep_running_in_background"] = toml_edit::value(settings.keep_running_in_background);
+    table["start_minimized_with_windows"] = toml_edit::value(settings.start_minimized_with_windows);
+    table["native_context_menu_default"] = toml_edit::value(settings.native_context_menu_default);
+    table["restore_tabs_on_startup"] = toml_edit::value(settings.restore_tabs_on_startup);
+    table["sync_gtk_bookmarks"] = toml_edit::value(settings.sync_gtk_bookmarks);
+}
+
+fn update_tools(doc: &mut DocumentMut, settings: &AppSettings) {
+    let table = ensure_table(doc, "tools");
+    table["terminal_command"] = toml_edit::value(settings.terminal_command.as_str());
+    table["editor_command"] = toml_edit::value(settings.editor_command.as_str());
+    table["quicklook_video_muted"] = toml_edit::value(settings.quicklook_video_muted);
+    table["quicklook_video_volume"] = toml_edit::value(i64::from(settings.quicklook_video_volume));
+}
+
+fn update_scripts(doc: &mut DocumentMut, settings: &AppSettings) {
+    if settings.scripts.is_empty() {
         doc.remove("scripts");
-    } else {
-        let mut arr = ArrayOfTables::new();
-        for sc in &s.scripts {
-            let mut tbl = Table::new();
-            tbl["name"] = toml_edit::value(sc.name.as_str());
-            tbl["command"] = toml_edit::value(sc.command.as_str());
-            if !sc.args.is_empty() {
-                tbl["args"] = toml_str_array(sc.args.iter().cloned());
-            }
-            if !sc.extensions.is_empty() {
-                tbl["extensions"] = toml_str_array(sc.extensions.iter().cloned());
-            }
-            tbl["target"] = toml_edit::value(sc.target.as_toml_str());
-            if sc.terminal {
-                tbl["terminal"] = toml_edit::value(true);
-            }
-            if sc.confirm {
-                tbl["confirm"] = toml_edit::value(true);
-            }
-            arr.push(tbl);
-        }
-        doc["scripts"] = Item::ArrayOfTables(arr);
+        return;
     }
+    let mut scripts = ArrayOfTables::new();
+    for script in &settings.scripts {
+        scripts.push(render_script_table(script));
+    }
+    doc["scripts"] = Item::ArrayOfTables(scripts);
+}
+
+fn render_script_table(script: &super::CustomScript) -> Table {
+    let mut table = Table::new();
+    table["name"] = toml_edit::value(script.name.as_str());
+    table["command"] = toml_edit::value(script.command.as_str());
+    if !script.args.is_empty() {
+        table["args"] = toml_str_array(script.args.iter().cloned());
+    }
+    if !script.extensions.is_empty() {
+        table["extensions"] = toml_str_array(script.extensions.iter().cloned());
+    }
+    table["target"] = toml_edit::value(script.target.as_toml_str());
+    if script.terminal {
+        table["terminal"] = toml_edit::value(true);
+    }
+    if script.confirm {
+        table["confirm"] = toml_edit::value(true);
+    }
+    table
 }
 
 #[cfg(test)]

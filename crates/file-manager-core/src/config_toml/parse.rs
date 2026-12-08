@@ -148,326 +148,249 @@ struct TomlTools {
 pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     let doc: TomlConfigDocument =
         toml::from_str(raw).map_err(|e| format!("TOML syntax error: {e}"))?;
-    let mut s = AppSettings::default();
+    let defaults = AppSettings::default();
+    // Sectioned keys take precedence over flat top-level keys.
+    let appearance = doc.appearance.unwrap_or_default();
+    let layout = doc.layout.unwrap_or_default();
+    let behavior = doc.behavior.unwrap_or_default();
+    let tools = doc.tools.unwrap_or_default();
+    let mut settings = AppSettings {
+        theme: appearance.theme.or(doc.theme).unwrap_or(defaults.theme),
+        accent: appearance.accent.or(doc.accent).unwrap_or(defaults.accent),
+        theme_file: appearance
+            .theme_file
+            .or(doc.theme_file)
+            .map(nonblank_string)
+            .unwrap_or(defaults.theme_file),
+        window_backdrop: appearance
+            .window_backdrop
+            .or(doc.window_backdrop)
+            .unwrap_or(defaults.window_backdrop),
+        backdrop_opacity: appearance
+            .backdrop_opacity
+            .or(doc.backdrop_opacity)
+            .unwrap_or(defaults.backdrop_opacity),
+        icon_style: appearance
+            .icon_style
+            .or(doc.icon_style)
+            .unwrap_or(defaults.icon_style),
+        icon_theme: appearance
+            .icon_theme
+            .or(doc.icon_theme)
+            .unwrap_or(defaults.icon_theme),
+        font_family: appearance
+            .font_family
+            .or(doc.font_family)
+            .map(nonblank_string)
+            .unwrap_or(defaults.font_family),
+        mono_font_family: appearance
+            .mono_font_family
+            .or(doc.mono_font_family)
+            .map(nonblank_string)
+            .unwrap_or(defaults.mono_font_family),
+        font_size_px: appearance
+            .font_size_px
+            .or(doc.font_size_px)
+            .unwrap_or(defaults.font_size_px),
+        mono_font_size_px: appearance
+            .mono_font_size_px
+            .or(doc.mono_font_size_px)
+            .unwrap_or(defaults.mono_font_size_px),
+        ui_scale_pct: appearance
+            .ui_scale_pct
+            .or(doc.ui_scale_pct)
+            .unwrap_or(defaults.ui_scale_pct),
+        grid_item_size: appearance
+            .grid_item_size
+            .or(doc.grid_item_size)
+            .unwrap_or(defaults.grid_item_size),
+        radius: appearance.radius.or(doc.radius).unwrap_or(defaults.radius),
+        row_radius: appearance
+            .row_radius
+            .or(doc.row_radius)
+            .unwrap_or(defaults.row_radius),
+        size_unit: layout
+            .size_unit
+            .or(doc.size_unit)
+            .unwrap_or(defaults.size_unit),
+        default_view_mode: layout
+            .default_view_mode
+            .or(doc.default_view_mode)
+            .unwrap_or(defaults.default_view_mode),
+        default_group_by: layout
+            .default_group_by
+            .or(doc.default_group_by)
+            .unwrap_or(defaults.default_group_by),
+        show_tabs: layout
+            .show_tabs
+            .or(doc.show_tabs)
+            .unwrap_or(defaults.show_tabs),
+        show_brand_title: layout
+            .show_brand_title
+            .or(doc.show_brand_title)
+            .unwrap_or(defaults.show_brand_title),
+        show_hidden_files: layout
+            .show_hidden_files
+            .or(doc.show_hidden_files)
+            .unwrap_or(defaults.show_hidden_files),
+        show_file_extensions: layout
+            .show_file_extensions
+            .or(doc.show_file_extensions)
+            .unwrap_or(defaults.show_file_extensions),
+        show_sidebar: layout
+            .show_sidebar
+            .or(doc.show_sidebar)
+            .unwrap_or(defaults.show_sidebar),
+        show_inspector: layout
+            .show_inspector
+            .or(doc.show_inspector)
+            .unwrap_or(defaults.show_inspector),
+        sidebar_section_order: layout
+            .sidebar_section_order
+            .or(doc.sidebar_section_order)
+            .unwrap_or(defaults.sidebar_section_order),
+        hidden_sidebar_sections: layout
+            .hidden_sidebar_sections
+            .or(doc.hidden_sidebar_sections)
+            .unwrap_or(defaults.hidden_sidebar_sections),
+        collapsed_sidebar_sections: layout
+            .collapsed_sidebar_sections
+            .or(doc.collapsed_sidebar_sections)
+            .unwrap_or(defaults.collapsed_sidebar_sections),
+        quick_access_order: layout
+            .quick_access_order
+            .or(doc.quick_access_order)
+            .unwrap_or(defaults.quick_access_order),
+        hidden_quick_access: layout
+            .hidden_quick_access
+            .or(doc.hidden_quick_access)
+            .unwrap_or(defaults.hidden_quick_access),
+        pinned_folders: layout
+            .pinned_folders
+            .or(doc.pinned_folders)
+            .unwrap_or(defaults.pinned_folders),
+        details_col_name: layout
+            .details_col_name
+            .or(doc.details_col_name)
+            .unwrap_or(defaults.details_col_name),
+        details_col_modified: layout
+            .details_col_modified
+            .or(doc.details_col_modified)
+            .unwrap_or(defaults.details_col_modified),
+        details_col_type: layout
+            .details_col_type
+            .or(doc.details_col_type)
+            .unwrap_or(defaults.details_col_type),
+        details_col_size: layout
+            .details_col_size
+            .or(doc.details_col_size)
+            .unwrap_or(defaults.details_col_size),
+        calculate_folder_sizes: behavior
+            .calculate_folder_sizes
+            .or(doc.calculate_folder_sizes)
+            .unwrap_or(defaults.calculate_folder_sizes),
+        use_mft_service: behavior
+            .use_mft_service
+            .or(doc.use_mft_service)
+            .unwrap_or(defaults.use_mft_service),
+        replace_default_explorer: behavior
+            .replace_default_explorer
+            .or(doc.replace_default_explorer)
+            .unwrap_or(defaults.replace_default_explorer),
+        intercept_win_e: behavior
+            .intercept_win_e
+            .or(doc.intercept_win_e)
+            .unwrap_or(defaults.intercept_win_e),
+        win_e_new_window: behavior
+            .win_e_new_window
+            .or(doc.win_e_new_window)
+            .unwrap_or(defaults.win_e_new_window),
+        keep_running_in_background: behavior
+            .keep_running_in_background
+            .or(doc.keep_running_in_background)
+            .unwrap_or(defaults.keep_running_in_background),
+        start_minimized_with_windows: behavior
+            .start_minimized_with_windows
+            .or(doc.start_minimized_with_windows)
+            .unwrap_or(defaults.start_minimized_with_windows),
+        native_context_menu_default: behavior
+            .native_context_menu_default
+            .or(doc.native_context_menu_default)
+            .unwrap_or(defaults.native_context_menu_default),
+        restore_tabs_on_startup: behavior
+            .restore_tabs_on_startup
+            .or(doc.restore_tabs_on_startup)
+            .unwrap_or(defaults.restore_tabs_on_startup),
+        sync_gtk_bookmarks: behavior
+            .sync_gtk_bookmarks
+            .or(doc.sync_gtk_bookmarks)
+            .unwrap_or(defaults.sync_gtk_bookmarks),
+        terminal_command: tools
+            .terminal_command
+            .or(doc.terminal_command)
+            .unwrap_or(defaults.terminal_command),
+        editor_command: tools
+            .editor_command
+            .or(doc.editor_command)
+            .unwrap_or(defaults.editor_command),
+        quicklook_video_muted: tools
+            .quicklook_video_muted
+            .or(doc.quicklook_video_muted)
+            .unwrap_or(defaults.quicklook_video_muted),
+        quicklook_video_volume: tools
+            .quicklook_video_volume
+            .or(doc.quicklook_video_volume)
+            .unwrap_or(defaults.quicklook_video_volume),
+        colors: doc.colors.unwrap_or(defaults.colors),
+        scripts: doc.scripts.unwrap_or(defaults.scripts),
+    };
+    settings.clamp_values();
+    Ok(settings)
+}
 
-    // Flat top-level keys first (lowest precedence)
-    if let Some(v) = doc.theme {
-        s.theme = v;
-    }
-    if let Some(v) = doc.accent {
-        s.accent = v;
-    }
-    if let Some(v) = doc.theme_file {
-        s.theme_file = (!v.trim().is_empty()).then_some(v);
-    }
-    if let Some(v) = doc.window_backdrop {
-        s.window_backdrop = v;
-    }
-    if let Some(v) = doc.backdrop_opacity {
-        s.backdrop_opacity = v;
-    }
-    if let Some(v) = doc.icon_style {
-        s.icon_style = v;
-    }
-    if let Some(v) = doc.icon_theme {
-        s.icon_theme = v;
-    }
-    if let Some(v) = doc.font_family {
-        s.font_family = (!v.trim().is_empty()).then_some(v);
-    }
-    if let Some(v) = doc.mono_font_family {
-        s.mono_font_family = (!v.trim().is_empty()).then_some(v);
-    }
-    if let Some(v) = doc.font_size_px {
-        s.font_size_px = v;
-    }
-    if let Some(v) = doc.mono_font_size_px {
-        s.mono_font_size_px = v;
-    }
-    if let Some(v) = doc.ui_scale_pct {
-        s.ui_scale_pct = v;
-    }
-    if let Some(v) = doc.grid_item_size {
-        s.grid_item_size = v;
-    }
-    if let Some(v) = doc.radius {
-        s.radius = v;
-    }
-    if let Some(v) = doc.row_radius {
-        s.row_radius = v;
-    }
-    if let Some(v) = doc.size_unit {
-        s.size_unit = v;
-    }
-    if let Some(v) = doc.default_view_mode {
-        s.default_view_mode = v;
-    }
-    if let Some(v) = doc.default_group_by {
-        s.default_group_by = v;
-    }
-    if let Some(v) = doc.show_tabs {
-        s.show_tabs = v;
-    }
-    if let Some(v) = doc.show_brand_title {
-        s.show_brand_title = v;
-    }
-    if let Some(v) = doc.show_hidden_files {
-        s.show_hidden_files = v;
-    }
-    if let Some(v) = doc.show_file_extensions {
-        s.show_file_extensions = v;
-    }
-    if let Some(v) = doc.show_sidebar {
-        s.show_sidebar = v;
-    }
-    if let Some(v) = doc.show_inspector {
-        s.show_inspector = v;
-    }
-    if let Some(v) = doc.calculate_folder_sizes {
-        s.calculate_folder_sizes = v;
-    }
-    if let Some(v) = doc.use_mft_service {
-        s.use_mft_service = v;
-    }
-    if let Some(v) = doc.replace_default_explorer {
-        s.replace_default_explorer = v;
-    }
-    if let Some(v) = doc.intercept_win_e {
-        s.intercept_win_e = v;
-    }
-    if let Some(v) = doc.win_e_new_window {
-        s.win_e_new_window = v;
-    }
-    if let Some(v) = doc.keep_running_in_background {
-        s.keep_running_in_background = v;
-    }
-    if let Some(v) = doc.start_minimized_with_windows {
-        s.start_minimized_with_windows = v;
-    }
-    if let Some(v) = doc.native_context_menu_default {
-        s.native_context_menu_default = v;
-    }
-    if let Some(v) = doc.restore_tabs_on_startup {
-        s.restore_tabs_on_startup = v;
-    }
-    if let Some(v) = doc.sync_gtk_bookmarks {
-        s.sync_gtk_bookmarks = v;
-    }
-    if let Some(v) = doc.sidebar_section_order {
-        s.sidebar_section_order = v;
-    }
-    if let Some(v) = doc.hidden_sidebar_sections {
-        s.hidden_sidebar_sections = v;
-    }
-    if let Some(v) = doc.collapsed_sidebar_sections {
-        s.collapsed_sidebar_sections = v;
-    }
-    if let Some(v) = doc.quick_access_order {
-        s.quick_access_order = v;
-    }
-    if let Some(v) = doc.hidden_quick_access {
-        s.hidden_quick_access = v;
-    }
-    if let Some(v) = doc.pinned_folders {
-        s.pinned_folders = v;
-    }
-    if let Some(v) = doc.details_col_name {
-        s.details_col_name = v;
-    }
-    if let Some(v) = doc.details_col_modified {
-        s.details_col_modified = v;
-    }
-    if let Some(v) = doc.details_col_type {
-        s.details_col_type = v;
-    }
-    if let Some(v) = doc.details_col_size {
-        s.details_col_size = v;
-    }
-    if let Some(v) = doc.quicklook_video_muted {
-        s.quicklook_video_muted = v;
-    }
-    if let Some(v) = doc.quicklook_video_volume {
-        s.quicklook_video_volume = v;
-    }
-    if let Some(v) = doc.terminal_command {
-        s.terminal_command = v;
-    }
-    if let Some(v) = doc.editor_command {
-        s.editor_command = v;
-    }
-
-    // Sectioned keys override flat keys
-    if let Some(a) = doc.appearance {
-        if let Some(v) = a.theme {
-            s.theme = v;
-        }
-        if let Some(v) = a.accent {
-            s.accent = v;
-        }
-        if let Some(v) = a.theme_file {
-            s.theme_file = (!v.trim().is_empty()).then_some(v);
-        }
-        if let Some(v) = a.window_backdrop {
-            s.window_backdrop = v;
-        }
-        if let Some(v) = a.backdrop_opacity {
-            s.backdrop_opacity = v;
-        }
-        if let Some(v) = a.icon_style {
-            s.icon_style = v;
-        }
-        if let Some(v) = a.icon_theme {
-            s.icon_theme = v;
-        }
-        if let Some(v) = a.font_family {
-            s.font_family = (!v.trim().is_empty()).then_some(v);
-        }
-        if let Some(v) = a.mono_font_family {
-            s.mono_font_family = (!v.trim().is_empty()).then_some(v);
-        }
-        if let Some(v) = a.font_size_px {
-            s.font_size_px = v;
-        }
-        if let Some(v) = a.mono_font_size_px {
-            s.mono_font_size_px = v;
-        }
-        if let Some(v) = a.ui_scale_pct {
-            s.ui_scale_pct = v;
-        }
-        if let Some(v) = a.grid_item_size {
-            s.grid_item_size = v;
-        }
-        if let Some(v) = a.radius {
-            s.radius = v;
-        }
-        if let Some(v) = a.row_radius {
-            s.row_radius = v;
-        }
-    }
-
-    if let Some(c) = doc.colors {
-        s.colors = c;
-    }
-
-    if let Some(l) = doc.layout {
-        if let Some(v) = l.size_unit {
-            s.size_unit = v;
-        }
-        if let Some(v) = l.default_view_mode {
-            s.default_view_mode = v;
-        }
-        if let Some(v) = l.default_group_by {
-            s.default_group_by = v;
-        }
-        if let Some(v) = l.show_tabs {
-            s.show_tabs = v;
-        }
-        if let Some(v) = l.show_brand_title {
-            s.show_brand_title = v;
-        }
-        if let Some(v) = l.show_hidden_files {
-            s.show_hidden_files = v;
-        }
-        if let Some(v) = l.show_file_extensions {
-            s.show_file_extensions = v;
-        }
-        if let Some(v) = l.show_sidebar {
-            s.show_sidebar = v;
-        }
-        if let Some(v) = l.show_inspector {
-            s.show_inspector = v;
-        }
-        if let Some(v) = l.sidebar_section_order {
-            s.sidebar_section_order = v;
-        }
-        if let Some(v) = l.hidden_sidebar_sections {
-            s.hidden_sidebar_sections = v;
-        }
-        if let Some(v) = l.collapsed_sidebar_sections {
-            s.collapsed_sidebar_sections = v;
-        }
-        if let Some(v) = l.quick_access_order {
-            s.quick_access_order = v;
-        }
-        if let Some(v) = l.hidden_quick_access {
-            s.hidden_quick_access = v;
-        }
-        if let Some(v) = l.pinned_folders {
-            s.pinned_folders = v;
-        }
-        if let Some(v) = l.details_col_name {
-            s.details_col_name = v;
-        }
-        if let Some(v) = l.details_col_modified {
-            s.details_col_modified = v;
-        }
-        if let Some(v) = l.details_col_type {
-            s.details_col_type = v;
-        }
-        if let Some(v) = l.details_col_size {
-            s.details_col_size = v;
-        }
-    }
-
-    if let Some(b) = doc.behavior {
-        if let Some(v) = b.calculate_folder_sizes {
-            s.calculate_folder_sizes = v;
-        }
-        if let Some(v) = b.use_mft_service {
-            s.use_mft_service = v;
-        }
-        if let Some(v) = b.replace_default_explorer {
-            s.replace_default_explorer = v;
-        }
-        if let Some(v) = b.intercept_win_e {
-            s.intercept_win_e = v;
-        }
-        if let Some(v) = b.win_e_new_window {
-            s.win_e_new_window = v;
-        }
-        if let Some(v) = b.keep_running_in_background {
-            s.keep_running_in_background = v;
-        }
-        if let Some(v) = b.start_minimized_with_windows {
-            s.start_minimized_with_windows = v;
-        }
-        if let Some(v) = b.native_context_menu_default {
-            s.native_context_menu_default = v;
-        }
-        if let Some(v) = b.restore_tabs_on_startup {
-            s.restore_tabs_on_startup = v;
-        }
-        if let Some(v) = b.sync_gtk_bookmarks {
-            s.sync_gtk_bookmarks = v;
-        }
-    }
-
-    if let Some(t) = doc.tools {
-        if let Some(v) = t.terminal_command {
-            s.terminal_command = v;
-        }
-        if let Some(v) = t.editor_command {
-            s.editor_command = v;
-        }
-        if let Some(v) = t.quicklook_video_muted {
-            s.quicklook_video_muted = v;
-        }
-        if let Some(v) = t.quicklook_video_volume {
-            s.quicklook_video_volume = v;
-        }
-    }
-
-    if let Some(scripts) = doc.scripts {
-        s.scripts = scripts;
-    }
-
-    s.clamp_values();
-    Ok(s)
+fn nonblank_string(value: String) -> Option<String> {
+    (!value.trim().is_empty()).then_some(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sectioned_values_override_flat_keys_before_clamping() {
+        let raw = r#"
+theme = "files_light"
+font_family = "Inter"
+mono_font_family = "Mono"
+font_size_px = 16
+show_hidden_files = true
+show_tabs = false
+use_mft_service = false
+terminal_command = "kitty"
+quicklook_video_volume = 15
+
+[appearance]
+font_family = "  "
+font_size = 250
+[layout]
+show_hidden_files = false
+[behavior]
+use_mft_service = true
+[tools]
+quicklook_video_volume = 200
+"#;
+        let settings = parse_config_toml(raw).unwrap();
+        assert_eq!(settings.theme, ThemePreset::FilesLight);
+        assert_eq!(settings.font_family, None);
+        assert_eq!(settings.mono_font_family.as_deref(), Some("Mono"));
+        assert_eq!(settings.font_size_px, 24);
+        assert!(!settings.show_hidden_files);
+        assert!(!settings.show_tabs);
+        assert!(settings.use_mft_service);
+        assert_eq!(settings.terminal_command, "kitty");
+        assert_eq!(settings.quicklook_video_volume, 100);
+        assert_eq!(settings.radius, AppSettings::default().radius);
+    }
 
     #[test]
     fn parses_sectioned_config_toml_with_colors_and_scripts() {
