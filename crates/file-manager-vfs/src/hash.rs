@@ -87,11 +87,12 @@ mod tests {
     fn computes_and_verifies_sha256_and_md5() {
         let tmp =
             std::env::temp_dir().join(format!("file_manager_hash_test_{}.txt", std::process::id()));
-        std::fs::write(&tmp, b"hello file-manager").unwrap();
+        let content = b"hello file-manager";
+        std::fs::write(&tmp, content).unwrap();
 
         let cancel = AtomicBool::new(false);
         let hashes = compute_file_hashes(&tmp, &cancel).unwrap();
-        assert_eq!(hashes.bytes_hashed, 15);
+        assert_eq!(hashes.bytes_hashed, content.len() as u64);
         assert_eq!(hashes.sha256.len(), 64);
         assert_eq!(hashes.md5.len(), 32);
 

@@ -915,7 +915,7 @@ MimeType=text/plain;text/x-rust;application/json;
     #[test]
     fn parses_gtk_bookmarks_with_percent_encoding_and_labels() {
         let raw = r#"
-file:///home/arch/Projects/File Manager
+file:///home/arch/Projects/file-manager
 file:///home/arch/My%20Docs Personal Docs
 file://localhost/mnt/data Data Drive
 sftp://user@host/srv IgnoredRemote
@@ -925,8 +925,8 @@ sftp://user@host/srv IgnoredRemote
         assert_eq!(
             parsed[0],
             (
-                "File Manager".to_string(),
-                PathBuf::from("/home/arch/Projects/File Manager")
+                "file-manager".to_string(),
+                PathBuf::from("/home/arch/Projects/file-manager")
             )
         );
         assert_eq!(
