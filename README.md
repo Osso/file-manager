@@ -1,6 +1,6 @@
-# TExplorer
+# file-manager
 
-TExplorer is a Linux-focused fork of [Textic/TExplorer](https://github.com/Textic/TExplorer), licensed under the [MIT License](LICENSE). It is a Rust file explorer built with GPUI. Its default local view uses keyboard-driven Miller columns: parent directory, current directory, and preview.
+file-manager is a Linux-focused file explorer derived from [Textic/TExplorer](https://github.com/Textic/TExplorer), licensed under the [MIT License](LICENSE). It is a Rust file explorer built with GPUI. Its default local view uses keyboard-driven Miller columns: parent directory, current directory, and preview.
 
 This fork has no release downloads. Build it from source on Linux. Windows code remains in the workspace, but this fork does not target or verify Windows.
 
@@ -26,11 +26,11 @@ sudo apt-get update && sudo apt-get install -y \
 From the repository root:
 
 ```bash
-cargo run -p texplorer-app
-cargo build --release -p texplorer-app --locked
+cargo run -p file-manager-app
+cargo build --release -p file-manager-app --locked
 ```
 
-The release binary is `target/release/texplorer`.
+The release binary is `target/release/file-manager`.
 
 ## Keyboard shortcuts
 
@@ -69,7 +69,7 @@ Other workspace shortcuts:
 
 ## Configuration
 
-On Linux, settings are stored in `~/.config/texplorer/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Executable scripts can be placed in its `scripts` directory. Settings reload when the file changes.
+On Linux, settings are stored in `~/.config/file-manager/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Executable scripts can be placed in its `scripts` directory. Settings reload when the file changes.
 
 ```toml
 [layout]
@@ -88,14 +88,14 @@ The Cargo workspace has eight crates:
 
 | Crate | Responsibility |
 | :--- | :--- |
-| [`texplorer-app`](crates/texplorer-app) | GPUI application, views, and previews |
-| [`texplorer-core`](crates/texplorer-core) | File and pane models, settings, and session state |
-| [`texplorer-platform`](crates/texplorer-platform) | Platform integration |
-| [`texplorer-vfs`](crates/texplorer-vfs) | Local and archive filesystem operations, search, and hashing |
-| [`texplorer-ops`](crates/texplorer-ops) | File operations, transfer queue, and undo/redo |
-| [`texplorer-disk`](crates/texplorer-disk) | Disk scanning and treemap data |
-| [`texplorer-mft`](crates/texplorer-mft) | Windows NTFS index and query support |
-| [`texplorer-service`](crates/texplorer-service) | Windows NTFS index service |
+| [`file-manager-app`](crates/file-manager-app) | GPUI application, views, and previews |
+| [`file-manager-core`](crates/file-manager-core) | File and pane models, settings, and session state |
+| [`file-manager-platform`](crates/file-manager-platform) | Platform integration |
+| [`file-manager-vfs`](crates/file-manager-vfs) | Local and archive filesystem operations, search, and hashing |
+| [`file-manager-ops`](crates/file-manager-ops) | File operations, transfer queue, and undo/redo |
+| [`file-manager-disk`](crates/file-manager-disk) | Disk scanning and treemap data |
+| [`file-manager-mft`](crates/file-manager-mft) | Windows NTFS index and query support |
+| [`file-manager-service`](crates/file-manager-service) | Windows NTFS index service |
 
 ## License
 

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=File Manager
+GenericName=File Manager
+Comment=Keyboard-driven Miller-columns file explorer with disk space analyzer
+Exec=file-manager %F
+Icon=file-manager
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+Keywords=file;manager;explorer;disk;analyzer;
+StartupNotify=true
+StartupWMClass=io.osso.file-manager

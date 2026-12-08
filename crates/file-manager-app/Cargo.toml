@@ -1,0 +1,33 @@
+[package]
+name = "file-manager-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Keyboard-driven Miller-columns file explorer for Linux built with Rust and GPUI-Kit"
+default-run = "file-manager"
+
+[[bin]]
+name = "file-manager"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+dirs.workspace = true
+futures-channel.workspace = true
+futures-util.workspace = true
+gpui-kit.workspace = true
+image.workspace = true
+raw-window-handle = "0.6"
+smallvec.workspace = true
+file-manager-core = { path = "../file-manager-core" }
+file-manager-disk = { path = "../file-manager-disk" }
+file-manager-mft = { path = "../file-manager-mft" }
+file-manager-ops = { path = "../file-manager-ops" }
+file-manager-platform = { path = "../file-manager-platform" }
+file-manager-vfs = { path = "../file-manager-vfs" }
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+tauri-winres = "0.3"

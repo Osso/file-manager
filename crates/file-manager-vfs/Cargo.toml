@@ -1,0 +1,24 @@
+[package]
+name = "file-manager-vfs"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Virtual File System layer for File Manager (local directories, Home, archives, checksums, hybrid search, background folder sizes)"
+
+[dependencies]
+flate2.workspace = true
+md-5.workspace = true
+rayon.workspace = true
+sevenz-rust.workspace = true
+sha2.workspace = true
+tar.workspace = true
+file-manager-core = { path = "../file-manager-core" }
+file-manager-mft = { path = "../file-manager-mft" }
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+] }

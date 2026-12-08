@@ -26,16 +26,16 @@ fi
 STAGE_TAR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_TAR" "${STAGE_DEB:-}"' EXIT
 
-PKG_DIR="$STAGE_TAR/texplorer-${TAG}-linux-x86_64"
+PKG_DIR="$STAGE_TAR/file-manager-${TAG}-linux-x86_64"
 mkdir -p "$PKG_DIR"
-install -m 0755 "$BINARY_PATH" "$PKG_DIR/texplorer"
+install -m 0755 "$BINARY_PATH" "$PKG_DIR/file-manager"
 install -m 0644 "$ROOT_DIR/README.md" "$PKG_DIR/README.md"
-install -m 0644 "$ROOT_DIR/assets/texplorer.png" "$PKG_DIR/texplorer.png"
-install -m 0644 "$ROOT_DIR/assets/texplorer.svg" "$PKG_DIR/texplorer.svg"
-install -m 0644 "$SCRIPT_DIR/texplorer.desktop" "$PKG_DIR/texplorer.desktop"
+install -m 0644 "$ROOT_DIR/assets/file-manager.png" "$PKG_DIR/file-manager.png"
+install -m 0644 "$ROOT_DIR/assets/file-manager.svg" "$PKG_DIR/file-manager.svg"
+install -m 0644 "$SCRIPT_DIR/io.osso.file-manager.desktop" "$PKG_DIR/io.osso.file-manager.desktop"
 
-TAR_OUT="$OUT_ABS/texplorer-${TAG}-linux-x86_64.tar.gz"
-tar -C "$STAGE_TAR" -czf "$TAR_OUT" "texplorer-${TAG}-linux-x86_64"
+TAR_OUT="$OUT_ABS/file-manager-${TAG}-linux-x86_64.tar.gz"
+tar -C "$STAGE_TAR" -czf "$TAR_OUT" "file-manager-${TAG}-linux-x86_64"
 echo "Created $TAR_OUT"
 
 # 2. Build Debian/Ubuntu .deb package
@@ -46,25 +46,24 @@ mkdir -p \
   "$STAGE_DEB/usr/share/applications" \
   "$STAGE_DEB/usr/share/icons/hicolor/256x256/apps" \
   "$STAGE_DEB/usr/share/icons/hicolor/scalable/apps" \
-  "$STAGE_DEB/usr/share/doc/texplorer"
+  "$STAGE_DEB/usr/share/doc/file-manager"
 
-install -m 0755 "$BINARY_PATH" "$STAGE_DEB/usr/bin/texplorer"
-install -m 0644 "$SCRIPT_DIR/texplorer.desktop" "$STAGE_DEB/usr/share/applications/texplorer.desktop"
-install -m 0644 "$ROOT_DIR/assets/texplorer.png" "$STAGE_DEB/usr/share/icons/hicolor/256x256/apps/texplorer.png"
-install -m 0644 "$ROOT_DIR/assets/texplorer.svg" "$STAGE_DEB/usr/share/icons/hicolor/scalable/apps/texplorer.svg"
-install -m 0644 "$ROOT_DIR/LICENSE" "$STAGE_DEB/usr/share/doc/texplorer/copyright"
+install -m 0755 "$BINARY_PATH" "$STAGE_DEB/usr/bin/file-manager"
+install -m 0644 "$SCRIPT_DIR/io.osso.file-manager.desktop" "$STAGE_DEB/usr/share/applications/io.osso.file-manager.desktop"
+install -m 0644 "$ROOT_DIR/assets/file-manager.png" "$STAGE_DEB/usr/share/icons/hicolor/256x256/apps/file-manager.png"
+install -m 0644 "$ROOT_DIR/assets/file-manager.svg" "$STAGE_DEB/usr/share/icons/hicolor/scalable/apps/file-manager.svg"
+install -m 0644 "$ROOT_DIR/LICENSE" "$STAGE_DEB/usr/share/doc/file-manager/copyright"
 
 INSTALLED_KB="$(du -sk "$STAGE_DEB/usr" | awk '{print $1}')"
 
 cat > "$STAGE_DEB/DEBIAN/control" <<EOF
-Package: texplorer
+Package: file-manager
 Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
-Maintainer: Textic <https://github.com/Textic/TExplorer>
-Homepage: https://github.com/Textic/TExplorer
+Maintainer: Alessio Deiana <adeiana@gmail.com>
 Depends: libc6, libgcc-s1, libdbus-1-3, libfontconfig1, libfreetype6, libvulkan1, libwayland-client0, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libxkbcommon0, libxkbcommon-x11-0, libssl3t64 | libssl3, xdg-utils
 Recommends: mesa-vulkan-drivers, xdg-desktop-portal
 Description: Fast GPU-accelerated file explorer built in Rust (GPUI)
@@ -73,6 +72,6 @@ Description: Fast GPU-accelerated file explorer built in Rust (GPUI)
  parallel search, universal QuickLook, and asynchronous local file transfers.
 EOF
 
-DEB_OUT="$OUT_ABS/texplorer-${TAG}-linux-x86_64.deb"
+DEB_OUT="$OUT_ABS/file-manager-${TAG}-linux-x86_64.deb"
 dpkg-deb --build --root-owner-group "$STAGE_DEB" "$DEB_OUT"
 echo "Created $DEB_OUT"

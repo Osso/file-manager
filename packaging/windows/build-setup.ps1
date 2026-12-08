@@ -15,14 +15,14 @@ New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $OutAbs = (Resolve-Path $OutDir).Path
 
 # Copy standalone portable executable and zip archive (includes optional MFT index service binary)
-Copy-Item $BinAbs (Join-Path $OutAbs "texplorer-$Tag-windows-x86_64.exe") -Force
+Copy-Item $BinAbs (Join-Path $OutAbs "file-manager-$Tag-windows-x86_64.exe") -Force
 
 $Stage = Join-Path $OutAbs "stage_win"
 New-Item -ItemType Directory -Path $Stage -Force | Out-Null
-Copy-Item $BinAbs (Join-Path $Stage "texplorer.exe")
-Copy-Item $SvcAbs (Join-Path $Stage "texplorer-service.exe")
+Copy-Item $BinAbs (Join-Path $Stage "file-manager.exe")
+Copy-Item $SvcAbs (Join-Path $Stage "file-manager-service.exe")
 Copy-Item (Join-Path $RootDir "README.md") (Join-Path $Stage "README.md")
-Compress-Archive -Path "$Stage\*" -DestinationPath (Join-Path $OutAbs "texplorer-$Tag-windows-x86_64.zip") -Force
+Compress-Archive -Path "$Stage\*" -DestinationPath (Join-Path $OutAbs "file-manager-$Tag-windows-x86_64.zip") -Force
 Remove-Item -Path $Stage -Recurse -Force
 
 # Locate or install Inno Setup 6
@@ -44,8 +44,8 @@ if (-not $Iscc) {
     }
 }
 
-$IssPath = Join-Path $PSScriptRoot "texplorer.iss"
-$SetupBase = "texplorer-$Tag-windows-x86_64-setup"
+$IssPath = Join-Path $PSScriptRoot "file-manager.iss"
+$SetupBase = "file-manager-$Tag-windows-x86_64-setup"
 & $Iscc "/DMyAppVersion=$Version" "/DBinaryPath=$BinAbs" "/DServiceBinaryPath=$SvcAbs" "/DOutputDir=$OutAbs" "/DOutputBaseFilename=$SetupBase" $IssPath
 if ($LASTEXITCODE -ne 0) {
     throw "ISCC failed with exit code $LASTEXITCODE"

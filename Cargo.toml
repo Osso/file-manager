@@ -1,21 +1,21 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/texplorer-core",
-    "crates/texplorer-platform",
-    "crates/texplorer-vfs",
-    "crates/texplorer-ops",
-    "crates/texplorer-mft",
-    "crates/texplorer-disk",
-    "crates/texplorer-service",
-    "crates/texplorer-app",
+    "crates/file-manager-core",
+    "crates/file-manager-platform",
+    "crates/file-manager-vfs",
+    "crates/file-manager-ops",
+    "crates/file-manager-mft",
+    "crates/file-manager-disk",
+    "crates/file-manager-service",
+    "crates/file-manager-app",
 ]
-default-members = ["crates/texplorer-app"]
+default-members = ["crates/file-manager-app"]
 
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-authors = ["Textic"]
+authors = ["Alessio Deiana", "Textic (upstream TExplorer)"]
 license = "MIT"
 
 [workspace.dependencies]
