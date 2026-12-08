@@ -278,12 +278,14 @@ pub(in crate::ui) fn render_compact_entry_name(
         .gap_2()
         .child(render_row_entry_icon(
             sys_icon,
-            icon,
-            icon_hex,
-            icon_px,
-            false,
-            entry.is_hidden(),
-            is_cut,
+            RowIconAppearance {
+                fallback_icon: icon,
+                icon_hex,
+                px_size: icon_px,
+                small: false,
+                is_hidden: entry.is_hidden(),
+                is_cut,
+            },
             p,
         ))
         .child(

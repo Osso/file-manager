@@ -48,5 +48,7 @@ pub use layout::{
     DETAILS_DRAG_MIN_NAME_PX, DetailsColumnLayout, LIST_MARQUEE_GUTTER_PX,
     compute_details_column_layout,
 };
-use shared::{render_empty_state, render_marquee_overlay, render_row_entry_icon};
+use shared::{
+    RowIconAppearance, render_empty_state, render_marquee_overlay, render_row_entry_icon,
+};
 pub use trash::render_trash_view;

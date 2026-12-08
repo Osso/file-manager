@@ -139,7 +139,6 @@ pub fn render_details_view(
                                     "Name",
                                     SortColumn::Name,
                                     sort,
-                                    None,
                                     false,
                                     p,
                                     cx,
@@ -159,7 +158,6 @@ pub fn render_details_view(
                                         "Date Modified",
                                         SortColumn::Modified,
                                         sort,
-                                        None,
                                         false,
                                         p,
                                         cx,
@@ -180,7 +178,6 @@ pub fn render_details_view(
                                         "Type",
                                         SortColumn::Type,
                                         sort,
-                                        None,
                                         false,
                                         p,
                                         cx,
@@ -201,7 +198,6 @@ pub fn render_details_view(
                                         "Size",
                                         SortColumn::Size,
                                         sort,
-                                        None,
                                         true,
                                         p,
                                         cx,
@@ -538,12 +534,14 @@ fn render_details_rows(
                             .items_center()
                             .child(render_row_entry_icon(
                                 sys_icon,
-                                icon,
-                                icon_hex,
-                                details_icon_px,
-                                true,
-                                is_hidden,
-                                is_cut,
+                                RowIconAppearance {
+                                    fallback_icon: icon,
+                                    icon_hex,
+                                    px_size: details_icon_px,
+                                    small: true,
+                                    is_hidden,
+                                    is_cut,
+                                },
                                 p,
                             ))
                             .child(
@@ -679,13 +677,11 @@ fn column_resize_handle(
         )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn sort_header_cell(
     side: PaneSide,
     label: &'static str,
     column: SortColumn,
     sort: SortSpec,
-    width_px: Option<f32>,
     align_right: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -711,10 +707,8 @@ fn sort_header_cell(
         .overflow_hidden()
         .cursor_pointer()
         .when(align_right, |el| el.justify_end())
-        .map(|el| match width_px {
-            Some(w) => el.w(px(w)).flex_shrink_0(),
-            None => el.flex_1().min_w_0(),
-        })
+        .flex_1()
+        .min_w_0()
         .text_xs()
         .font_medium()
         .text_color(if is_active {

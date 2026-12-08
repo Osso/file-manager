@@ -2,17 +2,30 @@
 
 use super::*;
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct RowIconAppearance {
+    pub(super) fallback_icon: LucideIcon,
+    pub(super) icon_hex: u32,
+    pub(super) px_size: f32,
+    pub(super) small: bool,
+    pub(super) is_hidden: bool,
+    pub(super) is_cut: bool,
+}
+
 pub(super) fn render_row_entry_icon(
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
-    fallback_icon: LucideIcon,
-    icon_hex: u32,
-    px_size: f32,
-    small: bool,
-    is_hidden: bool,
-    is_cut: bool,
+    appearance: RowIconAppearance,
     p: Palette,
 ) -> gpui_kit::AnyElement {
+    const CUT_ICON_OPACITY: f32 = 0.45;
+    const HIDDEN_ICON_OPACITY: f32 = 0.65;
+    let RowIconAppearance {
+        fallback_icon,
+        icon_hex,
+        px_size,
+        small,
+        is_hidden,
+        is_cut,
+    } = appearance;
     if let Some(render_img) = sys_icon {
         div()
             .w(px(px_size))
@@ -22,9 +35,9 @@ pub(super) fn render_row_entry_icon(
             .items_center()
             .justify_center()
             .opacity(if is_cut {
-                0.45
+                CUT_ICON_OPACITY
             } else if is_hidden {
-                0.65
+                HIDDEN_ICON_OPACITY
             } else {
                 1.0
             })
