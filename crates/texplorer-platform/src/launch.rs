@@ -876,55 +876,6 @@ pub fn launch_executable_elevated(
     }
 }
 
-/// Waits up to `timeout` for a process identified by `pid` to terminate (kernel wait, zero polling).
-pub fn wait_for_process_exit(pid: u32, timeout: std::time::Duration) {
-    if pid == 0 || pid == std::process::id() {
-        return;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use windows_sys::Win32::Foundation::CloseHandle;
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-        };
-
-        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
-        if !handle.is_null() {
-            let ms = timeout.as_millis().min(u32::MAX as u128) as u32;
-            unsafe {
-                let _ = WaitForSingleObject(handle, ms);
-                CloseHandle(handle);
-            }
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let Ok(raw_pid) = i32::try_from(pid) else {
-            return;
-        };
-        let deadline = std::time::Instant::now() + timeout;
-        while std::time::Instant::now() < deadline {
-            // `kill(pid, 0)` checks process existence without delivering a signal.
-            let rc = unsafe { libc::kill(raw_pid, 0) };
-            if rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
-                return;
-            }
-            // Treat unreaped zombies ('Z') as exited so we don't stall waiting for a dead parent.
-            if let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                && let Some((_, after_comm)) = stat.rsplit_once(')')
-                && after_comm.trim_start().starts_with('Z')
-            {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(40));
-        }
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = timeout;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

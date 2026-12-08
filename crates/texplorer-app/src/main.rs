@@ -3,7 +3,6 @@
 mod preview;
 mod theme;
 mod ui;
-mod updater;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -29,7 +28,7 @@ use texplorer_platform::{
     parse_cli_args, query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
     show_and_focus_window_hwnd, start_single_instance_server, start_system_tray, stop_win_e_daemon,
     system_prefers_dark_mode, try_forward_to_running_instance,
-    try_navigate_foreground_windows_explorer, wait_for_process_exit,
+    try_navigate_foreground_windows_explorer,
 };
 
 use crate::ui::workspace::{
@@ -466,9 +465,6 @@ fn extract_shell_folder_open_arg(args: &[String]) -> Option<&str> {
 
 fn main() {
     let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(wait_pid) = updater::take_wait_pid_arg(&mut raw_args) {
-        wait_for_process_exit(wait_pid, std::time::Duration::from_secs(12));
-    }
     let mut standalone = take_standalone_arg(&mut raw_args);
     let mut is_dev_or_standalone = cfg!(debug_assertions) || standalone;
 
@@ -570,14 +566,6 @@ fn main() {
             let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
         }))
     };
-
-    // Clean up any leftover `.old` portable backups or staged installers off the UI thread.
-    if !is_dev_or_standalone {
-        std::thread::Builder::new()
-            .name("texplorer-update-cleanup".to_string())
-            .spawn(updater::cleanup_previous_update_artifacts)
-            .ok();
-    }
 
     // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
     // Never touch the installed Win+E daemon from a `cargo run` dev build or `--standalone` test.

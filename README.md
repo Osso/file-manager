@@ -230,7 +230,6 @@ Download directly from [**GitHub Releases**](https://github.com/Textic/TExplorer
 | **Linux** | **`.deb` Package** *(Debian / Ubuntu)* | `texplorer-vX.Y.Z-linux-x86_64.deb` | System package (`/usr/bin/texplorer`, desktop entry, icons, automatic runtime + Vulkan dependencies) |
 | **Linux** | **Portable Archive** | `texplorer-vX.Y.Z-linux-x86_64.tar.gz` | Standalone binary + `.desktop` launcher & icons for any `x86_64` Linux distribution |
 
-> **Pure-Rust Native Auto-Updater (Windows & Linux):** TExplorer checks GitHub Releases automatically, verifies downloads against `SHA256SUMS.txt` plus PE / ELF / `.deb` headers, and updates natively in-app (Windows installer or portable swap, Linux `.deb` via `dpkg`/`pkexec`/`sudo` or portable `.tar.gz` binary swap), automatically reopening with your previous tabs intact.
 >
 > **Safe & Reversible *(Windows)*:** Setting TExplorer as your default file manager modifies only per-user `HKCU\Software\Classes` keys. Restore original Windows Explorer anytime from **Settings**, via `texplorer.exe --restore-explorer`, or automatically on uninstall.
 
@@ -302,7 +301,7 @@ TExplorer is organized as a modular **9-crate Rust workspace**:
 
 | Crate | Responsibility |
 | :--- | :--- |
-| [`texplorer-app`](crates/texplorer-app) | GPUI desktop UI, themes/backdrops, Disk Space Analyzer view, QuickLook/Inspector decoders, and pure-Rust GitHub self-updater |
+| [`texplorer-app`](crates/texplorer-app) | GPUI desktop UI, themes/backdrops, Disk Space Analyzer view, QuickLook/Inspector decoders |
 | [`texplorer-core`](crates/texplorer-core) | Domain models (`FileEntry`, `Location`, `PaneModel`, `SelectionSet`), sorting, settings, and multi-monitor session persistence |
 | [`texplorer-disk`](crates/texplorer-disk) | Arena-backed `DiskTree` with instant bottom-up rollups, GPU squarified `TreemapLayout`, and hybrid `$MFT`/Win32 (Windows) + parallel `statvfs`/`st_blocks` (Linux) scanner |
 | [`texplorer-platform`](crates/texplorer-platform) | Cross-platform OS layer — **Windows:** Acrylic/Mica backdrops, Win32 System Tray, WinRT PDF, Media Foundation video, OLE drag & drop, COM thumbnails, Restart Manager locks, Named Pipe IPC, `Win+E` hook; **Linux:** `/proc/mounts` + `statvfs` drives, `inotify` watcher, XDG Portal dialogs, Unix domain socket IPC, `/proc/<pid>/fd` locks, FreeDesktop launch/reveal |

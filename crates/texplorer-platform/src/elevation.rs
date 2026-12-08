@@ -1,4 +1,4 @@
-//! Process elevation detection used by the self-updater and future service controls.
+//! Process elevation detection used by file operations and service controls.
 
 /// Returns `true` when the current process is running with elevated Administrator privileges.
 #[cfg(target_os = "windows")]

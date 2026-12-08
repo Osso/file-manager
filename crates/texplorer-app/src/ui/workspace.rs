@@ -106,10 +106,6 @@ use crate::ui::views::{
     DETAILS_DRAG_MIN_NAME_PX, DraggedArchiveEntries, DraggedEntries, LIST_MARQUEE_GUTTER_PX,
     compute_details_column_layout,
 };
-use crate::updater::{
-    self, REPO_URL, StagedUpdate, UpdateInfo, UpdateState, open_url_in_browser,
-    spawn_detached_updater,
-};
 
 gpui_kit::actions!(
     texplorer,
@@ -234,21 +230,6 @@ enum BgEvent {
         tab_id: Uuid,
         side: PaneSide,
         directory: PathBuf,
-    },
-    UpdateCheckFinished {
-        manual: bool,
-        result: Result<Option<UpdateInfo>, String>,
-    },
-    UpdateDownloadProgress {
-        downloaded_bytes: u64,
-        total_bytes: Option<u64>,
-    },
-    UpdateDownloadFinished {
-        info: UpdateInfo,
-        result: Result<StagedUpdate, String>,
-    },
-    UpdateInstallFinished {
-        result: Result<(), String>,
     },
     ThumbnailReady {
         generation: u64,
@@ -525,7 +506,6 @@ pub struct Workspace {
     pub service_install_state: IndexServiceInstallState,
     pub service_live_status: Option<IndexServiceStatus>,
     pub service_busy: bool,
-    pub update_state: UpdateState,
     pub tabs: Vec<TabUiState>,
     pub active_tab_index: usize,
     pub context_menu: Option<ContextMenuState>,
@@ -742,7 +722,6 @@ impl Workspace {
             service_install_state: IndexServiceInstallState::NotInstalled,
             service_live_status: None,
             service_busy: false,
-            update_state: UpdateState::Idle,
             tabs: Vec::new(),
             active_tab_index: 0,
             context_menu: None,
@@ -850,9 +829,6 @@ impl Workspace {
         watch_file_associations(move || {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
         });
-        if ws.settings.auto_check_updates && !start_hidden {
-            ws.check_for_updates(false, cx);
-        }
         if !start_hidden {
             ws.focus_handle.focus(window, cx);
         }
@@ -948,9 +924,6 @@ impl Workspace {
                     self.refresh_visible_panes(cx);
                 }
             }
-        }
-        if self.settings.auto_check_updates && matches!(self.update_state, UpdateState::Idle) {
-            self.check_for_updates(false, cx);
         }
         self.sync_preview_for_selection(cx);
         self.focus_handle.focus(window, cx);
@@ -1394,75 +1367,6 @@ impl Workspace {
                     cx.notify();
                 }
             }
-            BgEvent::UpdateCheckFinished { manual, result } => {
-                if matches!(
-                    self.update_state,
-                    UpdateState::Downloading { .. } | UpdateState::Installing(_)
-                ) {
-                    return;
-                }
-                self.update_state = match result {
-                    Ok(Some(info)) => UpdateState::Available(info),
-                    Ok(None) => {
-                        if manual {
-                            UpdateState::UpToDate
-                        } else {
-                            UpdateState::Idle
-                        }
-                    }
-                    Err(err) => {
-                        if manual {
-                            UpdateState::Failed(err)
-                        } else {
-                            UpdateState::Idle
-                        }
-                    }
-                };
-                cx.notify();
-            }
-            BgEvent::UpdateDownloadProgress {
-                downloaded_bytes,
-                total_bytes,
-            } => {
-                if let UpdateState::Downloading {
-                    downloaded_bytes: cur,
-                    total_bytes: total,
-                    ..
-                } = &mut self.update_state
-                {
-                    *cur = downloaded_bytes;
-                    *total = total_bytes;
-                    cx.notify();
-                }
-            }
-            BgEvent::UpdateDownloadFinished { info, result } => match result {
-                Ok(staged) => {
-                    self.update_state = UpdateState::Installing(info);
-                    self.save_session(Some(window));
-                    cx.notify();
-                    let tx = self.bg_tx.clone();
-                    tokio_runtime().spawn_blocking(move || {
-                        let install_result = spawn_detached_updater(&staged);
-                        let _ = tx.unbounded_send(BgEvent::UpdateInstallFinished {
-                            result: install_result,
-                        });
-                    });
-                }
-                Err(err) => {
-                    self.update_state = UpdateState::Failed(err);
-                    cx.notify();
-                }
-            },
-            BgEvent::UpdateInstallFinished { result } => match result {
-                Ok(()) => {
-                    self.save_session(Some(window));
-                    self.request_app_quit(Some(window), cx);
-                }
-                Err(err) => {
-                    self.update_state = UpdateState::Failed(err);
-                    cx.notify();
-                }
-            },
             BgEvent::ThumbnailReady {
                 generation,
                 key,
@@ -6883,12 +6787,6 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn toggle_auto_check_updates(&mut self, cx: &mut Context<Self>) {
-        self.settings.auto_check_updates = !self.settings.auto_check_updates;
-        let _ = self.settings.save();
-        cx.notify();
-    }
-
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
         if self.settings.hide_quick_access(kind) {
             let _ = self.settings.save();
@@ -7022,64 +6920,6 @@ impl Workspace {
         self.settings.reset_sidebar_sections();
         let _ = self.settings.save();
         cx.notify();
-    }
-
-    pub fn check_for_updates(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if self.update_state.is_busy() {
-            return;
-        }
-        if manual {
-            self.update_state = UpdateState::Checking;
-            cx.notify();
-        }
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = updater::check_for_updates().await;
-            let _ = tx.unbounded_send(BgEvent::UpdateCheckFinished { manual, result });
-        });
-    }
-
-    pub fn start_update_install(&mut self, cx: &mut Context<Self>) {
-        if self.update_state.is_busy() {
-            return;
-        }
-        let UpdateState::Available(info) = self.update_state.clone() else {
-            return;
-        };
-        if !info.supports_in_app_install() {
-            if let Err(err) = open_url_in_browser(&info.release_url) {
-                self.update_state = UpdateState::Failed(err);
-                cx.notify();
-            }
-            return;
-        }
-
-        self.update_state = UpdateState::Downloading {
-            info: info.clone(),
-            downloaded_bytes: 0,
-            total_bytes: None,
-        };
-        cx.notify();
-
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let progress_tx = tx.clone();
-            let result = updater::download_and_stage_update(&info, move |downloaded, total| {
-                let _ = progress_tx.unbounded_send(BgEvent::UpdateDownloadProgress {
-                    downloaded_bytes: downloaded,
-                    total_bytes: total,
-                });
-            })
-            .await;
-            let _ = tx.unbounded_send(BgEvent::UpdateDownloadFinished { info, result });
-        });
-    }
-
-    pub fn open_releases_page(&mut self, cx: &mut Context<Self>) {
-        let url = format!("{REPO_URL}/releases");
-        if let Err(err) = open_url_in_browser(&url) {
-            self.set_toast_simple(err, ToastKind::Error, cx);
-        }
     }
 
     fn set_toast_simple(

@@ -547,7 +547,6 @@ struct TomlConfigDocument {
     show_inspector: Option<bool>,
     calculate_folder_sizes: Option<bool>,
     use_mft_service: Option<bool>,
-    auto_check_updates: Option<bool>,
     replace_default_explorer: Option<bool>,
     intercept_win_e: Option<bool>,
     win_e_new_window: Option<bool>,
@@ -627,7 +626,6 @@ struct TomlLayout {
 struct TomlBehavior {
     calculate_folder_sizes: Option<bool>,
     use_mft_service: Option<bool>,
-    auto_check_updates: Option<bool>,
     replace_default_explorer: Option<bool>,
     intercept_win_e: Option<bool>,
     win_e_new_window: Option<bool>,
@@ -733,9 +731,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     }
     if let Some(v) = doc.use_mft_service {
         s.use_mft_service = v;
-    }
-    if let Some(v) = doc.auto_check_updates {
-        s.auto_check_updates = v;
     }
     if let Some(v) = doc.replace_default_explorer {
         s.replace_default_explorer = v;
@@ -923,9 +918,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
         }
         if let Some(v) = b.use_mft_service {
             s.use_mft_service = v;
-        }
-        if let Some(v) = b.auto_check_updates {
-            s.auto_check_updates = v;
         }
         if let Some(v) = b.replace_default_explorer {
             s.replace_default_explorer = v;
@@ -1179,7 +1171,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         let t = ensure_table(doc, "behavior");
         t["calculate_folder_sizes"] = toml_edit::value(s.calculate_folder_sizes);
         t["use_mft_service"] = toml_edit::value(s.use_mft_service);
-        t["auto_check_updates"] = toml_edit::value(s.auto_check_updates);
         t["replace_default_explorer"] = toml_edit::value(s.replace_default_explorer);
         t["intercept_win_e"] = toml_edit::value(s.intercept_win_e);
         t["win_e_new_window"] = toml_edit::value(s.win_e_new_window);
@@ -1301,7 +1292,6 @@ show_inspector = false
 [behavior]
 calculate_folder_sizes = true
 use_mft_service = true
-auto_check_updates = true
 restore_tabs_on_startup = true
 sync_gtk_bookmarks = true
 

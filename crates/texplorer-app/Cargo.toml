@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Fast, minimalist flat-dark Windows file explorer built with Rust and GPUI-Kit"
+description = "Keyboard-driven Miller-columns file explorer for Linux built with Rust and GPUI-Kit"
 default-run = "texplorer"
 
 [[bin]]
@@ -14,17 +14,12 @@ path = "src/main.rs"
 [dependencies]
 chrono.workspace = true
 dirs.workspace = true
-flate2.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 gpui-kit.workspace = true
 image.workspace = true
 raw-window-handle = "0.6"
-reqwest.workspace = true
-serde.workspace = true
-sha2.workspace = true
 smallvec.workspace = true
-tar.workspace = true
 texplorer-core = { path = "../texplorer-core" }
 texplorer-disk = { path = "../texplorer-disk" }
 texplorer-mft = { path = "../texplorer-mft" }

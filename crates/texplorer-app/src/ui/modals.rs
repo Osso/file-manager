@@ -31,7 +31,6 @@ use crate::ui::sidebar::{
     DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection, SidebarDragGhost,
 };
 use crate::ui::workspace::Workspace;
-use crate::updater::{CURRENT_VERSION, UpdateState, format_download_bytes};
 
 /// Drag token for smooth pointer-captured dragging of the Surface Opacity slider
 /// (uses GPUI's `DispatchPhase::Capture` `on_drag_move`, immune to modal `.occlude()`).
@@ -56,7 +55,6 @@ pub enum SettingsCategory {
     Search,
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     Windows,
-    Updates,
 }
 
 impl SettingsCategory {
@@ -66,16 +64,10 @@ impl SettingsCategory {
         Self::Interface,
         Self::Search,
         Self::Windows,
-        Self::Updates,
     ];
 
     #[cfg(not(target_os = "windows"))]
-    pub const ALL: &'static [Self] = &[
-        Self::Appearance,
-        Self::Interface,
-        Self::Search,
-        Self::Updates,
-    ];
+    pub const ALL: &'static [Self] = &[Self::Appearance, Self::Interface, Self::Search];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -83,7 +75,6 @@ impl SettingsCategory {
             Self::Interface => "set-cat-interface",
             Self::Search => "set-cat-search",
             Self::Windows => "set-cat-windows",
-            Self::Updates => "set-cat-updates",
         }
     }
 
@@ -93,7 +84,6 @@ impl SettingsCategory {
             Self::Interface => "Interface & Sidebar",
             Self::Search => "Search & Indexing",
             Self::Windows => "Windows Integration",
-            Self::Updates => "Updates & About",
         }
     }
 
@@ -103,7 +93,6 @@ impl SettingsCategory {
             Self::Interface => LucideIcon::LayoutList,
             Self::Search => LucideIcon::Search,
             Self::Windows => LucideIcon::Monitor,
-            Self::Updates => LucideIcon::Download,
         }
     }
 }
@@ -664,68 +653,7 @@ fn render_settings_card(
         "Files palettes appear first, followed by Obsidian Dark.".into()
     };
 
-    let update_busy = ws.update_state.is_busy();
-    let (update_summary, update_hex): (SharedString, u32) = match &ws.update_state {
-        UpdateState::Idle => (
-            format!("Installed v{CURRENT_VERSION}").into(),
-            p.text_secondary,
-        ),
-        UpdateState::Checking => ("Checking GitHub Releases...".into(), p.status_info),
-        UpdateState::UpToDate => (
-            format!("v{CURRENT_VERSION} is up to date").into(),
-            p.status_success,
-        ),
-        UpdateState::Available(info) => {
-            let date_part = if info.published_at.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", info.published_at)
-            };
-            (
-                format!("Update {} available{date_part}", info.tag_name).into(),
-                p.status_success,
-            )
-        }
-        UpdateState::Downloading {
-            info,
-            downloaded_bytes,
-            total_bytes,
-        } => {
-            let progress = match total_bytes {
-                Some(total) if *total > 0 => format!(
-                    "Downloading {} — {} / {}",
-                    info.tag_name,
-                    format_download_bytes(*downloaded_bytes),
-                    format_download_bytes(*total)
-                ),
-                _ => format!(
-                    "Downloading {} — {}",
-                    info.tag_name,
-                    format_download_bytes(*downloaded_bytes)
-                ),
-            };
-            (progress.into(), p.status_info)
-        }
-        UpdateState::Installing(info) => (
-            format!("Installing {} and restarting...", info.tag_name).into(),
-            p.status_info,
-        ),
-        UpdateState::Failed(err) => (err.clone().into(), p.status_error),
-    };
-
-    let install_action_label: Option<&'static str> = match &ws.update_state {
-        UpdateState::Available(info) => {
-            if info.supports_in_app_install() {
-                Some("Download & Install")
-            } else {
-                Some("Download from GitHub")
-            }
-        }
-        _ => None,
-    };
-
     let active_category = ws.settings_category;
-    let has_update_badge = matches!(ws.update_state, UpdateState::Available(_));
     let config_path_display: SharedString = texplorer_core::AppSettings::config_path()
         .to_string_lossy()
         .into_owned()
@@ -2271,113 +2199,11 @@ fn render_settings_card(
                 }),
         );
 
-    let updates_section = v_flex()
-        .gap_2()
-        .child(section_heading("UPDATES & ABOUT", p))
-        .child(
-            v_flex()
-                .rounded(px(RADIUS_ROW))
-                .bg(solid(p.bg_base))
-                .border_1()
-                .border_color(solid(p.border_subtle))
-                .overflow_hidden()
-                .child(
-                    h_flex()
-                        .p_3()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(solid(p.text_primary))
-                                        .child(format!("TExplorer v{CURRENT_VERSION}")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .text_color(solid(update_hex))
-                                        .child(update_summary),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1p5()
-                                .when_some(install_action_label, |el, lbl| {
-                                    el.child(
-                                        Button::new("upd-install")
-                                            .with_size(Size::XSmall)
-                                            .primary()
-                                            .label(lbl)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.start_update_install(cx);
-                                            })),
-                                    )
-                                })
-                                .child(
-                                    Button::new("upd-check")
-                                        .with_size(Size::XSmall)
-                                        .disabled(update_busy)
-                                        .label("Check for Updates")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.check_for_updates(true, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("upd-releases")
-                                        .with_size(Size::XSmall)
-                                        .ghost()
-                                        .icon(LucideIcon::ExternalLink)
-                                        .tooltip("Open GitHub Releases")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.open_releases_page(cx);
-                                        })),
-                                ),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .p_3()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(setting_label(
-                            "Automatic Update Check",
-                            "Check GitHub Releases quietly when TExplorer starts.",
-                            p,
-                        ))
-                        .child(choice_pill(
-                            "upd-auto-toggle",
-                            if ws.settings.auto_check_updates {
-                                "Enabled"
-                            } else {
-                                "Disabled"
-                            },
-                            ws.settings.auto_check_updates,
-                            p,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_auto_check_updates(cx);
-                            }),
-                        )),
-                ),
-        );
-
     let active_content = match active_category {
         SettingsCategory::Appearance => appearance_section.into_any_element(),
         SettingsCategory::Interface => interface_section.into_any_element(),
         SettingsCategory::Search => search_section.into_any_element(),
         SettingsCategory::Windows => windows_section.into_any_element(),
-        SettingsCategory::Updates => updates_section.into_any_element(),
     };
 
     v_flex()
@@ -2450,12 +2276,6 @@ fn render_settings_card(
                         .border_color(solid(p.border_subtle))
                         .children(SettingsCategory::ALL.iter().copied().map(|cat| {
                             let selected = active_category == cat;
-                            let dot_color: Option<u32> = match cat {
-                                SettingsCategory::Updates if has_update_badge => {
-                                    Some(p.accent_primary)
-                                }
-                                _ => None,
-                            };
 
                             h_flex()
                                 .id(cat.id())
@@ -2510,16 +2330,6 @@ fn render_settings_card(
                                                 .child(cat.label()),
                                         ),
                                 )
-                                .when_some(dot_color, |el, hex| {
-                                    el.child(
-                                        div()
-                                            .w(px(6.))
-                                            .h(px(6.))
-                                            .flex_shrink_0()
-                                            .rounded(px(999.))
-                                            .bg(solid(hex)),
-                                    )
-                                })
                         })),
                 )
                 // Right Scrollable Settings Content Pane

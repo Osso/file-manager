@@ -48,7 +48,6 @@ pub enum PaletteCommand {
     OpenEditor,
     OpenSettings,
     RebuildMftIndex,
-    CheckUpdates,
     SetTheme(ThemePreset),
     SetAccent(AccentPreset),
 }
@@ -308,14 +307,6 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             icon: LucideIcon::Settings,
             cmd: PaletteCommand::OpenSettings,
         },
-        PaletteItem {
-            id: "cp-updates",
-            category: "App",
-            title: "Check for TExplorer Updates",
-            shortcut: None,
-            icon: LucideIcon::Download,
-            cmd: PaletteCommand::CheckUpdates,
-        },
     ];
 
     if cfg!(target_os = "windows") {
@@ -462,10 +453,6 @@ pub fn execute_palette_command(
         }
         PaletteCommand::OpenSettings => ws.open_settings_modal(window, cx),
         PaletteCommand::RebuildMftIndex => ws.rebuild_mft_index(cx),
-        PaletteCommand::CheckUpdates => {
-            ws.open_settings_category(crate::ui::modals::SettingsCategory::Updates, window, cx);
-            ws.check_for_updates(true, cx);
-        }
         PaletteCommand::SetTheme(theme) => ws.set_theme(theme, window, cx),
         PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
     }

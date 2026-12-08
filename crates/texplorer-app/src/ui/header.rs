@@ -15,10 +15,9 @@ use texplorer_core::Location;
 
 use crate::theme::{Palette, RADIUS_CONTROL, path_tooltip, soft_tint, solid};
 use crate::ui::workspace::Workspace;
-use crate::updater::UpdateState;
 
 /// Renders the 38px integrated frameless titlebar with optional brand text (`TExplorer`),
-/// optional scrollable tabs, a dedicated `WindowControlArea::Drag` spacer, update indicator,
+/// optional scrollable tabs, a dedicated `WindowControlArea::Drag` spacer,
 /// layout controls, and native window controls.
 pub fn render_header(
     ws: &Workspace,
@@ -39,15 +38,6 @@ pub fn render_header(
         window.window_decorations(),
     );
     let linux_client_decorated = cfg!(target_os = "linux") && show_window_controls;
-
-    let update_pill: Option<SharedString> = match &ws.update_state {
-        UpdateState::Available(info) => Some(format!("Update {}", info.tag_name).into()),
-        UpdateState::Downloading { info, .. } => {
-            Some(format!("Downloading {}...", info.tag_name).into())
-        }
-        UpdateState::Installing(info) => Some(format!("Installing {}...", info.tag_name).into()),
-        _ => None,
-    };
 
     h_flex()
         .id("app-header-bar")
@@ -255,35 +245,6 @@ pub fn render_header(
                     } else {
                         el.pr_2()
                     }
-                })
-                .when_some(update_pill, |el, label| {
-                    el.child(
-                        div()
-                            .id("hdr-update-pill")
-                            .h(px(26.))
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .rounded(px(RADIUS_CONTROL))
-                            .cursor_pointer()
-                            .bg(soft_tint(p.accent_primary, 0.16))
-                            .border_1()
-                            .border_color(soft_tint(p.accent_primary, 0.35))
-                            .text_size(px(12.5))
-                            .font_medium()
-                            .text_color(solid(p.accent_primary))
-                            .hover(move |s| s.bg(soft_tint(p.accent_primary, 0.24)))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_settings_category(
-                                    crate::ui::modals::SettingsCategory::Updates,
-                                    window,
-                                    cx,
-                                );
-                            }))
-                            .child(Icon::new(LucideIcon::Download).xsmall())
-                            .child(label),
-                    )
                 })
                 .child(
                     div()
