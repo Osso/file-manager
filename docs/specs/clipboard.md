@@ -10,7 +10,7 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 - [ ] On paste, prefer the GNOME format when it is available. Only if it is absent, read the URI list and use the KDE cut flag; an absent or non-`1` flag means copy. An invalid GNOME payload does not cause a URI-list retry.
 - [ ] Accept local file URIs, including `localhost`, and ignore unsupported or invalid URIs. Do not treat plain text as a file list on paste.
 - [ ] Report an error if Wayland data-control is unavailable. Report an empty or unsupported file clipboard as containing no files.
-- [ ] Limit a clipboard read to two seconds and report an error on timeout. Reject a new read while a previous read is still in progress.
+- [x] Limit a clipboard read or write to two seconds and report an error on timeout. Reject a new read or write while a previous one of the same kind is still in progress. Test: `clipboard_operation_returns_at_deadline_when_compositor_hangs`.
 
 ## How it works
 
