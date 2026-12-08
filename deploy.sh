@@ -12,6 +12,8 @@ apps="$HOME/.local/share/applications"
 icons="$HOME/.local/share/icons/hicolor/scalable/apps"
 
 install -Dm755 target/release/file-manager "$bin"
+# File picker bridge for xdg-desktop-portal-termfilechooser (packaging/linux/README-portal.md).
+install -Dm755 packaging/linux/file-manager-portal-filechooser.sh "$(dirname "$bin")/file-manager-portal-filechooser"
 mkdir -p "$apps"
 { grep -v '^Exec=' packaging/linux/io.osso.file-manager.desktop; echo "Exec=$bin %F"; } \
     >"$apps/io.osso.file-manager.desktop"
