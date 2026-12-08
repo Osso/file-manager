@@ -28,6 +28,10 @@ impl Workspace {
             self.select_keyboard_boundary(side, key == "down", true, cx);
             return;
         }
+        if key == "enter" && mods.control && self.file_picker.is_some() {
+            self.confirm_file_picker(window, cx);
+            return;
+        }
         if mods.control || mods.alt || mods.platform {
             return;
         }

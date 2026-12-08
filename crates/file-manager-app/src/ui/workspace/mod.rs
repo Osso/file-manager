@@ -97,7 +97,7 @@ use gpui_kit::{
         Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
-        input::{Input, InputEvent, InputState},
+        input::{Input, InputEvent, InputState, SelectAll},
         resizable::{h_resizable, resizable_panel},
         v_flex,
     },
@@ -865,9 +865,24 @@ impl Workspace {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
         });
         if !start_hidden {
-            ws.focus_handle.focus(window, cx);
+            ws.focus_initial_target(window, cx);
         }
         ws
+    }
+
+    /// A save picker starts in its name field with the name selected, so typing replaces it.
+    fn focus_initial_target(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self
+            .file_picker
+            .as_ref()
+            .and_then(|p| p.save_input.as_ref())
+        {
+            Some(input) => {
+                input.update(cx, |s, cx| s.focus(window, cx));
+                window.dispatch_action(Box::new(SelectAll), cx);
+            }
+            None => self.focus_handle.focus(window, cx),
+        }
     }
 
     pub fn active_tab(&self) -> Option<&TabUiState> {

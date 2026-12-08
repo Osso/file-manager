@@ -442,6 +442,8 @@ impl Render for Workspace {
                     } else if !tab.model.pane(side).quick_filter.is_empty() {
                         this.clear_pane_filter(side, window, cx);
                         this.focus_handle.focus(window, cx);
+                    } else if this.file_picker.is_some() {
+                        this.cancel_file_picker();
                     }
                 }
             }))

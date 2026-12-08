@@ -603,7 +603,8 @@ impl Workspace {
         } else if let Some(path) = location.as_local_path() {
             if let Some(ref picker) = self.file_picker {
                 if !picker.options.directory && !picker.options.save {
-                    self.emit_file_picker_result(vec![path.to_path_buf()]);
+                    // Confirms the whole selection, so multi-select pickers return every file.
+                    self.confirm_file_picker(window, cx);
                     return;
                 }
                 if picker.options.save
