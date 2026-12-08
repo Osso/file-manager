@@ -15,7 +15,7 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 #[cfg(not(target_os = "windows"))]
-use unix::walk_dir_recursive;
+use unix::{WalkContext, walk_dir_recursive};
 #[cfg(target_os = "windows")]
 use windows::walk_dir_recursive;
 
@@ -133,19 +133,16 @@ where
                     None
                 }
             };
-            #[cfg(not(target_os = "linux"))]
-            let stay_on_dev: Option<u64> = None;
-
-            walk_dir_recursive(
-                root_path,
+            let context = WalkContext {
                 cluster_size,
+                #[cfg(target_os = "linux")]
                 stay_on_dev,
                 cancel,
-                &counters,
+                counters: &counters,
                 started,
                 on_event,
-                0,
-            )
+            };
+            walk_dir_recursive(root_path, &context, 0)
         }
     });
 
@@ -153,6 +150,14 @@ where
         return Err("Scan cancelled.".to_string());
     }
 
+    Ok(build_walk_tree(root_path, root_children, &counters))
+}
+
+fn build_walk_tree(
+    root_path: &Path,
+    root_children: Vec<TempNode>,
+    counters: &WalkCounters,
+) -> DiskTree {
     let root_name = folder_display_name(root_path);
     let mut tree = DiskTree::new_root(
         root_name,
@@ -183,7 +188,7 @@ where
     }
 
     tree.finalize_rollups();
-    Ok(tree)
+    tree
 }
 
 #[cfg(not(target_os = "linux"))]
