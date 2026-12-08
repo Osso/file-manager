@@ -23,7 +23,11 @@ pub enum GridDisplayRow {
 }
 
 /// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode.
-pub fn entry_group_bucket(entry: &FileEntry, group_by: GroupBy, now_secs: i64) -> (u8, &'static str) {
+pub fn entry_group_bucket(
+    entry: &FileEntry,
+    group_by: GroupBy,
+    now_secs: i64,
+) -> (u8, &'static str) {
     match group_by {
         GroupBy::None => (0, ""),
         GroupBy::Type => match entry.kind {
@@ -176,7 +180,12 @@ impl SelectionSet {
     /// Jumps to the first (`to_end = false`) or last (`to_end = true`) item in the list.
     /// When `extend` is `true` (e.g. `Ctrl+Shift+Down` / `Ctrl+Shift+Up` / `Shift+End` / `Shift+Home`),
     /// selects every item between the current anchor/cursor and that boundary.
-    pub fn select_to_boundary(&mut self, to_end: bool, total: usize, extend: bool) -> Option<usize> {
+    pub fn select_to_boundary(
+        &mut self,
+        to_end: bool,
+        total: usize,
+        extend: bool,
+    ) -> Option<usize> {
         if total == 0 {
             self.clear();
             return None;
@@ -258,13 +267,8 @@ impl PaneModel {
         }
     }
 
-    fn clear_entries_if_network_target(&mut self) {
-        let is_network = match &self.location {
-            Location::Remote { .. } | Location::Search { .. } => true,
-            Location::Local(path) => crate::smb_share_root(path).is_some(),
-            _ => false,
-        };
-        if is_network {
+    fn clear_entries_if_search_target(&mut self) {
+        if matches!(self.location, Location::Search { .. }) {
             self.entries.clear();
             self.filtered_indices.clear();
             self.details_rows.clear();
@@ -287,7 +291,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.clear_entries_if_network_target();
+        self.clear_entries_if_search_target();
         true
     }
 
@@ -327,12 +331,6 @@ impl PaneModel {
                             .map(|s| s.to_string())
                     }
                 }
-                Location::Remote { remote_path, .. } => remote_path
-                    .trim_end_matches('/')
-                    .rsplit('/')
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string()),
                 _ => None,
             }
         } else {
@@ -344,7 +342,7 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.error = None;
         self.pending_select_name = child_name;
-        self.clear_entries_if_network_target();
+        self.clear_entries_if_search_target();
         Some(prev)
     }
 
@@ -356,16 +354,14 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.clear_entries_if_network_target();
+        self.clear_entries_if_search_target();
         Some(next)
     }
 
     pub fn go_up(&mut self) -> Option<Location> {
         let parent = self.location.parent()?;
         let previous_name = match &self.location {
-            Location::Local(p) => p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned()),
+            Location::Local(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
             _ => None,
         };
         if self.navigate_to(parent.clone()) {
@@ -734,7 +730,10 @@ mod tests {
         assert!(sel.contains(1));
 
         sel.select_range(4, false);
-        assert_eq!(sel.selected.iter().copied().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        assert_eq!(
+            sel.selected.iter().copied().collect::<Vec<_>>(),
+            vec![1, 2, 3, 4]
+        );
 
         sel.toggle(2);
         assert!(!sel.contains(2));
@@ -775,7 +774,10 @@ mod tests {
 
         assert!(tab.toggle_split());
         assert!(tab.split_enabled);
-        assert_eq!(tab.pane(PaneSide::Right).location, Location::local(r"X:\Projects"));
+        assert_eq!(
+            tab.pane(PaneSide::Right).location,
+            Location::local(r"X:\Projects")
+        );
     }
 
     #[test]

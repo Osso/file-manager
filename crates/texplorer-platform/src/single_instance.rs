@@ -43,7 +43,9 @@ pub enum LaunchIntent {
     },
     FilePicker(FilePickerOptions),
     DelegateToWindowsExplorer(String),
-    EnableDefaultExplorer { intercept_win_e: bool },
+    EnableDefaultExplorer {
+        intercept_win_e: bool,
+    },
     RestoreDefaultExplorer,
     RunWinEDaemon,
     StopWinEDaemon,
@@ -462,7 +464,8 @@ pub fn start_single_instance_server(
                         on_intent(intent);
                     }
                     // `file` owns and closes `handle` when dropped; disconnect first for cleanliness.
-                    let raw = std::os::windows::io::IntoRawHandle::into_raw_handle(reader.into_inner());
+                    let raw =
+                        std::os::windows::io::IntoRawHandle::into_raw_handle(reader.into_inner());
                     unsafe {
                         DisconnectNamedPipe(raw);
                         CloseHandle(raw);
@@ -611,7 +614,10 @@ mod tests {
 
         assert_eq!(
             parse_cli_args(&["--new-window".to_string(), r"X:\TExplorer".to_string()]),
-            (LaunchIntent::OpenLocation(PathBuf::from(r"X:\TExplorer")), true)
+            (
+                LaunchIntent::OpenLocation(PathBuf::from(r"X:\TExplorer")),
+                true
+            )
         );
 
         assert_eq!(

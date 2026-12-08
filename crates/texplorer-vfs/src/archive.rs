@@ -91,7 +91,10 @@ fn format_zip_error(archive_path: &Path, err: zip::result::ZipError) -> String {
     {
         format!(
             "{ARCHIVE_PASSWORD_REQUIRED_PREFIX}Password required or incorrect for \"{}\".",
-            archive_path.file_name().unwrap_or_default().to_string_lossy()
+            archive_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
         )
     } else {
         format!("Failed reading ZIP entry: {err}")
@@ -110,7 +113,10 @@ fn format_sevenz_error(archive_path: &Path, err: sevenz_rust::Error) -> String {
     {
         format!(
             "{ARCHIVE_PASSWORD_REQUIRED_PREFIX}Password required or incorrect for \"{}\".",
-            archive_path.file_name().unwrap_or_default().to_string_lossy()
+            archive_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
         )
     } else {
         format!("Failed reading 7z archive: {err}")
@@ -253,8 +259,8 @@ pub fn read_archive_entry_bytes(
 
     match format {
         ArchiveFormat::Zip => {
-            let file = File::open(archive_path)
-                .map_err(|e| format!("Failed opening archive: {e}"))?;
+            let file =
+                File::open(archive_path).map_err(|e| format!("Failed opening archive: {e}"))?;
             let mut zip = zip::ZipArchive::new(file)
                 .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
             let pw = cached_archive_password(archive_path);
@@ -277,8 +283,8 @@ pub fn read_archive_entry_bytes(
             read_bounded(&mut entry, max_bytes)
         }
         ArchiveFormat::Tar => {
-            let file = File::open(archive_path)
-                .map_err(|e| format!("Failed opening TAR archive: {e}"))?;
+            let file =
+                File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
             read_tar_entry_bytes(file, &target, max_bytes)
         }
         ArchiveFormat::TarGz => {
@@ -297,8 +303,8 @@ pub fn read_archive_entry_bytes(
             reader
                 .for_each_entries(|entry, r| {
                     if !entry.is_directory() && normalize_archive_inner(entry.name()) == target {
-                        let (bytes, trunc) = read_bounded(r, max_bytes)
-                            .map_err(sevenz_rust::Error::other)?;
+                        let (bytes, trunc) =
+                            read_bounded(r, max_bytes).map_err(sevenz_rust::Error::other)?;
                         found = Some((bytes, trunc));
                         return Ok(false);
                     }
@@ -335,8 +341,8 @@ pub fn extract_archive_entries(
 
     match format {
         ArchiveFormat::Zip => {
-            let file = File::open(archive_path)
-                .map_err(|e| format!("Failed opening ZIP archive: {e}"))?;
+            let file =
+                File::open(archive_path).map_err(|e| format!("Failed opening ZIP archive: {e}"))?;
             let mut zip = zip::ZipArchive::new(file)
                 .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
             let pw = cached_archive_password(archive_path);
@@ -369,8 +375,8 @@ pub fn extract_archive_entries(
             Ok(extracted)
         }
         ArchiveFormat::Tar => {
-            let file = File::open(archive_path)
-                .map_err(|e| format!("Failed opening TAR archive: {e}"))?;
+            let file =
+                File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
             extract_tar_stream(file, &filters, dest_dir)
         }
         ArchiveFormat::TarGz => {
@@ -391,8 +397,8 @@ pub fn extract_archive_entries(
                     let Some(rel_out) = match_extract_relative(&norm, &filters) else {
                         return Ok(true);
                     };
-                    let target_path = safe_join(dest_dir, &rel_out)
-                        .map_err(sevenz_rust::Error::other)?;
+                    let target_path =
+                        safe_join(dest_dir, &rel_out).map_err(sevenz_rust::Error::other)?;
                     if entry.is_directory() {
                         std::fs::create_dir_all(&target_path)
                             .map_err(|e| sevenz_rust::Error::other(e.to_string()))?;
@@ -423,8 +429,7 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<usize, 
     let out_file = File::create(output_zip)
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
     let mut writer = zip::ZipWriter::new(out_file);
-    let options =
-        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut file_count = 0usize;
 
     for src in sources {
@@ -496,8 +501,8 @@ fn add_file_to_zip<W: Write + io::Seek>(
     writer
         .start_file(zip_name, options)
         .map_err(|e| format!("Failed adding \"{zip_name}\" to ZIP: {e}"))?;
-    let mut f = File::open(src)
-        .map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
+    let mut f =
+        File::open(src).map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
     io::copy(&mut f, writer).map_err(|e| format!("Failed writing \"{zip_name}\" to ZIP: {e}"))?;
     Ok(())
 }
@@ -620,8 +625,8 @@ fn index_sevenz(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let pw = cached_archive_password(path)
         .map(|s| sevenz_rust::Password::from(s.as_str()))
         .unwrap_or_else(sevenz_rust::Password::empty);
-    let reader = sevenz_rust::SevenZReader::open(path, pw)
-        .map_err(|e| format_sevenz_error(path, e))?;
+    let reader =
+        sevenz_rust::SevenZReader::open(path, pw).map_err(|e| format_sevenz_error(path, e))?;
     let mut out = Vec::with_capacity(reader.archive().files.len());
     for entry in &reader.archive().files {
         let norm = normalize_archive_inner(entry.name());
@@ -754,9 +759,7 @@ fn safe_join(dest_dir: &Path, rel_posix: &str) -> Result<PathBuf, String> {
         match p.components().next() {
             Some(Component::Normal(seg)) => out.push(seg),
             _ => {
-                return Err(format!(
-                    "Blocked unsafe archive path component \"{part}\"."
-                ));
+                return Err(format!("Blocked unsafe archive path component \"{part}\"."));
             }
         }
     }
@@ -812,10 +815,8 @@ mod tests {
 
     #[test]
     fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
-        let root = std::env::temp_dir().join(format!(
-            "texplorer_enc_archive_test_{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("texplorer_enc_archive_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
 
@@ -857,8 +858,7 @@ mod tests {
 
         // Correct password unlocks both preview reading and extraction.
         set_archive_password(&zip_path, "hunter2".to_string());
-        let (bytes, trunc) =
-            read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024).unwrap();
+        let (bytes, trunc) = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024).unwrap();
         assert!(!trunc);
         assert_eq!(bytes, b"top secret payload");
 

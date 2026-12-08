@@ -45,9 +45,11 @@ impl Drop for TrayIconGuard {
 /// Starts the Windows System Tray icon on a dedicated Win32 message thread.
 /// Returns `None` on non-Windows platforms or if tray registration fails.
 #[cfg(target_os = "windows")]
-pub fn start_system_tray(on_command: impl Fn(TrayCommand) + Send + 'static) -> Option<TrayIconGuard> {
-    use std::sync::mpsc;
+pub fn start_system_tray(
+    on_command: impl Fn(TrayCommand) + Send + 'static,
+) -> Option<TrayIconGuard> {
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::mpsc;
     use std::thread;
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -58,13 +60,13 @@ pub fn start_system_tray(on_command: impl Fn(TrayCommand) + Send + 'static) -> O
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-        DestroyWindow, DispatchMessageW, GetCursorPos, GetWindowLongPtrW, GWLP_USERDATA, HICON,
-        IDI_APPLICATION, LoadIconW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage,
-        RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem,
-        SetWindowLongPtrW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-        TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_DESTROY,
-        WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
-        GetMessageW, HWND_MESSAGE,
+        DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW,
+        GetWindowLongPtrW, HICON, HWND_MESSAGE, IDI_APPLICATION, LoadIconW, MF_SEPARATOR,
+        MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
+        SetForegroundWindow, SetMenuDefaultItem, SetWindowLongPtrW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
+        WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
+        WNDCLASSW,
     };
 
     const TRAY_CLASS: &str = "TExplorerTrayWindowClassV1";
@@ -310,6 +312,8 @@ pub fn start_system_tray(on_command: impl Fn(TrayCommand) + Send + 'static) -> O
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn start_system_tray(_on_command: impl Fn(TrayCommand) + Send + 'static) -> Option<TrayIconGuard> {
+pub fn start_system_tray(
+    _on_command: impl Fn(TrayCommand) + Send + 'static,
+) -> Option<TrayIconGuard> {
     None
 }

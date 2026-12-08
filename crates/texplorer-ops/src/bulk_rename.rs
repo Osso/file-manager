@@ -130,7 +130,8 @@ pub fn preview_bulk_rename(
         let mut working_name = if spec.find.is_empty() {
             old_name.clone()
         } else if let Some(re) = &compiled_regex {
-            re.replace_all(&old_name, spec.replace.as_str()).into_owned()
+            re.replace_all(&old_name, spec.replace.as_str())
+                .into_owned()
         } else if spec.case_sensitive {
             old_name.replace(&spec.find, &spec.replace)
         } else {
@@ -276,13 +277,7 @@ fn split_name_ext(name: &str, is_dir: bool) -> (String, String) {
     (name.to_string(), String::new())
 }
 
-fn expand_template(
-    template: &str,
-    stem: &str,
-    ext: &str,
-    counter: usize,
-    date: &str,
-) -> String {
+fn expand_template(template: &str, stem: &str, ext: &str, counter: usize, date: &str) -> String {
     let mut out = String::with_capacity(template.len() + stem.len() + 16);
     let chars: Vec<char> = template.chars().collect();
     let mut i = 0usize;
@@ -300,7 +295,9 @@ fn expand_template(
                 Some(date.to_string())
             } else if token.eq_ignore_ascii_case("n") {
                 Some(counter.to_string())
-            } else if let Some(pad_spec) = token.strip_prefix("n:").or_else(|| token.strip_prefix("N:"))
+            } else if let Some(pad_spec) = token
+                .strip_prefix("n:")
+                .or_else(|| token.strip_prefix("N:"))
                 && let Ok(width) = pad_spec.parse::<usize>()
             {
                 Some(format!("{counter:0width$}", width = width.min(12)))
@@ -408,7 +405,10 @@ fn validate_filename(name: &str) -> Result<(), String> {
         return Err("Resulting filename is empty".to_string());
     }
     const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-    if trimmed.chars().any(|c| FORBIDDEN.contains(&c) || c.is_control()) {
+    if trimmed
+        .chars()
+        .any(|c| FORBIDDEN.contains(&c) || c.is_control())
+    {
         return Err("Contains illegal filename characters".to_string());
     }
     Ok(())

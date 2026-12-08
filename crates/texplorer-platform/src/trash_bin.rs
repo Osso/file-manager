@@ -19,8 +19,8 @@ pub struct TrashEntry {
 pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        let items = trash::os_limited::list()
-            .map_err(|e| format!("Failed listing Trash items: {e}"))?;
+        let items =
+            trash::os_limited::list().map_err(|e| format!("Failed listing Trash items: {e}"))?;
         let mut out: Vec<TrashEntry> = items
             .into_iter()
             .map(|item| {
@@ -129,14 +129,12 @@ pub fn purge_trash_items(ids: &[String]) -> Result<usize, String> {
 pub fn empty_trash() -> Result<usize, String> {
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        let items = trash::os_limited::list()
-            .map_err(|e| format!("Failed reading Trash: {e}"))?;
+        let items = trash::os_limited::list().map_err(|e| format!("Failed reading Trash: {e}"))?;
         let count = items.len();
         if count == 0 {
             return Ok(0);
         }
-        trash::os_limited::purge_all(items)
-            .map_err(|e| format!("Failed emptying Trash: {e}"))?;
+        trash::os_limited::purge_all(items).map_err(|e| format!("Failed emptying Trash: {e}"))?;
         Ok(count)
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]

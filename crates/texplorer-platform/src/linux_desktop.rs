@@ -47,9 +47,7 @@ pub fn parse_index_theme_inherits(raw: &str) -> Vec<String> {
             in_icon_theme = trimmed == "[Icon Theme]";
             continue;
         }
-        if in_icon_theme
-            && let Some(rest) = trimmed.strip_prefix("Inherits=")
-        {
+        if in_icon_theme && let Some(rest) = trimmed.strip_prefix("Inherits=") {
             return rest
                 .split(',')
                 .map(str::trim)
@@ -86,9 +84,7 @@ pub fn parse_kde_icon_theme(raw: &str) -> Option<String> {
             in_icons = trimmed == "[Icons]";
             continue;
         }
-        if in_icons
-            && let Some(val) = trimmed.strip_prefix("Theme=")
-        {
+        if in_icons && let Some(val) = trimmed.strip_prefix("Theme=") {
             let name = val.trim();
             if !name.is_empty() {
                 return Some(name.to_string());
@@ -207,9 +203,18 @@ pub fn freedesktop_icon_candidates(target: &SystemIconRequest) -> Vec<&'static s
 
 fn icon_names_for_extension(ext: &str) -> Vec<&'static str> {
     match ext {
-        "rs" => vec!["text-rust", "text-x-rust", "text-x-script", "text-x-generic"],
+        "rs" => vec![
+            "text-rust",
+            "text-x-rust",
+            "text-x-script",
+            "text-x-generic",
+        ],
         "py" => vec!["text-x-python", "text-x-script", "text-x-generic"],
-        "js" | "mjs" | "cjs" => vec!["text-x-javascript", "application-javascript", "text-x-script"],
+        "js" | "mjs" | "cjs" => vec![
+            "text-x-javascript",
+            "application-javascript",
+            "text-x-script",
+        ],
         "ts" | "tsx" => vec!["text-x-typescript", "text-x-javascript", "text-x-script"],
         "c" | "h" => vec!["text-x-csrc", "text-x-c", "text-x-script"],
         "cpp" | "cc" | "cxx" | "hpp" => vec!["text-x-c++src", "text-x-c++", "text-x-script"],
@@ -230,10 +235,18 @@ fn icon_names_for_extension(ext: &str) -> Vec<&'static str> {
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "flv" | "wmv" => vec!["video-x-generic"],
         "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => vec!["audio-x-generic"],
         "zip" | "7z" | "tar" | "gz" | "tgz" | "xz" | "zst" | "rar" | "bz2" => {
-            vec!["package-x-generic", "application-x-archive", "application-zip"]
+            vec![
+                "package-x-generic",
+                "application-x-archive",
+                "application-zip",
+            ]
         }
         "deb" | "rpm" | "pkg" | "appimage" => {
-            vec!["application-x-deb", "package-x-generic", "application-x-executable"]
+            vec![
+                "application-x-deb",
+                "package-x-generic",
+                "application-x-executable",
+            ]
         }
         "iso" | "img" => vec!["application-x-cd-image", "media-optical"],
         "exe" | "msi" | "bin" | "elf" | "so" | "dll" => {
@@ -350,17 +363,24 @@ fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
 }
 
 #[cfg(target_os = "linux")]
-fn find_icon_png_in_theme(
-    theme_dir: &Path,
-    icon_name: &str,
-    size_px: i32,
-) -> Option<PathBuf> {
+fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Option<PathBuf> {
     let sizes: &[&str] = if size_px > 36 {
-        &["48x48", "64x64", "32x32", "128x128", "48", "64", "32", "24x24"]
+        &[
+            "48x48", "64x64", "32x32", "128x128", "48", "64", "32", "24x24",
+        ]
     } else {
-        &["32x32", "24x24", "48x48", "22x22", "16x16", "32", "24", "48", "64x64"]
+        &[
+            "32x32", "24x24", "48x48", "22x22", "16x16", "32", "24", "48", "64x64",
+        ]
     };
-    let categories = ["mimetypes", "places", "apps", "status", "devices", "actions"];
+    let categories = [
+        "mimetypes",
+        "places",
+        "apps",
+        "status",
+        "devices",
+        "actions",
+    ];
     let png_name = format!("{icon_name}.png");
 
     for sz in sizes {
@@ -708,10 +728,7 @@ pub fn parse_mimeapps_order(content: &str, mime: &str) -> Vec<String> {
             section = line;
             continue;
         }
-        if !matches!(
-            section,
-            "[Default Applications]" | "[Added Associations]"
-        ) {
+        if !matches!(section, "[Default Applications]" | "[Added Associations]") {
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
@@ -816,7 +833,10 @@ pub fn list_open_with_apps(_path: &Path) -> Vec<DesktopAppEntry> {
 pub fn launch_with_desktop_app(app: &DesktopAppEntry, path: &Path) -> Result<(), String> {
     let args = expand_desktop_exec(&app.exec, path);
     let Some((prog, rest)) = args.split_first() else {
-        return Err(format!("Application \"{}\" has an empty Exec command.", app.name));
+        return Err(format!(
+            "Application \"{}\" has an empty Exec command.",
+            app.name
+        ));
     };
 
     #[cfg(target_os = "linux")]
@@ -904,11 +924,17 @@ sftp://user@host/srv IgnoredRemote
         assert_eq!(parsed.len(), 3);
         assert_eq!(
             parsed[0],
-            ("TExplorer".to_string(), PathBuf::from("/home/arch/Projects/TExplorer"))
+            (
+                "TExplorer".to_string(),
+                PathBuf::from("/home/arch/Projects/TExplorer")
+            )
         );
         assert_eq!(
             parsed[1],
-            ("Personal Docs".to_string(), PathBuf::from("/home/arch/My Docs"))
+            (
+                "Personal Docs".to_string(),
+                PathBuf::from("/home/arch/My Docs")
+            )
         );
         assert_eq!(
             parsed[2],

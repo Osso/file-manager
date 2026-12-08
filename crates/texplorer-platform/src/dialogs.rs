@@ -6,7 +6,10 @@
 use std::path::{Path, PathBuf};
 
 /// Opens a native folder selection dialog and returns the chosen directory (`Ok(None)` if canceled).
-pub fn pick_folder_dialog(title: &str, initial_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+pub fn pick_folder_dialog(
+    title: &str,
+    initial_dir: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     #[cfg(target_os = "windows")]
     {
         imp::pick_folder(title, initial_dir)
@@ -26,27 +29,6 @@ pub fn pick_folder_dialog(title: &str, initial_dir: Option<&Path>) -> Result<Opt
     }
 }
 
-/// Opens a native multi-file selection dialog and returns the chosen file paths (empty if canceled).
-pub fn pick_files_dialog(title: &str, initial_dir: Option<&Path>) -> Result<Vec<PathBuf>, String> {
-    #[cfg(target_os = "windows")]
-    {
-        imp::pick_files(title, initial_dir)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let mut dialog = rfd::FileDialog::new().set_title(title);
-        if let Some(dir) = initial_dir.filter(|p| p.is_dir()) {
-            dialog = dialog.set_directory(dir);
-        }
-        Ok(dialog.pick_files().unwrap_or_default())
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
-    {
-        let _ = (title, initial_dir);
-        Err("Native file picker is not supported on this platform.".to_string())
-    }
-}
-
 #[cfg(target_os = "windows")]
 mod imp {
     use std::path::{Path, PathBuf};
@@ -57,9 +39,8 @@ mod imp {
         CoInitializeEx, CoTaskMemFree, CoUninitialize,
     };
     use windows::Win32::UI::Shell::{
-        FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
-        FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
-        SIGDN_FILESYSPATH,
+        FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+        IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
     };
     use windows_core::{HSTRING, PCWSTR};
 
@@ -135,44 +116,5 @@ mod imp {
         let item = unsafe { dialog.GetResult() }
             .map_err(|e| format!("Failed reading selected folder: {e}"))?;
         Ok(shell_item_to_path(&item))
-    }
-
-    pub fn pick_files(title: &str, initial_dir: Option<&Path>) -> Result<Vec<PathBuf>, String> {
-        let _guard = init_com_sta();
-        let dialog: IFileOpenDialog =
-            unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }
-                .map_err(|e| format!("Failed creating Windows file dialog: {e}"))?;
-
-        let opts = unsafe { dialog.GetOptions() }
-            .map_err(|e| format!("Failed reading file dialog options: {e}"))?;
-        unsafe {
-            dialog
-                .SetOptions(opts | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)
-                .map_err(|e| format!("Failed configuring file dialog: {e}"))?;
-            let wide_title = HSTRING::from(title);
-            let _ = dialog.SetTitle(PCWSTR(wide_title.as_ptr()));
-        }
-        apply_initial_dir(&dialog, initial_dir);
-
-        if let Err(err) = unsafe { dialog.Show(None) } {
-            if is_cancelled(&err) {
-                return Ok(Vec::new());
-            }
-            return Err(format!("File selection dialog failed: {err}"));
-        }
-
-        let results = unsafe { dialog.GetResults() }
-            .map_err(|e| format!("Failed reading selected files: {e}"))?;
-        let count = unsafe { results.GetCount() }
-            .map_err(|e| format!("Failed counting selected files: {e}"))?;
-        let mut paths = Vec::with_capacity(count as usize);
-        for i in 0..count {
-            if let Ok(item) = unsafe { results.GetItemAt(i) }
-                && let Some(path) = shell_item_to_path(&item)
-            {
-                paths.push(path);
-            }
-        }
-        Ok(paths)
     }
 }

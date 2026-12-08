@@ -59,7 +59,14 @@ mod imp {
 
     fn find_daemon_window() -> HWND {
         let class = to_wide(DAEMON_WINDOW_CLASS);
-        unsafe { FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), class.as_ptr(), std::ptr::null()) }
+        unsafe {
+            FindWindowExW(
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                class.as_ptr(),
+                std::ptr::null(),
+            )
+        }
     }
 
     /// Returns `true` if a `TExplorer` `Win+E` background daemon is currently active.
@@ -307,9 +314,7 @@ mod imp {
                     } else if is_up && SWALLOWED_E.swap(false, Ordering::AcqRel) {
                         return 1;
                     }
-                } else if is_up
-                    && (kb.vkCode == VK_LWIN as u32 || kb.vkCode == VK_RWIN as u32)
-                {
+                } else if is_up && (kb.vkCode == VK_LWIN as u32 || kb.vkCode == VK_RWIN as u32) {
                     SWALLOWED_E.store(false, Ordering::Release);
                 }
             }
@@ -471,8 +476,8 @@ mod imp {
 
 pub use imp::{
     bring_current_process_window_to_front, hide_window_hwnd, is_win_e_daemon_running,
-    is_window_maximized_hwnd, is_window_visible_hwnd, run_win_e_daemon,
-    show_and_focus_window_hwnd, start_win_e_daemon, stop_win_e_daemon,
+    is_window_maximized_hwnd, is_window_visible_hwnd, run_win_e_daemon, show_and_focus_window_hwnd,
+    start_win_e_daemon, stop_win_e_daemon,
 };
 
 /// Ensures the `Win+E` background daemon is running for `exe_path` if not already active.

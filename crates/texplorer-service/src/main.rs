@@ -351,7 +351,9 @@ mod win_service {
             if err == ERROR_SERVICE_NOT_ACTIVE {
                 return Ok(());
             }
-            return Err(format!("ControlService(STOP) failed with Win32 error {err}."));
+            return Err(format!(
+                "ControlService(STOP) failed with Win32 error {err}."
+            ));
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
@@ -652,9 +654,7 @@ mod win_service {
                                     let mtime = meta
                                         .modified()
                                         .ok()
-                                        .and_then(|t| {
-                                            t.duration_since(std::time::UNIX_EPOCH).ok()
-                                        })
+                                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                                         .map(|d| d.as_secs() as i64)
                                         .unwrap_or(0);
                                     let alloc = query_physical_allocated_size(&path);
@@ -841,7 +841,7 @@ mod win_service {
                     return Ok(read_bytes as usize);
                 }
                 return Err(std::io::Error::from_raw_os_error(
-                    unsafe { GetLastError() } as i32,
+                    unsafe { GetLastError() } as i32
                 ));
             }
             Err(std::io::Error::from_raw_os_error(err as i32))
@@ -875,7 +875,7 @@ mod win_service {
                     return Ok(written as usize);
                 }
                 return Err(std::io::Error::from_raw_os_error(
-                    unsafe { GetLastError() } as i32,
+                    unsafe { GetLastError() } as i32
                 ));
             }
             Err(std::io::Error::from_raw_os_error(err as i32))
@@ -930,9 +930,7 @@ mod win_service {
             } => match index.read() {
                 Ok(guard) => {
                     if !guard.ready && guard.volumes.is_empty() {
-                        IndexResponse::Error(
-                            "NTFS MFT index is still initializing...".to_string(),
-                        )
+                        IndexResponse::Error("NTFS MFT index is still initializing...".to_string())
                     } else {
                         IndexResponse::SearchResults(guard.search(
                             &query,

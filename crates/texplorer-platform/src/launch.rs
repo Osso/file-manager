@@ -94,12 +94,12 @@ pub fn open_with_dialog(path: &Path) -> Result<(), String> {
         use windows::Win32::UI::Shell::{
             OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHOpenWithDialog,
         };
+        use windows_core::{HSTRING, PCWSTR};
         use windows_sys::Win32::Foundation::GetLastError;
         use windows_sys::Win32::UI::Shell::{
             SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows_core::{HSTRING, PCWSTR};
 
         let raw = path.to_string_lossy();
         let clean = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
@@ -227,7 +227,11 @@ pub fn normalize_terminal_dir(path: &Path) -> PathBuf {
         raw.into_owned()
     };
     let bytes = stripped.as_bytes();
-    if bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
+    if bytes.len() == 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
         return PathBuf::from(format!("{}:\\", bytes[0] as char));
     }
     if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
@@ -783,7 +787,10 @@ fn remove_file_readonly(path: &Path) -> Result<(), DeleteRawError> {
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
             clear_readonly(path);
             std::fs::remove_file(path).map_err(|err| {
-                classify_io_delete_err(format!("Failed to delete \"{}\": {err}", path.display()), &err)
+                classify_io_delete_err(
+                    format!("Failed to delete \"{}\": {err}", path.display()),
+                    &err,
+                )
             })
         }
         Err(e) => Err(classify_io_delete_err(
@@ -830,10 +837,7 @@ pub fn launch_executable_elevated(
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        let params: Vec<u16> = args_line
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let params: Vec<u16> = args_line.encode_utf16().chain(std::iter::once(0)).collect();
         let dir_wide: Option<Vec<u16>> = working_dir.map(|d| {
             d.as_os_str()
                 .encode_wide()
@@ -935,20 +939,15 @@ mod tests {
             normalize_terminal_dir(Path::new(r"\\?\C:\")),
             PathBuf::from(r"C:\")
         );
-        let temp_file = std::env::temp_dir().join(format!(
-            "texplorer_term_test_{}.txt",
-            std::process::id()
-        ));
+        let temp_file =
+            std::env::temp_dir().join(format!("texplorer_term_test_{}.txt", std::process::id()));
         let _ = std::fs::write(&temp_file, b"ok");
         assert_eq!(
             normalize_terminal_dir(&temp_file),
             normalize_terminal_dir(&std::env::temp_dir())
         );
         let _ = std::fs::remove_file(&temp_file);
-        assert_eq!(
-            format_wt_dir_args(Path::new(r"X:\")),
-            r#"-d "X:\\""#
-        );
+        assert_eq!(format_wt_dir_args(Path::new(r"X:\")), r#"-d "X:\\""#);
         assert_eq!(
             format_wt_dir_args(Path::new(r"C:\Users\My Folder")),
             r#"-d "C:\Users\My Folder""#
@@ -957,10 +956,7 @@ mod tests {
 
     #[test]
     fn creates_hardlink_for_file_and_rejects_folder() {
-        let dir = std::env::temp_dir().join(format!(
-            "texplorer-link-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("texplorer-link-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("orig.txt");

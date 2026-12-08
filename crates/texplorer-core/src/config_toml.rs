@@ -6,7 +6,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value as TomlValue};
 
 use crate::entry::{KnownFolderKind, ViewMode};
-use crate::network::NetworkConnection;
 use crate::settings::{
     AccentPreset, AppSettings, IconStyle, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
 };
@@ -168,8 +167,7 @@ pub fn parse_hex_color(input: &str) -> Result<u32, String> {
     }
 
     if hex.len() == 6 {
-        return u32::from_str_radix(hex, 16)
-            .map_err(|_| format!("Invalid hex color \"{input}\""));
+        return u32::from_str_radix(hex, 16).map_err(|_| format!("Invalid hex color \"{input}\""));
     }
 
     Err(format!(
@@ -460,7 +458,13 @@ pub fn resolve_theme_file_path(theme_file: &str, config_dir: &Path) -> Option<Pa
 pub fn resolve_effective_colors(
     settings: &AppSettings,
     config_dir: &Path,
-) -> (ColorOverrides, Option<bool>, Option<String>, Option<PathBuf>, Option<String>) {
+) -> (
+    ColorOverrides,
+    Option<bool>,
+    Option<String>,
+    Option<PathBuf>,
+    Option<String>,
+) {
     let Some(ref theme_file) = settings.theme_file else {
         return (settings.colors.clone(), None, None, None, None);
     };
@@ -515,7 +519,6 @@ struct TomlConfigDocument {
     layout: Option<TomlLayout>,
     behavior: Option<TomlBehavior>,
     tools: Option<TomlTools>,
-    network: Option<Vec<NetworkConnection>>,
     scripts: Option<Vec<CustomScript>>,
     // Flat fallback keys (if a user writes unsectioned keys at top-level)
     theme: Option<ThemePreset>,
@@ -542,7 +545,6 @@ struct TomlConfigDocument {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     show_inspector: Option<bool>,
-    show_sidebar_p2p_row: Option<bool>,
     calculate_folder_sizes: Option<bool>,
     use_mft_service: Option<bool>,
     auto_check_updates: Option<bool>,
@@ -560,7 +562,6 @@ struct TomlConfigDocument {
     quick_access_order: Option<Vec<KnownFolderKind>>,
     hidden_quick_access: Option<Vec<KnownFolderKind>>,
     pinned_folders: Option<Vec<PathBuf>>,
-    network_connections: Option<Vec<NetworkConnection>>,
     details_col_name: Option<u16>,
     details_col_modified: Option<u16>,
     details_col_type: Option<u16>,
@@ -609,7 +610,6 @@ struct TomlLayout {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     show_inspector: Option<bool>,
-    show_sidebar_p2p_row: Option<bool>,
     sidebar_section_order: Option<Vec<SidebarSection>>,
     hidden_sidebar_sections: Option<Vec<SidebarSection>>,
     collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
@@ -656,87 +656,201 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     let mut s = AppSettings::default();
 
     // Flat top-level keys first (lowest precedence)
-    if let Some(v) = doc.theme { s.theme = v; }
-    if let Some(v) = doc.accent { s.accent = v; }
+    if let Some(v) = doc.theme {
+        s.theme = v;
+    }
+    if let Some(v) = doc.accent {
+        s.accent = v;
+    }
     if let Some(v) = doc.theme_file {
         s.theme_file = (!v.trim().is_empty()).then_some(v);
     }
-    if let Some(v) = doc.window_backdrop { s.window_backdrop = v; }
-    if let Some(v) = doc.backdrop_opacity { s.backdrop_opacity = v; }
-    if let Some(v) = doc.icon_style { s.icon_style = v; }
-    if let Some(v) = doc.icon_theme { s.icon_theme = v; }
+    if let Some(v) = doc.window_backdrop {
+        s.window_backdrop = v;
+    }
+    if let Some(v) = doc.backdrop_opacity {
+        s.backdrop_opacity = v;
+    }
+    if let Some(v) = doc.icon_style {
+        s.icon_style = v;
+    }
+    if let Some(v) = doc.icon_theme {
+        s.icon_theme = v;
+    }
     if let Some(v) = doc.font_family {
         s.font_family = (!v.trim().is_empty()).then_some(v);
     }
     if let Some(v) = doc.mono_font_family {
         s.mono_font_family = (!v.trim().is_empty()).then_some(v);
     }
-    if let Some(v) = doc.font_size_px { s.font_size_px = v; }
-    if let Some(v) = doc.mono_font_size_px { s.mono_font_size_px = v; }
-    if let Some(v) = doc.ui_scale_pct { s.ui_scale_pct = v; }
-    if let Some(v) = doc.grid_item_size { s.grid_item_size = v; }
-    if let Some(v) = doc.radius { s.radius = v; }
-    if let Some(v) = doc.row_radius { s.row_radius = v; }
-    if let Some(v) = doc.size_unit { s.size_unit = v; }
-    if let Some(v) = doc.default_view_mode { s.default_view_mode = v; }
-    if let Some(v) = doc.default_group_by { s.default_group_by = v; }
-    if let Some(v) = doc.show_tabs { s.show_tabs = v; }
-    if let Some(v) = doc.show_brand_title { s.show_brand_title = v; }
-    if let Some(v) = doc.show_hidden_files { s.show_hidden_files = v; }
-    if let Some(v) = doc.show_file_extensions { s.show_file_extensions = v; }
-    if let Some(v) = doc.show_sidebar { s.show_sidebar = v; }
-    if let Some(v) = doc.show_inspector { s.show_inspector = v; }
-    if let Some(v) = doc.show_sidebar_p2p_row { s.show_sidebar_p2p_row = v; }
-    if let Some(v) = doc.calculate_folder_sizes { s.calculate_folder_sizes = v; }
-    if let Some(v) = doc.use_mft_service { s.use_mft_service = v; }
-    if let Some(v) = doc.auto_check_updates { s.auto_check_updates = v; }
-    if let Some(v) = doc.replace_default_explorer { s.replace_default_explorer = v; }
-    if let Some(v) = doc.intercept_win_e { s.intercept_win_e = v; }
-    if let Some(v) = doc.win_e_new_window { s.win_e_new_window = v; }
-    if let Some(v) = doc.keep_running_in_background { s.keep_running_in_background = v; }
-    if let Some(v) = doc.start_minimized_with_windows { s.start_minimized_with_windows = v; }
-    if let Some(v) = doc.native_context_menu_default { s.native_context_menu_default = v; }
-    if let Some(v) = doc.restore_tabs_on_startup { s.restore_tabs_on_startup = v; }
-    if let Some(v) = doc.sync_gtk_bookmarks { s.sync_gtk_bookmarks = v; }
-    if let Some(v) = doc.sidebar_section_order { s.sidebar_section_order = v; }
-    if let Some(v) = doc.hidden_sidebar_sections { s.hidden_sidebar_sections = v; }
-    if let Some(v) = doc.collapsed_sidebar_sections { s.collapsed_sidebar_sections = v; }
-    if let Some(v) = doc.quick_access_order { s.quick_access_order = v; }
-    if let Some(v) = doc.hidden_quick_access { s.hidden_quick_access = v; }
-    if let Some(v) = doc.pinned_folders { s.pinned_folders = v; }
-    if let Some(v) = doc.network_connections { s.network_connections = v; }
-    if let Some(v) = doc.details_col_name { s.details_col_name = v; }
-    if let Some(v) = doc.details_col_modified { s.details_col_modified = v; }
-    if let Some(v) = doc.details_col_type { s.details_col_type = v; }
-    if let Some(v) = doc.details_col_size { s.details_col_size = v; }
-    if let Some(v) = doc.quicklook_video_muted { s.quicklook_video_muted = v; }
-    if let Some(v) = doc.quicklook_video_volume { s.quicklook_video_volume = v; }
-    if let Some(v) = doc.terminal_command { s.terminal_command = v; }
-    if let Some(v) = doc.editor_command { s.editor_command = v; }
+    if let Some(v) = doc.font_size_px {
+        s.font_size_px = v;
+    }
+    if let Some(v) = doc.mono_font_size_px {
+        s.mono_font_size_px = v;
+    }
+    if let Some(v) = doc.ui_scale_pct {
+        s.ui_scale_pct = v;
+    }
+    if let Some(v) = doc.grid_item_size {
+        s.grid_item_size = v;
+    }
+    if let Some(v) = doc.radius {
+        s.radius = v;
+    }
+    if let Some(v) = doc.row_radius {
+        s.row_radius = v;
+    }
+    if let Some(v) = doc.size_unit {
+        s.size_unit = v;
+    }
+    if let Some(v) = doc.default_view_mode {
+        s.default_view_mode = v;
+    }
+    if let Some(v) = doc.default_group_by {
+        s.default_group_by = v;
+    }
+    if let Some(v) = doc.show_tabs {
+        s.show_tabs = v;
+    }
+    if let Some(v) = doc.show_brand_title {
+        s.show_brand_title = v;
+    }
+    if let Some(v) = doc.show_hidden_files {
+        s.show_hidden_files = v;
+    }
+    if let Some(v) = doc.show_file_extensions {
+        s.show_file_extensions = v;
+    }
+    if let Some(v) = doc.show_sidebar {
+        s.show_sidebar = v;
+    }
+    if let Some(v) = doc.show_inspector {
+        s.show_inspector = v;
+    }
+    if let Some(v) = doc.calculate_folder_sizes {
+        s.calculate_folder_sizes = v;
+    }
+    if let Some(v) = doc.use_mft_service {
+        s.use_mft_service = v;
+    }
+    if let Some(v) = doc.auto_check_updates {
+        s.auto_check_updates = v;
+    }
+    if let Some(v) = doc.replace_default_explorer {
+        s.replace_default_explorer = v;
+    }
+    if let Some(v) = doc.intercept_win_e {
+        s.intercept_win_e = v;
+    }
+    if let Some(v) = doc.win_e_new_window {
+        s.win_e_new_window = v;
+    }
+    if let Some(v) = doc.keep_running_in_background {
+        s.keep_running_in_background = v;
+    }
+    if let Some(v) = doc.start_minimized_with_windows {
+        s.start_minimized_with_windows = v;
+    }
+    if let Some(v) = doc.native_context_menu_default {
+        s.native_context_menu_default = v;
+    }
+    if let Some(v) = doc.restore_tabs_on_startup {
+        s.restore_tabs_on_startup = v;
+    }
+    if let Some(v) = doc.sync_gtk_bookmarks {
+        s.sync_gtk_bookmarks = v;
+    }
+    if let Some(v) = doc.sidebar_section_order {
+        s.sidebar_section_order = v;
+    }
+    if let Some(v) = doc.hidden_sidebar_sections {
+        s.hidden_sidebar_sections = v;
+    }
+    if let Some(v) = doc.collapsed_sidebar_sections {
+        s.collapsed_sidebar_sections = v;
+    }
+    if let Some(v) = doc.quick_access_order {
+        s.quick_access_order = v;
+    }
+    if let Some(v) = doc.hidden_quick_access {
+        s.hidden_quick_access = v;
+    }
+    if let Some(v) = doc.pinned_folders {
+        s.pinned_folders = v;
+    }
+    if let Some(v) = doc.details_col_name {
+        s.details_col_name = v;
+    }
+    if let Some(v) = doc.details_col_modified {
+        s.details_col_modified = v;
+    }
+    if let Some(v) = doc.details_col_type {
+        s.details_col_type = v;
+    }
+    if let Some(v) = doc.details_col_size {
+        s.details_col_size = v;
+    }
+    if let Some(v) = doc.quicklook_video_muted {
+        s.quicklook_video_muted = v;
+    }
+    if let Some(v) = doc.quicklook_video_volume {
+        s.quicklook_video_volume = v;
+    }
+    if let Some(v) = doc.terminal_command {
+        s.terminal_command = v;
+    }
+    if let Some(v) = doc.editor_command {
+        s.editor_command = v;
+    }
 
     // Sectioned keys override flat keys
     if let Some(a) = doc.appearance {
-        if let Some(v) = a.theme { s.theme = v; }
-        if let Some(v) = a.accent { s.accent = v; }
+        if let Some(v) = a.theme {
+            s.theme = v;
+        }
+        if let Some(v) = a.accent {
+            s.accent = v;
+        }
         if let Some(v) = a.theme_file {
             s.theme_file = (!v.trim().is_empty()).then_some(v);
         }
-        if let Some(v) = a.window_backdrop { s.window_backdrop = v; }
-        if let Some(v) = a.backdrop_opacity { s.backdrop_opacity = v; }
-        if let Some(v) = a.icon_style { s.icon_style = v; }
-        if let Some(v) = a.icon_theme { s.icon_theme = v; }
+        if let Some(v) = a.window_backdrop {
+            s.window_backdrop = v;
+        }
+        if let Some(v) = a.backdrop_opacity {
+            s.backdrop_opacity = v;
+        }
+        if let Some(v) = a.icon_style {
+            s.icon_style = v;
+        }
+        if let Some(v) = a.icon_theme {
+            s.icon_theme = v;
+        }
         if let Some(v) = a.font_family {
             s.font_family = (!v.trim().is_empty()).then_some(v);
         }
         if let Some(v) = a.mono_font_family {
             s.mono_font_family = (!v.trim().is_empty()).then_some(v);
         }
-        if let Some(v) = a.font_size_px { s.font_size_px = v; }
-        if let Some(v) = a.mono_font_size_px { s.mono_font_size_px = v; }
-        if let Some(v) = a.ui_scale_pct { s.ui_scale_pct = v; }
-        if let Some(v) = a.grid_item_size { s.grid_item_size = v; }
-        if let Some(v) = a.radius { s.radius = v; }
-        if let Some(v) = a.row_radius { s.row_radius = v; }
+        if let Some(v) = a.font_size_px {
+            s.font_size_px = v;
+        }
+        if let Some(v) = a.mono_font_size_px {
+            s.mono_font_size_px = v;
+        }
+        if let Some(v) = a.ui_scale_pct {
+            s.ui_scale_pct = v;
+        }
+        if let Some(v) = a.grid_item_size {
+            s.grid_item_size = v;
+        }
+        if let Some(v) = a.radius {
+            s.radius = v;
+        }
+        if let Some(v) = a.row_radius {
+            s.row_radius = v;
+        }
     }
 
     if let Some(c) = doc.colors {
@@ -744,52 +858,116 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     }
 
     if let Some(l) = doc.layout {
-        if let Some(v) = l.size_unit { s.size_unit = v; }
-        if let Some(v) = l.default_view_mode { s.default_view_mode = v; }
-        if let Some(v) = l.default_group_by { s.default_group_by = v; }
-        if let Some(v) = l.show_tabs { s.show_tabs = v; }
-        if let Some(v) = l.show_brand_title { s.show_brand_title = v; }
-        if let Some(v) = l.show_hidden_files { s.show_hidden_files = v; }
-        if let Some(v) = l.show_file_extensions { s.show_file_extensions = v; }
-        if let Some(v) = l.show_sidebar { s.show_sidebar = v; }
-        if let Some(v) = l.show_inspector { s.show_inspector = v; }
-        if let Some(v) = l.show_sidebar_p2p_row { s.show_sidebar_p2p_row = v; }
-        if let Some(v) = l.sidebar_section_order { s.sidebar_section_order = v; }
-        if let Some(v) = l.hidden_sidebar_sections { s.hidden_sidebar_sections = v; }
-        if let Some(v) = l.collapsed_sidebar_sections { s.collapsed_sidebar_sections = v; }
-        if let Some(v) = l.quick_access_order { s.quick_access_order = v; }
-        if let Some(v) = l.hidden_quick_access { s.hidden_quick_access = v; }
-        if let Some(v) = l.pinned_folders { s.pinned_folders = v; }
-        if let Some(v) = l.details_col_name { s.details_col_name = v; }
-        if let Some(v) = l.details_col_modified { s.details_col_modified = v; }
-        if let Some(v) = l.details_col_type { s.details_col_type = v; }
-        if let Some(v) = l.details_col_size { s.details_col_size = v; }
+        if let Some(v) = l.size_unit {
+            s.size_unit = v;
+        }
+        if let Some(v) = l.default_view_mode {
+            s.default_view_mode = v;
+        }
+        if let Some(v) = l.default_group_by {
+            s.default_group_by = v;
+        }
+        if let Some(v) = l.show_tabs {
+            s.show_tabs = v;
+        }
+        if let Some(v) = l.show_brand_title {
+            s.show_brand_title = v;
+        }
+        if let Some(v) = l.show_hidden_files {
+            s.show_hidden_files = v;
+        }
+        if let Some(v) = l.show_file_extensions {
+            s.show_file_extensions = v;
+        }
+        if let Some(v) = l.show_sidebar {
+            s.show_sidebar = v;
+        }
+        if let Some(v) = l.show_inspector {
+            s.show_inspector = v;
+        }
+        if let Some(v) = l.sidebar_section_order {
+            s.sidebar_section_order = v;
+        }
+        if let Some(v) = l.hidden_sidebar_sections {
+            s.hidden_sidebar_sections = v;
+        }
+        if let Some(v) = l.collapsed_sidebar_sections {
+            s.collapsed_sidebar_sections = v;
+        }
+        if let Some(v) = l.quick_access_order {
+            s.quick_access_order = v;
+        }
+        if let Some(v) = l.hidden_quick_access {
+            s.hidden_quick_access = v;
+        }
+        if let Some(v) = l.pinned_folders {
+            s.pinned_folders = v;
+        }
+        if let Some(v) = l.details_col_name {
+            s.details_col_name = v;
+        }
+        if let Some(v) = l.details_col_modified {
+            s.details_col_modified = v;
+        }
+        if let Some(v) = l.details_col_type {
+            s.details_col_type = v;
+        }
+        if let Some(v) = l.details_col_size {
+            s.details_col_size = v;
+        }
     }
 
     if let Some(b) = doc.behavior {
-        if let Some(v) = b.calculate_folder_sizes { s.calculate_folder_sizes = v; }
-        if let Some(v) = b.use_mft_service { s.use_mft_service = v; }
-        if let Some(v) = b.auto_check_updates { s.auto_check_updates = v; }
-        if let Some(v) = b.replace_default_explorer { s.replace_default_explorer = v; }
-        if let Some(v) = b.intercept_win_e { s.intercept_win_e = v; }
-        if let Some(v) = b.win_e_new_window { s.win_e_new_window = v; }
-        if let Some(v) = b.keep_running_in_background { s.keep_running_in_background = v; }
-        if let Some(v) = b.start_minimized_with_windows { s.start_minimized_with_windows = v; }
-        if let Some(v) = b.native_context_menu_default { s.native_context_menu_default = v; }
-        if let Some(v) = b.restore_tabs_on_startup { s.restore_tabs_on_startup = v; }
-        if let Some(v) = b.sync_gtk_bookmarks { s.sync_gtk_bookmarks = v; }
+        if let Some(v) = b.calculate_folder_sizes {
+            s.calculate_folder_sizes = v;
+        }
+        if let Some(v) = b.use_mft_service {
+            s.use_mft_service = v;
+        }
+        if let Some(v) = b.auto_check_updates {
+            s.auto_check_updates = v;
+        }
+        if let Some(v) = b.replace_default_explorer {
+            s.replace_default_explorer = v;
+        }
+        if let Some(v) = b.intercept_win_e {
+            s.intercept_win_e = v;
+        }
+        if let Some(v) = b.win_e_new_window {
+            s.win_e_new_window = v;
+        }
+        if let Some(v) = b.keep_running_in_background {
+            s.keep_running_in_background = v;
+        }
+        if let Some(v) = b.start_minimized_with_windows {
+            s.start_minimized_with_windows = v;
+        }
+        if let Some(v) = b.native_context_menu_default {
+            s.native_context_menu_default = v;
+        }
+        if let Some(v) = b.restore_tabs_on_startup {
+            s.restore_tabs_on_startup = v;
+        }
+        if let Some(v) = b.sync_gtk_bookmarks {
+            s.sync_gtk_bookmarks = v;
+        }
     }
 
     if let Some(t) = doc.tools {
-        if let Some(v) = t.terminal_command { s.terminal_command = v; }
-        if let Some(v) = t.editor_command { s.editor_command = v; }
-        if let Some(v) = t.quicklook_video_muted { s.quicklook_video_muted = v; }
-        if let Some(v) = t.quicklook_video_volume { s.quicklook_video_volume = v; }
+        if let Some(v) = t.terminal_command {
+            s.terminal_command = v;
+        }
+        if let Some(v) = t.editor_command {
+            s.editor_command = v;
+        }
+        if let Some(v) = t.quicklook_video_muted {
+            s.quicklook_video_muted = v;
+        }
+        if let Some(v) = t.quicklook_video_volume {
+            s.quicklook_video_volume = v;
+        }
     }
 
-    if let Some(net) = doc.network {
-        s.network_connections = net;
-    }
     if let Some(scripts) = doc.scripts {
         s.scripts = scripts;
     }
@@ -958,7 +1136,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         t["show_file_extensions"] = toml_edit::value(s.show_file_extensions);
         t["show_sidebar"] = toml_edit::value(s.show_sidebar);
         t["show_inspector"] = toml_edit::value(s.show_inspector);
-        t["show_sidebar_p2p_row"] = toml_edit::value(s.show_sidebar_p2p_row);
         t["details_col_name"] = toml_edit::value(i64::from(s.details_col_name));
         t["details_col_modified"] = toml_edit::value(i64::from(s.details_col_modified));
         t["details_col_type"] = toml_edit::value(i64::from(s.details_col_type));
@@ -1022,17 +1199,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         t["quicklook_video_volume"] = toml_edit::value(i64::from(s.quicklook_video_volume));
     }
 
-    // [[network]]
-    if s.network_connections.is_empty() {
-        doc.remove("network");
-    } else if let Ok(serialized) = toml::to_string(&NetworkWrapper {
-        network: &s.network_connections,
-    }) && let Ok(parsed) = serialized.parse::<DocumentMut>()
-        && let Some(item) = parsed.get("network")
-    {
-        doc["network"] = item.clone();
-    }
-
     // [[scripts]]
     if s.scripts.is_empty() {
         doc.remove("scripts");
@@ -1059,11 +1225,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         }
         doc["scripts"] = Item::ArrayOfTables(arr);
     }
-}
-
-#[derive(Serialize)]
-struct NetworkWrapper<'a> {
-    network: &'a [NetworkConnection],
 }
 
 const STARTER_TEMPLATE: &str = r###"# ==============================================================================
@@ -1136,7 +1297,6 @@ show_hidden_files = false
 show_file_extensions = true
 show_sidebar = true
 show_inspector = false
-show_sidebar_p2p_row = false
 
 [behavior]
 calculate_folder_sizes = true
@@ -1237,7 +1397,10 @@ terminal = true
         assert_eq!(s.theme_file.as_deref(), Some("themes/catppuccin.toml"));
         assert_eq!(s.icon_theme, "Papirus-Dark");
         assert_eq!(s.font_family.as_deref(), Some("Inter"));
-        assert_eq!(s.mono_font_family.as_deref(), Some("JetBrainsMono Nerd Font"));
+        assert_eq!(
+            s.mono_font_family.as_deref(),
+            Some("JetBrainsMono Nerd Font")
+        );
         assert_eq!(s.font_size_px, 16);
         assert_eq!(s.ui_scale_pct, 110);
         assert_eq!(s.grid_item_size, 140);
@@ -1293,10 +1456,8 @@ bg_base = "#1e1e2e"
 
     #[test]
     fn merges_external_theme_file_under_inline_colors() {
-        let dir = std::env::temp_dir().join(format!(
-            "texplorer-theme-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("texplorer-theme-test-{}", uuid::Uuid::new_v4()));
         let themes = dir.join("themes");
         std::fs::create_dir_all(&themes).unwrap();
         std::fs::write(

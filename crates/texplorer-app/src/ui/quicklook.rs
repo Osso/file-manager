@@ -11,7 +11,9 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, img, prelude::*, px, relative,
+    div, img,
+    prelude::*,
+    px, relative,
 };
 use texplorer_core::FileEntry;
 
@@ -86,10 +88,7 @@ pub fn render_quicklook_modal(
                 frame_count,
                 ..
             } => {
-                let size_str = entry
-                    .size
-                    .map(|b| format_size(b, unit))
-                    .unwrap_or_default();
+                let size_str = entry.size.map(|b| format_size(b, unit)).unwrap_or_default();
                 if *frame_count > 1 {
                     format!("{orig_width}×{orig_height}  •  Animated  •  {size_str}").into()
                 } else {
@@ -478,7 +477,14 @@ pub fn render_quicklook_modal(
                         ),
                 )
                 // Main preview body
-                .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_hidden()
+                        .child(body),
+                )
                 // Footer hint strip
                 .child(
                     h_flex()
@@ -538,7 +544,10 @@ fn render_pdf_preview_body(
     } else {
         format!("{}%", (zoom * 100.0).round() as u32).into()
     };
-    let img_id = ("ql-preview-pdf", ws.preview_generation ^ ((page_index as u64) << 32));
+    let img_id = (
+        "ql-preview-pdf",
+        ws.preview_generation ^ ((page_index as u64) << 32),
+    );
 
     let stage = if is_fit {
         div()

@@ -9,7 +9,9 @@ use futures_channel::mpsc::UnboundedSender;
 use futures_channel::oneshot;
 use uuid::Uuid;
 
-use crate::conflict::{ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path};
+use crate::conflict::{
+    ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path,
+};
 use crate::undo::UndoAction;
 
 /// High-level transfer operation type.
@@ -216,7 +218,9 @@ impl WorkerState {
         }
         self.last_bytes = self.bytes_done;
         self.last_emit = Instant::now();
-        let _ = self.tx.unbounded_send(TransferEvent::Progress(self.snapshot(status)));
+        let _ = self
+            .tx
+            .unbounded_send(TransferEvent::Progress(self.snapshot(status)));
     }
 
     /// Blocks while paused; returns `Err(Cancelled)` if cancelled.
@@ -475,9 +479,9 @@ fn run_transfer_worker(
     let (status, undo_action) = match result {
         Ok(()) => {
             let undo = match kind {
-                TransferKind::Copy if !copied_roots.is_empty() => {
-                    Some(UndoAction::Copy { created: copied_roots })
-                }
+                TransferKind::Copy if !copied_roots.is_empty() => Some(UndoAction::Copy {
+                    created: copied_roots,
+                }),
                 TransferKind::Move if !moved_pairs.is_empty() => {
                     Some(UndoAction::Move { pairs: moved_pairs })
                 }
@@ -536,9 +540,8 @@ fn resolve_transfer_target(
         initial_dest
     };
 
-    let src_meta = fs::symlink_metadata(src).map_err(|e| {
-        io_stop(format!("Cannot inspect \"{}\": {e}", src.display()), e)
-    })?;
+    let src_meta = fs::symlink_metadata(src)
+        .map_err(|e| io_stop(format!("Cannot inspect \"{}\": {e}", src.display()), e))?;
     let is_dir = src_meta.is_dir();
 
     if target_dest.exists() {
@@ -547,14 +550,18 @@ fn resolve_transfer_target(
             Ok(Some((target_dest, false)))
         } else {
             match state.resolve_conflict(src, &target_dest, is_dir)? {
-                ConflictResolution::Overwrite => Ok(Some((target_dest.clone(), target_dest.is_dir()))),
+                ConflictResolution::Overwrite => {
+                    Ok(Some((target_dest.clone(), target_dest.is_dir())))
+                }
                 ConflictResolution::Skip => {
                     state.files_done = state.files_done.saturating_add(1);
                     state.bytes_done = state.bytes_done.saturating_add(src_meta.len());
                     state.emit_progress(TransferStatus::Running, false);
                     Ok(None)
                 }
-                ConflictResolution::KeepBoth => Ok(Some((unique_keep_both_path(&target_dest), false))),
+                ConflictResolution::KeepBoth => {
+                    Ok(Some((unique_keep_both_path(&target_dest), false)))
+                }
                 ConflictResolution::Cancel => Err(WorkerStop::Cancelled),
             }
         }
@@ -570,14 +577,23 @@ fn copy_entry(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), Wor
 
     if meta.is_dir() {
         fs::create_dir_all(dst).map_err(|e| {
-            io_stop(format!("Failed creating folder \"{}\": {e}", dst.display()), e)
+            io_stop(
+                format!("Failed creating folder \"{}\": {e}", dst.display()),
+                e,
+            )
         })?;
         let entries = fs::read_dir(src).map_err(|e| {
-            io_stop(format!("Failed listing folder \"{}\": {e}", src.display()), e)
+            io_stop(
+                format!("Failed listing folder \"{}\": {e}", src.display()),
+                e,
+            )
         })?;
         for entry in entries {
             let entry = entry.map_err(|e| {
-                io_stop(format!("Failed reading entry in \"{}\": {e}", src.display()), e)
+                io_stop(
+                    format!("Failed reading entry in \"{}\": {e}", src.display()),
+                    e,
+                )
             })?;
             let child_src = entry.path();
             let child_dst = dst.join(entry.file_name());
@@ -588,7 +604,9 @@ fn copy_entry(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), Wor
                     }
                     ConflictResolution::Skip => {
                         state.files_done = state.files_done.saturating_add(1);
-                        let sz = fs::symlink_metadata(&child_src).map(|m| m.len()).unwrap_or(0);
+                        let sz = fs::symlink_metadata(&child_src)
+                            .map(|m| m.len())
+                            .unwrap_or(0);
                         state.bytes_done = state.bytes_done.saturating_add(sz);
                         state.emit_progress(TransferStatus::Running, false);
                     }
@@ -713,7 +731,10 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 fn is_same_or_descendant(candidate: &Path, ancestor: &Path) -> bool {
     #[cfg(target_os = "windows")]
     {
-        let c = candidate.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+        let c = candidate
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
         let a = ancestor
             .to_string_lossy()
             .replace('/', "\\")
@@ -734,7 +755,8 @@ mod tests {
 
     #[test]
     fn copies_moves_and_resolves_keep_both_conflicts() {
-        let root = std::env::temp_dir().join(format!("texplorer_queue_test_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("texplorer_queue_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let src_dir = root.join("src");
         let dst_dir = root.join("dst");

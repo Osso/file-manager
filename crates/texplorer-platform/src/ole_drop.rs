@@ -479,9 +479,8 @@ mod imp {
                 let count = std::ptr::addr_of!((*group).cItems).read_unaligned() as usize;
                 let fd_base = std::ptr::addr_of!((*group).fgd) as *const FILEDESCRIPTORW;
                 let fd_size = std::mem::size_of::<FILEDESCRIPTORW>();
-                let max_items = total_bytes
-                    .saturating_sub(std::mem::size_of::<u32>())
-                    / fd_size.max(1);
+                let max_items =
+                    total_bytes.saturating_sub(std::mem::size_of::<u32>()) / fd_size.max(1);
                 let safe_count = count.min(max_items);
 
                 for i in 0..safe_count {
@@ -571,13 +570,7 @@ mod imp {
             return false;
         };
         if medium.tymed == TYMED_ISTREAM.0 as u32 {
-            let stream_opt: Option<IStream> = unsafe {
-                medium
-                    .u
-                    .pstm
-                    .as_ref()
-                    .cloned()
-            };
+            let stream_opt: Option<IStream> = unsafe { medium.u.pstm.as_ref().cloned() };
             let Some(stream) = stream_opt else {
                 return false;
             };
@@ -591,9 +584,7 @@ mod imp {
                         Some(&mut read_bytes),
                     )
                 };
-                if read_bytes > 0
-                    && file.write_all(&buf[..read_bytes as usize]).is_err()
-                {
+                if read_bytes > 0 && file.write_all(&buf[..read_bytes as usize]).is_err() {
                     return false;
                 }
                 if hr.is_err() || read_bytes == 0 {
@@ -636,9 +627,8 @@ mod imp {
             let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYGLOBALDATA, MSGFLT_ALLOW, None);
         }
 
-        let helper: Option<IDropTargetHelper> = unsafe {
-            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok()
-        };
+        let helper: Option<IDropTargetHelper> =
+            unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
         let cf_file_descriptor_w =
             unsafe { RegisterClipboardFormatW(w!("FileGroupDescriptorW")) as u16 };
         let cf_file_contents = unsafe { RegisterClipboardFormatW(w!("FileContents")) as u16 };
@@ -655,8 +645,7 @@ mod imp {
 
         unsafe {
             let _ = RevokeDragDrop(hwnd);
-            RegisterDragDrop(hwnd, &target)
-                .map_err(|e| format!("RegisterDragDrop failed: {e}"))?;
+            RegisterDragDrop(hwnd, &target).map_err(|e| format!("RegisterDragDrop failed: {e}"))?;
         }
         Ok(())
     }

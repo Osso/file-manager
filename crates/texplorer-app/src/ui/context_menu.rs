@@ -4,14 +4,15 @@ use gpui_kit::{
     Context, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window,
     assets::IconName as LucideIcon,
     component::{Icon, IconName, Sizable as _, h_flex, v_flex},
-    div, prelude::*, px,
+    div,
+    prelude::*,
+    px,
 };
 use texplorer_core::{
-    CustomScript, FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, NetworkConnection,
-    NetworkProtocol, PaneSide, SidebarSection, VolumeInfo, smb_path_matches_share, smb_share_root,
+    CustomScript, FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, PaneSide,
+    SidebarSection, VolumeInfo,
 };
 use texplorer_disk::{DiskScanTarget, NodeId};
-use uuid::Uuid;
 
 use crate::theme::{RADIUS_CONTROL, RADIUS_ROW, soft_tint, solid};
 use crate::ui::modals::SettingsCategory;
@@ -27,14 +28,8 @@ pub enum ContextMenuTarget {
         side: PaneSide,
         directory: PathBuf,
     },
-    RemotePaneBackground {
-        side: PaneSide,
-        connection_id: Uuid,
-        remote_path: String,
-    },
     KnownFolder(KnownFolder),
     Volume(VolumeInfo),
-    NetworkConnection(NetworkConnection),
     SidebarSection(SidebarSection),
     SidebarBackground,
     DiskNode {
@@ -112,7 +107,6 @@ enum MenuAction {
     ToggleSidebarSectionCollapsed(SidebarSection),
     HideSidebarSection(SidebarSection),
     OpenSidebarSettings,
-    SendViaP2p(Vec<PathBuf>),
     AnalyzeDiskTarget(DiskScanTarget),
     DiskRevealInExplorer(NodeId),
     DiskOpenItem(NodeId),
@@ -120,17 +114,6 @@ enum MenuAction {
     DiskZoomOut,
     DiskPromptTrash(NodeId),
     DiskPromptPermanentDelete(NodeId),
-    OpenNetworkConn(Box<NetworkConnection>, bool),
-    OpenNetworkConnSplit(Box<NetworkConnection>),
-    OpenSshTerminal(Box<NetworkConnection>),
-    EditNetworkConn(Box<NetworkConnection>),
-    DisconnectNetworkConn(Box<NetworkConnection>),
-    DisconnectSmbUnc(String),
-    RemoveNetworkConn(Uuid),
-    DownloadRemoteEntry(PaneSide, Uuid, String, String),
-    RemoteNewFolder(PaneSide, Uuid, String),
-    RemoteRenameEntry(PaneSide, Uuid, String, String),
-    RemoteDeleteEntry(PaneSide, Uuid, String, bool),
 }
 
 /// Renders the flat floating context menu clamped cleanly inside the viewport.
@@ -210,87 +193,91 @@ pub fn render_context_menu(
                 .border_color(solid(p.border))
                 .rounded(px(RADIUS_ROW))
                 .occlude()
-                .children(rows.into_iter().enumerate().map(|(row_idx, row)| match row {
-                    MenuRow::Separator => div()
-                        .w_full()
-                        .h(px(1.))
-                        .my_1()
-                        .bg(solid(p.border_subtle))
-                        .into_any_element(),
-                    MenuRow::Item {
-                        id,
-                        label,
-                        shortcut,
-                        icon,
-                        danger,
-                        action,
-                    } => {
-                        let text_hex = if danger {
-                            p.status_error
-                        } else {
-                            p.text_primary
-                        };
-                        let icon_hex = if danger {
-                            p.status_error
-                        } else {
-                            p.text_secondary
-                        };
-                        let icon_el = match icon {
-                            MenuIcon::Lucide(i) => {
-                                Icon::new(i).xsmall().text_color(solid(icon_hex))
-                            }
-                            MenuIcon::Kit(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
-                        };
-
-                        h_flex()
-                            .id((id, row_idx))
+                .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
+                    match row {
+                        MenuRow::Separator => div()
                             .w_full()
-                            .h(px(ITEM_H))
-                            .px_2()
-                            .gap_2()
-                            .items_center()
-                            .justify_between()
-                            .rounded(px(RADIUS_CONTROL))
-                            .cursor_pointer()
-                            .hover(move |s| {
-                                if danger {
-                                    s.bg(soft_tint(p.status_error, 0.14))
-                                } else {
-                                    s.bg(solid(p.bg_hover))
+                            .h(px(1.))
+                            .my_1()
+                            .bg(solid(p.border_subtle))
+                            .into_any_element(),
+                        MenuRow::Item {
+                            id,
+                            label,
+                            shortcut,
+                            icon,
+                            danger,
+                            action,
+                        } => {
+                            let text_hex = if danger {
+                                p.status_error
+                            } else {
+                                p.text_primary
+                            };
+                            let icon_hex = if danger {
+                                p.status_error
+                            } else {
+                                p.text_secondary
+                            };
+                            let icon_el = match icon {
+                                MenuIcon::Lucide(i) => {
+                                    Icon::new(i).xsmall().text_color(solid(icon_hex))
                                 }
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.dismiss_context_menu(cx);
-                                    execute_action(this, action.clone(), window, cx);
-                                }),
-                            )
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(icon_el)
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(solid(text_hex))
-                                            .child(label),
-                                    ),
-                            )
-                            .when_some(shortcut, |el, sc| {
-                                el.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(12.))
-                                        .text_color(solid(p.text_muted))
-                                        .child(sc),
+                                MenuIcon::Kit(i) => {
+                                    Icon::new(i).xsmall().text_color(solid(icon_hex))
+                                }
+                            };
+
+                            h_flex()
+                                .id((id, row_idx))
+                                .w_full()
+                                .h(px(ITEM_H))
+                                .px_2()
+                                .gap_2()
+                                .items_center()
+                                .justify_between()
+                                .rounded(px(RADIUS_CONTROL))
+                                .cursor_pointer()
+                                .hover(move |s| {
+                                    if danger {
+                                        s.bg(soft_tint(p.status_error, 0.14))
+                                    } else {
+                                        s.bg(solid(p.bg_hover))
+                                    }
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                        this.dismiss_context_menu(cx);
+                                        execute_action(this, action.clone(), window, cx);
+                                    }),
                                 )
-                            })
-                            .into_any_element()
+                                .child(
+                                    h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_2()
+                                        .items_center()
+                                        .child(icon_el)
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .text_xs()
+                                                .text_color(solid(text_hex))
+                                                .child(label),
+                                        ),
+                                )
+                                .when_some(shortcut, |el, sc| {
+                                    el.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_size(px(12.))
+                                            .text_color(solid(p.text_muted))
+                                            .child(sc),
+                                    )
+                                })
+                                .into_any_element()
+                        }
                     }
                 })),
         )
@@ -325,9 +312,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 danger: false,
                 action: MenuAction::OpenEntry(entry.location.clone(), is_dir),
             });
-            if !is_dir
-                && let Some(local_path) = entry.location.as_local_path()
-            {
+            if !is_dir && let Some(local_path) = entry.location.as_local_path() {
                 rows.push(MenuRow::Item {
                     id: "ctx-open-with",
                     label: "Open With...".into(),
@@ -347,13 +332,12 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
             });
 
             if is_dir || is_archive_file {
-                let nav_target = if is_archive_file
-                    && let Some(path) = entry.location.as_local_path()
-                {
-                    Location::archive(path, "")
-                } else {
-                    entry.location.clone()
-                };
+                let nav_target =
+                    if is_archive_file && let Some(path) = entry.location.as_local_path() {
+                        Location::archive(path, "")
+                    } else {
+                        entry.location.clone()
+                    };
                 if ws.settings.show_tabs {
                     rows.push(MenuRow::Item {
                         id: "ctx-open-tab",
@@ -471,14 +455,6 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     action: MenuAction::CompressToZip(*side),
                 });
                 rows.push(MenuRow::Item {
-                    id: "ctx-send-p2p",
-                    label: "Send via P2P...".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Send),
-                    danger: false,
-                    action: MenuAction::SendViaP2p(selected_paths.clone()),
-                });
-                rows.push(MenuRow::Item {
                     id: "ctx-copy-path",
                     label: if selected_paths.len() > 1 {
                         format!("Copy Paths ({})", selected_paths.len()).into()
@@ -589,9 +565,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                 let matching_scripts: Vec<CustomScript> = ws
                     .all_custom_scripts()
                     .into_iter()
-                    .filter(|s| {
-                        s.matches_selection(false, has_files, has_folders, &selected_exts)
-                    })
+                    .filter(|s| s.matches_selection(false, has_files, has_folders, &selected_exts))
                     .collect();
                 if !matching_scripts.is_empty() {
                     rows.push(MenuRow::Separator);
@@ -698,122 +672,6 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     icon: MenuIcon::Lucide(LucideIcon::Link),
                     danger: false,
                     action: MenuAction::CopyPath(entry.location.display_path()),
-                });
-            } else if let Location::Remote {
-                connection_id,
-                remote_path,
-                ..
-            } = &entry.location
-            {
-                rows.push(MenuRow::Separator);
-                if !is_dir {
-                    rows.push(MenuRow::Item {
-                        id: "ctx-rem-download",
-                        label: "Download to Local".into(),
-                        shortcut: None,
-                        icon: MenuIcon::Lucide(LucideIcon::Download),
-                        danger: false,
-                        action: MenuAction::DownloadRemoteEntry(
-                            *side,
-                            *connection_id,
-                            remote_path.clone(),
-                            entry.name.clone(),
-                        ),
-                    });
-                }
-                rows.push(MenuRow::Item {
-                    id: "ctx-rem-rename",
-                    label: "Rename".into(),
-                    shortcut: Some("F2"),
-                    icon: MenuIcon::Lucide(LucideIcon::Pencil),
-                    danger: false,
-                    action: MenuAction::RemoteRenameEntry(
-                        *side,
-                        *connection_id,
-                        remote_path.clone(),
-                        entry.name.clone(),
-                    ),
-                });
-                rows.push(MenuRow::Item {
-                    id: "ctx-rem-copy-path",
-                    label: "Copy Remote Path".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Link),
-                    danger: false,
-                    action: MenuAction::CopyPath(remote_path.clone()),
-                });
-                rows.push(MenuRow::Separator);
-                rows.push(MenuRow::Item {
-                    id: "ctx-rem-delete",
-                    label: if is_dir {
-                        "Delete Empty Folder"
-                    } else {
-                        "Delete Remote File"
-                    }
-                    .into(),
-                    shortcut: Some("Del"),
-                    icon: MenuIcon::Kit(IconName::Delete),
-                    danger: true,
-                    action: MenuAction::RemoteDeleteEntry(
-                        *side,
-                        *connection_id,
-                        remote_path.clone(),
-                        is_dir,
-                    ),
-                });
-            }
-            rows
-        }
-        ContextMenuTarget::RemotePaneBackground {
-            side,
-            connection_id,
-            remote_path,
-        } => {
-            let mut rows = vec![
-                MenuRow::Item {
-                    id: "ctx-rem-bg-mkdir",
-                    label: "New Remote Folder".into(),
-                    shortcut: Some("Ctrl+Shift+N"),
-                    icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
-                    danger: false,
-                    action: MenuAction::RemoteNewFolder(*side, *connection_id, remote_path.clone()),
-                },
-                MenuRow::Item {
-                    id: "ctx-rem-bg-refresh",
-                    label: "Refresh".into(),
-                    shortcut: Some("F5"),
-                    icon: MenuIcon::Lucide(LucideIcon::RefreshCw),
-                    danger: false,
-                    action: MenuAction::RefreshPane(*side),
-                },
-                MenuRow::Item {
-                    id: "ctx-rem-bg-copy",
-                    label: "Copy Remote Path".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Copy),
-                    danger: false,
-                    action: MenuAction::CopyPath(remote_path.clone()),
-                },
-            ];
-            if let Some(conn) = ws.settings.network_connection(*connection_id).cloned() {
-                rows.push(MenuRow::Separator);
-                if conn.protocol == NetworkProtocol::Sftp {
-                    rows.push(MenuRow::Item {
-                        id: "ctx-rem-bg-ssh",
-                        label: "Open SSH Terminal".into(),
-                        shortcut: None,
-                        icon: MenuIcon::Lucide(LucideIcon::Terminal),
-                        danger: false,
-                        action: MenuAction::OpenSshTerminal(Box::new(conn.clone())),
-                    });
-                }
-                rows.push(MenuRow::Item {
-                    id: "ctx-rem-bg-disconnect",
-                    label: "Disconnect".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Unplug),
-                    danger: false,
-                    action: MenuAction::DisconnectNetworkConn(Box::new(conn)),
                 });
             }
             rows
@@ -954,37 +812,6 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                             directory.clone(),
                             vec![directory.clone()],
                         ),
-                    });
-                }
-            }
-            if let Some(share_root) = smb_share_root(directory) {
-                rows.push(MenuRow::Separator);
-                if let Some(saved) = ws
-                    .settings
-                    .network_connections
-                    .iter()
-                    .find(|c| {
-                        c.protocol == NetworkProtocol::Smb
-                            && smb_path_matches_share(directory, &c.host)
-                    })
-                    .cloned()
-                {
-                    rows.push(MenuRow::Item {
-                        id: "ctx-bg-smb-disconnect",
-                        label: format!("Disconnect \"{}\"", saved.display_name()).into(),
-                        shortcut: None,
-                        icon: MenuIcon::Lucide(LucideIcon::Unplug),
-                        danger: false,
-                        action: MenuAction::DisconnectNetworkConn(Box::new(saved)),
-                    });
-                } else {
-                    rows.push(MenuRow::Item {
-                        id: "ctx-bg-smb-disconnect",
-                        label: "Disconnect SMB Share".into(),
-                        shortcut: None,
-                        icon: MenuIcon::Lucide(LucideIcon::Unplug),
-                        danger: false,
-                        action: MenuAction::DisconnectSmbUnc(share_root),
                     });
                 }
             }
@@ -1159,90 +986,6 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
             ]);
             rows
         }
-        ContextMenuTarget::NetworkConnection(conn) => {
-            let connected = ws.is_network_connected(conn.id);
-            let open_label = if connected {
-                "Open"
-            } else if !conn.auto_connect {
-                "Connect..."
-            } else {
-                "Connect & Open"
-            };
-            let mut rows = vec![MenuRow::Item {
-                id: "ctx-net-open",
-                label: open_label.into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::FolderOpen),
-                danger: false,
-                action: MenuAction::OpenNetworkConn(Box::new(conn.clone()), false),
-            }];
-            if ws.settings.show_tabs {
-                rows.push(MenuRow::Item {
-                    id: "ctx-net-tab",
-                    label: "Open in New Tab".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Plus),
-                    danger: false,
-                    action: MenuAction::OpenNetworkConn(Box::new(conn.clone()), true),
-                });
-            }
-            rows.push(MenuRow::Item {
-                id: "ctx-net-split",
-                label: "Open in Split Pane".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Columns2),
-                danger: false,
-                action: MenuAction::OpenNetworkConnSplit(Box::new(conn.clone())),
-            });
-            if conn.protocol == NetworkProtocol::Sftp {
-                rows.push(MenuRow::Separator);
-                rows.push(MenuRow::Item {
-                    id: "ctx-net-ssh-term",
-                    label: "Open SSH Terminal".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Terminal),
-                    danger: false,
-                    action: MenuAction::OpenSshTerminal(Box::new(conn.clone())),
-                });
-            }
-            rows.push(MenuRow::Separator);
-            rows.push(MenuRow::Item {
-                id: "ctx-net-edit",
-                label: "Edit Connection...".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Pencil),
-                danger: false,
-                action: MenuAction::EditNetworkConn(Box::new(conn.clone())),
-            });
-            if connected {
-                rows.push(MenuRow::Item {
-                    id: "ctx-net-disconnect",
-                    label: "Disconnect".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Unplug),
-                    danger: false,
-                    action: MenuAction::DisconnectNetworkConn(Box::new(conn.clone())),
-                });
-            }
-            rows.push(MenuRow::Item {
-                id: "ctx-net-remove",
-                label: "Remove from Network".into(),
-                shortcut: None,
-                icon: MenuIcon::Kit(IconName::Delete),
-                danger: true,
-                action: MenuAction::RemoveNetworkConn(conn.id),
-            });
-            rows.push(MenuRow::Separator);
-            rows.push(MenuRow::Item {
-                id: "ctx-net-customize",
-                label: "Customize Sidebar...".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Settings),
-                danger: false,
-                action: MenuAction::OpenSidebarSettings,
-            });
-            rows
-        }
         ContextMenuTarget::SidebarSection(section) => {
             let collapsed = ws.settings.is_sidebar_section_collapsed(*section);
             vec![
@@ -1348,9 +1091,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     action: MenuAction::DiskZoomOut,
                 });
             }
-            if *is_dir
-                && let Some(dir_path) = path
-            {
+            if *is_dir && let Some(dir_path) = path {
                 rows.push(MenuRow::Item {
                     id: "ctx-da-scan-folder",
                     label: "Scan This Folder Only".into(),
@@ -1516,9 +1257,6 @@ fn execute_action(
         MenuAction::OpenSidebarSettings => {
             ws.open_settings_category(SettingsCategory::Interface, window, cx);
         }
-        MenuAction::SendViaP2p(paths) => {
-            ws.open_p2p_send_modal(paths, window, cx);
-        }
         MenuAction::AnalyzeDiskTarget(target) => {
             ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
         }
@@ -1540,39 +1278,6 @@ fn execute_action(
         }
         MenuAction::DiskPromptPermanentDelete(nid) => {
             ws.prompt_permanent_delete_disk_node(nid, cx);
-        }
-        MenuAction::OpenNetworkConn(conn, new_tab) => {
-            ws.open_network_connection(*conn, new_tab, window, cx);
-        }
-        MenuAction::OpenNetworkConnSplit(conn) => {
-            ws.open_network_connection_in_split(*conn, window, cx);
-        }
-        MenuAction::OpenSshTerminal(conn) => {
-            ws.open_ssh_terminal(&conn, cx);
-        }
-        MenuAction::EditNetworkConn(conn) => {
-            ws.open_network_connect_modal(Some(*conn), None, window, cx);
-        }
-        MenuAction::DisconnectNetworkConn(conn) => {
-            ws.disconnect_network_connection(*conn, window, cx);
-        }
-        MenuAction::DisconnectSmbUnc(unc) => {
-            ws.disconnect_smb_unc(unc, window, cx);
-        }
-        MenuAction::RemoveNetworkConn(id) => {
-            ws.remove_network_connection(id, cx);
-        }
-        MenuAction::DownloadRemoteEntry(side, conn_id, remote_path, name) => {
-            ws.download_remote_file_to_local(side, conn_id, remote_path, name, window, cx);
-        }
-        MenuAction::RemoteNewFolder(side, conn_id, parent_remote) => {
-            ws.open_remote_new_folder_prompt(side, conn_id, parent_remote, window, cx);
-        }
-        MenuAction::RemoteRenameEntry(side, conn_id, remote_path, current_name) => {
-            ws.open_remote_rename_prompt(side, conn_id, remote_path, current_name, window, cx);
-        }
-        MenuAction::RemoteDeleteEntry(side, conn_id, remote_path, is_dir) => {
-            ws.delete_remote_entry(side, conn_id, remote_path, is_dir, cx);
         }
     }
 }

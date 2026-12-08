@@ -3,9 +3,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::protocol::{
-    ExportedMftNode, FolderSizeEntry, IndexServiceStatus, SearchResponse,
-};
+use crate::protocol::{ExportedMftNode, FolderSizeEntry, IndexServiceStatus, SearchResponse};
 
 /// Installation & runtime state of the optional Windows background index service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -164,13 +162,17 @@ pub fn uninstall_service_elevated() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn send_request(req: &crate::protocol::IndexRequest) -> Result<crate::protocol::IndexResponse, String> {
+fn send_request(
+    req: &crate::protocol::IndexRequest,
+) -> Result<crate::protocol::IndexResponse, String> {
     use std::fs::OpenOptions;
     use std::io::{BufReader, BufWriter};
     use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
     use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
 
-    use crate::protocol::{FRAME_JSON_REQ, FRAME_JSON_RESP, PIPE_NAME, read_frame, write_json_frame};
+    use crate::protocol::{
+        FRAME_JSON_REQ, FRAME_JSON_RESP, PIPE_NAME, read_frame, write_json_frame,
+    };
 
     let wide_pipe: Vec<u16> = PIPE_NAME.encode_utf16().chain(std::iter::once(0)).collect();
     let mut pipe_file = None;
@@ -208,7 +210,9 @@ fn send_request(req: &crate::protocol::IndexRequest) -> Result<crate::protocol::
 }
 
 #[cfg(not(target_os = "windows"))]
-fn send_request(_req: &crate::protocol::IndexRequest) -> Result<crate::protocol::IndexResponse, String> {
+fn send_request(
+    _req: &crate::protocol::IndexRequest,
+) -> Result<crate::protocol::IndexResponse, String> {
     Err("TExplorer Index Service is only available on Windows.".to_string())
 }
 

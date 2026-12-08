@@ -1,7 +1,7 @@
 //! Native Windows PDF page renderer powered by WinRT `Windows.Data.Pdf`.
 //!
 //! Uses the built-in Windows 10/11 PDF engine with zero external DLLs or third-party C++ libraries.
-//! Renders any page of a local, archive-extracted, or remote PDF into a crisp high-DPI PNG image.
+//! Renders any page of a local or archive-extracted PDF into a crisp high-DPI PNG image.
 
 /// A single rendered PDF page returned by `Windows.Data.Pdf`.
 #[derive(Debug, Clone)]
@@ -70,21 +70,19 @@ mod imp {
                 let _guard = RoMtaGuard;
                 f()
             }
-            Err(err) if err.code() == RPC_E_CHANGED_MODE => {
-                std::thread::Builder::new()
-                    .name("texplorer-pdf-winrt".to_string())
-                    .spawn(move || {
-                        unsafe {
-                            RoInitialize(RO_INIT_MULTITHREADED)
-                                .map_err(|e| format!("Failed initializing WinRT PDF engine: {e}"))?;
-                        }
-                        let _guard = RoMtaGuard;
-                        f()
-                    })
-                    .map_err(|e| format!("Failed spawning WinRT PDF worker thread: {e}"))?
-                    .join()
-                    .map_err(|_| "WinRT PDF worker thread panicked.".to_string())?
-            }
+            Err(err) if err.code() == RPC_E_CHANGED_MODE => std::thread::Builder::new()
+                .name("texplorer-pdf-winrt".to_string())
+                .spawn(move || {
+                    unsafe {
+                        RoInitialize(RO_INIT_MULTITHREADED)
+                            .map_err(|e| format!("Failed initializing WinRT PDF engine: {e}"))?;
+                    }
+                    let _guard = RoMtaGuard;
+                    f()
+                })
+                .map_err(|e| format!("Failed spawning WinRT PDF worker thread: {e}"))?
+                .join()
+                .map_err(|_| "WinRT PDF worker thread panicked.".to_string())?,
             Err(err) => Err(format!("Failed initializing WinRT PDF engine: {err}")),
         }
     }
@@ -294,7 +292,12 @@ mod imp {
 
     fn unique_tmp_base(tag: &str) -> PathBuf {
         let seq = PDF_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!("texplorer_pdf_{}_{}_{}", std::process::id(), tag, seq))
+        std::env::temp_dir().join(format!(
+            "texplorer_pdf_{}_{}_{}",
+            std::process::id(),
+            tag,
+            seq
+        ))
     }
 
     fn probe_page_count(path: &Path) -> u32 {
@@ -309,7 +312,11 @@ mod imp {
         1
     }
 
-    fn render_with_pdftoppm(path: &Path, page_one_based: u32, max_dim: u32) -> Result<Vec<u8>, String> {
+    fn render_with_pdftoppm(
+        path: &Path,
+        page_one_based: u32,
+        max_dim: u32,
+    ) -> Result<Vec<u8>, String> {
         let out_prefix = unique_tmp_base("ppm");
         let out_png = PathBuf::from(format!("{}.png", out_prefix.display()));
         let page_str = page_one_based.to_string();

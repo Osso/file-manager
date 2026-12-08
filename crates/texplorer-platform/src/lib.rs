@@ -3,7 +3,6 @@
 pub mod backdrop;
 pub mod clipboard;
 pub mod com_shell;
-pub mod credentials;
 pub mod default_explorer;
 pub mod dialogs;
 pub mod elevated_fs;
@@ -11,7 +10,6 @@ pub mod elevation;
 pub mod launch;
 pub mod linux_desktop;
 pub mod locks;
-pub mod network_share;
 pub mod ole_drag;
 pub mod ole_drop;
 pub mod pdf_render;
@@ -30,14 +28,13 @@ pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
 pub use com_shell::{
     RawBgraImage, ShellWorker, SystemIconRequest, cursor_screen_pos, watch_file_associations,
 };
-pub use credentials::{delete_network_password, load_network_password, save_network_password};
 pub use default_explorer::{
     DefaultExplorerStatus, delegate_to_windows_explorer, enable_default_explorer,
     is_startup_prewarm_enabled, query_default_explorer_status, restore_windows_explorer,
     set_startup_prewarm, set_win_e_interception, should_delegate_to_windows_explorer,
     try_navigate_foreground_windows_explorer,
 };
-pub use dialogs::{pick_files_dialog, pick_folder_dialog};
+pub use dialogs::pick_folder_dialog;
 pub use elevated_fs::{
     ElevatedOpError, elevated_delete_paths, elevated_new_item, elevated_rename_item,
     elevated_transfer_paths, is_access_denied_message,
@@ -54,7 +51,6 @@ pub use linux_desktop::{
     set_linux_icon_theme,
 };
 pub use locks::{FileLockStatus, LockingProcess, inspect_file_lock};
-pub use network_share::{connect_smb_share, disconnect_smb_share, list_connected_smb_shares};
 pub use ole_drag::{NativeDragOutcome, start_native_file_drag};
 pub use ole_drop::{NativeDropEvent, install_native_drop_target};
 pub use pdf_render::{
@@ -76,8 +72,8 @@ pub use video_player::{
     fit_video_dimensions, spawn_video_player,
 };
 pub use volumes::{
-    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes,
-    list_wsl_distros, unlock_and_mount_luks,
+    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes, list_wsl_distros,
+    unlock_and_mount_luks,
 };
 pub use watcher::{DirectoryWatcher, WatchEvent};
 pub use win_e_hook::{

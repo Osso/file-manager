@@ -161,7 +161,9 @@ pub fn spawn_disk_scan<F>(
                 DiskScanTarget::AllFixedDrives => {
                     scan_all_fixed_drives(&volumes, &cancel, started, &callback)
                 }
-                DiskScanTarget::Volume(vol) => scan_single_volume(&vol, &cancel, started, &callback),
+                DiskScanTarget::Volume(vol) => {
+                    scan_single_volume(&vol, &cancel, started, &callback)
+                }
                 DiskScanTarget::Folder(path) => {
                     scan_folder_target(&path, &cancel, started, &callback)
                 }
@@ -422,53 +424,58 @@ where
     let mut dirs_seen = 0u64;
     let mut bytes_seen = 0u64;
 
-    export_volume_tree_via_service(drive_letter, scope_path, cancel, |chunk: Vec<ExportedMftNode>| {
-        tree.reserve_nodes(chunk.len());
-        stream_to_node.reserve(chunk.len());
-        for rec in chunk {
-            if stream_to_node.is_empty() && rec.parent_idx == u32::MAX {
-                if let Some(root) = tree.get_mut(tree.root) {
-                    root.modified_ts = rec.modified_secs;
+    export_volume_tree_via_service(
+        drive_letter,
+        scope_path,
+        cancel,
+        |chunk: Vec<ExportedMftNode>| {
+            tree.reserve_nodes(chunk.len());
+            stream_to_node.reserve(chunk.len());
+            for rec in chunk {
+                if stream_to_node.is_empty() && rec.parent_idx == u32::MAX {
+                    if let Some(root) = tree.get_mut(tree.root) {
+                        root.modified_ts = rec.modified_secs;
+                    }
+                    stream_to_node.push(tree.root);
+                    continue;
                 }
-                stream_to_node.push(tree.root);
-                continue;
+                let parent_id = stream_to_node
+                    .get(rec.parent_idx as usize)
+                    .copied()
+                    .unwrap_or(tree.root);
+                let flags = mft_flags_to_node_flags(rec.flags);
+                if flags.contains(NodeFlags::DIR) {
+                    dirs_seen += 1;
+                } else {
+                    files_seen += 1;
+                    bytes_seen = bytes_seen.saturating_add(rec.logical_size);
+                }
+                let nid = tree.add_node(
+                    parent_id,
+                    rec.name,
+                    rec.logical_size,
+                    rec.allocated_size,
+                    rec.modified_secs,
+                    flags,
+                );
+                stream_to_node.push(nid);
             }
-            let parent_id = stream_to_node
-                .get(rec.parent_idx as usize)
-                .copied()
-                .unwrap_or(tree.root);
-            let flags = mft_flags_to_node_flags(rec.flags);
-            if flags.contains(NodeFlags::DIR) {
-                dirs_seen += 1;
-            } else {
-                files_seen += 1;
-                bytes_seen = bytes_seen.saturating_add(rec.logical_size);
-            }
-            let nid = tree.add_node(
-                parent_id,
-                rec.name,
-                rec.logical_size,
-                rec.allocated_size,
-                rec.modified_secs,
-                flags,
-            );
-            stream_to_node.push(nid);
-        }
 
-        on_event(DiskScanEvent::Progress(DiskScanProgress {
-            engine: ScanEngineKind::MftService,
-            files_scanned: files_seen,
-            dirs_scanned: dirs_seen,
-            bytes_scanned: bytes_seen,
-            denied_count: 0,
-            current_path: format!(
-                "Streaming {} ({} items)...",
-                root_path.display(),
-                files_seen + dirs_seen
-            ),
-            elapsed_ms: started.elapsed().as_millis() as u64,
-        }));
-    })?;
+            on_event(DiskScanEvent::Progress(DiskScanProgress {
+                engine: ScanEngineKind::MftService,
+                files_scanned: files_seen,
+                dirs_scanned: dirs_seen,
+                bytes_scanned: bytes_seen,
+                denied_count: 0,
+                current_path: format!(
+                    "Streaming {} ({} items)...",
+                    root_path.display(),
+                    files_seen + dirs_seen
+                ),
+                elapsed_ms: started.elapsed().as_millis() as u64,
+            }));
+        },
+    )?;
 
     if stream_to_node.is_empty() {
         return Err("MFT service returned an empty tree.".to_string());
@@ -571,8 +578,16 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
             let new_child = dst.add_node(
                 dst_id,
                 Arc::clone(&child.name),
-                if child.is_dir() { 0 } else { child.logical_size },
-                if child.is_dir() { 0 } else { child.allocated_size },
+                if child.is_dir() {
+                    0
+                } else {
+                    child.logical_size
+                },
+                if child.is_dir() {
+                    0
+                } else {
+                    child.allocated_size
+                },
                 child.modified_ts,
                 child.flags,
             );
@@ -776,8 +791,8 @@ where
         false,
         ScanEngineKind::ParallelWalk,
     );
-    let est_total = (counters.files.load(Ordering::Relaxed)
-        + counters.dirs.load(Ordering::Relaxed)) as usize;
+    let est_total =
+        (counters.files.load(Ordering::Relaxed) + counters.dirs.load(Ordering::Relaxed)) as usize;
     tree.reserve_nodes(est_total.min(2_000_000));
 
     let mut stack: Vec<(NodeId, Vec<TempNode>)> = vec![(tree.root, root_children)];
@@ -838,8 +853,12 @@ where
     }
 
     if batch.local_files > 0 {
-        counters.files.fetch_add(batch.local_files, Ordering::Relaxed);
-        counters.bytes.fetch_add(batch.local_bytes, Ordering::Relaxed);
+        counters
+            .files
+            .fetch_add(batch.local_files, Ordering::Relaxed);
+        counters
+            .bytes
+            .fetch_add(batch.local_bytes, Ordering::Relaxed);
     }
     if batch.local_dirs > 0 {
         counters.dirs.fetch_add(batch.local_dirs, Ordering::Relaxed);
@@ -1021,16 +1040,17 @@ fn read_dir_full_info_batch(
                 break;
             }
 
-            let name_slice = unsafe {
-                std::slice::from_raw_parts(info.FileName.as_ptr(), name_u16_len)
-            };
+            let name_slice =
+                unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_u16_len) };
             let is_dot = (name_u16_len == 1 && name_slice[0] == b'.' as u16)
                 || (name_u16_len == 2
                     && name_slice[0] == b'.' as u16
                     && name_slice[1] == b'.' as u16);
 
             if !is_dot && name_u16_len > 0 {
-                let name = OsString::from_wide(name_slice).to_string_lossy().into_owned();
+                let name = OsString::from_wide(name_slice)
+                    .to_string_lossy()
+                    .into_owned();
                 let attrs = info.FileAttributes;
                 let is_dir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 let is_reparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
@@ -1079,29 +1099,28 @@ fn read_dir_full_info_batch(
                 } else {
                     let logical_size = info.EndOfFile.max(0) as u64;
                     let raw_alloc = info.AllocationSize.max(0) as u64;
-                    let allocated_size = if logical_size == 0
-                        || is_cloud_placeholder
-                        || (is_reparse && !is_wof)
-                    {
-                        0
-                    } else if is_wof || flags.intersects(NodeFlags::COMPRESSED | NodeFlags::SPARSE)
-                    {
-                        get_compressed_file_size_on_disk(&dir_path.join(&name)).unwrap_or_else(
-                            || {
-                                if raw_alloc > 0 {
-                                    raw_alloc
-                                } else {
-                                    round_up_cluster(logical_size, cluster_size)
-                                }
-                            },
-                        )
-                    } else if raw_alloc > 0 {
-                        raw_alloc
-                    } else if logical_size >= cluster_size {
-                        round_up_cluster(logical_size, cluster_size)
-                    } else {
-                        0
-                    };
+                    let allocated_size =
+                        if logical_size == 0 || is_cloud_placeholder || (is_reparse && !is_wof) {
+                            0
+                        } else if is_wof
+                            || flags.intersects(NodeFlags::COMPRESSED | NodeFlags::SPARSE)
+                        {
+                            get_compressed_file_size_on_disk(&dir_path.join(&name)).unwrap_or_else(
+                                || {
+                                    if raw_alloc > 0 {
+                                        raw_alloc
+                                    } else {
+                                        round_up_cluster(logical_size, cluster_size)
+                                    }
+                                },
+                            )
+                        } else if raw_alloc > 0 {
+                            raw_alloc
+                        } else if logical_size >= cluster_size {
+                            round_up_cluster(logical_size, cluster_size)
+                        } else {
+                            0
+                        };
 
                     local_files += 1;
                     local_bytes = local_bytes.saturating_add(logical_size);
@@ -1147,9 +1166,7 @@ fn read_dir_find_first_fallback(
 ) -> DirBatchResult {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, GetLastError, INVALID_HANDLE_VALUE,
-    };
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_SYSTEM,
@@ -1207,7 +1224,9 @@ fn read_dir_find_first_fallback(
             || (name_len == 2 && name_slice[0] == b'.' as u16 && name_slice[1] == b'.' as u16);
 
         if !is_dot && name_len > 0 {
-            let name = OsString::from_wide(name_slice).to_string_lossy().into_owned();
+            let name = OsString::from_wide(name_slice)
+                .to_string_lossy()
+                .into_owned();
             let attrs = find_data.dwFileAttributes;
             let is_dir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
             let is_reparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
@@ -1259,17 +1278,16 @@ fn read_dir_find_first_fallback(
             } else {
                 let logical_size = ((u64::from(find_data.nFileSizeHigh)) << 32)
                     | u64::from(find_data.nFileSizeLow);
-                let allocated_size = if logical_size == 0
-                    || is_cloud_placeholder
-                    || (is_reparse && !is_wof)
-                {
-                    0
-                } else if is_wof || flags.intersects(NodeFlags::COMPRESSED | NodeFlags::SPARSE) {
-                    get_compressed_file_size_on_disk(&dir_path.join(&name))
-                        .unwrap_or_else(|| round_up_cluster(logical_size, cluster_size))
-                } else {
-                    round_up_cluster(logical_size, cluster_size)
-                };
+                let allocated_size =
+                    if logical_size == 0 || is_cloud_placeholder || (is_reparse && !is_wof) {
+                        0
+                    } else if is_wof || flags.intersects(NodeFlags::COMPRESSED | NodeFlags::SPARSE)
+                    {
+                        get_compressed_file_size_on_disk(&dir_path.join(&name))
+                            .unwrap_or_else(|| round_up_cluster(logical_size, cluster_size))
+                    } else {
+                        round_up_cluster(logical_size, cluster_size)
+                    };
 
                 local_files += 1;
                 local_bytes = local_bytes.saturating_add(logical_size);
@@ -1378,10 +1396,7 @@ fn i64_filetime_to_unix_secs(ticks: i64) -> i64 {
 fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
     #[cfg(target_os = "linux")]
     {
-        matches!(
-            path.to_str(),
-            Some("/proc" | "/sys" | "/dev" | "/run")
-        )
+        matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -21,7 +21,7 @@ pub enum SystemIconRequest {
     Path(PathBuf),
     /// Generic registered Windows file-type icon by extension (lowercased without leading dot;
     /// empty string = extensionless file). Uses `SHGFI_USEFILEATTRIBUTES` without touching disk,
-    /// enabling instant caching across thousands of files and remote/archive listings.
+    /// enabling instant caching across thousands of files and archive listings.
     Extension(String),
     /// Generic Windows folder icon (`FILE_ATTRIBUTE_DIRECTORY` + `SHGFI_USEFILEATTRIBUTES`).
     GenericFolder,
@@ -272,16 +272,12 @@ fn refresh_process_shell_icon_cache() {}
 pub fn watch_file_associations(on_changed: impl Fn() + Send + 'static) {
     #[cfg(target_os = "windows")]
     {
-        use windows_sys::Win32::Foundation::{
-            CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT,
-        };
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
         use windows_sys::Win32::System::Registry::{
             HKEY, HKEY_CURRENT_USER, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET,
             REG_NOTIFY_CHANGE_NAME, RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW,
         };
-        use windows_sys::Win32::System::Threading::{
-            CreateEventW, INFINITE, WaitForSingleObject,
-        };
+        use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
 
         let _ = thread::Builder::new()
             .name("texplorer-assoc-watch".to_string())
@@ -292,21 +288,14 @@ pub fn watch_file_associations(on_changed: impl Fn() + Send + 'static) {
                         .collect();
                 let mut hkey: HKEY = std::ptr::null_mut();
                 let open_rc = unsafe {
-                    RegOpenKeyExW(
-                        HKEY_CURRENT_USER,
-                        subkey.as_ptr(),
-                        0,
-                        KEY_NOTIFY,
-                        &mut hkey,
-                    )
+                    RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_NOTIFY, &mut hkey)
                 };
                 if open_rc != 0 || hkey.is_null() {
                     return;
                 }
 
                 // Auto-reset event for zero-CPU async registry notifications + trailing debounce.
-                let event =
-                    unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+                let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
                 if event.is_null() {
                     unsafe {
                         let _ = RegCloseKey(hkey);
@@ -315,8 +304,7 @@ pub fn watch_file_associations(on_changed: impl Fn() + Send + 'static) {
                 }
 
                 let filter = REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET;
-                let mut armed_rc =
-                    unsafe { RegNotifyChangeKeyValue(hkey, 1, filter, event, 1) };
+                let mut armed_rc = unsafe { RegNotifyChangeKeyValue(hkey, 1, filter, event, 1) };
 
                 while armed_rc == 0 {
                     // Sleep at 0% CPU until any key/value under FileExts changes.
@@ -329,8 +317,7 @@ pub fn watch_file_associations(on_changed: impl Fn() + Send + 'static) {
                     // coalesce burst writes from OpenWith.exe (OpenWithList, UserChoice,
                     // UserChoiceLatest) until 350ms of quiet after the last write.
                     loop {
-                        armed_rc =
-                            unsafe { RegNotifyChangeKeyValue(hkey, 1, filter, event, 1) };
+                        armed_rc = unsafe { RegNotifyChangeKeyValue(hkey, 1, filter, event, 1) };
                         if armed_rc != 0 {
                             break;
                         }
@@ -608,7 +595,12 @@ fn hicon_to_bgra(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Optio
                 )
             };
             if mask_lines > 0 {
-                for (px, m) in bgra.as_chunks_mut::<4>().0.iter_mut().zip(mask.as_chunks::<4>().0) {
+                for (px, m) in bgra
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(mask.as_chunks::<4>().0)
+                {
                     if m[0] == 0 && m[1] == 0 && m[2] == 0 {
                         px[3] = 255;
                     } else {
@@ -762,9 +754,9 @@ fn extract_shell_icon_for_path(path: &std::path::Path, size_px: i32) -> Option<R
         .chain(std::iter::once(0))
         .collect();
 
-    if let Ok(factory) =
-        unsafe { SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide.as_ptr()), None) }
-    {
+    if let Ok(factory) = unsafe {
+        SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide.as_ptr()), None)
+    } {
         let target_size = SIZE {
             cx: size_px,
             cy: size_px,
@@ -808,8 +800,10 @@ fn extract_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBg
                 .trim_start_matches('.')
                 .chars()
                 .filter(|c| {
-                    !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0')
-                        && !c.is_control()
+                    !matches!(
+                        c,
+                        '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'
+                    ) && !c.is_control()
                 })
                 .collect();
             let virtual_name = if clean.is_empty() {
@@ -882,7 +876,10 @@ mod shell_menu_host {
         lparam: LPARAM,
     ) -> LRESULT {
         let mut handled_res: Option<LRESULT> = None;
-        if msg == WM_MENUCHAR || msg == WM_INITMENUPOPUP || msg == WM_DRAWITEM || msg == WM_MEASUREITEM
+        if msg == WM_MENUCHAR
+            || msg == WM_INITMENUPOPUP
+            || msg == WM_DRAWITEM
+            || msg == WM_MEASUREITEM
         {
             ACTIVE_CTX_MENU3.with(|cell| {
                 if let Some(cm3) = cell.borrow().as_ref() {
@@ -914,7 +911,10 @@ mod shell_menu_host {
         }
     }
 
-    pub fn create_menu_host_window(screen_x: i32, screen_y: i32) -> Result<HostWindowGuard, String> {
+    pub fn create_menu_host_window(
+        screen_x: i32,
+        screen_y: i32,
+    ) -> Result<HostWindowGuard, String> {
         let class_name: Vec<u16> = "TExplorerShellMenuHostV1\0".encode_utf16().collect();
         let wc = WNDCLASSW {
             lpfnWndProc: Some(menu_host_wnd_proc),
@@ -1186,7 +1186,10 @@ mod tests {
         // Premultiplied 50% white (128, 128, 128, 128) -> straight white (255, 255, 255, 128).
         let mut premul = vec![128, 128, 128, 128, 0, 0, 0, 0, 200, 100, 50, 255];
         unpremultiply_bgra_if_valid(&mut premul);
-        assert_eq!(premul, vec![255, 255, 255, 128, 0, 0, 0, 0, 200, 100, 50, 255]);
+        assert_eq!(
+            premul,
+            vec![255, 255, 255, 128, 0, 0, 0, 0, 200, 100, 50, 255]
+        );
 
         // Straight alpha pixel with channel > alpha must NOT be modified.
         let mut straight = vec![255, 200, 100, 128];
@@ -1200,9 +1203,13 @@ mod tests {
         let worker = ShellWorker::spawn();
 
         let (tx_dll, rx_dll) = channel();
-        worker.request_system_icon(SystemIconRequest::Extension("dll".to_string()), 32, move |img| {
-            let _ = tx_dll.send(img);
-        });
+        worker.request_system_icon(
+            SystemIconRequest::Extension("dll".to_string()),
+            32,
+            move |img| {
+                let _ = tx_dll.send(img);
+            },
+        );
         let dll_img = rx_dll
             .recv()
             .expect("worker response")

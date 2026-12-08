@@ -8,16 +8,29 @@ use uuid::Uuid;
 /// Reversible filesystem transaction recorded for `Ctrl+Z` / `Ctrl+Y`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoAction {
-    Rename { from: PathBuf, to: PathBuf },
-    BulkRename { pairs: Vec<(PathBuf, PathBuf)> },
-    Move { pairs: Vec<(PathBuf, PathBuf)> },
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    BulkRename {
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
+    Move {
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
     GroupIntoFolder {
         folder: PathBuf,
         pairs: Vec<(PathBuf, PathBuf)>,
     },
-    Copy { created: Vec<PathBuf> },
-    CreateDir { path: PathBuf },
-    CreateFile { path: PathBuf },
+    Copy {
+        created: Vec<PathBuf>,
+    },
+    CreateDir {
+        path: PathBuf,
+    },
+    CreateFile {
+        path: PathBuf,
+    },
 }
 
 impl UndoAction {
@@ -61,10 +74,16 @@ impl UndoAction {
         match self {
             Self::Rename { from, to } => {
                 if !to.exists() {
-                    return Err(format!("Cannot undo rename: \"{}\" no longer exists.", to.display()));
+                    return Err(format!(
+                        "Cannot undo rename: \"{}\" no longer exists.",
+                        to.display()
+                    ));
                 }
                 if from.exists() {
-                    return Err(format!("Cannot undo rename: \"{}\" already exists.", from.display()));
+                    return Err(format!(
+                        "Cannot undo rename: \"{}\" already exists.",
+                        from.display()
+                    ));
                 }
                 rename_with_elevation(to, from)
                     .map_err(|e| format!("Failed to undo rename: {e}"))?;
@@ -74,8 +93,10 @@ impl UndoAction {
                 }))
             }
             Self::BulkRename { pairs } => {
-                let reversed: Vec<(PathBuf, PathBuf)> =
-                    pairs.iter().map(|(from, to)| (to.clone(), from.clone())).collect();
+                let reversed: Vec<(PathBuf, PathBuf)> = pairs
+                    .iter()
+                    .map(|(from, to)| (to.clone(), from.clone()))
+                    .collect();
                 two_phase_rename_pairs(&reversed)?;
                 Ok(Some(Self::BulkRename {
                     pairs: pairs.clone(),
@@ -327,7 +348,8 @@ fn rename_with_elevation(from: &Path, to: &Path) -> Result<(), String> {
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
         Err(e)
-            if (e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(5))
+            if (e.kind() == std::io::ErrorKind::PermissionDenied
+                || e.raw_os_error() == Some(5))
                 && !is_elevated() =>
         {
             if from.parent() == to.parent()
@@ -455,10 +477,8 @@ mod tests {
 
     #[test]
     fn undo_and_redo_group_into_folder_round_trip() {
-        let root = std::env::temp_dir().join(format!(
-            "texplorer_undo_group_test_{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("texplorer_undo_group_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
 

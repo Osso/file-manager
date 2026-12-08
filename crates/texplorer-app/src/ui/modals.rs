@@ -13,7 +13,9 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, prelude::*, px, relative,
+    div,
+    prelude::*,
+    px, relative,
 };
 use texplorer_core::{
     AccentPreset, IconStyle, PaneSide, SidebarSection, SizeUnit, ThemePreset, ViewMode,
@@ -21,13 +23,9 @@ use texplorer_core::{
 };
 use texplorer_mft::IndexServiceInstallState;
 use texplorer_platform::{DefaultExplorerStatus, DesktopAppEntry, supports_native_mica};
-use uuid::Uuid;
 
 use crate::theme::{
     Palette, RADIUS_CONTROL, RADIUS_ROW, full_hit_input, known_folder_icon, soft_tint, solid,
-};
-use crate::ui::network::{
-    NetworkConnectModalState, P2pModalState, render_network_connect_modal, render_p2p_modal,
 };
 use crate::ui::sidebar::{
     DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection, SidebarDragGhost,
@@ -110,7 +108,7 @@ impl SettingsCategory {
     }
 }
 
-/// Modal dialog state for Settings, Network connections, P2P transfers, and quick file prompts.
+/// Modal dialog state for Settings and quick file prompts.
 #[derive(Clone)]
 pub enum ActiveModal {
     Settings,
@@ -124,8 +122,6 @@ pub enum ActiveModal {
         side: PaneSide,
         paths: Vec<PathBuf>,
     },
-    NetworkConnect(NetworkConnectModalState),
-    P2p(P2pModalState),
     OpenWithPicker {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,
@@ -145,23 +141,22 @@ pub enum ArchivePasswordRetry {
 
 #[derive(Clone)]
 pub enum TextPromptKind {
-    NewFolder { side: PaneSide, parent: PathBuf },
+    NewFolder {
+        side: PaneSide,
+        parent: PathBuf,
+    },
     GroupIntoNewFolder {
         side: PaneSide,
         parent: PathBuf,
         sources: Vec<PathBuf>,
     },
-    NewFile { side: PaneSide, parent: PathBuf },
-    Rename { side: PaneSide, target: PathBuf },
-    RemoteNewFolder {
+    NewFile {
         side: PaneSide,
-        connection_id: Uuid,
-        parent_remote_path: String,
+        parent: PathBuf,
     },
-    RemoteRename {
+    Rename {
         side: PaneSide,
-        connection_id: Uuid,
-        remote_path: String,
+        target: PathBuf,
     },
     ArchivePassword {
         archive_path: PathBuf,
@@ -228,10 +223,6 @@ pub fn render_active_modal(
         ActiveModal::ConfirmPermanentDelete { paths, .. } => {
             render_delete_confirm_card(paths, p, cx).into_any_element()
         }
-        ActiveModal::NetworkConnect(form) => {
-            render_network_connect_modal(ws, form, p, cx).into_any_element()
-        }
-        ActiveModal::P2p(state) => render_p2p_modal(ws, state, p, cx).into_any_element(),
         ActiveModal::OpenWithPicker { path, apps } => {
             render_open_with_card(path, apps, p, cx).into_any_element()
         }
@@ -668,10 +659,7 @@ fn render_settings_card(
 
     let theme_subtitle: SharedString = if ws.settings.theme == ThemePreset::FilesSystem {
         let mode_label = if ws.system_is_dark { "Dark" } else { "Light" };
-        format!(
-            "Follows OS system mode using the Files palette (currently {mode_label})."
-        )
-        .into()
+        format!("Follows OS system mode using the Files palette (currently {mode_label}).").into()
     } else {
         "Files palettes appear first, followed by Obsidian Dark.".into()
     };
@@ -738,8 +726,10 @@ fn render_settings_card(
 
     let active_category = ws.settings_category;
     let has_update_badge = matches!(ws.update_state, UpdateState::Available(_));
-    let config_path_display: SharedString =
-        texplorer_core::AppSettings::config_path().to_string_lossy().into_owned().into();
+    let config_path_display: SharedString = texplorer_core::AppSettings::config_path()
+        .to_string_lossy()
+        .into_owned()
+        .into();
     let custom_color_count = ws.effective_colors.active_count();
     let config_status_note: SharedString = if let Some(ref err) = ws.config_error {
         format!("Config warning: {err}").into()
@@ -749,10 +739,8 @@ fn render_settings_card(
         )
         .into()
     } else if custom_color_count > 0 {
-        format!(
-            "Live-reloaded TOML · {custom_color_count} custom [colors] override(s) active"
-        )
-        .into()
+        format!("Live-reloaded TOML · {custom_color_count} custom [colors] override(s) active")
+            .into()
     } else {
         format!("Live-reloaded TOML · {config_path_display}").into()
     };
@@ -1619,7 +1607,6 @@ fn render_settings_card(
                                         SidebarSection::QuickAccess => LucideIcon::Folder,
                                         SidebarSection::Pinned => LucideIcon::Pin,
                                         SidebarSection::Drives => LucideIcon::HardDrive,
-                                        SidebarSection::Network => LucideIcon::Network,
                                         SidebarSection::LinuxWsl => LucideIcon::Terminal,
                                     };
                                     let drag_payload = DraggedSidebarSection {
@@ -1838,33 +1825,6 @@ fn render_settings_card(
                                 },
                             ))
                         }),
-                )
-                .child(
-                    h_flex()
-                        .p_3()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .border_t_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(setting_label(
-                            "P2P Transfer Row in Network",
-                            "Show the text \"P2P Transfer\" entry inside the Network sidebar section (disabled by default; the Network header button & Home Tools card stay available).",
-                            p,
-                        ))
-                        .child(choice_pill(
-                            "sb-p2p-row-vis",
-                            if ws.settings.show_sidebar_p2p_row {
-                                "Visible"
-                            } else {
-                                "Hidden"
-                            },
-                            ws.settings.show_sidebar_p2p_row,
-                            p,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_sidebar_p2p_row(cx);
-                            }),
-                        )),
                 )
                 .when(!ws.settings.pinned_folders.is_empty(), |el| {
                     el.child(
@@ -2518,13 +2478,7 @@ fn render_settings_card(
                                 } else {
                                     gpui_kit::transparent_black()
                                 })
-                                .hover(move |s| {
-                                    if selected {
-                                        s
-                                    } else {
-                                        s.bg(solid(p.bg_hover))
-                                    }
-                                })
+                                .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.set_settings_category(cat, cx);
                                 }))
@@ -2534,13 +2488,13 @@ fn render_settings_card(
                                         .min_w_0()
                                         .gap_2()
                                         .items_center()
-                                        .child(
-                                            Icon::new(cat.icon()).xsmall().text_color(if selected {
+                                        .child(Icon::new(cat.icon()).xsmall().text_color(
+                                            if selected {
                                                 solid(p.accent_primary)
                                             } else {
                                                 solid(p.text_secondary)
-                                            }),
-                                        )
+                                            },
+                                        ))
                                         .child(
                                             div()
                                                 .flex_1()

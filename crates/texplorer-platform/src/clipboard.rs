@@ -107,7 +107,9 @@ pub fn set_clipboard_files(paths: &[PathBuf], is_cut: bool) -> Result<(), String
             GlobalFree(hdrop_mem);
             GlobalFree(effect_mem);
         }
-        return Err("Could not open Windows clipboard (in use by another application).".to_string());
+        return Err(
+            "Could not open Windows clipboard (in use by another application).".to_string(),
+        );
     }
 
     unsafe {

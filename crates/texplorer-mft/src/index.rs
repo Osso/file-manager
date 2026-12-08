@@ -79,14 +79,7 @@ impl VolumeIndex {
 
         // Ensure NTFS root directory (record #5) always exists.
         let root_name = format!("{upper}:");
-        let root_node = idx.intern_node(
-            NTFS_ROOT_RECORD_ID,
-            &root_name,
-            0,
-            0,
-            0,
-            FLAG_IS_DIR,
-        );
+        let root_node = idx.intern_node(NTFS_ROOT_RECORD_ID, &root_name, 0, 0, 0, FLAG_IS_DIR);
         idx.nodes.insert(NTFS_ROOT_RECORD_ID, root_node);
 
         for entry in entries {
@@ -628,7 +621,12 @@ impl MultiVolumeIndex {
     }
 
     /// Executes an Everything-style search across all indexed NTFS volumes (or a scoped volume/subtree).
-    pub fn search(&self, raw_query: &str, scope_path: Option<&str>, limit: usize) -> SearchResponse {
+    pub fn search(
+        &self,
+        raw_query: &str,
+        scope_path: Option<&str>,
+        limit: usize,
+    ) -> SearchResponse {
         let started = Instant::now();
         let query = parse_query(raw_query);
         if query.is_empty() {
@@ -676,7 +674,11 @@ impl MultiVolumeIndex {
         ranked.sort_by(|(ra, a), (rb, b)| {
             ra.cmp(rb)
                 .then_with(|| a.name.len().cmp(&b.name.len()))
-                .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+                .then_with(|| {
+                    a.name
+                        .to_ascii_lowercase()
+                        .cmp(&b.name.to_ascii_lowercase())
+                })
         });
         ranked.truncate(limit);
 

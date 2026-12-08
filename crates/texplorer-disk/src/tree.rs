@@ -63,7 +63,8 @@ impl FileNode {
 
     #[inline]
     pub fn is_symlink(&self) -> bool {
-        self.flags.intersects(NodeFlags::SYMLINK | NodeFlags::REPARSE)
+        self.flags
+            .intersects(NodeFlags::SYMLINK | NodeFlags::REPARSE)
     }
 
     #[inline]
@@ -613,7 +614,11 @@ impl DiskTree {
                 self.nodes[b as usize]
                     .logical_size
                     .cmp(&self.nodes[a as usize].logical_size)
-                    .then_with(|| self.nodes[a as usize].name.cmp(&self.nodes[b as usize].name))
+                    .then_with(|| {
+                        self.nodes[a as usize]
+                            .name
+                            .cmp(&self.nodes[b as usize].name)
+                    })
             });
             files.truncate(limit);
         }
@@ -621,7 +626,11 @@ impl DiskTree {
             self.nodes[b as usize]
                 .logical_size
                 .cmp(&self.nodes[a as usize].logical_size)
-                .then_with(|| self.nodes[a as usize].name.cmp(&self.nodes[b as usize].name))
+                .then_with(|| {
+                    self.nodes[a as usize]
+                        .name
+                        .cmp(&self.nodes[b as usize].name)
+                })
         });
         files
     }
@@ -761,16 +770,17 @@ impl DiskTree {
             if trimmed.is_empty() {
                 return Some(self.root);
             }
-            let parts: Vec<&str> = trimmed.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
+            let parts: Vec<&str> = trimmed
+                .split(['\\', '/'])
+                .filter(|s| !s.is_empty())
+                .collect();
             if parts.is_empty() {
                 return Some(self.root);
             }
             let drive_part = parts[0];
             let mut drive_child = None;
             for cid in self.children(self.root) {
-                let name = self.nodes[cid as usize]
-                    .name
-                    .trim_end_matches(['\\', '/']);
+                let name = self.nodes[cid as usize].name.trim_end_matches(['\\', '/']);
                 if name.eq_ignore_ascii_case(drive_part) {
                     drive_child = Some(cid);
                     break;
@@ -801,7 +811,11 @@ impl DiskTree {
         let prefix = format!(
             "{}{}",
             root_str,
-            if cfg!(target_os = "windows") { '\\' } else { '/' }
+            if cfg!(target_os = "windows") {
+                '\\'
+            } else {
+                '/'
+            }
         );
         let suffix = strip_path_prefix(&target_str, &prefix)?;
         for seg in suffix.split(['\\', '/']).filter(|s| !s.is_empty()) {

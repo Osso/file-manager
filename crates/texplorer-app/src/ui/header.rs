@@ -7,7 +7,9 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
     },
-    div, prelude::*, px,
+    div,
+    prelude::*,
+    px,
 };
 use texplorer_core::Location;
 
@@ -25,7 +27,10 @@ pub fn render_header(
 ) -> impl IntoElement {
     let p = ws.palette();
     let active_tab = ws.active_tab_index;
-    let split_active = ws.active_tab().map(|t| t.model.split_enabled).unwrap_or(false);
+    let split_active = ws
+        .active_tab()
+        .map(|t| t.model.split_enabled)
+        .unwrap_or(false);
     let show_tabs = ws.settings.show_tabs;
     let show_brand = ws.settings.show_brand_title;
     let show_window_controls = should_show_window_controls_for_platform(
@@ -84,7 +89,13 @@ pub fn render_header(
         .child(
             div()
                 .flex_shrink_0()
-                .map(|d| if show_brand { d.pr_1p5() } else { d.pl_2().pr_1p5() })
+                .map(|d| {
+                    if show_brand {
+                        d.pr_1p5()
+                    } else {
+                        d.pl_2().pr_1p5()
+                    }
+                })
                 .child(
                     Button::new("hdr-toggle-sidebar")
                         .with_size(Size::XSmall)
@@ -146,13 +157,7 @@ pub fn render_header(
                             } else {
                                 gpui_kit::transparent_black()
                             })
-                            .hover(move |s| {
-                                if is_active {
-                                    s
-                                } else {
-                                    s.bg(p.hover_bg())
-                                }
-                            })
+                            .hover(move |s| if is_active { s } else { s.bg(p.hover_bg()) })
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -165,13 +170,11 @@ pub fn render_header(
                                     this.close_tab_at(idx, window, cx);
                                 }),
                             )
-                            .child(
-                                Icon::new(tab_icon).xsmall().text_color(if is_active {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_muted)
-                                }),
-                            )
+                            .child(Icon::new(tab_icon).xsmall().text_color(if is_active {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_muted)
+                            }))
                             .child(
                                 div()
                                     .flex_1()
@@ -218,24 +221,25 @@ pub fn render_header(
                     })),
             )
             .child(
-                div()
-                    .flex_shrink_0()
-                    .pl_1()
-                    .child(
-                        Button::new("hdr-new-tab")
-                            .with_size(Size::XSmall)
-                            .ghost()
-                            .icon(LucideIcon::Plus)
-                            .tooltip("New Tab (Ctrl+T)")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_new_tab(Location::Home, window, cx);
-                            })),
-                    ),
+                div().flex_shrink_0().pl_1().child(
+                    Button::new("hdr-new-tab")
+                        .with_size(Size::XSmall)
+                        .ghost()
+                        .icon(LucideIcon::Plus)
+                        .tooltip("New Tab (Ctrl+T)")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_new_tab(Location::Home, window, cx);
+                        })),
+                ),
             )
         })
         // Flexible draggable empty titlebar spacer
         .child(attach_titlebar_drag(
-            div().id("hdr-titlebar-drag").flex_1().min_w(px(36.)).h_full(),
+            div()
+                .id("hdr-titlebar-drag")
+                .flex_1()
+                .min_w(px(36.))
+                .h_full(),
             linux_client_decorated,
             cx,
         ))
@@ -245,7 +249,13 @@ pub fn render_header(
                 .flex_shrink_0()
                 .items_center()
                 .gap_1()
-                .map(|el| if show_window_controls { el.pr_1p5() } else { el.pr_2() })
+                .map(|el| {
+                    if show_window_controls {
+                        el.pr_1p5()
+                    } else {
+                        el.pr_2()
+                    }
+                })
                 .when_some(update_pill, |el, label| {
                     el.child(
                         div()
@@ -381,11 +391,7 @@ fn should_show_window_controls_for_platform(
     }
 }
 
-fn attach_titlebar_drag<E>(
-    el: E,
-    linux_client_decorated: bool,
-    cx: &mut Context<Workspace>,
-) -> E
+fn attach_titlebar_drag<E>(el: E, linux_client_decorated: bool, cx: &mut Context<Workspace>) -> E
 where
     E: InteractiveElement + StatefulInteractiveElement,
 {

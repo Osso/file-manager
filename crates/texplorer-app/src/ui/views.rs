@@ -8,7 +8,9 @@ use gpui_kit::{
     component::{
         Icon, Sizable as _, Size, StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex,
     },
-    div, img, prelude::*, px, relative, uniform_list,
+    div, img,
+    prelude::*,
+    px, relative, uniform_list,
 };
 use texplorer_core::{
     DetailsDisplayRow, EntryFlags, GridDisplayRow, GroupBy, Location, PaneSide, SortColumn,
@@ -308,13 +310,11 @@ pub fn render_home_view(
                     .gap_2p5()
                     .child(home_section_header("Quick Access", p))
                     .child(
-                        div()
-                            .w_full()
-                            .grid()
-                            .grid_cols(qa_cols)
-                            .gap_2()
-                            .children(visible_quick_access.into_iter().enumerate().map(
-                                |(i, folder)| {
+                        div().w_full().grid().grid_cols(qa_cols).gap_2().children(
+                            visible_quick_access
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, folder)| {
                                     let target = Location::local(&folder.path);
                                     let mid_target = target.clone();
                                     let folder_ctx = folder.clone();
@@ -342,8 +342,7 @@ pub fn render_home_view(
                                         .border_1()
                                         .border_color(p.border_cut())
                                         .hover(move |s| {
-                                            s.bg(p.card_hover_bg())
-                                                .border_color(solid(p.border))
+                                            s.bg(p.card_hover_bg()).border_color(solid(p.border))
                                         })
                                         .on_mouse_down(
                                             MouseButton::Left,
@@ -428,8 +427,8 @@ pub fn render_home_view(
                                                         .child(sub),
                                                 ),
                                         )
-                                },
-                            )),
+                                }),
+                        ),
                     ),
             )
         })
@@ -437,150 +436,138 @@ pub fn render_home_view(
             v_flex()
                 .gap_2p5()
                 .child(home_section_header("Devices and Drives", p))
-                .child(
-                    div()
-                        .w_full()
-                        .grid()
-                        .grid_cols(drv_cols)
-                        .gap_3()
-                        .children(ws.volumes.iter().enumerate().map(|(i, vol)| {
-                            let target = Location::local(&vol.root_path);
-                            let mid_target = target.clone();
-                            let vol_ctx = vol.clone();
-                            let frac = vol.used_fraction();
-                            let bar_hex = usage_bar_color(frac, p);
-                            let title: SharedString = vol.display_name().into();
-                            let fs_label: SharedString = vol.file_system.clone().into();
-                            let pct_label: SharedString = format!("{:.0}%", frac * 100.0).into();
-                            let space_label: SharedString = format!(
-                                "{} free of {}",
-                                format_size(vol.free_bytes, unit),
-                                format_size(vol.total_bytes, unit)
-                            )
-                            .into();
+                .child(div().w_full().grid().grid_cols(drv_cols).gap_3().children(
+                    ws.volumes.iter().enumerate().map(|(i, vol)| {
+                        let target = Location::local(&vol.root_path);
+                        let mid_target = target.clone();
+                        let vol_ctx = vol.clone();
+                        let frac = vol.used_fraction();
+                        let bar_hex = usage_bar_color(frac, p);
+                        let title: SharedString = vol.display_name().into();
+                        let fs_label: SharedString = vol.file_system.clone().into();
+                        let pct_label: SharedString = format!("{:.0}%", frac * 100.0).into();
+                        let space_label: SharedString = format!(
+                            "{} free of {}",
+                            format_size(vol.free_bytes, unit),
+                            format_size(vol.total_bytes, unit)
+                        )
+                        .into();
 
-                            v_flex()
-                                .id((
-                                    match side {
-                                        PaneSide::Left => "home-drv-l",
-                                        PaneSide::Right => "home-drv-r",
-                                    },
-                                    i,
-                                ))
-                                .w_full()
-                                .min_w_0()
-                                .p_3()
-                                .gap_2()
-                                .rounded(px(RADIUS_ROW))
-                                .cursor_pointer()
-                                .bg(p.card_bg())
-                                .border_1()
-                                .border_color(p.border_cut())
-                                .hover(move |s| {
-                                    s.bg(p.card_hover_bg()).border_color(solid(p.border))
-                                })
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                        this.navigate_pane(side, target.clone(), window, cx);
-                                    }),
-                                )
-                                .on_mouse_down(
-                                    MouseButton::Middle,
-                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                        if this.settings.show_tabs {
-                                            this.open_new_tab(mid_target.clone(), window, cx);
-                                        } else {
-                                            this.navigate_pane(
-                                                side,
-                                                mid_target.clone(),
-                                                window,
-                                                cx,
-                                            );
-                                        }
-                                    }),
-                                )
-                                .on_mouse_down(
-                                    MouseButton::Right,
-                                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                                        this.open_context_menu(
-                                            ev.position,
-                                            ContextMenuTarget::Volume(vol_ctx.clone()),
-                                            cx,
-                                        );
-                                    }),
-                                )
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_2()
-                                        .child(
-                                            h_flex()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(
-                                                    Icon::new(drive_kind_icon(vol.kind))
-                                                        .small()
-                                                        .text_color(solid(p.accent_primary)),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .truncate()
-                                                        .text_xs()
-                                                        .font_semibold()
-                                                        .text_color(solid(p.text_primary))
-                                                        .child(title),
-                                                ),
-                                        )
-                                        .when(!vol.file_system.is_empty(), |el| {
-                                            el.child(
-                                                div()
-                                                    .px_1p5()
-                                                    .py_0p5()
-                                                    .rounded(px(3.))
-                                                    .bg(solid(p.bg_base))
-                                                    .border_1()
-                                                    .border_color(solid(p.border_subtle))
-                                                    .text_size(px(12.))
-                                                    .text_color(solid(p.text_secondary))
-                                                    .child(fs_label),
+                        v_flex()
+                            .id((
+                                match side {
+                                    PaneSide::Left => "home-drv-l",
+                                    PaneSide::Right => "home-drv-r",
+                                },
+                                i,
+                            ))
+                            .w_full()
+                            .min_w_0()
+                            .p_3()
+                            .gap_2()
+                            .rounded(px(RADIUS_ROW))
+                            .cursor_pointer()
+                            .bg(p.card_bg())
+                            .border_1()
+                            .border_color(p.border_cut())
+                            .hover(move |s| s.bg(p.card_hover_bg()).border_color(solid(p.border)))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                    this.navigate_pane(side, target.clone(), window, cx);
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                    if this.settings.show_tabs {
+                                        this.open_new_tab(mid_target.clone(), window, cx);
+                                    } else {
+                                        this.navigate_pane(side, mid_target.clone(), window, cx);
+                                    }
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                                    this.open_context_menu(
+                                        ev.position,
+                                        ContextMenuTarget::Volume(vol_ctx.clone()),
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        h_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(
+                                                Icon::new(drive_kind_icon(vol.kind))
+                                                    .small()
+                                                    .text_color(solid(p.accent_primary)),
                                             )
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .h(px(6.))
-                                        .rounded(px(3.))
-                                        .bg(solid(p.border_subtle))
-                                        .overflow_hidden()
-                                        .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
-                                )
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .text_color(solid(p.text_primary))
+                                                    .child(title),
+                                            ),
+                                    )
+                                    .when(!vol.file_system.is_empty(), |el| {
+                                        el.child(
                                             div()
-                                                .text_size(px(13.))
-                                                .text_color(solid(p.text_muted))
-                                                .child(space_label),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(13.))
-                                                .font_medium()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded(px(3.))
+                                                .bg(solid(p.bg_base))
+                                                .border_1()
+                                                .border_color(solid(p.border_subtle))
+                                                .text_size(px(12.))
                                                 .text_color(solid(p.text_secondary))
-                                                .child(pct_label),
-                                        ),
-                                )
-                        })),
-                ),
+                                                .child(fs_label),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(6.))
+                                    .rounded(px(3.))
+                                    .bg(solid(p.border_subtle))
+                                    .overflow_hidden()
+                                    .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
+                            )
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(solid(p.text_muted))
+                                            .child(space_label),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_medium()
+                                            .text_color(solid(p.text_secondary))
+                                            .child(pct_label),
+                                    ),
+                            )
+                    }),
+                )),
         )
         .child(
             v_flex()
@@ -593,145 +580,14 @@ pub fn render_home_view(
                         .grid_cols(qa_cols.clamp(1, 3))
                         .gap_2()
                         .child({
-                            let active_count = ws.active_p2p_transfers.len();
-                            let p2p_active = ws.is_p2p_active();
-                            let peer_count = ws.p2p_nearby_peers.len();
-                            let total_speed_bps: f64 = ws
-                                .active_p2p_transfers
-                                .iter()
-                                .map(|t| t.speed_bytes_per_sec)
-                                .sum();
-                            let subtitle: SharedString = if active_count > 0 {
-                                if total_speed_bps >= 1.0 {
-                                    format!(
-                                        "{active_count} active transfer(s) • {}/s",
-                                        format_size(total_speed_bps.round() as u64, unit)
-                                    )
-                                    .into()
-                                } else {
-                                    format!("{active_count} active encrypted transfer(s)").into()
-                                }
-                            } else if ws.active_p2p_share.is_some() {
-                                "Sharing active • click to view code or stop".into()
-                            } else if peer_count > 0 {
-                                format!("{peer_count} nearby PC(s) on LAN • Internet & LAN").into()
-                            } else {
-                                "Send & receive encrypted files over LAN or Internet".into()
-                            };
-                            let icon_hex = if p2p_active {
-                                p.status_success
-                            } else {
-                                p.accent_primary
-                            };
-                            h_flex()
-                                .id(match side {
-                                    PaneSide::Left => "home-tool-p2p-l",
-                                    PaneSide::Right => "home-tool-p2p-r",
-                                })
-                                .w_full()
-                                .min_w_0()
-                                .p_2p5()
-                                .gap_2p5()
-                                .items_center()
-                                .rounded(px(RADIUS_ROW))
-                                .cursor_pointer()
-                                .bg(p.card_bg())
-                                .border_1()
-                                .border_color(if p2p_active {
-                                    soft_tint(p.status_success, 0.42)
-                                } else {
-                                    p.border_cut()
-                                })
-                                .hover(move |s| {
-                                    s.bg(p.card_hover_bg()).border_color(if p2p_active {
-                                        solid(p.status_success)
-                                    } else {
-                                        solid(p.border)
-                                    })
-                                })
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                                        this.open_p2p_modal_from_sidebar(window, cx);
-                                    }),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(32.))
-                                        .h(px(32.))
-                                        .flex()
-                                        .flex_shrink_0()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(px(RADIUS_CONTROL))
-                                        .bg(soft_tint(icon_hex, if p2p_active { 0.16 } else { 0.12 }))
-                                        .child(
-                                            Icon::new(LucideIcon::Radio)
-                                                .small()
-                                                .text_color(solid(icon_hex)),
-                                        ),
-                                )
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(
-                                            h_flex()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .child(
-                                                    div()
-                                                        .truncate()
-                                                        .text_xs()
-                                                        .font_semibold()
-                                                        .text_color(solid(p.text_primary))
-                                                        .child("P2P File Transfer"),
-                                                )
-                                                .when(p2p_active, |el| {
-                                                    el.child(
-                                                        div()
-                                                            .px_1p5()
-                                                            .py(px(0.5))
-                                                            .rounded(px(3.))
-                                                            .bg(soft_tint(p.status_success, 0.16))
-                                                            .text_size(px(10.))
-                                                            .font_semibold()
-                                                            .text_color(solid(p.status_success))
-                                                            .child("LIVE"),
-                                                    )
-                                                }),
-                                        )
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_size(px(13.))
-                                                .text_color(if p2p_active {
-                                                    solid(p.status_success)
-                                                } else {
-                                                    solid(p.text_muted)
-                                                })
-                                                .child(subtitle),
-                                        ),
-                                )
-                        })
-                        .child({
                             let da = &ws.disk_analyzer;
                             let subtitle: SharedString = if da.scanning {
                                 "Scanning disk usage...".into()
                             } else if let Some(ref tree) = da.tree
                                 && let Some(ref target) = da.target
                             {
-                                let sz = tree
-                                    .get(tree.root)
-                                    .map(|r| r.logical_size)
-                                    .unwrap_or(0);
-                                format!(
-                                    "{} • {}",
-                                    target.label(),
-                                    format_size(sz, unit)
-                                )
-                                .into()
+                                let sz = tree.get(tree.root).map(|r| r.logical_size).unwrap_or(0);
+                                format!("{} • {}", target.label(), format_size(sz, unit)).into()
                             } else {
                                 "Visualize folder sizes, Treemap, largest files & extensions".into()
                             };
@@ -1056,16 +912,24 @@ pub fn render_details_view(
         compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
     let active_divider = ws.column_resize.as_ref().map(|r| (r.side, r.divider));
     let x_name = 10.0 + layout.name_w;
-    let x_mod = x_name + if layout.show_modified { layout.mod_w } else { 0.0 };
+    let x_mod = x_name
+        + if layout.show_modified {
+            layout.mod_w
+        } else {
+            0.0
+        };
     let x_type = x_mod + if layout.show_type { layout.type_w } else { 0.0 };
     let x_size = x_type + if layout.show_size { layout.size_w } else { 0.0 };
-    let pane_dir = model.location.as_local_path().map(|path| path.to_path_buf());
+    let pane_dir = model
+        .location
+        .as_local_path()
+        .map(|path| path.to_path_buf());
     let list_id = match side {
         PaneSide::Left => "details-list-left",
         PaneSide::Right => "details-list-right",
     };
-    let native_drop_active = ws.native_drop_hover_side == Some(side)
-        && matches!(model.location, Location::Local(_) | Location::Remote { .. });
+    let native_drop_active =
+        ws.native_drop_hover_side == Some(side) && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -1106,26 +970,24 @@ pub fn render_details_view(
         .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
             if let Some(ref dest) = pane_dir_int {
                 this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
-            } else {
-                this.handle_dropped_paths_into_pane(side, drag.paths.clone(), window, cx);
             }
         }))
-        .on_drop(cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
-            if let Some(ref dest) = pane_dir_arch {
-                this.extract_archive_entries_into(
-                    drag.archive_path.clone(),
-                    drag.inner_paths.clone(),
-                    dest.clone(),
-                    window,
-                    cx,
-                );
-            }
-        }))
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
+                if let Some(ref dest) = pane_dir_arch {
+                    this.extract_archive_entries_into(
+                        drag.archive_path.clone(),
+                        drag.inner_paths.clone(),
+                        dest.clone(),
+                        window,
+                        cx,
+                    );
+                }
+            }),
+        )
         .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
             if let Some(ref dest) = pane_dir_ext {
                 this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
-            } else {
-                this.handle_dropped_paths_into_pane(side, ext.paths().to_vec(), window, cx);
             }
         }))
         .on_mouse_down(
@@ -1276,13 +1138,8 @@ pub fn render_details_view(
                 ),
         )
         .child(if row_count == 0 {
-            render_empty_state(
-                is_loading,
-                error,
-                !model.quick_filter.trim().is_empty(),
-                p,
-            )
-            .into_any_element()
+            render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
+                .into_any_element()
         } else {
             div()
                 .relative()
@@ -1458,248 +1315,245 @@ fn render_details_rows(
                 is_cursor,
             } => {
                 let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-            let is_hidden = entry.is_hidden();
-            let local_path = entry.location.as_local_path().map(|path| path.to_path_buf());
-            let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
-            let is_dir = entry.is_dir();
-            let name: SharedString = entry.name.clone().into();
-            let modified: SharedString = format_timestamp(entry.modified_secs).into();
-            let type_label: SharedString = entry.type_label.clone().into();
-            let size_label: SharedString = match entry.size {
-                Some(bytes) => format_size(bytes, unit).into(),
-                None => "—".into(),
-            };
-            let is_symlink = entry.flags.contains(EntryFlags::IS_SYMLINK);
-            let row_bg = if selected {
-                soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-            } else if vis_idx % 2 == 1 {
-                p.row_odd_bg()
-            } else {
-                p.row_even_bg()
-            };
-
-            let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
-            let archive_drag_payload = build_archive_drag_payload(ws, side, &entry);
-            let drop_dir_int = if is_dir { local_path.clone() } else { None };
-            let drop_dir_ext = drop_dir_int.clone();
-            let drop_dir_arch = drop_dir_int.clone();
-
-            let row = h_flex()
-                .id((
-                    match side {
-                        PaneSide::Left => "det-row-l",
-                        PaneSide::Right => "det-row-r",
-                    },
-                    vis_idx,
-                ))
-                .w(px(layout.total_cols_w + 20.0))
-                .flex_shrink_0()
-                .h_full()
-                .px(px(10.))
-                .items_center()
-                .rounded(px(RADIUS_CONTROL))
-                .cursor_pointer()
-                .bg(row_bg)
-                .border_b_1()
-                .border_color(if is_cursor && selected {
-                    solid(p.accent_primary)
+                let is_hidden = entry.is_hidden();
+                let local_path = entry
+                    .location
+                    .as_local_path()
+                    .map(|path| path.to_path_buf());
+                let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
+                let is_dir = entry.is_dir();
+                let name: SharedString = entry.name.clone().into();
+                let modified: SharedString = format_timestamp(entry.modified_secs).into();
+                let type_label: SharedString = entry.type_label.clone().into();
+                let size_label: SharedString = match entry.size {
+                    Some(bytes) => format_size(bytes, unit).into(),
+                    None => "—".into(),
+                };
+                let is_symlink = entry.flags.contains(EntryFlags::IS_SYMLINK);
+                let row_bg = if selected {
+                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+                } else if vis_idx % 2 == 1 {
+                    p.row_odd_bg()
                 } else {
-                    gpui_kit::transparent_black()
-                })
-                .hover(move |s| {
-                    if selected {
-                        s
+                    p.row_even_bg()
+                };
+
+                let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
+                let archive_drag_payload = build_archive_drag_payload(ws, side, &entry);
+                let drop_dir_int = if is_dir { local_path.clone() } else { None };
+                let drop_dir_ext = drop_dir_int.clone();
+                let drop_dir_arch = drop_dir_int.clone();
+
+                let row = h_flex()
+                    .id((
+                        match side {
+                            PaneSide::Left => "det-row-l",
+                            PaneSide::Right => "det-row-r",
+                        },
+                        vis_idx,
+                    ))
+                    .w(px(layout.total_cols_w + 20.0))
+                    .flex_shrink_0()
+                    .h_full()
+                    .px(px(10.))
+                    .items_center()
+                    .rounded(px(RADIUS_CONTROL))
+                    .cursor_pointer()
+                    .bg(row_bg)
+                    .border_b_1()
+                    .border_color(if is_cursor && selected {
+                        solid(p.accent_primary)
                     } else {
-                        s.bg(p.hover_bg())
-                    }
-                })
-                .when_some(drag_payload, |el, payload| {
-                    let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                        cx.new(|_| DragBadgeView {
-                            label: drag.label.clone(),
-                            palette: p,
-                            cursor_offset,
-                        })
-                    });
-                    if cfg!(target_os = "linux") {
-                        el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
-                            build_external_drag_payload(drag)
-                        })
-                    } else {
-                        el
-                    }
-                })
-                .when_some(archive_drag_payload, |el, payload| {
-                    el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                        cx.new(|_| DragBadgeView {
-                            label: drag.label.clone(),
-                            palette: p,
-                            cursor_offset,
-                        })
+                        gpui_kit::transparent_black()
                     })
-                })
-                .when_some(drop_dir_int, |el, dest| {
-                    let dest_hover = dest.clone();
-                    el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
-                        if is_valid_internal_drop_target(&drag.paths, &dest_hover) {
-                            style.bg(soft_tint(p.accent_primary, 0.22))
+                    .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
+                    .when_some(drag_payload, |el, payload| {
+                        let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                            cx.new(|_| DragBadgeView {
+                                label: drag.label.clone(),
+                                palette: p,
+                                cursor_offset,
+                            })
+                        });
+                        if cfg!(target_os = "linux") {
+                            el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
+                                build_external_drag_payload(drag)
+                            })
                         } else {
-                            style
+                            el
                         }
                     })
-                    .on_drop(cx.listener(
-                        move |this, drag: &DraggedEntries, window, cx| {
-                            cx.stop_propagation();
-                            this.handle_dropped_paths(
-                                drag.paths.clone(),
-                                dest.clone(),
-                                false,
-                                window,
-                                cx,
-                            );
-                        },
-                    ))
-                })
-                .when_some(drop_dir_arch, |el, dest| {
-                    el.drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
-                        style.bg(soft_tint(p.accent_primary, 0.22))
+                    .when_some(archive_drag_payload, |el, payload| {
+                        el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                            cx.new(|_| DragBadgeView {
+                                label: drag.label.clone(),
+                                palette: p,
+                                cursor_offset,
+                            })
+                        })
                     })
-                    .on_drop(cx.listener(
-                        move |this, drag: &DraggedArchiveEntries, window, cx| {
-                            cx.stop_propagation();
-                            this.extract_archive_entries_into(
-                                drag.archive_path.clone(),
-                                drag.inner_paths.clone(),
-                                dest.clone(),
-                                window,
-                                cx,
-                            );
-                        },
-                    ))
-                })
-                .when_some(drop_dir_ext, |el, dest| {
-                    el.drag_over::<ExternalPaths>(move |style, _, _, _| {
-                        style.bg(soft_tint(p.accent_primary, 0.22))
-                    })
-                    .on_drop(cx.listener(
-                        move |this, ext: &ExternalPaths, window, cx| {
-                            cx.stop_propagation();
-                            this.handle_dropped_paths(
-                                ext.paths().to_vec(),
-                                dest.clone(),
-                                true,
-                                window,
-                                cx,
-                            );
-                        },
-                    ))
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.handle_entry_left_click(side, vis_idx, ev, window, cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        window.prevent_default();
-                        this.handle_entry_right_click(side, vis_idx, ev, cx);
-                    }),
-                )
-                .child(
-                    h_flex()
-                        .w(px(layout.name_w))
-                        .flex_shrink_0()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .pr_2()
-                        .gap_2()
-                        .items_center()
-                        .child(render_row_entry_icon(
-                            sys_icon,
-                            icon,
-                            icon_hex,
-                            details_icon_px,
-                            true,
-                            is_hidden,
-                            is_cut,
-                            p,
+                    .when_some(drop_dir_int, |el, dest| {
+                        let dest_hover = dest.clone();
+                        el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
+                            if is_valid_internal_drop_target(&drag.paths, &dest_hover) {
+                                style.bg(soft_tint(p.accent_primary, 0.22))
+                            } else {
+                                style
+                            }
+                        })
+                        .on_drop(cx.listener(
+                            move |this, drag: &DraggedEntries, window, cx| {
+                                cx.stop_propagation();
+                                this.handle_dropped_paths(
+                                    drag.paths.clone(),
+                                    dest.clone(),
+                                    false,
+                                    window,
+                                    cx,
+                                );
+                            },
                         ))
-                        .child(
+                    })
+                    .when_some(drop_dir_arch, |el, dest| {
+                        el.drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
+                            style.bg(soft_tint(p.accent_primary, 0.22))
+                        })
+                        .on_drop(cx.listener(
+                            move |this, drag: &DraggedArchiveEntries, window, cx| {
+                                cx.stop_propagation();
+                                this.extract_archive_entries_into(
+                                    drag.archive_path.clone(),
+                                    drag.inner_paths.clone(),
+                                    dest.clone(),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        ))
+                    })
+                    .when_some(drop_dir_ext, |el, dest| {
+                        el.drag_over::<ExternalPaths>(move |style, _, _, _| {
+                            style.bg(soft_tint(p.accent_primary, 0.22))
+                        })
+                        .on_drop(cx.listener(
+                            move |this, ext: &ExternalPaths, window, cx| {
+                                cx.stop_propagation();
+                                this.handle_dropped_paths(
+                                    ext.paths().to_vec(),
+                                    dest.clone(),
+                                    true,
+                                    window,
+                                    cx,
+                                );
+                            },
+                        ))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            this.handle_entry_right_click(side, vis_idx, ev, cx);
+                        }),
+                    )
+                    .child(
+                        h_flex()
+                            .w(px(layout.name_w))
+                            .flex_shrink_0()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .pr_2()
+                            .gap_2()
+                            .items_center()
+                            .child(render_row_entry_icon(
+                                sys_icon,
+                                icon,
+                                icon_hex,
+                                details_icon_px,
+                                true,
+                                is_hidden,
+                                is_cut,
+                                p,
+                            ))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(if is_cut {
+                                        solid(p.text_muted)
+                                    } else if is_hidden {
+                                        solid(p.text_secondary)
+                                    } else {
+                                        solid(p.text_primary)
+                                    })
+                                    .child(name),
+                            )
+                            .when(is_symlink, |el| {
+                                el.child(
+                                    Icon::new(LucideIcon::Link)
+                                        .xsmall()
+                                        .text_color(solid(p.text_muted)),
+                                )
+                            }),
+                    )
+                    .when(layout.show_modified, |el| {
+                        el.child(
                             div()
-                                .flex_1()
-                                .min_w_0()
+                                .w(px(layout.mod_w))
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .pl_2()
+                                .pr_2()
                                 .truncate()
                                 .text_xs()
-                                .text_color(if is_cut {
-                                    solid(p.text_muted)
-                                } else if is_hidden {
-                                    solid(p.text_secondary)
-                                } else {
-                                    solid(p.text_primary)
-                                })
-                                .child(name),
+                                .text_color(solid(p.text_secondary))
+                                .child(modified),
                         )
-                        .when(is_symlink, |el| {
-                            el.child(
-                                Icon::new(LucideIcon::Link)
-                                    .xsmall()
-                                    .text_color(solid(p.text_muted)),
-                            )
-                        }),
-                )
-                .when(layout.show_modified, |el| {
-                    el.child(
-                        div()
-                            .w(px(layout.mod_w))
-                            .flex_shrink_0()
-                            .overflow_hidden()
-                            .pl_2()
-                            .pr_2()
-                            .truncate()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(modified),
-                    )
-                })
-                .when(layout.show_type, |el| {
-                    el.child(
-                        div()
-                            .w(px(layout.type_w))
-                            .flex_shrink_0()
-                            .overflow_hidden()
-                            .pl_2()
-                            .pr_2()
-                            .truncate()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(type_label),
-                    )
-                })
-                .when(layout.show_size, |el| {
-                    el.child(
-                        div()
-                            .w(px(layout.size_w))
-                            .flex_shrink_0()
-                            .overflow_hidden()
-                            .pl_2()
-                            .pr_2()
-                            .text_right()
-                            .truncate()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(size_label),
-                    )
-                });
+                    })
+                    .when(layout.show_type, |el| {
+                        el.child(
+                            div()
+                                .w(px(layout.type_w))
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .pl_2()
+                                .pr_2()
+                                .truncate()
+                                .text_xs()
+                                .text_color(solid(p.text_muted))
+                                .child(type_label),
+                        )
+                    })
+                    .when(layout.show_size, |el| {
+                        el.child(
+                            div()
+                                .w(px(layout.size_w))
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .pl_2()
+                                .pr_2()
+                                .text_right()
+                                .truncate()
+                                .text_xs()
+                                .text_color(solid(p.text_secondary))
+                                .child(size_label),
+                        )
+                    });
 
-            h_flex()
-                .w_full()
-                .h(px(details_row_h))
-                .pl(px(6.))
-                .bg(p.row_outer_bg())
-                .child(row)
-                .into_any_element()
+                h_flex()
+                    .w_full()
+                    .h(px(details_row_h))
+                    .pl(px(6.))
+                    .bg(p.row_outer_bg())
+                    .child(row)
+                    .into_any_element()
             }
         })
         .collect()
@@ -1720,7 +1574,10 @@ pub fn render_grid_view(
     let total = model.filtered_indices.len();
     let is_loading = model.loading;
     let error = model.error.clone();
-    let pane_dir = model.location.as_local_path().map(|path| path.to_path_buf());
+    let pane_dir = model
+        .location
+        .as_local_path()
+        .map(|path| path.to_path_buf());
     let cols = ws.grid_view_columns(tab.model.split_enabled);
     let group_by = model.group_by;
     let grouped_rows = if group_by != GroupBy::None {
@@ -1733,8 +1590,8 @@ pub fn render_grid_view(
         PaneSide::Left => "grid-list-left",
         PaneSide::Right => "grid-list-right",
     };
-    let native_drop_active = ws.native_drop_hover_side == Some(side)
-        && matches!(model.location, Location::Local(_) | Location::Remote { .. });
+    let native_drop_active =
+        ws.native_drop_hover_side == Some(side) && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -1775,26 +1632,24 @@ pub fn render_grid_view(
         .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
             if let Some(ref dest) = pane_dir_int {
                 this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
-            } else {
-                this.handle_dropped_paths_into_pane(side, drag.paths.clone(), window, cx);
             }
         }))
-        .on_drop(cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
-            if let Some(ref dest) = pane_dir_arch {
-                this.extract_archive_entries_into(
-                    drag.archive_path.clone(),
-                    drag.inner_paths.clone(),
-                    dest.clone(),
-                    window,
-                    cx,
-                );
-            }
-        }))
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
+                if let Some(ref dest) = pane_dir_arch {
+                    this.extract_archive_entries_into(
+                        drag.archive_path.clone(),
+                        drag.inner_paths.clone(),
+                        dest.clone(),
+                        window,
+                        cx,
+                    );
+                }
+            }),
+        )
         .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
             if let Some(ref dest) = pane_dir_ext {
                 this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
-            } else {
-                this.handle_dropped_paths_into_pane(side, ext.paths().to_vec(), window, cx);
             }
         }))
         .on_mouse_down(
@@ -1806,13 +1661,8 @@ pub fn render_grid_view(
             }),
         )
         .child(if total == 0 {
-            render_empty_state(
-                is_loading,
-                error,
-                !model.quick_filter.trim().is_empty(),
-                p,
-            )
-            .into_any_element()
+            render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
+                .into_any_element()
         } else if let Some(grouped) = grouped_rows {
             let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
             let row_h = ws.grid_row_height();
@@ -1825,141 +1675,156 @@ pub fn render_grid_view(
                 .size_full()
                 .overflow_y_scroll()
                 .py_1()
-                .children(grouped.into_iter().take(240).enumerate().map(|(g_idx, grow)| match grow {
-                    GridDisplayRow::GroupHeader { label, count } => {
-                        let header_text: SharedString =
-                            format!("{} ({})", label.to_uppercase(), count).into();
-                        h_flex()
-                            .id((list_id, 10_000 + g_idx))
-                            .w_full()
-                            .h(px(28.))
-                            .px_3()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_size(px(11.))
-                                    .font_semibold()
-                                    .text_color(solid(p.accent_primary))
-                                    .child(header_text),
-                            )
-                            .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
-                            .into_any_element()
-                    }
-                    GridDisplayRow::Entries(vis_indices) => {
-                        let pad_count = cols.saturating_sub(vis_indices.len());
-                        h_flex()
-                            .w_full()
-                            .h(px(row_h))
-                            .px_3()
-                            .py_1p5()
-                            .gap_2()
-                            .items_center()
-                            .children(vis_indices.into_iter().filter_map(|vis_idx| {
-                                let entry = model.visible_entry(vis_idx)?.clone();
-                                let selected_val = model.selection.contains(vis_idx);
-                                let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-                                let local_path = entry.location.as_local_path().map(PathBuf::from);
-                                let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
-                                let is_dir = entry.is_dir();
-                                let name: SharedString = entry.name.clone().into();
-                                let sub: SharedString = if is_dir {
-                                    "Folder".into()
-                                } else if let Some(bytes) = entry.size {
-                                    format_size(bytes, unit).into()
-                                } else {
-                                    entry.type_label.clone().into()
-                                };
-                                let visual = div()
-                                    .w(px(icon_box))
-                                    .h(px(icon_box))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(RADIUS_CONTROL))
-                                    .bg(soft_tint(icon_hex, 0.14))
-                                    .child(
-                                        Icon::new(icon)
-                                            .size(px(icon_glyph))
-                                            .text_color(if is_cut {
+                .children(grouped.into_iter().take(240).enumerate().map(
+                    |(g_idx, grow)| match grow {
+                        GridDisplayRow::GroupHeader { label, count } => {
+                            let header_text: SharedString =
+                                format!("{} ({})", label.to_uppercase(), count).into();
+                            h_flex()
+                                .id((list_id, 10_000 + g_idx))
+                                .w_full()
+                                .h(px(28.))
+                                .px_3()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(11.))
+                                        .font_semibold()
+                                        .text_color(solid(p.accent_primary))
+                                        .child(header_text),
+                                )
+                                .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
+                                .into_any_element()
+                        }
+                        GridDisplayRow::Entries(vis_indices) => {
+                            let pad_count = cols.saturating_sub(vis_indices.len());
+                            h_flex()
+                                .w_full()
+                                .h(px(row_h))
+                                .px_3()
+                                .py_1p5()
+                                .gap_2()
+                                .items_center()
+                                .children(vis_indices.into_iter().filter_map(|vis_idx| {
+                                    let entry = model.visible_entry(vis_idx)?.clone();
+                                    let selected_val = model.selection.contains(vis_idx);
+                                    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+                                    let local_path =
+                                        entry.location.as_local_path().map(PathBuf::from);
+                                    let is_cut = local_path
+                                        .as_ref()
+                                        .is_some_and(|path| ws.is_path_cut(path));
+                                    let is_dir = entry.is_dir();
+                                    let name: SharedString = entry.name.clone().into();
+                                    let sub: SharedString = if is_dir {
+                                        "Folder".into()
+                                    } else if let Some(bytes) = entry.size {
+                                        format_size(bytes, unit).into()
+                                    } else {
+                                        entry.type_label.clone().into()
+                                    };
+                                    let visual = div()
+                                        .w(px(icon_box))
+                                        .h(px(icon_box))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(px(RADIUS_CONTROL))
+                                        .bg(soft_tint(icon_hex, 0.14))
+                                        .child(Icon::new(icon).size(px(icon_glyph)).text_color(
+                                            if is_cut {
                                                 solid(p.text_muted)
                                             } else {
                                                 solid(icon_hex)
-                                            }),
-                                    );
-                                Some(
-                                    v_flex()
-                                        .id((
-                                            match side {
-                                                PaneSide::Left => "grid-grp-l",
-                                                PaneSide::Right => "grid-grp-r",
                                             },
-                                            vis_idx,
-                                        ))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h_full()
-                                        .p_2()
-                                        .gap_1p5()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(px(RADIUS_ROW))
-                                        .cursor_pointer()
-                                        .bg(if selected_val {
-                                            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-                                        } else {
-                                            p.card_bg()
-                                        })
-                                        .border_1()
-                                        .border_color(if selected_val {
-                                            solid(p.accent_primary)
-                                        } else {
-                                            p.border_cut()
-                                        })
-                                        .hover(move |s| {
-                                            if selected_val {
-                                                s
+                                        ));
+                                    Some(
+                                        v_flex()
+                                            .id((
+                                                match side {
+                                                    PaneSide::Left => "grid-grp-l",
+                                                    PaneSide::Right => "grid-grp-r",
+                                                },
+                                                vis_idx,
+                                            ))
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h_full()
+                                            .p_2()
+                                            .gap_1p5()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(RADIUS_ROW))
+                                            .cursor_pointer()
+                                            .bg(if selected_val {
+                                                soft_tint(
+                                                    p.accent_primary,
+                                                    if p.is_dark { 0.16 } else { 0.12 },
+                                                )
                                             } else {
-                                                s.bg(p.card_hover_bg()).border_color(solid(p.border))
-                                            }
-                                        })
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                                this.handle_entry_left_click(side, vis_idx, ev, window, cx);
-                                            }),
-                                        )
-                                        .on_mouse_down(
-                                            MouseButton::Right,
-                                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                                                window.prevent_default();
-                                                this.handle_entry_right_click(side, vis_idx, ev, cx);
-                                            }),
-                                        )
-                                        .child(visual)
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .text_center()
-                                                .truncate()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(solid(p.text_primary))
-                                                .child(name),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(solid(p.text_muted))
-                                                .child(sub),
-                                        ),
-                                )
-                            }))
-                            .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
-                            .into_any_element()
-                    }
-                }))
+                                                p.card_bg()
+                                            })
+                                            .border_1()
+                                            .border_color(if selected_val {
+                                                solid(p.accent_primary)
+                                            } else {
+                                                p.border_cut()
+                                            })
+                                            .hover(move |s| {
+                                                if selected_val {
+                                                    s
+                                                } else {
+                                                    s.bg(p.card_hover_bg())
+                                                        .border_color(solid(p.border))
+                                                }
+                                            })
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(
+                                                    move |this, ev: &MouseDownEvent, window, cx| {
+                                                        this.handle_entry_left_click(
+                                                            side, vis_idx, ev, window, cx,
+                                                        );
+                                                    },
+                                                ),
+                                            )
+                                            .on_mouse_down(
+                                                MouseButton::Right,
+                                                cx.listener(
+                                                    move |this, ev: &MouseDownEvent, window, cx| {
+                                                        window.prevent_default();
+                                                        this.handle_entry_right_click(
+                                                            side, vis_idx, ev, cx,
+                                                        );
+                                                    },
+                                                ),
+                                            )
+                                            .child(visual)
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .text_center()
+                                                    .truncate()
+                                                    .text_xs()
+                                                    .font_medium()
+                                                    .text_color(solid(p.text_primary))
+                                                    .child(name),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.))
+                                                    .text_color(solid(p.text_muted))
+                                                    .child(sub),
+                                            ),
+                                    )
+                                }))
+                                .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
+                                .into_any_element()
+                        }
+                    },
+                ))
                 .into_any_element()
         } else {
             div()
@@ -2018,11 +1883,7 @@ fn render_grid_rows(
         let model = tab.model.pane(side);
         for vis_idx in first_idx..last_idx {
             if let Some(entry) = model.visible_entry(vis_idx) {
-                visible_items.push((
-                    vis_idx,
-                    entry.clone(),
-                    model.selection.contains(vis_idx),
-                ));
+                visible_items.push((vis_idx, entry.clone(), model.selection.contains(vis_idx)));
             }
         }
     }
@@ -2078,7 +1939,10 @@ fn render_grid_rows(
                     let (_, entry, selected) = visible_items.get(offset)?;
                     let thumb = thumbs.get(offset).cloned().flatten();
                     let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-                    let local_path = entry.location.as_local_path().map(|path| path.to_path_buf());
+                    let local_path = entry
+                        .location
+                        .as_local_path()
+                        .map(|path| path.to_path_buf());
                     let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
                     let is_dir = entry.is_dir();
                     let name: SharedString = entry.name.clone().into();
@@ -2111,11 +1975,7 @@ fn render_grid_rows(
                             .justify_center()
                             .overflow_hidden()
                             .rounded(px(RADIUS_CONTROL))
-                            .child(
-                                img(render_img)
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain),
-                            )
+                            .child(img(render_img).size_full().object_fit(ObjectFit::Contain))
                             .into_any_element()
                     } else {
                         div()
@@ -2126,15 +1986,11 @@ fn render_grid_rows(
                             .justify_center()
                             .rounded(px(RADIUS_CONTROL))
                             .bg(soft_tint(icon_hex, 0.14))
-                            .child(
-                                Icon::new(icon)
-                                    .size(px(icon_glyph))
-                                    .text_color(if is_cut {
-                                        solid(p.text_muted)
-                                    } else {
-                                        solid(icon_hex)
-                                    }),
-                            )
+                            .child(Icon::new(icon).size(px(icon_glyph)).text_color(if is_cut {
+                                solid(p.text_muted)
+                            } else {
+                                solid(icon_hex)
+                            }))
                             .into_any_element()
                     };
 
@@ -2318,13 +2174,16 @@ pub fn render_compact_view(
         model.filtered_indices.len()
     };
     let error = model.error.clone();
-    let pane_dir = model.location.as_local_path().map(|path| path.to_path_buf());
+    let pane_dir = model
+        .location
+        .as_local_path()
+        .map(|path| path.to_path_buf());
     let list_id = match side {
         PaneSide::Left => "compact-list-left",
         PaneSide::Right => "compact-list-right",
     };
-    let native_drop_active = ws.native_drop_hover_side == Some(side)
-        && matches!(model.location, Location::Local(_) | Location::Remote { .. });
+    let native_drop_active =
+        ws.native_drop_hover_side == Some(side) && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -2365,26 +2224,24 @@ pub fn render_compact_view(
         .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
             if let Some(ref dest) = pane_dir_int {
                 this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
-            } else {
-                this.handle_dropped_paths_into_pane(side, drag.paths.clone(), window, cx);
             }
         }))
-        .on_drop(cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
-            if let Some(ref dest) = pane_dir_arch {
-                this.extract_archive_entries_into(
-                    drag.archive_path.clone(),
-                    drag.inner_paths.clone(),
-                    dest.clone(),
-                    window,
-                    cx,
-                );
-            }
-        }))
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
+                if let Some(ref dest) = pane_dir_arch {
+                    this.extract_archive_entries_into(
+                        drag.archive_path.clone(),
+                        drag.inner_paths.clone(),
+                        dest.clone(),
+                        window,
+                        cx,
+                    );
+                }
+            }),
+        )
         .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
             if let Some(ref dest) = pane_dir_ext {
                 this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
-            } else {
-                this.handle_dropped_paths_into_pane(side, ext.paths().to_vec(), window, cx);
             }
         }))
         .on_mouse_down(
@@ -2396,13 +2253,8 @@ pub fn render_compact_view(
             }),
         )
         .child(if row_count == 0 {
-            render_empty_state(
-                is_loading,
-                error,
-                !model.quick_filter.trim().is_empty(),
-                p,
-            )
-            .into_any_element()
+            render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
+                .into_any_element()
         } else {
             div()
                 .relative()
@@ -2472,11 +2324,7 @@ fn render_compact_rows(
         let model = tab.model.pane(side);
         for vis_idx in range {
             if let Some(entry) = model.visible_entry(vis_idx) {
-                visible_items.push((
-                    vis_idx,
-                    entry.clone(),
-                    model.selection.contains(vis_idx),
-                ));
+                visible_items.push((vis_idx, entry.clone(), model.selection.contains(vis_idx)));
             }
         }
     }
@@ -2522,13 +2370,7 @@ fn render_compact_rows(
                 } else {
                     p.row_even_bg()
                 })
-                .hover(move |s| {
-                    if selected {
-                        s
-                    } else {
-                        s.bg(p.hover_bg())
-                    }
-                })
+                .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
                 .when_some(drag_payload, |el, payload| {
                     let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
                         cx.new(|_| DragBadgeView {
@@ -2814,7 +2656,10 @@ fn render_empty_state(
     p: Palette,
 ) -> impl IntoElement {
     let (headline, helper): (SharedString, SharedString) = if loading {
-        ("Loading folder".into(), "Reading directory entries...".into())
+        (
+            "Loading folder".into(),
+            "Reading directory entries...".into(),
+        )
     } else if let Some(err) = error {
         ("Unable to open folder".into(), err.into())
     } else if filtered {

@@ -275,7 +275,10 @@ mod win_impl {
             unsafe {
                 op.DeleteItem(&item, None::<&IFileOperationProgressSink>)
                     .map_err(|e| {
-                        map_com_error(&format!("Failed queueing delete for \"{}\"", path.display()), e)
+                        map_com_error(
+                            &format!("Failed queueing delete for \"{}\"", path.display()),
+                            e,
+                        )
                     })?;
             }
         }
@@ -322,7 +325,10 @@ mod win_impl {
                         None::<&IFileOperationProgressSink>,
                     )
                     .map_err(|e| {
-                        map_com_error(&format!("Failed queueing move for \"{}\"", src.display()), e)
+                        map_com_error(
+                            &format!("Failed queueing move for \"{}\"", src.display()),
+                            e,
+                        )
                     })?;
                 } else {
                     op.CopyItem(
@@ -332,7 +338,10 @@ mod win_impl {
                         None::<&IFileOperationProgressSink>,
                     )
                     .map_err(|e| {
-                        map_com_error(&format!("Failed queueing copy for \"{}\"", src.display()), e)
+                        map_com_error(
+                            &format!("Failed queueing copy for \"{}\"", src.display()),
+                            e,
+                        )
                     })?;
                 }
             }
@@ -419,6 +428,8 @@ mod tests {
         ));
         assert!(is_access_denied_message("COM error 0x80070005"));
         assert!(is_access_denied_message("Os { code: -2147024891 }"));
-        assert!(!is_access_denied_message("The system cannot find the file specified. (os error 2)"));
+        assert!(!is_access_denied_message(
+            "The system cannot find the file specified. (os error 2)"
+        ));
     }
 }

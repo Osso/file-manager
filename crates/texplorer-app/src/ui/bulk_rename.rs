@@ -12,7 +12,9 @@ use gpui_kit::{
         input::{Input, InputState},
         v_flex,
     },
-    div, prelude::*, px, uniform_list,
+    div,
+    prelude::*,
+    px, uniform_list,
 };
 use texplorer_core::PaneSide;
 use texplorer_ops::{BulkRenamePreviewRow, BulkRenameSpec, RenameCasing};
@@ -167,12 +169,7 @@ pub fn render_bulk_rename_modal(
                                 .w_full()
                                 .gap_2()
                                 .items_center()
-                                .child(labeled_input(
-                                    "Find",
-                                    "br-find-hit",
-                                    &state.find_input,
-                                    p,
-                                ))
+                                .child(labeled_input("Find", "br-find-hit", &state.find_input, p))
                                 .child(labeled_input(
                                     "Replace",
                                     "br-replace-hit",
@@ -430,15 +427,13 @@ fn render_preview_rows(ws: &Workspace, range: Range<usize>) -> Vec<gpui_kit::Any
                             .text_color(solid(p.text_secondary))
                             .child(old_name),
                     )
-                    .child(
-                        Icon::new(LucideIcon::ArrowRight)
-                            .xsmall()
-                            .text_color(solid(if row.changed {
-                                p.accent_primary
-                            } else {
-                                p.text_muted
-                            })),
-                    )
+                    .child(Icon::new(LucideIcon::ArrowRight).xsmall().text_color(solid(
+                        if row.changed {
+                            p.accent_primary
+                        } else {
+                            p.text_muted
+                        },
+                    )))
                     .child(
                         h_flex()
                             .flex_1()

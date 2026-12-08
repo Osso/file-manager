@@ -1,14 +1,12 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 use crate::config_toml::{
     ColorOverrides, ConfigLoadResult, CustomScript, GroupBy, note_self_save, parse_config_toml,
     render_settings_preserving_comments, render_starter_config_toml, resolve_effective_colors,
 };
 use crate::entry::{KnownFolder, KnownFolderKind, ViewMode};
-use crate::network::NetworkConnection;
 
 /// Base surface theme preset. Files palettes appear first, followed by Obsidian Dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -367,17 +365,15 @@ pub enum SidebarSection {
     QuickAccess,
     Pinned,
     Drives,
-    Network,
     LinuxWsl,
 }
 
 impl SidebarSection {
     /// Default vertical order for left sidebar categories.
-    pub const DEFAULT_ORDER: [Self; 5] = [
+    pub const DEFAULT_ORDER: [Self; 4] = [
         Self::QuickAccess,
         Self::Pinned,
         Self::Drives,
-        Self::Network,
         Self::LinuxWsl,
     ];
 
@@ -386,7 +382,6 @@ impl SidebarSection {
             Self::QuickAccess => "Quick Access",
             Self::Pinned => "Pinned",
             Self::Drives => "Drives",
-            Self::Network => "Network",
             Self::LinuxWsl => "Linux / WSL",
         }
     }
@@ -396,7 +391,6 @@ impl SidebarSection {
             Self::QuickAccess => "QUICK ACCESS",
             Self::Pinned => "PINNED",
             Self::Drives => "DRIVES",
-            Self::Network => "NETWORK",
             Self::LinuxWsl => "LINUX / WSL",
         }
     }
@@ -406,7 +400,6 @@ impl SidebarSection {
             Self::QuickAccess => "quick_access",
             Self::Pinned => "pinned",
             Self::Drives => "drives",
-            Self::Network => "network",
             Self::LinuxWsl => "linux_wsl",
         }
     }
@@ -458,9 +451,7 @@ pub struct AppSettings {
     pub quick_access_order: Vec<KnownFolderKind>,
     pub hidden_quick_access: Vec<KnownFolderKind>,
     pub pinned_folders: Vec<PathBuf>,
-    pub network_connections: Vec<NetworkConnection>,
     pub scripts: Vec<CustomScript>,
-    pub show_sidebar_p2p_row: bool,
     pub details_col_name: u16,
     pub details_col_modified: u16,
     pub details_col_type: u16,
@@ -516,9 +507,7 @@ impl Default for AppSettings {
             quick_access_order: Vec::new(),
             hidden_quick_access: Vec::new(),
             pinned_folders: Vec::new(),
-            network_connections: Vec::new(),
             scripts: Vec::new(),
-            show_sidebar_p2p_row: false,
             details_col_name: 0,
             details_col_modified: 164,
             details_col_type: 144,
@@ -624,8 +613,13 @@ impl AppSettings {
         if let Ok(raw) = std::fs::read_to_string(&toml_path) {
             match parse_config_toml(&raw) {
                 Ok(settings) => {
-                    let (effective_colors, theme_mode_override, theme_name, resolved_theme_path, theme_err) =
-                        resolve_effective_colors(&settings, &dir);
+                    let (
+                        effective_colors,
+                        theme_mode_override,
+                        theme_name,
+                        resolved_theme_path,
+                        theme_err,
+                    ) = resolve_effective_colors(&settings, &dir);
                     return ConfigLoadResult {
                         settings,
                         effective_colors,
@@ -657,8 +651,13 @@ impl AppSettings {
                 let (mut parsed, _) = Self::parse_with_migration(&raw);
                 parsed.clamp_values();
                 let _ = parsed.save();
-                let (effective_colors, theme_mode_override, theme_name, resolved_theme_path, theme_err) =
-                    resolve_effective_colors(&parsed, &dir);
+                let (
+                    effective_colors,
+                    theme_mode_override,
+                    theme_name,
+                    resolved_theme_path,
+                    theme_err,
+                ) = resolve_effective_colors(&parsed, &dir);
                 return ConfigLoadResult {
                     settings: parsed,
                     effective_colors,
@@ -778,7 +777,9 @@ impl AppSettings {
         let mut out = Vec::with_capacity(available.len());
         for &kind in &self.quick_access_order {
             if let Some(folder) = available.iter().find(|f| f.kind == kind)
-                && !out.iter().any(|existing: &KnownFolder| existing.kind == kind)
+                && !out
+                    .iter()
+                    .any(|existing: &KnownFolder| existing.kind == kind)
             {
                 out.push(folder.clone());
             }
@@ -987,31 +988,6 @@ impl AppSettings {
         self.pinned_folders.insert(to_idx, item);
         true
     }
-
-    /// Inserts or updates a saved network connection profile by `id`.
-    pub fn upsert_network_connection(&mut self, conn: NetworkConnection) {
-        if let Some(existing) = self
-            .network_connections
-            .iter_mut()
-            .find(|c| c.id == conn.id)
-        {
-            *existing = conn;
-        } else {
-            self.network_connections.push(conn);
-        }
-    }
-
-    /// Removes a saved network connection profile by `id`.
-    pub fn remove_network_connection(&mut self, id: Uuid) -> bool {
-        let before = self.network_connections.len();
-        self.network_connections.retain(|c| c.id != id);
-        self.network_connections.len() != before
-    }
-
-    /// Looks up a saved network connection profile by `id`.
-    pub fn network_connection(&self, id: Uuid) -> Option<&NetworkConnection> {
-        self.network_connections.iter().find(|c| c.id == id)
-    }
 }
 
 #[cfg(test)]
@@ -1031,7 +1007,6 @@ mod tests {
                 SidebarSection::Drives,
                 SidebarSection::QuickAccess,
                 SidebarSection::Pinned,
-                SidebarSection::Network,
                 SidebarSection::LinuxWsl,
             ]
         );
@@ -1180,9 +1155,8 @@ mod tests {
     }
 
     #[test]
-    fn reorders_pinned_folders_and_hides_sidebar_p2p_row_by_default() {
+    fn reorders_pinned_folders_and_checks_win_e_defaults() {
         let mut s = AppSettings::default();
-        assert!(!s.show_sidebar_p2p_row);
         assert!(s.win_e_new_window);
         assert!(s.should_win_e_open_new_window());
 

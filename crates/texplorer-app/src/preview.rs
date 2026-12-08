@@ -80,12 +80,10 @@ pub fn resolve_system_icon_target(
         // Windows only reads `desktop.ini` custom/special folder icons (Desktop, Downloads,
         // Pictures, OneDrive, custom folders) on directories marked READONLY or SYSTEM.
         // All regular folders share a single cached generic Windows folder icon.
-        let may_have_custom_icon = entry.flags.intersects(
-            EntryFlags::IS_READONLY | EntryFlags::IS_SYSTEM | EntryFlags::IS_SYMLINK,
-        );
-        if may_have_custom_icon
-            && let Some(local) = entry.location.as_local_path()
-        {
+        let may_have_custom_icon = entry
+            .flags
+            .intersects(EntryFlags::IS_READONLY | EntryFlags::IS_SYSTEM | EntryFlags::IS_SYMLINK);
+        if may_have_custom_icon && let Some(local) = entry.location.as_local_path() {
             let path = local.to_path_buf();
             return Some((
                 SystemIconKey::Path {
@@ -109,9 +107,7 @@ pub fn resolve_system_icon_target(
     let ext_lower = entry.extension.trim().to_ascii_lowercase();
     let per_file = PER_FILE_ICON_EXTENSIONS.contains(&ext_lower.as_str())
         || entry.flags.contains(EntryFlags::IS_SYMLINK);
-    if per_file
-        && let Some(local) = entry.location.as_local_path()
-    {
+    if per_file && let Some(local) = entry.location.as_local_path() {
         let path = local.to_path_buf();
         return Some((
             SystemIconKey::Path {
@@ -204,10 +200,7 @@ impl SystemIconCache {
     pub fn clear_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
         self.in_flight.clear();
-        self.entries
-            .drain()
-            .filter_map(|(_, img)| img)
-            .collect()
+        self.entries.drain().filter_map(|(_, img)| img).collect()
     }
 }
 
@@ -293,10 +286,7 @@ impl ThumbnailCache {
     pub fn clear_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
         self.in_flight.clear();
-        self.entries
-            .drain()
-            .filter_map(|(_, img)| img)
-            .collect()
+        self.entries.drain().filter_map(|(_, img)| img).collect()
     }
 }
 
@@ -395,8 +385,14 @@ pub fn decode_animated_webp_bytes(
 
 /// Decodes a local raster image (including animated GIFs & animated WebPs), scales it cleanly
 /// to fit `max_dim`, and swizzles RGBA -> BGRA for GPUI.
-pub fn decode_local_image(path: &Path, max_dim: u32) -> Option<(Arc<RenderImage>, u32, u32, usize)> {
-    let reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+pub fn decode_local_image(
+    path: &Path,
+    max_dim: u32,
+) -> Option<(Arc<RenderImage>, u32, u32, usize)> {
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
     let format = reader.format();
 
     // Decode animated GIF / WebP with all frames preserved so GPUI animates them natively.
@@ -432,7 +428,12 @@ pub fn decode_local_image(path: &Path, max_dim: u32) -> Option<(Arc<RenderImage>
         px.0.swap(0, 2);
     }
     let frame = Frame::new(rgba);
-    Some((Arc::new(RenderImage::new(smallvec![frame])), orig_w, orig_h, 1))
+    Some((
+        Arc::new(RenderImage::new(smallvec![frame])),
+        orig_w,
+        orig_h,
+        1,
+    ))
 }
 
 /// A single line of syntax-highlighted source code ready for GPUI `StyledText`.
@@ -515,7 +516,7 @@ pub fn decode_pdf_page_from_path(
     rendered_pdf_to_payload(rendered)
 }
 
-/// Renders a specific zero-based page of an in-memory PDF buffer (e.g. from an archive or SFTP/FTP)
+/// Renders a specific zero-based page of an in-memory PDF buffer (e.g. from an archive)
 /// into a GPUI `PreviewPayload::Pdf`.
 pub fn decode_pdf_page_from_bytes(
     bytes: &[u8],
@@ -547,7 +548,8 @@ pub fn load_preview_blocking(
     if matches!(
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
-    ) && let Some((image, orig_width, orig_height, frame_count)) = decode_local_image(&path, 1280)
+    ) && let Some((image, orig_width, orig_height, frame_count)) =
+        decode_local_image(&path, 1280)
     {
         return PreviewPayload::Image {
             image,
@@ -757,93 +759,6 @@ pub fn load_archive_entry_preview_blocking(
     }
 }
 
-/// Builds a rich inline preview payload from raw bytes downloaded from a remote SFTP/FTP server.
-pub fn preview_from_remote_bytes(
-    remote_path: &str,
-    bytes: Vec<u8>,
-    truncated: bool,
-    palette: Palette,
-) -> PreviewPayload {
-    let ext = remote_path
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-
-    if !truncated
-        && matches!(
-            ext.as_str(),
-            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
-        )
-    {
-        let animated = match ext.as_str() {
-            "gif" => decode_animated_gif_bytes(&bytes, MAX_ANIMATED_DIM),
-            "webp" => decode_animated_webp_bytes(&bytes, MAX_ANIMATED_DIM),
-            _ => None,
-        };
-        if let Some((image, orig_width, orig_height, frame_count)) = animated {
-            return PreviewPayload::Image {
-                image,
-                orig_width,
-                orig_height,
-                frame_count,
-            };
-        }
-        if let Ok(dyn_img) = image::load_from_memory(&bytes) {
-            let orig_w = dyn_img.width();
-            let orig_h = dyn_img.height();
-            let resized = if orig_w > 1280 || orig_h > 1280 {
-                dyn_img.resize(1280, 1280, FilterType::Triangle)
-            } else {
-                dyn_img
-            };
-            let mut rgba = resized.to_rgba8();
-            for px in rgba.pixels_mut() {
-                px.0.swap(0, 2);
-            }
-            let frame = Frame::new(rgba);
-            return PreviewPayload::Image {
-                image: Arc::new(RenderImage::new(smallvec![frame])),
-                orig_width: orig_w,
-                orig_height: orig_h,
-                frame_count: 1,
-            };
-        }
-    }
-
-    if !truncated && ext == "pdf" {
-        return match decode_pdf_page_from_bytes(&bytes, 0, PDF_PREVIEW_MAX_DIM) {
-            Ok(payload) => payload,
-            Err(reason) => PreviewPayload::Unsupported { reason },
-        };
-    }
-
-    if !bytes.contains(&0)
-        && let Ok(text) = String::from_utf8(bytes)
-    {
-        if matches!(ext.as_str(), "md" | "markdown") {
-            return PreviewPayload::Markdown {
-                source: text,
-                truncated,
-            };
-        }
-        let language = if is_text_or_code_extension(&ext) {
-            language_label(&ext)
-        } else {
-            "Plain Text"
-        };
-        let lines = highlight_code_lines(&text, &ext, 450, palette);
-        return PreviewPayload::Code {
-            language,
-            lines,
-            truncated,
-        };
-    }
-
-    PreviewPayload::Unsupported {
-        reason: "Binary remote file — click Open or Download to view locally.".to_string(),
-    }
-}
-
 fn load_folder_summary(path: &Path) -> PreviewPayload {
     let Ok(rd) = std::fs::read_dir(path) else {
         return PreviewPayload::Unsupported {
@@ -985,12 +900,42 @@ pub fn highlight_code_lines(
 ) -> Vec<HighlightedLine> {
     let hash_comments = matches!(
         ext,
-        "py" | "toml" | "yaml" | "yml" | "sh" | "bash" | "zsh" | "ps1" | "rb" | "env" | "conf" | "cfg"
+        "py" | "toml"
+            | "yaml"
+            | "yml"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "ps1"
+            | "rb"
+            | "env"
+            | "conf"
+            | "cfg"
     );
     let slash_comments = matches!(
         ext,
-        "rs" | "js" | "mjs" | "cjs" | "ts" | "mts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "cc"
-            | "cxx" | "hpp" | "cs" | "go" | "java" | "swift" | "kt" | "zig" | "jsonc" | "css" | "scss"
+        "rs" | "js"
+            | "mjs"
+            | "cjs"
+            | "ts"
+            | "mts"
+            | "tsx"
+            | "jsx"
+            | "c"
+            | "h"
+            | "cpp"
+            | "cc"
+            | "cxx"
+            | "hpp"
+            | "cs"
+            | "go"
+            | "java"
+            | "swift"
+            | "kt"
+            | "zig"
+            | "jsonc"
+            | "css"
+            | "scss"
     );
 
     let kw_style = HighlightStyle {
@@ -1030,7 +975,9 @@ pub fn highlight_code_lines(
                 // Single-line comments (`//`, `#`, `--` for SQL/Lua, `;` for Inno/INI)
                 if (slash_comments && b == b'/' && bytes.get(i + 1) == Some(&b'/'))
                     || (hash_comments && b == b'#')
-                    || (matches!(ext, "sql" | "lua") && b == b'-' && bytes.get(i + 1) == Some(&b'-'))
+                    || (matches!(ext, "sql" | "lua")
+                        && b == b'-'
+                        && bytes.get(i + 1) == Some(&b'-'))
                     || (matches!(ext, "iss" | "ini") && b == b';')
                 {
                     spans.push((i..bytes.len(), comment_style));
@@ -1229,10 +1176,10 @@ mod tests {
 
     #[test]
     fn resolves_system_icon_targets_by_icon_style_and_entry_kind() {
-        use texplorer_core::{Location, NetworkProtocol};
+        use texplorer_core::Location;
 
-        let make_entry = |name: &str, ext: &str, loc: Location, flags: EntryFlags, kind: FileKind| {
-            FileEntry {
+        let make_entry =
+            |name: &str, ext: &str, loc: Location, flags: EntryFlags, kind: FileKind| FileEntry {
                 location: loc,
                 name: name.to_string(),
                 extension: ext.to_string(),
@@ -1246,8 +1193,7 @@ mod tests {
                 flags,
                 kind,
                 type_label: String::new(),
-            }
-        };
+            };
 
         let dll = make_entry(
             "kernel32.dll",
@@ -1260,18 +1206,6 @@ mod tests {
             "app.exe",
             "exe",
             Location::local(r"C:\Apps\app.exe"),
-            EntryFlags::empty(),
-            FileKind::Executable,
-        );
-        let remote_exe = make_entry(
-            "tool.exe",
-            "exe",
-            Location::Remote {
-                connection_id: uuid::Uuid::nil(),
-                protocol: NetworkProtocol::Sftp,
-                label: "VPS".to_string(),
-                remote_path: "/opt/tool.exe".to_string(),
-            },
             EntryFlags::empty(),
             FileKind::Executable,
         );
@@ -1294,7 +1228,7 @@ mod tests {
         assert!(resolve_system_icon_target(&dll, IconStyle::Minimal, 32).is_none());
         assert!(resolve_system_icon_target(&plain_dir, IconStyle::Minimal, 32).is_none());
 
-        // SystemFiles (default): extension-cached DLL, per-path local EXE, extension-cached remote EXE,
+        // SystemFiles (default): extension-cached DLL, per-path local EXE,
         // built-in Lucide icons for all folders.
         assert!(matches!(
             resolve_system_icon_target(&dll, IconStyle::SystemFiles, 32),
@@ -1305,14 +1239,10 @@ mod tests {
         ));
         assert!(matches!(
             resolve_system_icon_target(&exe, IconStyle::SystemFiles, 32),
-            Some((SystemIconKey::Path { size_px: 32, .. }, SystemIconRequest::Path(_)))
-        ));
-        assert!(matches!(
-            resolve_system_icon_target(&remote_exe, IconStyle::SystemFiles, 32),
             Some((
-                SystemIconKey::Extension { ref ext, size_px: 32 },
-                SystemIconRequest::Extension(ref req_ext)
-            )) if ext == "exe" && req_ext == "exe"
+                SystemIconKey::Path { size_px: 32, .. },
+                SystemIconRequest::Path(_)
+            ))
         ));
         assert!(resolve_system_icon_target(&plain_dir, IconStyle::SystemFiles, 32).is_none());
         assert!(resolve_system_icon_target(&special_dir, IconStyle::SystemFiles, 32).is_none());
@@ -1320,11 +1250,17 @@ mod tests {
         // SystemAll: generic folder icon for standard dirs, per-path icon for READONLY/SYSTEM dirs.
         assert!(matches!(
             resolve_system_icon_target(&plain_dir, IconStyle::SystemAll, 32),
-            Some((SystemIconKey::GenericFolder { size_px: 32 }, SystemIconRequest::GenericFolder))
+            Some((
+                SystemIconKey::GenericFolder { size_px: 32 },
+                SystemIconRequest::GenericFolder
+            ))
         ));
         assert!(matches!(
             resolve_system_icon_target(&special_dir, IconStyle::SystemAll, 32),
-            Some((SystemIconKey::Path { size_px: 32, .. }, SystemIconRequest::Path(_)))
+            Some((
+                SystemIconKey::Path { size_px: 32, .. },
+                SystemIconRequest::Path(_)
+            ))
         ));
     }
 
@@ -1345,7 +1281,11 @@ mod tests {
             size_px: 32,
         };
         assert!(sys_cache.try_mark_in_flight(png_key.clone()));
-        assert!(sys_cache.insert(png_key.clone(), Some(make_img())).is_none());
+        assert!(
+            sys_cache
+                .insert(png_key.clone(), Some(make_img()))
+                .is_none()
+        );
         assert!(sys_cache.try_mark_in_flight(pdf_key.clone()));
 
         let drained_sys = sys_cache.clear_and_drain_images();

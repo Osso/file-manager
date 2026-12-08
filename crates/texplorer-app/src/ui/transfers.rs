@@ -6,7 +6,9 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
-    div, prelude::*, px, relative,
+    div,
+    prelude::*,
+    px, relative,
 };
 use texplorer_ops::{ConflictPrompt, ConflictResolution, TransferStatus};
 
@@ -457,7 +459,13 @@ fn compare_card(
             h_flex()
                 .gap_1p5()
                 .items_center()
-                .child(div().w(px(6.)).h(px(6.)).rounded(px(999.)).bg(solid(dot_hex)))
+                .child(
+                    div()
+                        .w(px(6.))
+                        .h(px(6.))
+                        .rounded(px(999.))
+                        .bg(solid(dot_hex)),
+                )
                 .child(
                     div()
                         .text_size(px(13.))

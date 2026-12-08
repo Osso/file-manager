@@ -9,7 +9,9 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, prelude::*, px,
+    div,
+    prelude::*,
+    px,
 };
 use texplorer_core::{AccentPreset, Location, PaneSide, ThemePreset, ViewMode};
 
@@ -615,13 +617,7 @@ pub fn render_command_palette_modal(
                                 } else {
                                     gpui_kit::transparent_black()
                                 })
-                                .hover(move |s| {
-                                    if selected {
-                                        s
-                                    } else {
-                                        s.bg(solid(p.bg_hover))
-                                    }
-                                })
+                                .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -635,13 +631,13 @@ pub fn render_command_palette_modal(
                                         .min_w_0()
                                         .gap_2()
                                         .items_center()
-                                        .child(Icon::new(item.icon).xsmall().text_color(
-                                            solid(if selected {
+                                        .child(Icon::new(item.icon).xsmall().text_color(solid(
+                                            if selected {
                                                 p.accent_primary
                                             } else {
                                                 p.text_secondary
-                                            }),
-                                        ))
+                                            },
+                                        )))
                                         .child(
                                             div()
                                                 .px_1p5()
