@@ -219,6 +219,14 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             cmd: PaletteCommand::ToggleRestoreSession,
         },
         PaletteItem {
+            id: "cp-vm-columns",
+            category: "View",
+            title: "Switch View: Miller Columns",
+            shortcut: None,
+            icon: LucideIcon::Columns2,
+            cmd: PaletteCommand::ViewMode(ViewMode::Columns),
+        },
+        PaletteItem {
             id: "cp-vm-details",
             category: "View",
             title: "Switch View: Details Table",

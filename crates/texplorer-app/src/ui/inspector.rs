@@ -691,7 +691,7 @@ fn hash_digest_row(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_inline_preview(
+pub(super) fn render_inline_preview(
     payload: &PreviewPayload,
     preview_gen: u64,
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,

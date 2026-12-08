@@ -20,7 +20,7 @@ use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_home_view, render_trash_view,
 };
-use crate::ui::workspace::Workspace;
+use crate::ui::workspace::{Workspace, columns::render_columns_view};
 
 /// Renders one complete explorer pane (navigation bar, breadcrumbs/address input,
 /// active view mode, and compact inline status footer).
@@ -42,7 +42,7 @@ pub fn render_pane(
     let can_back = model.can_go_back();
     let can_forward = model.can_go_forward();
     let can_up = model.can_go_up();
-    let view_mode = model.view_mode;
+    let view_mode = model.view_mode.for_location(&model.location);
     let group_by = model.group_by;
     let show_hidden = model.show_hidden;
     let is_home = model.location == Location::Home;
@@ -229,6 +229,7 @@ pub fn render_pane(
         render_trash_view(ws, side, cx).into_any_element()
     } else {
         match view_mode {
+            ViewMode::Columns => render_columns_view(ws, side, cx).into_any_element(),
             ViewMode::Details => render_details_view(ws, side, cx).into_any_element(),
             ViewMode::Grid => render_grid_view(ws, side, cx).into_any_element(),
             ViewMode::Compact => render_compact_view(ws, side, cx).into_any_element(),
@@ -414,6 +415,16 @@ pub fn render_pane(
                             .bg(p.input_bg())
                             .border_1()
                             .border_color(p.border_cut())
+                            .when(matches!(model.location, Location::Local(_)), |el| {
+                                el.child(view_mode_btn(
+                                    side,
+                                    ViewMode::Columns,
+                                    view_mode == ViewMode::Columns,
+                                    LucideIcon::Columns2,
+                                    p,
+                                    cx,
+                                ))
+                            })
                             .child(view_mode_btn(
                                 side,
                                 ViewMode::Details,
@@ -590,6 +601,8 @@ fn view_mode_btn(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let id = match (side, mode) {
+        (PaneSide::Left, ViewMode::Columns) => "vm-l-columns",
+        (PaneSide::Right, ViewMode::Columns) => "vm-r-columns",
         (PaneSide::Left, ViewMode::Details) => "vm-l-details",
         (PaneSide::Left, ViewMode::Grid) => "vm-l-grid",
         (PaneSide::Left, ViewMode::Compact) => "vm-l-compact",

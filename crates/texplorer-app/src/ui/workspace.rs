@@ -1,3 +1,6 @@
+#[path = "columns.rs"]
+pub(crate) mod columns;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -202,6 +205,14 @@ impl Global for AppCommandBus {}
 
 /// Background events sent from worker tasks onto the GPUI UI thread.
 enum BgEvent {
+    ColumnLoaded {
+        tab_id: Uuid,
+        pane_id: Uuid,
+        side: PaneSide,
+        column: columns::ColumnSide,
+        generation: u64,
+        content: columns::ColumnContent,
+    },
     StartupFastDataReady {
         known_folders: Vec<KnownFolder>,
         wsl_distros: Vec<(String, PathBuf)>,
@@ -416,6 +427,7 @@ pub struct TransferJobState {
 /// UI-bound state for a single explorer pane.
 pub struct PaneUiState {
     pub scroll_handle: UniformListScrollHandle,
+    columns: columns::ColumnsState,
     pub crumb_scroll: ScrollHandle,
     pub crumb_pin_end: Cell<bool>,
     pub crumb_last_path: RefCell<String>,
@@ -1284,6 +1296,7 @@ impl Workspace {
 
         PaneUiState {
             scroll_handle: UniformListScrollHandle::new(),
+            columns: columns::ColumnsState::default(),
             crumb_scroll: ScrollHandle::new(),
             crumb_pin_end: Cell::new(true),
             crumb_last_path: RefCell::new(String::new()),
@@ -1302,6 +1315,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
+            BgEvent::ColumnLoaded {
+                tab_id,
+                pane_id,
+                side,
+                column,
+                generation,
+                content,
+            } => {
+                self.apply_column_result(tab_id, pane_id, side, column, generation, content, cx);
+            }
             BgEvent::DirectoryLoaded {
                 tab_id,
                 side,
@@ -1348,7 +1371,10 @@ impl Workspace {
                             } else {
                                 pane.set_entries(entries);
                             }
-                            if had_pending && let Some(idx) = pane.selection.cursor {
+                            if (had_pending
+                                || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
+                                && let Some(idx) = pane.selection.cursor
+                            {
                                 let scroll_idx = match pane.view_mode {
                                     ViewMode::Grid => {
                                         let cols = if tab.model.split_enabled { 4 } else { 6 };
@@ -2505,7 +2531,11 @@ impl Workspace {
         // If dropped directly over a local folder row in Details/Compact view, target that subfolder.
         let mut hovered_folder: Option<PathBuf> = None;
         let pane = tab.model.pane(side);
-        if matches!(pane.view_mode, ViewMode::Details | ViewMode::Compact) {
+        let view_mode = pane.view_mode.for_location(&pane.location);
+        if matches!(
+            view_mode,
+            ViewMode::Details | ViewMode::Compact | ViewMode::Columns
+        ) {
             let state = tab.pane_ui(side).scroll_handle.0.borrow();
             let b = state.base_handle.bounds();
             let bx: f32 = b.origin.x.into();
@@ -2514,7 +2544,7 @@ impl Workspace {
             let bh: f32 = b.size.height.into();
             let scroll_y: f32 = state.base_handle.offset().y.into();
             if bw > 1.0 && bh > 1.0 && lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh {
-                let row_h = if pane.view_mode == ViewMode::Details {
+                let row_h = if view_mode == ViewMode::Details {
                     32.0
                 } else {
                     28.0
@@ -3644,7 +3674,18 @@ impl Workspace {
 
     pub fn set_pane_view_mode(&mut self, side: PaneSide, mode: ViewMode, cx: &mut Context<Self>) {
         if let Some(tab) = self.active_tab_mut() {
-            tab.model.pane_mut(side).view_mode = mode;
+            let pane = tab.model.pane_mut(side);
+            pane.view_mode = mode;
+            if !pane.loading {
+                pane.select_first_column_entry();
+            }
+            if mode == ViewMode::Columns
+                && let Some(index) = pane.selection.cursor
+            {
+                tab.pane_ui(side)
+                    .scroll_handle
+                    .scroll_to_item(index, ScrollStrategy::Nearest);
+            }
             self.save_session(None);
             cx.notify();
         }
@@ -4113,7 +4154,8 @@ impl Workspace {
             return;
         }
 
-        let view_mode = tab.model.pane(side).view_mode;
+        let pane = tab.model.pane(side);
+        let view_mode = pane.view_mode.for_location(&pane.location);
         let total = tab.model.pane(side).filtered_indices.len();
 
         let (bounds_x, bounds_y, bounds_w, bounds_h, mut scroll_y) = {
@@ -4131,7 +4173,7 @@ impl Workspace {
         // row's height. Use the exact fixed `px(...)` row heights rendered by `views.rs`.
         let row_h = match view_mode {
             ViewMode::Details => details_row_h,
-            ViewMode::Compact => compact_row_h,
+            ViewMode::Compact | ViewMode::Columns => compact_row_h,
             ViewMode::Grid => grid_row_h,
         };
 
@@ -4140,7 +4182,7 @@ impl Workspace {
         let total_rows = match view_mode {
             ViewMode::Grid => total.div_ceil(grid_cols.max(1)),
             ViewMode::Details => details_row_total,
-            ViewMode::Compact => total,
+            ViewMode::Compact | ViewMode::Columns => total,
         };
         let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
         if curr_y < bounds_y && scroll_y < 0.0 {
@@ -4195,6 +4237,7 @@ impl Workspace {
                 (6.0, (6.0 + layout.total_cols_w + 20.0).min(bounds_w))
             }
             ViewMode::Compact => (6.0, (bounds_w - LIST_MARQUEE_GUTTER_PX).max(6.0)),
+            ViewMode::Columns => (6.0, (bounds_w - 6.0).max(6.0)),
             ViewMode::Grid => (0.0, bounds_w),
         };
 
@@ -9479,7 +9522,9 @@ impl Workspace {
                     }
                 }
             }
-            "enter" => {
+            "enter" | "right"
+                if key == "enter" || (!self.quicklook_open && self.columns_active(side)) =>
+            {
                 let target = self.active_tab().and_then(|t| {
                     t.model
                         .pane(side)
@@ -9517,6 +9562,9 @@ impl Workspace {
                 ) {
                     self.pdf_step_page(1, cx);
                 }
+            }
+            "left" if !self.quicklook_open && self.columns_active(side) => {
+                self.go_up(side, window, cx);
             }
             "left" if !self.quicklook_open => {
                 let can_back = self
@@ -10286,6 +10334,7 @@ impl Render for Workspace {
         }
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);
+        self.sync_columns();
         let p = self.palette();
         let is_split = self.active_tab().is_some_and(|t| t.model.split_enabled);
 
@@ -10956,7 +11005,7 @@ fn compute_marquee_hits(
         return Vec::new();
     }
     match view_mode {
-        ViewMode::Details | ViewMode::Compact => {
+        ViewMode::Details | ViewMode::Compact | ViewMode::Columns => {
             let (row_left, row_right) = row_x_bounds;
             if rect_right <= row_left || rect_left >= row_right {
                 return Vec::new();

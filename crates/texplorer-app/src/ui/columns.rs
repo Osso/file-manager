@@ -1,0 +1,501 @@
+//! Miller columns use the pane's compact list for the interactive middle column.
+use std::ops::Range;
+
+use gpui_kit::{AnyElement, relative, uniform_list};
+use texplorer_core::PaneModel;
+
+use super::*;
+use crate::theme::{RADIUS_CONTROL, file_kind_visual, soft_tint};
+use crate::ui::inspector::render_inline_preview;
+use crate::ui::views::{render_compact_entry_name, render_compact_view};
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ColumnSide {
+    Parent,
+    Preview,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Request {
+    Directory {
+        path: PathBuf,
+        sort: SortSpec,
+        show_hidden: bool,
+    },
+    File {
+        path: PathBuf,
+        kind: FileKind,
+    },
+}
+
+pub(super) enum ColumnContent {
+    Listing(Result<Vec<FileEntry>, String>),
+    Preview(PreviewPayload),
+}
+
+#[derive(Default)]
+struct ColumnSlot {
+    key: Option<(u64, Request)>,
+    generation: u64,
+    content: Option<ColumnContent>,
+}
+
+impl ColumnSlot {
+    fn request(
+        &mut self,
+        load_generation: u64,
+        request: Option<Request>,
+    ) -> Option<(u64, Request)> {
+        let key = request.map(|request| (load_generation, request));
+        if self.key == key {
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.key = key;
+        self.content = None;
+        self.key
+            .as_ref()
+            .map(|(_, request)| (self.generation, request.clone()))
+    }
+
+    fn accept(&mut self, generation: u64, content: ColumnContent) -> bool {
+        if self.generation != generation || self.key.is_none() {
+            return false;
+        }
+        self.content = Some(content);
+        true
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ColumnsState {
+    parent: ColumnSlot,
+    preview: ColumnSlot,
+    parent_scroll: UniformListScrollHandle,
+    preview_scroll: UniformListScrollHandle,
+}
+
+impl ColumnsState {
+    fn slot(&self, column: ColumnSide) -> &ColumnSlot {
+        match column {
+            ColumnSide::Parent => &self.parent,
+            ColumnSide::Preview => &self.preview,
+        }
+    }
+
+    fn slot_mut(&mut self, column: ColumnSide) -> &mut ColumnSlot {
+        match column {
+            ColumnSide::Parent => &mut self.parent,
+            ColumnSide::Preview => &mut self.preview,
+        }
+    }
+
+    fn scroll(&self, column: ColumnSide) -> &UniformListScrollHandle {
+        match column {
+            ColumnSide::Parent => &self.parent_scroll,
+            ColumnSide::Preview => &self.preview_scroll,
+        }
+    }
+}
+
+fn directory_request(pane: &PaneModel, path: PathBuf) -> Request {
+    Request::Directory {
+        path,
+        sort: pane.sort,
+        show_hidden: pane.show_hidden,
+    }
+}
+
+fn requests(pane: &PaneModel) -> (Option<Request>, Option<Request>) {
+    if pane.view_mode.for_location(&pane.location) != ViewMode::Columns {
+        return (None, None);
+    }
+    let parent = pane.location.parent().and_then(|location| {
+        location
+            .as_local_path()
+            .map(|path| directory_request(pane, path.to_path_buf()))
+    });
+    let preview = if pane.loading {
+        None
+    } else {
+        pane.primary_selected_entry()
+    };
+    let preview = preview.and_then(|entry| {
+        let path = entry.location.as_local_path()?.to_path_buf();
+        Some(if entry.is_dir() {
+            directory_request(pane, path)
+        } else {
+            Request::File {
+                path,
+                kind: entry.kind,
+            }
+        })
+    });
+    (parent, preview)
+}
+
+fn load_listing(
+    path: PathBuf,
+    sort: SortSpec,
+    show_hidden: bool,
+) -> Result<Vec<FileEntry>, String> {
+    let mut entries = texplorer_vfs::list_location(&Location::local(path))?;
+    if !show_hidden {
+        entries.retain(|entry| !entry.is_hidden());
+    }
+    sort_entries(&mut entries, sort);
+    Ok(entries)
+}
+
+fn load_column(request: Request, worker: ShellWorker, palette: Palette) -> ColumnContent {
+    match request {
+        Request::Directory {
+            path,
+            sort,
+            show_hidden,
+        } => ColumnContent::Listing(load_listing(path, sort, show_hidden)),
+        Request::File { path, kind } => {
+            ColumnContent::Preview(load_preview_blocking(path, kind, worker, palette))
+        }
+    }
+}
+
+impl Workspace {
+    // Synchronize only visible panes. The request keys make repeated renders inexpensive.
+    pub(super) fn sync_columns(&mut self) {
+        let Some(tab) = self.active_tab() else { return };
+        let sides = if tab.model.split_enabled {
+            &[PaneSide::Left, PaneSide::Right][..]
+        } else {
+            &[PaneSide::Left][..]
+        };
+        for &side in sides {
+            self.sync_column_pane(side);
+        }
+    }
+
+    fn sync_column_pane(&mut self, side: PaneSide) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let tab_id = tab.model.id;
+        let pane = tab.model.pane(side);
+        let pane_id = pane.id;
+        let load_generation = pane.load_generation;
+        let (parent, preview) = requests(pane);
+        let state = &mut tab.pane_ui_mut(side).columns;
+        let mut jobs = Vec::new();
+        for (column, request) in [(ColumnSide::Parent, parent), (ColumnSide::Preview, preview)] {
+            if let Some((generation, request)) =
+                state.slot_mut(column).request(load_generation, request)
+            {
+                state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
+                jobs.push((column, generation, request));
+            }
+        }
+        for (column, generation, request) in jobs {
+            let tx = self.bg_tx.clone();
+            let worker = self.shell_worker.clone();
+            let palette = self.palette();
+            tokio_runtime().spawn(async move {
+                let result =
+                    tokio::task::spawn_blocking(move || load_column(request, worker, palette))
+                        .await;
+                let content = result.unwrap_or_else(|error| {
+                    ColumnContent::Listing(Err(format!("Column worker failed: {error}")))
+                });
+                let _ = tx.unbounded_send(BgEvent::ColumnLoaded {
+                    tab_id,
+                    pane_id,
+                    side,
+                    column,
+                    generation,
+                    content,
+                });
+            });
+        }
+    }
+
+    pub(super) fn apply_column_result(
+        &mut self,
+        tab_id: Uuid,
+        pane_id: Uuid,
+        side: PaneSide,
+        column: ColumnSide,
+        generation: u64,
+        content: ColumnContent,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
+            return;
+        };
+        let pane = tab.model.pane(side);
+        if pane.id != pane_id {
+            return;
+        }
+        let current = pane.location.clone();
+        let (parent, preview) = requests(pane);
+        let request = match column {
+            ColumnSide::Parent => parent,
+            ColumnSide::Preview => preview,
+        };
+        let key = request.map(|request| (pane.load_generation, request));
+        let state = &mut tab.pane_ui_mut(side).columns;
+        let slot = state.slot_mut(column);
+        if slot.key != key || !slot.accept(generation, content) {
+            return;
+        }
+        if let ColumnSide::Parent = column {
+            if let Some(ColumnContent::Listing(Ok(entries))) = &slot.content {
+                if let Some(index) = entries.iter().position(|entry| entry.location == current) {
+                    state
+                        .parent_scroll
+                        .scroll_to_item(index, ScrollStrategy::Center);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn columns_active(&self, side: PaneSide) -> bool {
+        self.active_tab().is_some_and(|tab| {
+            let pane = tab.model.pane(side);
+            pane.view_mode.for_location(&pane.location) == ViewMode::Columns
+        })
+    }
+}
+
+pub(crate) fn render_columns_view(
+    ws: &Workspace,
+    side: PaneSide,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    h_flex()
+        .size_full()
+        .overflow_hidden()
+        .child(
+            div()
+                .w(relative(0.2))
+                .h_full()
+                .min_w_0()
+                .flex_shrink_0()
+                .overflow_hidden()
+                .border_r_1()
+                .border_color(p.border_cut())
+                .child(render_column(ws, side, ColumnSide::Parent, cx)),
+        )
+        .child(
+            div()
+                .w(relative(0.3))
+                .h_full()
+                .min_w_0()
+                .flex_shrink_0()
+                .overflow_hidden()
+                .border_r_1()
+                .border_color(p.border_cut())
+                .child(render_compact_view(ws, side, cx)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .h_full()
+                .min_w_0()
+                .overflow_hidden()
+                .child(render_column(ws, side, ColumnSide::Preview, cx)),
+        )
+}
+
+fn render_column(
+    ws: &Workspace,
+    side: PaneSide,
+    column: ColumnSide,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let Some(tab) = ws.active_tab() else {
+        return div().into_any_element();
+    };
+    let state = &tab.pane_ui(side).columns;
+    let slot = state.slot(column);
+    let id = match (side, column) {
+        (PaneSide::Left, ColumnSide::Parent) => "columns-parent-left",
+        (PaneSide::Right, ColumnSide::Parent) => "columns-parent-right",
+        (PaneSide::Left, ColumnSide::Preview) => "columns-preview-left",
+        (PaneSide::Right, ColumnSide::Preview) => "columns-preview-right",
+    };
+    let body = match &slot.content {
+        Some(ColumnContent::Listing(Ok(entries))) if !entries.is_empty() => uniform_list(
+            id,
+            entries.len(),
+            cx.processor(move |this, range: Range<usize>, _, _| {
+                render_listing_rows(this, side, column, range)
+            }),
+        )
+        .track_scroll(state.scroll(column))
+        .size_full()
+        .into_any_element(),
+        Some(ColumnContent::Listing(Ok(_))) => column_message(ws, "Empty folder"),
+        Some(ColumnContent::Listing(Err(error))) => column_message(ws, error),
+        Some(ColumnContent::Preview(payload)) => {
+            render_file_preview(ws, tab.model.pane(side), payload, slot.generation)
+        }
+        None if slot.key.is_some() => column_message(ws, "Loading…"),
+        None => div().into_any_element(),
+    };
+    div()
+        .id(id)
+        .size_full()
+        .min_w_0()
+        .overflow_hidden()
+        .bg(ws.palette().canvas_bg())
+        .child(body)
+        .into_any_element()
+}
+
+fn column_message(ws: &Workspace, message: &str) -> AnyElement {
+    div()
+        .p_2()
+        .text_xs()
+        .text_color(solid(ws.palette().text_muted))
+        .child(message.to_string())
+        .into_any_element()
+}
+
+fn render_file_preview(
+    ws: &Workspace,
+    pane: &PaneModel,
+    payload: &PreviewPayload,
+    generation: u64,
+) -> AnyElement {
+    let Some(entry) = pane.primary_selected_entry() else {
+        return div().into_any_element();
+    };
+    let p = ws.palette();
+    let (icon, color) = file_kind_visual(entry.kind, p);
+    v_flex()
+        .size_full()
+        .p_2()
+        .gap_2()
+        .min_w_0()
+        .overflow_hidden()
+        .child(render_inline_preview(
+            payload,
+            generation,
+            None,
+            icon,
+            color,
+            ws.settings.size_unit,
+            p,
+        ))
+        .child(
+            div()
+                .truncate()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(entry.name.clone()),
+        )
+        .into_any_element()
+}
+
+fn render_listing_rows(
+    ws: &mut Workspace,
+    side: PaneSide,
+    column: ColumnSide,
+    range: Range<usize>,
+) -> Vec<AnyElement> {
+    let Some(tab) = ws.active_tab() else {
+        return Vec::new();
+    };
+    let Some(ColumnContent::Listing(Ok(entries))) = &tab.pane_ui(side).columns.slot(column).content
+    else {
+        return Vec::new();
+    };
+    let current = tab.model.pane(side).location.clone();
+    let items: Vec<_> = range
+        .filter_map(|index| entries.get(index).cloned())
+        .collect();
+    items
+        .into_iter()
+        .map(|entry| {
+            let selected = matches!(column, ColumnSide::Parent) && current == entry.location;
+            render_listing_row(ws, &entry, selected)
+        })
+        .collect()
+}
+
+fn render_listing_row(ws: &mut Workspace, entry: &FileEntry, selected: bool) -> AnyElement {
+    let p = ws.palette();
+    let sys_icon = ws.get_or_request_entry_icon(entry, 32);
+    div()
+        .w_full()
+        .h(px(ws.compact_row_height()))
+        .px(px(6.))
+        .child(
+            h_flex()
+                .size_full()
+                .px_2p5()
+                .items_center()
+                .rounded(px(RADIUS_CONTROL))
+                .bg(if selected {
+                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+                } else {
+                    p.row_even_bg()
+                })
+                .child(render_compact_entry_name(ws, entry, sys_icon)),
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_listing_filters_and_sorts_real_files() {
+        let path = std::env::temp_dir().join(format!("texplorer-columns-{}", Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        for name in ["zeta", "alpha", ".hidden"] {
+            std::fs::write(path.join(name), b"test").unwrap();
+        }
+        let entries = load_listing(path.clone(), SortSpec::default(), false).unwrap();
+        let all_entries = load_listing(path.clone(), SortSpec::default(), true).unwrap();
+        std::fs::remove_dir_all(path).unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            ["alpha", "zeta"]
+        );
+        assert_eq!(all_entries.len(), 3);
+    }
+
+    #[test]
+    fn columns_slots_reject_replaced_requests() {
+        let mut slot = ColumnSlot::default();
+        let first = Request::File {
+            path: PathBuf::from("alpha.txt"),
+            kind: FileKind::Document,
+        };
+        let second = Request::File {
+            path: PathBuf::from("beta.txt"),
+            kind: FileKind::Document,
+        };
+        let (old_generation, _) = slot.request(1, Some(first)).unwrap();
+        let (new_generation, _) = slot.request(1, Some(second.clone())).unwrap();
+        assert!(slot.request(1, Some(second)).is_none());
+        assert!(!slot.accept(
+            old_generation,
+            ColumnContent::Preview(PreviewPayload::Loading)
+        ));
+        assert!(slot.accept(
+            new_generation,
+            ColumnContent::Preview(PreviewPayload::Loading)
+        ));
+        slot.request(2, None);
+        assert!(!slot.accept(
+            new_generation,
+            ColumnContent::Preview(PreviewPayload::Loading)
+        ));
+    }
+}

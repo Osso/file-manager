@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use texplorer_core::{
     DetailsDisplayRow, EntryFlags, GridDisplayRow, GroupBy, Location, PaneSide, SortColumn,
-    SortSpec,
+    SortSpec, ViewMode,
 };
 
 use crate::theme::{
@@ -2310,8 +2310,13 @@ pub fn render_compact_view(
     };
     let model = tab.model.pane(side);
     let pane_ui = tab.pane_ui(side);
-    let row_count = model.filtered_indices.len();
     let is_loading = model.loading;
+    let narrow = model.view_mode.for_location(&model.location) == ViewMode::Columns;
+    let row_count = if narrow && is_loading {
+        0
+    } else {
+        model.filtered_indices.len()
+    };
     let error = model.error.clone();
     let pane_dir = model.location.as_local_path().map(|path| path.to_path_buf());
     let list_id = match side {
@@ -2457,7 +2462,10 @@ fn render_compact_rows(
     let p = ws.palette();
     let unit = ws.settings.size_unit;
     let compact_row_h = ws.compact_row_height();
-    let compact_icon_px = (15.0 * ws.ui_scale_factor()).round().clamp(12.0, 22.0);
+    let narrow = ws.active_tab().is_some_and(|tab| {
+        let pane = tab.model.pane(side);
+        pane.view_mode.for_location(&pane.location) == ViewMode::Columns
+    });
 
     let mut visible_items = Vec::with_capacity(range.len());
     if let Some(tab) = ws.active_tab() {
@@ -2482,11 +2490,10 @@ fn render_compact_rows(
         .into_iter()
         .zip(sys_icons)
         .map(|((vis_idx, entry, selected), sys_icon)| {
-            let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-            let is_hidden = entry.is_hidden();
-            let local_path = entry.location.as_local_path().map(|path| path.to_path_buf());
-            let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
-            let name: SharedString = entry.name.clone().into();
+            let local_path = entry
+                .location
+                .as_local_path()
+                .map(|path| path.to_path_buf());
             let size: SharedString = entry
                 .size
                 .map(|b| format_size(b, unit))
@@ -2560,46 +2567,63 @@ fn render_compact_rows(
                         this.handle_entry_right_click(side, vis_idx, ev, cx);
                     }),
                 )
-                .child(render_row_entry_icon(
-                    sys_icon,
-                    icon,
-                    icon_hex,
-                    compact_icon_px,
-                    false,
-                    is_hidden,
-                    is_cut,
-                    p,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(if is_cut {
-                            solid(p.text_muted)
-                        } else {
-                            solid(p.text_primary)
-                        })
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .text_color(solid(p.text_muted))
-                        .child(size),
-                );
+                .child(render_compact_entry_name(ws, &entry, sys_icon))
+                .when(!narrow, |el| {
+                    el.child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(solid(p.text_muted))
+                            .child(size),
+                    )
+                });
 
             div()
                 .w_full()
                 .h(px(compact_row_h))
                 .pl(px(6.))
-                .pr(px(LIST_MARQUEE_GUTTER_PX))
+                .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
                 .bg(p.row_outer_bg())
                 .child(row)
                 .into_any_element()
         })
         .collect()
+}
+
+pub(super) fn render_compact_entry_name(
+    ws: &Workspace,
+    entry: &texplorer_core::FileEntry,
+    sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+    let icon_px = (15.0 * ws.ui_scale_factor()).round().clamp(12.0, 22.0);
+    let is_cut = entry
+        .location
+        .as_local_path()
+        .is_some_and(|path| ws.is_path_cut(path));
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .child(render_row_entry_icon(
+            sys_icon,
+            icon,
+            icon_hex,
+            icon_px,
+            false,
+            entry.is_hidden(),
+            is_cut,
+            p,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(solid(if is_cut { p.text_muted } else { p.text_primary }))
+                .child(entry.name.clone()),
+        )
 }
 
 fn build_external_drag_payload(drag: &DraggedEntries) -> Option<ExternalDragPayload> {

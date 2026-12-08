@@ -1411,6 +1411,15 @@ fn render_settings_card(
                                 .flex_shrink_0()
                                 .gap_1()
                                 .child(choice_pill(
+                                    "dvm-columns",
+                                    "Columns",
+                                    ws.settings.default_view_mode == ViewMode::Columns,
+                                    p,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.set_default_view_mode(ViewMode::Columns, cx);
+                                    }),
+                                ))
+                                .child(choice_pill(
                                     "dvm-details",
                                     "Details",
                                     ws.settings.default_view_mode == ViewMode::Details,
