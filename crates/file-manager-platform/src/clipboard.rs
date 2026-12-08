@@ -248,18 +248,46 @@ mod linux {
         .remove(b'_')
         .remove(b'~')
         .remove(b'/');
-    const READ_TIMEOUT: Duration = Duration::from_secs(2);
+    /// Upper bound for a clipboard read or write; both run on the UI thread's behalf.
+    const CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(2);
     static READ_LOCK: Mutex<()> = Mutex::new(());
+    static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
     pub fn set_clipboard_files(paths: &[PathBuf], is_cut: bool) -> Result<(), String> {
         if paths.is_empty() {
             return Ok(());
         }
         let formats = encode_formats(paths, is_cut)?;
-        let sources = formats.into_iter().map(mime_source).collect();
-        copy::Options::new()
-            .copy_multi(sources)
-            .map_err(|err| format!("Cannot write Wayland file clipboard: {err}"))
+        let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
+        run_with_deadline("file-clipboard-write", deadline, move || {
+            // `copy_multi` waits for the compositor without a timeout. Do not allow
+            // repeated copy requests to accumulate blocked writers.
+            let Ok(_guard) = WRITE_LOCK.try_lock() else {
+                return Err("A Wayland clipboard write is still in progress".into());
+            };
+            let sources = formats.into_iter().map(mime_source).collect();
+            copy::Options::new()
+                .copy_multi(sources)
+                .map_err(|err| format!("Cannot write Wayland file clipboard: {err}"))
+        })
+    }
+
+    /// Runs a blocking clipboard operation on a worker thread and waits at most until
+    /// `deadline`. A timed-out worker keeps running and its late result is dropped.
+    fn run_with_deadline<T: Send + 'static>(
+        thread_name: &str,
+        deadline: Instant,
+        operation: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let (send, receive) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name(thread_name.into())
+            .spawn(move || drop(send.send(operation())))
+            .map_err(|err| format!("Cannot start {thread_name} thread: {err}"))?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        receive
+            .recv_timeout(remaining)
+            .map_err(|err| format!("Wayland clipboard did not respond ({thread_name}): {err}"))?
     }
 
     fn mime_source((mime_type, contents): (&str, String)) -> copy::MimeSource {
@@ -354,24 +382,15 @@ mod linux {
     }
 
     pub fn get_clipboard_files() -> Result<Option<ClipboardFiles>, String> {
-        let deadline = Instant::now() + READ_TIMEOUT;
-        let (send, receive) = mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("file-clipboard-read".into())
-            .spawn(move || {
-                // The library's Wayland roundtrips have no timeout. Do not allow
-                // repeated paste requests to accumulate blocked readers.
-                let result = match READ_LOCK.try_lock() {
-                    Ok(_guard) => read_files(deadline),
-                    Err(_) => Err("A Wayland clipboard read is still in progress".into()),
-                };
-                // The UI may already have timed out.
-                drop(send.send(result));
-            })
-            .map_err(|err| format!("Cannot start Wayland clipboard reader: {err}"))?;
-        receive
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|err| format!("Cannot read Wayland file clipboard: {err}"))?
+        let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
+        run_with_deadline("file-clipboard-read", deadline, move || {
+            // The library's Wayland roundtrips have no timeout. Do not allow
+            // repeated paste requests to accumulate blocked readers.
+            let Ok(_guard) = READ_LOCK.try_lock() else {
+                return Err("A Wayland clipboard read is still in progress".into());
+            };
+            read_files(deadline)
+        })
     }
 
     fn read_files(deadline: Instant) -> Result<Option<ClipboardFiles>, String> {
@@ -595,6 +614,24 @@ mod linux {
             let text = String::from_utf8(output.stdout).unwrap();
             println!("wl-paste {args:?}: {text:?}");
             text
+        }
+
+        #[test]
+        fn clipboard_operation_returns_at_deadline_when_compositor_hangs() {
+            let started = Instant::now();
+            let deadline = started + Duration::from_millis(100);
+            let (_keep_blocked, blocker) = mpsc::channel::<()>();
+            let result: Result<(), String> = run_with_deadline("test-hang", deadline, move || {
+                blocker.recv().map_err(|err| err.to_string())
+            });
+            assert!(result.unwrap_err().contains("did not respond (test-hang)"));
+            assert!(started.elapsed() < Duration::from_secs(1));
+        }
+
+        #[test]
+        fn clipboard_operation_returns_worker_result() {
+            let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
+            assert_eq!(run_with_deadline("test-ok", deadline, || Ok(7)), Ok(7));
         }
 
         #[test]
