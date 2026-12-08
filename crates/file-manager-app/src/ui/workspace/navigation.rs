@@ -30,6 +30,7 @@ impl Workspace {
                 InputEvent::Blur => {
                     this.cancel_address_edit(tab_id, side, window, cx);
                 }
+                InputEvent::Change => this.clear_address_candidates(tab_id, side, cx),
                 _ => {}
             },
         );
@@ -54,6 +55,7 @@ impl Workspace {
             address_input,
             filter_input,
             editing_address: false,
+            address_candidates: Vec::new(),
             watcher: None,
             _subs: vec![sub_addr, sub_filter],
         }
@@ -470,7 +472,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            tab.pane_ui_mut(side).editing_address = false;
+            let ui = tab.pane_ui_mut(side);
+            ui.editing_address = false;
+            ui.address_candidates.clear();
         }
         if let Some(mut target) = Location::parse_user_input(raw) {
             if let Some(local) = target.as_local_path() {
@@ -506,8 +510,42 @@ impl Workspace {
             let ui = tab.pane_ui_mut(side);
             if ui.editing_address {
                 ui.editing_address = false;
+                ui.address_candidates.clear();
                 ui.address_input
                     .update(cx, |s, cx| s.set_value(display, window, cx));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Tab in the address bar: complete the typed directory path like a shell.
+    pub fn complete_address(
+        &mut self,
+        side: PaneSide,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let ui = tab.pane_ui_mut(side);
+        let input = ui.address_input.clone();
+        let typed = input.read(cx).value().to_string();
+        let completion =
+            file_manager_core::complete_directory_path(&typed, dirs::home_dir().as_deref());
+        ui.address_candidates = completion.candidates;
+        if completion.text != typed {
+            input.update(cx, |s, cx| s.set_value(completion.text, window, cx));
+            window.dispatch_action(Box::new(MoveToEnd), cx);
+        }
+        cx.notify();
+    }
+
+    fn clear_address_candidates(&mut self, tab_id: Uuid, side: PaneSide, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
+            let ui = tab.pane_ui_mut(side);
+            if !ui.address_candidates.is_empty() {
+                ui.address_candidates.clear();
                 cx.notify();
             }
         }

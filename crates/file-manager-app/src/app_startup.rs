@@ -1,12 +1,12 @@
 //! Application startup, configuration watches, IPC and event dispatch.
 
 use crate::ui::workspace::{
-    AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CopySelected, CreateNewFolder,
-    CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar, GoBack, GoForward, GoUp, NewTab,
-    NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites, OpenGlobalSearch, OpenSettings,
-    PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems,
-    SwitchActivePane, ToggleHiddenFiles, ToggleInspector, ToggleSidebar, ToggleSplitPane,
-    UndoActionCmd,
+    AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CompleteAddress, CopySelected,
+    CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar, GoBack,
+    GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites,
+    OpenGlobalSearch, OpenSettings, PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane,
+    RenameSelected, SelectAllItems, SwitchActivePane, ToggleHiddenFiles, ToggleInspector,
+    ToggleSidebar, ToggleSplitPane, UndoActionCmd,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -196,6 +196,8 @@ fn register_workspace_key_bindings(cx: &mut App) {
             Some("FileManagerWorkspace"),
         ),
         KeyBinding::new("ctrl-l", FocusAddressBar, Some("FileManagerWorkspace")),
+        // Registered after the input defaults, so it wins over their Tab (IndentInline).
+        KeyBinding::new("tab", CompleteAddress, Some("AddressBar > Input")),
         KeyBinding::new("alt-d", FocusAddressBar, Some("FileManagerWorkspace")),
         KeyBinding::new("alt-left", GoBack, Some("FileManagerWorkspace")),
         KeyBinding::new("alt-right", GoForward, Some("FileManagerWorkspace")),

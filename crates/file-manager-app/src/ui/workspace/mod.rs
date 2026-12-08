@@ -98,7 +98,7 @@ use gpui_kit::{
         Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
-        input::{Input, InputEvent, InputState, SelectAll},
+        input::{Input, InputEvent, InputState, MoveToEnd, SelectAll},
         resizable::{h_resizable, resizable_panel},
         v_flex,
     },
@@ -158,6 +158,7 @@ gpui_kit::actions!(
         GoUp,
         RefreshPane,
         OpenFavorites,
+        CompleteAddress,
         OpenGlobalSearch,
         OpenCommandPalette,
         OpenBulkRename,
@@ -405,6 +406,8 @@ pub struct PaneUiState {
     pub address_input: Entity<InputState>,
     pub filter_input: Entity<InputState>,
     pub editing_address: bool,
+    /// Directory names offered by the last ambiguous Tab completion in the address bar.
+    pub address_candidates: Vec<String>,
     watcher: Option<DirectoryWatcher>,
     _subs: Vec<Subscription>,
 }

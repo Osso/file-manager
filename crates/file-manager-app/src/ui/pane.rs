@@ -22,7 +22,7 @@ use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_home_view, render_trash_view,
 };
-use crate::ui::workspace::{Workspace, columns::render_columns_view};
+use crate::ui::workspace::{CompleteAddress, Workspace, columns::render_columns_view};
 
 /// Renders one complete explorer pane (navigation bar, breadcrumbs/address input,
 /// active view mode, and compact inline status footer).
@@ -84,10 +84,14 @@ pub fn render_pane(
         let tooltip_path = full_path.clone();
         h_flex()
             .id((side_tag, 100usize))
+            .key_context("AddressBar")
+            .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
+                this.complete_address(side, window, cx);
+            }))
             .flex_1()
             .min_w(px(140.))
-            .h(px(30.))
-            .px_2()
+            .h(px(ADDRESS_BAR_HEIGHT))
+            .px_2p5()
             .items_center()
             .rounded(px(RADIUS_ROW))
             .bg(p.input_bg())
@@ -99,7 +103,7 @@ pub fn render_pane(
                     (side_tag, 101usize),
                     &pane_ui.address_input,
                     Input::new(&pane_ui.address_input)
-                        .with_size(Size::XSmall)
+                        .with_size(Size::Small)
                         .appearance(false),
                 )
                 .flex_1()
@@ -115,14 +119,14 @@ pub fn render_pane(
             .id((side_tag, 102usize))
             .flex_1()
             .min_w(px(140.))
-            .h(px(30.))
+            .h(px(ADDRESS_BAR_HEIGHT))
             .px_1p5()
             .items_center()
             .overflow_hidden()
             .rounded(px(RADIUS_ROW))
             .bg(p.input_bg())
             .border_1()
-            .border_color(p.border_cut())
+            .border_color(solid(p.border))
             .cursor_text()
             .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
             .on_mouse_down(
@@ -165,7 +169,7 @@ pub fn render_pane(
                             .when(i > 0, |el| {
                                 el.child(
                                     Icon::new(LucideIcon::ChevronRight)
-                                        .xsmall()
+                                        .small()
                                         .text_color(solid(p.text_muted)),
                                 )
                             })
@@ -182,8 +186,9 @@ pub fn render_pane(
                                     .py_0p5()
                                     .rounded(px(RADIUS_CONTROL))
                                     .cursor_pointer()
-                                    .text_xs()
-                                    .font_medium()
+                                    .text_sm()
+                                    .when(is_last, |el| el.font_semibold())
+                                    .when(!is_last, |el| el.font_medium())
                                     .text_color(if is_last {
                                         solid(p.text_primary)
                                     } else {
@@ -275,11 +280,11 @@ pub fn render_pane(
                 solid(p.border_subtle)
             }))
         })
-        // Pane Navigation Bar (40px flat strip)
+        // Pane Navigation Bar
         .child(
             h_flex()
                 .w_full()
-                .h(px(40.))
+                .h(px(ADDRESS_BAR_HEIGHT + 12.))
                 .px_2()
                 .gap_1p5()
                 .flex_shrink_0()
@@ -344,7 +349,7 @@ pub fn render_pane(
                     el.child(
                         h_flex()
                             .w(px(186.))
-                            .h(px(30.))
+                            .h(px(ADDRESS_BAR_HEIGHT))
                             .px_2()
                             .gap_1()
                             .flex_shrink_0()
@@ -526,6 +531,11 @@ pub fn render_pane(
                     )
                 }),
         )
+        // Candidates of an ambiguous Tab completion in the address bar
+        .when(
+            editing_address && !pane_ui.address_candidates.is_empty(),
+            |el| el.child(render_address_candidates(&pane_ui.address_candidates, p)),
+        )
         // Main scrollable / virtualized body
         .child(
             div()
@@ -645,4 +655,28 @@ fn view_mode_btn(
             this.set_pane_view_mode(side, mode, cx);
         }))
         .child(Icon::new(icon).xsmall())
+}
+
+/// Height of the address bar and the filter box; the navigation strip adds 12 px.
+const ADDRESS_BAR_HEIGHT: f32 = 36.;
+
+/// Shell-style candidate list shown after Tab when several directories match.
+fn render_address_candidates(candidates: &[String], p: Palette) -> impl IntoElement + use<> {
+    h_flex()
+        .w_full()
+        .flex_wrap()
+        .flex_shrink_0()
+        .px_3()
+        .py_1p5()
+        .gap_x_4()
+        .gap_y_1()
+        .bg(p.chrome_bg())
+        .border_b_1()
+        .border_color(p.border_cut())
+        .children(candidates.iter().map(|name| {
+            div()
+                .text_sm()
+                .text_color(solid(p.text_secondary))
+                .child(SharedString::from(format!("{name}/")))
+        }))
 }
