@@ -8,7 +8,7 @@ Columns view is the default local view. It shows a directory and its context in 
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.
 - [ ] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.
 - [ ] Use Left or Backspace to go to the parent directory and restore the selection to the directory just left.
-- [ ] Select a matching name when the user types a prefix. Match without case sensitivity and clear the prefix after 750 ms without input.
+- [ ] Select a matching name when the user types a prefix. Match ASCII letters without case sensitivity and clear the prefix after 750 ms without input.
 - [ ] Use Columns as the default view; allow the user to select another default in settings.
 
 ## How it works
