@@ -1,0 +1,755 @@
+//! Entry selection, marquee dragging, and column resizing.
+
+use super::*;
+
+impl Workspace {
+    pub fn handle_entry_left_click(
+        &mut self,
+        side: PaneSide,
+        vis_idx: usize,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.entry_claimed_mouse_down = true;
+        self.marquee = None;
+        self.context_menu = None;
+        let has_selection_modifiers = ev.modifiers.shift || ev.modifiers.control;
+        let clicked_entry = self
+            .active_tab()
+            .and_then(|tab| tab.model.pane(side).visible_entry(vis_idx))
+            .map(|e| (e.location.clone(), e.is_dir()));
+        let is_double_click = clicked_entry.as_ref().is_some_and(|(loc, _)| {
+            self.entry_double_click.register_click(
+                (side, loc.clone()),
+                ev.click_count,
+                has_selection_modifiers,
+            )
+        });
+        if clicked_entry.is_none() {
+            self.entry_double_click.reset();
+        }
+        let (open_target, next_pending_collapse) = {
+            let Some(tab) = self.active_tab_mut() else {
+                return;
+            };
+            let tab_id = tab.model.id;
+            tab.model.active_pane = side;
+            let pane = tab.model.pane_mut(side);
+            if is_double_click {
+                pane.selection.select_only(vis_idx);
+                pane.recompute_selection_bytes();
+                (clicked_entry, None)
+            } else {
+                let defer_collapse = apply_entry_left_mouse_down_selection(
+                    &mut pane.selection,
+                    vis_idx,
+                    ev.modifiers.shift,
+                    ev.modifiers.control,
+                );
+                pane.recompute_selection_bytes();
+                (None, defer_collapse.then_some((tab_id, side, vis_idx)))
+            }
+        };
+        self.pending_collapse_selection = next_pending_collapse;
+
+        self.focus_handle.focus(window, cx);
+        if let Some((loc, is_dir)) = open_target {
+            self.open_location_or_file(loc, is_dir, window, cx);
+        } else {
+            self.sync_preview_for_selection(cx);
+            cx.notify();
+        }
+    }
+
+    /// Starts rubber-band drag selection when left-clicking empty background inside a file list.
+    pub fn begin_marquee_selection(
+        &mut self,
+        side: PaneSide,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if std::mem::take(&mut self.entry_claimed_mouse_down) {
+            return;
+        }
+        self.pending_collapse_selection = None;
+        self.entry_double_click.reset();
+        self.context_menu = None;
+        self.focus_handle.focus(window, cx);
+
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        tab.model.active_pane = side;
+        let tab_id = tab.model.id;
+        let additive = ev.modifiers.control;
+
+        let (bounds_y, scroll_y) = {
+            let state = tab.pane_ui(side).scroll_handle.0.borrow();
+            let by: f32 = state.base_handle.bounds().origin.y.into();
+            let sy: f32 = state.base_handle.offset().y.into();
+            (by, sy)
+        };
+
+        let pane = tab.model.pane_mut(side);
+        let initial_selection: Vec<usize> = if additive {
+            pane.selection.selected.iter().copied().collect()
+        } else {
+            pane.selection.clear();
+            pane.recompute_selection_bytes();
+            Vec::new()
+        };
+
+        let origin_x: f32 = ev.position.x.into();
+        let origin_y: f32 = ev.position.y.into();
+
+        self.marquee = Some(MarqueeSelection {
+            tab_id,
+            side,
+            origin_x,
+            origin_y,
+            origin_content_y: origin_y - bounds_y - scroll_y,
+            current_x: origin_x,
+            current_y: origin_y,
+            active: false,
+            additive,
+            initial_selection,
+        });
+
+        self.sync_preview_for_selection(cx);
+        cx.notify();
+    }
+
+    /// Starts drag-resizing a Details view column divider (double-click resets all widths).
+    pub fn begin_column_resize(
+        &mut self,
+        side: PaneSide,
+        divider: ColumnDivider,
+        ev: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if ev.click_count >= 2 {
+            self.column_resize = None;
+            self.settings.details_col_name = 0;
+            self.settings.details_col_modified = 164;
+            self.settings.details_col_type = 144;
+            self.settings.details_col_size = 106;
+            let _ = self.settings.save();
+            cx.notify();
+            return;
+        }
+        let (pref_name, pref_mod, pref_type, pref_size) = self.details_column_widths();
+        let pane_w = self.measured_pane_width(side);
+        let layout =
+            compute_details_column_layout(pane_w, pref_name, pref_mod, pref_type, pref_size);
+        let pane_avail_cols = (layout.avail_w - layout.min_gutter_w).max(DETAILS_DRAG_MIN_NAME_PX);
+        self.column_resize = Some(ColumnResizeState {
+            side,
+            divider,
+            start_x: ev.position.x.into(),
+            pane_avail_cols,
+            start_name: layout.name_w,
+            start_modified: if layout.show_modified {
+                layout.mod_w
+            } else {
+                pref_mod
+            },
+            start_type: if layout.show_type {
+                layout.type_w
+            } else {
+                pref_type
+            },
+            start_size: if layout.show_size {
+                layout.size_w
+            } else {
+                pref_size
+            },
+            show_modified: layout.show_modified,
+            show_type: layout.show_type,
+            show_size: layout.show_size,
+            moved: false,
+        });
+        cx.notify();
+    }
+
+    /// Tracks rubber-band drag motion and Details column resize drag.
+    pub(super) fn handle_mouse_move(
+        &mut self,
+        ev: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.backdrop_slider_dragging {
+            if !ev.dragging() {
+                self.backdrop_slider_dragging = false;
+                let _ = self.settings.save();
+                self.broadcast_appearance_sync(cx);
+                cx.notify();
+                return;
+            }
+            self.set_backdrop_opacity_from_position(ev.position.x, false, cx);
+            return;
+        }
+
+        if self
+            .video_playback
+            .as_ref()
+            .is_some_and(|v| v.dragging_volume)
+        {
+            if !ev.dragging() {
+                if let Some(video) = self.video_playback.as_mut() {
+                    video.dragging_volume = false;
+                }
+                let _ = self.settings.save();
+                cx.notify();
+                return;
+            }
+            self.video_set_volume_from_position(ev.position.x, false, cx);
+            return;
+        }
+
+        if self.video_playback.as_ref().is_some_and(|v| v.scrubbing) {
+            if !ev.dragging() {
+                if let Some(video) = self.video_playback.as_mut() {
+                    video.scrubbing = false;
+                }
+                cx.notify();
+                return;
+            }
+            self.video_seek_to_position(ev.position.x, false, cx);
+            return;
+        }
+
+        if let Some(resize) = self.column_resize.clone() {
+            if !ev.dragging() {
+                self.finish_column_resize(cx);
+                return;
+            }
+            let curr_x: f32 = ev.position.x.into();
+            let dx = curr_x - resize.start_x;
+            if !resize.moved && dx.abs() < 1.0 {
+                return;
+            }
+            if let Some(state) = self.column_resize.as_mut() {
+                state.moved = true;
+            }
+            let (next_name, next_mod, next_type, next_size) =
+                compute_column_resize_drag(&resize, dx);
+            self.settings.details_col_name = next_name;
+            self.settings.details_col_modified = next_mod;
+            self.settings.details_col_type = next_type;
+            self.settings.details_col_size = next_size;
+            cx.notify();
+            return;
+        }
+        if self.marquee.is_none() {
+            return;
+        }
+        if !ev.dragging() {
+            self.finish_marquee_selection(cx);
+            return;
+        }
+
+        let curr_x: f32 = ev.position.x.into();
+        let curr_y: f32 = ev.position.y.into();
+
+        let (tab_id, side, origin_x, origin_content_y, additive, initial_selection) = {
+            let Some(m) = self.marquee.as_mut() else {
+                return;
+            };
+            m.current_x = curr_x;
+            m.current_y = curr_y;
+            if !m.active {
+                if (curr_x - m.origin_x).abs() < 4.0 && (curr_y - m.origin_y).abs() < 4.0 {
+                    return;
+                }
+                m.active = true;
+            }
+            (
+                m.tab_id,
+                m.side,
+                m.origin_x,
+                m.origin_content_y,
+                m.additive,
+                m.initial_selection.clone(),
+            )
+        };
+
+        let split_enabled = self.active_tab().is_some_and(|t| t.model.split_enabled);
+        let grid_cols = self.grid_view_columns(split_enabled);
+        let details_row_h = self.details_row_height();
+        let compact_row_h = self.compact_row_height();
+        let grid_row_h = self.grid_row_height();
+        let (col_name_w, col_mod_w, col_type_w, col_size_w) = self.details_column_widths();
+        let details_pane_w = self.measured_pane_width(side);
+
+        let Some(tab) = self.active_tab_mut() else {
+            self.marquee = None;
+            return;
+        };
+        if tab.model.id != tab_id {
+            self.marquee = None;
+            return;
+        }
+
+        let pane = tab.model.pane(side);
+        let view_mode = pane.view_mode.for_location(&pane.location);
+        let total = tab.model.pane(side).filtered_indices.len();
+
+        let (bounds_x, bounds_y, bounds_w, bounds_h, mut scroll_y) = {
+            let state = tab.pane_ui(side).scroll_handle.0.borrow();
+            let b = state.base_handle.bounds();
+            let bx: f32 = b.origin.x.into();
+            let by: f32 = b.origin.y.into();
+            let bw: f32 = b.size.width.into();
+            let bh: f32 = b.size.height.into();
+            let sy: f32 = state.base_handle.offset().y.into();
+            (bx, by, bw, bh, sy)
+        };
+
+        // Note: `UniformListScrollState::last_item_size.item` is the viewport size, NOT a single
+        // row's height. Use the exact fixed `px(...)` row heights rendered by `views.rs`.
+        let row_h = match view_mode {
+            ViewMode::Details => details_row_h,
+            ViewMode::Compact | ViewMode::Columns => compact_row_h,
+            ViewMode::Grid => grid_row_h,
+        };
+
+        // Smooth edge auto-scroll when dragging above or below the list viewport.
+        let details_row_total = tab.model.pane(side).details_rows.len();
+        let total_rows = match view_mode {
+            ViewMode::Grid => total.div_ceil(grid_cols.max(1)),
+            ViewMode::Details => details_row_total,
+            ViewMode::Compact | ViewMode::Columns => total,
+        };
+        let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
+        if curr_y < bounds_y && scroll_y < 0.0 {
+            scroll_y = (scroll_y + 18.0).min(0.0);
+            let off = tab
+                .pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset();
+            tab.pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .set_offset(Point {
+                    x: off.x,
+                    y: px(scroll_y),
+                });
+        } else if curr_y > bounds_y + bounds_h && -scroll_y < max_scroll {
+            scroll_y = (scroll_y - 18.0).max(-max_scroll);
+            let off = tab
+                .pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset();
+            tab.pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .set_offset(Point {
+                    x: off.x,
+                    y: px(scroll_y),
+                });
+        }
+
+        let start_local_x = origin_x - bounds_x;
+        let curr_local_x = curr_x - bounds_x;
+        let curr_content_y = curr_y - bounds_y - scroll_y;
+
+        let rect_left = start_local_x.min(curr_local_x);
+        let rect_right = start_local_x.max(curr_local_x);
+        let rect_top = origin_content_y.min(curr_content_y);
+        let rect_bottom = origin_content_y.max(curr_content_y);
+
+        let row_x_bounds = match view_mode {
+            ViewMode::Details => {
+                let pane_w = if bounds_w > 60.0 {
+                    bounds_w
+                } else {
+                    details_pane_w
+                };
+                let layout = compute_details_column_layout(
+                    pane_w, col_name_w, col_mod_w, col_type_w, col_size_w,
+                );
+                (6.0, (6.0 + layout.total_cols_w + 20.0).min(bounds_w))
+            }
+            ViewMode::Compact => (6.0, (bounds_w - LIST_MARQUEE_GUTTER_PX).max(6.0)),
+            ViewMode::Columns => (6.0, (bounds_w - 6.0).max(6.0)),
+            ViewMode::Grid => (0.0, bounds_w),
+        };
+
+        let raw_hits = compute_marquee_hits(
+            view_mode,
+            if view_mode == ViewMode::Details {
+                details_row_total
+            } else {
+                total
+            },
+            grid_cols,
+            row_h,
+            bounds_w,
+            row_x_bounds,
+            MarqueeRect {
+                left: rect_left,
+                top: rect_top,
+                right: rect_right,
+                bottom: rect_bottom,
+            },
+        );
+
+        let pane = tab.model.pane_mut(side);
+        let hits: Vec<usize> = if view_mode == ViewMode::Details {
+            raw_hits
+                .into_iter()
+                .filter_map(
+                    |display_row| match pane.details_rows.get(display_row).copied() {
+                        Some(DetailsDisplayRow::Entry(vis_idx)) => Some(vis_idx),
+                        _ => None,
+                    },
+                )
+                .collect()
+        } else {
+            raw_hits
+        };
+        pane.selection.selected.clear();
+        if additive {
+            for idx in initial_selection {
+                if idx < total {
+                    pane.selection.selected.insert(idx);
+                }
+            }
+        }
+        for idx in &hits {
+            pane.selection.selected.insert(*idx);
+        }
+        pane.selection.anchor = pane.selection.selected.iter().next().copied();
+        pane.selection.cursor = hits.last().copied().or(pane.selection.anchor);
+        pane.recompute_selection_bytes();
+        cx.notify();
+    }
+
+    pub(super) fn handle_mouse_up(
+        &mut self,
+        _ev: &MouseUpEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.entry_claimed_mouse_down = false;
+        if let Some((col_tab_id, col_side, col_idx)) = self.pending_collapse_selection.take()
+            && !cx.has_active_drag()
+            && !self.external_ole_drag_active
+        {
+            let collapsed = if let Some(tab) = self.active_tab_mut()
+                && tab.model.id == col_tab_id
+            {
+                let pane = tab.model.pane_mut(col_side);
+                if pane.visible_entry(col_idx).is_some() {
+                    pane.selection.select_only(col_idx);
+                    pane.recompute_selection_bytes();
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if collapsed {
+                self.sync_preview_for_selection(cx);
+                cx.notify();
+            }
+        }
+        if self.backdrop_slider_dragging {
+            self.backdrop_slider_dragging = false;
+            let _ = self.settings.save();
+            self.broadcast_appearance_sync(cx);
+            cx.notify();
+        }
+        let mut save_video_prefs = false;
+        if let Some(video) = self.video_playback.as_mut() {
+            if video.scrubbing {
+                video.scrubbing = false;
+                cx.notify();
+            }
+            if video.dragging_volume {
+                video.dragging_volume = false;
+                save_video_prefs = true;
+                cx.notify();
+            }
+        }
+        if save_video_prefs {
+            let _ = self.settings.save();
+        }
+        self.finish_column_resize(cx);
+        self.finish_marquee_selection(cx);
+    }
+
+    fn finish_column_resize(&mut self, cx: &mut Context<Self>) {
+        if let Some(resize) = self.column_resize.take() {
+            if resize.moved {
+                let _ = self.settings.save();
+            }
+            cx.notify();
+        }
+    }
+
+    fn finish_marquee_selection(&mut self, cx: &mut Context<Self>) {
+        if self.marquee.take().is_some() {
+            self.sync_preview_for_selection(cx);
+            cx.notify();
+        }
+    }
+
+    /// Returns `(left, top, width, height)` in viewport-local pixels when a rubber-band selection
+    /// box is actively being dragged inside `side`.
+    pub fn active_marquee_rect(&self, side: PaneSide) -> Option<(f32, f32, f32, f32)> {
+        let m = self.marquee.as_ref()?;
+        if !m.active || m.side != side {
+            return None;
+        }
+        let tab = self.active_tab()?;
+        if tab.model.id != m.tab_id {
+            return None;
+        }
+        let state = tab.pane_ui(side).scroll_handle.0.borrow();
+        let b = state.base_handle.bounds();
+        let bx: f32 = b.origin.x.into();
+        let by: f32 = b.origin.y.into();
+        let bw: f32 = b.size.width.into();
+        let bh: f32 = b.size.height.into();
+        if bw <= 0.0 || bh <= 0.0 {
+            return None;
+        }
+        let scroll_y: f32 = state.base_handle.offset().y.into();
+
+        let x1 = m.origin_x - bx;
+        let x2 = m.current_x - bx;
+        let y1 = m.origin_content_y + scroll_y;
+        let y2 = m.current_y - by;
+
+        let left = x1.min(x2).clamp(0.0, bw);
+        let right = x1.max(x2).clamp(0.0, bw);
+        let top = y1.min(y2).clamp(0.0, bh);
+        let bottom = y1.max(y2).clamp(0.0, bh);
+        if right <= left || bottom <= top {
+            return None;
+        }
+        Some((left, top, right - left, bottom - top))
+    }
+
+    pub fn selected_local_paths(&self, side: PaneSide) -> Vec<PathBuf> {
+        let Some(tab) = self.active_tab() else {
+            return Vec::new();
+        };
+        tab.model
+            .pane(side)
+            .selected_entries()
+            .into_iter()
+            .filter_map(|e| e.location.as_local_path().map(|p| p.to_path_buf()))
+            .collect()
+    }
+}
+
+pub(super) struct MarqueeRect {
+    pub(super) left: f32,
+    pub(super) top: f32,
+    pub(super) right: f32,
+    pub(super) bottom: f32,
+}
+
+/// Computes which visible item indices intersect a marquee selection rectangle in list-content
+/// coordinates (supports dragging in any direction across Details, Compact, and Grid views).
+pub(super) fn compute_marquee_hits(
+    view_mode: ViewMode,
+    total: usize,
+    grid_cols: usize,
+    row_h: f32,
+    bounds_w: f32,
+    row_x_bounds: (f32, f32),
+    rect: MarqueeRect,
+) -> Vec<usize> {
+    let MarqueeRect {
+        left: rect_left,
+        top: rect_top,
+        right: rect_right,
+        bottom: rect_bottom,
+    } = rect;
+    if total == 0 || row_h <= 0.0 || bounds_w <= 0.0 || rect_right <= 0.0 || rect_left >= bounds_w {
+        return Vec::new();
+    }
+    match view_mode {
+        ViewMode::Details | ViewMode::Compact | ViewMode::Columns => {
+            let (row_left, row_right) = row_x_bounds;
+            if rect_right <= row_left || rect_left >= row_right {
+                return Vec::new();
+            }
+            let max_y = (total as f32) * row_h;
+            if rect_bottom <= 0.0 || rect_top >= max_y {
+                return Vec::new();
+            }
+            let first = (rect_top.max(0.0) / row_h).floor() as usize;
+            let last = ((rect_bottom - 0.01).max(0.0) / row_h).floor() as usize;
+            (first..=last.min(total - 1)).collect()
+        }
+        ViewMode::Grid => {
+            let cols = grid_cols.max(1);
+            let total_rows = total.div_ceil(cols);
+            let max_y = (total_rows as f32) * row_h;
+            if rect_bottom <= 0.0 || rect_top >= max_y {
+                return Vec::new();
+            }
+            let pad_x = 12.0_f32.min(bounds_w * 0.1);
+            let inner_w = (bounds_w - pad_x * 2.0).max(1.0);
+            let cell_w = inner_w / (cols as f32);
+            let first_row = (rect_top.max(0.0) / row_h).floor() as usize;
+            let last_row = ((rect_bottom - 0.01).max(0.0) / row_h)
+                .floor()
+                .min((total_rows - 1) as f32) as usize;
+
+            let mut hits = Vec::new();
+            for row in first_row..=last_row {
+                let card_top = (row as f32) * row_h + 4.0;
+                let card_bottom = ((row + 1) as f32) * row_h - 4.0;
+                if rect_bottom <= card_top || rect_top >= card_bottom {
+                    continue;
+                }
+                for col in 0..cols {
+                    let vis_idx = row * cols + col;
+                    if vis_idx >= total {
+                        break;
+                    }
+                    let card_left = pad_x + (col as f32) * cell_w + 4.0;
+                    let card_right = pad_x + ((col + 1) as f32) * cell_w - 4.0;
+                    if rect_right > card_left && rect_left < card_right {
+                        hits.push(vis_idx);
+                    }
+                }
+            }
+            hits
+        }
+    }
+}
+
+/// Computes updated `(name, modified, type, size)` Details column widths during a Windows
+/// Explorer–style right-edge divider drag.
+///
+/// Shrinking any column narrows only that column (shifting trailing columns leftward and opening
+/// more empty space on the right). Widening a column consumes available extra right-side space
+/// first up to `resize.pane_avail_cols` (preserving the minimum right gutter), and when widening a
+/// secondary column while already flush with the minimum right gutter, yields width from `Name`
+/// down to `DETAILS_DRAG_MIN_NAME_PX`.
+pub(super) fn compute_column_resize_drag(
+    resize: &ColumnResizeState,
+    dx: f32,
+) -> (u16, u16, u16, u16) {
+    let vis_mod = if resize.show_modified {
+        resize.start_modified
+    } else {
+        0.0
+    };
+    let vis_type = if resize.show_type {
+        resize.start_type
+    } else {
+        0.0
+    };
+    let vis_size = if resize.show_size {
+        resize.start_size
+    } else {
+        0.0
+    };
+
+    let (next_name, next_mod, next_type, next_size) = match resize.divider {
+        ColumnDivider::Name => {
+            let max_name = (resize.pane_avail_cols - vis_mod - vis_type - vis_size)
+                .clamp(DETAILS_DRAG_MIN_NAME_PX, 2000.0);
+            let next_name = (resize.start_name + dx).clamp(DETAILS_DRAG_MIN_NAME_PX, max_name);
+            (
+                next_name,
+                resize.start_modified,
+                resize.start_type,
+                resize.start_size,
+            )
+        }
+        ColumnDivider::Modified => {
+            let other_sec = vis_type + vis_size;
+            let max_mod =
+                (resize.pane_avail_cols - DETAILS_DRAG_MIN_NAME_PX - other_sec).clamp(96.0, 420.0);
+            let next_mod = (resize.start_modified + dx).clamp(96.0, max_mod);
+            let overflow =
+                (resize.start_name + next_mod + other_sec - resize.pane_avail_cols).max(0.0);
+            let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
+            (next_name, next_mod, resize.start_type, resize.start_size)
+        }
+        ColumnDivider::Type => {
+            let other_sec = vis_mod + vis_size;
+            let max_type =
+                (resize.pane_avail_cols - DETAILS_DRAG_MIN_NAME_PX - other_sec).clamp(76.0, 420.0);
+            let next_type = (resize.start_type + dx).clamp(76.0, max_type);
+            let overflow =
+                (resize.start_name + next_type + other_sec - resize.pane_avail_cols).max(0.0);
+            let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
+            (
+                next_name,
+                resize.start_modified,
+                next_type,
+                resize.start_size,
+            )
+        }
+        ColumnDivider::Size => {
+            let other_sec = vis_mod + vis_type;
+            let max_size =
+                (resize.pane_avail_cols - DETAILS_DRAG_MIN_NAME_PX - other_sec).clamp(68.0, 300.0);
+            let next_size = (resize.start_size + dx).clamp(68.0, max_size);
+            let overflow =
+                (resize.start_name + next_size + other_sec - resize.pane_avail_cols).max(0.0);
+            let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
+            (
+                next_name,
+                resize.start_modified,
+                resize.start_type,
+                next_size,
+            )
+        }
+    };
+
+    (
+        next_name.round() as u16,
+        next_mod.round() as u16,
+        next_type.round() as u16,
+        next_size.round() as u16,
+    )
+}
+
+/// Updates a pane's `SelectionSet` on primary mouse-down over `vis_idx`.
+///
+/// Returns `true` when `vis_idx` was already part of a multi-selection (`len() > 1`) with no
+/// modifier keys held, meaning the collapse to `select_only(vis_idx)` must be deferred until
+/// mouse-up so dragging any selected item carries the entire selection instead of collapsing it.
+pub(super) fn apply_entry_left_mouse_down_selection(
+    selection: &mut file_manager_core::SelectionSet,
+    vis_idx: usize,
+    shift: bool,
+    control: bool,
+) -> bool {
+    if shift {
+        selection.select_range(vis_idx, control);
+        false
+    } else if control {
+        selection.toggle(vis_idx);
+        false
+    } else if selection.contains(vis_idx) && selection.len() > 1 {
+        true
+    } else {
+        selection.select_only(vis_idx);
+        false
+    }
+}
