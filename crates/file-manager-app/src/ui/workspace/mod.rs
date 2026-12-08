@@ -159,6 +159,7 @@ gpui_kit::actions!(
         RefreshPane,
         OpenFavorites,
         CompleteAddress,
+        AcceptAddressSuggestion,
         OpenGlobalSearch,
         OpenCommandPalette,
         OpenBulkRename,
@@ -408,6 +409,8 @@ pub struct PaneUiState {
     pub editing_address: bool,
     /// Directory names offered by the last ambiguous Tab completion in the address bar.
     pub address_candidates: Vec<String>,
+    /// Inline suggestion shown after the typed address (accepted with Right or End).
+    pub address_suggestion: Option<String>,
     watcher: Option<DirectoryWatcher>,
     _subs: Vec<Subscription>,
 }

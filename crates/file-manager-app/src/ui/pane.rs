@@ -22,7 +22,9 @@ use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_home_view, render_trash_view,
 };
-use crate::ui::workspace::{CompleteAddress, Workspace, columns::render_columns_view};
+use crate::ui::workspace::{
+    AcceptAddressSuggestion, CompleteAddress, Workspace, columns::render_columns_view,
+};
 
 /// Renders one complete explorer pane (navigation bar, breadcrumbs/address input,
 /// active view mode, and compact inline status footer).
@@ -88,6 +90,11 @@ pub fn render_pane(
             .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
                 this.complete_address(side, window, cx);
             }))
+            .on_action(
+                cx.listener(move |this, _: &AcceptAddressSuggestion, window, cx| {
+                    this.accept_address_suggestion(side, window, cx);
+                }),
+            )
             .flex_1()
             .min_w(px(140.))
             .h(px(ADDRESS_BAR_HEIGHT))
@@ -99,15 +106,24 @@ pub fn render_pane(
             .border_color(solid(p.accent_primary))
             .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
             .child(
-                full_hit_input(
-                    (side_tag, 101usize),
-                    &pane_ui.address_input,
-                    Input::new(&pane_ui.address_input)
-                        .with_size(Size::Small)
-                        .appearance(false),
-                )
-                .flex_1()
-                .min_w_0(),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(
+                        full_hit_input(
+                            (side_tag, 101usize),
+                            &pane_ui.address_input,
+                            Input::new(&pane_ui.address_input)
+                                .with_size(Size::Small)
+                                .appearance(false),
+                        )
+                        .size_full(),
+                    )
+                    .when_some(address_ghost(pane_ui, cx), |el, (typed, rest)| {
+                        el.child(render_address_ghost(typed, rest, p))
+                    }),
             )
             .into_any_element()
     } else {
@@ -679,4 +695,30 @@ fn render_address_candidates(candidates: &[String], p: Palette) -> impl IntoElem
                 .text_color(solid(p.text_secondary))
                 .child(SharedString::from(format!("{name}/")))
         }))
+}
+
+/// Typed text and inline suggestion, when the cursor sits at the end of the address.
+fn address_ghost(
+    pane_ui: &crate::ui::workspace::PaneUiState,
+    cx: &Context<Workspace>,
+) -> Option<(String, String)> {
+    let rest = pane_ui.address_suggestion.clone()?;
+    let input = pane_ui.address_input.read(cx);
+    let typed = input.value().to_string();
+    (input.cursor() == typed.len()).then_some((typed, rest))
+}
+
+/// Draws the suggestion after the typed text, aligned with the `Size::Small` input text
+/// (8 px left padding, `text_sm`). The typed part is invisible and only reserves its width.
+fn render_address_ghost(typed: String, rest: String, p: Palette) -> impl IntoElement {
+    h_flex()
+        .absolute()
+        .inset_0()
+        .pl(px(8.))
+        .items_center()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_sm()
+        .child(div().text_color(gpui_kit::transparent_black()).child(typed))
+        .child(div().text_color(solid(p.text_muted)).child(rest))
 }

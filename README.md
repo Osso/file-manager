@@ -58,7 +58,9 @@ Other workspace shortcuts:
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab |
 | `Ctrl+\` / `F3` | Toggle the split pane |
 | `Tab` / `Ctrl+Shift+S` | Switch the active split pane |
-| `Ctrl+L` / `Alt+D` | Focus the address bar |
+| `Ctrl+L` / `Alt+D` | Edit the path in the address bar |
+| `Tab` (address bar) | Complete the directory name like a shell; list the matches when several remain |
+| `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory) |
 | `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane (in the Open/Save picker: focus the folder filter) |
 | `Ctrl+K` | Open global search |
 | `Ctrl+B` / `Alt+P` / `Ctrl+H` | Toggle the sidebar / Inspector / hidden files |

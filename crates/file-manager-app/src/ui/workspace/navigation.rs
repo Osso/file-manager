@@ -30,7 +30,7 @@ impl Workspace {
                 InputEvent::Blur => {
                     this.cancel_address_edit(tab_id, side, window, cx);
                 }
-                InputEvent::Change => this.clear_address_candidates(tab_id, side, cx),
+                InputEvent::Change => this.on_address_typed(tab_id, side, cx),
                 _ => {}
             },
         );
@@ -56,6 +56,7 @@ impl Workspace {
             filter_input,
             editing_address: false,
             address_candidates: Vec::new(),
+            address_suggestion: None,
             watcher: None,
             _subs: vec![sub_addr, sub_filter],
         }
@@ -475,6 +476,7 @@ impl Workspace {
             let ui = tab.pane_ui_mut(side);
             ui.editing_address = false;
             ui.address_candidates.clear();
+            ui.address_suggestion = None;
         }
         if let Some(mut target) = Location::parse_user_input(raw) {
             if let Some(local) = target.as_local_path() {
@@ -511,6 +513,7 @@ impl Workspace {
             if ui.editing_address {
                 ui.editing_address = false;
                 ui.address_candidates.clear();
+                ui.address_suggestion = None;
                 ui.address_input
                     .update(cx, |s, cx| s.set_value(display, window, cx));
                 cx.notify();
@@ -535,20 +538,80 @@ impl Workspace {
             file_manager_core::complete_directory_path(&typed, dirs::home_dir().as_deref());
         ui.address_candidates = completion.candidates;
         if completion.text != typed {
-            input.update(cx, |s, cx| s.set_value(completion.text, window, cx));
-            window.dispatch_action(Box::new(MoveToEnd), cx);
+            self.replace_address_text(side, completion.text, window, cx);
         }
         cx.notify();
     }
 
-    fn clear_address_candidates(&mut self, tab_id: Uuid, side: PaneSide, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let ui = tab.pane_ui_mut(side);
-            if !ui.address_candidates.is_empty() {
-                ui.address_candidates.clear();
-                cx.notify();
+    /// Right or End at the end of the address: take the inline suggestion. Otherwise the key
+    /// keeps its normal cursor movement.
+    pub fn accept_address_suggestion(
+        &mut self,
+        side: PaneSide,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let ui = tab.pane_ui(side);
+        let input = ui.address_input.read(cx);
+        let typed = input.value().to_string();
+        match &ui.address_suggestion {
+            Some(rest) if input.cursor() == typed.len() => {
+                let text = format!("{typed}{rest}");
+                self.replace_address_text(side, text, window, cx);
             }
+            _ => cx.propagate(),
         }
+    }
+
+    fn replace_address_text(
+        &mut self,
+        side: PaneSide,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let tab_id = tab.model.id;
+        let input = tab.pane_ui(side).address_input.clone();
+        input.update(cx, |s, cx| s.set_value(text, window, cx));
+        window.dispatch_action(Box::new(MoveToEnd), cx);
+        // `set_value` emits no Change event, so refresh the suggestion here.
+        self.refresh_address_suggestion(tab_id, side, cx);
+    }
+
+    fn on_address_typed(&mut self, tab_id: Uuid, side: PaneSide, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
+            tab.pane_ui_mut(side).address_candidates.clear();
+        }
+        self.refresh_address_suggestion(tab_id, side, cx);
+    }
+
+    /// Suggests from the pane's visited folders (newest first), then favorites, then the disk.
+    fn refresh_address_suggestion(&mut self, tab_id: Uuid, side: PaneSide, cx: &mut Context<Self>) {
+        let pinned: Vec<PathBuf> = self.settings.pinned_folders.clone();
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
+            return;
+        };
+        let recent: Vec<String> = tab
+            .model
+            .pane(side)
+            .history_back
+            .iter()
+            .rev()
+            .filter_map(|loc| loc.as_local_path().map(Path::to_path_buf))
+            .chain(pinned)
+            .map(|path| path.display().to_string())
+            .collect();
+        let ui = tab.pane_ui_mut(side);
+        let typed = ui.address_input.read(cx).value().to_string();
+        ui.address_suggestion =
+            file_manager_core::suggest_path(&typed, &recent, dirs::home_dir().as_deref());
+        cx.notify();
     }
 
     fn update_pane_filter(
