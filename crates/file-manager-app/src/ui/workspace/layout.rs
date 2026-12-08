@@ -92,3 +92,31 @@ impl Workspace {
         )
     }
 }
+
+impl TabUiState {
+    pub(super) fn scroll_selection_to_item(
+        &self,
+        side: PaneSide,
+        idx: usize,
+        strategy: ScrollStrategy,
+    ) {
+        let view_mode = self.model.pane(side).view_mode;
+        let scroll_idx = selection_scroll_index(view_mode, self.model.split_enabled, idx);
+        self.pane_ui(side)
+            .scroll_handle
+            .scroll_to_item(scroll_idx, strategy);
+    }
+}
+
+pub(super) fn selection_scroll_index(
+    view_mode: ViewMode,
+    split_enabled: bool,
+    idx: usize,
+) -> usize {
+    if view_mode == ViewMode::Grid {
+        let cols = if split_enabled { 4 } else { 6 };
+        idx / cols
+    } else {
+        idx
+    }
+}

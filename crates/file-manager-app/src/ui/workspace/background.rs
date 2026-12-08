@@ -66,16 +66,7 @@ impl Workspace {
                                 || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
                                 && let Some(idx) = pane.selection.cursor
                             {
-                                let scroll_idx = match pane.view_mode {
-                                    ViewMode::Grid => {
-                                        let cols = if tab.model.split_enabled { 4 } else { 6 };
-                                        idx / cols
-                                    }
-                                    _ => idx,
-                                };
-                                tab.pane_ui(side)
-                                    .scroll_handle
-                                    .scroll_to_item(scroll_idx, ScrollStrategy::Center);
+                                tab.scroll_selection_to_item(side, idx, ScrollStrategy::Center);
                             }
                         }
                         Err(err) => {
