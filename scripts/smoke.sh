@@ -53,7 +53,8 @@ wait_for_socket() { # <name-regex> -> prints first matching socket in $rt
   return 1
 }
 
-niri validate --config "$home/niri.kdl" >/dev/null
+niri validate --config "$home/niri.kdl" >"$out/niri-validate.log" 2>&1 \
+  || { cat "$out/niri-validate.log"; exit 1; }
 
 group_pids() { pgrep -g $$ | grep -vx $$ || true; }
 cleanup() {
