@@ -24,7 +24,7 @@ pub(super) fn render_interface_section(
                 })
                 .child(render_header_title(ws, p, cx))
                 .child(render_restore_session(ws, p, cx))
-                .child(render_sidebar_categories(ws, p, cx))
+                .child(render_sidebar_categories(ws, p, is_windows, cx))
                 .child(render_quick_access_folders(ws, p, cx))
                 .when(!ws.settings.pinned_folders.is_empty(), |el| {
                     el.child(render_pinned_folders(ws, p, cx))
@@ -172,6 +172,7 @@ fn render_restore_session(
 fn render_sidebar_categories(
     ws: &Workspace,
     p: Palette,
+    is_windows: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     v_flex()
