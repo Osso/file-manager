@@ -184,36 +184,47 @@ impl Workspace {
         let load_generation = pane.load_generation;
         let (parent, preview) = requests(pane);
         let state = &mut tab.pane_ui_mut(side).columns;
-        let mut jobs = Vec::new();
-        for (column, request) in [(ColumnSide::Parent, parent), (ColumnSide::Preview, preview)] {
-            if let Some((generation, request)) =
-                state.slot_mut(column).request(load_generation, request)
-            {
+        let jobs: Vec<_> = [(ColumnSide::Parent, parent), (ColumnSide::Preview, preview)]
+            .into_iter()
+            .filter_map(|(column, request)| {
+                let (generation, request) =
+                    state.slot_mut(column).request(load_generation, request)?;
                 state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
-                jobs.push((column, generation, request));
-            }
-        }
+                Some((column, generation, request))
+            })
+            .collect();
         for (column, generation, request) in jobs {
-            let tx = self.bg_tx.clone();
-            let worker = self.shell_worker.clone();
-            let palette = self.palette();
-            tokio_runtime().spawn(async move {
-                let result =
-                    tokio::task::spawn_blocking(move || load_column(request, worker, palette))
-                        .await;
-                let content = result.unwrap_or_else(|error| {
-                    ColumnContent::Listing(Err(format!("Column worker failed: {error}")))
-                });
-                let _ = tx.unbounded_send(BgEvent::ColumnLoaded {
-                    tab_id,
-                    pane_id,
-                    side,
-                    column,
-                    generation,
-                    content,
-                });
-            });
+            self.spawn_column_load(tab_id, pane_id, side, column, generation, request);
         }
+    }
+
+    fn spawn_column_load(
+        &self,
+        tab_id: Uuid,
+        pane_id: Uuid,
+        side: PaneSide,
+        column: ColumnSide,
+        generation: u64,
+        request: Request,
+    ) {
+        let tx = self.bg_tx.clone();
+        let worker = self.shell_worker.clone();
+        let palette = self.palette();
+        tokio_runtime().spawn(async move {
+            let result =
+                tokio::task::spawn_blocking(move || load_column(request, worker, palette)).await;
+            let content = result.unwrap_or_else(|error| {
+                ColumnContent::Listing(Err(format!("Column worker failed: {error}")))
+            });
+            let _ = tx.unbounded_send(BgEvent::ColumnLoaded {
+                tab_id,
+                pane_id,
+                side,
+                column,
+                generation,
+                content,
+            });
+        });
     }
 
     pub(super) fn apply_column_result(
@@ -245,14 +256,13 @@ impl Workspace {
         if slot.key != key || !slot.accept(generation, content) {
             return;
         }
-        if let ColumnSide::Parent = column {
-            if let Some(ColumnContent::Listing(Ok(entries))) = &slot.content {
-                if let Some(index) = entries.iter().position(|entry| entry.location == current) {
-                    state
-                        .parent_scroll
-                        .scroll_to_item(index, ScrollStrategy::Center);
-                }
-            }
+        if let ColumnSide::Parent = column
+            && let Some(ColumnContent::Listing(Ok(entries))) = &slot.content
+            && let Some(index) = entries.iter().position(|entry| entry.location == current)
+        {
+            state
+                .parent_scroll
+                .scroll_to_item(index, ScrollStrategy::Center);
         }
         cx.notify();
     }
@@ -450,6 +460,7 @@ fn render_listing_row(ws: &mut Workspace, entry: &FileEntry, selected: bool) -> 
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn columns_listing_filters_and_sorts_real_files() {
         let path = std::env::temp_dir().join(format!("texplorer-columns-{}", Uuid::new_v4()));

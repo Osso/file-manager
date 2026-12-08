@@ -1178,6 +1178,22 @@ mod tests {
     }
 
     #[test]
+    fn columns_config_round_trip() {
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.default_view_mode, ViewMode::Columns);
+        assert_eq!(ViewMode::default(), ViewMode::Columns);
+        let config = render_starter_config_toml(&defaults);
+        assert_eq!(
+            parse_config_toml(&config).unwrap().default_view_mode,
+            ViewMode::Columns
+        );
+        assert_eq!(
+            ViewMode::Columns.for_location(&crate::Location::Home),
+            ViewMode::Details
+        );
+    }
+
+    #[test]
     fn parses_sectioned_config_toml_with_colors_and_scripts() {
         let raw = r##"
 [appearance]

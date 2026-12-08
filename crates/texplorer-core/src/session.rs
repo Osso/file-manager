@@ -320,6 +320,20 @@ mod tests {
     use crate::location::SearchScope;
 
     #[test]
+    fn columns_session_round_trip() {
+        let saved = SavedPaneState {
+            location: Location::local(std::env::temp_dir()),
+            view_mode: ViewMode::Columns,
+            sort: SortSpec::default(),
+            show_hidden: false,
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        let restored: SavedPaneState = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.view_mode, ViewMode::Columns);
+        assert_eq!(restored.location, saved.location);
+    }
+
+    #[test]
     fn round_trips_and_sanitizes_session_state() {
         let existing_dir = std::env::temp_dir();
         let stale_dir = existing_dir.join("__texplorer_nonexistent_folder_9999__");
@@ -333,7 +347,7 @@ mod tests {
                     active_pane: PaneSide::Right,
                     left: SavedPaneState {
                         location: Location::local(&existing_dir),
-                        view_mode: ViewMode::Columns,
+                        view_mode: ViewMode::Grid,
                         sort: SortSpec::default(),
                         show_hidden: true,
                     },
@@ -372,7 +386,7 @@ mod tests {
         let json = serde_json::to_string(&session).unwrap();
         let parsed = serde_json::from_str::<AppSession>(&json).unwrap().sanitize();
         assert_eq!(parsed.active_tab_index, 1);
-        assert_eq!(parsed.tabs[0].left.view_mode, ViewMode::Columns);
+        assert_eq!(parsed.tabs[0].left.view_mode, ViewMode::Grid);
         // Stale right path falls back cleanly to its existing parent (`existing_dir`).
         assert_eq!(
             parsed.tabs[0].right.as_ref().unwrap().location,

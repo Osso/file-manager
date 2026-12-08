@@ -389,11 +389,16 @@ impl PaneModel {
         self.error = None;
         self.rebuild_filter();
 
+        let exact_name = cfg!(target_os = "linux")
+            && self.view_mode.for_location(&self.location) == ViewMode::Columns;
         if let Some(target_name) = self.pending_select_name.take()
             && let Some(visible_idx) = self.filtered_indices.iter().position(|&idx| {
-                self.entries[idx]
-                    .name
-                    .eq_ignore_ascii_case(&target_name)
+                let name = &self.entries[idx].name;
+                if exact_name {
+                    name == &target_name
+                } else {
+                    name.eq_ignore_ascii_case(&target_name)
+                }
             })
         {
             self.selection.select_only(visible_idx);
@@ -801,8 +806,42 @@ mod tests {
         assert_eq!(pane.selection.move_cursor(-15, 3, true), Some(0));
         assert_eq!(pane.selection.len(), 3);
         assert!(pane.navigate_to(Location::local(&child)));
-        pane.set_entries(entries.to_vec());
-        assert_eq!(pane.selection.cursor, Some(0));
+        pane.set_entries(vec![FileEntry {
+            name: "readme.txt".into(),
+            location: Location::local(child.join("readme.txt")),
+            flags: EntryFlags::empty(),
+            kind: FileKind::Document,
+            ..entries[0].clone()
+        }]);
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "readme.txt");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn columns_go_up_selects_exact_case() {
+        let parent = std::env::temp_dir().join("columns-navigation");
+        let mut pane = PaneModel::new(
+            Location::local(parent.join("beta")),
+            ViewMode::Columns,
+            false,
+        );
+        assert_eq!(pane.go_up(), Some(Location::local(&parent)));
+        pane.set_presorted_entries(
+            ["Beta", "beta"]
+                .map(|name| FileEntry {
+                    name: name.into(),
+                    extension: String::new(),
+                    location: Location::local(parent.join(name)),
+                    size: None,
+                    modified_secs: 0,
+                    created_secs: 0,
+                    flags: crate::entry::EntryFlags::IS_DIR,
+                    kind: FileKind::Folder,
+                    type_label: "Folder".into(),
+                })
+                .to_vec(),
+        );
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "beta");
     }
 
     #[test]

@@ -9370,6 +9370,15 @@ impl Workspace {
         let Some(side) = self.active_tab().map(|t| t.model.active_pane) else {
             return;
         };
+        if self.columns_active(side)
+            && self
+                .active_tab()
+                .is_some_and(|tab| tab.model.pane(side).loading)
+            && !self.quicklook_open
+            && !matches!(key, "left" | "backspace" | "tab")
+        {
+            return;
+        }
 
         // Ctrl+Shift+Up / Ctrl+Shift+Down: select all items from current selection to top/bottom.
         if mods.control
