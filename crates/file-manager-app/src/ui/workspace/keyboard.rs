@@ -198,7 +198,8 @@ impl Workspace {
             "right" => self.navigate_keyboard_right(side, window, cx),
             "backspace" => self.go_up(side, window, cx),
             // `/` cannot occur in a file name, so it never shadows type-ahead.
-            "/" => self.focus_filter(side, window, cx),
+            // The Open/Save picker keeps its original keys (filter on Ctrl+F).
+            "/" if self.file_picker.is_none() => self.focus_filter(side, window, cx),
             "tab" => {
                 if let Some(tab) = self.active_tab_mut()
                     && tab.model.split_enabled
