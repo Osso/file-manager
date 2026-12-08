@@ -8,7 +8,7 @@ Favorites let the user open a pinned folder with one key. They replace the yazi 
 - [x] When a folder is pinned, assign the first free alphanumeric character of its name (lowercase), then the first free letter or digit.
 - [x] When a folder is unpinned, release its key.
 - [x] Persist keys in `config.toml` as `[favorite_keys]` (`key = "path"`). Keys are case-sensitive. Saves from the GUI keep the keys. Reject a key longer than one character with a config error.
-- [x] `Ctrl+F` opens the Favorites modal. It lists each key, folder name and path.
+- [x] `Ctrl+F` opens the Favorites modal in the normal window. It lists each key, folder name and path. In the Open/Save picker, `Ctrl+F` still focuses the folder filter.
 - [x] In the modal, a listed key or a click opens that folder in the active pane and closes the modal. Other keys do nothing. `Escape` or a click outside closes it without navigation.
 - [x] `/` in the file pane focuses the folder filter (previously `Ctrl+F`). Type-ahead is unchanged, including `f` and `g`.
 
@@ -26,4 +26,4 @@ Private display (`scripts/smoke.sh`), 2026-12-08:
 - `f` and `g` type-ahead still selected `ftest.txt` and `gtest.txt`. `/` then `bet` filtered the list to beta.
 - An unbound key kept the modal open, and `Escape` closed it.
 - With the owner's config, `m` opened `/mnt`.
-- Real-portal picker cases were unchanged: single, multiple, directory, save, save-files and cancel. In picker mode, `Escape` closes the Favorites modal without cancelling the picker.
+- Real-portal picker cases were unchanged: single, multiple, directory, save, save-files and cancel. In picker mode, `Ctrl+F` then `sub` filtered the list to `sub`.

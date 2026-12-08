@@ -59,7 +59,7 @@ Other workspace shortcuts:
 | `Ctrl+\` / `F3` | Toggle the split pane |
 | `Tab` / `Ctrl+Shift+S` | Switch the active split pane |
 | `Ctrl+L` / `Alt+D` | Focus the address bar |
-| `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane |
+| `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane (in the Open/Save picker: focus the folder filter) |
 | `Ctrl+K` | Open global search |
 | `Ctrl+B` / `Alt+P` / `Ctrl+H` | Toggle the sidebar / Inspector / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane |

@@ -7,6 +7,13 @@ impl Workspace {
         if self.is_modal_blocking() {
             return;
         }
+        // The Open/Save picker keeps its original Ctrl+F: focus the folder filter.
+        if self.file_picker.is_some() {
+            if let Some(side) = self.active_tab().map(|t| t.model.active_pane) {
+                self.focus_filter(side, window, cx);
+            }
+            return;
+        }
         self.active_modal = Some(ActiveModal::Favorites);
         // Keys reach the modal through the workspace key handler.
         self.focus_handle.focus(window, cx);
