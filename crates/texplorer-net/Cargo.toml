@@ -10,6 +10,7 @@ description = "Network VFS protocols (SSH/SFTP, FTP/FTPS) and encrypted Internet
 base64.workspace = true
 chrono.workspace = true
 iroh.workspace = true
+reqwest.workspace = true
 russh.workspace = true
 russh-sftp.workspace = true
 serde.workspace = true

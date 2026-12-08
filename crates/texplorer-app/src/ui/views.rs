@@ -10,7 +10,10 @@ use gpui_kit::{
     },
     div, img, prelude::*, px, relative, uniform_list,
 };
-use texplorer_core::{EntryFlags, Location, PaneSide, SortColumn, SortSpec};
+use texplorer_core::{
+    DetailsDisplayRow, EntryFlags, GridDisplayRow, GroupBy, Location, PaneSide, SortColumn,
+    SortSpec,
+};
 
 use crate::theme::{
     Palette, RADIUS_CONTROL, RADIUS_ROW, drive_kind_icon, file_kind_visual, format_size,
@@ -798,6 +801,239 @@ pub fn render_home_view(
         )
 }
 
+/// Renders the native OS Trash / Recycle Bin view with item restore and permanent purge controls.
+pub fn render_trash_view(
+    ws: &Workspace,
+    _side: PaneSide,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    use gpui_kit::component::button::{Button, ButtonVariants as _};
+
+    let p = ws.palette();
+    let title = if cfg!(target_os = "windows") {
+        "Recycle Bin"
+    } else {
+        "Trash"
+    };
+    let count = ws.trash_items.len();
+    let loading = ws.trash_loading;
+    let error = ws.trash_error.clone();
+    let summary: SharedString = if loading {
+        "Loading trashed items...".into()
+    } else if count == 0 {
+        format!("{title} is empty").into()
+    } else if count == 1 {
+        "1 item in Trash".into()
+    } else {
+        format!("{count} items in Trash").into()
+    };
+
+    v_flex()
+        .size_full()
+        .bg(p.canvas_bg())
+        .overflow_hidden()
+        .child(
+            h_flex()
+                .w_full()
+                .px_4()
+                .py_2p5()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .bg(p.chrome_bg())
+                .border_b_1()
+                .border_color(p.border_cut())
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::Trash)
+                                .small()
+                                .text_color(solid(p.accent_primary)),
+                        )
+                        .child(
+                            v_flex()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .text_color(solid(p.text_primary))
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(solid(p.text_muted))
+                                        .child(summary),
+                                ),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            Button::new("trash-refresh")
+                                .with_size(Size::XSmall)
+                                .ghost()
+                                .label("Refresh")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.refresh_trash_items(cx);
+                                })),
+                        )
+                        .when(count > 0, |el| {
+                            el.child(
+                                Button::new("trash-restore-all")
+                                    .with_size(Size::XSmall)
+                                    .primary()
+                                    .label("Restore All")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.restore_all_trash_action(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("trash-empty-all")
+                                    .with_size(Size::XSmall)
+                                    .danger()
+                                    .label(if cfg!(target_os = "windows") {
+                                        "Empty Recycle Bin"
+                                    } else {
+                                        "Empty Trash"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.empty_trash_action(cx);
+                                    })),
+                            )
+                        }),
+                ),
+        )
+        .child(if let Some(err) = error {
+            render_empty_state(false, Some(err), false, p).into_any_element()
+        } else if loading && count == 0 {
+            render_empty_state(true, None, false, p).into_any_element()
+        } else if count == 0 {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    v_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(LucideIcon::Trash)
+                                .with_size(Size::Medium)
+                                .text_color(solid(p.text_muted)),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .text_color(solid(p.text_secondary))
+                                .child(format!("{title} is empty")),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            v_flex()
+                .id("trash-items-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .p_2()
+                .gap_1()
+                .children(ws.trash_items.iter().enumerate().map(|(i, item)| {
+                    let name: SharedString = item.name.clone().into();
+                    let orig_dir: SharedString =
+                        item.original_parent.to_string_lossy().into_owned().into();
+                    let deleted: SharedString = format_timestamp(item.deleted_secs).into();
+                    let restore_id = item.id.clone();
+                    let restore_name = item.name.clone();
+                    let purge_id = item.id.clone();
+                    let purge_name = item.name.clone();
+
+                    h_flex()
+                        .id(("trash-row", i))
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .gap_3()
+                        .items_center()
+                        .rounded(px(RADIUS_CONTROL))
+                        .bg(if i % 2 == 1 {
+                            p.row_odd_bg()
+                        } else {
+                            p.row_even_bg()
+                        })
+                        .hover(move |s| s.bg(p.hover_bg()))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(solid(p.text_primary))
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(11.))
+                                        .text_color(solid(p.text_muted))
+                                        .child(orig_dir),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w(px(140.))
+                                .flex_shrink_0()
+                                .text_right()
+                                .text_xs()
+                                .text_color(solid(p.text_secondary))
+                                .child(deleted),
+                        )
+                        .child(
+                            h_flex()
+                                .flex_shrink_0()
+                                .gap_1()
+                                .child(
+                                    Button::new(("trash-restore", i))
+                                        .with_size(Size::XSmall)
+                                        .ghost()
+                                        .label("Restore")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.restore_trash_item(
+                                                restore_id.clone(),
+                                                restore_name.clone(),
+                                                cx,
+                                            );
+                                        })),
+                                )
+                                .child(
+                                    Button::new(("trash-purge", i))
+                                        .with_size(Size::XSmall)
+                                        .danger()
+                                        .label("Delete")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.purge_trash_item(
+                                                purge_id.clone(),
+                                                purge_name.clone(),
+                                                cx,
+                                            );
+                                        })),
+                                ),
+                        )
+                }))
+                .into_any_element()
+        })
+}
+
 /// Renders the virtualized tabular Details view (`28px` uniform rows + Drag & Drop).
 pub fn render_details_view(
     ws: &Workspace,
@@ -810,7 +1046,7 @@ pub fn render_details_view(
     };
     let model = tab.model.pane(side);
     let pane_ui = tab.pane_ui(side);
-    let row_count = model.filtered_indices.len();
+    let row_count = model.details_rows.len();
     let sort = model.sort;
     let is_loading = model.loading;
     let error = model.error.clone();
@@ -1141,31 +1377,87 @@ fn render_details_rows(
         return Vec::new();
     };
 
-    let mut visible_items = Vec::with_capacity(range.len());
+    enum ResolvedDetailsRow {
+        Header {
+            label: &'static str,
+            count: usize,
+        },
+        Entry {
+            vis_idx: usize,
+            entry: texplorer_core::FileEntry,
+            selected: bool,
+            is_cursor: bool,
+        },
+    }
+
+    let mut resolved = Vec::with_capacity(range.len());
     {
         let model = tab.model.pane(side);
-        for vis_idx in range {
-            if let Some(entry) = model.visible_entry(vis_idx) {
-                visible_items.push((
-                    vis_idx,
-                    entry.clone(),
-                    model.selection.contains(vis_idx),
-                    model.selection.cursor == Some(vis_idx),
-                ));
+        for display_idx in range {
+            match model.details_rows.get(display_idx).copied() {
+                Some(DetailsDisplayRow::GroupHeader { label, count }) => {
+                    resolved.push(ResolvedDetailsRow::Header { label, count });
+                }
+                Some(DetailsDisplayRow::Entry(vis_idx)) => {
+                    if let Some(entry) = model.visible_entry(vis_idx) {
+                        resolved.push(ResolvedDetailsRow::Entry {
+                            vis_idx,
+                            entry: entry.clone(),
+                            selected: model.selection.contains(vis_idx),
+                            is_cursor: model.selection.cursor == Some(vis_idx),
+                        });
+                    }
+                }
+                None => {}
             }
         }
     }
 
-    let mut sys_icons = Vec::with_capacity(visible_items.len());
-    for (_, entry, _, _) in &visible_items {
-        sys_icons.push(ws.get_or_request_entry_icon(entry, 32));
+    let mut sys_icons = Vec::with_capacity(resolved.len());
+    for item in &resolved {
+        match item {
+            ResolvedDetailsRow::Header { .. } => sys_icons.push(None),
+            ResolvedDetailsRow::Entry { entry, .. } => {
+                sys_icons.push(ws.get_or_request_entry_icon(entry, 32));
+            }
+        }
     }
 
-    visible_items
+    let details_row_h = ws.details_row_height();
+    let details_icon_px = (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0);
+
+    resolved
         .into_iter()
         .zip(sys_icons)
-        .map(|((vis_idx, entry, selected, is_cursor), sys_icon)| {
-            let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+        .map(|(item, sys_icon)| match item {
+            ResolvedDetailsRow::Header { label, count } => {
+                let header_text: SharedString =
+                    format!("{} ({})", label.to_uppercase(), count).into();
+                h_flex()
+                    .w_full()
+                    .h(px(details_row_h))
+                    .px_3()
+                    .gap_2()
+                    .items_center()
+                    .bg(p.row_outer_bg())
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(11.))
+                            .font_semibold()
+                            .text_color(solid(p.accent_primary))
+                            .child(header_text),
+                    )
+                    .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
+                    .into_any_element()
+            }
+            ResolvedDetailsRow::Entry {
+                vis_idx,
+                entry,
+                selected,
+                is_cursor,
+            } => {
+                let (icon, icon_hex) = file_kind_visual(entry.kind, p);
             let is_hidden = entry.is_hidden();
             let local_path = entry.location.as_local_path().map(|path| path.to_path_buf());
             let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
@@ -1328,7 +1620,7 @@ fn render_details_rows(
                             sys_icon,
                             icon,
                             icon_hex,
-                            16.0,
+                            details_icon_px,
                             true,
                             is_hidden,
                             is_cut,
@@ -1403,11 +1695,12 @@ fn render_details_rows(
 
             h_flex()
                 .w_full()
-                .h(px(32.))
+                .h(px(details_row_h))
                 .pl(px(6.))
                 .bg(p.row_outer_bg())
                 .child(row)
                 .into_any_element()
+            }
         })
         .collect()
 }
@@ -1429,6 +1722,12 @@ pub fn render_grid_view(
     let error = model.error.clone();
     let pane_dir = model.location.as_local_path().map(|path| path.to_path_buf());
     let cols = ws.grid_view_columns(tab.model.split_enabled);
+    let group_by = model.group_by;
+    let grouped_rows = if group_by != GroupBy::None {
+        Some(model.build_grid_display_rows(cols))
+    } else {
+        None
+    };
     let row_count = total.div_ceil(cols);
     let list_id = match side {
         PaneSide::Left => "grid-list-left",
@@ -1514,6 +1813,154 @@ pub fn render_grid_view(
                 p,
             )
             .into_any_element()
+        } else if let Some(grouped) = grouped_rows {
+            let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
+            let row_h = ws.grid_row_height();
+            let icon_box = (tile_size * 0.46).round().clamp(34.0, 86.0);
+            let icon_glyph = (tile_size * 0.26).round().clamp(18.0, 46.0);
+            let unit = ws.settings.size_unit;
+
+            v_flex()
+                .id((list_id, 99usize))
+                .size_full()
+                .overflow_y_scroll()
+                .py_1()
+                .children(grouped.into_iter().take(240).enumerate().map(|(g_idx, grow)| match grow {
+                    GridDisplayRow::GroupHeader { label, count } => {
+                        let header_text: SharedString =
+                            format!("{} ({})", label.to_uppercase(), count).into();
+                        h_flex()
+                            .id((list_id, 10_000 + g_idx))
+                            .w_full()
+                            .h(px(28.))
+                            .px_3()
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(11.))
+                                    .font_semibold()
+                                    .text_color(solid(p.accent_primary))
+                                    .child(header_text),
+                            )
+                            .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
+                            .into_any_element()
+                    }
+                    GridDisplayRow::Entries(vis_indices) => {
+                        let pad_count = cols.saturating_sub(vis_indices.len());
+                        h_flex()
+                            .w_full()
+                            .h(px(row_h))
+                            .px_3()
+                            .py_1p5()
+                            .gap_2()
+                            .items_center()
+                            .children(vis_indices.into_iter().filter_map(|vis_idx| {
+                                let entry = model.visible_entry(vis_idx)?.clone();
+                                let selected_val = model.selection.contains(vis_idx);
+                                let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+                                let local_path = entry.location.as_local_path().map(PathBuf::from);
+                                let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
+                                let is_dir = entry.is_dir();
+                                let name: SharedString = entry.name.clone().into();
+                                let sub: SharedString = if is_dir {
+                                    "Folder".into()
+                                } else if let Some(bytes) = entry.size {
+                                    format_size(bytes, unit).into()
+                                } else {
+                                    entry.type_label.clone().into()
+                                };
+                                let visual = div()
+                                    .w(px(icon_box))
+                                    .h(px(icon_box))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(RADIUS_CONTROL))
+                                    .bg(soft_tint(icon_hex, 0.14))
+                                    .child(
+                                        Icon::new(icon)
+                                            .size(px(icon_glyph))
+                                            .text_color(if is_cut {
+                                                solid(p.text_muted)
+                                            } else {
+                                                solid(icon_hex)
+                                            }),
+                                    );
+                                Some(
+                                    v_flex()
+                                        .id((
+                                            match side {
+                                                PaneSide::Left => "grid-grp-l",
+                                                PaneSide::Right => "grid-grp-r",
+                                            },
+                                            vis_idx,
+                                        ))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .h_full()
+                                        .p_2()
+                                        .gap_1p5()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded(px(RADIUS_ROW))
+                                        .cursor_pointer()
+                                        .bg(if selected_val {
+                                            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+                                        } else {
+                                            p.card_bg()
+                                        })
+                                        .border_1()
+                                        .border_color(if selected_val {
+                                            solid(p.accent_primary)
+                                        } else {
+                                            p.border_cut()
+                                        })
+                                        .hover(move |s| {
+                                            if selected_val {
+                                                s
+                                            } else {
+                                                s.bg(p.card_hover_bg()).border_color(solid(p.border))
+                                            }
+                                        })
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                                this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+                                            }),
+                                        )
+                                        .on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                                window.prevent_default();
+                                                this.handle_entry_right_click(side, vis_idx, ev, cx);
+                                            }),
+                                        )
+                                        .child(visual)
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .text_center()
+                                                .truncate()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(solid(p.text_primary))
+                                                .child(name),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(solid(p.text_muted))
+                                                .child(sub),
+                                        ),
+                                )
+                            }))
+                            .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
+                            .into_any_element()
+                    }
+                }))
+                .into_any_element()
         } else {
             div()
                 .relative()
@@ -1580,8 +2027,16 @@ fn render_grid_rows(
         }
     }
 
-    // Resolve or enqueue native Windows Shell thumbnails/icons strictly for the visible viewport range.
+    // Resolve or enqueue native OS thumbnails/icons strictly for the visible viewport range.
     let icon_style = ws.settings.icon_style;
+    let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
+    let row_h = ws.grid_row_height();
+    let thumb_box_w = (tile_size * 0.72).round().clamp(48.0, 148.0);
+    let thumb_box_h = (tile_size * 0.56).round().clamp(38.0, 114.0);
+    let folder_box = (tile_size * 0.46).round().clamp(36.0, 86.0);
+    let icon_box = (tile_size * 0.46).round().clamp(34.0, 86.0);
+    let icon_glyph = (tile_size * 0.26).round().clamp(18.0, 46.0);
+    let thumb_req_px = (tile_size * 1.15).round().clamp(64.0, 224.0) as i32;
     let mut thumbs: Vec<Option<std::sync::Arc<gpui_kit::RenderImage>>> =
         Vec::with_capacity(visible_items.len());
     for (_, entry, _) in &visible_items {
@@ -1595,7 +2050,7 @@ fn render_grid_rows(
             ws.get_or_request_thumbnail(
                 local,
                 entry.modified_secs,
-                96,
+                thumb_req_px,
                 icon_style.uses_system_file_icons(),
             )
         } else if icon_style.uses_system_file_icons() {
@@ -1613,7 +2068,7 @@ fn render_grid_rows(
 
             h_flex()
                 .w_full()
-                .h(px(136.))
+                .h(px(row_h))
                 .px_3()
                 .py_1p5()
                 .gap_2()
@@ -1643,9 +2098,14 @@ fn render_grid_rows(
                     let drop_dir_arch = drop_dir_int.clone();
 
                     let visual = if let Some(render_img) = thumb {
+                        let (bw, bh) = if is_dir {
+                            (folder_box, folder_box)
+                        } else {
+                            (thumb_box_w, thumb_box_h)
+                        };
                         div()
-                            .w(px(64.))
-                            .h(px(52.))
+                            .w(px(bw))
+                            .h(px(bh))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1653,15 +2113,14 @@ fn render_grid_rows(
                             .rounded(px(RADIUS_CONTROL))
                             .child(
                                 img(render_img)
-                                    .max_w_full()
-                                    .max_h_full()
+                                    .size_full()
                                     .object_fit(ObjectFit::Contain),
                             )
                             .into_any_element()
                     } else {
                         div()
-                            .w(px(40.))
-                            .h(px(40.))
+                            .w(px(icon_box))
+                            .h(px(icon_box))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1669,7 +2128,7 @@ fn render_grid_rows(
                             .bg(soft_tint(icon_hex, 0.14))
                             .child(
                                 Icon::new(icon)
-                                    .with_size(Size::Medium)
+                                    .size(px(icon_glyph))
                                     .text_color(if is_cut {
                                         solid(p.text_muted)
                                     } else {
@@ -1997,6 +2456,8 @@ fn render_compact_rows(
 ) -> Vec<gpui_kit::AnyElement> {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
+    let compact_row_h = ws.compact_row_height();
+    let compact_icon_px = (15.0 * ws.ui_scale_factor()).round().clamp(12.0, 22.0);
 
     let mut visible_items = Vec::with_capacity(range.len());
     if let Some(tab) = ws.active_tab() {
@@ -2103,7 +2564,7 @@ fn render_compact_rows(
                     sys_icon,
                     icon,
                     icon_hex,
-                    15.0,
+                    compact_icon_px,
                     false,
                     is_hidden,
                     is_cut,
@@ -2131,7 +2592,7 @@ fn render_compact_rows(
 
             div()
                 .w_full()
-                .h(px(28.))
+                .h(px(compact_row_h))
                 .pl(px(6.))
                 .pr(px(LIST_MARQUEE_GUTTER_PX))
                 .bg(p.row_outer_bg())

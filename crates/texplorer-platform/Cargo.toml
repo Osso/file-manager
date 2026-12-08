@@ -8,6 +8,7 @@ description = "OS integration layer for TExplorer (volumes, clipboard CF_HDROP, 
 
 [dependencies]
 dirs.workspace = true
+image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 texplorer-core = { path = "../texplorer-core" }
@@ -65,5 +66,6 @@ windows-sys = { workspace = true, features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring.workspace = true
 libc.workspace = true
+md-5.workspace = true
 notify.workspace = true
 rfd.workspace = true

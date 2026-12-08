@@ -72,8 +72,11 @@ impl FileEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ViewMode {
     #[default]
+    #[serde(alias = "details", alias = "list")]
     Details,
+    #[serde(alias = "grid")]
     Grid,
+    #[serde(alias = "compact")]
     Compact,
 }
 
@@ -83,6 +86,14 @@ impl ViewMode {
             Self::Details => "Details",
             Self::Grid => "Grid",
             Self::Compact => "Compact",
+        }
+    }
+
+    pub fn as_toml_str(self) -> &'static str {
+        match self {
+            Self::Details => "details",
+            Self::Grid => "grid",
+            Self::Compact => "compact",
         }
     }
 }

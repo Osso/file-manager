@@ -14,8 +14,10 @@ use gpui_kit::{
     Pixels, Point, RenderImage, ScrollEvent, ScrollHandle, ScrollStrategy, SharedString,
     Subscription, UniformListScrollHandle, Window, WindowBounds,
     component::{
+        Sizable as _, Size, StyledExt as _,
+        button::{Button, ButtonVariants as _},
         h_flex,
-        input::{InputEvent, InputState},
+        input::{Input, InputEvent, InputState},
         resizable::{h_resizable, resizable_panel},
         v_flex,
     },
@@ -23,12 +25,13 @@ use gpui_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use texplorer_core::{
-    AccentPreset, AppSession, AppSettings, FileEntry, FileKind, IconStyle, KnownFolder,
-    KnownFolderKind, Location, NetworkConnection, NetworkProtocol, PaneSide, ParsedNetworkUri,
-    SavedPaneState, SavedTabState, SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec,
-    SshAuthMode, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry,
-    join_remote_path, normalize_remote_path, normalize_smb_share_path, parse_network_uri,
-    smb_path_matches_share, smb_server_host, smb_share_root, sort_entries,
+    AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
+    DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, KnownFolder, KnownFolderKind,
+    Location, NetworkConnection, NetworkProtocol, PaneSide, ParsedNetworkUri, SavedPaneState,
+    SavedTabState, SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec, SshAuthMode,
+    TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry, join_remote_path,
+    normalize_remote_path, normalize_smb_share_path, parse_network_uri, smb_path_matches_share,
+    smb_server_host, smb_share_root, sort_entries,
 };
 use texplorer_disk::{
     DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan,
@@ -49,22 +52,26 @@ use texplorer_ops::{
     unique_keep_both_path,
 };
 use texplorer_platform::{
-    DefaultExplorerStatus, DirectoryWatcher, FileLockStatus, LaunchIntent, NativeDragOutcome,
-    NativeDropEvent, ShellWorker, VideoNotify, VideoPlayerHandle, VideoStartOptions,
-    bring_current_process_window_to_front, connect_smb_share, cursor_screen_pos,
-    delete_network_password, delete_permanently_batch, disconnect_smb_share, elevated_new_item,
-    elevated_rename_item, enable_default_explorer, get_clipboard_files, inspect_file_lock,
-    install_native_drop_target, is_access_denied_message, is_elevated, is_startup_prewarm_enabled,
-    list_connected_smb_shares, list_known_folders, list_volumes, list_wsl_distros,
-    load_network_password, move_to_trash, open_in_editor,
-    open_item, open_terminal_here, pick_files_dialog, pick_folder_dialog,
-    query_default_explorer_status, restore_windows_explorer, reveal_in_windows_explorer,
-    save_network_password, set_clipboard_files, set_startup_prewarm, set_win_e_interception,
-    spawn_as_desktop_user, spawn_video_player, start_native_file_drag, system_prefers_dark_mode,
-    watch_file_associations,
+    DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, FileLockStatus, FilePickerOptions,
+    LaunchIntent, LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry,
+    VideoNotify, VideoPlayerHandle, VideoStartOptions, bring_current_process_window_to_front,
+    connect_smb_share, create_hardlink, create_symlink, cursor_screen_pos,
+    delete_network_password, delete_permanently_batch, disconnect_smb_share,
+    discover_directory_scripts, elevated_new_item, elevated_rename_item, empty_trash,
+    enable_default_explorer, get_clipboard_files, inspect_file_lock, install_native_drop_target,
+    is_access_denied_message, is_elevated, is_startup_prewarm_enabled, launch_with_desktop_app,
+    list_connected_smb_shares, list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes,
+    list_open_with_apps, list_trash_items, list_volumes, list_wsl_distros, load_network_password,
+    move_to_trash, open_in_editor, open_item, open_terminal_here, pick_files_dialog,
+    pick_folder_dialog, purge_trash_items, query_default_explorer_status, restore_all_trash_items,
+    restore_trash_items, restore_windows_explorer, reveal_in_windows_explorer, run_custom_script,
+    save_network_password, set_clipboard_files, set_linux_icon_theme, set_startup_prewarm,
+    set_win_e_interception, spawn_as_desktop_user, spawn_video_player, start_native_file_drag,
+    system_prefers_dark_mode, unlock_and_mount_luks, watch_file_associations,
 };
 use texplorer_vfs::archive::{
-    compress_to_zip, extract_archive_all, extract_archive_entries, is_supported_archive,
+    compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
+    is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
 use texplorer_vfs::folder_size::resolve_folder_sizes;
 use texplorer_vfs::hash::{FileHashes, compute_file_hashes};
@@ -79,7 +86,7 @@ use crate::preview::{
 };
 use crate::theme::{
     Palette, RADIUS_ROW, apply_backdrop_to_window, apply_theme, crisp_resize_handle_appearance,
-    resolve_palette, solid,
+    effective_rem_size, resolve_palette_with_overrides, solid,
 };
 use crate::ui::bulk_rename::{BulkRenameState, render_bulk_rename_modal};
 use crate::ui::command_palette::{
@@ -93,7 +100,9 @@ use crate::ui::disk_analyzer::{
 use crate::ui::global_search::{GlobalSearchState, render_global_search_modal};
 use crate::ui::header::render_header;
 use crate::ui::inspector::{HashInspectState, render_inspector};
-use crate::ui::modals::{ActiveModal, SettingsCategory, TextPromptKind, render_active_modal};
+use crate::ui::modals::{
+    ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind, render_active_modal,
+};
 use crate::ui::network::{
     ActiveP2pTransferUi, NetworkConnectModalState, P2pModalState, P2pModalTab, render_p2p_overlays,
 };
@@ -172,6 +181,12 @@ pub enum AppCommand {
         backdrop: WindowBackdrop,
         backdrop_opacity: u8,
     },
+    /// Synchronizes UI scale percentage across all open windows.
+    SyncUiScale(u16),
+    /// Synchronizes Grid tile size across all open windows.
+    SyncGridItemSize(u16),
+    /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.
+    ReloadConfigFromDisk,
     /// Forces a clean exit (bypassing hide-to-tray on `on_window_should_close`).
     ForceQuit,
 }
@@ -190,11 +205,25 @@ enum BgEvent {
     StartupFastDataReady {
         known_folders: Vec<KnownFolder>,
         wsl_distros: Vec<(String, PathBuf)>,
+        gtk_bookmarks: Vec<(String, PathBuf)>,
+        discovered_scripts: Vec<CustomScript>,
         default_explorer_status: DefaultExplorerStatus,
         service_install_state: IndexServiceInstallState,
         startup_prewarm_enabled: bool,
     },
-    StartupVolumesReady(Vec<VolumeInfo>),
+    StartupVolumesReady(Vec<VolumeInfo>, Vec<LockedLuksVolume>),
+    OpenWithAppsLoaded {
+        path: PathBuf,
+        apps: Vec<DesktopAppEntry>,
+    },
+    LuksUnlockFinished {
+        device: String,
+        result: Result<Option<PathBuf>, String>,
+    },
+    TrashLoaded(Result<Vec<TrashEntry>, String>),
+    TrashActionDone {
+        result: Result<String, String>,
+    },
     InitDeferredP2p,
     DirectoryLoaded {
         tab_id: Uuid,
@@ -267,6 +296,7 @@ enum BgEvent {
     },
     ArchiveOpFinished {
         result: Result<(String, PathBuf), String>,
+        retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
     },
     Transfer(TransferEvent),
     NativeShellMenuDone(Result<(), String>),
@@ -499,14 +529,32 @@ impl<T: PartialEq> DoubleClickGuard<T> {
     }
 }
 
+/// Active state when T Explorer is launched as an external Open/Save File Picker dialog.
+pub struct FilePickerState {
+    pub options: FilePickerOptions,
+    pub save_input: Option<Entity<InputState>>,
+    _subs: Vec<Subscription>,
+}
+
 /// Root GPUI view coordinating tabs, dual-pane splits, transfers, preview/QuickLook, and OS shell.
 pub struct Workspace {
     focus_handle: FocusHandle,
     pub settings: AppSettings,
+    pub effective_colors: ColorOverrides,
+    pub theme_mode_override: Option<bool>,
+    pub active_theme_name: Option<String>,
+    pub config_error: Option<String>,
     pub system_is_dark: bool,
     pub volumes: Vec<VolumeInfo>,
+    pub locked_luks_volumes: Vec<LockedLuksVolume>,
+    pub file_picker: Option<FilePickerState>,
     pub known_folders: Vec<KnownFolder>,
     pub wsl_distros: Vec<(String, PathBuf)>,
+    pub gtk_bookmarks: Vec<(String, PathBuf)>,
+    pub discovered_scripts: Vec<CustomScript>,
+    pub trash_items: Vec<TrashEntry>,
+    pub trash_loading: bool,
+    pub trash_error: Option<String>,
     pub default_explorer_status: DefaultExplorerStatus,
     pub service_install_state: IndexServiceInstallState,
     pub service_live_status: Option<IndexServiceStatus>,
@@ -590,7 +638,7 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(
-        settings: AppSettings,
+        config_load: ConfigLoadResult,
         system_is_dark: bool,
         initial_intent: LaunchIntent,
         initial_session: Option<AppSession>,
@@ -598,6 +646,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let ConfigLoadResult {
+            settings,
+            effective_colors,
+            theme_mode_override,
+            theme_name: active_theme_name,
+            error: config_error,
+            ..
+        } = config_load;
+        set_linux_icon_theme(&settings.icon_theme);
         let (bg_tx, mut bg_rx) = unbounded::<BgEvent>();
 
         // Offload all filesystem/registry discovery off the UI thread so the first frame paints
@@ -608,18 +665,23 @@ impl Workspace {
             .spawn(move || {
                 let known_folders = list_known_folders();
                 let wsl_distros = list_wsl_distros();
+                let gtk_bookmarks = list_gtk_bookmarks();
+                let discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
                 let default_explorer_status = query_default_explorer_status();
                 let service_install_state = query_service_install_state();
                 let startup_prewarm_enabled = is_startup_prewarm_enabled();
                 let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
                     known_folders,
                     wsl_distros,
+                    gtk_bookmarks,
+                    discovered_scripts,
                     default_explorer_status,
                     service_install_state,
                     startup_prewarm_enabled,
                 });
                 let volumes = list_volumes();
-                let _ = fast_tx.unbounded_send(BgEvent::StartupVolumesReady(volumes));
+                let locked_luks = list_locked_luks_volumes();
+                let _ = fast_tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
             })
             .ok();
 
@@ -638,6 +700,7 @@ impl Workspace {
             let _ = p2p_init_tx.unbounded_send(BgEvent::InitDeferredP2p);
         });
 
+        let mut file_picker: Option<FilePickerState> = None;
         let explicit_launch = match initial_intent {
             LaunchIntent::OpenLocation(path) => Some((Location::local(path), None)),
             LaunchIntent::SelectFile(path) => {
@@ -667,6 +730,41 @@ impl Workspace {
                     .unwrap_or(Location::Home);
                 Some((parent, name))
             }
+            LaunchIntent::FilePicker(opts) => {
+                let start_dir = opts
+                    .initial_dir
+                    .clone()
+                    .filter(|p| p.is_dir())
+                    .or_else(dirs::home_dir)
+                    .map(Location::local)
+                    .unwrap_or(Location::Home);
+                let (save_input, subs) = if opts.save {
+                    let initial_name = opts
+                        .initial_name
+                        .clone()
+                        .unwrap_or_else(|| "untitled".to_string());
+                    let input = cx.new(|cx| {
+                        let mut st = InputState::new(window, cx).placeholder("File name...");
+                        st.set_value(initial_name, window, cx);
+                        st
+                    });
+                    let sub =
+                        cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
+                            if matches!(ev, InputEvent::PressEnter { .. }) {
+                                this.confirm_file_picker(window, cx);
+                            }
+                        });
+                    (Some(input), vec![sub])
+                } else {
+                    (None, Vec::new())
+                };
+                file_picker = Some(FilePickerState {
+                    options: opts,
+                    save_input,
+                    _subs: subs,
+                });
+                Some((start_dir, None))
+            }
             _ => None,
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
@@ -693,10 +791,21 @@ impl Workspace {
         let mut ws = Self {
             focus_handle: cx.focus_handle(),
             settings,
+            effective_colors,
+            theme_mode_override,
+            active_theme_name,
+            config_error,
             system_is_dark,
             volumes: Vec::new(),
+            locked_luks_volumes: Vec::new(),
+            file_picker,
             known_folders: Vec::new(),
             wsl_distros: Vec::new(),
+            gtk_bookmarks: Vec::new(),
+            discovered_scripts: Vec::new(),
+            trash_items: Vec::new(),
+            trash_loading: false,
+            trash_error: None,
             default_explorer_status: DefaultExplorerStatus::Disabled,
             service_install_state: IndexServiceInstallState::NotInstalled,
             service_live_status: None,
@@ -851,7 +960,8 @@ impl Workspace {
             .name("texplorer-vol-refresh".to_string())
             .spawn(move || {
                 let volumes = list_volumes();
-                let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes));
+                let locked_luks = list_locked_luks_volumes();
+                let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
             })
             .ok();
     }
@@ -1020,7 +1130,8 @@ impl Workspace {
             }
             LaunchIntent::StartBackground
             | LaunchIntent::RunWinEDaemon
-            | LaunchIntent::StopWinEDaemon => {}
+            | LaunchIntent::StopWinEDaemon
+            | LaunchIntent::FilePicker(_) => {}
         }
     }
 
@@ -1039,12 +1150,11 @@ impl Workspace {
 
     /// Resolves the active dynamic surface, text, accent, syntax, and backdrop palette.
     pub fn palette(&self) -> Palette {
-        resolve_palette(
-            self.settings.theme,
-            self.settings.accent,
+        resolve_palette_with_overrides(
+            &self.settings,
+            &self.effective_colors,
+            self.theme_mode_override,
             self.system_is_dark,
-            self.settings.window_backdrop,
-            self.settings.backdrop_opacity,
         )
     }
 
@@ -1201,6 +1311,7 @@ impl Workspace {
             } => {
                 let mut uncached_folders: Vec<PathBuf> = Vec::new();
                 let mut loaded_local_path: Option<PathBuf> = None;
+                let mut archive_password_needed: Option<PathBuf> = None;
                 let calc_folders = self.settings.calculate_folder_sizes;
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
                     let pane = tab.model.pane_mut(side);
@@ -1256,7 +1367,14 @@ impl Workspace {
                             pane.filtered_indices.clear();
                             pane.selection.clear();
                             pane.selected_bytes = 0;
-                            pane.error = Some(err);
+                            if is_archive_password_error(&err)
+                                && let Location::Archive { archive_path, .. } = &pane.location
+                            {
+                                archive_password_needed = Some(archive_path.clone());
+                                pane.error = Some(strip_archive_password_prefix(&err).to_string());
+                            } else {
+                                pane.error = Some(err);
+                            }
                         }
                     }
                     if let Some(local_path) = loaded_local_path {
@@ -1269,6 +1387,14 @@ impl Workspace {
                             side,
                             generation,
                             uncached_folders,
+                        );
+                    }
+                    if let Some(archive_path) = archive_password_needed {
+                        self.open_archive_password_prompt(
+                            archive_path,
+                            ArchivePasswordRetry::BrowsePane(side),
+                            window,
+                            cx,
                         );
                     }
                     cx.notify();
@@ -1294,20 +1420,73 @@ impl Workspace {
             BgEvent::StartupFastDataReady {
                 known_folders,
                 wsl_distros,
+                gtk_bookmarks,
+                discovered_scripts,
                 default_explorer_status,
                 service_install_state,
                 startup_prewarm_enabled,
             } => {
                 self.known_folders = known_folders;
                 self.wsl_distros = wsl_distros;
+                self.gtk_bookmarks = gtk_bookmarks;
+                self.discovered_scripts = discovered_scripts;
                 self.default_explorer_status = default_explorer_status;
                 self.service_install_state = service_install_state;
                 self.settings.start_minimized_with_windows = startup_prewarm_enabled;
                 cx.notify();
             }
-            BgEvent::StartupVolumesReady(volumes) => {
+            BgEvent::StartupVolumesReady(volumes, locked_luks) => {
                 self.volumes = volumes;
+                self.locked_luks_volumes = locked_luks;
                 cx.notify();
+            }
+            BgEvent::OpenWithAppsLoaded { path, apps } => {
+                self.active_modal = Some(ActiveModal::OpenWithPicker { path, apps });
+                cx.notify();
+            }
+            BgEvent::LuksUnlockFinished { device, result } => match result {
+                Ok(mountpoint) => {
+                    self.refresh_volumes_async();
+                    if let Some(path) = mountpoint {
+                        self.show_toast(
+                            format!("Unlocked and mounted {}", path.display()),
+                            ToastKind::Success,
+                            window,
+                            cx,
+                        );
+                        self.navigate_active_pane(Location::local(path), window, cx);
+                    } else {
+                        self.show_toast(
+                            format!("Unlocked {device}"),
+                            ToastKind::Success,
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                Err(err) => {
+                    self.show_toast(err, ToastKind::Error, window, cx);
+                }
+            },
+            BgEvent::TrashLoaded(res) => {
+                self.trash_loading = false;
+                match res {
+                    Ok(items) => {
+                        self.trash_items = items;
+                        self.trash_error = None;
+                    }
+                    Err(err) => {
+                        self.trash_error = Some(err);
+                    }
+                }
+                cx.notify();
+            }
+            BgEvent::TrashActionDone { result } => {
+                match result {
+                    Ok(msg) => self.set_toast_simple(msg, ToastKind::Info, cx),
+                    Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),
+                }
+                self.refresh_trash_items(cx);
             }
             BgEvent::InitDeferredP2p => {
                 let _ = self.ensure_p2p_service();
@@ -1423,9 +1602,21 @@ impl Workspace {
             BgEvent::PreviewReady {
                 generation,
                 location,
-                payload,
+                mut payload,
             } => {
                 if generation == self.preview_generation {
+                    let mut unlock_archive: Option<PathBuf> = None;
+                    if let PreviewPayload::Unsupported { ref mut reason } = payload
+                        && is_archive_password_error(reason)
+                    {
+                        let clean = strip_archive_password_prefix(reason).to_string();
+                        *reason = format!("Encrypted archive — {clean}");
+                        if self.quicklook_open
+                            && let Location::Archive { archive_path, .. } = &location
+                        {
+                            unlock_archive = Some(archive_path.clone());
+                        }
+                    }
                     if let PreviewPayload::Pdf {
                         ref image,
                         page_index,
@@ -1439,6 +1630,14 @@ impl Workspace {
                     }
                     self.preview_location = Some(location);
                     self.preview_payload = payload;
+                    if let Some(archive_path) = unlock_archive {
+                        self.open_archive_password_prompt(
+                            archive_path,
+                            ArchivePasswordRetry::Preview,
+                            window,
+                            cx,
+                        );
+                    }
                     cx.notify();
                 }
             }
@@ -1562,7 +1761,10 @@ impl Workspace {
                     cx.notify();
                 }
             }
-            BgEvent::ArchiveOpFinished { result } => match result {
+            BgEvent::ArchiveOpFinished {
+                result,
+                retry_extract,
+            } => match result {
                 Ok((msg, target_dir)) => {
                     self.invalidate_folder_sizes_under(&target_dir);
                     self.refresh_panes_showing(&target_dir, cx);
@@ -1573,7 +1775,29 @@ impl Workspace {
                     self.show_toast(msg, ToastKind::Success, window, cx);
                 }
                 Err(err) => {
-                    self.show_toast(err, ToastKind::Error, window, cx);
+                    if is_archive_password_error(&err)
+                        && let Some((archive_path, inner_paths, dest_dir)) = retry_extract
+                    {
+                        let clean = strip_archive_password_prefix(&err).to_string();
+                        self.show_toast(clean, ToastKind::Info, window, cx);
+                        self.open_archive_password_prompt(
+                            archive_path.clone(),
+                            ArchivePasswordRetry::Extract {
+                                archive_path,
+                                inner_paths,
+                                dest_dir,
+                            },
+                            window,
+                            cx,
+                        );
+                    } else {
+                        self.show_toast(
+                            strip_archive_password_prefix(&err).to_string(),
+                            ToastKind::Error,
+                            window,
+                            cx,
+                        );
+                    }
                 }
             },
             BgEvent::Transfer(xfer_ev) => match xfer_ev {
@@ -1853,6 +2077,10 @@ impl Workspace {
                     if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
                         let pane = tab.model.pane_mut(side);
                         if pane.load_generation == generation {
+                            let connected_path = PathBuf::from(&connected_unc);
+                            if pane.location.as_local_path() != Some(connected_path.as_path()) {
+                                pane.location = Location::local(connected_path);
+                            }
                             if pane.sort == sort {
                                 pane.set_presorted_entries(entries);
                             } else {
@@ -2568,6 +2796,7 @@ impl Workspace {
             self.settings.default_view_mode,
             self.settings.show_hidden_files,
         );
+        model.left.group_by = self.settings.default_group_by;
         model.left.pending_select_name = pending_select;
         let tab_id = model.id;
         let left_ui = self.create_pane_ui(tab_id, PaneSide::Left, &location, window, cx);
@@ -2999,6 +3228,7 @@ impl Workspace {
         match loc {
             Some(Location::Home) => self.refresh_volumes(cx),
             Some(Location::DiskAnalyzer) => self.rescan_disk_analyzer(cx),
+            Some(Location::Trash) => self.refresh_trash_items(cx),
             _ => self.reload_pane_by_id(tab_id, side, cx),
         }
     }
@@ -3018,14 +3248,22 @@ impl Workspace {
         let location = pane.location.clone();
         let sort = pane.sort;
 
-        if matches!(location, Location::Home | Location::DiskAnalyzer) {
+        if matches!(
+            location,
+            Location::Home | Location::DiskAnalyzer | Location::Trash
+        ) {
             pane.entries.clear();
             pane.filtered_indices.clear();
+            pane.details_rows.clear();
             pane.selection.clear();
             pane.selected_bytes = 0;
             pane.loading = false;
             pane.error = None;
-            cx.notify();
+            if location == Location::Trash {
+                self.refresh_trash_items(cx);
+            } else {
+                cx.notify();
+            }
             return;
         }
 
@@ -3517,10 +3755,35 @@ impl Workspace {
         width.max(260.0)
     }
 
+    /// Active UI scale multiplier derived from `settings.ui_scale_pct` (`0.75..=1.50`).
+    #[inline]
+    pub fn ui_scale_factor(&self) -> f32 {
+        f32::from(self.settings.ui_scale_pct.clamp(75, 150)) / 100.0
+    }
+
+    /// Scaled Details row height in logical pixels (matches `views.rs` & marquee hit-testing).
+    #[inline]
+    pub fn details_row_height(&self) -> f32 {
+        (32.0 * self.ui_scale_factor()).round().clamp(26.0, 48.0)
+    }
+
+    /// Scaled Compact row height in logical pixels (matches `views.rs` & marquee hit-testing).
+    #[inline]
+    pub fn compact_row_height(&self) -> f32 {
+        (28.0 * self.ui_scale_factor()).round().clamp(22.0, 42.0)
+    }
+
+    /// Grid row height in logical pixels derived from `settings.grid_item_size`.
+    #[inline]
+    pub fn grid_row_height(&self) -> f32 {
+        (f32::from(self.settings.grid_item_size.clamp(80, 180)) + 28.0).round()
+    }
+
     /// Computes responsive column count for Grid view based on window & split layout.
     pub fn grid_view_columns(&self, split_enabled: bool) -> usize {
         let inner = (self.estimated_pane_width(split_enabled) - 24.0).max(160.0);
-        ((inner / 150.0).floor() as usize).clamp(2, 10)
+        let cell = f32::from(self.settings.grid_item_size.clamp(80, 180)) + 26.0;
+        ((inner / cell).floor() as usize).clamp(2, 12)
     }
 
     /// Starts rubber-band drag selection when left-clicking empty background inside a file list.
@@ -3835,6 +4098,9 @@ impl Workspace {
 
         let split_enabled = self.active_tab().is_some_and(|t| t.model.split_enabled);
         let grid_cols = self.grid_view_columns(split_enabled);
+        let details_row_h = self.details_row_height();
+        let compact_row_h = self.compact_row_height();
+        let grid_row_h = self.grid_row_height();
         let (col_name_w, col_mod_w, col_type_w, col_size_w) = self.details_column_widths();
         let details_pane_w = self.measured_pane_width(side);
 
@@ -3864,15 +4130,17 @@ impl Workspace {
         // Note: `UniformListScrollState::last_item_size.item` is the viewport size, NOT a single
         // row's height. Use the exact fixed `px(...)` row heights rendered by `views.rs`.
         let row_h = match view_mode {
-            ViewMode::Details => 32.0,
-            ViewMode::Compact => 28.0,
-            ViewMode::Grid => 136.0,
+            ViewMode::Details => details_row_h,
+            ViewMode::Compact => compact_row_h,
+            ViewMode::Grid => grid_row_h,
         };
 
         // Smooth edge auto-scroll when dragging above or below the list viewport.
+        let details_row_total = tab.model.pane(side).details_rows.len();
         let total_rows = match view_mode {
             ViewMode::Grid => total.div_ceil(grid_cols.max(1)),
-            _ => total,
+            ViewMode::Details => details_row_total,
+            ViewMode::Compact => total,
         };
         let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
         if curr_y < bounds_y && scroll_y < 0.0 {
@@ -3930,9 +4198,13 @@ impl Workspace {
             ViewMode::Grid => (0.0, bounds_w),
         };
 
-        let hits = compute_marquee_hits(
+        let raw_hits = compute_marquee_hits(
             view_mode,
-            total,
+            if view_mode == ViewMode::Details {
+                details_row_total
+            } else {
+                total
+            },
             grid_cols,
             row_h,
             bounds_w,
@@ -3944,6 +4216,17 @@ impl Workspace {
         );
 
         let pane = tab.model.pane_mut(side);
+        let hits: Vec<usize> = if view_mode == ViewMode::Details {
+            raw_hits
+                .into_iter()
+                .filter_map(|display_row| match pane.details_rows.get(display_row).copied() {
+                    Some(DetailsDisplayRow::Entry(vis_idx)) => Some(vis_idx),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            raw_hits
+        };
         pane.selection.selected.clear();
         if additive {
             for idx in initial_selection {
@@ -4177,6 +4460,20 @@ impl Workspace {
         if is_dir || matches!(location, Location::Home) {
             self.navigate_active_pane(location, window, cx);
         } else if let Some(path) = location.as_local_path() {
+            if let Some(ref picker) = self.file_picker {
+                if !picker.options.directory && !picker.options.save {
+                    self.emit_file_picker_result(vec![path.to_path_buf()]);
+                    return;
+                }
+                if picker.options.save
+                    && let Some(ref input) = picker.save_input
+                    && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+                {
+                    input.update(cx, |s, cx| s.set_value(name, window, cx));
+                    cx.notify();
+                    return;
+                }
+            }
             if is_supported_archive(path) {
                 self.navigate_active_pane(Location::archive(path, ""), window, cx);
             } else {
@@ -4196,8 +4493,21 @@ impl Workspace {
                     });
                 });
             }
-        } else if matches!(location, Location::Archive { .. }) {
+        } else if let Location::Archive { archive_path, .. } = location {
             self.toggle_quicklook(cx);
+            if self.quicklook_open
+                && matches!(
+                    &self.preview_payload,
+                    PreviewPayload::Unsupported { reason } if reason.starts_with("Encrypted archive")
+                )
+            {
+                self.open_archive_password_prompt(
+                    archive_path,
+                    ArchivePasswordRetry::Preview,
+                    window,
+                    cx,
+                );
+            }
         } else if let Location::Remote {
             connection_id,
             remote_path,
@@ -5015,7 +5325,37 @@ impl Workspace {
         });
     }
 
+    pub fn open_item_local(&self, path: PathBuf) {
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            let result = tokio::task::spawn_blocking(move || open_item(&path).map(|()| None))
+                .await
+                .unwrap_or_else(|e| Err(format!("Failed opening item: {e}")));
+            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                result,
+                refresh_side: None,
+            });
+        });
+    }
+
     pub fn open_with_for(&mut self, path: &Path, _cx: &mut Context<Self>) {
+        if cfg!(target_os = "linux") {
+            let path_owned = path.to_path_buf();
+            let tx = self.bg_tx.clone();
+            tokio_runtime().spawn(async move {
+                let apps = tokio::task::spawn_blocking({
+                    let p = path_owned.clone();
+                    move || list_open_with_apps(&p)
+                })
+                .await
+                .unwrap_or_default();
+                let _ = tx.unbounded_send(BgEvent::OpenWithAppsLoaded {
+                    path: path_owned,
+                    apps,
+                });
+            });
+            return;
+        }
         let tx = self.bg_tx.clone();
         self.shell_worker.open_with(path.to_path_buf(), move |res| {
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
@@ -5023,6 +5363,159 @@ impl Workspace {
                 refresh_side: None,
             });
         });
+    }
+
+    pub fn launch_open_with_app(
+        &mut self,
+        app: DesktopAppEntry,
+        path: PathBuf,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_modal(cx);
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            let result = tokio::task::spawn_blocking(move || {
+                launch_with_desktop_app(&app, &path).map(|()| None)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Failed launching app: {e}")));
+            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                result,
+                refresh_side: None,
+            });
+        });
+    }
+
+    pub fn open_luks_unlock_prompt(
+        &mut self,
+        vol: LockedLuksVolume,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let label = vol.display_title();
+        self.open_text_prompt(
+            "Unlock Encrypted Volume",
+            "Unlock & Mount",
+            "",
+            TextPromptKind::LuksUnlock {
+                device: vol.device,
+                label,
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub fn confirm_file_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ref picker) = self.file_picker else {
+            return;
+        };
+        let opts = picker.options.clone();
+        let active_dir = self.active_tab().and_then(|t| {
+            t.model
+                .active_pane_ref()
+                .location
+                .as_local_path()
+                .map(|p| p.to_path_buf())
+        });
+        let selected_entries: Vec<(PathBuf, bool)> = self
+            .active_tab()
+            .map(|t| {
+                let pane = t.model.active_pane_ref();
+                pane.selected_entries()
+                    .into_iter()
+                    .filter_map(|e| {
+                        e.location
+                            .as_local_path()
+                            .map(|p| (p.to_path_buf(), e.is_dir()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if opts.save {
+            let Some(dir) = active_dir else {
+                self.show_toast(
+                    "Navigate to a local folder to save.",
+                    ToastKind::Error,
+                    window,
+                    cx,
+                );
+                return;
+            };
+            let raw_name = picker
+                .save_input
+                .as_ref()
+                .map(|inp| inp.read(cx).value().to_string())
+                .unwrap_or_default();
+            let trimmed = raw_name.trim();
+            if trimmed.is_empty() {
+                self.show_toast("Enter a file name to save.", ToastKind::Error, window, cx);
+                return;
+            }
+            self.emit_file_picker_result(vec![dir.join(trimmed)]);
+            return;
+        }
+
+        if opts.directory {
+            let dirs: Vec<PathBuf> = selected_entries
+                .iter()
+                .filter(|(_, is_dir)| *is_dir)
+                .map(|(p, _)| p.clone())
+                .collect();
+            if !dirs.is_empty() {
+                let chosen = if opts.multiple {
+                    dirs
+                } else {
+                    vec![dirs[0].clone()]
+                };
+                self.emit_file_picker_result(chosen);
+            } else if let Some(dir) = active_dir {
+                self.emit_file_picker_result(vec![dir]);
+            } else {
+                self.show_toast("Select a local folder.", ToastKind::Error, window, cx);
+            }
+            return;
+        }
+
+        let files: Vec<PathBuf> = selected_entries
+            .into_iter()
+            .filter(|(_, is_dir)| !*is_dir)
+            .map(|(p, _)| p)
+            .collect();
+        if files.is_empty() {
+            self.show_toast("Select one or more files.", ToastKind::Error, window, cx);
+            return;
+        }
+        let chosen = if opts.multiple {
+            files
+        } else {
+            vec![files[0].clone()]
+        };
+        self.emit_file_picker_result(chosen);
+    }
+
+    fn emit_file_picker_result(&self, paths: Vec<PathBuf>) {
+        let output = paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Some(ref out_file) = self
+            .file_picker
+            .as_ref()
+            .and_then(|p| p.options.output_file.clone())
+        {
+            let _ = std::fs::write(out_file, format!("{output}\n"));
+        } else {
+            println!("{output}");
+        }
+        std::process::exit(0);
+    }
+
+    pub fn cancel_file_picker(&self) {
+        std::process::exit(1);
     }
 
     pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -5041,6 +5534,7 @@ impl Workspace {
 
     pub fn refresh_volumes(&mut self, cx: &mut Context<Self>) {
         self.volumes = list_volumes();
+        self.locked_luks_volumes = list_locked_luks_volumes();
         self.known_folders = list_known_folders();
         self.wsl_distros = list_wsl_distros();
         cx.notify();
@@ -5082,7 +5576,7 @@ impl Workspace {
         self.system_is_dark = system_prefers_dark_mode();
         if self.settings.theme == ThemePreset::FilesSystem {
             let p = self.palette();
-            apply_theme(p, cx);
+            apply_theme(p, &self.settings, cx);
             apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         }
         self.default_explorer_status = query_default_explorer_status();
@@ -5892,7 +6386,10 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("Compression task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished { result });
+            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
+                result,
+                retry_extract: None,
+            });
         });
     }
 
@@ -5991,6 +6488,9 @@ impl Workspace {
         );
 
         let tx = self.bg_tx.clone();
+        let retry_archive = archive_path.clone();
+        let retry_inner = inner_paths.clone();
+        let retry_dest = dest_dir.clone();
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
                 let count = if inner_paths.is_empty() {
@@ -6005,7 +6505,10 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("Extraction task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished { result });
+            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
+                result,
+                retry_extract: Some((retry_archive, retry_inner, retry_dest)),
+            });
         });
     }
 
@@ -6086,6 +6589,26 @@ impl Workspace {
         );
     }
 
+    pub fn open_archive_password_prompt(
+        &mut self,
+        archive_path: PathBuf,
+        retry: ArchivePasswordRetry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_text_prompt(
+            "Archive Password",
+            "Unlock",
+            "",
+            TextPromptKind::ArchivePassword {
+                archive_path,
+                retry,
+            },
+            window,
+            cx,
+        );
+    }
+
     fn open_text_prompt(
         &mut self,
         title: &'static str,
@@ -6096,8 +6619,12 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let initial_owned = initial.to_string();
+        let masked = kind.is_masked();
         let input = cx.new(|cx| {
             let mut state = InputState::new(window, cx);
+            if masked {
+                state = state.masked(true);
+            }
             state.set_value(initial_owned, window, cx);
             state
         });
@@ -6191,6 +6718,69 @@ impl Workspace {
                 });
                 return;
             }
+            TextPromptKind::ArchivePassword {
+                archive_path,
+                retry,
+            } => {
+                if value.is_empty() {
+                    self.show_toast("Password cannot be empty.", ToastKind::Error, window, cx);
+                    return;
+                }
+                set_archive_password(&archive_path, value);
+                self.close_modal(cx);
+                match retry {
+                    ArchivePasswordRetry::BrowsePane(side) => {
+                        self.refresh_pane(side, window, cx);
+                    }
+                    ArchivePasswordRetry::Extract {
+                        archive_path,
+                        inner_paths,
+                        dest_dir,
+                    } => {
+                        self.extract_archive_entries_into(
+                            archive_path,
+                            inner_paths,
+                            dest_dir,
+                            window,
+                            cx,
+                        );
+                    }
+                    ArchivePasswordRetry::Preview => {
+                        self.preview_location = None;
+                        self.sync_preview_for_selection(cx);
+                    }
+                }
+                self.focus_handle.focus(window, cx);
+                return;
+            }
+            TextPromptKind::LuksUnlock { device, label } => {
+                if value.is_empty() {
+                    self.show_toast("Passphrase cannot be empty.", ToastKind::Error, window, cx);
+                    return;
+                }
+                self.close_modal(cx);
+                self.show_toast(
+                    format!("Unlocking \"{label}\"..."),
+                    ToastKind::Info,
+                    window,
+                    cx,
+                );
+                let tx = self.bg_tx.clone();
+                let dev_for_ev = device.clone();
+                tokio_runtime().spawn(async move {
+                    let result = tokio::task::spawn_blocking(move || {
+                        unlock_and_mount_luks(&device, &value)
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
+                    let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished {
+                        device: dev_for_ev,
+                        result,
+                    });
+                });
+                self.focus_handle.focus(window, cx);
+                return;
+            }
             _ => {}
         }
 
@@ -6234,7 +6824,10 @@ impl Workspace {
                     )
                 })
             }
-            TextPromptKind::RemoteNewFolder { .. } | TextPromptKind::RemoteRename { .. } => {
+            TextPromptKind::RemoteNewFolder { .. }
+            | TextPromptKind::RemoteRename { .. }
+            | TextPromptKind::ArchivePassword { .. }
+            | TextPromptKind::LuksUnlock { .. } => {
                 unreachable!()
             }
         };
@@ -6365,7 +6958,9 @@ impl Workspace {
                             return;
                         }
                         TextPromptKind::RemoteNewFolder { .. }
-                        | TextPromptKind::RemoteRename { .. } => {}
+                        | TextPromptKind::RemoteRename { .. }
+                        | TextPromptKind::ArchivePassword { .. }
+                        | TextPromptKind::LuksUnlock { .. } => {}
                     }
                 }
                 self.show_toast(err, ToastKind::Error, window, cx);
@@ -6498,7 +7093,7 @@ impl Workspace {
         self.settings.theme = preset;
         let _ = self.settings.save();
         let p = self.palette();
-        apply_theme(p, cx);
+        apply_theme(p, &self.settings, cx);
         apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         self.broadcast_appearance_sync(cx);
         if self.settings.show_inspector || self.quicklook_open {
@@ -6511,7 +7106,7 @@ impl Workspace {
     pub fn set_accent(&mut self, preset: AccentPreset, cx: &mut Context<Self>) {
         self.settings.accent = preset;
         let _ = self.settings.save();
-        apply_theme(self.palette(), cx);
+        apply_theme(self.palette(), &self.settings, cx);
         self.broadcast_appearance_sync(cx);
         cx.notify();
     }
@@ -6528,9 +7123,149 @@ impl Workspace {
         self.settings.window_backdrop = backdrop;
         let _ = self.settings.save();
         let p = self.palette();
-        apply_theme(p, cx);
+        apply_theme(p, &self.settings, cx);
         apply_backdrop_to_window(window, backdrop, p.is_dark);
         self.broadcast_appearance_sync(cx);
+        cx.notify();
+    }
+
+    pub fn set_ui_scale_pct(
+        &mut self,
+        scale_pct: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clamped = scale_pct.clamp(75, 150);
+        if self.settings.ui_scale_pct == clamped {
+            return;
+        }
+        self.settings.ui_scale_pct = clamped;
+        let _ = self.settings.save();
+        let p = self.palette();
+        apply_theme(p, &self.settings, cx);
+        window.set_rem_size(px(effective_rem_size(&self.settings)));
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            let _ = bus.tx.unbounded_send(AppCommand::SyncUiScale(clamped));
+        }
+        cx.notify();
+    }
+
+    pub fn set_grid_item_size(&mut self, tile_px: u16, cx: &mut Context<Self>) {
+        let clamped = tile_px.clamp(80, 180);
+        if self.settings.grid_item_size == clamped {
+            return;
+        }
+        self.settings.grid_item_size = clamped;
+        let _ = self.settings.save();
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            let _ = bus.tx.unbounded_send(AppCommand::SyncGridItemSize(clamped));
+        }
+        cx.notify();
+    }
+
+    pub fn clear_custom_color_overrides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.theme_file = None;
+        self.settings.colors = ColorOverrides::default();
+        self.effective_colors = ColorOverrides::default();
+        self.theme_mode_override = None;
+        self.active_theme_name = None;
+        self.config_error = None;
+        let _ = self.settings.save();
+        let p = self.palette();
+        apply_theme(p, &self.settings, cx);
+        apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
+        self.request_config_reload(window, cx);
+        self.set_toast_simple("Cleared custom [colors] / theme_file", ToastKind::Info, cx);
+        cx.notify();
+    }
+
+    pub fn open_config_file(&mut self, cx: &mut Context<Self>) {
+        match self.settings.ensure_config_file_exists() {
+            Ok(path) => {
+                let editor = self.settings.editor_command.clone();
+                if open_in_editor(&path, &editor).is_err() && let Err(err) = open_item(&path) {
+                    self.set_toast_simple(
+                        format!("Failed to open config.toml: {err}"),
+                        ToastKind::Error,
+                        cx,
+                    );
+                }
+            }
+            Err(err) => {
+                self.set_toast_simple(err, ToastKind::Error, cx);
+            }
+        }
+    }
+
+    pub fn open_config_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = AppSettings::config_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        self.close_modal(cx);
+        self.open_new_tab(Location::local(dir), window, cx);
+    }
+
+    pub fn request_config_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            let _ = bus.tx.unbounded_send(AppCommand::ReloadConfigFromDisk);
+        } else {
+            let loaded = AppSettings::load_with_diagnostics();
+            self.apply_reloaded_config(loaded, window, cx);
+        }
+    }
+
+    /// Applies a live-reloaded `config.toml` + `theme_file` snapshot without disrupting open tabs.
+    /// If `config.toml` has a syntax error, retains the previous valid settings and shows a warning.
+    pub fn apply_reloaded_config(
+        &mut self,
+        loaded: ConfigLoadResult,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ref err) = loaded.error
+            && err.starts_with("config.toml:")
+        {
+            self.config_error = Some(err.clone());
+            self.set_toast_simple(
+                format!("Config syntax error (previous settings kept): {err}"),
+                ToastKind::Error,
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+
+        let prev_icon_theme = self.settings.icon_theme.clone();
+        let prev_icon_style = self.settings.icon_style;
+        self.system_is_dark = system_prefers_dark_mode();
+        self.settings = loaded.settings;
+        self.effective_colors = loaded.effective_colors;
+        self.theme_mode_override = loaded.theme_mode_override;
+        self.active_theme_name = loaded.theme_name;
+        self.config_error = loaded.error.clone();
+
+        let p = self.palette();
+        apply_theme(p, &self.settings, cx);
+        window.set_rem_size(px(effective_rem_size(&self.settings)));
+        apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
+
+        if prev_icon_theme != self.settings.icon_theme || prev_icon_style != self.settings.icon_style
+        {
+            set_linux_icon_theme(&self.settings.icon_theme);
+            self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
+            self.stale_gpu_images
+                .extend(self.system_icons.clear_and_drain_images());
+        }
+        self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
+        self.gtk_bookmarks = list_gtk_bookmarks();
+        if self.settings.show_inspector || self.quicklook_open {
+            self.preview_location = None;
+            self.sync_preview_for_selection(cx);
+        }
+        if let Some(err) = loaded.error {
+            self.set_toast_simple(err, ToastKind::Error, cx);
+        } else {
+            self.set_toast_simple("Reloaded config.toml", ToastKind::Info, cx);
+        }
         cx.notify();
     }
 
@@ -6553,7 +7288,7 @@ impl Workspace {
         let next = WindowBackdrop::clamp_opacity((min + rel * (max - min)).round() as u8);
         if self.settings.backdrop_opacity != next {
             self.settings.backdrop_opacity = next;
-            apply_theme(self.palette(), cx);
+            apply_theme(self.palette(), &self.settings, cx);
             cx.notify();
         }
     }
@@ -6578,9 +7313,216 @@ impl Workspace {
         if self.settings.backdrop_opacity != next {
             self.settings.backdrop_opacity = next;
             let _ = self.settings.save();
-            apply_theme(self.palette(), cx);
+            apply_theme(self.palette(), &self.settings, cx);
             self.broadcast_appearance_sync(cx);
             cx.notify();
+        }
+    }
+
+    pub fn all_custom_scripts(&self) -> Vec<CustomScript> {
+        let mut out = self.settings.scripts.clone();
+        for discovered in &self.discovered_scripts {
+            if !out
+                .iter()
+                .any(|existing| existing.command == discovered.command)
+            {
+                out.push(discovered.clone());
+            }
+        }
+        out
+    }
+
+    pub fn run_custom_script_action(
+        &mut self,
+        script: CustomScript,
+        working_dir: PathBuf,
+        selected_paths: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let term = self.settings.terminal_command.clone();
+        match run_custom_script(&script, &working_dir, &selected_paths, &term) {
+            Ok(()) => {
+                self.set_toast_simple(
+                    format!("Launched script \"{}\"", script.name),
+                    ToastKind::Info,
+                    cx,
+                );
+            }
+            Err(err) => {
+                self.set_toast_simple(err, ToastKind::Error, cx);
+            }
+        }
+    }
+
+    pub fn refresh_trash_items(&mut self, cx: &mut Context<Self>) {
+        self.trash_loading = true;
+        self.trash_error = None;
+        let tx = self.bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-trash-list".to_string())
+            .spawn(move || {
+                let res = list_trash_items();
+                let _ = tx.unbounded_send(BgEvent::TrashLoaded(res));
+            })
+            .ok();
+        cx.notify();
+    }
+
+    pub fn restore_trash_item(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        let tx = self.bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-trash-restore".to_string())
+            .spawn(move || {
+                let result = restore_trash_items(&[id]).map(|_| format!("Restored \"{name}\""));
+                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
+            })
+            .ok();
+        cx.notify();
+    }
+
+    pub fn restore_all_trash_action(&mut self, cx: &mut Context<Self>) {
+        let tx = self.bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-trash-restore-all".to_string())
+            .spawn(move || {
+                let result = restore_all_trash_items()
+                    .map(|n| format!("Restored {n} item(s) from Trash"));
+                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
+            })
+            .ok();
+        cx.notify();
+    }
+
+    pub fn purge_trash_item(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        let tx = self.bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-trash-purge".to_string())
+            .spawn(move || {
+                let result =
+                    purge_trash_items(&[id]).map(|_| format!("Permanently deleted \"{name}\""));
+                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
+            })
+            .ok();
+        cx.notify();
+    }
+
+    pub fn empty_trash_action(&mut self, cx: &mut Context<Self>) {
+        let tx = self.bg_tx.clone();
+        std::thread::Builder::new()
+            .name("texplorer-trash-empty".to_string())
+            .spawn(move || {
+                let result = empty_trash().map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
+                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
+            })
+            .ok();
+        cx.notify();
+    }
+
+    pub fn set_pane_group_by(&mut self, side: PaneSide, group_by: GroupBy, cx: &mut Context<Self>) {
+        if let Some(tab) = self.active_tab_mut() {
+            tab.model.pane_mut(side).set_group_by(group_by);
+            cx.notify();
+        }
+    }
+
+    pub fn cycle_pane_group_by(&mut self, side: PaneSide, cx: &mut Context<Self>) {
+        let next = self
+            .active_tab()
+            .map(|t| match t.model.pane(side).group_by {
+                GroupBy::None => GroupBy::Type,
+                GroupBy::Type => GroupBy::DateModified,
+                GroupBy::DateModified => GroupBy::None,
+            })
+            .unwrap_or(GroupBy::None);
+        self.set_pane_group_by(side, next, cx);
+    }
+
+    pub fn create_link_beside(
+        &mut self,
+        side: PaneSide,
+        target: PathBuf,
+        hardlink: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(parent) = target.parent() else {
+            return;
+        };
+        let suffix = if hardlink { "hardlink" } else { "symlink" };
+        let stem = target
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("link");
+        let ext = target.extension().and_then(|e| e.to_str());
+        let candidate_name = match ext {
+            Some(e) if !target.is_dir() => format!("{stem} - {suffix}.{e}"),
+            _ => format!("{stem} - {suffix}"),
+        };
+        let dest = unique_keep_both_path(&parent.join(candidate_name));
+        let res = if hardlink {
+            create_hardlink(&target, &dest)
+        } else {
+            create_symlink(&target, &dest)
+        };
+        match res {
+            Ok(()) => {
+                let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
+                self.set_toast_simple(
+                    format!("Created {kind_label} \"{}\"", dest.file_name().unwrap_or_default().to_string_lossy()),
+                    ToastKind::Info,
+                    cx,
+                );
+                self.refresh_pane(side, window, cx);
+            }
+            Err(err) => {
+                self.set_toast_simple(err, ToastKind::Error, cx);
+            }
+        }
+    }
+
+    pub fn paste_clipboard_as_links(
+        &mut self,
+        side: PaneSide,
+        dest_dir: PathBuf,
+        hardlink: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(Some(clip)) = get_clipboard_files() else {
+            self.set_toast_simple("Clipboard does not contain local files.", ToastKind::Error, cx);
+            return;
+        };
+        let mut created = 0usize;
+        let mut first_err = None;
+        for src in clip.paths {
+            let Some(name) = src.file_name() else {
+                continue;
+            };
+            let dest = unique_keep_both_path(&dest_dir.join(name));
+            let res = if hardlink {
+                create_hardlink(&src, &dest)
+            } else {
+                create_symlink(&src, &dest)
+            };
+            match res {
+                Ok(()) => created += 1,
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                }
+            }
+        }
+        if created > 0 {
+            let label = if hardlink { "hardlink" } else { "symlink" };
+            self.set_toast_simple(
+                format!("Created {created} {label}(s)"),
+                ToastKind::Info,
+                cx,
+            );
+            self.refresh_pane(side, window, cx);
+        } else if let Some(err) = first_err {
+            self.set_toast_simple(err, ToastKind::Error, cx);
         }
     }
 
@@ -7069,10 +8011,10 @@ impl Workspace {
         };
 
         let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. Home NAS or Prod VPS"));
-        let host_placeholder = if protocol == NetworkProtocol::Smb {
-            r"\\192.168.1.50\Shared"
-        } else {
-            "192.168.1.50 or server.example.com"
+        let host_placeholder = match protocol {
+            NetworkProtocol::Smb => r"\\192.168.1.50\Shared",
+            NetworkProtocol::WebDav => "https://cloud.example.com/dav",
+            _ => "192.168.1.50 or server.example.com",
         };
         let host_input = cx.new(|cx| InputState::new(window, cx).placeholder(host_placeholder));
         let port_input = cx.new(|cx| InputState::new(window, cx).placeholder("22"));
@@ -7588,7 +8530,10 @@ impl Workspace {
                     });
                 });
             }
-            NetworkProtocol::Sftp | NetworkProtocol::Ftp | NetworkProtocol::Ftps => {
+            NetworkProtocol::Sftp
+            | NetworkProtocol::Ftp
+            | NetworkProtocol::Ftps
+            | NetworkProtocol::WebDav => {
                 let target = Location::remote(
                     conn.id,
                     conn.display_name(),
@@ -9404,6 +10349,14 @@ impl Render for Workspace {
             .relative()
             .bg(p.window_bg())
             .text_color(solid(p.text_primary))
+            .when_some(
+                self.settings
+                    .font_family
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                |el, font| el.font_family(SharedString::from(font.to_string())),
+            )
             .overflow_hidden()
             .on_key_down(cx.listener(Self::handle_key_down))
             .on_drag_move::<DraggedEntries>(cx.listener(Self::handle_entries_drag_move))
@@ -9818,6 +10771,92 @@ impl Render for Workspace {
             .child(render_header(self, window, cx))
             // Edge-to-edge split body
             .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+            // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
+            .when_some(self.file_picker.as_ref(), |el, picker| {
+                let confirm_label: &'static str = if picker.options.save {
+                    "Save"
+                } else if picker.options.directory {
+                    "Select Folder"
+                } else {
+                    "Open"
+                };
+                let title_hint: SharedString = picker
+                    .options
+                    .title
+                    .clone()
+                    .unwrap_or_else(|| {
+                        if picker.options.save {
+                            "Save File".to_string()
+                        } else if picker.options.directory {
+                            "Choose Folder".to_string()
+                        } else if picker.options.multiple {
+                            "Choose Files".to_string()
+                        } else {
+                            "Choose File".to_string()
+                        }
+                    })
+                    .into();
+                el.child(
+                    h_flex()
+                        .id("file-picker-bar")
+                        .w_full()
+                        .h(px(46.))
+                        .px_3p5()
+                        .gap_3()
+                        .items_center()
+                        .justify_between()
+                        .bg(solid(p.bg_elevated))
+                        .border_t_1()
+                        .border_color(solid(p.border))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(solid(p.text_primary))
+                                .child(title_hint),
+                        )
+                        .when_some(picker.save_input.as_ref(), |bar, inp| {
+                            bar.child(
+                                div()
+                                    .flex_1()
+                                    .max_w(px(420.))
+                                    .h(px(30.))
+                                    .px_2()
+                                    .rounded(px(RADIUS_ROW))
+                                    .bg(solid(p.bg_base))
+                                    .border_1()
+                                    .border_color(solid(p.border))
+                                    .child(
+                                        Input::new(inp)
+                                            .with_size(Size::Small)
+                                            .appearance(false),
+                                    ),
+                            )
+                        })
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Button::new("picker-cancel")
+                                        .with_size(Size::Small)
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, _| {
+                                            this.cancel_file_picker();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("picker-confirm")
+                                        .with_size(Size::Small)
+                                        .primary()
+                                        .label(confirm_label)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.confirm_file_picker(window, cx);
+                                        })),
+                                ),
+                        ),
+                )
+            })
             // Bottom-right floating transfer queue drawer
             .when(has_transfers, |el| el.child(render_transfer_drawer(self, cx)))
             // Floating P2P incoming confirmations and live P2P transfer progress

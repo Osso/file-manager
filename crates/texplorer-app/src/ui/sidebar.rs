@@ -83,6 +83,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
         .unwrap_or(Location::Home);
 
     let is_home = current_loc == Location::Home;
+    let is_trash = current_loc == Location::Trash;
     let visible_quick_access: Vec<_> = ws
         .settings
         .ordered_quick_access(&ws.known_folders)
@@ -198,6 +199,52 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                                 .font_semibold()
                                 .text_color(solid(p.text_primary))
                                 .child("Home"),
+                        ),
+                )
+                // Trash / Recycle Bin shortcut
+                .child(
+                    div()
+                        .id("sb-trash")
+                        .w_full()
+                        .h(px(34.))
+                        .px_2p5()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .rounded(px(RADIUS_CONTROL))
+                        .cursor_pointer()
+                        .bg(if is_trash {
+                            p.card_hover_bg()
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .border_1()
+                        .border_color(if is_trash {
+                            p.border_cut()
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .hover(move |s| s.bg(p.hover_bg()))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.navigate_active_pane(Location::Trash, window, cx);
+                        }))
+                        .child(Icon::new(LucideIcon::Trash).xsmall().text_color(
+                            if is_trash {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_secondary)
+                            },
+                        ))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(solid(p.text_primary))
+                                .child(if cfg!(target_os = "windows") {
+                                    "Recycle Bin"
+                                } else {
+                                    "Trash"
+                                }),
                         ),
                 )
                 .children(ordered_sections),
@@ -469,6 +516,85 @@ fn render_pinned_section(
                             )
                     }),
             )
+            .when(ws.settings.sync_gtk_bookmarks && !ws.gtk_bookmarks.is_empty(), |el| {
+                let extra_gtk: Vec<(String, PathBuf)> = ws
+                    .gtk_bookmarks
+                    .iter()
+                    .filter(|(_, p)| !ws.settings.pinned_folders.contains(p))
+                    .cloned()
+                    .collect();
+                el.children(extra_gtk.into_iter().enumerate().map(|(gi, (label, path))| {
+                    let target = Location::local(&path);
+                    let active = *current_loc == target;
+                    let name: SharedString = label.into();
+                    let path_open = path.clone();
+                    let path_mid = path;
+
+                    h_flex()
+                        .id(("sb-gtk-bm", gi))
+                        .w_full()
+                        .h(px(32.))
+                        .px_2p5()
+                        .gap_2()
+                        .items_center()
+                        .rounded(px(RADIUS_CONTROL))
+                        .cursor_pointer()
+                        .bg(if active {
+                            solid(p.bg_elevated)
+                        } else {
+                            gpui_kit::transparent_black()
+                        })
+                        .hover(move |s| s.bg(p.hover_bg()))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                this.navigate_active_pane(
+                                    Location::local(&path_open),
+                                    window,
+                                    cx,
+                                );
+                            }),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Middle,
+                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                let loc = Location::local(&path_mid);
+                                if this.settings.show_tabs {
+                                    this.open_new_tab(loc, window, cx);
+                                } else {
+                                    this.navigate_active_pane(loc, window, cx);
+                                }
+                            }),
+                        )
+                        .child(Icon::new(LucideIcon::Folder).xsmall().text_color(if active {
+                            solid(p.accent_primary)
+                        } else {
+                            solid(p.text_muted)
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(if active {
+                                    solid(p.text_primary)
+                                } else {
+                                    solid(p.text_secondary)
+                                })
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .px_1()
+                                .rounded(px(3.))
+                                .bg(solid(p.bg_surface))
+                                .text_size(px(9.))
+                                .text_color(solid(p.text_muted))
+                                .child("GTK"),
+                        )
+                }))
+            })
         })
 }
 
@@ -598,6 +724,49 @@ fn render_drives_section(
                                             .bg(solid(bar_hex)),
                                     ),
                             ),
+                    )
+            }))
+            .children(ws.locked_luks_volumes.iter().enumerate().map(|(i, luks)| {
+                let title: SharedString = luks.display_title().into();
+                let luks_click = luks.clone();
+                h_flex()
+                    .id(("sb-luks", i))
+                    .w_full()
+                    .h(px(30.))
+                    .px_2p5()
+                    .gap_2()
+                    .items_center()
+                    .rounded(px(RADIUS_CONTROL))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.hover_bg()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            this.open_luks_unlock_prompt(luks_click.clone(), window, cx);
+                        }),
+                    )
+                    .child(
+                        Icon::new(LucideIcon::Lock)
+                            .xsmall()
+                            .text_color(solid(p.status_warning)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(solid(p.text_secondary))
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .px_1()
+                            .rounded(px(3.))
+                            .bg(soft_tint(p.status_warning, 0.16))
+                            .text_color(solid(p.status_warning))
+                            .text_size(px(9.))
+                            .child("LUKS"),
                     )
             }))
         })
@@ -851,6 +1020,7 @@ fn render_network_connection_row(
         NetworkProtocol::Sftp => LucideIcon::Server,
         NetworkProtocol::Ftp => LucideIcon::Globe,
         NetworkProtocol::Ftps => LucideIcon::Lock,
+        NetworkProtocol::WebDav => LucideIcon::Globe,
     };
     let label: SharedString = conn.display_name().into();
     let badge = conn.protocol.short_badge();

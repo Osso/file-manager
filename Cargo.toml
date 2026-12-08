@@ -52,17 +52,19 @@ russh = { version = "0.65", default-features = false, features = ["flate2", "rin
 russh-sftp = "4.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sevenz-rust = "0.6"
+sevenz-rust = { version = "0.6", features = ["aes256"] }
 sha2 = "0.10"
 smallvec = "1.15"
 suppaftp = { version = "13.0", features = ["native-tls"] }
 tar = "0.4"
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util", "net"] }
+toml = "0.8"
+toml_edit = "0.22"
 trash = "5.2"
 uuid = { version = "1.0", features = ["v4", "serde"] }
 windows = "0.58"
 windows-sys = "0.59"
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+zip = { version = "2.2", default-features = false, features = ["deflate", "aes-crypto"] }
 
 # Optimize dependencies in dev builds so GPUI layout (taffy) and GPU rendering
 # run at full frame rate during `cargo run`, while keeping app rebuilds fast.

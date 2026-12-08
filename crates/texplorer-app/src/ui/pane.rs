@@ -10,7 +10,7 @@ use gpui_kit::{
     },
     div, prelude::*, px,
 };
-use texplorer_core::{Location, PaneSide, ViewMode};
+use texplorer_core::{GroupBy, Location, PaneSide, ViewMode};
 
 use crate::theme::{
     Palette, RADIUS_CONTROL, RADIUS_ROW, format_size, full_hit_input, path_tooltip, soft_tint,
@@ -18,7 +18,7 @@ use crate::theme::{
 };
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
-    render_compact_view, render_details_view, render_grid_view, render_home_view,
+    render_compact_view, render_details_view, render_grid_view, render_home_view, render_trash_view,
 };
 use crate::ui::workspace::Workspace;
 
@@ -43,10 +43,12 @@ pub fn render_pane(
     let can_forward = model.can_go_forward();
     let can_up = model.can_go_up();
     let view_mode = model.view_mode;
+    let group_by = model.group_by;
     let show_hidden = model.show_hidden;
     let is_home = model.location == Location::Home;
     let is_disk_analyzer = model.location == Location::DiskAnalyzer;
-    let is_special_view = is_home || is_disk_analyzer;
+    let is_trash = model.location == Location::Trash;
+    let is_special_view = is_home || is_disk_analyzer || is_trash;
     let total_visible = model.filtered_indices.len();
     let selected_count = model.selection.len();
     let selected_bytes = model.selected_bytes;
@@ -223,6 +225,8 @@ pub fn render_pane(
         render_home_view(ws, side, cx).into_any_element()
     } else if is_disk_analyzer {
         render_disk_analyzer(ws, side, cx).into_any_element()
+    } else if is_trash {
+        render_trash_view(ws, side, cx).into_any_element()
     } else {
         match view_mode {
             ViewMode::Details => render_details_view(ws, side, cx).into_any_element(),
@@ -434,6 +438,47 @@ pub fn render_pane(
                                 p,
                                 cx,
                             )),
+                    )
+                    .child(
+                        div()
+                            .id((side_tag, 106usize))
+                            .h(px(26.))
+                            .px_2()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(RADIUS_CONTROL))
+                            .cursor_pointer()
+                            .bg(if group_by != GroupBy::None {
+                                soft_tint(p.accent_primary, 0.14)
+                            } else {
+                                gpui_kit::transparent_black()
+                            })
+                            .border_1()
+                            .border_color(if group_by != GroupBy::None {
+                                solid(p.accent_primary)
+                            } else {
+                                p.border_cut()
+                            })
+                            .text_size(px(11.))
+                            .font_medium()
+                            .text_color(if group_by != GroupBy::None {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_secondary)
+                            })
+                            .hover(move |s| {
+                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.cycle_pane_group_by(side, cx);
+                            }))
+                            .child(match group_by {
+                                GroupBy::None => "Group",
+                                GroupBy::Type => "Type",
+                                GroupBy::DateModified => "Date",
+                            }),
                     )
                     .child(
                         div()

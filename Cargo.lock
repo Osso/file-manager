@@ -779,7 +779,7 @@ dependencies = [
  "arrayvec",
  "cc",
  "cfg-if",
- "constant_time_eq",
+ "constant_time_eq 0.4.2",
  "cpufeatures 0.3.1",
 ]
 
@@ -1222,6 +1222,12 @@ dependencies = [
  "getrandom 0.4.3",
  "tiny-keccak",
 ]
+
+[[package]]
+name = "constant_time_eq"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6"
 
 [[package]]
 name = "constant_time_eq"
@@ -8080,13 +8086,16 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26482cf1ecce4540dc782fc70019eba89ffc4d87b3717eb5ec524b5db6fdefef"
 dependencies = [
+ "aes 0.8.4",
  "bit-set 0.6.0",
  "byteorder",
+ "cbc 0.1.2",
  "crc",
  "filetime_creation",
  "js-sys",
  "lzma-rust",
  "nt-time",
+ "rand 0.8.8",
  "sha2 0.10.9",
  "wasm-bindgen",
 ]
@@ -8834,6 +8843,8 @@ dependencies = [
  "dirs 6.0.0",
  "serde",
  "serde_json",
+ "toml 0.8.23",
+ "toml_edit 0.22.27",
  "uuid",
 ]
 
@@ -8868,6 +8879,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "iroh",
+ "reqwest",
  "russh",
  "russh-sftp",
  "serde",
@@ -8895,8 +8907,10 @@ name = "texplorer-platform"
 version = "1.0.0"
 dependencies = [
  "dirs 6.0.0",
+ "image",
  "keyring",
  "libc",
+ "md-5",
  "notify",
  "rfd",
  "serde",
@@ -11602,12 +11616,19 @@ version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1dcb24d0152526ae49b9b96c1dcf71850ca1e0b882e4e28ed898a93c41334744"
 dependencies = [
+ "aes 0.8.4",
  "arbitrary",
+ "constant_time_eq 0.3.1",
  "crc32fast",
  "crossbeam-utils",
  "flate2",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
  "indexmap",
  "memchr",
+ "pbkdf2 0.12.2",
+ "sha1 0.10.7",
+ "zeroize",
  "zopfli",
 ]
 

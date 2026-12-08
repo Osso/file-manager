@@ -17,6 +17,7 @@ Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Ele
 [Download Latest Release](https://github.com/Textic/TExplorer/releases/latest) ·
 [Why TExplorer?](#why-texplorer) ·
 [Features](#features) ·
+[Configuration (`config.toml`)](#configuration-configtoml) ·
 [Installation](#installation) ·
 [Shortcuts](#keyboard-shortcuts) ·
 [Architecture](#architecture) ·
@@ -68,8 +69,8 @@ Instead of juggling your default file manager, a separate FTP/SFTP client, a LAN
 
 | What you want to do | How TExplorer handles it |
 | :--- | :--- |
-| **1. Replace your file manager with something fast & modern** | GPU-rendered **GPUI (DirectX 12 on Windows, Vulkan on Linux)** at 60–144 FPS, tabs & dual-pane split (`Ctrl+\` / `F3`), 100k+ item virtualization, **QuickLook** (`Space`), native OS integration (Windows shell icons, OLE drag-and-drop, Acrylic/Mica backdrops & reversible `Win+E` on Windows; Wayland/X11, XDG Portals, Secret Service keyring & `inotify` on Linux). |
-| **2. Transfer files across PCs, LAN, Internet, or servers** | Built-in **end-to-end encrypted P2P** (`iroh` QUIC) with automatic LAN peer discovery + Internet share tickets (live speed & ETA), native **SMB** *(Windows)*, **SFTP** (auto `~/.ssh` keys + optional `sudo` root elevation), **FTP & FTPS**, plus a `1 MiB` streaming async copy/move queue with conflict resolution and Undo/Redo. |
+| **1. Replace your file manager with something fast & modern** | GPU-rendered **GPUI (DirectX 12 on Windows, Vulkan on Linux)** at 60–144 FPS, tabs & dual-pane split (`Ctrl+\` / `F3`), 100k+ item virtualization, **Type / Date Modified grouping**, in-app **Trash / Recycle Bin** view with restore & empty, **QuickLook** (`Space`), live-reloaded **`config.toml`** + custom color palettes, and native OS integration on both Windows and Linux. |
+| **2. Transfer files across PCs, LAN, Internet, or servers** | Built-in **end-to-end encrypted P2P** (`iroh` QUIC) with automatic LAN peer discovery + Internet share tickets (live speed & ETA), native **SMB** (Win32 WNet on Windows, GVFS `gio mount` on Linux), **SFTP** (auto `~/.ssh` keys + optional `sudo` root elevation), **FTP / FTPS**, and **WebDAV** (Nextcloud, OwnCloud, Apache/Nginx), plus a `1 MiB` streaming async copy/move queue with conflict resolution and Undo/Redo. |
 | **3. Find huge files & reclaim disk space fast** | Built-in **Disk Space Analyzer** (hybrid `$MFT`/Win32 scanner on Windows, parallel `statvfs`/`st_blocks` scanner on Linux, interactive GPU **Treemap**, `Tree` / `Top Files` / `Extensions` views, real physical `Allocated` size, `Free Space` & `Capacity` columns) paired with **Global Search** (`Ctrl+K`, e.g. `size:>500mb ext:mp4;iso`). |
 
 ---
@@ -79,19 +80,20 @@ Instead of juggling your default file manager, a separate FTP/SFTP client, a LAN
 ### 1. Fast, Modern Cross-Platform File Explorer (Windows & Linux)
 - **GPU-Accelerated GPUI Renderer:** Smooth 60–144 FPS rendering (DirectX 12 on Windows, Vulkan on Linux Wayland/X11) with `1px` surface dividers, custom frameless titlebar, and zero Electron/WebView overhead.
 - **Instant Launch & Single-Process Multi-Window:** Reuses a single warm process via Named Pipes (Windows) or Unix Domain Sockets (Linux); on Windows, optional hide-to-tray (`Keep running in background`) and logon pre-warm (`--background`) make `Win+E` open in milliseconds while freeing GPU textures when hidden.
-- **Themes, Accents & Optional Windows Backdrops:** Automatic **System (Files)**, **Files Dark**, **Files Light**, and **Obsidian Dark** themes with selectable accents (*Files Blue*, *Files Cobalt*, *Files Mint*, *Obsidian Emerald*, *Obsidian Violet*, *Obsidian Mono*), plus optional **Acrylic**, **Mica**, **Mica Alt**, and **Transparent** window backdrops on Windows with a smooth **0%–100% Surface Opacity** drag slider.
-- **Virtualized High-Scale Lists:** Engineered for **100,000+ items** with off-thread sorting, zero-allocation live filtering, `O(1)` status bar totals, resizable/responsive Details columns, rubber-band marquee selection, and **Details / Grid / Compact** view modes.
+- **Themes, Accents, Live-Reload `config.toml` & Optional Windows Backdrops:** Automatic **System (Files)**, **Files Dark**, **Files Light**, and **Obsidian Dark** themes, full 29-token **`[colors]`** hex overrides, external **`theme_file`** palettes (Catppuccin, Gruvbox, Rose Pine, `pywal`, `matugen`), configurable fonts/radii/UI scale/grid tile size with instant live reload, plus optional **Acrylic**, **Mica**, **Mica Alt**, and **Transparent** window backdrops on Windows with a smooth **0%–100% Surface Opacity** drag slider.
+- **Virtualized High-Scale Lists & Grouping:** Engineered for **100,000+ items** with off-thread sorting, zero-allocation live filtering, `O(1)` status bar totals, resizable/responsive Details columns, rubber-band marquee selection, **Details / Grid / Compact** view modes, and **Type / Date Modified grouping** across Details and Grid views.
+- **In-App Trash / Recycle Bin & Links:** Dedicated **Trash / Recycle Bin** view right in the sidebar to inspect deleted items, restore individual or all items, purge selectively, or empty trash — plus native **Symlink** and **Hardlink** creation (`Create Symlink`, `Create Hardlink`, `Paste as Symlink/Hardlink`).
 - **Tabs, Dual-Pane Split & Session Restore:** Scrollable tabs (`Ctrl+T` / `Ctrl+W`), independent per-tab Dual-Pane split (`Ctrl+\` or `F3`), live window-size inheritance for new windows, and automatic restoration of tabs, splits, and multi-monitor window bounds on startup.
 - **Native OS Integration (Windows & Linux):**
   - **Windows:** Real Windows shell icons (or **Minimal** vector icons), bidirectional Windows OLE drag-and-drop (WinRAR, 7-Zip, Explorer, Chrome, Discord, VS Code), native `CF_HDROP` clipboard, COM STA thumbnails, automatic UAC elevation fallback (`IFileOperation`), on-demand Windows context menu (`Shift+Right Click`), WSL distro detection, and reversible per-user `HKCU` Default File Manager & `Win+E` registration.
-  - **Linux (`x86_64`):** Native Wayland & X11 Vulkan rendering, `/proc/mounts` + `statvfs` volume discovery and drive usage, `inotify` live directory watching, **XDG Desktop Portal** native file/folder pickers, **Secret Service** keyring credential storage (GNOME Keyring / KWallet), Unix domain socket single-instance IPC, `/proc/<pid>/fd` open-file lock inspection, and FreeDesktop terminal/trash/file-manager integration.
+  - **Linux (`x86_64`):** Native Wayland & X11 Vulkan rendering, Freedesktop **icon theme** support (`Papirus`, `Tela`, `Adwaita`, `Breeze`, `index.theme` inheritance) & `~/.cache/thumbnails`, shared **GTK3/GTK4 bookmarks**, `.desktop` + `mimeapps.list` **Open With** picker, `/proc/mounts` + `statvfs` volume discovery, **LUKS encrypted volume unlock & mount** (`lsblk` + `udisksctl`), **SMB** via GVFS (`gio mount`), `inotify` live directory watching, **Secret Service** keyring credential storage, Unix domain socket single-instance IPC, `/proc/<pid>/fd` open-file lock inspection, and **XDG Desktop Portal File Picker** mode (`--file-picker` / `--save-picker` / `--directory`, see [`packaging/linux/README-portal.md`](packaging/linux/README-portal.md)).
 - **Universal QuickLook (`Space`) & Live Inspector (`Alt+P`):**
-  - **Code, Images, Archives & Diagnostics:** Syntax-highlighted source code, rendered Markdown, live preview of files inside `.zip`/`.7z`/`.tar`/`.tar.gz` archives without extracting, multi-frame **GIF & WebP** animations, open-file lock detection (Windows Restart Manager / Linux `/proc/<pid>/fd`), and streaming **SHA-256 & MD5** checksum verification.
-  - **Native PDF & Video *(Windows)*:** Zero-dependency WinRT `Windows.Data.Pdf` multi-page PDF viewer (`←`/`→`, zoom `Fit`–`200%`) and hardware-friendly Media Foundation video playback (`K` / `M`, scrubbing).
+  - **Code, Images, Archives & Diagnostics:** Syntax-highlighted source code, rendered Markdown, live preview of files inside `.zip`/`.7z`/`.tar`/`.tar.gz` archives (with password unlock prompts for encrypted archives), multi-frame **GIF & WebP** animations, open-file lock detection (Windows Restart Manager / Linux `/proc/<pid>/fd`), and streaming **SHA-256 & MD5** checksum verification.
+  - **Native PDF & Video (Windows & Linux):** Multi-page PDF viewer (`←`/`→`, zoom `Fit`–`200%`) and inline video playback (`K` / `M`, scrubbing) powered by WinRT `Windows.Data.Pdf` + Media Foundation on Windows, and `pdftoppm`/`mutool` + `ffmpeg`/`ffprobe` on Linux.
 
 ### 2. File Transfers: Encrypted P2P (`LAN` + `Internet`), Network Drives & Async Queue
 - **End-to-End Encrypted P2P (`iroh` QUIC):** Send and receive files or entire folders over **LAN (automatic local peer discovery)** or **Internet (encrypted share tickets)** directly from TExplorer — with real-time transfer throughput, ETA, and native file/folder pickers.
-- **SMB, SFTP, FTP & FTPS Clients:**
+- **SMB, SFTP, FTP, FTPS & WebDAV Clients:**
   - Save and browse remote servers and Windows shared folders directly from the `Network` sidebar with a **live green connected status dot** across every protocol (including passive local SMB session detection via `WNetOpenEnumW`).
   - **Instant `<1 ms` view switching** into SMB/remote folders (directory watchers and network I/O run strictly off the UI thread).
   - **Clean Force Disconnect:** Right-click any active connection in `Network` — or the folder background inside any SMB share — to release watchers, leave open share tabs, and flush both `\\server\share` and `\\server\IPC$`.
@@ -110,10 +112,70 @@ Instead of juggling your default file manager, a separate FTP/SFTP client, a LAN
   - **Zero-Config Parallel Fallback:** Automatically switches to multi-threaded `rayon` traversal when the service is not installed or on non-NTFS / network drives.
 
 ### 4. Power-User Toolkit
-- **Transparent Archive VFS:** Browse `.zip`, `.7z`, `.tar`, and `.tar.gz`/`.tgz` as normal folders, drag items out to extract, or compress selections to `.zip`.
+- **Transparent Archive VFS (with Encrypted Archive Unlock):** Browse `.zip`, `.7z`, `.tar`, and `.tar.gz`/`.tgz` as normal folders, preview or drag items out to extract, compress selections to `.zip`, and unlock password-protected AES `.zip` / `.7z` archives via an in-memory password prompt.
+- **Custom Context-Menu Scripts:** Define `[[scripts]]` in `config.toml` (with `{dir}`, `{first}`, `{files}` placeholders, extension/target filters, and `TEXPLORER_DIR`/`TEXPLORER_SELECTED` env vars) or drop executable scripts into `<config_dir>/scripts/`.
 - **Bulk Rename (`Ctrl+Shift+R`):** Literal or Regex (`$1`, `$2`) replacement, templates (`{name}`, `{ext}`, `{n:03}`, `{date}`), casing rules, collision detection, and atomic execution with full **Undo/Redo**.
 - **Group into New Folder:** Select multiple files/folders and wrap them cleanly into a new directory with full **Undo/Redo** support.
 - **Command Palette (`Ctrl+Shift+P`):** Keyboard launcher for navigation, Disk Space Analyzer, layouts, archives, themes, services, and tools.
+
+---
+
+## Configuration (`config.toml`)
+
+TExplorer stores all settings in a human-friendly, comment-preserving **TOML** file with **instant live reload** — edit it in Neovim/VS Code or regenerate a palette with `pywal` / `matugen` and every open TExplorer window updates immediately without restarting:
+
+- **Linux:** `~/.config/texplorer/config.toml` (respects `$XDG_CONFIG_HOME`)
+- **Windows:** `%APPDATA%\TExplorer\config.toml`
+- **External Themes:** `<config_dir>/themes/<name>.toml` (or any absolute path via `theme_file`)
+- **Auto-discovered Scripts:** `<config_dir>/scripts/`
+
+*(Existing `settings.json` installations migrate automatically on first launch.)*
+
+```toml
+[appearance]
+theme = "files_dark"              # system | files_dark | files_light | obsidian_dark
+accent = "files_blue"             # files_blue | files_cobalt | files_mint | obsidian_emerald | obsidian_violet | obsidian_mono
+theme_file = "catppuccin-mocha.toml"  # Optional external theme in themes/ or absolute path (pywal/matugen compatible)
+icon_style = "system"             # system | minimal
+icon_theme = "Papirus-Dark"       # Linux Freedesktop icon theme ("auto" reads GTK/KDE settings)
+font_family = "Inter"
+mono_font_family = "JetBrains Mono"
+font_size_px = 14
+ui_scale_pct = 100                # 75..150
+grid_item_size = 112              # 80..180
+radius = 6
+row_radius = 6
+
+[colors]
+# Override any of the 29 semantic UI color tokens directly with hex values:
+bg_base = "#1e1e2e"
+bg_surface = "#181825"
+bg_elevated = "#313244"
+accent = "#89b4fa"
+text_primary = "#cdd6f4"
+
+[layout]
+default_view_mode = "details"     # details | grid | compact
+default_group_by = "none"         # none | type | date_modified
+show_sidebar = true
+show_inspector = true
+
+[behavior]
+sync_gtk_bookmarks = true         # Show GTK3/GTK4 bookmarks in Pinned sidebar (Linux)
+
+[tools]
+terminal_command = "kitty"
+editor_command = "nvim"
+
+[[scripts]]
+name = "Convert to WebP"
+command = "cwebp"
+args = ["-q", "85", "{first}", "-o", "{first}.webp"]
+extensions = ["png", "jpg", "jpeg"]
+target = "files"
+```
+
+Open **Settings → Appearance → Open `config.toml`** at any time to edit your configuration or reload it on demand.
 
 ---
 
@@ -263,7 +325,7 @@ TExplorer is organized as a modular **9-crate Rust workspace**:
 | [`texplorer-disk`](crates/texplorer-disk) | Arena-backed `DiskTree` with instant bottom-up rollups, GPU squarified `TreemapLayout`, and hybrid `$MFT`/Win32 (Windows) + parallel `statvfs`/`st_blocks` (Linux) scanner |
 | [`texplorer-platform`](crates/texplorer-platform) | Cross-platform OS layer — **Windows:** Acrylic/Mica backdrops, Win32 System Tray, WinRT PDF, Media Foundation video, OLE drag & drop, COM thumbnails, SMB WNet, Credential Manager, Restart Manager locks, Named Pipe IPC, `Win+E` hook; **Linux:** `/proc/mounts` + `statvfs` drives, `inotify` watcher, XDG Portal dialogs, Secret Service keyring, Unix domain socket IPC, `/proc/<pid>/fd` locks, FreeDesktop launch/reveal |
 | [`texplorer-vfs`](crates/texplorer-vfs) | Local & archive virtual filesystem (`.zip`, `.7z`, `.tar`, `.tar.gz`), parallel search fallback, recursive folder sizes, and streaming `SHA-256`/`MD5` hashing |
-| [`texplorer-net`](crates/texplorer-net) | SFTP (`russh-sftp` + `~/.ssh/config`), FTP/FTPS (`suppaftp`), and end-to-end encrypted LAN/Internet P2P (`iroh` QUIC) |
+| [`texplorer-net`](crates/texplorer-net) | SFTP (`russh-sftp` + `~/.ssh/config`), FTP/FTPS (`suppaftp`), WebDAV (`reqwest`), and end-to-end encrypted LAN/Internet P2P (`iroh` QUIC) |
 | [`texplorer-ops`](crates/texplorer-ops) | Async streaming copy/move transfer queue, conflict resolution, atomic Bulk Rename, and Undo/Redo history |
 | [`texplorer-mft`](crates/texplorer-mft) | Read-only NTFS `$MFT` parser (with real physical allocated/sparse/compressed/WOF sizes), USN Change Journal live watcher, Everything-style query engine, and Named Pipe IPC protocol |
 | [`texplorer-service`](crates/texplorer-service) | Optional read-only Windows background service hosting the live in-RAM NTFS `$MFT` index |
@@ -277,6 +339,8 @@ TExplorer is organized as a modular **9-crate Rust workspace**:
 | `texplorer <path>` | Open folder in running instance (or start a new window) |
 | `texplorer --select <file>` | Open parent folder and highlight `<file>` |
 | `texplorer --new-window` (`-n`) | Open a new window (reuses the running process) |
+| `texplorer --file-picker [--multiple] [--directory] [--output-file <path>] [dir]` | Open as an isolated Open File / Folder Picker dialog (for XDG Desktop Portal / CLI integration) |
+| `texplorer --save-picker [--initial-name <name>] [--output-file <path>] [dir]` | Open as an isolated Save File Picker dialog |
 | `texplorer --background` | *(Windows)* Start pre-warmed in the System Tray with zero visible window (Instant Launch) |
 | `texplorer --enable-default-explorer` | *(Windows)* Register TExplorer as default per-user file manager (`HKCU`) |
 | `texplorer --enable-default-explorer-win-e` | *(Windows)* Register as default file manager and intercept `Win+E` |

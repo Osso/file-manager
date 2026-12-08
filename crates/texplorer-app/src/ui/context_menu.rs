@@ -7,8 +7,8 @@ use gpui_kit::{
     div, prelude::*, px,
 };
 use texplorer_core::{
-    FileEntry, KnownFolder, KnownFolderKind, Location, NetworkConnection, NetworkProtocol,
-    PaneSide, SidebarSection, VolumeInfo, smb_path_matches_share, smb_share_root,
+    CustomScript, FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, NetworkConnection,
+    NetworkProtocol, PaneSide, SidebarSection, VolumeInfo, smb_path_matches_share, smb_share_root,
 };
 use texplorer_disk::{DiskScanTarget, NodeId};
 use uuid::Uuid;
@@ -80,6 +80,11 @@ enum MenuAction {
     CutSelected(PaneSide),
     CopySelected(PaneSide),
     PasteInto(PathBuf),
+    PasteAsSymlink(PaneSide, PathBuf),
+    PasteAsHardlink(PaneSide, PathBuf),
+    CreateSymlinkHere(PaneSide, PathBuf),
+    CreateHardlinkHere(PaneSide, PathBuf),
+    SetGroupBy(PaneSide, GroupBy),
     RenameEntry(PaneSide, PathBuf, String),
     BulkRename(PaneSide),
     CompressToZip(PaneSide),
@@ -94,6 +99,7 @@ enum MenuAction {
     CopyPaths(Vec<PathBuf>),
     OpenTerminal(PathBuf),
     OpenEditor(PathBuf),
+    RunCustomScript(Box<CustomScript>, PathBuf, Vec<PathBuf>),
     PinFolder(PathBuf),
     ShowWindowsMenu(Vec<PathBuf>),
     ShowWindowsBgMenu(PathBuf),
@@ -204,7 +210,7 @@ pub fn render_context_menu(
                 .border_color(solid(p.border))
                 .rounded(px(RADIUS_ROW))
                 .occlude()
-                .children(rows.into_iter().map(|row| match row {
+                .children(rows.into_iter().enumerate().map(|(row_idx, row)| match row {
                     MenuRow::Separator => div()
                         .w_full()
                         .h(px(1.))
@@ -237,7 +243,7 @@ pub fn render_context_menu(
                         };
 
                         h_flex()
-                            .id(id)
+                            .id((id, row_idx))
                             .w_full()
                             .h(px(ITEM_H))
                             .px_2()
@@ -484,6 +490,24 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     danger: false,
                     action: MenuAction::CopyPaths(selected_paths.clone()),
                 });
+                rows.push(MenuRow::Item {
+                    id: "ctx-create-symlink",
+                    label: "Create Symlink Here".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Link),
+                    danger: false,
+                    action: MenuAction::CreateSymlinkHere(*side, path_buf.clone()),
+                });
+                if !is_dir {
+                    rows.push(MenuRow::Item {
+                        id: "ctx-create-hardlink",
+                        label: "Create Hardlink Here".into(),
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::Link),
+                        danger: false,
+                        action: MenuAction::CreateHardlinkHere(*side, path_buf.clone()),
+                    });
+                }
 
                 if !is_dir {
                     rows.push(MenuRow::Separator);
@@ -541,6 +565,51 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                         danger: false,
                         action: MenuAction::PinFolder(path_buf.clone()),
                     });
+                }
+
+                // Matching custom user scripts (`[[scripts]]` in config.toml + `<config_dir>/scripts/`).
+                let has_files = selected_paths.iter().any(|p| p.is_file());
+                let has_folders = selected_paths.iter().any(|p| p.is_dir());
+                let selected_exts: Vec<String> = selected_paths
+                    .iter()
+                    .filter_map(|p| {
+                        p.extension()
+                            .and_then(|e| e.to_str())
+                            .map(str::to_ascii_lowercase)
+                    })
+                    .collect();
+                let script_cwd = if is_dir {
+                    path_buf.clone()
+                } else {
+                    path_buf
+                        .parent()
+                        .map(std::path::Path::to_path_buf)
+                        .unwrap_or_else(|| path_buf.clone())
+                };
+                let matching_scripts: Vec<CustomScript> = ws
+                    .all_custom_scripts()
+                    .into_iter()
+                    .filter(|s| {
+                        s.matches_selection(false, has_files, has_folders, &selected_exts)
+                    })
+                    .collect();
+                if !matching_scripts.is_empty() {
+                    rows.push(MenuRow::Separator);
+                    for script in matching_scripts {
+                        let label: SharedString = format!("Script: {}", script.name).into();
+                        rows.push(MenuRow::Item {
+                            id: "ctx-custom-script",
+                            label,
+                            shortcut: None,
+                            icon: MenuIcon::Lucide(LucideIcon::Terminal),
+                            danger: false,
+                            action: MenuAction::RunCustomScript(
+                                Box::new(script),
+                                script_cwd.clone(),
+                                selected_paths.clone(),
+                            ),
+                        });
+                    }
                 }
 
                 rows.push(MenuRow::Separator);
@@ -759,6 +828,51 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     danger: false,
                     action: MenuAction::PasteInto(directory.clone()),
                 },
+                MenuRow::Item {
+                    id: "ctx-bg-paste-symlink",
+                    label: "Paste as Symlink".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Link),
+                    danger: false,
+                    action: MenuAction::PasteAsSymlink(*side, directory.clone()),
+                },
+                MenuRow::Item {
+                    id: "ctx-bg-paste-hardlink",
+                    label: "Paste as Hardlink".into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::Link),
+                    danger: false,
+                    action: MenuAction::PasteAsHardlink(*side, directory.clone()),
+                },
+                MenuRow::Separator,
+                MenuRow::Item {
+                    id: "ctx-bg-group-cycle",
+                    label: match ws
+                        .active_tab()
+                        .map(|t| t.model.pane(*side).group_by)
+                        .unwrap_or(GroupBy::None)
+                    {
+                        GroupBy::None => "Group By: Type",
+                        GroupBy::Type => "Group By: Date Modified",
+                        GroupBy::DateModified => "Group By: None",
+                    }
+                    .into(),
+                    shortcut: None,
+                    icon: MenuIcon::Lucide(LucideIcon::List),
+                    danger: false,
+                    action: MenuAction::SetGroupBy(
+                        *side,
+                        match ws
+                            .active_tab()
+                            .map(|t| t.model.pane(*side).group_by)
+                            .unwrap_or(GroupBy::None)
+                        {
+                            GroupBy::None => GroupBy::Type,
+                            GroupBy::Type => GroupBy::DateModified,
+                            GroupBy::DateModified => GroupBy::None,
+                        },
+                    ),
+                },
                 MenuRow::Separator,
                 MenuRow::Item {
                     id: "ctx-bg-new-folder",
@@ -820,6 +934,29 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     action: MenuAction::PinFolder(directory.clone()),
                 },
             ];
+            let bg_scripts: Vec<CustomScript> = ws
+                .all_custom_scripts()
+                .into_iter()
+                .filter(|s| s.matches_selection(true, false, false, &[]))
+                .collect();
+            if !bg_scripts.is_empty() {
+                rows.push(MenuRow::Separator);
+                for script in bg_scripts {
+                    let label: SharedString = format!("Script: {}", script.name).into();
+                    rows.push(MenuRow::Item {
+                        id: "ctx-bg-custom-script",
+                        label,
+                        shortcut: None,
+                        icon: MenuIcon::Lucide(LucideIcon::Terminal),
+                        danger: false,
+                        action: MenuAction::RunCustomScript(
+                            Box::new(script),
+                            directory.clone(),
+                            vec![directory.clone()],
+                        ),
+                    });
+                }
+            }
             if let Some(share_root) = smb_share_root(directory) {
                 rows.push(MenuRow::Separator);
                 if let Some(saved) = ws
@@ -1321,6 +1458,19 @@ fn execute_action(
         MenuAction::CutSelected(side) => ws.copy_or_cut_selected(side, true, window, cx),
         MenuAction::CopySelected(side) => ws.copy_or_cut_selected(side, false, window, cx),
         MenuAction::PasteInto(dir) => ws.paste_clipboard_into(dir, window, cx),
+        MenuAction::PasteAsSymlink(side, dir) => {
+            ws.paste_clipboard_as_links(side, dir, false, window, cx);
+        }
+        MenuAction::PasteAsHardlink(side, dir) => {
+            ws.paste_clipboard_as_links(side, dir, true, window, cx);
+        }
+        MenuAction::CreateSymlinkHere(side, target) => {
+            ws.create_link_beside(side, target, false, window, cx);
+        }
+        MenuAction::CreateHardlinkHere(side, target) => {
+            ws.create_link_beside(side, target, true, window, cx);
+        }
+        MenuAction::SetGroupBy(side, group_by) => ws.set_pane_group_by(side, group_by, cx),
         MenuAction::RenameEntry(side, path, current) => {
             ws.open_rename_prompt(side, path, current, window, cx);
         }
@@ -1347,6 +1497,9 @@ fn execute_action(
         MenuAction::CopyPaths(paths) => ws.copy_paths_to_clipboard(&paths, cx),
         MenuAction::OpenTerminal(path) => ws.open_terminal_at(&path, cx),
         MenuAction::OpenEditor(path) => ws.open_editor_at(&path, cx),
+        MenuAction::RunCustomScript(script, cwd, selected) => {
+            ws.run_custom_script_action(*script, cwd, selected, cx);
+        }
         MenuAction::PinFolder(path) => ws.pin_folder(path, cx),
         MenuAction::ShowWindowsMenu(paths) => ws.show_native_windows_menu(paths, cx),
         MenuAction::ShowWindowsBgMenu(dir) => ws.show_native_windows_bg_menu(dir, cx),

@@ -17,13 +17,59 @@ use gpui_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use texplorer_core::{
-    AccentPreset, DriveKind, FileKind, KnownFolderKind, SizeUnit, ThemePreset, WindowBackdrop,
+    AccentPreset, AppSettings, ColorOverrides, DriveKind, FileKind, KnownFolderKind, SizeUnit,
+    ThemePreset, WindowBackdrop,
 };
 use texplorer_platform::apply_window_backdrop;
 
 pub const RADIUS_ROW: f32 = 6.;
 pub const RADIUS_CONTROL: f32 = 4.;
-pub const UI_REM_SIZE: f32 = 19.5;
+
+/// Computes the effective GPUI root `rem` / UI font size from `settings.font_size_px`
+/// scaled by `settings.ui_scale_pct` (`75..=150`).
+///
+/// `gpui-component`'s `Root::render` calls `window.set_rem_size(cx.theme().font_size)` every frame,
+/// so both `Theme::font_size` and `window.set_rem_size` must use this exact value.
+#[inline]
+pub fn effective_rem_size(settings: &AppSettings) -> f32 {
+    let base = f32::from(settings.font_size_px.clamp(10, 28)) + 0.5;
+    let scale = f32::from(settings.ui_scale_pct.clamp(75, 150)) / 100.0;
+    (base * scale).clamp(10.0, 32.0)
+}
+
+/// Computes the effective monospace font size scaled by `settings.ui_scale_pct`.
+#[inline]
+pub fn effective_mono_font_size(settings: &AppSettings) -> f32 {
+    let base = f32::from(settings.mono_font_size_px.clamp(9, 26)) + 0.5;
+    let scale = f32::from(settings.ui_scale_pct.clamp(75, 150)) / 100.0;
+    (base * scale).clamp(9.0, 28.0)
+}
+
+/// Adjusts the brightness of a `0x00RRGGBB` color by `delta` (`-1.0..=1.0`) for auto-derived
+/// hover/active accent states when a user overrides only `[colors].accent` in `config.toml`.
+fn shift_hex_luminance(hex: u32, delta: f32) -> u32 {
+    let r = ((hex >> 16) & 0xff) as f32;
+    let g = ((hex >> 8) & 0xff) as f32;
+    let b = (hex & 0xff) as f32;
+    let adj = |ch: f32| -> u32 {
+        let next = if delta >= 0.0 {
+            ch + (255.0 - ch) * delta
+        } else {
+            ch * (1.0 + delta)
+        };
+        next.round().clamp(0.0, 255.0) as u32
+    };
+    (adj(r) << 16) | (adj(g) << 8) | adj(b)
+}
+
+/// Picks crisp black or white foreground text over an arbitrary custom accent hex color.
+fn contrast_fg_for_hex(hex: u32) -> u32 {
+    let r = ((hex >> 16) & 0xff) as f32 / 255.0;
+    let g = ((hex >> 8) & 0xff) as f32 / 255.0;
+    let b = (hex & 0xff) as f32 / 255.0;
+    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if luma > 0.56 { 0x111111 } else { 0xffffff }
+}
 
 /// Resolved flat surface, text, semantic, accent, syntax, and backdrop palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -322,7 +368,7 @@ pub fn resolve_palette(
     let accent_fg = accent.text_on_accent_hex_for(is_dark);
     let backdrop_opacity = WindowBackdrop::clamp_opacity(backdrop_opacity);
 
-    match (theme, is_dark) {
+    let mut palette = match (theme, is_dark) {
         // Obsidian Dark (Neutral Carbon Black) flat surface palette
         (ThemePreset::ObsidianDark, _) => Palette {
             is_dark: true,
@@ -428,7 +474,76 @@ pub fn resolve_palette(
             danger_active: 0x8d1d12,
             danger_fg: 0xffffff,
         },
+    };
+    let _ = &mut palette;
+    palette
+}
+
+/// Resolves the active `Palette` from `AppSettings`, an optional external `theme_file` mode
+/// override, and merged `[colors]` hex overrides.
+pub fn resolve_palette_with_overrides(
+    settings: &AppSettings,
+    colors: &ColorOverrides,
+    theme_mode_override: Option<bool>,
+    system_is_dark: bool,
+) -> Palette {
+    let effective_theme = match theme_mode_override {
+        Some(true) if settings.theme == ThemePreset::FilesLight => ThemePreset::FilesDark,
+        Some(false) if settings.theme != ThemePreset::FilesLight => ThemePreset::FilesLight,
+        _ => settings.theme,
+    };
+    let effective_sys_dark = theme_mode_override.unwrap_or(system_is_dark);
+    let mut p = resolve_palette(
+        effective_theme,
+        settings.accent,
+        effective_sys_dark,
+        settings.window_backdrop,
+        settings.backdrop_opacity,
+    );
+    if let Some(dark) = theme_mode_override {
+        p.is_dark = dark;
     }
+
+    if let Some(v) = colors.bg_base { p.bg_base = v; }
+    if let Some(v) = colors.bg_surface { p.bg_surface = v; }
+    if let Some(v) = colors.bg_elevated { p.bg_elevated = v; }
+    if let Some(v) = colors.bg_hover { p.bg_hover = v; }
+    if let Some(v) = colors.border_subtle { p.border_subtle = v; }
+    if let Some(v) = colors.border { p.border = v; }
+    if let Some(v) = colors.resize_hover { p.resize_hover = v; }
+    if let Some(v) = colors.text_primary { p.text_primary = v; }
+    if let Some(v) = colors.text_secondary { p.text_secondary = v; }
+    if let Some(v) = colors.text_muted { p.text_muted = v; }
+    if let Some(v) = colors.accent {
+        p.accent_primary = v;
+        p.accent_hover = colors.accent_hover.unwrap_or_else(|| {
+            shift_hex_luminance(v, if p.is_dark { 0.14 } else { -0.14 })
+        });
+        p.accent_active = colors.accent_active.unwrap_or_else(|| {
+            shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 })
+        });
+        p.accent_fg = colors.accent_fg.unwrap_or_else(|| contrast_fg_for_hex(v));
+    } else {
+        if let Some(v) = colors.accent_hover { p.accent_hover = v; }
+        if let Some(v) = colors.accent_active { p.accent_active = v; }
+        if let Some(v) = colors.accent_fg { p.accent_fg = v; }
+    }
+    if let Some(v) = colors.status_success { p.status_success = v; }
+    if let Some(v) = colors.status_warning { p.status_warning = v; }
+    if let Some(v) = colors.status_error { p.status_error = v; }
+    if let Some(v) = colors.status_info { p.status_info = v; }
+    if let Some(v) = colors.status_violet { p.status_violet = v; }
+    if let Some(v) = colors.media_video { p.media_video = v; }
+    if let Some(v) = colors.media_audio { p.media_audio = v; }
+    if let Some(v) = colors.syntax_keyword { p.syntax_keyword = v; }
+    if let Some(v) = colors.syntax_string { p.syntax_string = v; }
+    if let Some(v) = colors.syntax_comment { p.syntax_comment = v; }
+    if let Some(v) = colors.syntax_type { p.syntax_type = v; }
+    if let Some(v) = colors.syntax_number { p.syntax_number = v; }
+    if let Some(v) = colors.danger_hover { p.danger_hover = v; }
+    if let Some(v) = colors.danger_active { p.danger_active = v; }
+    if let Some(v) = colors.danger_fg { p.danger_fg = v; }
+    p
 }
 
 #[inline]
@@ -476,9 +591,9 @@ pub fn crisp_resize_handle_appearance(palette: Palette) -> ResizeHandleRenderer 
     })
 }
 
-/// Applies the active flat theme palette (Files Dark, Files Light, or Obsidian Dark)
-/// with zero shadows and zero focus rings.
-pub fn apply_theme(p: Palette, cx: &mut App) {
+/// Applies the active flat theme palette together with custom typography and corner-radius
+/// settings from `config.toml` (`font_family`, `mono_font_family`, `font_size_px`, `radius`, etc.).
+pub fn apply_theme(p: Palette, settings: &AppSettings, cx: &mut App) {
     Theme::change(
         if p.is_dark {
             ThemeMode::Dark
@@ -491,10 +606,20 @@ pub fn apply_theme(p: Palette, cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.shadow = false;
         theme.focus_ring = false;
-        theme.radius = px(RADIUS_CONTROL);
-        theme.radius_lg = px(RADIUS_ROW);
-        theme.font_size = px(15.5);
-        theme.mono_font_size = px(13.5);
+        theme.radius = px(f32::from(settings.radius));
+        theme.radius_lg = px(f32::from(settings.row_radius));
+        theme.font_size = px(effective_rem_size(settings));
+        theme.mono_font_size = px(effective_mono_font_size(settings));
+        if let Some(ref font) = settings.font_family
+            && !font.trim().is_empty()
+        {
+            theme.font_family = SharedString::from(font.trim().to_string());
+        }
+        if let Some(ref mono) = settings.mono_font_family
+            && !mono.trim().is_empty()
+        {
+            theme.mono_font_family = SharedString::from(mono.trim().to_string());
+        }
 
         let bg_base = p.canvas_bg();
         let bg_surface = p.sidebar_bg();
