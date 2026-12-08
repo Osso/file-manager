@@ -64,6 +64,9 @@ cleanup() {
   if [ -n "$pids" ]; then kill $pids 2>/dev/null; sleep 1; fi
   pids=$(group_pids)
   if [ -n "$pids" ]; then kill -9 $pids 2>/dev/null; fi
+  # D-Bus-activated portal services (document portal, gvfsd-fuse) live outside the
+  # process group until dbus-run-session ends; detach their FUSE mounts so rm succeeds.
+  awk -v rt="$rt/" 'index($2, rt) == 1 {print $2}' /proc/mounts | xargs -r -n1 fusermount3 -uz
   rm -rf "$rt" "$home"
 }
 trap cleanup EXIT
