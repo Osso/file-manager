@@ -1,45 +1,57 @@
-# Use file-manager as a Linux file picker
+# Use file-manager as the Linux file picker
 
-file-manager includes flags to open file, folder, and save dialogs:
-
-```bash
-file-manager --file-picker [--multiple] [--directory] [--output-file /tmp/out] [initial_dir]
-file-manager --save-picker [--initial-name report.pdf] [--output-file /tmp/out] [initial_dir]
-```
-
-On Wayland / X11 desktops (Arch Linux, Hyprland, Sway, Niri, i3, etc.), you can route every application's **Open / Save** dialog (Firefox, Chromium, Electron apps, OBS, GIMP, etc.) to file-manager with [`xdg-desktop-portal-termfilechooser`](https://github.com/hboetes/xdg-desktop-portal-termfilechooser):
-
-### 1. Install the wrapper script
+file-manager has flags for open, folder and save dialogs:
 
 ```bash
-install -Dm755 packaging/linux/file-manager-portal-filechooser.sh \
-  ~/.local/bin/file-manager-portal-filechooser.sh
+file-manager --file-picker [--multiple] [--directory] [--title T] [--output-file /tmp/out] [initial_dir]
+file-manager --save-picker [--initial-name report.pdf] [--title T] [--output-file /tmp/out] [initial_dir]
 ```
 
-### 2. Configure `xdg-desktop-portal-termfilechooser`
+The picker writes the chosen paths, one per line, to `--output-file` (or stdout) and exits 0. Cancel exits 1.
 
-Create `~/.config/xdg-desktop-portal-termfilechooser/config`:
+## Keys
 
-```ini
-[filechooser]
-cmd=/home/<you>/.local/bin/file-manager-portal-filechooser.sh
-default_dir=$HOME
-```
+| Key | Action |
+| --- | --- |
+| Arrows, Shift+arrows | Move, extend the selection |
+| Enter on a folder | Open the folder |
+| Enter on a file | Confirm the selection (open dialogs) |
+| Ctrl+Enter | Confirm: the selected folder or the current folder in folder dialogs, the name in save dialogs |
+| Escape | Cancel |
 
-### 3. Route `org.freedesktop.impl.portal.FileChooser` to it
+Save dialogs start in the name field with the suggested name selected, so typing replaces it and Enter saves into the current folder.
 
-Create `~/.config/xdg-desktop-portal/portals.conf` (or `hyprland-portals.conf` / `sway-portals.conf`):
+## Route every application's Open / Save dialog to file-manager
 
-```ini
-[preferred]
-default=gtk
-org.freedesktop.impl.portal.FileChooser=termfilechooser
-```
+This uses the `xdg-desktop-portal-termfilechooser` backend (`/syncthing/Sync/Projects/system/xdg-desktop-portal-termfilechooser`). With `terminal = ""` it runs the chooser directly and exports the request as `TERMFILECHOOSER_*` variables. `file-manager-portal-filechooser` maps these variables to the picker flags.
 
-Restart the portal services:
+1. Install file-manager and the bridge with `./deploy.sh`. It installs `~/.local/bin/file-manager-portal-filechooser`.
+2. Set `~/.config/xdg-desktop-portal-termfilechooser/config.toml`:
+
+   ```toml
+   [filechooser]
+   terminal = ""
+   chooser = "/home/<you>/.local/bin/file-manager-portal-filechooser --chooser-file"
+   default_dir = "/home/<you>"
+   ```
+
+3. Route `org.freedesktop.impl.portal.FileChooser` in `~/.config/xdg-desktop-portal/portals.conf`:
+
+   ```ini
+   [preferred]
+   default=gtk
+   org.freedesktop.impl.portal.FileChooser=termfilechooser
+   ```
+
+4. Restart the portal: `systemctl --user restart xdg-desktop-portal`.
+
+## Test
+
+`scripts/portal-request.sh` sends one real portal request on a private bus and display, through `scripts/smoke.sh`:
 
 ```bash
-systemctl --user restart xdg-desktop-portal xdg-desktop-portal-termfilechooser
+PORTAL_DIR=/tmp/fixture PORTAL_LOG=/tmp/out/response.txt PORTAL_OPTIONS="{'multiple': <true>}" \
+  dbus-run-session -- scripts/smoke.sh scripts/portal-request.sh OpenFile /tmp/out \
+  "down:-k Down" "ext:-M shift -k Down -m shift" "enter:-k Return"
+cat /tmp/out/response.txt   # 0 {'uris': [...]}; 1 = cancelled
 ```
-
-Applications that use this portal can open their file dialogs in file-manager. The app uses its configured `config.toml` theme.
