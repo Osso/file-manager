@@ -19,7 +19,7 @@ use crate::{
         ManagedWindow, WindowLifecycle, WorkspaceWindowRequest, open_workspace_window,
     },
 };
-use file_manager_core::{AppSession, AppSettings, is_recent_self_save};
+use file_manager_core::{AppSession, AppSettings, ConfigLoadResult, is_recent_self_save};
 use file_manager_platform::{
     DefaultExplorerStatus, DirectoryWatcher, LaunchIntent, TrayIconGuard,
     delegate_to_windows_explorer, enable_default_explorer, ensure_win_e_daemon_running,
@@ -28,7 +28,7 @@ use file_manager_platform::{
     system_prefers_dark_mode, try_forward_to_running_instance,
     try_navigate_foreground_windows_explorer,
 };
-use futures_channel::mpsc::unbounded;
+use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::*;
 use std::cell::RefCell;
@@ -98,22 +98,7 @@ pub(crate) fn run() {
         }))
     };
 
-    // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
-    // Never touch the installed Win+E daemon from a `cargo run` dev build or `--standalone` test.
-    if initial_settings.intercept_win_e && !is_dev_or_standalone {
-        let replace_default = initial_settings.replace_default_explorer;
-        std::thread::Builder::new()
-            .name("file-manager-win-e-ensure".to_string())
-            .spawn(move || {
-                if (replace_default
-                    || query_default_explorer_status() == DefaultExplorerStatus::Enabled)
-                    && let Ok(exe) = std::env::current_exe()
-                {
-                    let _ = ensure_win_e_daemon_running(&exe);
-                }
-            })
-            .ok();
-    }
+    spawn_win_e_daemon_if_needed(&initial_settings, is_dev_or_standalone);
 
     let saved_session = AppSession::load();
     let initial_window_geom = saved_session.as_ref().and_then(|s| s.window);
@@ -136,77 +121,15 @@ pub(crate) fn run() {
             );
             theme::apply_theme(initial_palette, &initial_config.settings, cx);
 
-            // Live-reload watcher on `<config_dir>` (and optional external `theme_file` dir)
-            // so editing `config.toml` or running pywal/matugen updates every open window live.
-            let mut config_watchers: Vec<DirectoryWatcher> = Vec::new();
-            let config_dir = AppSettings::config_dir();
-            let _ = std::fs::create_dir_all(&config_dir);
-            let cfg_tx = app_ev_tx.clone();
-            if let Ok(w) = DirectoryWatcher::start(config_dir.clone(), move |_| {
-                if !is_recent_self_save(700) {
-                    let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
-                }
-            }) {
-                config_watchers.push(w);
-            }
-            let themes_dir = AppSettings::themes_dir();
-            let mut themes_dir_watched = false;
-            if themes_dir.is_dir() {
-                let theme_tx = app_ev_tx.clone();
-                if let Ok(w) = DirectoryWatcher::start(themes_dir.clone(), move |_| {
-                    let _ = theme_tx.unbounded_send(AppEvent::ConfigFileChanged);
-                }) {
-                    config_watchers.push(w);
-                    themes_dir_watched = true;
-                }
-            }
-            let extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>> =
-                Rc::new(RefCell::new(None));
-            if let Some(ref theme_path) = initial_config.resolved_theme_path
-                && let Some(parent) = theme_path.parent()
-                && parent != config_dir
-                && (!themes_dir_watched || parent != themes_dir)
-                && parent.is_dir()
-            {
-                let ext_tx = app_ev_tx.clone();
-                if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
-                    let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
-                }) {
-                    *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
-                }
-            }
-            let last_config_stamps: Rc<RefCell<ConfigFileStamps>> = Rc::new(RefCell::new((
-                read_file_stamp(&AppSettings::config_path()),
-                initial_config
-                    .resolved_theme_path
-                    .as_ref()
-                    .map(|p| (p.clone(), read_file_stamp(p))),
-            )));
-            let _config_watchers_guard = config_watchers;
+            let ConfigWatchState {
+                guards: _config_watchers_guard,
+                extra_theme_watcher,
+                last_config_stamps,
+                themes_dir_watched,
+            } = start_config_watchers(&initial_config, &app_ev_tx);
 
-            let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
-            let force_quit = Arc::new(AtomicBool::new(false));
-            let keep_in_background = Arc::new(AtomicBool::new(
-                initial_settings.keep_running_in_background && !is_dev_or_standalone,
-            ));
-            cx.set_global(AppCommandBus {
-                tx: cmd_tx,
-                force_quit: force_quit.clone(),
-                keep_in_background: keep_in_background.clone(),
-            });
-
-            let cmd_forward_tx = app_ev_tx.clone();
-            cx.spawn(async move |_| {
-                while let Some(cmd) = cmd_rx.next().await {
-                    if cmd_forward_tx
-                        .unbounded_send(AppEvent::Command(cmd))
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .detach();
+            let (force_quit, keep_in_background) =
+                install_command_bus(&initial_settings, is_dev_or_standalone, &app_ev_tx, cx);
 
             register_workspace_key_bindings(cx);
 
@@ -363,4 +286,122 @@ fn execute_platform_launch_intent(launch_intent: &LaunchIntent) -> bool {
     }
 
     false
+}
+
+const CONFIG_SELF_SAVE_WINDOW_MS: u64 = 700;
+
+struct ConfigWatchState {
+    guards: Vec<DirectoryWatcher>,
+    extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
+    last_config_stamps: Rc<RefCell<ConfigFileStamps>>,
+    themes_dir_watched: bool,
+}
+
+fn start_config_watchers(
+    initial_config: &ConfigLoadResult,
+    app_ev_tx: &UnboundedSender<AppEvent>,
+) -> ConfigWatchState {
+    // Live-reload watcher on `<config_dir>` (and optional external `theme_file` dir)
+    // so editing `config.toml` or running pywal/matugen updates every open window live.
+    let mut config_watchers: Vec<DirectoryWatcher> = Vec::new();
+    let config_dir = AppSettings::config_dir();
+    let _ = std::fs::create_dir_all(&config_dir);
+    let cfg_tx = app_ev_tx.clone();
+    if let Ok(w) = DirectoryWatcher::start(config_dir.clone(), move |_| {
+        if !is_recent_self_save(CONFIG_SELF_SAVE_WINDOW_MS) {
+            let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
+        }
+    }) {
+        config_watchers.push(w);
+    }
+    let themes_dir = AppSettings::themes_dir();
+    let mut themes_dir_watched = false;
+    if themes_dir.is_dir() {
+        let theme_tx = app_ev_tx.clone();
+        if let Ok(w) = DirectoryWatcher::start(themes_dir.clone(), move |_| {
+            let _ = theme_tx.unbounded_send(AppEvent::ConfigFileChanged);
+        }) {
+            config_watchers.push(w);
+            themes_dir_watched = true;
+        }
+    }
+    let extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>> =
+        Rc::new(RefCell::new(None));
+    if let Some(ref theme_path) = initial_config.resolved_theme_path
+        && let Some(parent) = theme_path.parent()
+        && parent != config_dir
+        && (!themes_dir_watched || parent != themes_dir)
+        && parent.is_dir()
+    {
+        let ext_tx = app_ev_tx.clone();
+        if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+            let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
+        }) {
+            *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
+        }
+    }
+    let last_config_stamps: Rc<RefCell<ConfigFileStamps>> = Rc::new(RefCell::new((
+        read_file_stamp(&AppSettings::config_path()),
+        initial_config
+            .resolved_theme_path
+            .as_ref()
+            .map(|p| (p.clone(), read_file_stamp(p))),
+    )));
+    ConfigWatchState {
+        guards: config_watchers,
+        extra_theme_watcher,
+        last_config_stamps,
+        themes_dir_watched,
+    }
+}
+
+fn spawn_win_e_daemon_if_needed(initial_settings: &AppSettings, is_dev_or_standalone: bool) {
+    // Ensure the Win+E daemon in the background so it adds 0 ms to cold start.
+    // Never touch the installed Win+E daemon from a `cargo run` dev build or `--standalone` test.
+    if initial_settings.intercept_win_e && !is_dev_or_standalone {
+        let replace_default = initial_settings.replace_default_explorer;
+        std::thread::Builder::new()
+            .name("file-manager-win-e-ensure".to_string())
+            .spawn(move || {
+                if (replace_default
+                    || query_default_explorer_status() == DefaultExplorerStatus::Enabled)
+                    && let Ok(exe) = std::env::current_exe()
+                {
+                    let _ = ensure_win_e_daemon_running(&exe);
+                }
+            })
+            .ok();
+    }
+}
+
+fn install_command_bus(
+    initial_settings: &AppSettings,
+    is_dev_or_standalone: bool,
+    app_ev_tx: &UnboundedSender<AppEvent>,
+    cx: &mut App,
+) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+    let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
+    let force_quit = Arc::new(AtomicBool::new(false));
+    let keep_in_background = Arc::new(AtomicBool::new(
+        initial_settings.keep_running_in_background && !is_dev_or_standalone,
+    ));
+    cx.set_global(AppCommandBus {
+        tx: cmd_tx,
+        force_quit: force_quit.clone(),
+        keep_in_background: keep_in_background.clone(),
+    });
+
+    let cmd_forward_tx = app_ev_tx.clone();
+    cx.spawn(async move |_| {
+        while let Some(cmd) = cmd_rx.next().await {
+            if cmd_forward_tx
+                .unbounded_send(AppEvent::Command(cmd))
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
+    (force_quit, keep_in_background)
 }

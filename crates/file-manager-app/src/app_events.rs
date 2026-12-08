@@ -8,7 +8,7 @@ use crate::{
         open_workspace_window, wake_managed_window,
     },
 };
-use file_manager_core::{AppSession, AppSettings};
+use file_manager_core::{AppSession, AppSettings, ConfigLoadResult};
 use file_manager_platform::{
     DirectoryWatcher, LaunchIntent, TrayCommand, TrayIconGuard, is_window_visible_hwnd,
     show_and_focus_window_hwnd, start_system_tray, system_prefers_dark_mode,
@@ -57,6 +57,9 @@ pub(crate) fn spawn_tray_if_needed(
         *tray_guard.borrow_mut() = Some(guard);
     }
 }
+
+const MAX_CASCADE_STEPS: f32 = 6.0;
+const CASCADE_STEP_PX: f32 = 28.0;
 
 type HiddenWindow = (AnyWindowHandle, Entity<Workspace>, isize, bool);
 
@@ -191,29 +194,7 @@ impl AppEventContext {
                 .map(|p| (p.clone(), read_file_stamp(p))),
         );
         let sys_dark = system_prefers_dark_mode();
-        // Keep external `theme_file` parent directory watched if changed.
-        let cfg_dir = AppSettings::config_dir();
-        let themes_dir = AppSettings::themes_dir();
-        if let Some(ref theme_path) = loaded.resolved_theme_path
-            && let Some(parent) = theme_path.parent()
-            && parent != cfg_dir
-            && (!self.themes_dir_watched || parent != themes_dir)
-            && parent.is_dir()
-        {
-            let needs_new = self
-                .extra_theme_watcher
-                .borrow()
-                .as_ref()
-                .is_none_or(|(p, _)| p != parent);
-            if needs_new {
-                let ext_tx = self.tx.clone();
-                if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
-                    let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
-                }) {
-                    *self.extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
-                }
-            }
-        }
+        self.update_external_theme_watch(&loaded);
 
         let is_config_syntax_err = loaded
             .error
@@ -239,6 +220,32 @@ impl AppEventContext {
                     ws.apply_reloaded_config(loaded_clone, window, cx);
                 });
             });
+        }
+    }
+
+    fn update_external_theme_watch(&self, loaded: &ConfigLoadResult) {
+        // Keep external `theme_file` parent directory watched if changed.
+        let cfg_dir = AppSettings::config_dir();
+        let themes_dir = AppSettings::themes_dir();
+        if let Some(ref theme_path) = loaded.resolved_theme_path
+            && let Some(parent) = theme_path.parent()
+            && parent != cfg_dir
+            && (!self.themes_dir_watched || parent != themes_dir)
+            && parent.is_dir()
+        {
+            let needs_new = self
+                .extra_theme_watcher
+                .borrow()
+                .as_ref()
+                .is_none_or(|(p, _)| p != parent);
+            if needs_new {
+                let ext_tx = self.tx.clone();
+                if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+                    let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
+                }) {
+                    *self.extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
+                }
+            }
         }
     }
 
@@ -299,7 +306,7 @@ impl AppEventContext {
             let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
         } else {
             let loaded = AppSettings::load_with_diagnostics();
-            let offset = (visible_count as f32).min(6.0) * 28.0;
+            let offset = (visible_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
             let geom = latest_window_geometry(&self.windows, cx);
             open_workspace_window(
                 WorkspaceWindowRequest {
@@ -340,7 +347,7 @@ impl AppEventContext {
         // GPUI process (~30 ms, sharing DX12 GPU & DirectWrite fonts).
         if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
             let loaded = AppSettings::load_with_diagnostics();
-            let offset = (visible_count as f32).min(6.0) * 28.0;
+            let offset = (visible_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
             let geom = latest_window_geometry(&self.windows, cx);
             open_workspace_window(
                 WorkspaceWindowRequest {
