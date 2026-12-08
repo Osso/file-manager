@@ -399,10 +399,12 @@ impl Workspace {
             row_h,
             bounds_w,
             row_x_bounds,
-            rect_left,
-            rect_top,
-            rect_right,
-            rect_bottom,
+            MarqueeRect {
+                left: rect_left,
+                top: rect_top,
+                right: rect_right,
+                bottom: rect_bottom,
+            },
         );
 
         let pane = tab.model.pane_mut(side);
@@ -557,9 +559,15 @@ impl Workspace {
     }
 }
 
+pub(super) struct MarqueeRect {
+    pub(super) left: f32,
+    pub(super) top: f32,
+    pub(super) right: f32,
+    pub(super) bottom: f32,
+}
+
 /// Computes which visible item indices intersect a marquee selection rectangle in list-content
 /// coordinates (supports dragging in any direction across Details, Compact, and Grid views).
-#[allow(clippy::too_many_arguments)]
 pub(super) fn compute_marquee_hits(
     view_mode: ViewMode,
     total: usize,
@@ -567,11 +575,14 @@ pub(super) fn compute_marquee_hits(
     row_h: f32,
     bounds_w: f32,
     row_x_bounds: (f32, f32),
-    rect_left: f32,
-    rect_top: f32,
-    rect_right: f32,
-    rect_bottom: f32,
+    rect: MarqueeRect,
 ) -> Vec<usize> {
+    let MarqueeRect {
+        left: rect_left,
+        top: rect_top,
+        right: rect_right,
+        bottom: rect_bottom,
+    } = rect;
     if total == 0 || row_h <= 0.0 || bounds_w <= 0.0 || rect_right <= 0.0 || rect_left >= bounds_w {
         return Vec::new();
     }

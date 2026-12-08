@@ -4,7 +4,7 @@ use super::file_operations::group_paths_into_new_folder;
 use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
-use super::selection::compute_marquee_hits;
+use super::selection::{MarqueeRect, compute_marquee_hits};
 use super::transfers::filter_effective_transfer_sources;
 use super::transfers::format_quoted_paths_for_clipboard;
 use super::transfers::quote_path_for_clipboard;
@@ -61,10 +61,12 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
         32.0,
         600.0,
         (6.0, 520.0),
-        100.0,
-        70.0,
-        300.0,
-        280.0,
+        MarqueeRect {
+            left: 100.0,
+            top: 70.0,
+            right: 300.0,
+            bottom: 280.0,
+        },
     );
     assert_eq!(hits, vec![2, 3, 4]);
 
@@ -76,10 +78,12 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
         32.0,
         600.0,
         (6.0, 520.0),
-        100.0,
-        200.0,
-        300.0,
-        360.0,
+        MarqueeRect {
+            left: 100.0,
+            top: 200.0,
+            right: 300.0,
+            bottom: 360.0,
+        },
     );
     assert!(empty_hits.is_empty());
 
@@ -91,10 +95,12 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
         32.0,
         1000.0,
         (6.0, 680.0),
-        740.0,
-        20.0,
-        880.0,
-        140.0,
+        MarqueeRect {
+            left: 740.0,
+            top: 20.0,
+            right: 880.0,
+            bottom: 140.0,
+        },
     );
     assert!(right_empty_hits.is_empty());
 
@@ -106,10 +112,12 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
         32.0,
         1000.0,
         (6.0, 680.0),
-        650.0,
-        34.0,
-        880.0,
-        120.0,
+        MarqueeRect {
+            left: 650.0,
+            top: 34.0,
+            right: 880.0,
+            bottom: 120.0,
+        },
     );
     assert_eq!(cross_hits, vec![1, 2, 3]);
 
@@ -121,10 +129,12 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
         136.0,
         624.0,
         (0.0, 624.0),
-        230.0,
-        10.0,
-        580.0,
-        200.0,
+        MarqueeRect {
+            left: 230.0,
+            top: 10.0,
+            right: 580.0,
+            bottom: 200.0,
+        },
     );
     assert_eq!(grid_hits, vec![1, 2, 4, 5]);
 }
