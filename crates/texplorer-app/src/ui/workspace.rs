@@ -55,12 +55,11 @@ use texplorer_platform::{
     is_access_denied_message, is_elevated, is_startup_prewarm_enabled, launch_with_desktop_app,
     list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
     list_trash_items, list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item,
-    open_terminal_here, pick_folder_dialog, purge_trash_items,
-    query_default_explorer_status, restore_all_trash_items, restore_trash_items,
-    restore_windows_explorer, reveal_in_windows_explorer, run_custom_script, set_clipboard_files,
-    set_linux_icon_theme, set_startup_prewarm, set_win_e_interception, spawn_as_desktop_user,
-    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
-    watch_file_associations,
+    open_terminal_here, pick_folder_dialog, purge_trash_items, query_default_explorer_status,
+    restore_all_trash_items, restore_trash_items, restore_windows_explorer,
+    reveal_in_windows_explorer, run_custom_script, set_clipboard_files, set_linux_icon_theme,
+    set_startup_prewarm, set_win_e_interception, spawn_video_player, start_native_file_drag,
+    system_prefers_dark_mode, unlock_and_mount_luks, watch_file_associations,
 };
 use texplorer_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,

@@ -34,7 +34,7 @@ pub use default_explorer::{
     set_startup_prewarm, set_win_e_interception, should_delegate_to_windows_explorer,
     try_navigate_foreground_windows_explorer,
 };
-pub use dialogs::{pick_files_dialog, pick_folder_dialog};
+pub use dialogs::pick_folder_dialog;
 pub use elevated_fs::{
     ElevatedOpError, elevated_delete_paths, elevated_new_item, elevated_rename_item,
     elevated_transfer_paths, is_access_denied_message,
