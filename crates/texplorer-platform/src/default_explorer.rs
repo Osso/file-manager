@@ -49,7 +49,6 @@ pub fn should_delegate_to_windows_explorer(arg: &str) -> bool {
         || lower.starts_with("shell:")
         || lower.starts_with("ms-settings:")
         || lower.starts_with("search-ms:")
-        || lower.starts_with("ftp://")
         || lower.contains("::{")
 }
 
