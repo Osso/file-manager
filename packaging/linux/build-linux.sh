@@ -70,8 +70,7 @@ Recommends: mesa-vulkan-drivers, xdg-desktop-portal
 Description: Fast GPU-accelerated file explorer built in Rust (GPUI)
  Modern, minimalist flat-dark file explorer featuring dual-pane split view,
  tabs, built-in Disk Space Analyzer with interactive GPU treemap, instant
- parallel search, universal QuickLook, encrypted P2P transfers (iroh QUIC),
- and native SFTP/FTP/FTPS clients.
+ parallel search, universal QuickLook, and asynchronous local file transfers.
 EOF
 
 DEB_OUT="$OUT_ABS/texplorer-${TAG}-linux-x86_64.deb"

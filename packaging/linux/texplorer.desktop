@@ -2,12 +2,12 @@
 Type=Application
 Name=TExplorer
 GenericName=File Manager
-Comment=Fast GPU-accelerated file explorer with Disk Space Analyzer, instant search & encrypted P2P/SFTP transfers
+Comment=Fast GPU-accelerated file explorer with Disk Space Analyzer, instant search & local file transfers
 Exec=texplorer %F
 Icon=texplorer
 Terminal=false
 Categories=System;FileTools;FileManager;Utility;
 MimeType=inode/directory;
-Keywords=file;manager;explorer;disk;analyzer;p2p;sftp;
+Keywords=file;manager;explorer;disk;analyzer;
 StartupNotify=true
 StartupWMClass=texplorer
