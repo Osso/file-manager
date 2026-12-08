@@ -10,24 +10,24 @@
       <stop offset="100%" stop-color="#E5920A"/>
     </linearGradient>
     <linearGradient id="panelLeft" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#272A31"/>
-      <stop offset="100%" stop-color="#1B1D22"/>
+      <stop offset="0%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#CBD5E1"/>
     </linearGradient>
     <linearGradient id="panelRight" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#1D1F25"/>
-      <stop offset="100%" stop-color="#131418"/>
+      <stop offset="0%" stop-color="#CBD5E1"/>
+      <stop offset="100%" stop-color="#AEBBCC"/>
     </linearGradient>
   </defs>
   <!-- Golden rim peeking along top of back folder tab -->
   <path d="M40 44 H94 C101 44 106 48 111 55 L118 65 H216 C224 65 230 71 230 79 V96 H26 V58 C26 50 32 44 40 44 Z" fill="url(#goldRim)"/>
   <!-- Matte dark graphite back folder tab -->
-  <path d="M40 48 H93 C99 48 104 51 108 58 L116 68 H216 C224 68 230 74 230 82 V98 H26 V62 C26 54 32 48 40 48 Z" fill="#2A2C32"/>
+  <path d="M40 48 H93 C99 48 104 51 108 58 L116 68 H216 C224 68 230 74 230 82 V98 H26 V62 C26 54 32 48 40 48 Z" fill="#64748B"/>
   <!-- Front folder outer clip & top header strip -->
-  <rect x="20" y="80" width="216" height="140" rx="14" fill="#18191D"/>
+  <rect x="20" y="80" width="216" height="140" rx="14" fill="#475569"/>
   <!-- Top dark header bar above T channel -->
-  <path d="M34 80 H222 C229.7 80 236 86.3 236 94 V108 H20 V94 C20 86.3 26.3 80 34 80 Z" fill="#2D3038"/>
+  <path d="M34 80 H222 C229.7 80 236 86.3 236 94 V108 H20 V94 C20 86.3 26.3 80 34 80 Z" fill="#94A3B8"/>
   <!-- Crisp subtle top edge highlight -->
-  <path d="M34 81 H222 C229 81 235 86.5 235 93" fill="none" stroke="#454954" stroke-width="1.5"/>
+  <path d="M34 81 H222 C229 81 235 86.5 235 93" fill="none" stroke="#E2E8F0" stroke-width="1.5"/>
   <!-- Left vertical dark panel -->
   <path d="M20 116 H118 C121.3 116 124 118.7 124 122 V220 H34 C26.3 220 20 213.7 20 206 Z" fill="url(#panelLeft)"/>
   <!-- Right vertical darker panel -->
