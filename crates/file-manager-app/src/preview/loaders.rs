@@ -1,6 +1,18 @@
 //! Local and archived preview loading, text and folder summaries.
 
-use super::{images::MAX_ANIMATED_DIM, *};
+use super::{
+    images::{MAX_ANIMATED_DIM, render_static_image},
+    *,
+};
+
+const RASTER_PREVIEW_MAX_DIM: u32 = 1280;
+const ARCHIVE_DOCUMENT_MAX_BYTES: usize = 16 * 1024 * 1024;
+const TEXT_PREVIEW_MAX_BYTES: usize = 192 * 1024;
+const PLAIN_TEXT_MAX_BYTES: usize = 64 * 1024;
+const CODE_PREVIEW_MAX_LINES: usize = 450;
+const PLAIN_TEXT_MAX_LINES: usize = 300;
+const SHELL_PREVIEW_MAX_DIM: u32 = 384;
+const FOLDER_SUMMARY_MAX_ENTRIES: usize = 10_000;
 
 /// Loads a preview payload for `path` on a background worker thread.
 pub fn load_preview_blocking(
@@ -20,11 +32,9 @@ pub fn load_preview_blocking(
         .unwrap_or_default();
 
     // 1. Direct local raster image decoding for crisp full-resolution preview (and animated GIF/WebP).
-    if matches!(
-        ext.as_str(),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
-    ) && let Some((image, orig_width, orig_height, frame_count)) =
-        decode_local_image(&path, 1280)
+    if is_raster_extension(&ext)
+        && let Some((image, orig_width, orig_height, frame_count)) =
+            decode_local_image(&path, RASTER_PREVIEW_MAX_DIM)
     {
         return PreviewPayload::Image {
             image,
@@ -44,7 +54,7 @@ pub fn load_preview_blocking(
 
     // 2. Markdown documents rendered via GPUI `TextView::markdown`.
     if matches!(ext.as_str(), "md" | "markdown")
-        && let Some((text, truncated)) = read_utf8_preview(&path, 192 * 1024)
+        && let Some((text, truncated)) = read_utf8_preview(&path, TEXT_PREVIEW_MAX_BYTES)
     {
         return PreviewPayload::Markdown {
             source: text,
@@ -54,10 +64,10 @@ pub fn load_preview_blocking(
 
     // 3. Text & source code with lightweight, zero-latency syntax highlighting.
     if is_text_or_code_extension(&ext)
-        && let Some((text, truncated)) = read_utf8_preview(&path, 192 * 1024)
+        && let Some((text, truncated)) = read_utf8_preview(&path, TEXT_PREVIEW_MAX_BYTES)
     {
         let language = language_label(&ext);
-        let lines = highlight_code_lines(&text, &ext, 450, palette);
+        let lines = highlight_code_lines(&text, &ext, CODE_PREVIEW_MAX_LINES, palette);
         return PreviewPayload::Code {
             language,
             lines,
@@ -66,24 +76,13 @@ pub fn load_preview_blocking(
     }
 
     // 4. Native Windows Shell high-resolution thumbnail (videos, PDFs, Office docs, EXEs, SVGs, etc.).
-    let (tx, rx) = mpsc::channel();
-    shell_worker.request_thumbnail(path.clone(), 384, true, move |raw| {
-        let _ = tx.send(raw);
-    });
-    if let Ok(Some(raw)) = rx.recv()
-        && let Some(image) = raw_bgra_to_render_image(raw)
-    {
-        let subtitle = if ext.is_empty() {
-            "Windows Shell Preview".to_string()
-        } else {
-            format!("{} Preview", ext.to_ascii_uppercase())
-        };
-        return PreviewPayload::ShellThumbnail { image, subtitle };
+    if let Some(payload) = load_shell_thumbnail(path.clone(), &ext, &shell_worker) {
+        return payload;
     }
 
     // 5. Fallback heuristic: attempt UTF-8 text preview for extensionless small text files (e.g. LICENSE, Dockerfile).
-    if let Some((text, truncated)) = read_utf8_preview(&path, 64 * 1024) {
-        let lines = highlight_code_lines(&text, "", 300, palette);
+    if let Some((text, truncated)) = read_utf8_preview(&path, PLAIN_TEXT_MAX_BYTES) {
+        let lines = highlight_code_lines(&text, "", PLAIN_TEXT_MAX_LINES, palette);
         return PreviewPayload::Code {
             language: "Plain Text",
             lines,
@@ -96,6 +95,29 @@ pub fn load_preview_blocking(
     }
 }
 
+fn load_shell_thumbnail(
+    path: PathBuf,
+    ext: &str,
+    shell_worker: &ShellWorker,
+) -> Option<PreviewPayload> {
+    let (tx, rx) = mpsc::channel();
+    shell_worker.request_thumbnail(path, SHELL_PREVIEW_MAX_DIM, true, move |raw| {
+        let _ = tx.send(raw);
+    });
+    if let Ok(Some(raw)) = rx.recv()
+        && let Some(image) = raw_bgra_to_render_image(raw)
+    {
+        let subtitle = if ext.is_empty() {
+            "Windows Shell Preview".to_string()
+        } else {
+            format!("{} Preview", ext.to_ascii_uppercase())
+        };
+        return Some(PreviewPayload::ShellThumbnail { image, subtitle });
+    }
+
+    None
+}
+
 /// Loads an inline preview directly from an entry inside a `.zip`/`.7z`/`.tar`/`.tar.gz` archive
 /// without extracting anything to disk.
 pub fn load_archive_entry_preview_blocking(
@@ -105,20 +127,7 @@ pub fn load_archive_entry_preview_blocking(
     palette: Palette,
 ) -> PreviewPayload {
     if kind == FileKind::Folder {
-        return match file_manager_vfs::archive::list_archive_dir(&archive_path, &inner_path) {
-            Ok(entries) => {
-                let folders = entries.iter().filter(|e| e.is_dir()).count();
-                let files = entries.len().saturating_sub(folders);
-                let immediate_bytes = entries.iter().filter_map(|e| e.size).sum();
-                PreviewPayload::FolderSummary {
-                    total_items: entries.len(),
-                    files,
-                    folders,
-                    immediate_bytes,
-                }
-            }
-            Err(err) => PreviewPayload::Unsupported { reason: err },
-        };
+        return load_archive_folder_summary(&archive_path, &inner_path);
     }
 
     let ext = inner_path
@@ -126,116 +135,135 @@ pub fn load_archive_entry_preview_blocking(
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
 
-    // Images inside archive (up to 16 MiB, including animated GIF/WebP)
-    if matches!(
-        ext.as_str(),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
-    ) {
-        match file_manager_vfs::archive::read_archive_entry_bytes(
-            &archive_path,
-            &inner_path,
-            16 * 1024 * 1024,
-        ) {
-            Ok((bytes, false)) => {
-                let animated = match ext.as_str() {
-                    "gif" => decode_animated_gif_bytes(&bytes, MAX_ANIMATED_DIM),
-                    "webp" => decode_animated_webp_bytes(&bytes, MAX_ANIMATED_DIM),
-                    _ => None,
-                };
-                if let Some((image, orig_width, orig_height, frame_count)) = animated {
-                    return PreviewPayload::Image {
-                        image,
-                        orig_width,
-                        orig_height,
-                        frame_count,
-                    };
-                }
-                if let Ok(dyn_img) = image::load_from_memory(&bytes) {
-                    let orig_w = dyn_img.width();
-                    let orig_h = dyn_img.height();
-                    let resized = if orig_w > 1280 || orig_h > 1280 {
-                        dyn_img.resize(1280, 1280, FilterType::Triangle)
-                    } else {
-                        dyn_img
-                    };
-                    let mut rgba = resized.to_rgba8();
-                    for px in rgba.pixels_mut() {
-                        px.0.swap(0, 2);
-                    }
-                    let frame = Frame::new(rgba);
-                    return PreviewPayload::Image {
-                        image: Arc::new(RenderImage::new(smallvec![frame])),
-                        orig_width: orig_w,
-                        orig_height: orig_h,
-                        frame_count: 1,
-                    };
-                }
-            }
-            Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
-                return PreviewPayload::Unsupported { reason: err };
-            }
-            _ => {}
-        }
+    if is_raster_extension(&ext)
+        && let Some(payload) = load_archive_image(&archive_path, &inner_path, &ext)
+    {
+        return payload;
     }
-
-    // PDF documents inside archive (up to 16 MiB)
-    if ext == "pdf" {
-        match file_manager_vfs::archive::read_archive_entry_bytes(
-            &archive_path,
-            &inner_path,
-            16 * 1024 * 1024,
-        ) {
-            Ok((bytes, false)) => {
-                return match decode_pdf_page_from_bytes(&bytes, 0, PDF_PREVIEW_MAX_DIM) {
-                    Ok(payload) => payload,
-                    Err(reason) => PreviewPayload::Unsupported { reason },
-                };
-            }
-            Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
-                return PreviewPayload::Unsupported { reason: err };
-            }
-            _ => {}
-        }
+    if ext == "pdf"
+        && let Some(payload) = load_archive_pdf(&archive_path, &inner_path)
+    {
+        return payload;
     }
-
-    // Markdown or source code inside archive (up to 192 KiB)
-    match file_manager_vfs::archive::read_archive_entry_bytes(
-        &archive_path,
-        &inner_path,
-        192 * 1024,
-    ) {
-        Ok((bytes, truncated)) => {
-            if !bytes.contains(&0)
-                && let Ok(text) = String::from_utf8(bytes)
-            {
-                if matches!(ext.as_str(), "md" | "markdown") {
-                    return PreviewPayload::Markdown {
-                        source: text,
-                        truncated,
-                    };
-                }
-                let language = if is_text_or_code_extension(&ext) {
-                    language_label(&ext)
-                } else {
-                    "Plain Text"
-                };
-                let lines = highlight_code_lines(&text, &ext, 450, palette);
-                return PreviewPayload::Code {
-                    language,
-                    lines,
-                    truncated,
-                };
-            }
-        }
-        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
-            return PreviewPayload::Unsupported { reason: err };
-        }
-        Err(_) => {}
+    if let Some(payload) = load_archive_text(&archive_path, &inner_path, &ext, palette) {
+        return payload;
     }
 
     PreviewPayload::Unsupported {
         reason: "Binary archive entry — extract to open natively.".to_string(),
     }
+}
+
+fn load_archive_folder_summary(archive_path: &Path, inner_path: &str) -> PreviewPayload {
+    match file_manager_vfs::archive::list_archive_dir(archive_path, inner_path) {
+        Ok(entries) => {
+            let folders = entries.iter().filter(|e| e.is_dir()).count();
+            let files = entries.len().saturating_sub(folders);
+            let immediate_bytes = entries.iter().filter_map(|e| e.size).sum();
+            PreviewPayload::FolderSummary {
+                total_items: entries.len(),
+                files,
+                folders,
+                immediate_bytes,
+            }
+        }
+        Err(err) => PreviewPayload::Unsupported { reason: err },
+    }
+}
+
+fn load_archive_image(archive_path: &Path, inner_path: &str, ext: &str) -> Option<PreviewPayload> {
+    match file_manager_vfs::archive::read_archive_entry_bytes(
+        archive_path,
+        inner_path,
+        ARCHIVE_DOCUMENT_MAX_BYTES,
+    ) {
+        Ok((bytes, false)) => decode_archive_image(&bytes, ext),
+        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
+            Some(PreviewPayload::Unsupported { reason: err })
+        }
+        _ => None,
+    }
+}
+
+fn decode_archive_image(bytes: &[u8], ext: &str) -> Option<PreviewPayload> {
+    let animated = match ext {
+        "gif" => decode_animated_gif_bytes(bytes, MAX_ANIMATED_DIM),
+        "webp" => decode_animated_webp_bytes(bytes, MAX_ANIMATED_DIM),
+        _ => None,
+    };
+    let (image, orig_width, orig_height, frame_count) = match animated {
+        Some(result) => result,
+        None => render_static_image(image::load_from_memory(bytes).ok()?, RASTER_PREVIEW_MAX_DIM),
+    };
+    Some(PreviewPayload::Image {
+        image,
+        orig_width,
+        orig_height,
+        frame_count,
+    })
+}
+
+fn load_archive_pdf(archive_path: &Path, inner_path: &str) -> Option<PreviewPayload> {
+    match file_manager_vfs::archive::read_archive_entry_bytes(
+        archive_path,
+        inner_path,
+        ARCHIVE_DOCUMENT_MAX_BYTES,
+    ) {
+        Ok((bytes, false)) => Some(
+            match decode_pdf_page_from_bytes(&bytes, 0, PDF_PREVIEW_MAX_DIM) {
+                Ok(payload) => payload,
+                Err(reason) => PreviewPayload::Unsupported { reason },
+            },
+        ),
+        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
+            Some(PreviewPayload::Unsupported { reason: err })
+        }
+        _ => None,
+    }
+}
+
+fn load_archive_text(
+    archive_path: &Path,
+    inner_path: &str,
+    ext: &str,
+    palette: Palette,
+) -> Option<PreviewPayload> {
+    let (bytes, truncated) = match file_manager_vfs::archive::read_archive_entry_bytes(
+        archive_path,
+        inner_path,
+        TEXT_PREVIEW_MAX_BYTES,
+    ) {
+        Ok(result) => result,
+        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
+            return Some(PreviewPayload::Unsupported { reason: err });
+        }
+        Err(_) => return None,
+    };
+    if bytes.contains(&0) {
+        return None;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    if matches!(ext, "md" | "markdown") {
+        return Some(PreviewPayload::Markdown {
+            source: text,
+            truncated,
+        });
+    }
+    let language = if is_text_or_code_extension(ext) {
+        language_label(ext)
+    } else {
+        "Plain Text"
+    };
+    let lines = highlight_code_lines(&text, ext, CODE_PREVIEW_MAX_LINES, palette);
+    Some(PreviewPayload::Code {
+        language,
+        lines,
+        truncated,
+    })
+}
+
+fn is_raster_extension(ext: &str) -> bool {
+    matches!(ext, "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico")
 }
 
 fn load_folder_summary(path: &Path) -> PreviewPayload {
@@ -247,7 +275,7 @@ fn load_folder_summary(path: &Path) -> PreviewPayload {
     let mut files = 0usize;
     let mut folders = 0usize;
     let mut immediate_bytes = 0u64;
-    for entry in rd.flatten().take(10_000) {
+    for entry in rd.flatten().take(FOLDER_SUMMARY_MAX_ENTRIES) {
         if let Ok(meta) = entry.metadata() {
             if meta.is_dir() {
                 folders += 1;

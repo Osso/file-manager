@@ -15,14 +15,16 @@ pub fn raw_bgra_to_render_image(raw: RawBgraImage) -> Option<Arc<RenderImage>> {
 const MAX_ANIMATED_FRAMES: usize = 240;
 pub(super) const MAX_ANIMATED_DIM: u32 = 800;
 const MAX_ANIMATED_FILE_BYTES: u64 = 32 * 1024 * 1024;
+const MIN_FRAME_DELAY_MS: u32 = 20;
+const DEFAULT_FRAME_DELAY_MS: u32 = 100;
 
 /// Normalizes GIF/WebP frame delays matching web browser behavior:
 /// delays under 20 ms (such as 0 ms or 10 ms) default to 100 ms so animations never spin uncontrollably.
 fn normalize_frame_delay(delay: Delay) -> Delay {
     let (numer, denom) = delay.numer_denom_ms();
-    let ms = numer.checked_div(denom).unwrap_or(100);
-    if ms < 20 {
-        Delay::from_numer_denom_ms(100, 1)
+    let ms = numer.checked_div(denom).unwrap_or(DEFAULT_FRAME_DELAY_MS);
+    if ms < MIN_FRAME_DELAY_MS {
+        Delay::from_numer_denom_ms(DEFAULT_FRAME_DELAY_MS, 1)
     } else {
         delay
     }
@@ -54,19 +56,7 @@ pub fn decode_animated_gif_bytes(
 ) -> Option<(Arc<RenderImage>, u32, u32, usize)> {
     let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
     let (orig_w, orig_h) = decoder.dimensions();
-    let mut frames: SmallVec<[Frame; 1]> = SmallVec::new();
-    for frame_res in decoder.into_frames().take(MAX_ANIMATED_FRAMES) {
-        match frame_res {
-            Ok(frame) => frames.push(prepare_animated_frame(frame, max_dim)),
-            Err(_) if !frames.is_empty() => break,
-            Err(_) => return None,
-        }
-    }
-    if frames.len() <= 1 {
-        return None;
-    }
-    let count = frames.len();
-    Some((Arc::new(RenderImage::new(frames)), orig_w, orig_h, count))
+    decode_animation_frames(decoder.into_frames(), orig_w, orig_h, max_dim)
 }
 
 /// Decodes an animated WebP from memory into an animated GPUI `RenderImage`.
@@ -80,19 +70,33 @@ pub fn decode_animated_webp_bytes(
         return None;
     }
     let (orig_w, orig_h) = decoder.dimensions();
-    let mut frames: SmallVec<[Frame; 1]> = SmallVec::new();
-    for frame_res in decoder.into_frames().take(MAX_ANIMATED_FRAMES) {
+    decode_animation_frames(decoder.into_frames(), orig_w, orig_h, max_dim)
+}
+
+fn decode_animation_frames(
+    frames: impl Iterator<Item = image::ImageResult<Frame>>,
+    orig_w: u32,
+    orig_h: u32,
+    max_dim: u32,
+) -> Option<(Arc<RenderImage>, u32, u32, usize)> {
+    let mut decoded_frames: SmallVec<[Frame; 1]> = SmallVec::new();
+    for frame_res in frames.take(MAX_ANIMATED_FRAMES) {
         match frame_res {
-            Ok(frame) => frames.push(prepare_animated_frame(frame, max_dim)),
-            Err(_) if !frames.is_empty() => break,
+            Ok(frame) => decoded_frames.push(prepare_animated_frame(frame, max_dim)),
+            Err(_) if !decoded_frames.is_empty() => break,
             Err(_) => return None,
         }
     }
-    if frames.len() <= 1 {
+    if decoded_frames.len() <= 1 {
         return None;
     }
-    let count = frames.len();
-    Some((Arc::new(RenderImage::new(frames)), orig_w, orig_h, count))
+    let count = decoded_frames.len();
+    Some((
+        Arc::new(RenderImage::new(decoded_frames)),
+        orig_w,
+        orig_h,
+        count,
+    ))
 }
 
 /// Decodes a local raster image (including animated GIFs & animated WebPs), scales it cleanly
@@ -125,7 +129,13 @@ pub fn decode_local_image(
         }
     }
 
-    let dyn_img = reader.decode().ok()?;
+    Some(render_static_image(reader.decode().ok()?, max_dim))
+}
+
+pub(super) fn render_static_image(
+    dyn_img: image::DynamicImage,
+    max_dim: u32,
+) -> (Arc<RenderImage>, u32, u32, usize) {
     let orig_w = dyn_img.width();
     let orig_h = dyn_img.height();
     let resized = if orig_w > max_dim || orig_h > max_dim {
@@ -140,10 +150,10 @@ pub fn decode_local_image(
         px.0.swap(0, 2);
     }
     let frame = Frame::new(rgba);
-    Some((
+    (
         Arc::new(RenderImage::new(smallvec![frame])),
         orig_w,
         orig_h,
         1,
-    ))
+    )
 }
