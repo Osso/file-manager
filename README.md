@@ -46,6 +46,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Right` / `Enter` | Enter the selected directory or open the selected file |
 | `Left` / `Backspace` | Go to the parent directory and select the previous directory |
 | Type a prefix | Jump to a matching name |
+| `/` | Focus the folder filter |
 | `Space` | Toggle QuickLook |
 
 Other workspace shortcuts:
@@ -58,7 +59,8 @@ Other workspace shortcuts:
 | `Ctrl+\` / `F3` | Toggle the split pane |
 | `Tab` / `Ctrl+Shift+S` | Switch the active split pane |
 | `Ctrl+L` / `Alt+D` | Focus the address bar |
-| `Ctrl+F` / `Ctrl+K` | Focus the folder filter / open global search |
+| `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane |
+| `Ctrl+K` | Open global search |
 | `Ctrl+B` / `Alt+P` / `Ctrl+H` | Toggle the sidebar / Inspector / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
@@ -68,6 +70,21 @@ Other workspace shortcuts:
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss / quit |
+
+## Favorites
+
+Favorites are the sidebar's pinned folders. Pinning a folder gives it a one-character key: the first free character of its name, then the first free letter or digit. Unpinning releases the key. `Ctrl+F` lists the favorites; press a key or click a row to open that folder in the active pane. `Escape` or a click outside closes the list. Change keys in `config.toml`:
+
+```toml
+[layout]
+pinned_folders = ["/syncthing/Sync", "/syncthing/Shared"]
+
+[favorite_keys]
+s = "/syncthing/Sync"
+S = "/syncthing/Shared"
+```
+
+Keys are case-sensitive and must be one character.
 
 ## Configuration
 
