@@ -9,7 +9,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_modal_blocking() || !self.focus_handle.is_focused(window) {
+        if !self.focus_handle.is_focused(window) {
+            return;
+        }
+        if matches!(self.active_modal, Some(ActiveModal::Favorites)) {
+            self.handle_favorites_key(ev, window, cx);
+            return;
+        }
+        if self.is_modal_blocking() {
             return;
         }
         self.pending_collapse_selection = None;
@@ -190,6 +197,8 @@ impl Workspace {
             }
             "right" => self.navigate_keyboard_right(side, window, cx),
             "backspace" => self.go_up(side, window, cx),
+            // `/` cannot occur in a file name, so it never shadows type-ahead.
+            "/" => self.focus_filter(side, window, cx),
             "tab" => {
                 if let Some(tab) = self.active_tab_mut()
                     && tab.model.split_enabled

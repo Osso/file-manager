@@ -35,6 +35,7 @@ use crate::ui::sidebar::{
 use crate::ui::workspace::Workspace;
 
 mod appearance;
+mod favorites;
 mod interface;
 mod prompts;
 mod search;
@@ -44,6 +45,7 @@ mod widgets;
 mod windows;
 
 use appearance::render_appearance_section;
+use favorites::render_favorites_card;
 use interface::render_interface_section;
 use prompts::{render_delete_confirm_card, render_open_with_card, render_text_prompt_card};
 use search::render_search_section;
@@ -106,6 +108,7 @@ pub fn render_active_modal(
         ActiveModal::OpenWithPicker { path, apps } => {
             render_open_with_card(path, apps, p, cx).into_any_element()
         }
+        ActiveModal::Favorites => render_favorites_card(ws, p, cx).into_any_element(),
     };
 
     div()

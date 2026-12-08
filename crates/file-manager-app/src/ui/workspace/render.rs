@@ -219,15 +219,8 @@ impl Render for Workspace {
                     .unwrap_or(PaneSide::Left);
                 this.refresh_pane(side, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                if let Some(tab) = this.active_tab() {
-                    let side = tab.model.active_pane;
-                    let input = tab.pane_ui(side).filter_input.clone();
-                    input.update(cx, |s, cx| s.focus(window, cx));
-                }
+            .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
+                this.open_favorites(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenGlobalSearch, window, cx| {
                 if this.active_modal.is_some() || !this.conflict_queue.is_empty() {

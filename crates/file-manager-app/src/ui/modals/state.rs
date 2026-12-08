@@ -71,6 +71,8 @@ pub enum ActiveModal {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,
     },
+    /// Pinned folders with their jump keys (Ctrl+F).
+    Favorites,
 }
 
 #[derive(Clone)]

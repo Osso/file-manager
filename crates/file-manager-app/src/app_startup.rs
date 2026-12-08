@@ -2,8 +2,8 @@
 
 use crate::ui::workspace::{
     AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CopySelected, CreateNewFolder,
-    CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar, FocusFilter, GoBack, GoForward,
-    GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenGlobalSearch, OpenSettings,
+    CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar, GoBack, GoForward, GoUp, NewTab,
+    NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites, OpenGlobalSearch, OpenSettings,
     PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems,
     SwitchActivePane, ToggleHiddenFiles, ToggleInspector, ToggleSidebar, ToggleSplitPane,
     UndoActionCmd,
@@ -202,7 +202,7 @@ fn register_workspace_key_bindings(cx: &mut App) {
         KeyBinding::new("alt-up", GoUp, Some("FileManagerWorkspace")),
         KeyBinding::new("f5", RefreshPane, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-r", RefreshPane, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-f", FocusFilter, Some("FileManagerWorkspace")),
+        KeyBinding::new("ctrl-f", OpenFavorites, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-k", OpenGlobalSearch, Some("FileManagerWorkspace")),
         KeyBinding::new(
             "ctrl-shift-p",

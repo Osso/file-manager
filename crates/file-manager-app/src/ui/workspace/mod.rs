@@ -7,6 +7,7 @@ mod command_palette;
 mod context_actions;
 mod directory;
 mod disk;
+mod favorites;
 mod file_operations;
 mod file_picker;
 mod inspection;
@@ -156,7 +157,7 @@ gpui_kit::actions!(
         GoForward,
         GoUp,
         RefreshPane,
-        FocusFilter,
+        OpenFavorites,
         OpenGlobalSearch,
         OpenCommandPalette,
         OpenBulkRename,
