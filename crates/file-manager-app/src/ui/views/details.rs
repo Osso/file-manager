@@ -345,6 +345,14 @@ fn render_details_rows(
     let details_row_h = ws.details_row_height();
     let details_icon_px = (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0);
 
+    let style = DetailsRowStyle {
+        p,
+        unit,
+        layout,
+        details_row_h,
+        details_icon_px,
+    };
+
     resolved
         .into_iter()
         .zip(sys_icons)
@@ -375,250 +383,19 @@ fn render_details_rows(
                 entry,
                 selected,
                 is_cursor,
-            } => {
-                let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-                let is_hidden = entry.is_hidden();
-                let local_path = entry
-                    .location
-                    .as_local_path()
-                    .map(|path| path.to_path_buf());
-                let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
-                let is_dir = entry.is_dir();
-                let name: SharedString = entry.name.clone().into();
-                let modified: SharedString = format_timestamp(entry.modified_secs).into();
-                let type_label: SharedString = entry.type_label.clone().into();
-                let size_label: SharedString = match entry.size {
-                    Some(bytes) => format_size(bytes, unit).into(),
-                    None => "—".into(),
-                };
-                let is_symlink = entry.flags.contains(EntryFlags::IS_SYMLINK);
-                let row_bg = if selected {
-                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-                } else if vis_idx % 2 == 1 {
-                    p.row_odd_bg()
-                } else {
-                    p.row_even_bg()
-                };
-
-                let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
-                let archive_drag_payload = build_archive_drag_payload(ws, side, &entry);
-                let drop_dir_int = if is_dir { local_path.clone() } else { None };
-                let drop_dir_ext = drop_dir_int.clone();
-                let drop_dir_arch = drop_dir_int.clone();
-
-                let row = h_flex()
-                    .id((
-                        match side {
-                            PaneSide::Left => "det-row-l",
-                            PaneSide::Right => "det-row-r",
-                        },
-                        vis_idx,
-                    ))
-                    .w(px(layout.total_cols_w + 20.0))
-                    .flex_shrink_0()
-                    .h_full()
-                    .px(px(10.))
-                    .items_center()
-                    .rounded(px(RADIUS_CONTROL))
-                    .cursor_pointer()
-                    .bg(row_bg)
-                    .border_b_1()
-                    .border_color(if is_cursor && selected {
-                        solid(p.accent_primary)
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-                    .when_some(drag_payload, |el, payload| {
-                        let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                            cx.new(|_| DragBadgeView {
-                                label: drag.label.clone(),
-                                palette: p,
-                                cursor_offset,
-                            })
-                        });
-                        if cfg!(target_os = "linux") {
-                            el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
-                                build_external_drag_payload(drag)
-                            })
-                        } else {
-                            el
-                        }
-                    })
-                    .when_some(archive_drag_payload, |el, payload| {
-                        el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                            cx.new(|_| DragBadgeView {
-                                label: drag.label.clone(),
-                                palette: p,
-                                cursor_offset,
-                            })
-                        })
-                    })
-                    .when_some(drop_dir_int, |el, dest| {
-                        let dest_hover = dest.clone();
-                        el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
-                            if is_valid_internal_drop_target(&drag.paths, &dest_hover) {
-                                style.bg(soft_tint(p.accent_primary, 0.22))
-                            } else {
-                                style
-                            }
-                        })
-                        .on_drop(cx.listener(
-                            move |this, drag: &DraggedEntries, window, cx| {
-                                cx.stop_propagation();
-                                this.handle_dropped_paths(
-                                    drag.paths.clone(),
-                                    dest.clone(),
-                                    false,
-                                    window,
-                                    cx,
-                                );
-                            },
-                        ))
-                    })
-                    .when_some(drop_dir_arch, |el, dest| {
-                        el.drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
-                            style.bg(soft_tint(p.accent_primary, 0.22))
-                        })
-                        .on_drop(cx.listener(
-                            move |this, drag: &DraggedArchiveEntries, window, cx| {
-                                cx.stop_propagation();
-                                this.extract_archive_entries_into(
-                                    drag.archive_path.clone(),
-                                    drag.inner_paths.clone(),
-                                    dest.clone(),
-                                    window,
-                                    cx,
-                                );
-                            },
-                        ))
-                    })
-                    .when_some(drop_dir_ext, |el, dest| {
-                        el.drag_over::<ExternalPaths>(move |style, _, _, _| {
-                            style.bg(soft_tint(p.accent_primary, 0.22))
-                        })
-                        .on_drop(cx.listener(
-                            move |this, ext: &ExternalPaths, window, cx| {
-                                cx.stop_propagation();
-                                this.handle_dropped_paths(
-                                    ext.paths().to_vec(),
-                                    dest.clone(),
-                                    true,
-                                    window,
-                                    cx,
-                                );
-                            },
-                        ))
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            this.handle_entry_left_click(side, vis_idx, ev, window, cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            window.prevent_default();
-                            this.handle_entry_right_click(side, vis_idx, ev, cx);
-                        }),
-                    )
-                    .child(
-                        h_flex()
-                            .w(px(layout.name_w))
-                            .flex_shrink_0()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .pr_2()
-                            .gap_2()
-                            .items_center()
-                            .child(render_row_entry_icon(
-                                sys_icon,
-                                RowIconAppearance {
-                                    fallback_icon: icon,
-                                    icon_hex,
-                                    px_size: details_icon_px,
-                                    small: true,
-                                    is_hidden,
-                                    is_cut,
-                                },
-                                p,
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(if is_cut {
-                                        solid(p.text_muted)
-                                    } else if is_hidden {
-                                        solid(p.text_secondary)
-                                    } else {
-                                        solid(p.text_primary)
-                                    })
-                                    .child(name),
-                            )
-                            .when(is_symlink, |el| {
-                                el.child(
-                                    Icon::new(LucideIcon::Link)
-                                        .xsmall()
-                                        .text_color(solid(p.text_muted)),
-                                )
-                            }),
-                    )
-                    .when(layout.show_modified, |el| {
-                        el.child(
-                            div()
-                                .w(px(layout.mod_w))
-                                .flex_shrink_0()
-                                .overflow_hidden()
-                                .pl_2()
-                                .pr_2()
-                                .truncate()
-                                .text_xs()
-                                .text_color(solid(p.text_secondary))
-                                .child(modified),
-                        )
-                    })
-                    .when(layout.show_type, |el| {
-                        el.child(
-                            div()
-                                .w(px(layout.type_w))
-                                .flex_shrink_0()
-                                .overflow_hidden()
-                                .pl_2()
-                                .pr_2()
-                                .truncate()
-                                .text_xs()
-                                .text_color(solid(p.text_muted))
-                                .child(type_label),
-                        )
-                    })
-                    .when(layout.show_size, |el| {
-                        el.child(
-                            div()
-                                .w(px(layout.size_w))
-                                .flex_shrink_0()
-                                .overflow_hidden()
-                                .pl_2()
-                                .pr_2()
-                                .text_right()
-                                .truncate()
-                                .text_xs()
-                                .text_color(solid(p.text_secondary))
-                                .child(size_label),
-                        )
-                    });
-
-                h_flex()
-                    .w_full()
-                    .h(px(details_row_h))
-                    .pl(px(6.))
-                    .bg(p.row_outer_bg())
-                    .child(row)
-                    .into_any_element()
-            }
+            } => render_details_entry_row(
+                ws,
+                side,
+                DetailsEntryRow {
+                    vis_idx,
+                    entry,
+                    selected,
+                    is_cursor,
+                },
+                sys_icon,
+                style,
+                cx,
+            ),
         })
         .collect()
 }
@@ -731,4 +508,269 @@ fn sort_header_cell(
                 .xsmall(),
             )
         })
+}
+
+struct DetailsEntryRow {
+    vis_idx: usize,
+    entry: file_manager_core::FileEntry,
+    selected: bool,
+    is_cursor: bool,
+}
+
+#[derive(Clone, Copy)]
+struct DetailsRowStyle {
+    p: Palette,
+    unit: file_manager_core::SizeUnit,
+    layout: DetailsColumnLayout,
+    details_row_h: f32,
+    details_icon_px: f32,
+}
+
+fn render_details_entry_row(
+    ws: &Workspace,
+    side: PaneSide,
+    item: DetailsEntryRow,
+    sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    style: DetailsRowStyle,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    let DetailsEntryRow {
+        vis_idx,
+        entry,
+        selected,
+        is_cursor,
+    } = item;
+    let DetailsRowStyle {
+        p,
+        unit,
+        layout,
+        details_row_h,
+        details_icon_px,
+    } = style;
+    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+    let is_hidden = entry.is_hidden();
+    let local_path = entry
+        .location
+        .as_local_path()
+        .map(|path| path.to_path_buf());
+    let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
+    let is_dir = entry.is_dir();
+    let name: SharedString = entry.name.clone().into();
+    let modified: SharedString = format_timestamp(entry.modified_secs).into();
+    let type_label: SharedString = entry.type_label.clone().into();
+    let size_label: SharedString = match entry.size {
+        Some(bytes) => format_size(bytes, unit).into(),
+        None => "—".into(),
+    };
+    let is_symlink = entry.flags.contains(EntryFlags::IS_SYMLINK);
+    let row_bg = if selected {
+        soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+    } else if vis_idx % 2 == 1 {
+        p.row_odd_bg()
+    } else {
+        p.row_even_bg()
+    };
+
+    let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
+    let archive_drag_payload = build_archive_drag_payload(ws, side, &entry);
+    let drop_dir_int = if is_dir { local_path.clone() } else { None };
+    let drop_dir_ext = drop_dir_int.clone();
+    let drop_dir_arch = drop_dir_int.clone();
+
+    let row = h_flex()
+        .id((
+            match side {
+                PaneSide::Left => "det-row-l",
+                PaneSide::Right => "det-row-r",
+            },
+            vis_idx,
+        ))
+        .w(px(layout.total_cols_w + 20.0))
+        .flex_shrink_0()
+        .h_full()
+        .px(px(10.))
+        .items_center()
+        .rounded(px(RADIUS_CONTROL))
+        .cursor_pointer()
+        .bg(row_bg)
+        .border_b_1()
+        .border_color(if is_cursor && selected {
+            solid(p.accent_primary)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
+        .when_some(drag_payload, |el, payload| {
+            let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                cx.new(|_| DragBadgeView {
+                    label: drag.label.clone(),
+                    palette: p,
+                    cursor_offset,
+                })
+            });
+            if cfg!(target_os = "linux") {
+                el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
+                    build_external_drag_payload(drag)
+                })
+            } else {
+                el
+            }
+        })
+        .when_some(archive_drag_payload, |el, payload| {
+            el.on_drag(payload, move |drag, cursor_offset, _, cx| {
+                cx.new(|_| DragBadgeView {
+                    label: drag.label.clone(),
+                    palette: p,
+                    cursor_offset,
+                })
+            })
+        })
+        .when_some(drop_dir_int, |el, dest| {
+            let dest_hover = dest.clone();
+            el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
+                if is_valid_internal_drop_target(&drag.paths, &dest_hover) {
+                    style.bg(soft_tint(p.accent_primary, 0.22))
+                } else {
+                    style
+                }
+            })
+            .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
+                cx.stop_propagation();
+                this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
+            }))
+        })
+        .when_some(drop_dir_arch, |el, dest| {
+            el.drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
+                style.bg(soft_tint(p.accent_primary, 0.22))
+            })
+            .on_drop(cx.listener(
+                move |this, drag: &DraggedArchiveEntries, window, cx| {
+                    cx.stop_propagation();
+                    this.extract_archive_entries_into(
+                        drag.archive_path.clone(),
+                        drag.inner_paths.clone(),
+                        dest.clone(),
+                        window,
+                        cx,
+                    );
+                },
+            ))
+        })
+        .when_some(drop_dir_ext, |el, dest| {
+            el.drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.bg(soft_tint(p.accent_primary, 0.22))
+            })
+            .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
+                cx.stop_propagation();
+                this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
+            }))
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                this.handle_entry_right_click(side, vis_idx, ev, cx);
+            }),
+        )
+        .child(
+            h_flex()
+                .w(px(layout.name_w))
+                .flex_shrink_0()
+                .min_w_0()
+                .overflow_hidden()
+                .pr_2()
+                .gap_2()
+                .items_center()
+                .child(render_row_entry_icon(
+                    sys_icon,
+                    RowIconAppearance {
+                        fallback_icon: icon,
+                        icon_hex,
+                        px_size: details_icon_px,
+                        small: true,
+                        is_hidden,
+                        is_cut,
+                    },
+                    p,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(if is_cut {
+                            solid(p.text_muted)
+                        } else if is_hidden {
+                            solid(p.text_secondary)
+                        } else {
+                            solid(p.text_primary)
+                        })
+                        .child(name),
+                )
+                .when(is_symlink, |el| {
+                    el.child(
+                        Icon::new(LucideIcon::Link)
+                            .xsmall()
+                            .text_color(solid(p.text_muted)),
+                    )
+                }),
+        )
+        .when(layout.show_modified, |el| {
+            el.child(
+                div()
+                    .w(px(layout.mod_w))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .pl_2()
+                    .pr_2()
+                    .truncate()
+                    .text_xs()
+                    .text_color(solid(p.text_secondary))
+                    .child(modified),
+            )
+        })
+        .when(layout.show_type, |el| {
+            el.child(
+                div()
+                    .w(px(layout.type_w))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .pl_2()
+                    .pr_2()
+                    .truncate()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child(type_label),
+            )
+        })
+        .when(layout.show_size, |el| {
+            el.child(
+                div()
+                    .w(px(layout.size_w))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .pl_2()
+                    .pr_2()
+                    .text_right()
+                    .truncate()
+                    .text_xs()
+                    .text_color(solid(p.text_secondary))
+                    .child(size_label),
+            )
+        });
+
+    h_flex()
+        .w_full()
+        .h(px(details_row_h))
+        .pl(px(6.))
+        .bg(p.row_outer_bg())
+        .child(row)
+        .into_any_element()
 }
