@@ -230,7 +230,6 @@ Download directly from [**GitHub Releases**](https://github.com/Textic/TExplorer
 | **Linux** | **`.deb` Package** *(Debian / Ubuntu)* | `texplorer-vX.Y.Z-linux-x86_64.deb` | System package (`/usr/bin/texplorer`, desktop entry, icons, automatic runtime + Vulkan dependencies) |
 | **Linux** | **Portable Archive** | `texplorer-vX.Y.Z-linux-x86_64.tar.gz` | Standalone binary + `.desktop` launcher & icons for any `x86_64` Linux distribution |
 
->
 > **Safe & Reversible *(Windows)*:** Setting TExplorer as your default file manager modifies only per-user `HKCU\Software\Classes` keys. Restore original Windows Explorer anytime from **Settings**, via `texplorer.exe --restore-explorer`, or automatically on uninstall.
 
 ---
