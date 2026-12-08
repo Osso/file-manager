@@ -26,3 +26,4 @@ Private display (`scripts/smoke.sh`), 2026-12-08:
 - `f` and `g` type-ahead still selected `ftest.txt` and `gtest.txt`. `/` then `bet` filtered the list to beta.
 - An unbound key kept the modal open, and `Escape` closed it.
 - With the owner's config, `m` opened `/mnt`.
+- Real-portal picker cases were unchanged: single, multiple, directory, save, save-files and cancel. In picker mode, `Escape` closes the Favorites modal without cancelling the picker.
