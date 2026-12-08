@@ -13,7 +13,8 @@ use crate::{
     cli_args::{extract_shell_folder_open_arg, take_standalone_arg},
     theme,
     window_management::{
-        ManagedWindow, latest_window_geometry, open_workspace_window, wake_managed_window,
+        ManagedWindow, WindowLifecycle, WorkspaceWindowRequest, latest_window_geometry,
+        open_workspace_window, wake_managed_window,
     },
 };
 use file_manager_core::{AppSession, AppSettings, is_recent_self_save};
@@ -345,17 +346,21 @@ pub(crate) fn run() {
             }
 
             open_workspace_window(
-                initial_config,
-                system_is_dark,
-                launch_intent,
-                initial_session,
-                initial_window_geom,
-                start_hidden,
-                0.0,
-                windows.clone(),
-                tray_guard.clone(),
-                force_quit.clone(),
-                keep_in_background.clone(),
+                WorkspaceWindowRequest {
+                    config_load: initial_config,
+                    system_is_dark,
+                    intent: launch_intent,
+                    session: initial_session,
+                    saved_geometry: initial_window_geom,
+                    start_hidden,
+                    cascade_offset: 0.0,
+                },
+                WindowLifecycle {
+                    windows: windows.clone(),
+                    tray_guard: tray_guard.clone(),
+                    force_quit: force_quit.clone(),
+                    keep_in_background: keep_in_background.clone(),
+                },
                 cx,
             );
 
@@ -587,17 +592,21 @@ pub(crate) fn run() {
                                         None
                                     };
                                     open_workspace_window(
-                                        loaded,
-                                        system_prefers_dark_mode(),
-                                        LaunchIntent::OpenDefault,
-                                        session,
-                                        geom,
-                                        false,
-                                        0.0,
-                                        ev_windows.clone(),
-                                        ev_tray.clone(),
-                                        ev_force_quit.clone(),
-                                        ev_keep_bg.clone(),
+                                        WorkspaceWindowRequest {
+                                            config_load: loaded,
+                                            system_is_dark: system_prefers_dark_mode(),
+                                            intent: LaunchIntent::OpenDefault,
+                                            session,
+                                            saved_geometry: geom,
+                                            start_hidden: false,
+                                            cascade_offset: 0.0,
+                                        },
+                                        WindowLifecycle {
+                                            windows: ev_windows.clone(),
+                                            tray_guard: ev_tray.clone(),
+                                            force_quit: ev_force_quit.clone(),
+                                            keep_in_background: ev_keep_bg.clone(),
+                                        },
                                         cx,
                                     );
                                 }
@@ -632,17 +641,21 @@ pub(crate) fn run() {
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
                                     let geom = latest_window_geometry(&ev_windows, cx);
                                     open_workspace_window(
-                                        loaded,
-                                        system_prefers_dark_mode(),
-                                        LaunchIntent::OpenDefault,
-                                        None,
-                                        geom,
-                                        false,
-                                        offset,
-                                        ev_windows.clone(),
-                                        ev_tray.clone(),
-                                        ev_force_quit.clone(),
-                                        ev_keep_bg.clone(),
+                                        WorkspaceWindowRequest {
+                                            config_load: loaded,
+                                            system_is_dark: system_prefers_dark_mode(),
+                                            intent: LaunchIntent::OpenDefault,
+                                            session: None,
+                                            saved_geometry: geom,
+                                            start_hidden: false,
+                                            cascade_offset: offset,
+                                        },
+                                        WindowLifecycle {
+                                            windows: ev_windows.clone(),
+                                            tray_guard: ev_tray.clone(),
+                                            force_quit: ev_force_quit.clone(),
+                                            keep_in_background: ev_keep_bg.clone(),
+                                        },
                                         cx,
                                     );
                                 }
@@ -694,17 +707,21 @@ pub(crate) fn run() {
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
                                     let geom = latest_window_geometry(&ev_windows, cx);
                                     open_workspace_window(
-                                        loaded,
-                                        system_prefers_dark_mode(),
-                                        intent,
-                                        None,
-                                        geom,
-                                        false,
-                                        offset,
-                                        ev_windows.clone(),
-                                        ev_tray.clone(),
-                                        ev_force_quit.clone(),
-                                        ev_keep_bg.clone(),
+                                        WorkspaceWindowRequest {
+                                            config_load: loaded,
+                                            system_is_dark: system_prefers_dark_mode(),
+                                            intent,
+                                            session: None,
+                                            saved_geometry: geom,
+                                            start_hidden: false,
+                                            cascade_offset: offset,
+                                        },
+                                        WindowLifecycle {
+                                            windows: ev_windows.clone(),
+                                            tray_guard: ev_tray.clone(),
+                                            force_quit: ev_force_quit.clone(),
+                                            keep_in_background: ev_keep_bg.clone(),
+                                        },
                                         cx,
                                     );
                                     return;
@@ -742,17 +759,21 @@ pub(crate) fn run() {
                                         None
                                     };
                                     open_workspace_window(
-                                        loaded,
-                                        system_prefers_dark_mode(),
-                                        intent,
-                                        session,
-                                        geom,
-                                        false,
-                                        0.0,
-                                        ev_windows.clone(),
-                                        ev_tray.clone(),
-                                        ev_force_quit.clone(),
-                                        ev_keep_bg.clone(),
+                                        WorkspaceWindowRequest {
+                                            config_load: loaded,
+                                            system_is_dark: system_prefers_dark_mode(),
+                                            intent,
+                                            session,
+                                            saved_geometry: geom,
+                                            start_hidden: false,
+                                            cascade_offset: 0.0,
+                                        },
+                                        WindowLifecycle {
+                                            windows: ev_windows.clone(),
+                                            tray_guard: ev_tray.clone(),
+                                            force_quit: ev_force_quit.clone(),
+                                            keep_in_background: ev_keep_bg.clone(),
+                                        },
                                         cx,
                                     );
                                 }

@@ -79,42 +79,50 @@ fn render_tree_header(
         .border_b_1()
         .border_color(p.border_cut())
         .child(tree_header_cell(
-            "da-hdr-name",
-            "Name",
-            DiskSortColumn::Name,
+            TreeHeaderCell {
+                id: "da-hdr-name",
+                label: "Name",
+                col: DiskSortColumn::Name,
+                fixed_width: None,
+                align_right: false,
+            },
             sort,
-            None,
-            false,
             p,
             cx,
         ))
         .child(tree_header_cell(
-            "da-hdr-pct",
-            "Usage / %",
-            DiskSortColumn::PercentOfParent,
+            TreeHeaderCell {
+                id: "da-hdr-pct",
+                label: "Usage / %",
+                col: DiskSortColumn::PercentOfParent,
+                fixed_width: Some(120.),
+                align_right: false,
+            },
             sort,
-            Some(120.),
-            false,
             p,
             cx,
         ))
         .child(tree_header_cell(
-            "da-hdr-size",
-            "Total Size",
-            DiskSortColumn::LogicalSize,
+            TreeHeaderCell {
+                id: "da-hdr-size",
+                label: "Total Size",
+                col: DiskSortColumn::LogicalSize,
+                fixed_width: Some(92.),
+                align_right: true,
+            },
             sort,
-            Some(92.),
-            true,
             p,
             cx,
         ))
         .child(tree_header_cell(
-            "da-hdr-alloc",
-            "Allocated",
-            DiskSortColumn::AllocatedSize,
+            TreeHeaderCell {
+                id: "da-hdr-alloc",
+                label: "Allocated",
+                col: DiskSortColumn::AllocatedSize,
+                fixed_width: Some(92.),
+                align_right: true,
+            },
             sort,
-            Some(92.),
-            true,
             p,
             cx,
         ))
@@ -123,38 +131,52 @@ fn render_tree_header(
                 .child(col_hdr_static("Capacity", Some(92.), true, p))
         })
         .child(tree_header_cell(
-            "da-hdr-items",
-            "Items",
-            DiskSortColumn::ItemCount,
+            TreeHeaderCell {
+                id: "da-hdr-items",
+                label: "Items",
+                col: DiskSortColumn::ItemCount,
+                fixed_width: Some(84.),
+                align_right: true,
+            },
             sort,
-            Some(84.),
-            true,
             p,
             cx,
         ))
         .child(tree_header_cell(
-            "da-hdr-mod",
-            "Modified",
-            DiskSortColumn::Modified,
+            TreeHeaderCell {
+                id: "da-hdr-mod",
+                label: "Modified",
+                col: DiskSortColumn::Modified,
+                fixed_width: Some(124.),
+                align_right: true,
+            },
             sort,
-            Some(124.),
-            true,
             p,
             cx,
         ))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn tree_header_cell(
+struct TreeHeaderCell {
     id: &'static str,
     label: &'static str,
     col: DiskSortColumn,
-    sort: DiskSortSpec,
     fixed_width: Option<f32>,
     align_right: bool,
+}
+
+fn tree_header_cell(
+    cell: TreeHeaderCell,
+    sort: DiskSortSpec,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let TreeHeaderCell {
+        id,
+        label,
+        col,
+        fixed_width,
+        align_right,
+    } = cell;
     let is_active = sort.column == col;
     let base = div()
         .id(id)

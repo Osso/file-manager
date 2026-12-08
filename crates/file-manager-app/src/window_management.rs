@@ -142,21 +142,43 @@ fn resolve_window_options(
     (options, saved_maximized)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct WorkspaceWindowRequest {
+    pub(crate) config_load: ConfigLoadResult,
+    pub(crate) system_is_dark: bool,
+    pub(crate) intent: LaunchIntent,
+    pub(crate) session: Option<AppSession>,
+    pub(crate) saved_geometry: Option<WindowGeometry>,
+    pub(crate) start_hidden: bool,
+    pub(crate) cascade_offset: f32,
+}
+
+pub(crate) struct WindowLifecycle {
+    pub(crate) windows: Rc<RefCell<Vec<ManagedWindow>>>,
+    pub(crate) tray_guard: Rc<RefCell<Option<TrayIconGuard>>>,
+    pub(crate) force_quit: Arc<AtomicBool>,
+    pub(crate) keep_in_background: Arc<AtomicBool>,
+}
+
 pub(crate) fn open_workspace_window(
-    config_load: ConfigLoadResult,
-    system_is_dark: bool,
-    intent: LaunchIntent,
-    session: Option<AppSession>,
-    saved_geometry: Option<WindowGeometry>,
-    start_hidden: bool,
-    cascade_offset: f32,
-    windows: Rc<RefCell<Vec<ManagedWindow>>>,
-    tray_guard: Rc<RefCell<Option<TrayIconGuard>>>,
-    force_quit: Arc<AtomicBool>,
-    keep_in_background: Arc<AtomicBool>,
+    request: WorkspaceWindowRequest,
+    lifecycle: WindowLifecycle,
     cx: &mut App,
 ) {
+    let WorkspaceWindowRequest {
+        config_load,
+        system_is_dark,
+        intent,
+        session,
+        saved_geometry,
+        start_hidden,
+        cascade_offset,
+    } = request;
+    let WindowLifecycle {
+        windows,
+        tray_guard,
+        force_quit,
+        keep_in_background,
+    } = lifecycle;
     let initial_backdrop = config_load.settings.window_backdrop;
     let initial_rem = theme::effective_rem_size(&config_load.settings);
     let initial_palette = theme::resolve_palette_with_overrides(
@@ -209,6 +231,35 @@ pub(crate) fn open_workspace_window(
         was_maximized: was_maximized.clone(),
     });
 
+    register_window_close_handler(
+        handle,
+        workspace,
+        hwnd,
+        was_maximized,
+        WindowLifecycle {
+            windows,
+            tray_guard,
+            force_quit,
+            keep_in_background,
+        },
+        cx,
+    );
+}
+
+fn register_window_close_handler(
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    hwnd: isize,
+    was_maximized: Rc<Cell<bool>>,
+    lifecycle: WindowLifecycle,
+    cx: &mut App,
+) {
+    let WindowLifecycle {
+        windows,
+        tray_guard,
+        force_quit,
+        keep_in_background,
+    } = lifecycle;
     let windows_for_close = windows.clone();
     let tray_for_close = tray_guard.clone();
     let ws_for_close = workspace.clone();
