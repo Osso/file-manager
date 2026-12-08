@@ -2,13 +2,13 @@
 
 file-manager is a Linux-focused file explorer derived from [Textic/TExplorer](https://github.com/Textic/TExplorer), licensed under the [MIT License](LICENSE). It is a Rust file explorer built with GPUI. Its default local view uses keyboard-driven Miller columns: parent directory, current directory, and preview.
 
-This fork has no release downloads. Build it from source on Linux. Windows code remains in the workspace, but this fork does not target or verify Windows.
+Build this fork from source on Linux. Windows code remains in the workspace, but this fork does not target or verify Windows.
 
 ## Features
 
 - Browse local files with Columns, Details, Grid, or Compact views. Use tabs and a dual-pane layout.
 - Preview files with QuickLook and the Inspector. Browse ZIP, 7z, TAR, and TAR.GZ archives.
-- Copy and move files with a local transfer queue and conflict resolution. Undo and redo supported operations.
+- Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
 - Search files, analyze disk usage, and restore or delete items in Trash.
 - Customize themes, scripts, and settings in `config.toml`.
 
@@ -26,11 +26,12 @@ sudo apt-get update && sudo apt-get install -y \
 From the repository root:
 
 ```bash
+./deploy.sh
+# For development:
 cargo run -p file-manager-app
-cargo build --release -p file-manager-app --locked
 ```
 
-The release binary is `target/release/file-manager`.
+`deploy.sh` builds the release binary and installs it at `~/.local/bin/file-manager`. It also installs the `io.osso.file-manager.desktop` entry and the application icon under `~/.local/share`. The build output is `target/release/file-manager`.
 
 ## Keyboard shortcuts
 
@@ -61,7 +62,7 @@ Other workspace shortcuts:
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
 | `Ctrl+A` | Select all items |
-| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut selected files to the system clipboard / paste into the transfer queue |
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo |
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
@@ -96,6 +97,16 @@ The Cargo workspace has eight crates:
 | [`file-manager-disk`](crates/file-manager-disk) | Disk scanning and treemap data |
 | [`file-manager-mft`](crates/file-manager-mft) | Windows NTFS index and query support |
 | [`file-manager-service`](crates/file-manager-service) | Windows NTFS index service |
+
+## Testing
+
+Run the workspace tests with `cargo test --workspace`. For a private headless GUI smoke run, install the tools named in the header of `scripts/smoke.sh`, then run:
+
+```bash
+scripts/smoke.sh target/release/file-manager "$HOME" /path/to/smoke-output 'down:-k Down'
+```
+
+The harness runs cage, a nested niri compositor, and the app in a private session. It saves screenshots and logs in the output directory. See the script header for more steps and timing options.
 
 ## License
 
