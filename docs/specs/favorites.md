@@ -1,0 +1,28 @@
+# Favorites
+
+Favorites let the user open a pinned folder with one key. They replace the yazi `g`+letter jumps.
+
+## What it must do
+
+- [x] Use the sidebar's pinned folders as the favorites list. Give every pinned folder a one-character key.
+- [x] When a folder is pinned, assign the first free alphanumeric character of its name (lowercase), then the first free letter or digit.
+- [x] When a folder is unpinned, release its key.
+- [x] Persist keys in `config.toml` as `[favorite_keys]` (`key = "path"`). Keys are case-sensitive. Saves from the GUI keep the keys. Reject a key longer than one character with a config error.
+- [x] `Ctrl+F` opens the Favorites modal. It lists each key, folder name and path.
+- [x] In the modal, a listed key or a click opens that folder in the active pane and closes the modal. Other keys do nothing. `Escape` or a click outside closes it without navigation.
+- [x] `/` in the file pane focuses the folder filter (previously `Ctrl+F`). Type-ahead is unchanged, including `f` and `g`.
+
+## Implementation inventory
+
+- `crates/file-manager-core/src/settings/sidebar.rs` — key assignment, lookup, normalization and tests.
+- `crates/file-manager-core/src/config_toml/{parse,render}.rs` — `[favorite_keys]` persistence and round-trip tests.
+- `crates/file-manager-app/src/ui/workspace/favorites.rs` — opening the modal, key handling, navigation, `/` filter focus.
+- `crates/file-manager-app/src/ui/modals/favorites.rs` — modal card.
+
+## Verification
+
+Private display (`scripts/smoke.sh`), 2026-12-08:
+- `Ctrl+F` listed `b beta` (assigned) and `G gamma` (from config). `G` opened gamma.
+- `f` and `g` type-ahead still selected `ftest.txt` and `gtest.txt`. `/` then `bet` filtered the list to beta.
+- An unbound key kept the modal open, and `Escape` closed it.
+- With the owner's config, `m` opened `/mnt`.
