@@ -308,7 +308,7 @@ fn sanitize_location(loc: Location) -> Location {
                 Location::Home
             }
         }
-        Location::Remote { .. } | Location::Search { .. } | Location::DiskAnalyzer => {
+        Location::Search { .. } | Location::DiskAnalyzer => {
             Location::Home
         }
     }

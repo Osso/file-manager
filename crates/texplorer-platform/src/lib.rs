@@ -3,7 +3,6 @@
 pub mod backdrop;
 pub mod clipboard;
 pub mod com_shell;
-pub mod credentials;
 pub mod default_explorer;
 pub mod dialogs;
 pub mod elevated_fs;
@@ -11,7 +10,6 @@ pub mod elevation;
 pub mod launch;
 pub mod linux_desktop;
 pub mod locks;
-pub mod network_share;
 pub mod ole_drag;
 pub mod ole_drop;
 pub mod pdf_render;
@@ -30,7 +28,6 @@ pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
 pub use com_shell::{
     RawBgraImage, ShellWorker, SystemIconRequest, cursor_screen_pos, watch_file_associations,
 };
-pub use credentials::{delete_network_password, load_network_password, save_network_password};
 pub use default_explorer::{
     DefaultExplorerStatus, delegate_to_windows_explorer, enable_default_explorer,
     is_startup_prewarm_enabled, query_default_explorer_status, restore_windows_explorer,
@@ -54,7 +51,6 @@ pub use linux_desktop::{
     set_linux_icon_theme,
 };
 pub use locks::{FileLockStatus, LockingProcess, inspect_file_lock};
-pub use network_share::{connect_smb_share, disconnect_smb_share, list_connected_smb_shares};
 pub use ole_drag::{NativeDragOutcome, start_native_file_drag};
 pub use ole_drop::{NativeDropEvent, install_native_drop_target};
 pub use pdf_render::{

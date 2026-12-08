@@ -6,7 +6,6 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value as TomlValue};
 
 use crate::entry::{KnownFolderKind, ViewMode};
-use crate::network::NetworkConnection;
 use crate::settings::{
     AccentPreset, AppSettings, IconStyle, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
 };
@@ -515,7 +514,6 @@ struct TomlConfigDocument {
     layout: Option<TomlLayout>,
     behavior: Option<TomlBehavior>,
     tools: Option<TomlTools>,
-    network: Option<Vec<NetworkConnection>>,
     scripts: Option<Vec<CustomScript>>,
     // Flat fallback keys (if a user writes unsectioned keys at top-level)
     theme: Option<ThemePreset>,
@@ -542,7 +540,6 @@ struct TomlConfigDocument {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     show_inspector: Option<bool>,
-    show_sidebar_p2p_row: Option<bool>,
     calculate_folder_sizes: Option<bool>,
     use_mft_service: Option<bool>,
     auto_check_updates: Option<bool>,
@@ -560,7 +557,6 @@ struct TomlConfigDocument {
     quick_access_order: Option<Vec<KnownFolderKind>>,
     hidden_quick_access: Option<Vec<KnownFolderKind>>,
     pinned_folders: Option<Vec<PathBuf>>,
-    network_connections: Option<Vec<NetworkConnection>>,
     details_col_name: Option<u16>,
     details_col_modified: Option<u16>,
     details_col_type: Option<u16>,
@@ -609,7 +605,6 @@ struct TomlLayout {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     show_inspector: Option<bool>,
-    show_sidebar_p2p_row: Option<bool>,
     sidebar_section_order: Option<Vec<SidebarSection>>,
     hidden_sidebar_sections: Option<Vec<SidebarSection>>,
     collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
@@ -686,7 +681,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     if let Some(v) = doc.show_file_extensions { s.show_file_extensions = v; }
     if let Some(v) = doc.show_sidebar { s.show_sidebar = v; }
     if let Some(v) = doc.show_inspector { s.show_inspector = v; }
-    if let Some(v) = doc.show_sidebar_p2p_row { s.show_sidebar_p2p_row = v; }
     if let Some(v) = doc.calculate_folder_sizes { s.calculate_folder_sizes = v; }
     if let Some(v) = doc.use_mft_service { s.use_mft_service = v; }
     if let Some(v) = doc.auto_check_updates { s.auto_check_updates = v; }
@@ -704,7 +698,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     if let Some(v) = doc.quick_access_order { s.quick_access_order = v; }
     if let Some(v) = doc.hidden_quick_access { s.hidden_quick_access = v; }
     if let Some(v) = doc.pinned_folders { s.pinned_folders = v; }
-    if let Some(v) = doc.network_connections { s.network_connections = v; }
     if let Some(v) = doc.details_col_name { s.details_col_name = v; }
     if let Some(v) = doc.details_col_modified { s.details_col_modified = v; }
     if let Some(v) = doc.details_col_type { s.details_col_type = v; }
@@ -753,7 +746,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
         if let Some(v) = l.show_file_extensions { s.show_file_extensions = v; }
         if let Some(v) = l.show_sidebar { s.show_sidebar = v; }
         if let Some(v) = l.show_inspector { s.show_inspector = v; }
-        if let Some(v) = l.show_sidebar_p2p_row { s.show_sidebar_p2p_row = v; }
         if let Some(v) = l.sidebar_section_order { s.sidebar_section_order = v; }
         if let Some(v) = l.hidden_sidebar_sections { s.hidden_sidebar_sections = v; }
         if let Some(v) = l.collapsed_sidebar_sections { s.collapsed_sidebar_sections = v; }
@@ -787,9 +779,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
         if let Some(v) = t.quicklook_video_volume { s.quicklook_video_volume = v; }
     }
 
-    if let Some(net) = doc.network {
-        s.network_connections = net;
-    }
     if let Some(scripts) = doc.scripts {
         s.scripts = scripts;
     }
@@ -958,7 +947,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         t["show_file_extensions"] = toml_edit::value(s.show_file_extensions);
         t["show_sidebar"] = toml_edit::value(s.show_sidebar);
         t["show_inspector"] = toml_edit::value(s.show_inspector);
-        t["show_sidebar_p2p_row"] = toml_edit::value(s.show_sidebar_p2p_row);
         t["details_col_name"] = toml_edit::value(i64::from(s.details_col_name));
         t["details_col_modified"] = toml_edit::value(i64::from(s.details_col_modified));
         t["details_col_type"] = toml_edit::value(i64::from(s.details_col_type));
@@ -1022,17 +1010,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         t["quicklook_video_volume"] = toml_edit::value(i64::from(s.quicklook_video_volume));
     }
 
-    // [[network]]
-    if s.network_connections.is_empty() {
-        doc.remove("network");
-    } else if let Ok(serialized) = toml::to_string(&NetworkWrapper {
-        network: &s.network_connections,
-    }) && let Ok(parsed) = serialized.parse::<DocumentMut>()
-        && let Some(item) = parsed.get("network")
-    {
-        doc["network"] = item.clone();
-    }
-
     // [[scripts]]
     if s.scripts.is_empty() {
         doc.remove("scripts");
@@ -1059,11 +1036,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, s: &AppSettings) {
         }
         doc["scripts"] = Item::ArrayOfTables(arr);
     }
-}
-
-#[derive(Serialize)]
-struct NetworkWrapper<'a> {
-    network: &'a [NetworkConnection],
 }
 
 const STARTER_TEMPLATE: &str = r###"# ==============================================================================
@@ -1136,7 +1108,6 @@ show_hidden_files = false
 show_file_extensions = true
 show_sidebar = true
 show_inspector = false
-show_sidebar_p2p_row = false
 
 [behavior]
 calculate_folder_sizes = true

@@ -28,7 +28,6 @@ tar.workspace = true
 texplorer-core = { path = "../texplorer-core" }
 texplorer-disk = { path = "../texplorer-disk" }
 texplorer-mft = { path = "../texplorer-mft" }
-texplorer-net = { path = "../texplorer-net" }
 texplorer-ops = { path = "../texplorer-ops" }
 texplorer-platform = { path = "../texplorer-platform" }
 texplorer-vfs = { path = "../texplorer-vfs" }

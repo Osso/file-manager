@@ -4,7 +4,6 @@ members = [
     "crates/texplorer-core",
     "crates/texplorer-platform",
     "crates/texplorer-vfs",
-    "crates/texplorer-net",
     "crates/texplorer-ops",
     "crates/texplorer-mft",
     "crates/texplorer-disk",
@@ -20,7 +19,6 @@ authors = ["Textic"]
 license = "MIT"
 
 [workspace.dependencies]
-base64 = "0.22"
 bitflags = { version = "2.6", features = ["serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6.0"
@@ -29,8 +27,6 @@ futures-channel = "0.3"
 futures-util = "0.3"
 gpui-kit = "0.10.0"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
-iroh = "1.5"
-keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
 libc = "0.2"
 md-5 = "0.10"
 notify = { version = "8.2", default-features = false }
@@ -48,14 +44,11 @@ reqwest = { version = "0.13", default-features = false, features = [
     "brotli",
     "deflate",
 ] }
-russh = { version = "0.65", default-features = false, features = ["flate2", "ring", "rsa"] }
-russh-sftp = "4.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sevenz-rust = { version = "0.6", features = ["aes256"] }
 sha2 = "0.10"
 smallvec = "1.15"
-suppaftp = { version = "13.0", features = ["native-tls"] }
 tar = "0.4"
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util", "net"] }
 toml = "0.8"

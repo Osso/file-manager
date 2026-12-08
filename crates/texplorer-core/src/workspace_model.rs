@@ -258,13 +258,8 @@ impl PaneModel {
         }
     }
 
-    fn clear_entries_if_network_target(&mut self) {
-        let is_network = match &self.location {
-            Location::Remote { .. } | Location::Search { .. } => true,
-            Location::Local(path) => crate::smb_share_root(path).is_some(),
-            _ => false,
-        };
-        if is_network {
+    fn clear_entries_if_search_target(&mut self) {
+        if matches!(self.location, Location::Search { .. }) {
             self.entries.clear();
             self.filtered_indices.clear();
             self.details_rows.clear();
@@ -287,7 +282,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.clear_entries_if_network_target();
+        self.clear_entries_if_search_target();
         true
     }
 
@@ -327,12 +322,6 @@ impl PaneModel {
                             .map(|s| s.to_string())
                     }
                 }
-                Location::Remote { remote_path, .. } => remote_path
-                    .trim_end_matches('/')
-                    .rsplit('/')
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string()),
                 _ => None,
             }
         } else {
@@ -344,7 +333,7 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.error = None;
         self.pending_select_name = child_name;
-        self.clear_entries_if_network_target();
+        self.clear_entries_if_search_target();
         Some(prev)
     }
 
@@ -356,7 +345,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.clear_entries_if_network_target();
+        self.clear_entries_if_search_target();
         Some(next)
     }
 
