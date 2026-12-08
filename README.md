@@ -4,7 +4,8 @@
 
 # TExplorer
 
-**Fast, GPU-accelerated Windows & Linux file explorer with built-in Disk Space Analyzer, instant search & local file transfers**  
+**Fast, GPU-accelerated Windows & Linux file explorer with built-in Disk Space Analyzer, instant search & local file transfers**
+
 Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Electron, zero WebView.
 
 [![Latest Release](https://img.shields.io/github/v/release/Textic/TExplorer?style=flat-square&color=34d399)](https://github.com/Textic/TExplorer/releases/latest)
@@ -39,7 +40,9 @@ Built natively in **Rust (Edition 2024)** and **GPUI (`gpui-kit`)** — zero Ele
       <br />
       <sub><em>Instant Spacebar QuickLook — syntax-highlighted code, native WinRT PDF viewer, hardware video playback, GIF/WebP &amp; archive preview.</em></sub>
     </td>
-    <td width="50%">
+  </tr>
+  <tr>
+    <td colspan="2">
       <img src="assets/screenshots/dual-pane.png" alt="Dual-Pane Split View" width="100%" />
       <br />
       <sub><em>Dual-Pane split view (Ctrl+\ or F3), tabs, resizable Details columns, and live Inspector diagnostics.</em></sub>
