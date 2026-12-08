@@ -21,29 +21,23 @@ use gpui_kit::{
         resizable::{h_resizable, resizable_panel},
         v_flex,
     },
-    div, prelude::*, px,
+    div,
+    prelude::*,
+    px,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use texplorer_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, KnownFolder, KnownFolderKind,
-    Location, NetworkConnection, NetworkProtocol, PaneSide, ParsedNetworkUri, SavedPaneState,
-    SavedTabState, SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec, SshAuthMode,
-    TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry, join_remote_path,
-    normalize_remote_path, normalize_smb_share_path, parse_network_uri, smb_path_matches_share,
-    smb_server_host, smb_share_root, sort_entries,
+    Location, PaneSide, SavedPaneState, SavedTabState, SearchScope, SidebarSection, SizeUnit,
+    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop,
+    WindowGeometry, sort_entries,
 };
-use texplorer_disk::{
-    DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan,
-};
+use texplorer_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use texplorer_mft::{
     IndexServiceInstallState, IndexServiceStatus, install_service_elevated,
     query_live_service_status, query_service_install_state, rebuild_index_via_service,
     start_service_elevated, uninstall_service_elevated,
-};
-use texplorer_net::{
-    ActiveP2pShare, IncomingP2pOffer, NearbyPeer, P2pDirection, P2pEvent, P2pService,
-    RemoteClientPool, RemoteCredentials, decode_ticket, detect_default_ssh_key,
 };
 use texplorer_ops::{
     BulkRenameSpec, ConflictDecision, ConflictPrompt, ConflictResolution, RenameCasing,
@@ -55,19 +49,18 @@ use texplorer_platform::{
     DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, FileLockStatus, FilePickerOptions,
     LaunchIntent, LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry,
     VideoNotify, VideoPlayerHandle, VideoStartOptions, bring_current_process_window_to_front,
-    connect_smb_share, create_hardlink, create_symlink, cursor_screen_pos,
-    delete_network_password, delete_permanently_batch, disconnect_smb_share,
+    create_hardlink, create_symlink, cursor_screen_pos, delete_permanently_batch,
     discover_directory_scripts, elevated_new_item, elevated_rename_item, empty_trash,
     enable_default_explorer, get_clipboard_files, inspect_file_lock, install_native_drop_target,
     is_access_denied_message, is_elevated, is_startup_prewarm_enabled, launch_with_desktop_app,
-    list_connected_smb_shares, list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes,
-    list_open_with_apps, list_trash_items, list_volumes, list_wsl_distros, load_network_password,
-    move_to_trash, open_in_editor, open_item, open_terminal_here, pick_files_dialog,
-    pick_folder_dialog, purge_trash_items, query_default_explorer_status, restore_all_trash_items,
-    restore_trash_items, restore_windows_explorer, reveal_in_windows_explorer, run_custom_script,
-    save_network_password, set_clipboard_files, set_linux_icon_theme, set_startup_prewarm,
-    set_win_e_interception, spawn_as_desktop_user, spawn_video_player, start_native_file_drag,
-    system_prefers_dark_mode, unlock_and_mount_luks, watch_file_associations,
+    list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
+    list_trash_items, list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item,
+    open_terminal_here, pick_folder_dialog, purge_trash_items,
+    query_default_explorer_status, restore_all_trash_items, restore_trash_items,
+    restore_windows_explorer, reveal_in_windows_explorer, run_custom_script, set_clipboard_files,
+    set_linux_icon_theme, set_startup_prewarm, set_win_e_interception, spawn_as_desktop_user,
+    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
+    watch_file_associations,
 };
 use texplorer_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
@@ -81,8 +74,8 @@ use uuid::Uuid;
 use crate::preview::{
     PDF_PREVIEW_MAX_DIM, PreviewPayload, SystemIconCache, SystemIconKey, ThumbnailCache,
     ThumbnailKey, decode_pdf_page_from_bytes, decode_pdf_page_from_path,
-    load_archive_entry_preview_blocking, load_preview_blocking, preview_from_remote_bytes,
-    raw_bgra_to_render_image, resolve_system_icon_target,
+    load_archive_entry_preview_blocking, load_preview_blocking, raw_bgra_to_render_image,
+    resolve_system_icon_target,
 };
 use crate::theme::{
     Palette, RADIUS_ROW, apply_backdrop_to_window, apply_theme, crisp_resize_handle_appearance,
@@ -102,9 +95,6 @@ use crate::ui::header::render_header;
 use crate::ui::inspector::{HashInspectState, render_inspector};
 use crate::ui::modals::{
     ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind, render_active_modal,
-};
-use crate::ui::network::{
-    ActiveP2pTransferUi, NetworkConnectModalState, P2pModalState, P2pModalTab, render_p2p_overlays,
 };
 use crate::ui::pane::render_pane;
 use crate::ui::quicklook::render_quicklook_modal;
@@ -157,7 +147,6 @@ gpui_kit::actions!(
 );
 
 static TOKIO_RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-static SHARED_P2P_SERVICE: OnceLock<P2pService> = OnceLock::new();
 
 fn tokio_runtime() -> &'static tokio::runtime::Runtime {
     TOKIO_RT.get_or_init(|| {
@@ -224,7 +213,6 @@ enum BgEvent {
     TrashActionDone {
         result: Result<String, String>,
     },
-    InitDeferredP2p,
     DirectoryLoaded {
         tab_id: Uuid,
         side: PaneSide,
@@ -236,12 +224,6 @@ enum BgEvent {
         tab_id: Uuid,
         side: PaneSide,
         directory: PathBuf,
-    },
-    WatcherReady {
-        tab_id: Uuid,
-        side: PaneSide,
-        generation: u64,
-        watcher: DirectoryWatcher,
     },
     UpdateCheckFinished {
         manual: bool,
@@ -328,32 +310,6 @@ enum BgEvent {
         install_state: IndexServiceInstallState,
         live_status: Option<IndexServiceStatus>,
     },
-    NetworkTestFinished {
-        result: Result<String, String>,
-    },
-    SmbSessionsProbed(Vec<String>),
-    SmbConnectFinished {
-        conn_id: Option<Uuid>,
-        unc: String,
-        tab_id: Uuid,
-        side: PaneSide,
-        generation: u64,
-        sort: SortSpec,
-        result: Result<(String, Vec<FileEntry>), String>,
-    },
-    RemoteOpFinished {
-        result: Result<Option<String>, String>,
-        refresh_side: Option<PaneSide>,
-    },
-    RemoteFileOpened {
-        result: Result<PathBuf, String>,
-    },
-    P2pShareCreated {
-        result: Result<ActiveP2pShare, String>,
-    },
-    P2pPickedSendPaths(Result<Vec<PathBuf>, String>),
-    P2pPickedDestDir(Result<Option<PathBuf>, String>),
-    NetworkPickedKeyPath(Result<Vec<PathBuf>, String>),
     DiskScan {
         generation: u64,
         event: DiskScanEvent,
@@ -366,7 +322,6 @@ enum BgEvent {
         permanent: bool,
         result: Result<(), String>,
     },
-    P2p(P2pEvent),
     NativeDrop(NativeDropEvent),
 }
 
@@ -621,16 +576,6 @@ pub struct Workspace {
     pending_collapse_selection: Option<(Uuid, PaneSide, usize)>,
     entry_double_click: DoubleClickGuard<(PaneSide, Location)>,
     disk_double_click: DoubleClickGuard<NodeId>,
-    remote_pool: RemoteClientPool,
-    connected_smb_ids: HashSet<Uuid>,
-    session_passwords: HashMap<Uuid, String>,
-    session_sudo_passwords: HashMap<Uuid, String>,
-    p2p_service: Option<P2pService>,
-    pub p2p_device_name: String,
-    pub p2p_nearby_peers: Vec<NearbyPeer>,
-    pub active_p2p_share: Option<ActiveP2pShare>,
-    pub incoming_p2p_offers: Vec<IncomingP2pOffer>,
-    pub active_p2p_transfers: Vec<ActiveP2pTransferUi>,
     pub disk_analyzer: DiskAnalyzerState,
     deferred_panes: HashSet<(Uuid, PaneSide)>,
     bg_tx: UnboundedSender<BgEvent>,
@@ -686,31 +631,12 @@ impl Workspace {
             .ok();
 
         let shell_worker = ShellWorker::spawn();
-        let p2p_device_name = std::env::var("COMPUTERNAME")
-            .or_else(|_| std::env::var("HOSTNAME"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "TExplorer-PC".to_string());
-
-        // Defer QUIC P2P endpoint boot until after the first frames have painted (also initialized
-        // immediately on-demand if the user opens P2P before the timer fires).
-        let p2p_init_tx = bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            tokio::time::sleep(Duration::from_millis(750)).await;
-            let _ = p2p_init_tx.unbounded_send(BgEvent::InitDeferredP2p);
-        });
-
         let mut file_picker: Option<FilePickerState> = None;
         let explicit_launch = match initial_intent {
             LaunchIntent::OpenLocation(path) => Some((Location::local(path), None)),
             LaunchIntent::SelectFile(path) => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned());
-                let parent = path
-                    .parent()
-                    .map(Location::local)
-                    .unwrap_or(Location::Home);
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
                 Some((parent, name))
             }
             LaunchIntent::OpenNewWindow {
@@ -721,13 +647,8 @@ impl Workspace {
                 select_file: Some(path),
                 ..
             } => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned());
-                let parent = path
-                    .parent()
-                    .map(Location::local)
-                    .unwrap_or(Location::Home);
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
                 Some((parent, name))
             }
             LaunchIntent::FilePicker(opts) => {
@@ -872,16 +793,6 @@ impl Workspace {
             pending_collapse_selection: None,
             entry_double_click: DoubleClickGuard::default(),
             disk_double_click: DoubleClickGuard::default(),
-            remote_pool: RemoteClientPool::new(),
-            connected_smb_ids: HashSet::new(),
-            session_passwords: HashMap::new(),
-            session_sudo_passwords: HashMap::new(),
-            p2p_service: None,
-            p2p_device_name,
-            p2p_nearby_peers: Vec::new(),
-            active_p2p_share: None,
-            incoming_p2p_offers: Vec::new(),
-            active_p2p_transfers: Vec::new(),
             disk_analyzer,
             deferred_panes: HashSet::new(),
             bg_tx,
@@ -924,7 +835,6 @@ impl Workspace {
         }
 
         ws.refresh_service_status(cx);
-        ws.refresh_connected_smb_shares();
         let assoc_tx = ws.bg_tx.clone();
         watch_file_associations(move || {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
@@ -936,22 +846,6 @@ impl Workspace {
             ws.focus_handle.focus(window, cx);
         }
         ws
-    }
-
-    fn ensure_p2p_service(&mut self) -> P2pService {
-        if let Some(svc) = &self.p2p_service {
-            return svc.clone();
-        }
-        let svc = SHARED_P2P_SERVICE
-            .get_or_init(|| {
-                let _rt_guard = tokio_runtime().enter();
-                P2pService::start(self.p2p_device_name.clone(), |_| true)
-            })
-            .clone();
-        let p2p_tx = self.bg_tx.clone();
-        svc.subscribe(move |ev| p2p_tx.unbounded_send(BgEvent::P2p(ev)).is_ok());
-        self.p2p_service = Some(svc.clone());
-        svc
     }
 
     fn refresh_volumes_async(&self) {
@@ -1091,13 +985,8 @@ impl Workspace {
                 select_file: Some(path),
                 ..
             } => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned());
-                let parent = path
-                    .parent()
-                    .map(Location::local)
-                    .unwrap_or(Location::Home);
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
                 if open_in_tab {
                     self.open_tab_with_selection(parent, name, window, cx);
                 } else {
@@ -1183,19 +1072,15 @@ impl Workspace {
             let tx = self.bg_tx.clone();
             let generation = self.system_icon_generation;
             let path_owned = path.to_path_buf();
-            self.shell_worker.request_thumbnail(
-                path_owned,
-                size_px,
-                icon_fallback,
-                move |raw| {
+            self.shell_worker
+                .request_thumbnail(path_owned, size_px, icon_fallback, move |raw| {
                     let image = raw.and_then(raw_bgra_to_render_image);
                     let _ = tx.unbounded_send(BgEvent::ThumbnailReady {
                         generation,
                         key,
                         image,
                     });
-                },
-            );
+                });
         }
         None
     }
@@ -1215,14 +1100,15 @@ impl Workspace {
         if self.system_icons.try_mark_in_flight(key.clone()) {
             let tx = self.bg_tx.clone();
             let generation = self.system_icon_generation;
-            self.shell_worker.request_system_icon(req, size_px, move |raw| {
-                let image = raw.and_then(raw_bgra_to_render_image);
-                let _ = tx.unbounded_send(BgEvent::SystemIconReady {
-                    generation,
-                    key,
-                    image,
+            self.shell_worker
+                .request_system_icon(req, size_px, move |raw| {
+                    let image = raw.and_then(raw_bgra_to_render_image);
+                    let _ = tx.unbounded_send(BgEvent::SystemIconReady {
+                        generation,
+                        key,
+                        image,
+                    });
                 });
-            });
         }
         None
     }
@@ -1295,12 +1181,7 @@ impl Workspace {
         }
     }
 
-    fn handle_bg_event(
-        &mut self,
-        event: BgEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn handle_bg_event(&mut self, event: BgEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             BgEvent::DirectoryLoaded {
                 tab_id,
@@ -1310,7 +1191,6 @@ impl Workspace {
                 result,
             } => {
                 let mut uncached_folders: Vec<PathBuf> = Vec::new();
-                let mut loaded_local_path: Option<PathBuf> = None;
                 let mut archive_password_needed: Option<PathBuf> = None;
                 let calc_folders = self.settings.calculate_folder_sizes;
                 if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
@@ -1321,9 +1201,6 @@ impl Workspace {
                     let is_local_dir = matches!(pane.location, Location::Local(_));
                     match result {
                         Ok(mut entries) => {
-                            if let Some(local) = pane.location.as_local_path() {
-                                loaded_local_path = Some(local.to_path_buf());
-                            }
                             let mut patched_cached_sizes = false;
                             if calc_folders && is_local_dir {
                                 for entry in &mut entries {
@@ -1377,9 +1254,6 @@ impl Workspace {
                             }
                         }
                     }
-                    if let Some(local_path) = loaded_local_path {
-                        self.mark_smb_path_connected(&local_path);
-                    }
                     self.sync_preview_for_selection(cx);
                     if !uncached_folders.is_empty() {
                         self.spawn_folder_size_calculation(
@@ -1406,13 +1280,14 @@ impl Workspace {
                 directory,
             } => {
                 self.invalidate_folder_sizes_under(&directory);
-                let should_reload = self
-                    .tabs
-                    .iter()
-                    .find(|t| t.model.id == tab_id)
-                    .is_some_and(|tab| {
-                        tab.model.pane(side).location.as_local_path() == Some(directory.as_path())
-                    });
+                let should_reload =
+                    self.tabs
+                        .iter()
+                        .find(|t| t.model.id == tab_id)
+                        .is_some_and(|tab| {
+                            tab.model.pane(side).location.as_local_path()
+                                == Some(directory.as_path())
+                        });
                 if should_reload {
                     self.reload_pane_by_id(tab_id, side, cx);
                 }
@@ -1487,9 +1362,6 @@ impl Workspace {
                     Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),
                 }
                 self.refresh_trash_items(cx);
-            }
-            BgEvent::InitDeferredP2p => {
-                let _ = self.ensure_p2p_service();
             }
             BgEvent::DismissToast(id) => {
                 if self.toast.as_ref().is_some_and(|t| t.id == id) {
@@ -2021,295 +1893,6 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            BgEvent::NetworkTestFinished { result } => {
-                if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-                    form.busy = false;
-                    match result {
-                        Ok(msg) => {
-                            form.status_message = Some(msg);
-                            form.status_is_error = false;
-                        }
-                        Err(err) => {
-                            form.status_message = Some(err);
-                            form.status_is_error = true;
-                        }
-                    }
-                    cx.notify();
-                }
-            }
-            BgEvent::WatcherReady {
-                tab_id,
-                side,
-                generation,
-                watcher,
-            } => {
-                if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id)
-                    && tab.model.pane(side).load_generation == generation
-                {
-                    tab.pane_ui_mut(side).watcher = Some(watcher);
-                }
-            }
-            BgEvent::SmbSessionsProbed(shares) => {
-                let mut changed = false;
-                for share in &shares {
-                    if self.mark_smb_path_connected(Path::new(share)) {
-                        changed = true;
-                    }
-                }
-                if changed {
-                    cx.notify();
-                }
-            }
-            BgEvent::SmbConnectFinished {
-                conn_id,
-                unc,
-                tab_id,
-                side,
-                generation,
-                sort,
-                result,
-            } => match result {
-                Ok((connected_unc, entries)) => {
-                    if let Some(id) = conn_id {
-                        self.connected_smb_ids.insert(id);
-                    }
-                    self.mark_smb_path_connected(Path::new(&connected_unc));
-                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-                        let pane = tab.model.pane_mut(side);
-                        if pane.load_generation == generation {
-                            let connected_path = PathBuf::from(&connected_unc);
-                            if pane.location.as_local_path() != Some(connected_path.as_path()) {
-                                pane.location = Location::local(connected_path);
-                            }
-                            if pane.sort == sort {
-                                pane.set_presorted_entries(entries);
-                            } else {
-                                pane.set_entries(entries);
-                            }
-                            self.sync_preview_for_selection(cx);
-                            self.rebind_watcher(tab_id, side);
-                        }
-                    }
-                    cx.notify();
-                }
-                Err(err) => {
-                    if let Some(id) = conn_id {
-                        self.connected_smb_ids.remove(&id);
-                    }
-                    if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-                        let pane = tab.model.pane_mut(side);
-                        if pane.load_generation == generation {
-                            pane.loading = false;
-                            pane.entries.clear();
-                            pane.filtered_indices.clear();
-                            pane.selection.clear();
-                            pane.selected_bytes = 0;
-                            pane.error = Some(err.clone());
-                        }
-                    }
-                    self.show_toast(format!("{unc}: {err}"), ToastKind::Error, window, cx);
-                    cx.notify();
-                }
-            },
-            BgEvent::RemoteOpFinished {
-                result,
-                refresh_side,
-            } => {
-                match result {
-                    Ok(Some(msg)) => self.show_toast(msg, ToastKind::Success, window, cx),
-                    Ok(None) => {}
-                    Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
-                }
-                if let Some(side) = refresh_side {
-                    self.refresh_pane(side, window, cx);
-                }
-                cx.notify();
-            }
-            BgEvent::RemoteFileOpened { result } => match result {
-                Ok(local_cache_path) => {
-                    let tx = self.bg_tx.clone();
-                    tokio_runtime().spawn(async move {
-                        let res = tokio::task::spawn_blocking(move || {
-                            open_item(&local_cache_path).map(|()| None)
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(format!("Failed opening downloaded file: {e}")));
-                        let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                            result: res,
-                            refresh_side: None,
-                        });
-                    });
-                }
-                Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
-            },
-            BgEvent::P2pShareCreated { result } => {
-                if let Some(ActiveModal::P2p(ref mut modal)) = self.active_modal {
-                    modal.generating_share = false;
-                    match result {
-                        Ok(share) => {
-                            modal.error = None;
-                            self.active_p2p_share = Some(share);
-                        }
-                        Err(err) => {
-                            modal.error = Some(err);
-                        }
-                    }
-                    cx.notify();
-                } else if let Ok(share) = result {
-                    self.active_p2p_share = Some(share);
-                    cx.notify();
-                }
-            }
-            BgEvent::P2p(ev) => match ev {
-                P2pEvent::EndpointReady { .. } => {
-                    cx.notify();
-                }
-                P2pEvent::EndpointError(err) => {
-                    self.show_toast(err, ToastKind::Error, window, cx);
-                }
-                P2pEvent::PeersUpdated(peers) => {
-                    self.p2p_nearby_peers = peers;
-                    cx.notify();
-                }
-                P2pEvent::IncomingOffer(offer) => {
-                    self.incoming_p2p_offers.push(offer);
-                    cx.notify();
-                }
-                P2pEvent::TransferProgress {
-                    transfer_id,
-                    direction,
-                    peer_name,
-                    summary,
-                    current_file,
-                    bytes_transferred,
-                    total_bytes,
-                    speed_bytes_per_sec,
-                } => {
-                    if let Some(existing) = self
-                        .active_p2p_transfers
-                        .iter_mut()
-                        .find(|t| t.transfer_id == transfer_id)
-                    {
-                        existing.current_file = current_file;
-                        existing.bytes_transferred = bytes_transferred;
-                        existing.total_bytes = total_bytes;
-                        existing.speed_bytes_per_sec = speed_bytes_per_sec;
-                    } else {
-                        self.active_p2p_transfers.push(ActiveP2pTransferUi {
-                            transfer_id,
-                            direction,
-                            peer_name,
-                            summary,
-                            current_file,
-                            bytes_transferred,
-                            total_bytes,
-                            speed_bytes_per_sec,
-                        });
-                    }
-                    cx.notify();
-                }
-                P2pEvent::TransferFinished {
-                    transfer_id,
-                    direction,
-                    peer_name,
-                    summary,
-                    dest_dir,
-                    result,
-                } => {
-                    self.active_p2p_transfers
-                        .retain(|t| t.transfer_id != transfer_id);
-                    match result {
-                        Ok(_) => {
-                            let msg = match direction {
-                                P2pDirection::Send => {
-                                    format!("Sent {summary} to {peer_name} via P2P")
-                                }
-                                P2pDirection::Receive => {
-                                    format!("Received {summary} from {peer_name}")
-                                }
-                            };
-                            self.show_toast(msg, ToastKind::Success, window, cx);
-                            if let Some(dest) = dest_dir {
-                                self.mark_fresh_disk_sizes(&dest);
-                                self.invalidate_folder_sizes_under(&dest);
-                                self.refresh_panes_showing(&dest, cx);
-                            }
-                        }
-                        Err(err) => {
-                            self.show_toast(
-                                format!("P2P transfer failed: {err}"),
-                                ToastKind::Error,
-                                window,
-                                cx,
-                            );
-                        }
-                    }
-                    cx.notify();
-                }
-            },
-            BgEvent::NativeDrop(drop_ev) => {
-                self.handle_native_drop_event(drop_ev, window, cx);
-            }
-            BgEvent::P2pPickedSendPaths(res) => match res {
-                Ok(paths) if !paths.is_empty() => {
-                    if let Some(share) = self.active_p2p_share.take()
-                        && let Some(svc) = self.p2p_service.clone()
-                    {
-                        tokio_runtime().spawn(async move {
-                            svc.cancel_share_offer(share.transfer_id).await;
-                        });
-                    }
-                    if let Some(ActiveModal::P2p(ref mut m)) = self.active_modal {
-                        m.selected_paths = paths;
-                        m.generating_share = false;
-                        m.error = None;
-                        cx.notify();
-                    }
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    if let Some(ActiveModal::P2p(ref mut m)) = self.active_modal {
-                        m.error = Some(err);
-                        cx.notify();
-                    }
-                }
-            },
-            BgEvent::P2pPickedDestDir(res) => match res {
-                Ok(Some(dir)) => {
-                    if let Some(ActiveModal::P2p(ref mut m)) = self.active_modal {
-                        m.dest_dir = dir;
-                        m.error = None;
-                        cx.notify();
-                    }
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    if let Some(ActiveModal::P2p(ref mut m)) = self.active_modal {
-                        m.error = Some(err);
-                        cx.notify();
-                    }
-                }
-            },
-            BgEvent::NetworkPickedKeyPath(res) => match res {
-                Ok(paths) => {
-                    if let Some(first) = paths.first()
-                        && let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal
-                    {
-                        let key_str = first.display().to_string();
-                        let input = form.key_path_input.clone();
-                        form.status_message = None;
-                        input.update(cx, |s, cx| s.set_value(key_str, window, cx));
-                        cx.notify();
-                    }
-                }
-                Err(err) => {
-                    if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-                        form.status_message = Some(err);
-                        form.status_is_error = true;
-                        cx.notify();
-                    }
-                }
-            },
             BgEvent::DiskScan { generation, event } => {
                 if generation != self.disk_analyzer.scan_generation {
                     return;
@@ -2450,7 +2033,13 @@ impl Workspace {
 
         let mut chosen_side: Option<PaneSide> = None;
         for &side in sides {
-            let b = tab.pane_ui(side).scroll_handle.0.borrow().base_handle.bounds();
+            let b = tab
+                .pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .bounds();
             let bx: f32 = b.origin.x.into();
             let by: f32 = b.origin.y.into();
             let bw: f32 = b.size.width.into();
@@ -2490,8 +2079,16 @@ impl Workspace {
                     .as_ref()
                     .map(|g| g.width)
                     .unwrap_or(1280.0);
-                let sidebar_w = if self.settings.show_sidebar { 256.0 } else { 0.0 };
-                let inspector_w = if self.settings.show_inspector { 328.0 } else { 0.0 };
+                let sidebar_w = if self.settings.show_sidebar {
+                    256.0
+                } else {
+                    0.0
+                };
+                let inspector_w = if self.settings.show_inspector {
+                    328.0
+                } else {
+                    0.0
+                };
                 let mid_x = sidebar_w + ((win_w - sidebar_w - inspector_w).max(200.0) * 0.5);
                 chosen_side = Some(if lx >= mid_x {
                     PaneSide::Right
@@ -2601,11 +2198,6 @@ impl Workspace {
                             kind, effective, dest_dir, stage_dir, cx,
                         );
                     }
-                    Some(Location::Remote { .. }) => {
-                        self.handle_dropped_paths_into_pane_with_cleanup(
-                            side, paths, stage_dir, window, cx,
-                        );
-                    }
                     _ => {
                         Self::cleanup_stage_dir_async(stage_dir);
                         self.show_toast(
@@ -2666,12 +2258,7 @@ impl Workspace {
         let target = self
             .active_tab()
             .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
-            .filter(|e| {
-                matches!(
-                    e.location,
-                    Location::Local(_) | Location::Archive { .. } | Location::Remote { .. }
-                )
-            })
+            .filter(|e| matches!(e.location, Location::Local(_) | Location::Archive { .. }))
             .map(|e| (e.location.clone(), e.kind));
 
         let Some((location, kind)) = target else {
@@ -2698,58 +2285,6 @@ impl Workspace {
         let worker = self.shell_worker.clone();
         let palette = self.palette();
         let tx = self.bg_tx.clone();
-        if let Location::Remote {
-            connection_id,
-            ref remote_path,
-            ..
-        } = location
-        {
-            if kind == FileKind::Folder {
-                self.preview_payload = PreviewPayload::Unsupported {
-                    reason: "Remote folder — open to browse its contents.".to_string(),
-                };
-                cx.notify();
-                return;
-            }
-            let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-                self.preview_payload = PreviewPayload::Unsupported {
-                    reason: "Network connection not found.".to_string(),
-                };
-                cx.notify();
-                return;
-            };
-            let creds = self.resolve_remote_credentials(connection_id);
-            let pool = self.remote_pool.clone();
-            let rpath = remote_path.clone();
-            let is_pdf = rpath.to_ascii_lowercase().ends_with(".pdf");
-            let max_bytes = if is_pdf {
-                12 * 1024 * 1024
-            } else if matches!(kind, FileKind::Image) {
-                8 * 1024 * 1024
-            } else {
-                192 * 1024
-            };
-            tokio_runtime().spawn(async move {
-                let payload = match pool.read_file_bytes(&conn, &creds, &rpath, max_bytes).await {
-                    Ok((bytes, truncated)) => tokio::task::spawn_blocking(move || {
-                        preview_from_remote_bytes(&rpath, bytes, truncated, palette)
-                    })
-                    .await
-                    .unwrap_or_else(|_| PreviewPayload::Unsupported {
-                        reason: "Preview decoder failed.".to_string(),
-                    }),
-                    Err(err) => PreviewPayload::Unsupported { reason: err },
-                };
-                let _ = tx.unbounded_send(BgEvent::PreviewReady {
-                    generation,
-                    location,
-                    payload,
-                });
-            });
-            cx.notify();
-            return;
-        }
-
         tokio_runtime().spawn(async move {
             let loc_clone = location.clone();
             let payload = tokio::task::spawn_blocking(move || match loc_clone {
@@ -2812,31 +2347,6 @@ impl Workspace {
         cx.notify();
     }
 
-    fn sanitize_restored_location(&self, loc: Location) -> Location {
-        match &loc {
-            Location::Remote { connection_id, .. } => {
-                let allow_auto = self
-                    .settings
-                    .network_connection(*connection_id)
-                    .is_some_and(|c| c.auto_connect);
-                if allow_auto { loc } else { Location::Home }
-            }
-            Location::Local(path) => {
-                let blocked_manual_smb = self.settings.network_connections.iter().any(|c| {
-                    c.protocol == NetworkProtocol::Smb
-                        && !c.auto_connect
-                        && smb_path_matches_share(path, &c.host)
-                });
-                if blocked_manual_smb {
-                    Location::Home
-                } else {
-                    loc
-                }
-            }
-            _ => loc,
-        }
-    }
-
     fn restore_tabs_from_session(
         &mut self,
         session: AppSession,
@@ -2845,7 +2355,7 @@ impl Workspace {
     ) {
         let mut panes_to_load: Vec<(Uuid, PaneSide)> = Vec::new();
         for saved in session.tabs {
-            let left_loc = self.sanitize_restored_location(saved.left.location);
+            let left_loc = saved.left.location;
             let mut model = TabModel::new(
                 left_loc.clone(),
                 saved.left.view_mode,
@@ -2853,12 +2363,11 @@ impl Workspace {
             );
             model.left.sort = saved.left.sort;
             let tab_id = model.id;
-            let left_ui =
-                self.create_pane_ui(tab_id, PaneSide::Left, &left_loc, window, cx);
+            let left_ui = self.create_pane_ui(tab_id, PaneSide::Left, &left_loc, window, cx);
             panes_to_load.push((tab_id, PaneSide::Left));
 
             let right_ui = if let Some(saved_right) = saved.right {
-                let right_loc = self.sanitize_restored_location(saved_right.location);
+                let right_loc = saved_right.location;
                 let mut r_model = texplorer_core::PaneModel::new(
                     right_loc.clone(),
                     saved_right.view_mode,
@@ -2872,13 +2381,7 @@ impl Workspace {
                 } else {
                     PaneSide::Left
                 };
-                let ui = self.create_pane_ui(
-                    tab_id,
-                    PaneSide::Right,
-                    &right_loc,
-                    window,
-                    cx,
-                );
+                let ui = self.create_pane_ui(tab_id, PaneSide::Right, &right_loc, window, cx);
                 if saved.split_enabled {
                     panes_to_load.push((tab_id, PaneSide::Right));
                 }
@@ -2958,7 +2461,10 @@ impl Workspace {
         } else {
             "TExplorer"
         };
-        let desired = match self.active_tab().map(|t| t.model.active_pane_ref().location.clone()) {
+        let desired = match self
+            .active_tab()
+            .map(|t| t.model.active_pane_ref().location.clone())
+        {
             Some(Location::Home) | None => app_name.to_string(),
             Some(loc) => {
                 let tab_title = loc.tab_title();
@@ -3223,7 +2729,9 @@ impl Workspace {
         let Some(tab_id) = self.active_tab().map(|t| t.model.id) else {
             return;
         };
-        let loc = self.active_tab().map(|t| t.model.pane(side).location.clone());
+        let loc = self
+            .active_tab()
+            .map(|t| t.model.pane(side).location.clone());
         self.invalidate_system_icons(cx);
         match loc {
             Some(Location::Home) => self.refresh_volumes(cx),
@@ -3270,41 +2778,6 @@ impl Workspace {
         pane.loading = true;
         pane.error = None;
         let tx = self.bg_tx.clone();
-        if let Location::Remote {
-            connection_id,
-            ref remote_path,
-            ..
-        } = location
-        {
-            let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-                if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-                    let p = tab.model.pane_mut(side);
-                    p.loading = false;
-                    p.error = Some("Saved network connection no longer exists.".to_string());
-                }
-                cx.notify();
-                return;
-            };
-            let creds = self.resolve_remote_credentials(connection_id);
-            let pool = self.remote_pool.clone();
-            let rpath = remote_path.clone();
-            tokio_runtime().spawn(async move {
-                let result = pool.list_dir(&conn, &creds, &rpath).await.map(|mut entries| {
-                    sort_entries(&mut entries, sort);
-                    entries
-                });
-                let _ = tx.unbounded_send(BgEvent::DirectoryLoaded {
-                    tab_id,
-                    side,
-                    generation,
-                    sort,
-                    result,
-                });
-            });
-            cx.notify();
-            return;
-        }
-
         tokio_runtime().spawn(async move {
             let loc_clone = location.clone();
             let result = tokio::task::spawn_blocking(move || {
@@ -3399,45 +2872,12 @@ impl Workspace {
             return;
         };
         let pane = tab.model.pane(side);
-        let generation = pane.load_generation;
         let dir_opt = pane.location.as_local_path().map(|p| p.to_path_buf());
         let ui = tab.pane_ui_mut(side);
         ui.watcher = None;
         let Some(dir) = dir_opt else {
             return;
         };
-        // Never block the GPUI main thread with synchronous SMB `is_dir()` / `CreateFileW`
-        // network round-trips when attaching a directory watcher to a UNC share.
-        if smb_share_root(&dir).is_some() {
-            tokio_runtime().spawn(async move {
-                let tx_ev = tx.clone();
-                let watcher_opt = tokio::task::spawn_blocking(move || {
-                    if !dir.is_dir() {
-                        return None;
-                    }
-                    DirectoryWatcher::start(dir, move |ev| {
-                        let _ = tx_ev.unbounded_send(BgEvent::DirectoryChanged {
-                            tab_id,
-                            side,
-                            directory: ev.directory,
-                        });
-                    })
-                    .ok()
-                })
-                .await
-                .ok()
-                .flatten();
-                if let Some(watcher) = watcher_opt {
-                    let _ = tx.unbounded_send(BgEvent::WatcherReady {
-                        tab_id,
-                        side,
-                        generation,
-                        watcher,
-                    });
-                }
-            });
-            return;
-        }
         if dir.is_dir()
             && let Ok(watcher) = DirectoryWatcher::start(dir, move |ev| {
                 let _ = tx.unbounded_send(BgEvent::DirectoryChanged {
@@ -3461,8 +2901,7 @@ impl Workspace {
         let ui = tab.pane_ui(side);
         let max_x: f32 = ui.crumb_scroll.max_offset().x.into();
         let curr_x: f32 = ui.crumb_scroll.offset().x.into();
-        ui.crumb_pin_end
-            .set(max_x <= 0.5 || curr_x <= -max_x + 0.5);
+        ui.crumb_pin_end.set(max_x <= 0.5 || curr_x <= -max_x + 0.5);
     }
 
     /// Scrolls a pane's breadcrumb viewport horizontally when wheel-scrolling over the empty
@@ -3533,54 +2972,20 @@ impl Workspace {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             tab.pane_ui_mut(side).editing_address = false;
         }
-        if let Some(parsed) = parse_network_uri(raw) {
-            if parsed.protocol == NetworkProtocol::Smb {
-                self.navigate_pane(side, Location::local(parsed.host), window, cx);
-                return;
-            }
-            if let Some(existing) = self
-                .settings
-                .network_connections
-                .iter()
-                .find(|c| {
-                    c.protocol == parsed.protocol
-                        && c.host.eq_ignore_ascii_case(&parsed.host)
-                        && c.port == parsed.port
-                        && (parsed.username.is_empty()
-                            || c.username.eq_ignore_ascii_case(&parsed.username))
-                })
-                .cloned()
-            {
-                let loc = Location::remote(
-                    existing.id,
-                    existing.display_name(),
-                    existing.protocol,
-                    parsed.remote_path,
-                );
-                self.navigate_pane(side, loc, window, cx);
-                return;
-            }
-            self.open_network_connect_modal(None, Some(parsed), window, cx);
-            return;
-        }
         if let Some(mut target) = Location::parse_user_input(raw) {
             if let Some(local) = target.as_local_path() {
-                // Skip synchronous `exists()` / `is_file()` on SMB UNC shares so the UI thread
-                // switches immediately into the loading canvas without stalling on network I/O.
-                if smb_share_root(local).is_none() {
-                    if !local.exists() {
-                        self.show_toast(
-                            format!("Path not found: {}", local.display()),
-                            ToastKind::Error,
-                            window,
-                            cx,
-                        );
-                        cx.notify();
-                        return;
-                    }
-                    if local.is_file() && is_supported_archive(local) {
-                        target = Location::archive(local, "");
-                    }
+                if !local.exists() {
+                    self.show_toast(
+                        format!("Path not found: {}", local.display()),
+                        ToastKind::Error,
+                        window,
+                        cx,
+                    );
+                    cx.notify();
+                    return;
+                }
+                if local.is_file() && is_supported_archive(local) {
+                    target = Location::archive(local, "");
                 }
             }
             self.navigate_pane(side, target, window, cx);
@@ -4145,7 +3550,13 @@ impl Workspace {
         let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
         if curr_y < bounds_y && scroll_y < 0.0 {
             scroll_y = (scroll_y + 18.0).min(0.0);
-            let off = tab.pane_ui(side).scroll_handle.0.borrow().base_handle.offset();
+            let off = tab
+                .pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset();
             tab.pane_ui(side)
                 .scroll_handle
                 .0
@@ -4157,7 +3568,13 @@ impl Workspace {
                 });
         } else if curr_y > bounds_y + bounds_h && -scroll_y < max_scroll {
             scroll_y = (scroll_y - 18.0).max(-max_scroll);
-            let off = tab.pane_ui(side).scroll_handle.0.borrow().base_handle.offset();
+            let off = tab
+                .pane_ui(side)
+                .scroll_handle
+                .0
+                .borrow()
+                .base_handle
+                .offset();
             tab.pane_ui(side)
                 .scroll_handle
                 .0
@@ -4186,11 +3603,7 @@ impl Workspace {
                     details_pane_w
                 };
                 let layout = compute_details_column_layout(
-                    pane_w,
-                    col_name_w,
-                    col_mod_w,
-                    col_type_w,
-                    col_size_w,
+                    pane_w, col_name_w, col_mod_w, col_type_w, col_size_w,
                 );
                 (6.0, (6.0 + layout.total_cols_w + 20.0).min(bounds_w))
             }
@@ -4219,10 +3632,12 @@ impl Workspace {
         let hits: Vec<usize> = if view_mode == ViewMode::Details {
             raw_hits
                 .into_iter()
-                .filter_map(|display_row| match pane.details_rows.get(display_row).copied() {
-                    Some(DetailsDisplayRow::Entry(vis_idx)) => Some(vis_idx),
-                    _ => None,
-                })
+                .filter_map(
+                    |display_row| match pane.details_rows.get(display_row).copied() {
+                        Some(DetailsDisplayRow::Entry(vis_idx)) => Some(vis_idx),
+                        _ => None,
+                    },
+                )
                 .collect()
         } else {
             raw_hits
@@ -4414,22 +3829,6 @@ impl Workspace {
                     cx,
                 );
             }
-            Some(Location::Remote {
-                connection_id,
-                remote_path,
-                ..
-            }) => {
-                self.set_active_pane(side, cx);
-                self.open_context_menu(
-                    ev.position,
-                    ContextMenuTarget::RemotePaneBackground {
-                        side,
-                        connection_id,
-                        remote_path,
-                    },
-                    cx,
-                );
-            }
             _ => {}
         }
     }
@@ -4482,11 +3881,10 @@ impl Workspace {
                 let path_owned = path.to_path_buf();
                 let tx = self.bg_tx.clone();
                 tokio_runtime().spawn(async move {
-                    let result = tokio::task::spawn_blocking(move || {
-                        open_item(&path_owned).map(|()| None)
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(format!("Failed opening item: {e}")));
+                    let result =
+                        tokio::task::spawn_blocking(move || open_item(&path_owned).map(|()| None))
+                            .await
+                            .unwrap_or_else(|e| Err(format!("Failed opening item: {e}")));
                     let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                         result,
                         refresh_side: None,
@@ -4508,13 +3906,6 @@ impl Workspace {
                     cx,
                 );
             }
-        } else if let Location::Remote {
-            connection_id,
-            remote_path,
-            ..
-        } = location
-        {
-            self.open_remote_file_cached(connection_id, remote_path, window, cx);
         }
     }
 
@@ -4562,7 +3953,8 @@ impl Workspace {
                 } else {
                     TransferKind::Copy
                 };
-                let effective = filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
+                let effective =
+                    filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
                 if effective.is_empty() {
                     if clip.is_cut && !self.cut_paths.is_empty() {
                         self.cut_paths.clear();
@@ -4573,98 +3965,15 @@ impl Workspace {
                 self.enqueue_transfer(kind, effective, dest_dir, cx);
             }
             Ok(None) => {
-                self.show_toast("Clipboard does not contain files.", ToastKind::Info, window, cx);
+                self.show_toast(
+                    "Clipboard does not contain files.",
+                    ToastKind::Info,
+                    window,
+                    cx,
+                );
             }
             Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
         }
-    }
-
-    pub fn handle_dropped_paths_into_pane(
-        &mut self,
-        side: PaneSide,
-        sources: Vec<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.handle_dropped_paths_into_pane_with_cleanup(side, sources, None, window, cx);
-    }
-
-    fn handle_dropped_paths_into_pane_with_cleanup(
-        &mut self,
-        side: PaneSide,
-        sources: Vec<PathBuf>,
-        stage_dir: Option<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if sources.is_empty() {
-            Self::cleanup_stage_dir_async(stage_dir);
-            return;
-        }
-        let Some(Location::Remote {
-            connection_id,
-            remote_path,
-            ..
-        }) = self.active_tab().map(|t| t.model.pane(side).location.clone())
-        else {
-            Self::cleanup_stage_dir_async(stage_dir);
-            return;
-        };
-        let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-            Self::cleanup_stage_dir_async(stage_dir);
-            return;
-        };
-        let files: Vec<PathBuf> = sources.into_iter().filter(|p| p.is_file()).collect();
-        if files.is_empty() {
-            Self::cleanup_stage_dir_async(stage_dir);
-            self.show_toast(
-                "Drop files to upload to the remote server.",
-                ToastKind::Info,
-                window,
-                cx,
-            );
-            return;
-        }
-        let count = files.len();
-        self.show_toast(
-            format!("Uploading {count} file(s) to {}...", conn.display_name()),
-            ToastKind::Info,
-            window,
-            cx,
-        );
-        let creds = self.resolve_remote_credentials(connection_id);
-        let pool = self.remote_pool.clone();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let mut uploaded = 0usize;
-            let mut first_err: Option<String> = None;
-            for src in files {
-                let Some(name) = src.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-                    continue;
-                };
-                let target_remote = join_remote_path(&remote_path, &name);
-                match pool.upload_file(&conn, &creds, &src, &target_remote).await {
-                    Ok(_) => uploaded += 1,
-                    Err(err) if first_err.is_none() => first_err = Some(err),
-                    Err(_) => {}
-                }
-            }
-            if let Some(dir) = stage_dir {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let _ = std::fs::remove_dir_all(&dir);
-                })
-                .await;
-            }
-            let result = if let Some(err) = first_err {
-                Err(err)
-            } else {
-                Ok(Some(format!("Uploaded {uploaded} file(s)")))
-            };
-            let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                result,
-                refresh_side: Some(side),
-            });
-        });
     }
 
     pub fn handle_dropped_paths(
@@ -4715,7 +4024,8 @@ impl Workspace {
             return;
         }
         let (xfer_tx, mut xfer_rx) = unbounded::<TransferEvent>();
-        let (job_id, control) = spawn_transfer_job(kind, sources.clone(), dest_dir.clone(), xfer_tx);
+        let (job_id, control) =
+            spawn_transfer_job(kind, sources.clone(), dest_dir.clone(), xfer_tx);
 
         let title = if sources.len() == 1 {
             let name = sources[0]
@@ -4869,11 +4179,7 @@ impl Workspace {
             return;
         };
 
-        if self
-            .video_playback
-            .as_ref()
-            .is_some_and(|v| v.path == path)
-        {
+        if self.video_playback.as_ref().is_some_and(|v| v.path == path) {
             return;
         }
 
@@ -4951,12 +4257,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn video_set_volume_percent(
-        &mut self,
-        percent: u8,
-        persist: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn video_set_volume_percent(&mut self, percent: u8, persist: bool, cx: &mut Context<Self>) {
         let vol = percent.min(100);
         let muted = vol == 0;
         if let Some(video) = self.video_playback.as_mut() {
@@ -5008,7 +4309,11 @@ impl Workspace {
         let Some(video) = self.video_playback.as_ref() else {
             return;
         };
-        let effective = if video.muted { 0 } else { video.volume.min(100) };
+        let effective = if video.muted {
+            0
+        } else {
+            video.volume.min(100)
+        };
         let next = (effective as i16 + delta).clamp(0, 100) as u8;
         self.video_set_volume_percent(next, true, cx);
     }
@@ -5166,37 +4471,6 @@ impl Workspace {
                     });
                 });
             }
-            Location::Remote {
-                connection_id,
-                remote_path,
-                ..
-            } => {
-                let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-                    return;
-                };
-                let creds = self.resolve_remote_credentials(connection_id);
-                let pool = self.remote_pool.clone();
-                tokio_runtime().spawn(async move {
-                    let result = match pool
-                        .read_file_bytes(&conn, &creds, &remote_path, 12 * 1024 * 1024)
-                        .await
-                    {
-                        Ok((bytes, false)) => tokio::task::spawn_blocking(move || {
-                            decode_pdf_page_from_bytes(&bytes, target_page, PDF_PREVIEW_MAX_DIM)
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(format!("PDF render task failed: {e}"))),
-                        Ok((_, true)) => Err("Remote PDF exceeds 12 MiB inline limit.".to_string()),
-                        Err(err) => Err(err),
-                    };
-                    let _ = tx.unbounded_send(BgEvent::PdfPageReady {
-                        generation,
-                        location,
-                        page_index: target_page,
-                        result,
-                    });
-                });
-            }
             _ => {}
         }
     }
@@ -5317,12 +4591,13 @@ impl Workspace {
 
     pub fn show_properties_for(&mut self, path: &Path, _cx: &mut Context<Self>) {
         let tx = self.bg_tx.clone();
-        self.shell_worker.show_properties(path.to_path_buf(), move |res| {
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result: res.map(|()| None),
-                refresh_side: None,
+        self.shell_worker
+            .show_properties(path.to_path_buf(), move |res| {
+                let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                    result: res.map(|()| None),
+                    refresh_side: None,
+                });
             });
-        });
     }
 
     pub fn open_item_local(&self, path: PathBuf) {
@@ -5629,8 +4904,10 @@ impl Workspace {
         });
         input.update(cx, |s, cx| s.focus(window, cx));
 
-        let sub = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, window, cx| {
-            match ev {
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, state, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change => {
                     let query = state.read(cx).value().to_string();
                     this.schedule_global_search(query, window, cx);
@@ -5643,8 +4920,8 @@ impl Workspace {
                     }
                 }
                 _ => {}
-            }
-        });
+            },
+        );
 
         self.global_search_subs = vec![sub];
         self.global_search = Some(GlobalSearchState {
@@ -5830,13 +5107,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let parent = path
-            .parent()
-            .map(Location::local)
-            .unwrap_or(Location::Home);
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned());
+        let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
         self.close_global_search(window, cx);
         if let Some(tab) = self.active_tab_mut() {
             tab.model.active_pane_mut().pending_select_name = name;
@@ -6005,9 +5277,8 @@ impl Workspace {
 
         let find_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Text or regex pattern..."));
-        let replace_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Replacement ($1, $2 for regex)...")
-        });
+        let replace_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Replacement ($1, $2 for regex)..."));
         let template_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Optional: e.g. photo_{n:03}_{name}")
         });
@@ -6016,13 +5287,15 @@ impl Workspace {
 
         let mut subs = Vec::with_capacity(4);
         for input in [&find_input, &replace_input, &template_input, &ext_input] {
-            let sub = cx.subscribe_in(input, window, |this, _, ev: &InputEvent, window, cx| {
-                match ev {
+            let sub = cx.subscribe_in(
+                input,
+                window,
+                |this, _, ev: &InputEvent, window, cx| match ev {
                     InputEvent::Change => this.sync_bulk_rename_inputs(cx),
                     InputEvent::PressEnter { .. } => this.apply_bulk_rename(window, cx),
                     _ => {}
-                }
-            });
+                },
+            );
             subs.push(sub);
         }
 
@@ -6164,8 +5437,10 @@ impl Workspace {
         });
         input.update(cx, |s, cx| s.focus(window, cx));
 
-        let sub = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, window, cx| {
-            match ev {
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, state, ev: &InputEvent, window, cx| match ev {
                 InputEvent::Change => {
                     let q = state.read(cx).value().to_string();
                     if let Some(cp) = this.command_palette.as_mut() {
@@ -6178,8 +5453,8 @@ impl Workspace {
                     this.execute_selected_palette_command(window, cx);
                 }
                 _ => {}
-            }
-        });
+            },
+        );
 
         self.command_palette_subs = vec![sub];
         self.command_palette = Some(CommandPaletteState {
@@ -6382,7 +5657,10 @@ impl Workspace {
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
                 let count = compress_to_zip(&sources, &output_zip)?;
-                Ok((format!("Created \"{zip_label}\" ({count} file(s))"), dest_dir))
+                Ok((
+                    format!("Created \"{zip_label}\" ({count} file(s))"),
+                    dest_dir,
+                ))
             })
             .await
             .unwrap_or_else(|e| Err(format!("Compression task failed: {e}")));
@@ -6650,74 +5928,6 @@ impl Workspace {
         };
         let value = input.read(cx).value().to_string();
         match kind {
-            TextPromptKind::RemoteNewFolder {
-                side,
-                connection_id,
-                parent_remote_path,
-            } => {
-                let trimmed = value.trim().trim_matches(['/', '\\']);
-                if trimmed.is_empty() {
-                    self.show_toast("Folder name cannot be empty.", ToastKind::Error, window, cx);
-                    return;
-                }
-                let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-                    self.close_modal(cx);
-                    return;
-                };
-                let target = join_remote_path(&parent_remote_path, trimmed);
-                let creds = self.resolve_remote_credentials(connection_id);
-                let pool = self.remote_pool.clone();
-                let tx = self.bg_tx.clone();
-                let name_owned = trimmed.to_string();
-                self.close_modal(cx);
-                tokio_runtime().spawn(async move {
-                    let res = pool
-                        .create_dir(&conn, &creds, &target)
-                        .await
-                        .map(|()| Some(format!("Created remote folder \"{name_owned}\"")));
-                    let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                        result: res,
-                        refresh_side: Some(side),
-                    });
-                });
-                return;
-            }
-            TextPromptKind::RemoteRename {
-                side,
-                connection_id,
-                remote_path,
-            } => {
-                let trimmed = value.trim().trim_matches(['/', '\\']);
-                if trimmed.is_empty() {
-                    self.show_toast("Name cannot be empty.", ToastKind::Error, window, cx);
-                    return;
-                }
-                let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-                    self.close_modal(cx);
-                    return;
-                };
-                let parent = match remote_path.rsplit_once('/') {
-                    Some(("", _)) | None => "/",
-                    Some((head, _)) => head,
-                };
-                let new_remote = join_remote_path(parent, trimmed);
-                let creds = self.resolve_remote_credentials(connection_id);
-                let pool = self.remote_pool.clone();
-                let tx = self.bg_tx.clone();
-                let name_owned = trimmed.to_string();
-                self.close_modal(cx);
-                tokio_runtime().spawn(async move {
-                    let res = pool
-                        .rename(&conn, &creds, &remote_path, &new_remote)
-                        .await
-                        .map(|()| Some(format!("Renamed to \"{name_owned}\"")));
-                    let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                        result: res,
-                        refresh_side: Some(side),
-                    });
-                });
-                return;
-            }
             TextPromptKind::ArchivePassword {
                 archive_path,
                 retry,
@@ -6768,11 +5978,10 @@ impl Workspace {
                 let tx = self.bg_tx.clone();
                 let dev_for_ev = device.clone();
                 tokio_runtime().spawn(async move {
-                    let result = tokio::task::spawn_blocking(move || {
-                        unlock_and_mount_luks(&device, &value)
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
+                    let result =
+                        tokio::task::spawn_blocking(move || unlock_and_mount_luks(&device, &value))
+                            .await
+                            .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
                     let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished {
                         device: dev_for_ev,
                         result,
@@ -6807,12 +6016,10 @@ impl Workspace {
                     Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
                 )
             }),
-            TextPromptKind::NewFile { side, parent } => {
-                texplorer_vfs::create_file(&parent, &value)
-                    .map(|p| (side, p.clone(), UndoAction::CreateFile { path: p }, None))
-            }
-            TextPromptKind::Rename { side, target } => {
-                texplorer_vfs::rename_item(&target, &value).map(|new_p| {
+            TextPromptKind::NewFile { side, parent } => texplorer_vfs::create_file(&parent, &value)
+                .map(|p| (side, p.clone(), UndoAction::CreateFile { path: p }, None)),
+            TextPromptKind::Rename { side, target } => texplorer_vfs::rename_item(&target, &value)
+                .map(|new_p| {
                     (
                         side,
                         new_p.clone(),
@@ -6822,12 +6029,8 @@ impl Workspace {
                         },
                         None,
                     )
-                })
-            }
-            TextPromptKind::RemoteNewFolder { .. }
-            | TextPromptKind::RemoteRename { .. }
-            | TextPromptKind::ArchivePassword { .. }
-            | TextPromptKind::LuksUnlock { .. } => {
+                }),
+            TextPromptKind::ArchivePassword { .. } | TextPromptKind::LuksUnlock { .. } => {
                 unreachable!()
             }
         };
@@ -6868,7 +6071,9 @@ impl Workspace {
                                         .map_err(|e| e.into_message())
                                 })
                                 .await
-                                .unwrap_or_else(|e| Err(format!("Elevated folder worker failed: {e}")));
+                                .unwrap_or_else(|e| {
+                                    Err(format!("Elevated folder worker failed: {e}"))
+                                });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
                                     side,
                                     result: res,
@@ -6924,7 +6129,9 @@ impl Workspace {
                                         .map_err(|e| e.into_message())
                                 })
                                 .await
-                                .unwrap_or_else(|e| Err(format!("Elevated file worker failed: {e}")));
+                                .unwrap_or_else(|e| {
+                                    Err(format!("Elevated file worker failed: {e}"))
+                                });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
                                     side,
                                     result: res,
@@ -6949,7 +6156,9 @@ impl Workspace {
                                         .map_err(|e| e.into_message())
                                 })
                                 .await
-                                .unwrap_or_else(|e| Err(format!("Elevated rename worker failed: {e}")));
+                                .unwrap_or_else(|e| {
+                                    Err(format!("Elevated rename worker failed: {e}"))
+                                });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
                                     side,
                                     result: res,
@@ -6957,9 +6166,7 @@ impl Workspace {
                             });
                             return;
                         }
-                        TextPromptKind::RemoteNewFolder { .. }
-                        | TextPromptKind::RemoteRename { .. }
-                        | TextPromptKind::ArchivePassword { .. }
+                        TextPromptKind::ArchivePassword { .. }
                         | TextPromptKind::LuksUnlock { .. } => {}
                     }
                 }
@@ -6968,7 +6175,12 @@ impl Workspace {
         }
     }
 
-    pub fn trash_selected(&mut self, side: PaneSide, _window: &mut Window, _cx: &mut Context<Self>) {
+    pub fn trash_selected(
+        &mut self,
+        side: PaneSide,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
         let paths = self.selected_local_paths(side);
         if paths.is_empty() {
             return;
@@ -7183,7 +6395,9 @@ impl Workspace {
         match self.settings.ensure_config_file_exists() {
             Ok(path) => {
                 let editor = self.settings.editor_command.clone();
-                if open_in_editor(&path, &editor).is_err() && let Err(err) = open_item(&path) {
+                if open_in_editor(&path, &editor).is_err()
+                    && let Err(err) = open_item(&path)
+                {
                     self.set_toast_simple(
                         format!("Failed to open config.toml: {err}"),
                         ToastKind::Error,
@@ -7248,7 +6462,8 @@ impl Workspace {
         window.set_rem_size(px(effective_rem_size(&self.settings)));
         apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
 
-        if prev_icon_theme != self.settings.icon_theme || prev_icon_style != self.settings.icon_style
+        if prev_icon_theme != self.settings.icon_theme
+            || prev_icon_style != self.settings.icon_style
         {
             set_linux_icon_theme(&self.settings.icon_theme);
             self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
@@ -7303,13 +6518,13 @@ impl Workspace {
     }
 
     pub fn nudge_backdrop_opacity(&mut self, delta: i16, cx: &mut Context<Self>) {
-        let cur = i16::from(WindowBackdrop::clamp_opacity(self.settings.backdrop_opacity));
-        let next = WindowBackdrop::clamp_opacity(
-            (cur + delta).clamp(
-                i16::from(WindowBackdrop::MIN_OPACITY),
-                i16::from(WindowBackdrop::MAX_OPACITY),
-            ) as u8,
-        );
+        let cur = i16::from(WindowBackdrop::clamp_opacity(
+            self.settings.backdrop_opacity,
+        ));
+        let next = WindowBackdrop::clamp_opacity((cur + delta).clamp(
+            i16::from(WindowBackdrop::MIN_OPACITY),
+            i16::from(WindowBackdrop::MAX_OPACITY),
+        ) as u8);
         if self.settings.backdrop_opacity != next {
             self.settings.backdrop_opacity = next;
             let _ = self.settings.save();
@@ -7385,8 +6600,8 @@ impl Workspace {
         std::thread::Builder::new()
             .name("texplorer-trash-restore-all".to_string())
             .spawn(move || {
-                let result = restore_all_trash_items()
-                    .map(|n| format!("Restored {n} item(s) from Trash"));
+                let result =
+                    restore_all_trash_items().map(|n| format!("Restored {n} item(s) from Trash"));
                 let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
             })
             .ok();
@@ -7468,7 +6683,10 @@ impl Workspace {
             Ok(()) => {
                 let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
                 self.set_toast_simple(
-                    format!("Created {kind_label} \"{}\"", dest.file_name().unwrap_or_default().to_string_lossy()),
+                    format!(
+                        "Created {kind_label} \"{}\"",
+                        dest.file_name().unwrap_or_default().to_string_lossy()
+                    ),
                     ToastKind::Info,
                     cx,
                 );
@@ -7489,7 +6707,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Ok(Some(clip)) = get_clipboard_files() else {
-            self.set_toast_simple("Clipboard does not contain local files.", ToastKind::Error, cx);
+            self.set_toast_simple(
+                "Clipboard does not contain local files.",
+                ToastKind::Error,
+                cx,
+            );
             return;
         };
         let mut created = 0usize;
@@ -7515,11 +6737,7 @@ impl Workspace {
         }
         if created > 0 {
             let label = if hardlink { "hardlink" } else { "symlink" };
-            self.set_toast_simple(
-                format!("Created {created} {label}(s)"),
-                ToastKind::Info,
-                cx,
-            );
+            self.set_toast_simple(format!("Created {created} {label}(s)"), ToastKind::Info, cx);
             self.refresh_pane(side, window, cx);
         } else if let Some(err) = first_err {
             self.set_toast_simple(err, ToastKind::Error, cx);
@@ -7684,12 +6902,6 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn toggle_sidebar_p2p_row(&mut self, cx: &mut Context<Self>) {
-        self.settings.show_sidebar_p2p_row = !self.settings.show_sidebar_p2p_row;
-        let _ = self.settings.save();
-        cx.notify();
-    }
-
     pub fn toggle_native_context_menu_default(&mut self, cx: &mut Context<Self>) {
         self.settings.native_context_menu_default = !self.settings.native_context_menu_default;
         let _ = self.settings.save();
@@ -7742,12 +6954,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn reorder_pinned_folder(
-        &mut self,
-        from: PathBuf,
-        to: PathBuf,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn reorder_pinned_folder(&mut self, from: PathBuf, to: PathBuf, cx: &mut Context<Self>) {
         if self.settings.reorder_pinned_folder(&from, &to) {
             let _ = self.settings.save();
             cx.notify();
@@ -7828,1436 +7035,6 @@ impl Workspace {
         if let Err(err) = open_url_in_browser(&url) {
             self.set_toast_simple(err, ToastKind::Error, cx);
         }
-    }
-
-    // --- Network Connections (SMB, SSH/SFTP, FTP/FTPS) & Encrypted P2P Transfers ---
-
-    pub fn is_network_connected(&self, id: Uuid) -> bool {
-        self.remote_pool.is_connected(id) || self.connected_smb_ids.contains(&id)
-    }
-
-    fn refresh_connected_smb_shares(&self) {
-        if !self
-            .settings
-            .network_connections
-            .iter()
-            .any(|c| c.protocol == NetworkProtocol::Smb)
-        {
-            return;
-        }
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let shares = tokio::task::spawn_blocking(list_connected_smb_shares)
-                .await
-                .unwrap_or_default();
-            if !shares.is_empty() {
-                let _ = tx.unbounded_send(BgEvent::SmbSessionsProbed(shares));
-            }
-        });
-    }
-
-    fn mark_smb_path_connected(&mut self, path: &Path) -> bool {
-        let mut changed = false;
-        for conn in &self.settings.network_connections {
-            if conn.protocol == NetworkProtocol::Smb
-                && smb_path_matches_share(path, &conn.host)
-                && self.connected_smb_ids.insert(conn.id)
-            {
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    fn resolve_remote_credentials(&self, id: Uuid) -> RemoteCredentials {
-        let allow_saved = self
-            .settings
-            .network_connection(id)
-            .map(|c| c.save_password)
-            .unwrap_or(true);
-        let password = self
-            .session_passwords
-            .get(&id)
-            .cloned()
-            .or_else(|| allow_saved.then(|| load_network_password(&id.to_string())).flatten());
-        let sudo_password = self
-            .session_sudo_passwords
-            .get(&id)
-            .cloned()
-            .or_else(|| {
-                allow_saved
-                    .then(|| load_network_password(&format!("{id}:sudo")))
-                    .flatten()
-            });
-        RemoteCredentials {
-            password,
-            sudo_password,
-        }
-    }
-
-    pub fn open_network_connect_modal(
-        &mut self,
-        editing: Option<NetworkConnection>,
-        prefill: Option<ParsedNetworkUri>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.context_menu = None;
-        self.quicklook_open = false;
-        self.stop_video_playback();
-        self.modal_subs.clear();
-
-        let (
-            editing_id,
-            protocol,
-            auth_mode,
-            sftp_sudo,
-            auto_connect,
-            save_password,
-            init_name,
-            init_host,
-            init_port,
-            init_rpath,
-            init_user,
-            init_key,
-            init_pass,
-            init_sudo_pass,
-        ) = if let Some(conn) = editing {
-            let stored_pass = self
-                .session_passwords
-                .get(&conn.id)
-                .cloned()
-                .or_else(|| {
-                    conn.save_password
-                        .then(|| load_network_password(&conn.id.to_string()))
-                        .flatten()
-                })
-                .unwrap_or_default();
-            let stored_sudo_pass = self
-                .session_sudo_passwords
-                .get(&conn.id)
-                .cloned()
-                .or_else(|| {
-                    conn.save_password
-                        .then(|| load_network_password(&format!("{}:sudo", conn.id)))
-                        .flatten()
-                })
-                .unwrap_or_default();
-            let key_str = conn
-                .private_key_path
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .or_else(|| {
-                    detect_default_ssh_key(Some(&conn.host)).map(|p| p.display().to_string())
-                })
-                .unwrap_or_default();
-            (
-                Some(conn.id),
-                conn.protocol,
-                conn.auth_mode,
-                conn.sftp_sudo,
-                conn.auto_connect,
-                conn.save_password,
-                conn.name,
-                conn.host,
-                conn.port.to_string(),
-                conn.remote_path,
-                conn.username,
-                key_str,
-                stored_pass,
-                stored_sudo_pass,
-            )
-        } else if let Some(uri) = prefill {
-            let name_guess = uri.host.clone();
-            let key_str = detect_default_ssh_key(Some(&uri.host))
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            (
-                None,
-                uri.protocol,
-                SshAuthMode::Password,
-                false,
-                true,
-                true,
-                name_guess,
-                uri.host,
-                uri.port.to_string(),
-                uri.remote_path,
-                uri.username,
-                key_str,
-                String::new(),
-                String::new(),
-            )
-        } else {
-            let key_str = detect_default_ssh_key(None)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            (
-                None,
-                NetworkProtocol::Smb,
-                SshAuthMode::Password,
-                false,
-                true,
-                true,
-                String::new(),
-                String::new(),
-                NetworkProtocol::Smb.default_port().to_string(),
-                "/".to_string(),
-                String::new(),
-                key_str,
-                String::new(),
-                String::new(),
-            )
-        };
-
-        let name_input = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. Home NAS or Prod VPS"));
-        let host_placeholder = match protocol {
-            NetworkProtocol::Smb => r"\\192.168.1.50\Shared",
-            NetworkProtocol::WebDav => "https://cloud.example.com/dav",
-            _ => "192.168.1.50 or server.example.com",
-        };
-        let host_input = cx.new(|cx| InputState::new(window, cx).placeholder(host_placeholder));
-        let port_input = cx.new(|cx| InputState::new(window, cx).placeholder("22"));
-        let remote_path_input = cx.new(|cx| InputState::new(window, cx).placeholder("/"));
-        let username_input = cx.new(|cx| InputState::new(window, cx).placeholder("root / admin"));
-        let password_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Password")
-                .masked(true)
-        });
-        let sudo_password_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Leave empty if server has NOPASSWD sudo")
-                .masked(true)
-        });
-        let key_path_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Auto-detected from system ~/.ssh")
-        });
-
-        let focus_password = editing_id.is_some() && !auto_connect && !init_host.is_empty();
-        name_input.update(cx, |s, cx| s.set_value(init_name, window, cx));
-        host_input.update(cx, |s, cx| s.set_value(init_host, window, cx));
-        port_input.update(cx, |s, cx| s.set_value(init_port, window, cx));
-        remote_path_input.update(cx, |s, cx| s.set_value(init_rpath, window, cx));
-        username_input.update(cx, |s, cx| s.set_value(init_user, window, cx));
-        password_input.update(cx, |s, cx| s.set_value(init_pass, window, cx));
-        sudo_password_input.update(cx, |s, cx| s.set_value(init_sudo_pass, window, cx));
-        key_path_input.update(cx, |s, cx| s.set_value(init_key, window, cx));
-        if focus_password {
-            password_input.update(cx, |s, cx| s.focus(window, cx));
-        } else {
-            host_input.update(cx, |s, cx| s.focus(window, cx));
-        }
-
-        self.active_modal = Some(ActiveModal::NetworkConnect(NetworkConnectModalState {
-            editing_id,
-            protocol,
-            auth_mode,
-            sftp_sudo,
-            auto_connect,
-            save_password,
-            name_input,
-            host_input,
-            port_input,
-            remote_path_input,
-            username_input,
-            password_input,
-            sudo_password_input,
-            key_path_input,
-            busy: false,
-            status_message: None,
-            status_is_error: false,
-        }));
-        cx.notify();
-    }
-
-    pub fn set_network_modal_protocol(
-        &mut self,
-        protocol: NetworkProtocol,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal else {
-            return;
-        };
-        let prev_default = form.protocol.default_port().to_string();
-        form.protocol = protocol;
-        let port_input = form.port_input.clone();
-        let current_port = port_input.read(cx).value().trim().to_string();
-        if current_port.is_empty() || current_port == prev_default {
-            let next_port = protocol.default_port().to_string();
-            port_input.update(cx, |s, cx| s.set_value(next_port, window, cx));
-        }
-        form.status_message = None;
-        cx.notify();
-    }
-
-    pub fn set_network_modal_auth_mode(
-        &mut self,
-        mode: SshAuthMode,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal else {
-            return;
-        };
-        form.auth_mode = mode;
-        form.status_message = None;
-        if mode == SshAuthMode::PrivateKey {
-            let host = form.host_input.read(cx).value().trim().to_string();
-            let key_input = form.key_path_input.clone();
-            let current_key = key_input.read(cx).value().trim().to_string();
-            let generic_default = detect_default_ssh_key(None)
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            if (current_key.is_empty() || current_key == generic_default)
-                && let Some(detected) =
-                    detect_default_ssh_key((!host.is_empty()).then_some(host.as_str()))
-            {
-                let detected_str = detected.display().to_string();
-                key_input.update(cx, |s, cx| s.set_value(detected_str, window, cx));
-            }
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_network_modal_sftp_sudo(&mut self, cx: &mut Context<Self>) {
-        if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-            form.sftp_sudo = !form.sftp_sudo;
-            form.status_message = None;
-            cx.notify();
-        }
-    }
-
-    pub fn toggle_network_modal_auto_connect(&mut self, cx: &mut Context<Self>) {
-        if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-            form.auto_connect = !form.auto_connect;
-            form.status_message = None;
-            cx.notify();
-        }
-    }
-
-    pub fn toggle_network_modal_save_password(&mut self, cx: &mut Context<Self>) {
-        if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-            form.save_password = !form.save_password;
-            form.status_message = None;
-            cx.notify();
-        }
-    }
-
-    pub fn network_pick_ssh_key_file(&mut self, _cx: &mut Context<Self>) {
-        let ssh_dir = dirs::home_dir()
-            .map(|h| h.join(".ssh"))
-            .filter(|p| p.is_dir())
-            .or_else(dirs::home_dir);
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let res = tokio::task::spawn_blocking(move || {
-                pick_files_dialog("Select SSH Private Key File", ssh_dir.as_deref())
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("SSH key picker failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::NetworkPickedKeyPath(res));
-        });
-    }
-
-    fn build_network_conn_from_modal(
-        &self,
-        cx: &Context<Self>,
-    ) -> Result<(NetworkConnection, String, String), String> {
-        let Some(ActiveModal::NetworkConnect(ref form)) = self.active_modal else {
-            return Err("No active network form.".to_string());
-        };
-        let raw_host = form.host_input.read(cx).value().trim().to_string();
-        if raw_host.is_empty() {
-            return Err(if form.protocol == NetworkProtocol::Smb {
-                "Enter a shared folder path (e.g. \\\\server\\share).".to_string()
-            } else {
-                "Enter a host name or IP address.".to_string()
-            });
-        }
-
-        let host = if form.protocol == NetworkProtocol::Smb {
-            normalize_smb_share_path(&raw_host)
-                .ok_or_else(|| "Invalid SMB path (expected \\\\server\\share).".to_string())?
-        } else {
-            raw_host
-        };
-
-        let port = form
-            .port_input
-            .read(cx)
-            .value()
-            .trim()
-            .parse::<u16>()
-            .unwrap_or_else(|_| form.protocol.default_port());
-        let name = form.name_input.read(cx).value().trim().to_string();
-        let username = form.username_input.read(cx).value().trim().to_string();
-        let password = form.password_input.read(cx).value().to_string();
-        let sudo_password = form.sudo_password_input.read(cx).value().to_string();
-        let remote_path = normalize_remote_path(form.remote_path_input.read(cx).value().trim());
-        let key_str = form.key_path_input.read(cx).value().trim().to_string();
-        let private_key_path = if form.protocol == NetworkProtocol::Sftp
-            && form.auth_mode == SshAuthMode::PrivateKey
-            && !key_str.is_empty()
-        {
-            Some(PathBuf::from(key_str))
-        } else {
-            None
-        };
-        let sftp_sudo = form.protocol == NetworkProtocol::Sftp && form.sftp_sudo;
-
-        let conn = NetworkConnection {
-            id: form.editing_id.unwrap_or_else(Uuid::new_v4),
-            name,
-            protocol: form.protocol,
-            host,
-            port,
-            username,
-            remote_path,
-            auth_mode: form.auth_mode,
-            private_key_path,
-            sftp_sudo,
-            save_password: form.save_password,
-            auto_connect: form.auto_connect,
-        };
-        Ok((conn, password, sudo_password))
-    }
-
-    pub fn test_network_modal_connection(&mut self, cx: &mut Context<Self>) {
-        let (conn, password, sudo_password) = match self.build_network_conn_from_modal(cx) {
-            Ok(v) => v,
-            Err(err) => {
-                if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-                    form.status_message = Some(err);
-                    form.status_is_error = true;
-                }
-                cx.notify();
-                return;
-            }
-        };
-        if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-            form.busy = true;
-            form.status_message = Some("Testing connection...".to_string());
-            form.status_is_error = false;
-        }
-        cx.notify();
-
-        let tx = self.bg_tx.clone();
-        let pool = self.remote_pool.clone();
-        tokio_runtime().spawn(async move {
-            let result = match conn.protocol {
-                NetworkProtocol::Smb => {
-                    let unc = conn.host.clone();
-                    let user = conn.username.clone();
-                    let pass = password.clone();
-                    tokio::task::spawn_blocking(move || {
-                        let connected = connect_smb_share(
-                            &unc,
-                            (!user.is_empty()).then_some(user.as_str()),
-                            (!pass.is_empty()).then_some(pass.as_str()),
-                        )?;
-                        let count = std::fs::read_dir(&connected)
-                            .map(|rd| rd.count())
-                            .map_err(|e| format!("Share connected, but folder read failed: {e}"))?;
-                        Ok(format!("Connected to {connected} ({count} items)"))
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(format!("SMB test failed: {e}")))
-                }
-                _ => {
-                    let creds = RemoteCredentials {
-                        password: (!password.is_empty()).then_some(password),
-                        sudo_password: (!sudo_password.is_empty()).then_some(sudo_password),
-                    };
-                    pool.test_connection(&conn, &creds).await
-                }
-            };
-            let _ = tx.unbounded_send(BgEvent::NetworkTestFinished { result });
-        });
-    }
-
-    pub fn save_and_connect_network_modal(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let (conn, password, sudo_password) = match self.build_network_conn_from_modal(cx) {
-            Ok(v) => v,
-            Err(err) => {
-                if let Some(ActiveModal::NetworkConnect(ref mut form)) = self.active_modal {
-                    form.status_message = Some(err);
-                    form.status_is_error = true;
-                }
-                cx.notify();
-                return;
-            }
-        };
-
-        if !password.is_empty() {
-            self.session_passwords.insert(conn.id, password.clone());
-            if conn.save_password {
-                if let Err(err) =
-                    save_network_password(&conn.id.to_string(), &conn.username, &password)
-                {
-                    self.show_toast(err, ToastKind::Error, window, cx);
-                }
-            } else {
-                let _ = delete_network_password(&conn.id.to_string());
-            }
-        } else if !conn.save_password {
-            self.session_passwords.remove(&conn.id);
-            let _ = delete_network_password(&conn.id.to_string());
-        }
-
-        let sudo_cred_key = format!("{}:sudo", conn.id);
-        if conn.sftp_sudo && !sudo_password.is_empty() {
-            self.session_sudo_passwords
-                .insert(conn.id, sudo_password.clone());
-            if conn.save_password {
-                if let Err(err) =
-                    save_network_password(&sudo_cred_key, &conn.username, &sudo_password)
-                {
-                    self.show_toast(err, ToastKind::Error, window, cx);
-                }
-            } else {
-                let _ = delete_network_password(&sudo_cred_key);
-            }
-        } else {
-            self.session_sudo_passwords.remove(&conn.id);
-            let _ = delete_network_password(&sudo_cred_key);
-        }
-
-        self.settings.upsert_network_connection(conn.clone());
-        let _ = self.settings.save();
-        self.close_modal(cx);
-        self.open_network_connection_target(conn, false, false, true, window, cx);
-    }
-
-    pub fn open_network_connection(
-        &mut self,
-        conn: NetworkConnection,
-        new_tab: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_network_connection_target(conn, new_tab, false, false, window, cx);
-    }
-
-    pub fn open_network_connection_in_split(
-        &mut self,
-        conn: NetworkConnection,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_network_connection_target(conn, false, true, false, window, cx);
-    }
-
-    /// Immediately switches (or opens) the target pane to `target` in an empty loading state
-    /// without firing a directory list yet, so SMB connections switch views in <1 ms before the
-    /// background connect + list worker finishes.
-    fn prepare_pending_smb_pane(
-        &mut self,
-        target: Location,
-        new_tab: bool,
-        in_split: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(Uuid, PaneSide, u64, SortSpec)> {
-        if in_split {
-            let was_split = self.tabs.get(self.active_tab_index)?.model.split_enabled;
-            let target_side = if was_split {
-                self.tabs[self.active_tab_index]
-                    .model
-                    .active_pane
-                    .opposite()
-            } else {
-                PaneSide::Right
-            };
-            if !was_split {
-                self.toggle_split_active_tab(window, cx);
-            }
-            let tab = self.active_tab_mut()?;
-            let tab_id = tab.model.id;
-            tab.model.active_pane = target_side;
-            let pane = tab.model.pane_mut(target_side);
-            pane.navigate_to(target.clone());
-            pane.entries.clear();
-            pane.filtered_indices.clear();
-            pane.loading = true;
-            pane.error = None;
-            pane.load_generation = pane.load_generation.wrapping_add(1);
-            let generation = pane.load_generation;
-            let sort = pane.sort;
-            let ui = tab.pane_ui_mut(target_side);
-            ui.watcher = None;
-            ui.editing_address = false;
-            let display = target.display_path();
-            ui.address_input
-                .update(cx, |s, cx| s.set_value(display, window, cx));
-            ui.filter_input
-                .update(cx, |s, cx| s.set_value("", window, cx));
-            self.save_session(Some(window));
-            self.focus_handle.focus(window, cx);
-            cx.notify();
-            return Some((tab_id, target_side, generation, sort));
-        }
-
-        if new_tab && self.settings.show_tabs {
-            let mut model = TabModel::new(
-                target.clone(),
-                self.settings.default_view_mode,
-                self.settings.show_hidden_files,
-            );
-            model.left.loading = true;
-            model.left.load_generation = model.left.load_generation.wrapping_add(1);
-            let tab_id = model.id;
-            let generation = model.left.load_generation;
-            let sort = model.left.sort;
-            let left_ui = self.create_pane_ui(tab_id, PaneSide::Left, &target, window, cx);
-            self.tabs.push(TabUiState {
-                model,
-                left_ui,
-                right_ui: None,
-            });
-            self.active_tab_index = self.tabs.len() - 1;
-            self.save_session(Some(window));
-            self.focus_handle.focus(window, cx);
-            cx.notify();
-            return Some((tab_id, PaneSide::Left, generation, sort));
-        }
-
-        let side = self
-            .active_tab()
-            .map(|t| t.model.active_pane)
-            .unwrap_or(PaneSide::Left);
-        let tab = self.active_tab_mut()?;
-        let tab_id = tab.model.id;
-        let pane = tab.model.pane_mut(side);
-        pane.navigate_to(target.clone());
-        pane.entries.clear();
-        pane.filtered_indices.clear();
-        pane.loading = true;
-        pane.error = None;
-        pane.load_generation = pane.load_generation.wrapping_add(1);
-        let generation = pane.load_generation;
-        let sort = pane.sort;
-        let ui = tab.pane_ui_mut(side);
-        ui.watcher = None;
-        ui.editing_address = false;
-        let display = target.display_path();
-        ui.address_input
-            .update(cx, |s, cx| s.set_value(display, window, cx));
-        ui.filter_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
-        self.save_session(Some(window));
-        self.focus_handle.focus(window, cx);
-        cx.notify();
-        Some((tab_id, side, generation, sort))
-    }
-
-    fn open_network_connection_target(
-        &mut self,
-        conn: NetworkConnection,
-        new_tab: bool,
-        in_split: bool,
-        explicit_connect: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let already_connected = self.is_network_connected(conn.id);
-        if !explicit_connect && !conn.auto_connect && !already_connected {
-            self.open_network_connect_modal(Some(conn), None, window, cx);
-            return;
-        }
-
-        match conn.protocol {
-            NetworkProtocol::Smb => {
-                if already_connected && !explicit_connect {
-                    let target = Location::local(conn.host);
-                    if in_split {
-                        self.open_in_opposite_pane(target, window, cx);
-                    } else if new_tab && self.settings.show_tabs {
-                        self.open_new_tab(target, window, cx);
-                    } else {
-                        self.navigate_active_pane(target, window, cx);
-                    }
-                    return;
-                }
-                let conn_id = conn.id;
-                let unc = conn.host.clone();
-                let Some((tab_id, side, generation, sort)) = self.prepare_pending_smb_pane(
-                    Location::local(&unc),
-                    new_tab,
-                    in_split,
-                    window,
-                    cx,
-                ) else {
-                    return;
-                };
-                let user = conn.username.clone();
-                let pass = self
-                    .resolve_remote_credentials(conn.id)
-                    .password
-                    .unwrap_or_default();
-                let tx = self.bg_tx.clone();
-                tokio_runtime().spawn(async move {
-                    let unc_for_event = unc.clone();
-                    let result = tokio::task::spawn_blocking(move || {
-                        let connected = if user.is_empty() && pass.is_empty() && Path::new(&unc).is_dir() {
-                            unc
-                        } else {
-                            connect_smb_share(
-                                &unc,
-                                (!user.is_empty()).then_some(user.as_str()),
-                                (!pass.is_empty()).then_some(pass.as_str()),
-                            )?
-                        };
-                        let mut entries = texplorer_vfs::list_location(&Location::local(&connected))?;
-                        sort_entries(&mut entries, sort);
-                        Ok((connected, entries))
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(format!("SMB connection worker failed: {e}")));
-                    let _ = tx.unbounded_send(BgEvent::SmbConnectFinished {
-                        conn_id: Some(conn_id),
-                        unc: unc_for_event,
-                        tab_id,
-                        side,
-                        generation,
-                        sort,
-                        result,
-                    });
-                });
-            }
-            NetworkProtocol::Sftp
-            | NetworkProtocol::Ftp
-            | NetworkProtocol::Ftps
-            | NetworkProtocol::WebDav => {
-                let target = Location::remote(
-                    conn.id,
-                    conn.display_name(),
-                    conn.protocol,
-                    conn.normalized_remote_path(),
-                );
-                if in_split {
-                    self.open_in_opposite_pane(target, window, cx);
-                } else if new_tab && self.settings.show_tabs {
-                    self.open_new_tab(target, window, cx);
-                } else {
-                    self.navigate_active_pane(target, window, cx);
-                }
-            }
-        }
-    }
-
-    pub fn open_ssh_terminal(&mut self, conn: &NetworkConnection, cx: &mut Context<Self>) {
-        let host = conn.host.trim();
-        if host.is_empty() {
-            return;
-        }
-        let target = if conn.username.trim().is_empty() {
-            host.to_string()
-        } else {
-            format!("{}@{host}", conn.username.trim())
-        };
-        let port = if conn.port == 0 { 22 } else { conn.port };
-        let term = self.settings.terminal_command.clone();
-        let key_arg = conn
-            .private_key_path
-            .as_ref()
-            .filter(|_| conn.auth_mode == SshAuthMode::PrivateKey)
-            .map(|p| p.display().to_string());
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                let mut ssh_args = vec!["ssh".to_string(), target, "-p".to_string(), port.to_string()];
-                if let Some(k) = key_arg {
-                    ssh_args.push("-i".to_string());
-                    ssh_args.push(k);
-                }
-                let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
-                if is_elevated() {
-                    let arg_line = ssh_args
-                        .iter()
-                        .map(|a| {
-                            if a.contains(' ') {
-                                format!("\"{}\"", a.replace('"', "\\\""))
-                            } else {
-                                a.clone()
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let (exe, full_args) = if term.to_ascii_lowercase().contains("wt") {
-                        (term.as_str(), arg_line)
-                    } else {
-                        ("cmd.exe", format!("/K {arg_line}"))
-                    };
-                    if spawn_as_desktop_user(exe, &full_args, &home).is_ok() {
-                        return Ok(None);
-                    }
-                }
-                let spawn_res = if term.to_ascii_lowercase().contains("wt") {
-                    std::process::Command::new(&term).args(&ssh_args).spawn()
-                } else {
-                    std::process::Command::new("cmd.exe")
-                        .arg("/K")
-                        .args(&ssh_args)
-                        .spawn()
-                };
-                spawn_res
-                    .map(|_| None)
-                    .map_err(|e| format!("Failed launching SSH terminal: {e}"))
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("SSH terminal launch failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh_side: None,
-            });
-        });
-        self.set_toast_simple("Opening SSH terminal...", ToastKind::Info, cx);
-    }
-
-    fn leave_panes_matching<F>(
-        &mut self,
-        predicate: F,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) where
-        F: Fn(&Location) -> bool,
-    {
-        let mut panes_to_reload: Vec<(Uuid, PaneSide)> = Vec::new();
-        for tab in &mut self.tabs {
-            let tab_id = tab.model.id;
-            let mut sides = vec![PaneSide::Left];
-            if tab.model.right.is_some() {
-                sides.push(PaneSide::Right);
-            }
-            for side in sides {
-                if predicate(&tab.model.pane(side).location) {
-                    let home = Location::Home;
-                    let display = home.display_path();
-                    tab.model.pane_mut(side).navigate_to(home);
-                    // Drop the directory watcher first so Windows releases open handles on SMB shares.
-                    let ui = tab.pane_ui_mut(side);
-                    ui.watcher = None;
-                    ui.editing_address = false;
-                    ui.address_input
-                        .update(cx, |s, cx| s.set_value(display, window, cx));
-                    ui.filter_input
-                        .update(cx, |s, cx| s.set_value("", window, cx));
-                    panes_to_reload.push((tab_id, side));
-                }
-            }
-        }
-        if !panes_to_reload.is_empty() {
-            self.stop_video_playback();
-            for (tab_id, side) in panes_to_reload {
-                self.reload_pane_by_id(tab_id, side, cx);
-                self.rebind_watcher(tab_id, side);
-            }
-            self.save_session(Some(window));
-        }
-    }
-
-    fn should_cancel_smb_ipc(&self, unc: &str) -> bool {
-        let Some(target_host) = smb_server_host(unc) else {
-            return false;
-        };
-        !self.settings.network_connections.iter().any(|c| {
-            c.protocol == NetworkProtocol::Smb
-                && self.connected_smb_ids.contains(&c.id)
-                && smb_server_host(&c.host).as_deref() == Some(target_host.as_str())
-        })
-    }
-
-    pub fn disconnect_network_connection(
-        &mut self,
-        conn: NetworkConnection,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let id = conn.id;
-        let name = conn.display_name();
-        let pool = self.remote_pool.clone();
-        let tx = self.bg_tx.clone();
-        if !conn.save_password {
-            self.session_passwords.remove(&id);
-            self.session_sudo_passwords.remove(&id);
-        }
-        if conn.protocol == NetworkProtocol::Smb {
-            let unc = conn.host.clone();
-            let unc_match = unc.clone();
-            self.leave_panes_matching(
-                |loc| {
-                    loc.as_local_path()
-                        .is_some_and(|p| smb_path_matches_share(p, &unc_match))
-                },
-                window,
-                cx,
-            );
-            self.connected_smb_ids.remove(&id);
-            let same_unc_ids: Vec<Uuid> = self
-                .settings
-                .network_connections
-                .iter()
-                .filter(|c| {
-                    c.protocol == NetworkProtocol::Smb
-                        && smb_path_matches_share(Path::new(&c.host), &unc)
-                })
-                .map(|c| c.id)
-                .collect();
-            for cid in same_unc_ids {
-                self.connected_smb_ids.remove(&cid);
-            }
-            let cancel_ipc = self.should_cancel_smb_ipc(&unc);
-            tokio_runtime().spawn(async move {
-                let res = tokio::task::spawn_blocking(move || {
-                    disconnect_smb_share(&unc, cancel_ipc)
-                        .map(|()| Some(format!("Disconnected {name}")))
-                })
-                .await
-                .unwrap_or_else(|e| Err(format!("Disconnect failed: {e}")));
-                let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                    result: res,
-                    refresh_side: None,
-                });
-            });
-        } else {
-            self.leave_panes_matching(
-                |loc| matches!(loc, Location::Remote { connection_id, .. } if *connection_id == id),
-                window,
-                cx,
-            );
-            tokio_runtime().spawn(async move {
-                pool.disconnect(id).await;
-                let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                    result: Ok(Some(format!("Disconnected {name}"))),
-                    refresh_side: None,
-                });
-            });
-        }
-        cx.notify();
-    }
-
-    pub fn disconnect_smb_unc(
-        &mut self,
-        unc: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let display = smb_share_root(Path::new(&unc)).unwrap_or_else(|| unc.clone());
-        let match_unc = display.clone();
-        self.leave_panes_matching(
-            |loc| {
-                loc.as_local_path()
-                    .is_some_and(|p| smb_path_matches_share(p, &match_unc))
-            },
-            window,
-            cx,
-        );
-        let matching_ids: Vec<Uuid> = self
-            .settings
-            .network_connections
-            .iter()
-            .filter(|c| {
-                c.protocol == NetworkProtocol::Smb
-                    && smb_path_matches_share(Path::new(&c.host), &display)
-            })
-            .map(|c| c.id)
-            .collect();
-        for cid in matching_ids {
-            self.connected_smb_ids.remove(&cid);
-        }
-        let cancel_ipc = self.should_cancel_smb_ipc(&display);
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let label = display.clone();
-            let res = tokio::task::spawn_blocking(move || {
-                disconnect_smb_share(&display, cancel_ipc)
-                    .map(|()| Some(format!("Disconnected {label}")))
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Disconnect failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                result: res,
-                refresh_side: None,
-            });
-        });
-        cx.notify();
-    }
-
-    pub fn remove_network_connection(&mut self, id: Uuid, cx: &mut Context<Self>) {
-        if self.settings.remove_network_connection(id) {
-            let _ = self.settings.save();
-            self.connected_smb_ids.remove(&id);
-            self.session_passwords.remove(&id);
-            self.session_sudo_passwords.remove(&id);
-            let _ = delete_network_password(&id.to_string());
-            let _ = delete_network_password(&format!("{id}:sudo"));
-            let pool = self.remote_pool.clone();
-            tokio_runtime().spawn(async move {
-                pool.disconnect(id).await;
-            });
-            self.set_toast_simple("Removed network connection", ToastKind::Info, cx);
-        }
-    }
-
-    fn open_remote_file_cached(
-        &mut self,
-        connection_id: Uuid,
-        remote_path: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-            return;
-        };
-        let filename = remote_path
-            .rsplit('/')
-            .next()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("remote_file")
-            .to_string();
-        let cache_dir = dirs::cache_dir()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("TExplorer")
-            .join("remote-cache")
-            .join(connection_id.to_string());
-        let local_dest = cache_dir.join(&filename);
-        self.show_toast(
-            format!("Downloading {filename}..."),
-            ToastKind::Info,
-            window,
-            cx,
-        );
-        let creds = self.resolve_remote_credentials(connection_id);
-        let pool = self.remote_pool.clone();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = pool
-                .download_file(&conn, &creds, &remote_path, &local_dest)
-                .await
-                .map(|_| local_dest);
-            let _ = tx.unbounded_send(BgEvent::RemoteFileOpened { result });
-        });
-    }
-
-    pub fn download_remote_file_to_local(
-        &mut self,
-        side: PaneSide,
-        connection_id: Uuid,
-        remote_path: String,
-        filename: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-            return;
-        };
-        let dest_dir = self
-            .active_tab()
-            .filter(|t| t.model.split_enabled)
-            .and_then(|t| {
-                t.model
-                    .pane(side.opposite())
-                    .location
-                    .as_local_path()
-                    .map(|p| p.to_path_buf())
-            })
-            .or_else(dirs::download_dir)
-            .unwrap_or_else(std::env::temp_dir);
-        let dest_file = unique_keep_both_path(&dest_dir.join(&filename));
-        let refresh_opposite = self
-            .active_tab()
-            .filter(|t| t.model.split_enabled)
-            .and_then(|t| {
-                t.model
-                    .pane(side.opposite())
-                    .location
-                    .as_local_path()
-                    .map(|_| side.opposite())
-            });
-        self.show_toast(
-            format!("Downloading {filename} to {}...", dest_dir.display()),
-            ToastKind::Info,
-            window,
-            cx,
-        );
-        let creds = self.resolve_remote_credentials(connection_id);
-        let pool = self.remote_pool.clone();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = pool
-                .download_file(&conn, &creds, &remote_path, &dest_file)
-                .await
-                .map(|_| Some(format!("Downloaded {filename}")));
-            let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                result,
-                refresh_side: refresh_opposite,
-            });
-        });
-    }
-
-    pub fn open_remote_new_folder_prompt(
-        &mut self,
-        side: PaneSide,
-        connection_id: Uuid,
-        parent_remote_path: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_text_prompt(
-            "New Remote Folder",
-            "Create",
-            "new-folder",
-            TextPromptKind::RemoteNewFolder {
-                side,
-                connection_id,
-                parent_remote_path,
-            },
-            window,
-            cx,
-        );
-    }
-
-    pub fn open_remote_rename_prompt(
-        &mut self,
-        side: PaneSide,
-        connection_id: Uuid,
-        remote_path: String,
-        current_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_text_prompt(
-            "Rename Remote Item",
-            "Rename",
-            &current_name,
-            TextPromptKind::RemoteRename {
-                side,
-                connection_id,
-                remote_path,
-            },
-            window,
-            cx,
-        );
-    }
-
-    pub fn delete_remote_entry(
-        &mut self,
-        side: PaneSide,
-        connection_id: Uuid,
-        remote_path: String,
-        is_dir: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(conn) = self.settings.network_connection(connection_id).cloned() else {
-            return;
-        };
-        let creds = self.resolve_remote_credentials(connection_id);
-        let pool = self.remote_pool.clone();
-        let tx = self.bg_tx.clone();
-        let name = remote_path
-            .rsplit('/')
-            .next()
-            .unwrap_or(&remote_path)
-            .to_string();
-        tokio_runtime().spawn(async move {
-            let result = pool
-                .delete_entry(&conn, &creds, &remote_path, is_dir)
-                .await
-                .map(|()| Some(format!("Deleted remote item \"{name}\"")));
-            let _ = tx.unbounded_send(BgEvent::RemoteOpFinished {
-                result,
-                refresh_side: Some(side),
-            });
-        });
-        cx.notify();
-    }
-
-    fn default_p2p_dest_dir(&self) -> PathBuf {
-        self.active_tab()
-            .and_then(|t| t.model.active_pane_ref().location.as_local_path())
-            .filter(|p| p.is_dir())
-            .map(|p| p.to_path_buf())
-            .or_else(dirs::download_dir)
-            .unwrap_or_else(std::env::temp_dir)
-    }
-
-    pub fn open_p2p_modal_from_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let side = self
-            .active_tab()
-            .map(|t| t.model.active_pane)
-            .unwrap_or(PaneSide::Left);
-        let selected = self.selected_local_paths(side);
-        let tab = if selected.is_empty() && self.active_p2p_share.is_none() {
-            P2pModalTab::Receive
-        } else {
-            P2pModalTab::Send
-        };
-        self.open_p2p_modal(tab, selected, window, cx);
-    }
-
-    pub fn open_p2p_send_modal(
-        &mut self,
-        paths: Vec<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_p2p_modal(P2pModalTab::Send, paths, window, cx);
-    }
-
-    pub fn open_p2p_send_to_peer(
-        &mut self,
-        peer: NearbyPeer,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let side = self
-            .active_tab()
-            .map(|t| t.model.active_pane)
-            .unwrap_or(PaneSide::Left);
-        let selected = self.selected_local_paths(side);
-        if selected.is_empty() {
-            self.open_p2p_modal(P2pModalTab::Send, Vec::new(), window, cx);
-            self.show_toast(
-                format!(
-                    "Select files in a folder first to send directly to {}.",
-                    peer.device_name
-                ),
-                ToastKind::Info,
-                window,
-                cx,
-            );
-            return;
-        }
-        let svc = self.ensure_p2p_service();
-        let peer_name = peer.device_name.clone();
-        self.show_toast(
-            format!("Sending P2P request to {peer_name}..."),
-            ToastKind::Info,
-            window,
-            cx,
-        );
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            if let Err(err) = svc.send_to_peer(peer, selected).await {
-                let _ = tx.unbounded_send(BgEvent::P2p(P2pEvent::EndpointError(err)));
-            }
-        });
-    }
-
-    fn open_p2p_modal(
-        &mut self,
-        tab: P2pModalTab,
-        selected_paths: Vec<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.context_menu = None;
-        self.quicklook_open = false;
-        self.stop_video_playback();
-        self.modal_subs.clear();
-        let _ = self.ensure_p2p_service();
-
-        let dest_dir = self.default_p2p_dest_dir();
-        let ticket_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Paste texp1-... share code here"));
-        let sub = cx.subscribe_in(
-            &ticket_input,
-            window,
-            |this, state, ev: &InputEvent, _window, cx| {
-                if matches!(ev, InputEvent::Change)
-                    && let Some(ActiveModal::P2p(ref mut m)) = this.active_modal
-                {
-                    m.ticket_text = state.read(cx).value().to_string();
-                    m.error = None;
-                    cx.notify();
-                }
-            },
-        );
-        self.modal_subs.push(sub);
-        if tab == P2pModalTab::Receive {
-            ticket_input.update(cx, |s, cx| s.focus(window, cx));
-        }
-
-        self.active_modal = Some(ActiveModal::P2p(P2pModalState {
-            tab,
-            selected_paths,
-            ticket_input,
-            ticket_text: String::new(),
-            dest_dir,
-            generating_share: false,
-            error: None,
-        }));
-        cx.notify();
-    }
-
-    pub fn set_p2p_modal_tab(
-        &mut self,
-        tab: P2pModalTab,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(ActiveModal::P2p(ref mut m)) = self.active_modal {
-            m.tab = tab;
-            m.error = None;
-            if tab == P2pModalTab::Receive {
-                let input = m.ticket_input.clone();
-                input.update(cx, |s, cx| s.focus(window, cx));
-            }
-            cx.notify();
-        }
-    }
-
-    pub fn p2p_pick_send_files(&mut self, _cx: &mut Context<Self>) {
-        let initial = self.default_p2p_dest_dir();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let res = tokio::task::spawn_blocking(move || {
-                pick_files_dialog("Select files to send via P2P", Some(&initial))
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("File picker task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::P2pPickedSendPaths(res));
-        });
-    }
-
-    pub fn p2p_pick_send_folder(&mut self, _cx: &mut Context<Self>) {
-        let initial = self.default_p2p_dest_dir();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let res = tokio::task::spawn_blocking(move || {
-                pick_folder_dialog("Select folder to send via P2P", Some(&initial))
-                    .map(|opt| opt.into_iter().collect())
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Folder picker task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::P2pPickedSendPaths(res));
-        });
-    }
-
-    pub fn p2p_pick_dest_folder(&mut self, _cx: &mut Context<Self>) {
-        let initial = match &self.active_modal {
-            Some(ActiveModal::P2p(m)) if m.dest_dir.is_dir() => m.dest_dir.clone(),
-            _ => self.default_p2p_dest_dir(),
-        };
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let res = tokio::task::spawn_blocking(move || {
-                pick_folder_dialog("Choose P2P receive destination folder", Some(&initial))
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Folder picker task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::P2pPickedDestDir(res));
-        });
-    }
-
-    pub fn generate_p2p_share_code(&mut self, cx: &mut Context<Self>) {
-        let paths = match &mut self.active_modal {
-            Some(ActiveModal::P2p(m)) if !m.selected_paths.is_empty() => {
-                m.generating_share = true;
-                m.error = None;
-                m.selected_paths.clone()
-            }
-            _ => return,
-        };
-        let svc = self.ensure_p2p_service();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = svc.create_share_offer(paths).await;
-            let _ = tx.unbounded_send(BgEvent::P2pShareCreated { result });
-        });
-        cx.notify();
-    }
-
-    /// Returns `true` while a P2P share server is hosting files or any P2P transfer is active.
-    pub fn is_p2p_active(&self) -> bool {
-        self.active_p2p_share.is_some() || !self.active_p2p_transfers.is_empty()
-    }
-
-    pub fn stop_active_p2p_share(&mut self, cx: &mut Context<Self>) {
-        if let Some(share) = self.active_p2p_share.take() {
-            if let Some(svc) = self.p2p_service.clone() {
-                tokio_runtime().spawn(async move {
-                    svc.cancel_share_offer(share.transfer_id).await;
-                });
-            }
-            self.set_toast_simple("Stopped P2P share", ToastKind::Info, cx);
-        }
-    }
-
-    pub fn send_p2p_to_peer(&mut self, peer: NearbyPeer, cx: &mut Context<Self>) {
-        let paths = match &self.active_modal {
-            Some(ActiveModal::P2p(m)) if !m.selected_paths.is_empty() => m.selected_paths.clone(),
-            _ => return,
-        };
-        let peer_name = peer.device_name.clone();
-        let svc = self.ensure_p2p_service();
-        let tx = self.bg_tx.clone();
-        self.set_toast_simple(
-            format!("Waiting for {peer_name} to accept P2P transfer..."),
-            ToastKind::Info,
-            cx,
-        );
-        tokio_runtime().spawn(async move {
-            if let Err(err) = svc.send_to_peer(peer, paths).await {
-                let _ = tx.unbounded_send(BgEvent::P2p(P2pEvent::EndpointError(err)));
-            }
-        });
-    }
-
-    pub fn start_p2p_receive_from_modal(&mut self, cx: &mut Context<Self>) {
-        let (ticket_code, dest_dir) = match &self.active_modal {
-            Some(ActiveModal::P2p(m)) => (m.ticket_text.trim().to_string(), m.dest_dir.clone()),
-            _ => return,
-        };
-        if let Err(err) = decode_ticket(&ticket_code) {
-            if let Some(ActiveModal::P2p(ref mut m)) = self.active_modal {
-                m.error = Some(err);
-            }
-            cx.notify();
-            return;
-        }
-        let svc = self.ensure_p2p_service();
-        let tx = self.bg_tx.clone();
-        self.set_toast_simple("Connecting to P2P sender...", ToastKind::Info, cx);
-        tokio_runtime().spawn(async move {
-            if let Err(err) = svc.receive_from_ticket(&ticket_code, dest_dir).await {
-                let _ = tx.unbounded_send(BgEvent::P2p(P2pEvent::EndpointError(err)));
-            }
-        });
-    }
-
-    pub fn respond_incoming_p2p(
-        &mut self,
-        transfer_id: Uuid,
-        accept: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.incoming_p2p_offers
-            .retain(|o| o.transfer_id != transfer_id);
-        let dest = if accept {
-            let chosen = match &self.active_modal {
-                Some(ActiveModal::P2p(m)) => m.dest_dir.clone(),
-                _ => self.default_p2p_dest_dir(),
-            };
-            if !matches!(self.active_modal, Some(ActiveModal::P2p(_))) {
-                self.open_p2p_modal(P2pModalTab::Receive, Vec::new(), window, cx);
-            }
-            Some(chosen)
-        } else {
-            None
-        };
-        let svc = self.ensure_p2p_service();
-        tokio_runtime().spawn(async move {
-            svc.respond_to_incoming(transfer_id, dest).await;
-        });
-        cx.notify();
     }
 
     fn set_toast_simple(
@@ -9533,9 +7310,7 @@ impl Workspace {
                     let pane = t.model.pane(side);
                     pane.primary_selected_entry().map(|e| {
                         let is_navigable = e.is_dir()
-                            || e.location
-                                .as_local_path()
-                                .is_some_and(is_supported_archive);
+                            || e.location.as_local_path().is_some_and(is_supported_archive);
                         (e.location.clone(), e.is_dir(), is_navigable)
                     })
                 });
@@ -9954,12 +7729,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn select_disk_node(
-        &mut self,
-        id: NodeId,
-        reveal_in_tree: bool,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn select_disk_node(&mut self, id: NodeId, reveal_in_tree: bool, cx: &mut Context<Self>) {
         self.disk_analyzer.selected_node = Some(id);
         self.disk_analyzer.confirm_trash = None;
         if reveal_in_tree {
@@ -10098,8 +7868,7 @@ impl Workspace {
         let current_tm_root = self.disk_analyzer.treemap_root.unwrap_or(root_id);
         let can_zoom_in = is_dir && node_id != current_tm_root;
         let can_zoom_out = current_tm_root != root_id;
-        let can_delete =
-            node_id != root_id && path.as_deref().is_some_and(is_deletable_disk_path);
+        let can_delete = node_id != root_id && path.as_deref().is_some_and(is_deletable_disk_path);
 
         self.disk_analyzer.selected_node = Some(node_id);
         self.open_context_menu(
@@ -10138,13 +7907,8 @@ impl Workspace {
                 self.navigate_active_pane(target, window, cx);
             }
         } else {
-            let file_name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned());
-            let parent = path
-                .parent()
-                .map(Location::local)
-                .unwrap_or(Location::Home);
+            let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
             if self.settings.show_tabs {
                 self.open_tab_with_selection(parent, file_name, window, cx);
             } else {
@@ -10156,12 +7920,7 @@ impl Workspace {
         }
     }
 
-    pub fn open_disk_node_item(
-        &mut self,
-        id: NodeId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn open_disk_node_item(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = &self.disk_analyzer.tree else {
             return;
         };
@@ -10632,22 +8391,6 @@ impl Render for Workspace {
                     Some((side, Location::Local(dir))) => {
                         this.open_new_folder_prompt(side, dir, window, cx);
                     }
-                    Some((
-                        side,
-                        Location::Remote {
-                            connection_id,
-                            remote_path,
-                            ..
-                        },
-                    )) => {
-                        this.open_remote_new_folder_prompt(
-                            side,
-                            connection_id,
-                            remote_path,
-                            window,
-                            cx,
-                        );
-                    }
                     _ => {}
                 }
             }))
@@ -10663,24 +8406,6 @@ impl Render for Workspace {
                 match info {
                     Some((side, Location::Local(path), name)) => {
                         this.open_rename_prompt(side, path, name, window, cx);
-                    }
-                    Some((
-                        side,
-                        Location::Remote {
-                            connection_id,
-                            remote_path,
-                            ..
-                        },
-                        name,
-                    )) => {
-                        this.open_remote_rename_prompt(
-                            side,
-                            connection_id,
-                            remote_path,
-                            name,
-                            window,
-                            cx,
-                        );
                     }
                     _ => {}
                 }
@@ -10702,16 +8427,7 @@ impl Render for Workspace {
                     }
                     return;
                 }
-                let remote_target = this.active_tab().and_then(|t| {
-                    let entry = t.model.pane(side).primary_selected_entry()?;
-                    let (conn_id, _, rpath) = entry.location.as_remote()?;
-                    Some((conn_id, rpath.to_string(), entry.is_dir()))
-                });
-                if let Some((conn_id, rpath, is_dir)) = remote_target {
-                    this.delete_remote_entry(side, conn_id, rpath, is_dir, cx);
-                } else {
-                    this.trash_selected(side, window, cx);
-                }
+                this.trash_selected(side, window, cx);
             }))
             .on_action(cx.listener(|this, _: &DeletePermanent, _, cx| {
                 if this.is_modal_blocking() {
@@ -10770,7 +8486,14 @@ impl Render for Workspace {
             // Top 40px frameless header
             .child(render_header(self, window, cx))
             // Edge-to-edge split body
-            .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(body),
+            )
             // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
             .when_some(self.file_picker.as_ref(), |el, picker| {
                 let confirm_label: &'static str = if picker.options.save {
@@ -10827,9 +8550,7 @@ impl Render for Workspace {
                                     .border_1()
                                     .border_color(solid(p.border))
                                     .child(
-                                        Input::new(inp)
-                                            .with_size(Size::Small)
-                                            .appearance(false),
+                                        Input::new(inp).with_size(Size::Small).appearance(false),
                                     ),
                             )
                         })
@@ -10858,13 +8579,9 @@ impl Render for Workspace {
                 )
             })
             // Bottom-right floating transfer queue drawer
-            .when(has_transfers, |el| el.child(render_transfer_drawer(self, cx)))
-            // Floating P2P incoming confirmations and live P2P transfer progress
-            .when(
-                !self.incoming_p2p_offers.is_empty()
-                    && !matches!(self.active_modal, Some(ActiveModal::P2p(_))),
-                |el| el.child(render_p2p_overlays(self, cx)),
-            )
+            .when(has_transfers, |el| {
+                el.child(render_transfer_drawer(self, cx))
+            })
             // Subtle bottom-right toast banner (lifted above transfer drawer when visible)
             .when_some(self.toast.clone(), |el, toast| {
                 let dot_hex = match toast.kind {
@@ -11116,7 +8833,11 @@ fn quote_path_for_clipboard(raw: &str) -> String {
 
 /// Formats one or more local paths wrapped in double quotes (CRLF-separated on Windows).
 fn format_quoted_paths_for_clipboard(paths: &[PathBuf]) -> String {
-    let sep = if cfg!(target_os = "windows") { "\r\n" } else { "\n" };
+    let sep = if cfg!(target_os = "windows") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     paths
         .iter()
         .map(|p| quote_path_for_clipboard(&p.display().to_string()))
@@ -11329,14 +9050,29 @@ mod transfer_drop_tests {
         let sibling_prefix = desktop.join("Projects2");
 
         // Same-folder drop is a no-op.
-        assert!(!is_valid_internal_drop_target(std::slice::from_ref(&file), &desktop));
+        assert!(!is_valid_internal_drop_target(
+            std::slice::from_ref(&file),
+            &desktop
+        ));
         // Dropping into a subfolder inside the same directory IS valid.
-        assert!(is_valid_internal_drop_target(std::slice::from_ref(&file), &folder));
+        assert!(is_valid_internal_drop_target(
+            std::slice::from_ref(&file),
+            &folder
+        ));
         // Dropping a folder onto itself or inside a descendant is ignored.
-        assert!(!is_valid_internal_drop_target(std::slice::from_ref(&folder), &folder));
-        assert!(!is_valid_internal_drop_target(std::slice::from_ref(&folder), &subfolder));
+        assert!(!is_valid_internal_drop_target(
+            std::slice::from_ref(&folder),
+            &folder
+        ));
+        assert!(!is_valid_internal_drop_target(
+            std::slice::from_ref(&folder),
+            &subfolder
+        ));
         // Dropping a folder onto a sibling with shared prefix is valid.
-        assert!(is_valid_internal_drop_target(std::slice::from_ref(&folder), &sibling_prefix));
+        assert!(is_valid_internal_drop_target(
+            std::slice::from_ref(&folder),
+            &sibling_prefix
+        ));
         // Copy (Ctrl+C -> Ctrl+V) inside the same folder still duplicates.
         assert_eq!(
             filter_effective_transfer_sources(
@@ -11363,7 +9099,11 @@ mod transfer_drop_tests {
             PathBuf::from(r"C:\Dir\a.txt"),
             PathBuf::from(r"C:\Dir\b c.txt"),
         ]);
-        let expected_sep = if cfg!(target_os = "windows") { "\r\n" } else { "\n" };
+        let expected_sep = if cfg!(target_os = "windows") {
+            "\r\n"
+        } else {
+            "\n"
+        };
         assert_eq!(
             multi,
             format!("\"C:\\Dir\\a.txt\"{expected_sep}\"C:\\Dir\\b c.txt\"")
@@ -11375,7 +9115,10 @@ mod transfer_drop_tests {
         let mut guard = DoubleClickGuard::<(PaneSide, Location)>::default();
         let folder_a = (PaneSide::Left, Location::local(r"C:\FolderA"));
         let folder_b = (PaneSide::Left, Location::local(r"C:\FolderA\FolderB"));
-        let file_c = (PaneSide::Left, Location::local(r"C:\FolderA\FolderB\notes.txt"));
+        let file_c = (
+            PaneSide::Left,
+            Location::local(r"C:\FolderA\FolderB\notes.txt"),
+        );
 
         // Click 1 & 2 on FolderA -> opens FolderA on click 2.
         assert!(!guard.register_click(folder_a.clone(), 1, false));
@@ -11469,9 +9212,13 @@ mod transfer_drop_tests {
         assert_eq!(sel.len(), 1);
 
         // Shift/Ctrl modifiers still update immediately and never defer collapse.
-        assert!(!apply_entry_left_mouse_down_selection(&mut sel, 3, true, false));
+        assert!(!apply_entry_left_mouse_down_selection(
+            &mut sel, 3, true, false
+        ));
         assert_eq!(sel.len(), 3);
-        assert!(!apply_entry_left_mouse_down_selection(&mut sel, 2, false, true));
+        assert!(!apply_entry_left_mouse_down_selection(
+            &mut sel, 2, false, true
+        ));
         assert_eq!(sel.len(), 2);
         assert!(!sel.contains(2));
     }
@@ -11558,6 +9305,9 @@ mod transfer_drop_tests {
         assert!(pinned3);
 
         // Short paths with no horizontal overflow stay at 0.0 and pinned.
-        assert_eq!(compute_breadcrumb_scroll_offset(0.0, 0.0, 40.0), (0.0, true));
+        assert_eq!(
+            compute_breadcrumb_scroll_offset(0.0, 0.0, 40.0),
+            (0.0, true)
+        );
     }
 }

@@ -10,12 +10,11 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, prelude::*, px, relative,
+    div,
+    prelude::*,
+    px, relative,
 };
-use texplorer_core::{
-    KnownFolderKind, Location, NetworkConnection, NetworkProtocol, SidebarSection,
-    smb_path_matches_share,
-};
+use texplorer_core::{KnownFolderKind, Location, SidebarSection};
 
 use crate::theme::{
     Palette, RADIUS_CONTROL, RADIUS_ROW, drive_kind_icon, known_folder_icon, soft_tint, solid,
@@ -126,9 +125,6 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 SidebarSection::Drives => Some(
                     render_drives_section(ws, &current_loc, collapsed, p, cx).into_any_element(),
                 ),
-                SidebarSection::Network => Some(
-                    render_network_section(ws, &current_loc, collapsed, p, cx).into_any_element(),
-                ),
                 SidebarSection::LinuxWsl => {
                     if ws.wsl_distros.is_empty() {
                         return None;
@@ -186,13 +182,15 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.navigate_active_pane(Location::Home, window, cx);
                         }))
-                        .child(Icon::new(LucideIcon::House).xsmall().text_color(
-                            if is_home {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            },
-                        ))
+                        .child(
+                            Icon::new(LucideIcon::House)
+                                .xsmall()
+                                .text_color(if is_home {
+                                    solid(p.accent_primary)
+                                } else {
+                                    solid(p.text_secondary)
+                                }),
+                        )
                         .child(
                             div()
                                 .text_xs()
@@ -228,13 +226,15 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.navigate_active_pane(Location::Trash, window, cx);
                         }))
-                        .child(Icon::new(LucideIcon::Trash).xsmall().text_color(
-                            if is_trash {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            },
-                        ))
+                        .child(
+                            Icon::new(LucideIcon::Trash)
+                                .xsmall()
+                                .text_color(if is_trash {
+                                    solid(p.accent_primary)
+                                } else {
+                                    solid(p.text_secondary)
+                                }),
+                        )
                         .child(
                             div()
                                 .text_xs()
@@ -500,101 +500,108 @@ fn render_pinned_section(
                                     .rounded(px(3.))
                                     .text_color(solid(p.text_muted))
                                     .hover(move |s| {
-                                        s.bg(solid(p.bg_hover))
-                                            .text_color(solid(p.text_primary))
+                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
                                     })
                                     .on_mouse_down(
                                         MouseButton::Left,
-                                        cx.listener(
-                                            move |this, _: &MouseDownEvent, window, cx| {
-                                                window.prevent_default();
-                                                this.unpin_folder(&path_unpin, cx);
-                                            },
-                                        ),
+                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                            window.prevent_default();
+                                            this.unpin_folder(&path_unpin, cx);
+                                        }),
                                     )
                                     .child(Icon::new(LucideIcon::X).xsmall()),
                             )
                     }),
             )
-            .when(ws.settings.sync_gtk_bookmarks && !ws.gtk_bookmarks.is_empty(), |el| {
-                let extra_gtk: Vec<(String, PathBuf)> = ws
-                    .gtk_bookmarks
-                    .iter()
-                    .filter(|(_, p)| !ws.settings.pinned_folders.contains(p))
-                    .cloned()
-                    .collect();
-                el.children(extra_gtk.into_iter().enumerate().map(|(gi, (label, path))| {
-                    let target = Location::local(&path);
-                    let active = *current_loc == target;
-                    let name: SharedString = label.into();
-                    let path_open = path.clone();
-                    let path_mid = path;
+            .when(
+                ws.settings.sync_gtk_bookmarks && !ws.gtk_bookmarks.is_empty(),
+                |el| {
+                    let extra_gtk: Vec<(String, PathBuf)> = ws
+                        .gtk_bookmarks
+                        .iter()
+                        .filter(|(_, p)| !ws.settings.pinned_folders.contains(p))
+                        .cloned()
+                        .collect();
+                    el.children(
+                        extra_gtk
+                            .into_iter()
+                            .enumerate()
+                            .map(|(gi, (label, path))| {
+                                let target = Location::local(&path);
+                                let active = *current_loc == target;
+                                let name: SharedString = label.into();
+                                let path_open = path.clone();
+                                let path_mid = path;
 
-                    h_flex()
-                        .id(("sb-gtk-bm", gi))
-                        .w_full()
-                        .h(px(32.))
-                        .px_2p5()
-                        .gap_2()
-                        .items_center()
-                        .rounded(px(RADIUS_CONTROL))
-                        .cursor_pointer()
-                        .bg(if active {
-                            solid(p.bg_elevated)
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .hover(move |s| s.bg(p.hover_bg()))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                this.navigate_active_pane(
-                                    Location::local(&path_open),
-                                    window,
-                                    cx,
-                                );
+                                h_flex()
+                                    .id(("sb-gtk-bm", gi))
+                                    .w_full()
+                                    .h(px(32.))
+                                    .px_2p5()
+                                    .gap_2()
+                                    .items_center()
+                                    .rounded(px(RADIUS_CONTROL))
+                                    .cursor_pointer()
+                                    .bg(if active {
+                                        solid(p.bg_elevated)
+                                    } else {
+                                        gpui_kit::transparent_black()
+                                    })
+                                    .hover(move |s| s.bg(p.hover_bg()))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                            this.navigate_active_pane(
+                                                Location::local(&path_open),
+                                                window,
+                                                cx,
+                                            );
+                                        }),
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Middle,
+                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                            let loc = Location::local(&path_mid);
+                                            if this.settings.show_tabs {
+                                                this.open_new_tab(loc, window, cx);
+                                            } else {
+                                                this.navigate_active_pane(loc, window, cx);
+                                            }
+                                        }),
+                                    )
+                                    .child(Icon::new(LucideIcon::Folder).xsmall().text_color(
+                                        if active {
+                                            solid(p.accent_primary)
+                                        } else {
+                                            solid(p.text_muted)
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_xs()
+                                            .text_color(if active {
+                                                solid(p.text_primary)
+                                            } else {
+                                                solid(p.text_secondary)
+                                            })
+                                            .child(name),
+                                    )
+                                    .child(
+                                        div()
+                                            .px_1()
+                                            .rounded(px(3.))
+                                            .bg(solid(p.bg_surface))
+                                            .text_size(px(9.))
+                                            .text_color(solid(p.text_muted))
+                                            .child("GTK"),
+                                    )
                             }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Middle,
-                            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                let loc = Location::local(&path_mid);
-                                if this.settings.show_tabs {
-                                    this.open_new_tab(loc, window, cx);
-                                } else {
-                                    this.navigate_active_pane(loc, window, cx);
-                                }
-                            }),
-                        )
-                        .child(Icon::new(LucideIcon::Folder).xsmall().text_color(if active {
-                            solid(p.accent_primary)
-                        } else {
-                            solid(p.text_muted)
-                        }))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(if active {
-                                    solid(p.text_primary)
-                                } else {
-                                    solid(p.text_secondary)
-                                })
-                                .child(name),
-                        )
-                        .child(
-                            div()
-                                .px_1()
-                                .rounded(px(3.))
-                                .bg(solid(p.bg_surface))
-                                .text_size(px(9.))
-                                .text_color(solid(p.text_muted))
-                                .child("GTK"),
-                        )
-                }))
-            })
+                    )
+                },
+            )
         })
 }
 
@@ -717,12 +724,7 @@ fn render_drives_section(
                                     .rounded(px(1.))
                                     .bg(solid(p.border_subtle))
                                     .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative(frac))
-                                            .bg(solid(bar_hex)),
-                                    ),
+                                    .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
                             ),
                     )
             }))
@@ -772,360 +774,6 @@ fn render_drives_section(
         })
 }
 
-fn render_network_section(
-    ws: &Workspace,
-    current_loc: &Location,
-    collapsed: bool,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let p2p_active = ws.is_p2p_active();
-    let peer_count = ws.p2p_nearby_peers.len();
-
-    let p2p_btn = {
-        let btn = Button::new("sb-net-p2p")
-            .with_size(Size::XSmall)
-            .icon(LucideIcon::Radio)
-            .tooltip(if p2p_active {
-                "P2P Transfer Active — Click to manage or stop sharing"
-            } else {
-                "P2P Transfer (Send / Receive)"
-            })
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.open_p2p_modal_from_sidebar(window, cx);
-            }));
-        if p2p_active {
-            // Always green (semantic status_success) regardless of theme accent color.
-            let active_green = ButtonCustomVariant::new(cx)
-                .color(soft_tint(p.status_success, 0.22))
-                .foreground(solid(p.status_success))
-                .hover(soft_tint(p.status_success, 0.30))
-                .active(soft_tint(p.status_success, 0.38));
-            btn.custom(active_green)
-        } else {
-            btn.ghost()
-        }
-    };
-
-    let actions = h_flex()
-        .items_center()
-        .gap_0p5()
-        .child(p2p_btn)
-        .child(
-            Button::new("sb-net-add")
-                .with_size(Size::XSmall)
-                .ghost()
-                .icon(LucideIcon::Plus)
-                .tooltip("Connect to Server or Shared Folder")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_network_connect_modal(None, None, window, cx);
-                })),
-        )
-        .into_any_element();
-
-    v_flex()
-        .gap_0p5()
-        .child(collapsible_section_header(
-            "sb-sec-network",
-            SidebarSection::Network,
-            collapsed,
-            p,
-            Some(actions),
-            cx,
-        ))
-        .when(!collapsed, |el| {
-            el.children(
-                ws.settings
-                    .network_connections
-                    .iter()
-                    .enumerate()
-                    .map(|(i, conn)| render_network_connection_row(ws, i, conn, current_loc, p, cx)),
-            )
-            // When no server is configured yet, offer a crisp 1-click entry to add one.
-            .when(ws.settings.network_connections.is_empty(), |inner| {
-                inner.child(
-                    h_flex()
-                        .id("sb-net-empty-add")
-                        .w_full()
-                        .h(px(30.))
-                        .px_2p5()
-                        .gap_2()
-                        .items_center()
-                        .rounded(px(RADIUS_CONTROL))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover_bg()))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                                this.open_network_connect_modal(None, None, window, cx);
-                            }),
-                        )
-                        .child(
-                            Icon::new(LucideIcon::Plus)
-                                .xsmall()
-                                .text_color(solid(p.text_muted)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(solid(p.text_muted))
-                                .child("Connect server / share..."),
-                        ),
-                )
-            })
-            // Optional P2P Transfer shortcut row inside Network (off by default; configurable in Settings -> Interface & Sidebar)
-            .when(ws.settings.show_sidebar_p2p_row, |inner| {
-                inner.child(
-                    h_flex()
-                        .id("sb-p2p-entry")
-                        .w_full()
-                        .h(px(32.))
-                        .px_2p5()
-                        .gap_2()
-                        .items_center()
-                        .rounded(px(RADIUS_CONTROL))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover_bg()))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                                this.open_p2p_modal_from_sidebar(window, cx);
-                            }),
-                        )
-                        .child(
-                            Icon::new(LucideIcon::Send)
-                                .xsmall()
-                                .text_color(if p2p_active {
-                                    solid(p.status_success)
-                                } else if peer_count > 0 {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_secondary)
-                                }),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(if p2p_active {
-                                    solid(p.text_primary)
-                                } else {
-                                    solid(p.text_secondary)
-                                })
-                                .child("P2P Transfer"),
-                        )
-                        .when(p2p_active, |row| {
-                            row.child(
-                                div()
-                                    .px_1p5()
-                                    .py(px(1.))
-                                    .rounded(px(3.))
-                                    .bg(soft_tint(p.status_success, 0.16))
-                                    .text_size(px(10.5))
-                                    .font_semibold()
-                                    .text_color(solid(p.status_success))
-                                    .child("LIVE"),
-                            )
-                        })
-                        .when(!p2p_active && peer_count > 0, |row| {
-                            row.child(
-                                div()
-                                    .px_1p5()
-                                    .py(px(1.))
-                                    .rounded(px(3.))
-                                    .bg(soft_tint(p.accent_primary, 0.16))
-                                    .text_size(px(10.5))
-                                    .font_semibold()
-                                    .text_color(solid(p.accent_primary))
-                                    .child(format!("{peer_count}")),
-                            )
-                        }),
-                )
-            })
-            // Nearby LAN peers discovered automatically on the same network
-            .children(
-                ws.p2p_nearby_peers
-                    .iter()
-                    .enumerate()
-                    .map(|(i, peer)| {
-                        let peer_click = peer.clone();
-                        let name: SharedString = peer.device_name.clone().into();
-                        h_flex()
-                            .id(("sb-p2p-peer", i))
-                            .w_full()
-                            .h(px(30.))
-                            .pl_5()
-                            .pr_2p5()
-                            .gap_2()
-                            .items_center()
-                            .rounded(px(RADIUS_CONTROL))
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover_bg()))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.open_p2p_send_to_peer(peer_click.clone(), window, cx);
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .w(px(6.))
-                                    .h(px(6.))
-                                    .flex_shrink_0()
-                                    .rounded(px(999.))
-                                    .bg(solid(p.status_success)),
-                            )
-                            .child(
-                                Icon::new(LucideIcon::Laptop)
-                                    .xsmall()
-                                    .text_color(solid(p.text_secondary)),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(solid(p.text_secondary))
-                                    .child(name),
-                            )
-                    }),
-            )
-        })
-}
-
-fn render_network_connection_row(
-    ws: &Workspace,
-    idx: usize,
-    conn: &NetworkConnection,
-    current_loc: &Location,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    let active = match current_loc {
-        Location::Remote { connection_id, .. } => *connection_id == conn.id,
-        Location::Local(path) => {
-            conn.protocol == NetworkProtocol::Smb && smb_path_matches_share(path, &conn.host)
-        }
-        _ => false,
-    };
-    let connected = ws.is_network_connected(conn.id);
-    let icon = match conn.protocol {
-        NetworkProtocol::Smb => LucideIcon::Network,
-        NetworkProtocol::Sftp => LucideIcon::Server,
-        NetworkProtocol::Ftp => LucideIcon::Globe,
-        NetworkProtocol::Ftps => LucideIcon::Lock,
-        NetworkProtocol::WebDav => LucideIcon::Globe,
-    };
-    let label: SharedString = conn.display_name().into();
-    let badge = conn.protocol.short_badge();
-    let is_sudo_sftp = conn.protocol == NetworkProtocol::Sftp && conn.sftp_sudo;
-    let conn_open = conn.clone();
-    let conn_mid = conn.clone();
-    let conn_ctx = conn.clone();
-
-    h_flex()
-        .id(("sb-net-conn", idx))
-        .w_full()
-        .h(px(32.))
-        .px_2p5()
-        .gap_2()
-        .items_center()
-        .rounded(px(RADIUS_CONTROL))
-        .cursor_pointer()
-        .bg(if active {
-            solid(p.bg_elevated)
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .hover(move |s| s.bg(p.hover_bg()))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.open_network_connection(conn_open.clone(), false, window, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Middle,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.open_network_connection(conn_mid.clone(), true, window, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                this.open_context_menu(
-                    ev.position,
-                    ContextMenuTarget::NetworkConnection(conn_ctx.clone()),
-                    cx,
-                );
-            }),
-        )
-        .child(Icon::new(icon).xsmall().text_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.text_secondary)
-        }))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .text_color(if active {
-                    solid(p.text_primary)
-                } else {
-                    solid(p.text_secondary)
-                })
-                .child(label),
-        )
-        .when(connected, |el| {
-            el.child(
-                div()
-                    .w(px(5.))
-                    .h(px(5.))
-                    .flex_shrink_0()
-                    .rounded(px(999.))
-                    .bg(solid(p.status_success)),
-            )
-        })
-        .when(is_sudo_sftp, |el| {
-            el.child(
-                div()
-                    .flex_shrink_0()
-                    .px_1()
-                    .py(px(1.))
-                    .rounded(px(3.))
-                    .bg(soft_tint(p.accent_primary, 0.14))
-                    .border_1()
-                    .border_color(soft_tint(p.accent_primary, 0.35))
-                    .text_size(px(9.5))
-                    .font_semibold()
-                    .text_color(solid(p.accent_primary))
-                    .child("ROOT"),
-            )
-        })
-        .child(
-            div()
-                .flex_shrink_0()
-                .px_1()
-                .py(px(1.))
-                .rounded(px(3.))
-                .bg(solid(p.bg_base))
-                .border_1()
-                .border_color(solid(p.border_subtle))
-                .text_size(px(10.))
-                .text_color(solid(p.text_muted))
-                .child(badge),
-        )
-}
-
 fn render_wsl_section(
     ws: &Workspace,
     current_loc: &Location,
@@ -1144,72 +792,67 @@ fn render_wsl_section(
             cx,
         ))
         .when(!collapsed, |el| {
-            el.children(
-                ws.wsl_distros
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (name, path))| {
-                        let target = Location::local(path);
-                        let active = *current_loc == target;
-                        let label: SharedString = name.clone().into();
-                        let open_loc = target.clone();
-                        let mid_loc = target;
+            el.children(ws.wsl_distros.iter().enumerate().map(|(i, (name, path))| {
+                let target = Location::local(path);
+                let active = *current_loc == target;
+                let label: SharedString = name.clone().into();
+                let open_loc = target.clone();
+                let mid_loc = target;
 
-                        h_flex()
-                            .id(("sb-wsl", i))
-                            .w_full()
-                            .h(px(32.))
-                            .px_2p5()
-                            .gap_2()
-                            .items_center()
-                            .rounded(px(RADIUS_CONTROL))
-                            .cursor_pointer()
-                            .bg(if active {
-                                solid(p.bg_elevated)
+                h_flex()
+                    .id(("sb-wsl", i))
+                    .w_full()
+                    .h(px(32.))
+                    .px_2p5()
+                    .gap_2()
+                    .items_center()
+                    .rounded(px(RADIUS_CONTROL))
+                    .cursor_pointer()
+                    .bg(if active {
+                        solid(p.bg_elevated)
+                    } else {
+                        gpui_kit::transparent_black()
+                    })
+                    .hover(move |s| s.bg(p.hover_bg()))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            this.navigate_active_pane(open_loc.clone(), window, cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            if this.settings.show_tabs {
+                                this.open_new_tab(mid_loc.clone(), window, cx);
                             } else {
-                                gpui_kit::transparent_black()
+                                this.navigate_active_pane(mid_loc.clone(), window, cx);
+                            }
+                        }),
+                    )
+                    .child(
+                        Icon::new(LucideIcon::Terminal)
+                            .xsmall()
+                            .text_color(if active {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_secondary)
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(if active {
+                                solid(p.text_primary)
+                            } else {
+                                solid(p.text_secondary)
                             })
-                            .hover(move |s| s.bg(p.hover_bg()))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.navigate_active_pane(open_loc.clone(), window, cx);
-                                }),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Middle,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    if this.settings.show_tabs {
-                                        this.open_new_tab(mid_loc.clone(), window, cx);
-                                    } else {
-                                        this.navigate_active_pane(mid_loc.clone(), window, cx);
-                                    }
-                                }),
-                            )
-                            .child(
-                                Icon::new(LucideIcon::Terminal)
-                                    .xsmall()
-                                    .text_color(if active {
-                                        solid(p.accent_primary)
-                                    } else {
-                                        solid(p.text_secondary)
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(if active {
-                                        solid(p.text_primary)
-                                    } else {
-                                        solid(p.text_secondary)
-                                    })
-                                    .child(label),
-                            )
-                    }),
-            )
+                            .child(label),
+                    )
+            }))
         })
 }
 
@@ -1266,12 +909,12 @@ fn collapsible_section_header(
                         style
                     }
                 })
-                .on_drop(cx.listener(
-                    move |this, drag: &DraggedSidebarSection, _window, cx| {
+                .on_drop(
+                    cx.listener(move |this, drag: &DraggedSidebarSection, _window, cx| {
                         cx.stop_propagation();
                         this.reorder_sidebar_section(drag.section, section, cx);
-                    },
-                ))
+                    }),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_sidebar_section_collapsed(section, cx);
                 }))

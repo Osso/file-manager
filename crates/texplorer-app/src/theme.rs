@@ -222,7 +222,7 @@ impl Palette {
         }
     }
 
-    /// Interactive card surface over the main canvas (Home folders, drives, network tiles).
+    /// Interactive card surface over the main canvas (Home folders and drives).
     #[inline]
     pub fn card_bg(self) -> Hsla {
         if self.is_translucent() {
@@ -504,45 +504,101 @@ pub fn resolve_palette_with_overrides(
         p.is_dark = dark;
     }
 
-    if let Some(v) = colors.bg_base { p.bg_base = v; }
-    if let Some(v) = colors.bg_surface { p.bg_surface = v; }
-    if let Some(v) = colors.bg_elevated { p.bg_elevated = v; }
-    if let Some(v) = colors.bg_hover { p.bg_hover = v; }
-    if let Some(v) = colors.border_subtle { p.border_subtle = v; }
-    if let Some(v) = colors.border { p.border = v; }
-    if let Some(v) = colors.resize_hover { p.resize_hover = v; }
-    if let Some(v) = colors.text_primary { p.text_primary = v; }
-    if let Some(v) = colors.text_secondary { p.text_secondary = v; }
-    if let Some(v) = colors.text_muted { p.text_muted = v; }
+    if let Some(v) = colors.bg_base {
+        p.bg_base = v;
+    }
+    if let Some(v) = colors.bg_surface {
+        p.bg_surface = v;
+    }
+    if let Some(v) = colors.bg_elevated {
+        p.bg_elevated = v;
+    }
+    if let Some(v) = colors.bg_hover {
+        p.bg_hover = v;
+    }
+    if let Some(v) = colors.border_subtle {
+        p.border_subtle = v;
+    }
+    if let Some(v) = colors.border {
+        p.border = v;
+    }
+    if let Some(v) = colors.resize_hover {
+        p.resize_hover = v;
+    }
+    if let Some(v) = colors.text_primary {
+        p.text_primary = v;
+    }
+    if let Some(v) = colors.text_secondary {
+        p.text_secondary = v;
+    }
+    if let Some(v) = colors.text_muted {
+        p.text_muted = v;
+    }
     if let Some(v) = colors.accent {
         p.accent_primary = v;
-        p.accent_hover = colors.accent_hover.unwrap_or_else(|| {
-            shift_hex_luminance(v, if p.is_dark { 0.14 } else { -0.14 })
-        });
-        p.accent_active = colors.accent_active.unwrap_or_else(|| {
-            shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 })
-        });
+        p.accent_hover = colors
+            .accent_hover
+            .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { 0.14 } else { -0.14 }));
+        p.accent_active = colors
+            .accent_active
+            .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 }));
         p.accent_fg = colors.accent_fg.unwrap_or_else(|| contrast_fg_for_hex(v));
     } else {
-        if let Some(v) = colors.accent_hover { p.accent_hover = v; }
-        if let Some(v) = colors.accent_active { p.accent_active = v; }
-        if let Some(v) = colors.accent_fg { p.accent_fg = v; }
+        if let Some(v) = colors.accent_hover {
+            p.accent_hover = v;
+        }
+        if let Some(v) = colors.accent_active {
+            p.accent_active = v;
+        }
+        if let Some(v) = colors.accent_fg {
+            p.accent_fg = v;
+        }
     }
-    if let Some(v) = colors.status_success { p.status_success = v; }
-    if let Some(v) = colors.status_warning { p.status_warning = v; }
-    if let Some(v) = colors.status_error { p.status_error = v; }
-    if let Some(v) = colors.status_info { p.status_info = v; }
-    if let Some(v) = colors.status_violet { p.status_violet = v; }
-    if let Some(v) = colors.media_video { p.media_video = v; }
-    if let Some(v) = colors.media_audio { p.media_audio = v; }
-    if let Some(v) = colors.syntax_keyword { p.syntax_keyword = v; }
-    if let Some(v) = colors.syntax_string { p.syntax_string = v; }
-    if let Some(v) = colors.syntax_comment { p.syntax_comment = v; }
-    if let Some(v) = colors.syntax_type { p.syntax_type = v; }
-    if let Some(v) = colors.syntax_number { p.syntax_number = v; }
-    if let Some(v) = colors.danger_hover { p.danger_hover = v; }
-    if let Some(v) = colors.danger_active { p.danger_active = v; }
-    if let Some(v) = colors.danger_fg { p.danger_fg = v; }
+    if let Some(v) = colors.status_success {
+        p.status_success = v;
+    }
+    if let Some(v) = colors.status_warning {
+        p.status_warning = v;
+    }
+    if let Some(v) = colors.status_error {
+        p.status_error = v;
+    }
+    if let Some(v) = colors.status_info {
+        p.status_info = v;
+    }
+    if let Some(v) = colors.status_violet {
+        p.status_violet = v;
+    }
+    if let Some(v) = colors.media_video {
+        p.media_video = v;
+    }
+    if let Some(v) = colors.media_audio {
+        p.media_audio = v;
+    }
+    if let Some(v) = colors.syntax_keyword {
+        p.syntax_keyword = v;
+    }
+    if let Some(v) = colors.syntax_string {
+        p.syntax_string = v;
+    }
+    if let Some(v) = colors.syntax_comment {
+        p.syntax_comment = v;
+    }
+    if let Some(v) = colors.syntax_type {
+        p.syntax_type = v;
+    }
+    if let Some(v) = colors.syntax_number {
+        p.syntax_number = v;
+    }
+    if let Some(v) = colors.danger_hover {
+        p.danger_hover = v;
+    }
+    if let Some(v) = colors.danger_active {
+        p.danger_active = v;
+    }
+    if let Some(v) = colors.danger_fg {
+        p.danger_fg = v;
+    }
     p
 }
 
@@ -829,9 +885,8 @@ pub fn format_size(bytes: u64, unit: SizeUnit) -> String {
     }
 }
 
-static LOCAL_UTC_OFFSET_SECS: LazyLock<i64> = LazyLock::new(|| {
-    i64::from(chrono::Local::now().offset().local_minus_utc())
-});
+static LOCAL_UTC_OFFSET_SECS: LazyLock<i64> =
+    LazyLock::new(|| i64::from(chrono::Local::now().offset().local_minus_utc()));
 
 /// Fast, syscall-free timestamp formatter (`YYYY-MM-DD HH:MM`) safe inside virtualized frames.
 pub fn format_timestamp(unix_secs: i64) -> String {
