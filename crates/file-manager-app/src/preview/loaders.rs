@@ -11,7 +11,7 @@ const TEXT_PREVIEW_MAX_BYTES: usize = 192 * 1024;
 const PLAIN_TEXT_MAX_BYTES: usize = 64 * 1024;
 const CODE_PREVIEW_MAX_LINES: usize = 450;
 const PLAIN_TEXT_MAX_LINES: usize = 300;
-const SHELL_PREVIEW_MAX_DIM: u32 = 384;
+const SHELL_PREVIEW_MAX_DIM: i32 = 384;
 const FOLDER_SUMMARY_MAX_ENTRIES: usize = 10_000;
 
 /// Loads a preview payload for `path` on a background worker thread.

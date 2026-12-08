@@ -119,6 +119,41 @@ mod tests {
     }
 
     #[test]
+    fn highlights_tokens_without_treating_quoted_comment_markers_as_comments() {
+        let palette = crate::theme::resolve_palette(
+            ThemePreset::FilesDark,
+            AccentPreset::FilesBlue,
+            true,
+            file_manager_core::WindowBackdrop::None,
+            file_manager_core::WindowBackdrop::DEFAULT_OPACITY,
+        );
+        let cases = [
+            (
+                "rs",
+                r#"let x = "a\"//b"; Foo 42 // note"#,
+                vec!["let", r#""a\"//b""#, "Foo", "42", "// note"],
+            ),
+            ("py", "\tdef x: # note", vec!["def", "# note"]),
+            (
+                "sql",
+                "SELECT 1_000 -- note",
+                vec!["SELECT", "1_000", "-- note"],
+            ),
+            ("ini", "key=7 ; note", vec!["7", "; note"]),
+        ];
+        for (ext, source, expected) in cases {
+            let lines = highlight_code_lines(source, ext, 1, palette);
+            let line = &lines[0];
+            let tokens: Vec<&str> = line
+                .spans
+                .iter()
+                .map(|(range, _)| &line.text[range.clone()])
+                .collect();
+            assert_eq!(tokens, expected, "{ext}");
+        }
+    }
+
+    #[test]
     fn decodes_multi_frame_gif_with_preserved_animation_frames() {
         let mut encoded = Vec::new();
         {
