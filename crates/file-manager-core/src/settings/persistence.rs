@@ -5,7 +5,7 @@ use crate::config_toml::{
     ConfigLoadResult, note_self_save, parse_config_toml, render_settings_preserving_comments,
     render_starter_config_toml, resolve_effective_colors,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl AppSettings {
     /// Returns the platform config directory path for File Manager:
@@ -79,77 +79,34 @@ impl AppSettings {
         let toml_path = Self::config_path();
 
         if let Ok(raw) = std::fs::read_to_string(&toml_path) {
-            match parse_config_toml(&raw) {
-                Ok(settings) => {
-                    let (
-                        effective_colors,
-                        theme_mode_override,
-                        theme_name,
-                        resolved_theme_path,
-                        theme_err,
-                    ) = resolve_effective_colors(&settings, &dir);
-                    return ConfigLoadResult {
-                        settings,
-                        effective_colors,
-                        theme_mode_override,
-                        theme_name,
-                        resolved_theme_path,
-                        error: theme_err,
-                        migrated_from_json: false,
-                    };
-                }
+            return match parse_config_toml(&raw) {
+                Ok(settings) => load_theme_diagnostics(settings, &dir, false),
                 Err(err) => {
-                    let defaults = Self::default();
-                    return ConfigLoadResult {
-                        effective_colors: defaults.colors.clone(),
-                        settings: defaults,
-                        theme_mode_override: None,
-                        theme_name: None,
-                        resolved_theme_path: None,
-                        error: Some(format!("config.toml: {err}")),
-                        migrated_from_json: false,
-                    };
+                    default_diagnostics(Self::default(), Some(format!("config.toml: {err}")))
                 }
-            }
+            };
         }
 
-        // One-time migration from legacy `settings.json` (or `~/.config/File Manager/settings.json`).
-        for legacy_path in Self::legacy_json_candidates() {
-            if let Ok(raw) = std::fs::read_to_string(&legacy_path) {
-                let (mut parsed, _) = Self::parse_with_migration(&raw);
-                parsed.clamp_values();
-                let _ = parsed.save();
-                let (
-                    effective_colors,
-                    theme_mode_override,
-                    theme_name,
-                    resolved_theme_path,
-                    theme_err,
-                ) = resolve_effective_colors(&parsed, &dir);
-                return ConfigLoadResult {
-                    settings: parsed,
-                    effective_colors,
-                    theme_mode_override,
-                    theme_name,
-                    resolved_theme_path,
-                    error: theme_err,
-                    migrated_from_json: true,
-                };
-            }
+        if let Some(settings) = Self::migrate_and_save_legacy_json() {
+            return load_theme_diagnostics(settings, &dir, true);
         }
 
         // Fresh install: create starter commented `config.toml` so Linux/Arch users find it right away.
         let defaults = Self::default();
         let _ = defaults.ensure_config_file_exists();
-        ConfigLoadResult {
-            effective_colors: defaults.colors.clone(),
-            settings: defaults,
-            theme_mode_override: None,
-            theme_name: None,
-            resolved_theme_path: None,
-            error: None,
-            migrated_from_json: false,
+        default_diagnostics(defaults, None)
+    }
+
+    fn migrate_and_save_legacy_json() -> Option<Self> {
+        for legacy_path in Self::legacy_json_candidates() {
+            if let Ok(raw) = std::fs::read_to_string(&legacy_path) {
+                let (mut settings, _) = Self::parse_legacy_json(&raw);
+                settings.clamp_values();
+                let _ = settings.save();
+                return Some(settings);
+            }
         }
+        None
     }
 
     /// Loads persisted settings from `config.toml` (falling back to legacy `settings.json` or defaults).
@@ -157,7 +114,7 @@ impl AppSettings {
         Self::load_with_diagnostics().settings
     }
 
-    fn parse_with_migration(raw: &str) -> (Self, bool) {
+    fn parse_legacy_json(raw: &str) -> (Self, bool) {
         let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
             return (Self::default(), false);
         };
@@ -194,6 +151,36 @@ impl AppSettings {
     }
 }
 
+fn load_theme_diagnostics(
+    settings: AppSettings,
+    dir: &Path,
+    migrated_from_json: bool,
+) -> ConfigLoadResult {
+    let (effective_colors, theme_mode_override, theme_name, resolved_theme_path, error) =
+        resolve_effective_colors(&settings, dir);
+    ConfigLoadResult {
+        settings,
+        effective_colors,
+        theme_mode_override,
+        theme_name,
+        resolved_theme_path,
+        error,
+        migrated_from_json,
+    }
+}
+
+fn default_diagnostics(settings: AppSettings, error: Option<String>) -> ConfigLoadResult {
+    ConfigLoadResult {
+        effective_colors: settings.colors.clone(),
+        settings,
+        theme_mode_override: None,
+        theme_name: None,
+        resolved_theme_path: None,
+        error,
+        migrated_from_json: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,14 +189,14 @@ mod tests {
     #[test]
     fn migrates_legacy_emerald_default_to_files_blue_without_overwriting_explicit_choice() {
         let legacy_json = r#"{"accent":"Emerald","show_tabs":true}"#;
-        let (migrated_settings, did_migrate) = AppSettings::parse_with_migration(legacy_json);
+        let (migrated_settings, did_migrate) = AppSettings::parse_legacy_json(legacy_json);
         assert!(did_migrate);
         assert_eq!(migrated_settings.theme, ThemePreset::FilesSystem);
         assert_eq!(migrated_settings.accent, AccentPreset::FilesBlue);
 
         let explicit_json = r#"{"theme":"ObsidianDark","accent":"Emerald"}"#;
         let (explicit_settings, did_migrate_explicit) =
-            AppSettings::parse_with_migration(explicit_json);
+            AppSettings::parse_legacy_json(explicit_json);
         assert!(!did_migrate_explicit);
         assert_eq!(explicit_settings.theme, ThemePreset::ObsidianDark);
         assert_eq!(explicit_settings.accent, AccentPreset::Emerald);
