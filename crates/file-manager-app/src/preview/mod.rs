@@ -1,0 +1,326 @@
+//! Thumbnail cache and asynchronous rich preview decoders (images, syntax-highlighted code,
+//! Markdown, folder summaries, and native Windows Shell thumbnails).
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fs::File;
+use std::io::{Cursor, Read};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, mpsc};
+
+use file_manager_core::{EntryFlags, FileEntry, FileKind, IconStyle};
+use file_manager_platform::{
+    RawBgraImage, RenderedPdfPage, ShellWorker, SystemIconRequest, render_pdf_page_from_bytes,
+    render_pdf_page_from_path,
+};
+use gpui_kit::{HighlightStyle, RenderImage};
+use image::{
+    AnimationDecoder as _, Delay, Frame, ImageDecoder as _, ImageFormat, RgbaImage,
+    codecs::{gif::GifDecoder, webp::WebPDecoder},
+    imageops::FilterType,
+};
+use smallvec::{SmallVec, smallvec};
+
+pub const PDF_PREVIEW_MAX_DIM: u32 = 1400;
+
+use crate::theme::{Palette, solid};
+
+mod cache;
+pub use cache::{
+    SystemIconCache, SystemIconKey, ThumbnailCache, ThumbnailKey, resolve_system_icon_target,
+};
+mod images;
+pub use images::{
+    decode_animated_gif_bytes, decode_animated_webp_bytes, decode_local_image,
+    raw_bgra_to_render_image,
+};
+mod pdf;
+pub use pdf::{decode_pdf_page_from_bytes, decode_pdf_page_from_path};
+mod loaders;
+pub use loaders::{load_archive_entry_preview_blocking, load_preview_blocking};
+mod syntax;
+pub use syntax::highlight_code_lines;
+
+/// A single line of syntax-highlighted source code ready for GPUI `StyledText`.
+#[derive(Debug, Clone)]
+pub struct HighlightedLine {
+    pub line_number: usize,
+    pub text: String,
+    pub spans: Vec<(Range<usize>, HighlightStyle)>,
+}
+
+/// Rich asynchronous preview payload shared between Inspector and Spacebar QuickLook.
+#[derive(Clone)]
+pub enum PreviewPayload {
+    Loading,
+    Image {
+        image: Arc<RenderImage>,
+        orig_width: u32,
+        orig_height: u32,
+        frame_count: usize,
+    },
+    Pdf {
+        image: Arc<RenderImage>,
+        page_index: u32,
+        page_count: u32,
+        page_width: u32,
+        page_height: u32,
+        loading_page: Option<u32>,
+    },
+    ShellThumbnail {
+        image: Arc<RenderImage>,
+        subtitle: String,
+    },
+    Markdown {
+        source: String,
+        truncated: bool,
+    },
+    Code {
+        language: &'static str,
+        lines: Vec<HighlightedLine>,
+        truncated: bool,
+    },
+    FolderSummary {
+        total_items: usize,
+        files: usize,
+        folders: usize,
+        immediate_bytes: u64,
+    },
+    Unsupported {
+        reason: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_manager_core::{AccentPreset, ThemePreset};
+
+    #[test]
+    fn highlights_rust_code_with_non_overlapping_ranges() {
+        let palette = crate::theme::resolve_palette(
+            ThemePreset::FilesDark,
+            AccentPreset::FilesBlue,
+            true,
+            file_manager_core::WindowBackdrop::None,
+            file_manager_core::WindowBackdrop::DEFAULT_OPACITY,
+        );
+        let src = "pub fn answer() -> u32 {\n    // comment\n    let x = \"hi\";\n    42\n}";
+        let lines = highlight_code_lines(src, "rs", 50, palette);
+        assert_eq!(lines.len(), 5);
+        for line in &lines {
+            let mut prev_end = 0usize;
+            for (range, _) in &line.spans {
+                assert!(range.start >= prev_end);
+                assert!(range.end <= line.text.len());
+                prev_end = range.end;
+            }
+        }
+    }
+
+    #[test]
+    fn highlights_tokens_without_treating_quoted_comment_markers_as_comments() {
+        let palette = crate::theme::resolve_palette(
+            ThemePreset::FilesDark,
+            AccentPreset::FilesBlue,
+            true,
+            file_manager_core::WindowBackdrop::None,
+            file_manager_core::WindowBackdrop::DEFAULT_OPACITY,
+        );
+        let cases = [
+            (
+                "rs",
+                r#"let x = "a\"//b"; Foo 42 // note"#,
+                vec!["let", r#""a\"//b""#, "Foo", "42", "// note"],
+            ),
+            ("py", "\tdef x: # note", vec!["def", "# note"]),
+            (
+                "sql",
+                "SELECT 1_000 -- note",
+                vec!["SELECT", "1_000", "-- note"],
+            ),
+            ("ini", "key=7 ; note", vec!["7", "; note"]),
+        ];
+        for (ext, source, expected) in cases {
+            let lines = highlight_code_lines(source, ext, 1, palette);
+            let line = &lines[0];
+            let tokens: Vec<&str> = line
+                .spans
+                .iter()
+                .map(|(range, _)| &line.text[range.clone()])
+                .collect();
+            assert_eq!(tokens, expected, "{ext}");
+        }
+    }
+
+    #[test]
+    fn decodes_multi_frame_gif_with_preserved_animation_frames() {
+        let mut encoded = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut encoded);
+            let f1 = Frame::from_parts(
+                RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255])),
+                0,
+                0,
+                Delay::from_numer_denom_ms(80, 1),
+            );
+            let f2 = Frame::from_parts(
+                RgbaImage::from_pixel(4, 4, image::Rgba([0, 0, 255, 255])),
+                0,
+                0,
+                Delay::from_numer_denom_ms(0, 1), // tests normalization (<20ms -> 100ms)
+            );
+            encoder.encode_frames([f1, f2]).expect("encode 2-frame gif");
+        }
+
+        let (render_img, w, h, count) =
+            decode_animated_gif_bytes(&encoded, 800).expect("decode animated gif");
+        assert_eq!((w, h), (4, 4));
+        assert_eq!(count, 2);
+        assert_eq!(render_img.frame_count(), 2);
+        assert!(render_img.delay(0).numer_denom_ms().0 >= 70);
+        assert_eq!(render_img.delay(1).numer_denom_ms(), (100, 1));
+    }
+
+    #[test]
+    fn resolves_system_icon_targets_by_icon_style_and_entry_kind() {
+        use file_manager_core::Location;
+
+        let make_entry =
+            |name: &str, ext: &str, loc: Location, flags: EntryFlags, kind: FileKind| FileEntry {
+                location: loc,
+                name: name.to_string(),
+                extension: ext.to_string(),
+                size: if flags.contains(EntryFlags::IS_DIR) {
+                    None
+                } else {
+                    Some(1024)
+                },
+                modified_secs: 100,
+                created_secs: 100,
+                flags,
+                kind,
+                type_label: String::new(),
+            };
+
+        let dll = make_entry(
+            "kernel32.dll",
+            "dll",
+            Location::local(r"C:\Windows\System32\kernel32.dll"),
+            EntryFlags::empty(),
+            FileKind::Other,
+        );
+        let exe = make_entry(
+            "app.exe",
+            "exe",
+            Location::local(r"C:\Apps\app.exe"),
+            EntryFlags::empty(),
+            FileKind::Executable,
+        );
+        let plain_dir = make_entry(
+            "Projects",
+            "",
+            Location::local(r"C:\Projects"),
+            EntryFlags::IS_DIR,
+            FileKind::Folder,
+        );
+        let special_dir = make_entry(
+            "Downloads",
+            "",
+            Location::local(r"C:\Users\Demo\Downloads"),
+            EntryFlags::IS_DIR | EntryFlags::IS_READONLY,
+            FileKind::Folder,
+        );
+
+        // Minimal mode: built-in icons everywhere.
+        assert!(resolve_system_icon_target(&dll, IconStyle::Minimal, 32).is_none());
+        assert!(resolve_system_icon_target(&plain_dir, IconStyle::Minimal, 32).is_none());
+
+        // SystemFiles (default): extension-cached DLL, per-path local EXE,
+        // built-in Lucide icons for all folders.
+        assert!(matches!(
+            resolve_system_icon_target(&dll, IconStyle::SystemFiles, 32),
+            Some((
+                SystemIconKey::Extension { ref ext, size_px: 32 },
+                SystemIconRequest::Extension(ref req_ext)
+            )) if ext == "dll" && req_ext == "dll"
+        ));
+        assert!(matches!(
+            resolve_system_icon_target(&exe, IconStyle::SystemFiles, 32),
+            Some((
+                SystemIconKey::Path { size_px: 32, .. },
+                SystemIconRequest::Path(_)
+            ))
+        ));
+        assert!(resolve_system_icon_target(&plain_dir, IconStyle::SystemFiles, 32).is_none());
+        assert!(resolve_system_icon_target(&special_dir, IconStyle::SystemFiles, 32).is_none());
+
+        // SystemAll: generic folder icon for standard dirs, per-path icon for READONLY/SYSTEM dirs.
+        assert!(matches!(
+            resolve_system_icon_target(&plain_dir, IconStyle::SystemAll, 32),
+            Some((
+                SystemIconKey::GenericFolder { size_px: 32 },
+                SystemIconRequest::GenericFolder
+            ))
+        ));
+        assert!(matches!(
+            resolve_system_icon_target(&special_dir, IconStyle::SystemAll, 32),
+            Some((
+                SystemIconKey::Path { size_px: 32, .. },
+                SystemIconRequest::Path(_)
+            ))
+        ));
+    }
+
+    #[test]
+    fn icon_cache_invalidation_clears_system_icons_and_only_icon_fallback_thumbnails() {
+        let make_img = || {
+            let buf = RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));
+            Arc::new(RenderImage::new(smallvec![Frame::new(buf)]))
+        };
+
+        let mut sys_cache = SystemIconCache::new(16);
+        let png_key = SystemIconKey::Extension {
+            ext: "png".to_string(),
+            size_px: 32,
+        };
+        let pdf_key = SystemIconKey::Extension {
+            ext: "pdf".to_string(),
+            size_px: 32,
+        };
+        assert!(sys_cache.try_mark_in_flight(png_key.clone()));
+        assert!(
+            sys_cache
+                .insert(png_key.clone(), Some(make_img()))
+                .is_none()
+        );
+        assert!(sys_cache.try_mark_in_flight(pdf_key.clone()));
+
+        let drained_sys = sys_cache.clear_and_drain_images();
+        assert_eq!(drained_sys.len(), 1);
+        assert!(sys_cache.get(&png_key).is_none());
+        assert!(sys_cache.try_mark_in_flight(png_key));
+        assert!(sys_cache.try_mark_in_flight(pdf_key));
+
+        let mut thumb_cache = ThumbnailCache::new(16);
+        let photo_key = ThumbnailKey {
+            path: PathBuf::from(r"C:\Photos\cat.png"),
+            modified_secs: 1,
+            size_px: 128,
+            icon_fallback: false,
+        };
+        let doc_key = ThumbnailKey {
+            path: PathBuf::from(r"C:\Docs\notes.txt"),
+            modified_secs: 1,
+            size_px: 128,
+            icon_fallback: true,
+        };
+        thumb_cache.insert(photo_key.clone(), Some(make_img()));
+        thumb_cache.insert(doc_key.clone(), Some(make_img()));
+
+        let drained_thumbs = thumb_cache.clear_icon_fallbacks_and_drain_images();
+        assert_eq!(drained_thumbs.len(), 1);
+        assert!(thumb_cache.get(&photo_key).is_some());
+        assert!(thumb_cache.get(&doc_key).is_none());
+    }
+}
