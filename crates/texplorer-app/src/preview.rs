@@ -653,78 +653,103 @@ pub fn load_archive_entry_preview_blocking(
     if matches!(
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
-    ) && let Ok((bytes, false)) =
-        texplorer_vfs::archive::read_archive_entry_bytes(&archive_path, &inner_path, 16 * 1024 * 1024)
-    {
-        let animated = match ext.as_str() {
-            "gif" => decode_animated_gif_bytes(&bytes, MAX_ANIMATED_DIM),
-            "webp" => decode_animated_webp_bytes(&bytes, MAX_ANIMATED_DIM),
-            _ => None,
-        };
-        if let Some((image, orig_width, orig_height, frame_count)) = animated {
-            return PreviewPayload::Image {
-                image,
-                orig_width,
-                orig_height,
-                frame_count,
-            };
-        }
-        if let Ok(dyn_img) = image::load_from_memory(&bytes) {
-            let orig_w = dyn_img.width();
-            let orig_h = dyn_img.height();
-            let resized = if orig_w > 1280 || orig_h > 1280 {
-                dyn_img.resize(1280, 1280, FilterType::Triangle)
-            } else {
-                dyn_img
-            };
-            let mut rgba = resized.to_rgba8();
-            for px in rgba.pixels_mut() {
-                px.0.swap(0, 2);
+    ) {
+        match texplorer_vfs::archive::read_archive_entry_bytes(
+            &archive_path,
+            &inner_path,
+            16 * 1024 * 1024,
+        ) {
+            Ok((bytes, false)) => {
+                let animated = match ext.as_str() {
+                    "gif" => decode_animated_gif_bytes(&bytes, MAX_ANIMATED_DIM),
+                    "webp" => decode_animated_webp_bytes(&bytes, MAX_ANIMATED_DIM),
+                    _ => None,
+                };
+                if let Some((image, orig_width, orig_height, frame_count)) = animated {
+                    return PreviewPayload::Image {
+                        image,
+                        orig_width,
+                        orig_height,
+                        frame_count,
+                    };
+                }
+                if let Ok(dyn_img) = image::load_from_memory(&bytes) {
+                    let orig_w = dyn_img.width();
+                    let orig_h = dyn_img.height();
+                    let resized = if orig_w > 1280 || orig_h > 1280 {
+                        dyn_img.resize(1280, 1280, FilterType::Triangle)
+                    } else {
+                        dyn_img
+                    };
+                    let mut rgba = resized.to_rgba8();
+                    for px in rgba.pixels_mut() {
+                        px.0.swap(0, 2);
+                    }
+                    let frame = Frame::new(rgba);
+                    return PreviewPayload::Image {
+                        image: Arc::new(RenderImage::new(smallvec![frame])),
+                        orig_width: orig_w,
+                        orig_height: orig_h,
+                        frame_count: 1,
+                    };
+                }
             }
-            let frame = Frame::new(rgba);
-            return PreviewPayload::Image {
-                image: Arc::new(RenderImage::new(smallvec![frame])),
-                orig_width: orig_w,
-                orig_height: orig_h,
-                frame_count: 1,
-            };
+            Err(err) if texplorer_vfs::archive::is_archive_password_error(&err) => {
+                return PreviewPayload::Unsupported { reason: err };
+            }
+            _ => {}
         }
     }
 
     // PDF documents inside archive (up to 16 MiB)
-    if ext == "pdf"
-        && let Ok((bytes, false)) =
-            texplorer_vfs::archive::read_archive_entry_bytes(&archive_path, &inner_path, 16 * 1024 * 1024)
-    {
-        return match decode_pdf_page_from_bytes(&bytes, 0, PDF_PREVIEW_MAX_DIM) {
-            Ok(payload) => payload,
-            Err(reason) => PreviewPayload::Unsupported { reason },
-        };
+    if ext == "pdf" {
+        match texplorer_vfs::archive::read_archive_entry_bytes(
+            &archive_path,
+            &inner_path,
+            16 * 1024 * 1024,
+        ) {
+            Ok((bytes, false)) => {
+                return match decode_pdf_page_from_bytes(&bytes, 0, PDF_PREVIEW_MAX_DIM) {
+                    Ok(payload) => payload,
+                    Err(reason) => PreviewPayload::Unsupported { reason },
+                };
+            }
+            Err(err) if texplorer_vfs::archive::is_archive_password_error(&err) => {
+                return PreviewPayload::Unsupported { reason: err };
+            }
+            _ => {}
+        }
     }
 
     // Markdown or source code inside archive (up to 192 KiB)
-    if let Ok((bytes, truncated)) =
-        texplorer_vfs::archive::read_archive_entry_bytes(&archive_path, &inner_path, 192 * 1024)
-        && !bytes.contains(&0)
-        && let Ok(text) = String::from_utf8(bytes)
-    {
-        if matches!(ext.as_str(), "md" | "markdown") {
-            return PreviewPayload::Markdown {
-                source: text,
-                truncated,
-            };
+    match texplorer_vfs::archive::read_archive_entry_bytes(&archive_path, &inner_path, 192 * 1024) {
+        Ok((bytes, truncated)) => {
+            if !bytes.contains(&0)
+                && let Ok(text) = String::from_utf8(bytes)
+            {
+                if matches!(ext.as_str(), "md" | "markdown") {
+                    return PreviewPayload::Markdown {
+                        source: text,
+                        truncated,
+                    };
+                }
+                let language = if is_text_or_code_extension(&ext) {
+                    language_label(&ext)
+                } else {
+                    "Plain Text"
+                };
+                let lines = highlight_code_lines(&text, &ext, 450, palette);
+                return PreviewPayload::Code {
+                    language,
+                    lines,
+                    truncated,
+                };
+            }
         }
-        let language = if is_text_or_code_extension(&ext) {
-            language_label(&ext)
-        } else {
-            "Plain Text"
-        };
-        let lines = highlight_code_lines(&text, &ext, 450, palette);
-        return PreviewPayload::Code {
-            language,
-            lines,
-            truncated,
-        };
+        Err(err) if texplorer_vfs::archive::is_archive_password_error(&err) => {
+            return PreviewPayload::Unsupported { reason: err };
+        }
+        Err(_) => {}
     }
 
     PreviewPayload::Unsupported {

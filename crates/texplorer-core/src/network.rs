@@ -20,10 +20,12 @@ pub enum NetworkProtocol {
     Ftp,
     /// Explicit TLS-secured File Transfer Protocol (`ftps://host:21/path`).
     Ftps,
+    /// WebDAV over HTTP/HTTPS (`webdav://` / `https://host:443/remote.php/dav/files/user`).
+    WebDav,
 }
 
 impl NetworkProtocol {
-    pub const ALL: [Self; 4] = [Self::Smb, Self::Sftp, Self::Ftp, Self::Ftps];
+    pub const ALL: [Self; 5] = [Self::Smb, Self::Sftp, Self::Ftp, Self::Ftps, Self::WebDav];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -31,6 +33,7 @@ impl NetworkProtocol {
             Self::Sftp => "SSH / SFTP",
             Self::Ftp => "FTP",
             Self::Ftps => "FTPS (TLS)",
+            Self::WebDav => "WebDAV (HTTPS)",
         }
     }
 
@@ -40,6 +43,7 @@ impl NetworkProtocol {
             Self::Sftp => "SFTP",
             Self::Ftp => "FTP",
             Self::Ftps => "FTPS",
+            Self::WebDav => "WebDAV",
         }
     }
 
@@ -49,6 +53,7 @@ impl NetworkProtocol {
             Self::Sftp => "sftp",
             Self::Ftp => "ftp",
             Self::Ftps => "ftps",
+            Self::WebDav => "webdav",
         }
     }
 
@@ -57,6 +62,7 @@ impl NetworkProtocol {
             Self::Smb => 445,
             Self::Sftp => 22,
             Self::Ftp | Self::Ftps => 21,
+            Self::WebDav => 443,
         }
     }
 }
@@ -159,7 +165,10 @@ impl NetworkConnection {
         match self.protocol {
             NetworkProtocol::Smb => normalize_smb_share_path(&self.host)
                 .unwrap_or_else(|| self.host.trim().to_string()),
-            NetworkProtocol::Sftp | NetworkProtocol::Ftp | NetworkProtocol::Ftps => {
+            NetworkProtocol::Sftp
+            | NetworkProtocol::Ftp
+            | NetworkProtocol::Ftps
+            | NetworkProtocol::WebDav => {
                 let user_prefix = if self.username.trim().is_empty() {
                     String::new()
                 } else {
@@ -297,6 +306,7 @@ pub fn parse_network_uri(raw: &str) -> Option<ParsedNetworkUri> {
         "sftp" | "ssh" | "scp" => NetworkProtocol::Sftp,
         "ftp" => NetworkProtocol::Ftp,
         "ftps" => NetworkProtocol::Ftps,
+        "webdav" | "webdavs" | "dav" | "davs" => NetworkProtocol::WebDav,
         _ => return None,
     };
 

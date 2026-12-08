@@ -1,10 +1,61 @@
 use std::collections::{BTreeSet, HashSet};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::entry::{FileEntry, SortSpec, ViewMode};
+use crate::config_toml::GroupBy;
+use crate::entry::{FileEntry, FileKind, SortSpec, ViewMode};
 use crate::location::Location;
+
+/// One virtualized row in the Details view (either a group header or an entry index into `filtered_indices`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailsDisplayRow {
+    GroupHeader { label: &'static str, count: usize },
+    Entry(usize),
+}
+
+/// One row in a grouped Grid view (either a group header or a chunk of `filtered_indices` positions).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GridDisplayRow {
+    GroupHeader { label: &'static str, count: usize },
+    Entries(Vec<usize>),
+}
+
+/// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode.
+pub fn entry_group_bucket(entry: &FileEntry, group_by: GroupBy, now_secs: i64) -> (u8, &'static str) {
+    match group_by {
+        GroupBy::None => (0, ""),
+        GroupBy::Type => match entry.kind {
+            FileKind::Folder => (0, "Folders"),
+            FileKind::Image => (1, "Images"),
+            FileKind::Video => (2, "Videos"),
+            FileKind::Audio => (3, "Audio"),
+            FileKind::Code => (4, "Code"),
+            FileKind::Document => (5, "Documents"),
+            FileKind::Archive => (6, "Archives"),
+            FileKind::Executable => (7, "Executables"),
+            FileKind::Symlink => (8, "Links"),
+            FileKind::Other => (9, "Files"),
+        },
+        GroupBy::DateModified => {
+            let age = now_secs.saturating_sub(entry.modified_secs);
+            if age < 86_400 {
+                (0, "Today")
+            } else if age < 2 * 86_400 {
+                (1, "Yesterday")
+            } else if age < 7 * 86_400 {
+                (2, "This Week")
+            } else if age < 30 * 86_400 {
+                (3, "This Month")
+            } else if age < 365 * 86_400 {
+                (4, "This Year")
+            } else {
+                (5, "Earlier")
+            }
+        }
+    }
+}
 
 /// Identifies one side of a split tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -166,11 +217,13 @@ pub struct PaneModel {
     pub history_back: Vec<Location>,
     pub history_forward: Vec<Location>,
     pub view_mode: ViewMode,
+    pub group_by: GroupBy,
     pub sort: SortSpec,
     pub show_hidden: bool,
     pub quick_filter: String,
     pub entries: Vec<FileEntry>,
     pub filtered_indices: Vec<usize>,
+    pub details_rows: Vec<DetailsDisplayRow>,
     pub selection: SelectionSet,
     /// Cached byte total of selected entries so status-bar rendering stays O(1) on 100k+ items.
     pub selected_bytes: u64,
@@ -189,11 +242,13 @@ impl PaneModel {
             history_back: Vec::new(),
             history_forward: Vec::new(),
             view_mode,
+            group_by: GroupBy::None,
             sort: SortSpec::default(),
             show_hidden,
             quick_filter: String::new(),
             entries: Vec::new(),
             filtered_indices: Vec::new(),
+            details_rows: Vec::new(),
             selection: SelectionSet::default(),
             selected_bytes: 0,
             loading: false,
@@ -212,6 +267,7 @@ impl PaneModel {
         if is_network {
             self.entries.clear();
             self.filtered_indices.clear();
+            self.details_rows.clear();
             self.loading = true;
         }
     }
@@ -384,7 +440,7 @@ impl PaneModel {
         self.recompute_selection_bytes();
     }
 
-    /// Rebuilds `filtered_indices` using `show_hidden` and `quick_filter` with zero per-entry heap allocations.
+    /// Rebuilds `filtered_indices` and `details_rows` using `show_hidden`, `quick_filter`, and `group_by`.
     pub fn rebuild_filter(&mut self) {
         let needle = self.quick_filter.trim().to_ascii_lowercase();
         let needle_bytes = needle.as_bytes();
@@ -403,8 +459,94 @@ impl PaneModel {
             self.filtered_indices.push(idx);
         }
 
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+
+        self.details_rows.clear();
+        if self.group_by == GroupBy::None {
+            self.details_rows.reserve(self.filtered_indices.len());
+            for vis_idx in 0..self.filtered_indices.len() {
+                self.details_rows.push(DetailsDisplayRow::Entry(vis_idx));
+            }
+        } else {
+            let group_by = self.group_by;
+            let entries = &self.entries;
+            self.filtered_indices
+                .sort_by_key(|&idx| entry_group_bucket(&entries[idx], group_by, now_secs).0);
+
+            self.details_rows.reserve(self.filtered_indices.len() + 10);
+            let mut i = 0;
+            while i < self.filtered_indices.len() {
+                let (bucket, label) =
+                    entry_group_bucket(&self.entries[self.filtered_indices[i]], group_by, now_secs);
+                let start = i;
+                while i < self.filtered_indices.len()
+                    && entry_group_bucket(
+                        &self.entries[self.filtered_indices[i]],
+                        group_by,
+                        now_secs,
+                    )
+                    .0 == bucket
+                {
+                    i += 1;
+                }
+                self.details_rows.push(DetailsDisplayRow::GroupHeader {
+                    label,
+                    count: i - start,
+                });
+                for vis_idx in start..i {
+                    self.details_rows.push(DetailsDisplayRow::Entry(vis_idx));
+                }
+            }
+        }
+
         self.selection.clamp_to(self.filtered_indices.len());
         self.recompute_selection_bytes();
+    }
+
+    /// Updates `group_by` and rebuilds the grouped display list cleanly.
+    pub fn set_group_by(&mut self, group_by: GroupBy) {
+        if self.group_by == group_by {
+            return;
+        }
+        self.group_by = group_by;
+        self.rebuild_filter();
+    }
+
+    /// Builds grouped grid rows (interleaved group headers and `cols`-wide entry chunks).
+    pub fn build_grid_display_rows(&self, cols: usize) -> Vec<GridDisplayRow> {
+        let cols = cols.max(1);
+        if self.group_by == GroupBy::None {
+            return (0..self.filtered_indices.len())
+                .collect::<Vec<_>>()
+                .chunks(cols)
+                .map(|chunk| GridDisplayRow::Entries(chunk.to_vec()))
+                .collect();
+        }
+        let mut out = Vec::new();
+        let mut current: Vec<usize> = Vec::with_capacity(cols);
+        for row in &self.details_rows {
+            match *row {
+                DetailsDisplayRow::GroupHeader { label, count } => {
+                    if !current.is_empty() {
+                        out.push(GridDisplayRow::Entries(std::mem::take(&mut current)));
+                    }
+                    out.push(GridDisplayRow::GroupHeader { label, count });
+                }
+                DetailsDisplayRow::Entry(vis_idx) => {
+                    current.push(vis_idx);
+                    if current.len() >= cols {
+                        out.push(GridDisplayRow::Entries(std::mem::take(&mut current)));
+                    }
+                }
+            }
+        }
+        if !current.is_empty() {
+            out.push(GridDisplayRow::Entries(current));
+        }
+        out
     }
 
     /// Returns the visible entry at `visible_idx`.
@@ -550,11 +692,13 @@ impl TabModel {
         } else {
             self.split_enabled = true;
             if self.right.is_none() {
-                self.right = Some(PaneModel::new(
+                let mut right = PaneModel::new(
                     self.left.location.clone(),
                     self.left.view_mode,
                     self.left.show_hidden,
-                ));
+                );
+                right.group_by = self.left.group_by;
+                self.right = Some(right);
             }
             true
         }
@@ -662,5 +806,86 @@ mod tests {
         pane.rebuild_filter();
         assert_eq!(pane.filtered_indices.len(), 1);
         assert_eq!(pane.find_type_ahead("asset_054321"), Some(0));
+    }
+
+    #[test]
+    fn groups_entries_by_type_and_date_modified_preserving_order() {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let mut pane = PaneModel::new(Location::local("/tmp"), ViewMode::Details, true);
+        pane.set_entries(vec![
+            FileEntry {
+                name: "old.rs".into(),
+                extension: "rs".into(),
+                location: Location::local("/tmp/old.rs"),
+                kind: FileKind::Code,
+                size: Some(100),
+                modified_secs: now - 400 * 86_400,
+                created_secs: 0,
+                type_label: "Rust Source".into(),
+                flags: crate::entry::EntryFlags::empty(),
+            },
+            FileEntry {
+                name: "photo.png".into(),
+                extension: "png".into(),
+                location: Location::local("/tmp/photo.png"),
+                kind: FileKind::Image,
+                size: Some(500),
+                modified_secs: now - 120,
+                created_secs: 0,
+                type_label: "PNG Image".into(),
+                flags: crate::entry::EntryFlags::empty(),
+            },
+            FileEntry {
+                name: "docs".into(),
+                extension: String::new(),
+                location: Location::local("/tmp/docs"),
+                kind: FileKind::Folder,
+                size: None,
+                modified_secs: now - 3 * 86_400,
+                created_secs: 0,
+                type_label: "File Folder".into(),
+                flags: crate::entry::EntryFlags::IS_DIR,
+            },
+        ]);
+
+        pane.set_group_by(GroupBy::Type);
+        assert_eq!(
+            pane.details_rows,
+            vec![
+                DetailsDisplayRow::GroupHeader {
+                    label: "Folders",
+                    count: 1
+                },
+                DetailsDisplayRow::Entry(0),
+                DetailsDisplayRow::GroupHeader {
+                    label: "Images",
+                    count: 1
+                },
+                DetailsDisplayRow::Entry(1),
+                DetailsDisplayRow::GroupHeader {
+                    label: "Code",
+                    count: 1
+                },
+                DetailsDisplayRow::Entry(2),
+            ]
+        );
+        assert_eq!(pane.visible_entry(0).unwrap().name, "docs");
+        assert_eq!(pane.visible_entry(1).unwrap().name, "photo.png");
+        assert_eq!(pane.visible_entry(2).unwrap().name, "old.rs");
+
+        pane.set_group_by(GroupBy::DateModified);
+        assert_eq!(pane.visible_entry(0).unwrap().name, "photo.png");
+        assert_eq!(pane.visible_entry(1).unwrap().name, "docs");
+        assert_eq!(pane.visible_entry(2).unwrap().name, "old.rs");
+        assert!(matches!(
+            pane.details_rows[0],
+            DetailsDisplayRow::GroupHeader {
+                label: "Today",
+                count: 1
+            }
+        ));
     }
 }

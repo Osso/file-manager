@@ -236,6 +236,11 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => {
+                let entries = crate::webdav::list_dir(conn, creds, &norm_path).await?;
+                self.mark_connected(conn.id);
+                Ok(entries)
+            }
             NetworkProtocol::Smb => {
                 Err("SMB shares are accessed directly as local UNC paths.".to_string())
             }
@@ -304,6 +309,9 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => {
+                crate::webdav::read_file_bytes(conn, creds, &norm_path, max_bytes).await
+            }
             NetworkProtocol::Smb => Err("Use local file reading for SMB shares.".to_string()),
         }
     }
@@ -366,6 +374,9 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => {
+                crate::webdav::download_file(conn, creds, &norm_path, local_dest).await
+            }
             NetworkProtocol::Smb => Err("Use local copy for SMB shares.".to_string()),
         }
     }
@@ -425,6 +436,9 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => {
+                crate::webdav::upload_file(conn, creds, local_src, &norm_dest).await
+            }
             NetworkProtocol::Smb => Err("Use local copy for SMB shares.".to_string()),
         }
     }
@@ -456,6 +470,7 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => crate::webdav::create_dir(conn, creds, &norm).await,
             NetworkProtocol::Smb => Err("Use local folder creation for SMB shares.".to_string()),
         }
     }
@@ -489,6 +504,7 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => crate::webdav::rename(conn, creds, &old_norm, &new_norm).await,
             NetworkProtocol::Smb => Err("Use local rename for SMB shares.".to_string()),
         }
     }
@@ -531,6 +547,7 @@ impl RemoteClientPool {
                 .await
                 .map_err(|e| format!("FTP worker panicked: {e}"))?
             }
+            NetworkProtocol::WebDav => crate::webdav::delete_entry(conn, creds, &norm).await,
             NetworkProtocol::Smb => Err("Use local delete for SMB shares.".to_string()),
         }
     }

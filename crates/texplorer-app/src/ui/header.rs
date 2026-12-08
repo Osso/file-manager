@@ -118,6 +118,7 @@ pub fn render_header(
                             Location::Archive { .. } => LucideIcon::FileArchive,
                             Location::Search { .. } => LucideIcon::Search,
                             Location::DiskAnalyzer => LucideIcon::HardDrive,
+                            Location::Trash => LucideIcon::Trash,
                             _ => LucideIcon::Folder,
                         };
 

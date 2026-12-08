@@ -161,6 +161,7 @@ pub fn render_network_connect_modal(
                                         NetworkProtocol::Sftp => "net-proto-sftp",
                                         NetworkProtocol::Ftp => "net-proto-ftp",
                                         NetworkProtocol::Ftps => "net-proto-ftps",
+                                        NetworkProtocol::WebDav => "net-proto-webdav",
                                     };
                                     div()
                                         .id(btn_id)

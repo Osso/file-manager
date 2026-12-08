@@ -547,6 +547,56 @@ pub fn open_in_editor(path: &Path, editor_cmd: &str) -> Result<(), String> {
     }
 }
 
+/// Creates a filesystem symbolic link at `link_path` pointing to `target`.
+pub fn create_symlink(target: &Path, link_path: &Path) -> Result<(), String> {
+    if link_path.exists() || link_path.symlink_metadata().is_ok() {
+        return Err(format!(
+            "Destination already exists: \"{}\"",
+            link_path.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link_path)
+            .map_err(|e| format!("Failed creating symlink: {e}"))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let res = if target.is_dir() {
+            std::os::windows::fs::symlink_dir(target, link_path)
+        } else {
+            std::os::windows::fs::symlink_file(target, link_path)
+        };
+        res.map_err(|e| {
+            if e.raw_os_error() == Some(1314) {
+                "Windows requires Developer Mode or Administrator privileges to create symlinks."
+                    .to_string()
+            } else {
+                format!("Failed creating symlink: {e}")
+            }
+        })
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
+    {
+        let _ = (target, link_path);
+        Err("Symlinks are not supported on this platform.".to_string())
+    }
+}
+
+/// Creates a filesystem hard link at `link_path` pointing to the file `target`.
+pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
+    if target.is_dir() {
+        return Err("Hardlinks can only be created for files, not folders.".to_string());
+    }
+    if link_path.exists() || link_path.symlink_metadata().is_ok() {
+        return Err(format!(
+            "Destination already exists: \"{}\"",
+            link_path.display()
+        ));
+    }
+    std::fs::hard_link(target, link_path).map_err(|e| format!("Failed creating hardlink: {e}"))
+}
+
 /// Opens the native Windows Properties dialog for `path`.
 pub fn show_properties_dialog(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -903,5 +953,24 @@ mod tests {
             format_wt_dir_args(Path::new(r"C:\Users\My Folder")),
             r#"-d "C:\Users\My Folder""#
         );
+    }
+
+    #[test]
+    fn creates_hardlink_for_file_and_rejects_folder() {
+        let dir = std::env::temp_dir().join(format!(
+            "texplorer-link-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("orig.txt");
+        let dst = dir.join("hard.txt");
+        std::fs::write(&src, b"hello-link").unwrap();
+
+        create_hardlink(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"hello-link");
+        assert!(create_hardlink(&dir, &dir.join("bad")).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

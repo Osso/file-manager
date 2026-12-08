@@ -9,13 +9,16 @@ pub mod dialogs;
 pub mod elevated_fs;
 pub mod elevation;
 pub mod launch;
+pub mod linux_desktop;
 pub mod locks;
 pub mod network_share;
 pub mod ole_drag;
 pub mod ole_drop;
 pub mod pdf_render;
+pub mod scripts;
 pub mod single_instance;
 pub mod theme_detect;
+pub mod trash_bin;
 pub mod tray;
 pub mod video_player;
 pub mod volumes;
@@ -41,9 +44,14 @@ pub use elevated_fs::{
 };
 pub use elevation::is_elevated;
 pub use launch::{
-    delete_permanently, delete_permanently_batch, launch_executable_elevated, move_to_trash,
-    open_in_editor, open_item, open_terminal_here, open_with_dialog, reveal_in_windows_explorer,
-    show_properties_dialog, spawn_as_desktop_user, wait_for_process_exit,
+    create_hardlink, create_symlink, delete_permanently, delete_permanently_batch,
+    launch_executable_elevated, move_to_trash, open_in_editor, open_item, open_terminal_here,
+    open_with_dialog, reveal_in_windows_explorer, show_properties_dialog, spawn_as_desktop_user,
+    wait_for_process_exit,
+};
+pub use linux_desktop::{
+    DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
+    set_linux_icon_theme,
 };
 pub use locks::{FileLockStatus, LockingProcess, inspect_file_lock};
 pub use network_share::{connect_smb_share, disconnect_smb_share, list_connected_smb_shares};
@@ -52,17 +60,25 @@ pub use ole_drop::{NativeDropEvent, install_native_drop_target};
 pub use pdf_render::{
     RenderedPdfPage, fit_pdf_dimensions, render_pdf_page_from_bytes, render_pdf_page_from_path,
 };
+pub use scripts::{discover_directory_scripts, run_custom_script};
 pub use single_instance::{
-    LaunchIntent, SingleInstanceGuard, is_app_instance_running, parse_cli_args,
+    FilePickerOptions, LaunchIntent, SingleInstanceGuard, is_app_instance_running, parse_cli_args,
     start_single_instance_server, try_forward_to_running_instance,
 };
 pub use theme_detect::system_prefers_dark_mode;
+pub use trash_bin::{
+    TrashEntry, empty_trash, list_trash_items, purge_trash_items, restore_all_trash_items,
+    restore_trash_items,
+};
 pub use tray::{TrayCommand, TrayIconGuard, start_system_tray};
 pub use video_player::{
     VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle, VideoStartOptions,
     fit_video_dimensions, spawn_video_player,
 };
-pub use volumes::{list_known_folders, list_volumes, list_wsl_distros};
+pub use volumes::{
+    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes,
+    list_wsl_distros, unlock_and_mount_luks,
+};
 pub use watcher::{DirectoryWatcher, WatchEvent};
 pub use win_e_hook::{
     bring_current_process_window_to_front, ensure_win_e_daemon_running, hide_window_hwnd,

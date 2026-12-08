@@ -17,6 +17,19 @@ const APP_RUNNING_MUTEX: &str = "Local\\TExplorerAppRunningV1";
 #[cfg(all(target_os = "windows", debug_assertions))]
 const APP_RUNNING_MUTEX: &str = "Local\\TExplorerAppRunningDevV1";
 
+/// Options when launching T Explorer as an external Open/Save File Picker dialog
+/// (e.g. wired to `xdg-desktop-portal-termfilechooser` on Linux / Hyprland / Sway).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FilePickerOptions {
+    pub save: bool,
+    pub multiple: bool,
+    pub directory: bool,
+    pub initial_dir: Option<PathBuf>,
+    pub initial_name: Option<String>,
+    pub output_file: Option<PathBuf>,
+    pub title: Option<String>,
+}
+
 /// Resolved command-line startup or IPC handoff action.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LaunchIntent {
@@ -28,6 +41,7 @@ pub enum LaunchIntent {
         location: Option<PathBuf>,
         select_file: Option<PathBuf>,
     },
+    FilePicker(FilePickerOptions),
     DelegateToWindowsExplorer(String),
     EnableDefaultExplorer { intercept_win_e: bool },
     RestoreDefaultExplorer,
@@ -60,6 +74,8 @@ impl LaunchIntent {
 pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
     let mut force_new_window = false;
     let mut select_mode = false;
+    let mut picker_mode = false;
+    let mut picker_opts = FilePickerOptions::default();
     let mut positional: Option<String> = None;
 
     let mut i = 0usize;
@@ -95,6 +111,49 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
                 false,
             );
         }
+        if arg.eq_ignore_ascii_case("--file-picker") {
+            picker_mode = true;
+            i += 1;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("--save-picker") {
+            picker_mode = true;
+            picker_opts.save = true;
+            i += 1;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("--multiple") {
+            picker_opts.multiple = true;
+            i += 1;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("--directory") || arg.eq_ignore_ascii_case("--dir-picker") {
+            picker_mode = true;
+            picker_opts.directory = true;
+            i += 1;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("--output-file")
+            && let Some(next) = args.get(i + 1)
+        {
+            picker_opts.output_file = Some(PathBuf::from(next));
+            i += 2;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("--initial-name")
+            && let Some(next) = args.get(i + 1)
+        {
+            picker_opts.initial_name = Some(next.clone());
+            i += 2;
+            continue;
+        }
+        if arg.eq_ignore_ascii_case("--title")
+            && let Some(next) = args.get(i + 1)
+        {
+            picker_opts.title = Some(next.clone());
+            i += 2;
+            continue;
+        }
         if arg.eq_ignore_ascii_case("--new-window") || arg.eq_ignore_ascii_case("-n") {
             force_new_window = true;
             i += 1;
@@ -119,10 +178,37 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
             i += 1;
             continue;
         }
-        if !arg.starts_with('-') && !arg.starts_with('/') && positional.is_none() {
+        if arg.eq_ignore_ascii_case("/n")
+            || arg.eq_ignore_ascii_case("/e")
+            || arg.eq_ignore_ascii_case("/separate")
+            || arg.to_ascii_lowercase().starts_with("/root,")
+        {
+            i += 1;
+            continue;
+        }
+        if !arg.starts_with('-') && positional.is_none() {
             positional = Some(arg.to_string());
         }
         i += 1;
+    }
+
+    if picker_mode {
+        if let Some(raw) = positional {
+            let cleaned = raw.trim().trim_matches('"');
+            if !cleaned.is_empty() {
+                let p = PathBuf::from(cleaned);
+                if p.is_file() {
+                    if picker_opts.initial_name.is_none() {
+                        picker_opts.initial_name =
+                            p.file_name().map(|n| n.to_string_lossy().into_owned());
+                    }
+                    picker_opts.initial_dir = p.parent().map(Path::to_path_buf);
+                } else {
+                    picker_opts.initial_dir = Some(p);
+                }
+            }
+        }
+        return (LaunchIntent::FilePicker(picker_opts), true);
     }
 
     let Some(raw) = positional else {
@@ -547,6 +633,29 @@ mod tests {
                     "::{26EE0668-A00A-44D7-9371-BEB064C98683}".to_string()
                 ),
                 false
+            )
+        );
+
+        assert_eq!(
+            parse_cli_args(&[
+                "--save-picker".to_string(),
+                "--initial-name".to_string(),
+                "report.pdf".to_string(),
+                "--output-file".to_string(),
+                "/tmp/out.txt".to_string(),
+                "/tmp".to_string(),
+            ]),
+            (
+                LaunchIntent::FilePicker(FilePickerOptions {
+                    save: true,
+                    multiple: false,
+                    directory: false,
+                    initial_dir: Some(PathBuf::from("/tmp")),
+                    initial_name: Some("report.pdf".to_string()),
+                    output_file: Some(PathBuf::from("/tmp/out.txt")),
+                    title: None,
+                }),
+                true
             )
         );
     }

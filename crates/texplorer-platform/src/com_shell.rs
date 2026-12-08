@@ -825,7 +825,21 @@ fn extract_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBg
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn extract_shell_thumbnail(
+    path: &std::path::Path,
+    size_px: i32,
+    allow_icon_fallback: bool,
+) -> Option<RawBgraImage> {
+    crate::linux_desktop::extract_linux_thumbnail(path, size_px, allow_icon_fallback)
+}
+
+#[cfg(target_os = "linux")]
+fn extract_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBgraImage> {
+    crate::linux_desktop::extract_linux_system_icon(target, size_px)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn extract_shell_thumbnail(
     _path: &std::path::Path,
     _size_px: i32,
@@ -834,7 +848,7 @@ fn extract_shell_thumbnail(
     None
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn extract_system_icon(_target: &SystemIconRequest, _size_px: i32) -> Option<RawBgraImage> {
     None
 }

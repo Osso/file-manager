@@ -19,13 +19,14 @@ use gpui_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use texplorer_core::{
-    AppSession, AppSettings, DisplayArea, WindowBackdrop, WindowGeometry, resolve_window_restore,
+    AppSession, AppSettings, ConfigLoadResult, DisplayArea, WindowBackdrop, WindowGeometry,
+    is_recent_self_save, resolve_window_restore,
 };
 use texplorer_platform::{
-    DefaultExplorerStatus, LaunchIntent, TrayCommand, TrayIconGuard, delegate_to_windows_explorer,
-    enable_default_explorer, ensure_win_e_daemon_running, hide_window_hwnd,
-    is_app_instance_running, is_window_maximized_hwnd, is_window_visible_hwnd, parse_cli_args,
-    query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
+    DefaultExplorerStatus, DirectoryWatcher, LaunchIntent, TrayCommand, TrayIconGuard,
+    delegate_to_windows_explorer, enable_default_explorer, ensure_win_e_daemon_running,
+    hide_window_hwnd, is_app_instance_running, is_window_maximized_hwnd, is_window_visible_hwnd,
+    parse_cli_args, query_default_explorer_status, restore_windows_explorer, run_win_e_daemon,
     show_and_focus_window_hwnd, start_single_instance_server, start_system_tray, stop_win_e_daemon,
     system_prefers_dark_mode, try_forward_to_running_instance,
     try_navigate_foreground_windows_explorer, wait_for_process_exit,
@@ -102,6 +103,7 @@ icon_assets!(
         Share,
         ShieldCheck,
         Terminal,
+        Trash,
         TriangleAlert,
         Undo2,
         Unplug,
@@ -146,6 +148,19 @@ enum AppEvent {
     ExternalIntent(LaunchIntent),
     Tray(TrayCommand),
     Command(AppCommand),
+    ConfigFileChanged,
+}
+
+type FileStamp = (std::time::SystemTime, u64);
+type ConfigFileStamps = (
+    Option<FileStamp>,
+    Option<(std::path::PathBuf, Option<FileStamp>)>,
+);
+
+fn read_file_stamp(path: &std::path::Path) -> Option<FileStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?;
+    Some((modified, meta.len()))
 }
 
 struct ManagedWindow {
@@ -268,7 +283,7 @@ fn resolve_window_options(
 
 #[allow(clippy::too_many_arguments)]
 fn open_workspace_window(
-    settings: AppSettings,
+    config_load: ConfigLoadResult,
     system_is_dark: bool,
     intent: LaunchIntent,
     session: Option<AppSession>,
@@ -281,8 +296,15 @@ fn open_workspace_window(
     keep_in_background: Arc<AtomicBool>,
     cx: &mut App,
 ) {
-    let initial_backdrop = settings.window_backdrop;
-    let initial_is_dark = settings.theme.resolves_dark(system_is_dark);
+    let initial_backdrop = config_load.settings.window_backdrop;
+    let initial_rem = theme::effective_rem_size(&config_load.settings);
+    let initial_palette = theme::resolve_palette_with_overrides(
+        &config_load.settings,
+        &config_load.effective_colors,
+        config_load.theme_mode_override,
+        system_is_dark,
+    );
+    let initial_is_dark = initial_palette.is_dark;
     let resolved_geom = saved_geometry.or_else(|| session.as_ref().and_then(|s| s.window));
     let (options, saved_maximized) = resolve_window_options(
         resolved_geom,
@@ -296,7 +318,7 @@ fn open_workspace_window(
     let hwnd_capture = hwnd_cell.clone();
 
     let Ok((handle, workspace)) = gpui_kit::open_window(options, cx, move |window, cx| {
-        window.set_rem_size(px(theme::UI_REM_SIZE));
+        window.set_rem_size(px(initial_rem));
         if let Ok(wh) = HasWindowHandle::window_handle(window)
             && let RawWindowHandle::Win32(win32) = wh.as_raw()
         {
@@ -305,7 +327,7 @@ fn open_workspace_window(
         theme::apply_backdrop_to_window(window, initial_backdrop, initial_is_dark);
         cx.new(|cx| {
             Workspace::new(
-                settings,
+                config_load,
                 system_is_dark,
                 intent,
                 session,
@@ -445,8 +467,8 @@ fn main() {
     if let Some(wait_pid) = updater::take_wait_pid_arg(&mut raw_args) {
         wait_for_process_exit(wait_pid, std::time::Duration::from_secs(12));
     }
-    let standalone = take_standalone_arg(&mut raw_args);
-    let is_dev_or_standalone = cfg!(debug_assertions) || standalone;
+    let mut standalone = take_standalone_arg(&mut raw_args);
+    let mut is_dev_or_standalone = cfg!(debug_assertions) || standalone;
 
     // If the user explicitly opened native Windows File Explorer (`CabinetWClass`) and
     // double-clicked a subfolder or drive inside it while TExplorer is registered as the default
@@ -460,6 +482,12 @@ fn main() {
     }
 
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
+    if matches!(launch_intent, LaunchIntent::FilePicker(_)) {
+        // File Picker mode runs as an isolated dialog process so portal/CLI callers block
+        // until the user selects path(s) or cancels, without touching session or tray state.
+        standalone = true;
+        is_dev_or_standalone = true;
+    }
 
     match &launch_intent {
         LaunchIntent::RunWinEDaemon => {
@@ -507,7 +535,8 @@ fn main() {
         _ => {}
     }
 
-    let initial_settings = AppSettings::load();
+    let initial_config = AppSettings::load_with_diagnostics();
+    let initial_settings = initial_config.settings.clone();
     let start_hidden = matches!(launch_intent, LaunchIntent::StartBackground);
     let open_new_window_for_default = !standalone
         && matches!(launch_intent, LaunchIntent::OpenDefault)
@@ -578,14 +607,61 @@ fn main() {
         .with_assets(TExplorerAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            let initial_palette = theme::resolve_palette(
-                initial_settings.theme,
-                initial_settings.accent,
+            let initial_palette = theme::resolve_palette_with_overrides(
+                &initial_config.settings,
+                &initial_config.effective_colors,
+                initial_config.theme_mode_override,
                 system_is_dark,
-                initial_settings.window_backdrop,
-                initial_settings.backdrop_opacity,
             );
-            theme::apply_theme(initial_palette, cx);
+            theme::apply_theme(initial_palette, &initial_config.settings, cx);
+
+            // Live-reload watcher on `<config_dir>` (and optional external `theme_file` dir)
+            // so editing `config.toml` or running pywal/matugen updates every open window live.
+            let mut config_watchers: Vec<DirectoryWatcher> = Vec::new();
+            let config_dir = AppSettings::config_dir();
+            let _ = std::fs::create_dir_all(&config_dir);
+            let cfg_tx = app_ev_tx.clone();
+            if let Ok(w) = DirectoryWatcher::start(config_dir.clone(), move |_| {
+                if !is_recent_self_save(700) {
+                    let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
+                }
+            }) {
+                config_watchers.push(w);
+            }
+            let themes_dir = AppSettings::themes_dir();
+            let mut themes_dir_watched = false;
+            if themes_dir.is_dir() {
+                let theme_tx = app_ev_tx.clone();
+                if let Ok(w) = DirectoryWatcher::start(themes_dir.clone(), move |_| {
+                    let _ = theme_tx.unbounded_send(AppEvent::ConfigFileChanged);
+                }) {
+                    config_watchers.push(w);
+                    themes_dir_watched = true;
+                }
+            }
+            let extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>> =
+                Rc::new(RefCell::new(None));
+            if let Some(ref theme_path) = initial_config.resolved_theme_path
+                && let Some(parent) = theme_path.parent()
+                && parent != config_dir
+                && (!themes_dir_watched || parent != themes_dir)
+                && parent.is_dir()
+            {
+                let ext_tx = app_ev_tx.clone();
+                if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+                    let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
+                }) {
+                    *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
+                }
+            }
+            let last_config_stamps: Rc<RefCell<ConfigFileStamps>> = Rc::new(RefCell::new((
+                read_file_stamp(&AppSettings::config_path()),
+                initial_config
+                    .resolved_theme_path
+                    .as_ref()
+                    .map(|p| (p.clone(), read_file_stamp(p))),
+            )));
+            let _config_watchers_guard = config_watchers;
 
             let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
             let force_quit = Arc::new(AtomicBool::new(false));
@@ -656,7 +732,7 @@ fn main() {
             }
 
             open_workspace_window(
-                initial_settings,
+                initial_config,
                 system_is_dark,
                 launch_intent,
                 initial_session,
@@ -677,6 +753,8 @@ fn main() {
             let ev_tx = app_ev_tx.clone();
             let ev_force_quit = force_quit.clone();
             let ev_keep_bg = keep_in_background.clone();
+            let ev_extra_theme_watcher = extra_theme_watcher.clone();
+            let ev_last_config_stamps = last_config_stamps.clone();
             cx.spawn(async move |cx| {
                 while let Some(event) = app_ev_rx.next().await {
                     cx.update(|cx| {
@@ -687,6 +765,130 @@ fn main() {
                             .retain(|w| live_windows.contains(&w.handle));
 
                         match event {
+                            AppEvent::ConfigFileChanged
+                            | AppEvent::Command(AppCommand::ReloadConfigFromDisk) => {
+                                let manual = matches!(
+                                    event,
+                                    AppEvent::Command(AppCommand::ReloadConfigFromDisk)
+                                );
+                                let cfg_path = AppSettings::config_path();
+                                let cur_cfg_stamp = read_file_stamp(&cfg_path);
+                                if !manual {
+                                    let prev = ev_last_config_stamps.borrow();
+                                    let theme_unchanged = match &prev.1 {
+                                        Some((p, stamp)) => read_file_stamp(p) == *stamp,
+                                        None => true,
+                                    };
+                                    // Skip directory notifications caused by unrelated files
+                                    // such as `session.json` or temp files in `~/.cache/wal/`.
+                                    if cur_cfg_stamp == prev.0 && theme_unchanged {
+                                        return;
+                                    }
+                                }
+
+                                let loaded = AppSettings::load_with_diagnostics();
+                                *ev_last_config_stamps.borrow_mut() = (
+                                    cur_cfg_stamp,
+                                    loaded
+                                        .resolved_theme_path
+                                        .as_ref()
+                                        .map(|p| (p.clone(), read_file_stamp(p))),
+                                );
+                                let sys_dark = system_prefers_dark_mode();
+                                // Keep external `theme_file` parent directory watched if changed.
+                                let cfg_dir = AppSettings::config_dir();
+                                let themes_dir = AppSettings::themes_dir();
+                                if let Some(ref theme_path) = loaded.resolved_theme_path
+                                    && let Some(parent) = theme_path.parent()
+                                    && parent != cfg_dir
+                                    && (!themes_dir_watched || parent != themes_dir)
+                                    && parent.is_dir()
+                                {
+                                    let needs_new = ev_extra_theme_watcher
+                                        .borrow()
+                                        .as_ref()
+                                        .is_none_or(|(p, _)| p != parent);
+                                    if needs_new {
+                                        let ext_tx = ev_tx.clone();
+                                        if let Ok(w) =
+                                            DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+                                                let _ = ext_tx
+                                                    .unbounded_send(AppEvent::ConfigFileChanged);
+                                            })
+                                        {
+                                            *ev_extra_theme_watcher.borrow_mut() =
+                                                Some((parent.to_path_buf(), w));
+                                        }
+                                    }
+                                }
+
+                                let is_config_syntax_err = loaded
+                                    .error
+                                    .as_deref()
+                                    .is_some_and(|e| e.starts_with("config.toml:"));
+                                if !is_config_syntax_err {
+                                    let p = theme::resolve_palette_with_overrides(
+                                        &loaded.settings,
+                                        &loaded.effective_colors,
+                                        loaded.theme_mode_override,
+                                        sys_dark,
+                                    );
+                                    theme::apply_theme(p, &loaded.settings, cx);
+                                }
+                                let targets: Vec<(AnyWindowHandle, Entity<Workspace>)> = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .map(|w| (w.handle, w.workspace.clone()))
+                                    .collect();
+                                for (handle, ws) in targets {
+                                    let loaded_clone = loaded.clone();
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        if !is_config_syntax_err {
+                                            window.set_rem_size(px(theme::effective_rem_size(
+                                                &loaded_clone.settings,
+                                            )));
+                                        }
+                                        ws.update(cx, |ws, cx| {
+                                            ws.apply_reloaded_config(loaded_clone, window, cx);
+                                        });
+                                    });
+                                }
+                            }
+                            AppEvent::Command(AppCommand::SyncUiScale(scale_pct)) => {
+                                let targets: Vec<(AnyWindowHandle, Entity<Workspace>)> = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .map(|w| (w.handle, w.workspace.clone()))
+                                    .collect();
+                                for (handle, ws) in targets {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        ws.update(cx, |ws, cx| {
+                                            ws.settings.ui_scale_pct = scale_pct;
+                                            let p = ws.palette();
+                                            theme::apply_theme(p, &ws.settings, cx);
+                                            window.set_rem_size(px(theme::effective_rem_size(
+                                                &ws.settings,
+                                            )));
+                                            cx.notify();
+                                        });
+                                    });
+                                }
+                            }
+                            AppEvent::Command(AppCommand::SyncGridItemSize(tile_px)) => {
+                                let targets: Vec<(AnyWindowHandle, Entity<Workspace>)> = ev_windows
+                                    .borrow()
+                                    .iter()
+                                    .map(|w| (w.handle, w.workspace.clone()))
+                                    .collect();
+                                for (handle, ws) in targets {
+                                    let _ = handle.update(cx, |_, _, cx| {
+                                        ws.update(cx, |ws, cx| {
+                                            ws.settings.grid_item_size = tile_px;
+                                            cx.notify();
+                                        });
+                                    });
+                                }
+                            }
                             AppEvent::Command(AppCommand::SyncTrayEnabled(enabled)) => {
                                 ev_keep_bg.store(enabled, Ordering::Release);
                                 if enabled {
@@ -754,16 +956,16 @@ fn main() {
                                         show_and_focus_window_hwnd(hwnd, was_max);
                                     });
                                 } else {
-                                    let settings = AppSettings::load();
+                                    let loaded = AppSettings::load_with_diagnostics();
                                     let saved = AppSession::load();
                                     let geom = saved.as_ref().and_then(|s| s.window);
-                                    let session = if settings.restore_tabs_on_startup {
+                                    let session = if loaded.settings.restore_tabs_on_startup {
                                         saved
                                     } else {
                                         None
                                     };
                                     open_workspace_window(
-                                        settings,
+                                        loaded,
                                         system_prefers_dark_mode(),
                                         LaunchIntent::OpenDefault,
                                         session,
@@ -803,11 +1005,11 @@ fn main() {
                                 {
                                     let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
                                 } else {
-                                    let settings = AppSettings::load();
+                                    let loaded = AppSettings::load_with_diagnostics();
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
                                     let geom = latest_window_geometry(&ev_windows, cx);
                                     open_workspace_window(
-                                        settings,
+                                        loaded,
                                         system_prefers_dark_mode(),
                                         LaunchIntent::OpenDefault,
                                         None,
@@ -865,11 +1067,11 @@ fn main() {
                                 // Fast path #2: open an additional window inside this same warm
                                 // GPUI process (~30 ms, sharing DX12 GPU & DirectWrite fonts).
                                 if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
-                                    let settings = AppSettings::load();
+                                    let loaded = AppSettings::load_with_diagnostics();
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
                                     let geom = latest_window_geometry(&ev_windows, cx);
                                     open_workspace_window(
-                                        settings,
+                                        loaded,
                                         system_prefers_dark_mode(),
                                         intent,
                                         None,
@@ -901,16 +1103,16 @@ fn main() {
                                         });
                                     });
                                 } else {
-                                    let settings = AppSettings::load();
+                                    let loaded = AppSettings::load_with_diagnostics();
                                     let saved = AppSession::load();
                                     let geom = saved.as_ref().and_then(|s| s.window);
-                                    let session = if settings.restore_tabs_on_startup {
+                                    let session = if loaded.settings.restore_tabs_on_startup {
                                         saved
                                     } else {
                                         None
                                     };
                                     open_workspace_window(
-                                        settings,
+                                        loaded,
                                         system_prefers_dark_mode(),
                                         intent,
                                         session,

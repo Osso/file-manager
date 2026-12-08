@@ -530,9 +530,247 @@ fn wide_nul_to_string(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end]).trim().to_string()
 }
 
+/// A locked Linux LUKS encrypted block device that can be unlocked via `udisksctl`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockedLuksVolume {
+    /// Device node path (e.g. `"/dev/nvme0n1p3"` or `"/dev/sdb1"`).
+    pub device: String,
+    /// Short kernel device name (e.g. `"sdb1"`).
+    pub name: String,
+    /// Optional partition/LUKS label.
+    pub label: String,
+    /// Device size in bytes.
+    pub size_bytes: u64,
+}
+
+impl LockedLuksVolume {
+    pub fn display_title(&self) -> String {
+        if !self.label.trim().is_empty() {
+            format!("{} ({})", self.label.trim(), self.name)
+        } else {
+            format!("Encrypted ({})", self.name)
+        }
+    }
+}
+
+/// Parses `lsblk -J -b -o NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT` output and returns all
+/// locked `crypto_LUKS` volumes that do not currently have an unlocked child mapping.
+pub fn parse_lsblk_locked_luks_json(json: &str) -> Vec<LockedLuksVolume> {
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(devs) = root.get("blockdevices").and_then(|v| v.as_array()) {
+        collect_locked_luks_nodes(devs, &mut out);
+    }
+    out
+}
+
+fn collect_locked_luks_nodes(nodes: &[serde_json::Value], out: &mut Vec<LockedLuksVolume>) {
+    for node in nodes {
+        let fstype = node
+            .get("fstype")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let children = node.get("children").and_then(|v| v.as_array());
+        let has_children = children.is_some_and(|c| !c.is_empty());
+
+        if fstype.eq_ignore_ascii_case("crypto_LUKS") && !has_children {
+            let name = node
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let device = node
+                .get("path")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("/dev/{name}"));
+            let label = node
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string();
+            let size_bytes = node
+                .get("size")
+                .and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                })
+                .unwrap_or(0);
+            if !device.is_empty() {
+                out.push(LockedLuksVolume {
+                    device,
+                    name,
+                    label,
+                    size_bytes,
+                });
+            }
+        }
+
+        if let Some(kids) = children {
+            collect_locked_luks_nodes(kids, out);
+        }
+    }
+}
+
+/// Parses the mapped `/dev/dm-*` path printed by `udisksctl unlock`.
+pub fn parse_udisksctl_unlocked_device(stdout: &str) -> Option<String> {
+    let idx = stdout.find(" as ")?;
+    let tail = stdout[idx + 4..].trim().trim_end_matches('.');
+    if tail.starts_with("/dev/") {
+        Some(tail.to_string())
+    } else {
+        None
+    }
+}
+
+/// Parses the mountpoint path printed by `udisksctl mount` (e.g. `Mounted /dev/dm-0 at /run/media/u/Vault.`).
+pub fn parse_udisksctl_mountpoint(stdout: &str) -> Option<PathBuf> {
+    let idx = stdout.find(" at ")?;
+    let tail = stdout[idx + 4..].trim().trim_end_matches('.');
+    if tail.starts_with('/') {
+        Some(PathBuf::from(tail))
+    } else {
+        None
+    }
+}
+
+/// Lists currently locked Linux LUKS encrypted partitions via `lsblk`.
+#[cfg(target_os = "linux")]
+pub fn list_locked_luks_volumes() -> Vec<LockedLuksVolume> {
+    let Ok(out) = std::process::Command::new("lsblk")
+        .args(["-J", "-b", "-o", "NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let json = String::from_utf8_lossy(&out.stdout);
+    parse_lsblk_locked_luks_json(&json)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn list_locked_luks_volumes() -> Vec<LockedLuksVolume> {
+    Vec::new()
+}
+
+/// Unlocks a Linux LUKS block device using `udisksctl unlock` (passing the passphrase over stdin
+/// so it never appears in process arguments) and mounts the resulting cleartext volume.
+#[cfg(target_os = "linux")]
+pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<PathBuf>, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut unlock = Command::new("udisksctl")
+        .args([
+            "unlock",
+            "--no-user-interaction",
+            "-b",
+            device,
+            "--key-file",
+            "/dev/stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| "Install udisks2 (udisksctl) to unlock LUKS volumes on Linux.".to_string())?;
+
+    if let Some(mut stdin) = unlock.stdin.take() {
+        let _ = stdin.write_all(passphrase.as_bytes());
+    }
+    let unlock_out = unlock
+        .wait_with_output()
+        .map_err(|e| format!("udisksctl unlock failed: {e}"))?;
+    if !unlock_out.status.success() {
+        let stderr = String::from_utf8_lossy(&unlock_out.stderr);
+        let msg = stderr.trim();
+        return Err(if msg.is_empty() {
+            format!("Failed unlocking {device} — check passphrase.")
+        } else {
+            format!("LUKS unlock failed: {msg}")
+        });
+    }
+
+    let unlock_stdout = String::from_utf8_lossy(&unlock_out.stdout);
+    let Some(mapped_dev) = parse_udisksctl_unlocked_device(&unlock_stdout) else {
+        return Ok(None);
+    };
+
+    let mount_out = Command::new("udisksctl")
+        .args(["mount", "--no-user-interaction", "-b", &mapped_dev])
+        .output()
+        .map_err(|e| format!("Unlocked {device}, but mount failed: {e}"))?;
+    if !mount_out.status.success() {
+        let stderr = String::from_utf8_lossy(&mount_out.stderr);
+        return Err(format!(
+            "Unlocked {device} ({mapped_dev}), but mounting failed: {}",
+            stderr.trim()
+        ));
+    }
+    let mount_stdout = String::from_utf8_lossy(&mount_out.stdout);
+    Ok(parse_udisksctl_mountpoint(&mount_stdout))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn unlock_and_mount_luks(_device: &str, _passphrase: &str) -> Result<Option<PathBuf>, String> {
+    Err("LUKS encrypted volume unlocking is supported on Linux only.".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_lsblk_luks_and_udisksctl_output() {
+        let json = r#"{
+            "blockdevices": [
+                {
+                    "name": "sdb",
+                    "path": "/dev/sdb",
+                    "fstype": null,
+                    "size": 1000000000,
+                    "label": null,
+                    "children": [
+                        {
+                            "name": "sdb1",
+                            "path": "/dev/sdb1",
+                            "fstype": "crypto_LUKS",
+                            "size": 500000000,
+                            "label": "Vault"
+                        },
+                        {
+                            "name": "sdb2",
+                            "path": "/dev/sdb2",
+                            "fstype": "crypto_LUKS",
+                            "size": 500000000,
+                            "label": "AlreadyOpen",
+                            "children": [
+                                {"name": "luks-open", "path": "/dev/mapper/luks-open", "fstype": "ext4"}
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }"#;
+        let locked = parse_lsblk_locked_luks_json(json);
+        assert_eq!(locked.len(), 1);
+        assert_eq!(locked[0].device, "/dev/sdb1");
+        assert_eq!(locked[0].label, "Vault");
+        assert_eq!(locked[0].size_bytes, 500_000_000);
+
+        assert_eq!(
+            parse_udisksctl_unlocked_device("Unlocked /dev/sdb1 as /dev/dm-0.\n").as_deref(),
+            Some("/dev/dm-0")
+        );
+        assert_eq!(
+            parse_udisksctl_mountpoint("Mounted /dev/dm-0 at /run/media/arch/Vault.\n"),
+            Some(PathBuf::from("/run/media/arch/Vault"))
+        );
+    }
 
     #[test]
     fn lists_at_least_one_volume() {

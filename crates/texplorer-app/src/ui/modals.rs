@@ -20,7 +20,7 @@ use texplorer_core::{
     WindowBackdrop,
 };
 use texplorer_mft::IndexServiceInstallState;
-use texplorer_platform::{DefaultExplorerStatus, supports_native_mica};
+use texplorer_platform::{DefaultExplorerStatus, DesktopAppEntry, supports_native_mica};
 use uuid::Uuid;
 
 use crate::theme::{
@@ -126,6 +126,21 @@ pub enum ActiveModal {
     },
     NetworkConnect(NetworkConnectModalState),
     P2p(P2pModalState),
+    OpenWithPicker {
+        path: PathBuf,
+        apps: Vec<DesktopAppEntry>,
+    },
+}
+
+#[derive(Clone)]
+pub enum ArchivePasswordRetry {
+    BrowsePane(PaneSide),
+    Extract {
+        archive_path: PathBuf,
+        inner_paths: Vec<String>,
+        dest_dir: PathBuf,
+    },
+    Preview,
 }
 
 #[derive(Clone)]
@@ -148,6 +163,20 @@ pub enum TextPromptKind {
         connection_id: Uuid,
         remote_path: String,
     },
+    ArchivePassword {
+        archive_path: PathBuf,
+        retry: ArchivePasswordRetry,
+    },
+    LuksUnlock {
+        device: String,
+        label: String,
+    },
+}
+
+impl TextPromptKind {
+    pub fn is_masked(&self) -> bool {
+        matches!(self, Self::ArchivePassword { .. } | Self::LuksUnlock { .. })
+    }
 }
 
 pub fn render_active_modal(
@@ -173,9 +202,28 @@ pub fn render_active_modal(
                         format!("Create a new folder and move {n} selected items into it.")
                     })
                 }
+                TextPromptKind::ArchivePassword { archive_path, .. } => {
+                    let name = archive_path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| archive_path.display().to_string());
+                    Some(format!("Enter the password to unlock \"{name}\"."))
+                }
+                TextPromptKind::LuksUnlock { device, label } => Some(format!(
+                    "Enter LUKS passphrase to unlock and mount \"{label}\" ({device})."
+                )),
                 _ => None,
             };
-            render_text_prompt_card(title, confirm_label, subtitle, input, p, cx).into_any_element()
+            render_text_prompt_card(
+                title,
+                confirm_label,
+                subtitle,
+                kind.is_masked(),
+                input,
+                p,
+                cx,
+            )
+            .into_any_element()
         }
         ActiveModal::ConfirmPermanentDelete { paths, .. } => {
             render_delete_confirm_card(paths, p, cx).into_any_element()
@@ -184,6 +232,9 @@ pub fn render_active_modal(
             render_network_connect_modal(ws, form, p, cx).into_any_element()
         }
         ActiveModal::P2p(state) => render_p2p_modal(ws, state, p, cx).into_any_element(),
+        ActiveModal::OpenWithPicker { path, apps } => {
+            render_open_with_card(path, apps, p, cx).into_any_element()
+        }
     };
 
     div()
@@ -230,10 +281,15 @@ fn render_text_prompt_card(
     title: &'static str,
     confirm_label: &'static str,
     subtitle: Option<String>,
+    masked: bool,
     input: &Entity<InputState>,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let mut input_el = Input::new(input).with_size(Size::Small).appearance(false);
+    if masked {
+        input_el = input_el.mask_toggle();
+    }
     v_flex()
         .id("prompt-modal-card")
         .w(px(420.))
@@ -291,11 +347,7 @@ fn render_text_prompt_card(
                         .bg(solid(p.bg_base))
                         .border_1()
                         .border_color(solid(p.border))
-                        .child(full_hit_input(
-                            "prompt-text-input",
-                            input,
-                            Input::new(input).with_size(Size::Small).appearance(false),
-                        )),
+                        .child(full_hit_input("prompt-text-input", input, input_el)),
                 )
                 .child(
                     h_flex()
@@ -318,6 +370,171 @@ fn render_text_prompt_card(
                                     this.submit_text_prompt(window, cx);
                                 })),
                         ),
+                ),
+        )
+}
+
+fn render_open_with_card(
+    path: &std::path::Path,
+    apps: &[DesktopAppEntry],
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let file_name: SharedString = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+        .into();
+    let fallback_path = path.to_path_buf();
+
+    v_flex()
+        .id("open-with-modal-card")
+        .w(px(440.))
+        .max_h(px(520.))
+        .bg(solid(p.bg_surface))
+        .border_1()
+        .border_color(solid(p.border))
+        .rounded(px(RADIUS_ROW))
+        .overflow_hidden()
+        .occlude()
+        .child(
+            h_flex()
+                .w_full()
+                .h(px(40.))
+                .px_3p5()
+                .items_center()
+                .justify_between()
+                .bg(solid(p.bg_elevated))
+                .border_b_1()
+                .border_color(solid(p.border_subtle))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(solid(p.text_primary))
+                        .child("Open With"),
+                )
+                .child(
+                    Button::new("open-with-close")
+                        .with_size(Size::XSmall)
+                        .ghost()
+                        .icon(LucideIcon::X)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_modal(cx);
+                        })),
+                ),
+        )
+        .child(
+            div()
+                .px_3p5()
+                .py_2()
+                .border_b_1()
+                .border_color(solid(p.border_subtle))
+                .text_xs()
+                .truncate()
+                .text_color(solid(p.text_secondary))
+                .child(format!("Choose an application to open \"{file_name}\"")),
+        )
+        .child(
+            v_flex()
+                .id("open-with-app-list")
+                .flex_1()
+                .max_h(px(360.))
+                .overflow_y_scrollbar()
+                .p_2()
+                .gap_1()
+                .when(apps.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .p_4()
+                            .text_xs()
+                            .text_color(solid(p.text_muted))
+                            .child("No installed .desktop applications found."),
+                    )
+                })
+                .children(apps.iter().enumerate().map(|(i, app)| {
+                    let app_clone = app.clone();
+                    let target_path = path.to_path_buf();
+                    let name: SharedString = app.name.clone().into();
+                    let id_str: SharedString = app.desktop_id.clone().into();
+                    h_flex()
+                        .id(("open-with-app", i))
+                        .w_full()
+                        .h(px(36.))
+                        .px_2p5()
+                        .gap_2()
+                        .items_center()
+                        .justify_between()
+                        .rounded(px(RADIUS_CONTROL))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(solid(p.bg_hover)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.launch_open_with_app(
+                                app_clone.clone(),
+                                target_path.clone(),
+                                window,
+                                cx,
+                            );
+                        }))
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Icon::new(if app.terminal {
+                                        LucideIcon::Terminal
+                                    } else {
+                                        LucideIcon::ExternalLink
+                                    })
+                                    .xsmall()
+                                    .text_color(solid(p.accent_primary)),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(solid(p.text_primary))
+                                        .child(name),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(solid(p.text_muted))
+                                .child(id_str),
+                        )
+                })),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .px_3p5()
+                .py_2p5()
+                .justify_between()
+                .items_center()
+                .border_t_1()
+                .border_color(solid(p.border_subtle))
+                .bg(solid(p.bg_elevated))
+                .child(
+                    Button::new("open-with-default")
+                        .with_size(Size::Small)
+                        .ghost()
+                        .label("System Default")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.close_modal(cx);
+                            this.open_item_local(fallback_path.clone());
+                        })),
+                )
+                .child(
+                    Button::new("open-with-cancel")
+                        .with_size(Size::Small)
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_modal(cx);
+                        })),
                 ),
         )
 }
@@ -521,6 +738,24 @@ fn render_settings_card(
 
     let active_category = ws.settings_category;
     let has_update_badge = matches!(ws.update_state, UpdateState::Available(_));
+    let config_path_display: SharedString =
+        texplorer_core::AppSettings::config_path().to_string_lossy().into_owned().into();
+    let custom_color_count = ws.effective_colors.active_count();
+    let config_status_note: SharedString = if let Some(ref err) = ws.config_error {
+        format!("Config warning: {err}").into()
+    } else if let Some(ref name) = ws.active_theme_name {
+        format!(
+            "Live-reloaded TOML · Active theme file: {name} ({custom_color_count} color overrides)"
+        )
+        .into()
+    } else if custom_color_count > 0 {
+        format!(
+            "Live-reloaded TOML · {custom_color_count} custom [colors] override(s) active"
+        )
+        .into()
+    } else {
+        format!("Live-reloaded TOML · {config_path_display}").into()
+    };
 
     let appearance_section = v_flex()
         .gap_2()
@@ -532,6 +767,190 @@ fn render_settings_card(
                 .border_1()
                 .border_color(solid(p.border_subtle))
                 .overflow_hidden()
+                // Live-reloaded config.toml bar (custom colors, theme_file, fonts, scripts)
+                .child(
+                    v_flex()
+                        .p_3()
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(solid(p.border_subtle))
+                        .child(setting_label_shared(
+                            "Configuration File (config.toml)",
+                            config_status_note,
+                            p,
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .child(
+                                    Button::new("settings-open-config-toml")
+                                        .with_size(Size::XSmall)
+                                        .primary()
+                                        .label("Open config.toml")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_config_file(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("settings-reload-config-toml")
+                                        .with_size(Size::XSmall)
+                                        .ghost()
+                                        .label("Reload")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.request_config_reload(window, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("settings-open-config-dir")
+                                        .with_size(Size::XSmall)
+                                        .ghost()
+                                        .label("Open Config Folder")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.open_config_folder(window, cx);
+                                        })),
+                                )
+                                .when(
+                                    ws.active_theme_name.is_some() || custom_color_count > 0,
+                                    |el| {
+                                        el.child(
+                                            Button::new("settings-clear-custom-colors")
+                                                .with_size(Size::XSmall)
+                                                .ghost()
+                                                .label("Reset Custom Colors")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.clear_custom_color_overrides(window, cx);
+                                                })),
+                                        )
+                                    },
+                                ),
+                        ),
+                )
+                // UI Scale & Grid Tile Size (configurable here and in config.toml)
+                .child(
+                    v_flex()
+                        .p_3()
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(solid(p.border_subtle))
+                        .child(setting_label(
+                            "UI Scale",
+                            "Scales typography and spacing across all windows (also ui_scale_pct in config.toml).",
+                            p,
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .children(
+                                    [
+                                        (85u16, "85%"),
+                                        (90, "90%"),
+                                        (100, "100%"),
+                                        (110, "110%"),
+                                        (125, "125%"),
+                                        (140, "140%"),
+                                    ]
+                                    .into_iter()
+                                    .map(|(pct, label)| {
+                                        let id: SharedString = format!("ui-scale-{pct}").into();
+                                        choice_pill(
+                                            id,
+                                            label,
+                                            ws.settings.ui_scale_pct == pct,
+                                            p,
+                                            cx.listener(move |this, _, window, cx| {
+                                                this.set_ui_scale_pct(pct, window, cx);
+                                            }),
+                                        )
+                                    }),
+                                )
+                                .when(
+                                    !matches!(
+                                        ws.settings.ui_scale_pct,
+                                        85 | 90 | 100 | 110 | 125 | 140
+                                    ),
+                                    |el| {
+                                        let custom_lbl: SharedString =
+                                            format!("Custom ({}%)", ws.settings.ui_scale_pct)
+                                                .into();
+                                        el.child(
+                                            div()
+                                                .px_2p5()
+                                                .py_1()
+                                                .rounded(px(RADIUS_CONTROL))
+                                                .bg(soft_tint(p.accent_primary, 0.14))
+                                                .border_1()
+                                                .border_color(solid(p.accent_primary))
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(solid(p.accent_primary))
+                                                .child(custom_lbl),
+                                        )
+                                    },
+                                ),
+                        ),
+                )
+                .child(
+                    v_flex()
+                        .p_3()
+                        .gap_2()
+                        .border_b_1()
+                        .border_color(solid(p.border_subtle))
+                        .child(setting_label(
+                            "Grid Tile Size",
+                            "Controls card, icon, and thumbnail size in Grid view (grid_item_size in config.toml).",
+                            p,
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .children(
+                                    [
+                                        (92u16, "Small (92px)"),
+                                        (116, "Default (116px)"),
+                                        (144, "Large (144px)"),
+                                        (168, "XL (168px)"),
+                                    ]
+                                    .into_iter()
+                                    .map(|(px_size, label)| {
+                                        let id: SharedString =
+                                            format!("grid-size-{px_size}").into();
+                                        choice_pill(
+                                            id,
+                                            label,
+                                            ws.settings.grid_item_size == px_size,
+                                            p,
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.set_grid_item_size(px_size, cx);
+                                            }),
+                                        )
+                                    }),
+                                )
+                                .when(
+                                    !matches!(ws.settings.grid_item_size, 92 | 116 | 144 | 168),
+                                    |el| {
+                                        let custom_lbl: SharedString =
+                                            format!("Custom ({}px)", ws.settings.grid_item_size)
+                                                .into();
+                                        el.child(
+                                            div()
+                                                .px_2p5()
+                                                .py_1()
+                                                .rounded(px(RADIUS_CONTROL))
+                                                .bg(soft_tint(p.accent_primary, 0.14))
+                                                .border_1()
+                                                .border_color(solid(p.accent_primary))
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(solid(p.accent_primary))
+                                                .child(custom_lbl),
+                                        )
+                                    },
+                                ),
+                        ),
+                )
                 // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
                 .child(
                     v_flex()
@@ -870,8 +1289,8 @@ fn render_settings_card(
                             )
                         })
                 }))
-                // File & Folder Icon Style selector (Windows Shell icons)
-                .when(is_windows, |el| el.child(
+                // File & Folder Icon Style selector (Windows Shell icons / Linux Freedesktop icon themes)
+                .child(
                     v_flex()
                         .p_3()
                         .gap_2()
@@ -881,10 +1300,18 @@ fn render_settings_card(
                             "File & Folder Icons",
                             match ws.settings.icon_style {
                                 IconStyle::SystemFiles => {
-                                    "Windows system icons for files (DLL, EXE, PDF, etc.) while keeping TExplorer vector folders."
+                                    if is_windows {
+                                        "System icons for files while keeping TExplorer vector folders."
+                                    } else {
+                                        "Freedesktop icon theme for files (configure icon_theme in config.toml) with vector folders."
+                                    }
                                 }
                                 IconStyle::SystemAll => {
-                                    "Native Windows icons for both files and folders (including custom folder icons)."
+                                    if is_windows {
+                                        "Native Windows icons for both files and folders."
+                                    } else {
+                                        "Freedesktop icon theme for both files and folders (Papirus, Adwaita, Breeze, etc.)."
+                                    }
                                 }
                                 IconStyle::Minimal => {
                                     "Built-in minimalist vector icons for all files and folders."
@@ -907,7 +1334,11 @@ fn render_settings_card(
                                 ))
                                 .child(choice_pill(
                                     "icon-style-sys-all",
-                                    "System (+ Windows Folders)",
+                                    if is_windows {
+                                        "System (+ Windows Folders)"
+                                    } else {
+                                        "System (+ Theme Folders)"
+                                    },
                                     ws.settings.icon_style == IconStyle::SystemAll,
                                     p,
                                     cx.listener(|this, _, _, cx| {
@@ -924,7 +1355,7 @@ fn render_settings_card(
                                     }),
                                 )),
                         ),
-                ))
+                )
                 // Size unit
                 .child(
                     h_flex()

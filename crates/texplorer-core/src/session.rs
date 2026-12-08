@@ -277,6 +277,7 @@ impl AppSession {
 fn sanitize_location(loc: Location) -> Location {
     match loc {
         Location::Home => Location::Home,
+        Location::Trash => Location::Trash,
         Location::Local(path) => {
             if path.is_dir() {
                 return Location::Local(path);

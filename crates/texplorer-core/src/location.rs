@@ -44,6 +44,8 @@ pub enum Location {
     },
     /// Built-in Disk Space Analyzer tool view (Tree-Table, GPU Treemap, Top Files, Extensions).
     DiskAnalyzer,
+    /// Native OS Trash / Recycle Bin view with item restore and permanent purge.
+    Trash,
 }
 
 /// Clickable segment displayed in the pane breadcrumb bar.
@@ -131,6 +133,11 @@ impl Location {
                 SearchScope::Folder(dir) => format!("search://{}?in={}", query, dir.display()),
             },
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
+            Self::Trash => if cfg!(target_os = "windows") {
+                "Recycle Bin".to_string()
+            } else {
+                "Trash".to_string()
+            },
         }
     }
 
@@ -186,6 +193,11 @@ impl Location {
                 }
             }
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
+            Self::Trash => if cfg!(target_os = "windows") {
+                "Recycle Bin".to_string()
+            } else {
+                "Trash".to_string()
+            },
         }
     }
 
@@ -239,6 +251,7 @@ impl Location {
                 SearchScope::Folder(dir) => Some(Self::local(dir)),
             },
             Self::DiskAnalyzer => Some(Self::Home),
+            Self::Trash => Some(Self::Home),
         }
     }
 
@@ -341,6 +354,16 @@ impl Location {
                     target: Self::DiskAnalyzer,
                 });
             }
+            Self::Trash => {
+                out.push(BreadcrumbSegment {
+                    label: if cfg!(target_os = "windows") {
+                        "Recycle Bin".to_string()
+                    } else {
+                        "Trash".to_string()
+                    },
+                    target: Self::Trash,
+                });
+            }
         }
 
         out
@@ -356,6 +379,12 @@ impl Location {
         }
         if trimmed.eq_ignore_ascii_case("home") || trimmed.eq_ignore_ascii_case("this pc") {
             return Some(Self::Home);
+        }
+        if trimmed.eq_ignore_ascii_case("trash")
+            || trimmed.eq_ignore_ascii_case("trash://")
+            || trimmed.eq_ignore_ascii_case("recycle bin")
+        {
+            return Some(Self::Trash);
         }
         if (trimmed.starts_with("smb://") || trimmed.starts_with("SMB://"))
             && let Some(unc) = normalize_smb_share_path(trimmed)
