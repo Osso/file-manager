@@ -89,7 +89,10 @@ pub struct VideoPlayerHandle {
 impl VideoPlayerHandle {
     /// Takes the most recent decoded frame from the single-slot mailbox (preventing queue lag).
     pub fn take_latest_frame(&self) -> Option<VideoFrameSnapshot> {
-        self.latest_frame.lock().ok().and_then(|mut slot| slot.take())
+        self.latest_frame
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
     }
 
     pub fn play(&self) {
@@ -117,7 +120,9 @@ impl VideoPlayerHandle {
     }
 
     pub fn set_volume(&self, volume: f64) {
-        let _ = self.cmd_tx.send(VideoCommand::SetVolume(volume.clamp(0.0, 1.0)));
+        let _ = self
+            .cmd_tx
+            .send(VideoCommand::SetVolume(volume.clamp(0.0, 1.0)));
     }
 
     pub fn stop(&self) {
@@ -212,13 +217,13 @@ mod windows_impl {
         WICBitmapCacheOnLoad, WICBitmapLockRead, WICRect,
     };
     use windows::Win32::Media::MediaFoundation::{
-        CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFMediaEngine,
-        IMFMediaEngineClassFactory, IMFMediaEngineNotify, IMFMediaEngineNotify_Impl,
-        MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY,
-        MF_MEDIA_ENGINE_EVENT_CANPLAYTHROUGH, MF_MEDIA_ENGINE_EVENT_ENDED,
-        MF_MEDIA_ENGINE_EVENT_ERROR, MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA,
-        MF_MEDIA_ENGINE_EVENT_SEEKED, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_VERSION,
-        MFCreateAttributes, MFSTARTUP_NOSOCKET, MFShutdown, MFStartup,
+        CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFMediaEngine, IMFMediaEngineClassFactory,
+        IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, MF_MEDIA_ENGINE_CALLBACK,
+        MF_MEDIA_ENGINE_EVENT, MF_MEDIA_ENGINE_EVENT_CANPLAY, MF_MEDIA_ENGINE_EVENT_CANPLAYTHROUGH,
+        MF_MEDIA_ENGINE_EVENT_ENDED, MF_MEDIA_ENGINE_EVENT_ERROR,
+        MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA, MF_MEDIA_ENGINE_EVENT_SEEKED,
+        MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_VERSION, MFCreateAttributes, MFSTARTUP_NOSOCKET,
+        MFShutdown, MFStartup,
     };
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -305,9 +310,14 @@ mod windows_impl {
         std::thread::Builder::new()
             .name("texplorer-video".to_string())
             .spawn(move || {
-                if let Err(err) =
-                    run_mf_worker(path, options, cmd_rx, worker_frame, worker_stopped, &on_notify)
-                {
+                if let Err(err) = run_mf_worker(
+                    path,
+                    options,
+                    cmd_rx,
+                    worker_frame,
+                    worker_stopped,
+                    &on_notify,
+                ) {
                     on_notify(VideoNotify::Error(err));
                 }
             })
@@ -431,7 +441,9 @@ mod windows_impl {
         let mf_res = unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) };
         if let Err(err) = mf_res {
             unsafe { CoUninitialize() };
-            return Err(format!("Failed to initialize Windows Media Foundation: {err}"));
+            return Err(format!(
+                "Failed to initialize Windows Media Foundation: {err}"
+            ));
         }
 
         let run_result = run_mf_loop(path, options, cmd_rx, latest_frame, stopped, on_notify);
@@ -830,7 +842,12 @@ mod linux_impl {
         Ok((w, h, dur))
     }
 
-    fn decode_single_frame(path: &Path, pos_secs: f64, out_w: u32, out_h: u32) -> Result<Vec<u8>, String> {
+    fn decode_single_frame(
+        path: &Path,
+        pos_secs: f64,
+        out_w: u32,
+        out_h: u32,
+    ) -> Result<Vec<u8>, String> {
         let scale_arg = format!("scale={out_w}:{out_h}");
         let pos_arg = format!("{:.3}", pos_secs.max(0.0));
         let out = Command::new("ffmpeg")
@@ -859,21 +876,18 @@ mod linux_impl {
         Ok(buf)
     }
 
-    fn spawn_stream_decoder(path: &Path, start_secs: f64, out_w: u32, out_h: u32) -> Result<Child, String> {
+    fn spawn_stream_decoder(
+        path: &Path,
+        start_secs: f64,
+        out_w: u32,
+        out_h: u32,
+    ) -> Result<Child, String> {
         let vf = format!("fps={PLAYBACK_FPS},scale={out_w}:{out_h}");
         let pos_arg = format!("{:.3}", start_secs.max(0.0));
         Command::new("ffmpeg")
             .args(["-v", "error", "-ss", &pos_arg, "-i"])
             .arg(path)
-            .args([
-                "-vf",
-                &vf,
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "bgra",
-                "pipe:1",
-            ])
+            .args(["-vf", &vf, "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

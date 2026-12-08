@@ -20,7 +20,9 @@ use gpui_kit::{
         resizable::{resizable_panel, v_resizable},
         v_flex,
     },
-    div, fill, outline, point, prelude::*, px, relative, uniform_list,
+    div, fill, outline, point,
+    prelude::*,
+    px, relative, uniform_list,
 };
 use texplorer_core::{PaneSide, SizeUnit, VolumeInfo};
 use texplorer_disk::{
@@ -235,8 +237,12 @@ pub fn render_disk_analyzer(
         .bg(p.canvas_bg())
         .overflow_hidden()
         .child(render_target_toolbar(ws, p, cx))
-        .when(da.scanning, |el| el.child(render_scan_progress_bar(ws, p, unit)))
-        .when(da.tree.is_some(), |el| el.child(render_subtab_action_bar(ws, p, cx)))
+        .when(da.scanning, |el| {
+            el.child(render_scan_progress_bar(ws, p, unit))
+        })
+        .when(da.tree.is_some(), |el| {
+            el.child(render_subtab_action_bar(ws, p, cx))
+        })
         .when_some(da.confirm_trash.clone(), |el, confirm| {
             el.child(render_trash_confirm_bar(confirm, da.trashing, p, unit, cx))
         })
@@ -248,7 +254,9 @@ pub fn render_disk_analyzer(
                 .overflow_hidden()
                 .child(render_main_body(ws, p, cx)),
         )
-        .when(da.tree.is_some(), |el| el.child(render_summary_footer(ws, p, unit, cx)))
+        .when(da.tree.is_some(), |el| {
+            el.child(render_summary_footer(ws, p, unit, cx))
+        })
 }
 
 fn render_target_toolbar(
@@ -434,11 +442,7 @@ fn target_chip(
         .child(label.into())
 }
 
-fn render_scan_progress_bar(
-    ws: &Workspace,
-    p: Palette,
-    unit: SizeUnit,
-) -> impl IntoElement {
+fn render_scan_progress_bar(ws: &Workspace, p: Palette, unit: SizeUnit) -> impl IntoElement {
     let prog = ws.disk_analyzer.progress.as_ref();
     let engine_label = prog.map(|pr| pr.engine.label()).unwrap_or("Scanning");
     let stats_line: SharedString = if let Some(pr) = prog {
@@ -574,7 +578,13 @@ fn render_subtab_action_bar(
                         this.set_disk_analyzer_tab(DiskAnalyzerTab::Extensions, cx);
                     }),
                 ))
-                .child(div().w(px(1.)).h(px(16.)).mx_0p5().bg(solid(p.border_subtle)))
+                .child(
+                    div()
+                        .w(px(1.))
+                        .h(px(16.))
+                        .mx_0p5()
+                        .bg(solid(p.border_subtle)),
+                )
                 // Single-border inline filter input (zero double borders)
                 .child(
                     h_flex()
@@ -786,41 +796,47 @@ fn render_subtab_action_bar(
                     )
                 })
                 .when(active_tab == DiskAnalyzerTab::Tree, |el| {
-                    el.child(div().w(px(1.)).h(px(16.)).mx_0p5().bg(solid(p.border_subtle)))
-                        .child(
-                            h_flex()
-                                .id("da-toggle-treemap")
-                                .h(px(26.))
-                                .px_2()
-                                .gap_1()
-                                .items_center()
-                                .rounded(px(RADIUS_CONTROL))
-                                .cursor_pointer()
-                                .bg(if show_treemap {
-                                    soft_tint(p.accent_primary, 0.16)
+                    el.child(
+                        div()
+                            .w(px(1.))
+                            .h(px(16.))
+                            .mx_0p5()
+                            .bg(solid(p.border_subtle)),
+                    )
+                    .child(
+                        h_flex()
+                            .id("da-toggle-treemap")
+                            .h(px(26.))
+                            .px_2()
+                            .gap_1()
+                            .items_center()
+                            .rounded(px(RADIUS_CONTROL))
+                            .cursor_pointer()
+                            .bg(if show_treemap {
+                                soft_tint(p.accent_primary, 0.16)
+                            } else {
+                                gpui_kit::transparent_black()
+                            })
+                            .text_xs()
+                            .font_medium()
+                            .text_color(if show_treemap {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_muted)
+                            })
+                            .hover(move |s| {
+                                if show_treemap {
+                                    s
                                 } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .text_xs()
-                                .font_medium()
-                                .text_color(if show_treemap {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_muted)
-                                })
-                                .hover(move |s| {
-                                    if show_treemap {
-                                        s
-                                    } else {
-                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                                    }
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_disk_treemap(cx);
-                                }))
-                                .child(Icon::new(LucideIcon::LayoutGrid).xsmall())
-                                .child("Treemap"),
-                        )
+                                    s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                                }
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_disk_treemap(cx);
+                            }))
+                            .child(Icon::new(LucideIcon::LayoutGrid).xsmall())
+                            .child("Treemap"),
+                    )
                 }),
         )
 }
@@ -980,11 +996,7 @@ fn render_trash_confirm_bar(
         )
 }
 
-fn render_main_body(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+fn render_main_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let da = &ws.disk_analyzer;
 
     if let Some(err) = &da.error
@@ -1058,11 +1070,7 @@ fn render_main_body(
     }
 }
 
-fn render_empty_state(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let scanning = ws.disk_analyzer.scanning;
     v_flex()
         .size_full()
@@ -1142,11 +1150,7 @@ fn render_empty_state(
 // Virtualized Tree-Table View
 // ================================================================================================
 
-fn render_tree_table(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+fn render_tree_table(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let da = &ws.disk_analyzer;
     let row_count = da.visible_rows.len();
     let show_volume_cols = da.tree.as_ref().is_some_and(|tree| {
@@ -1438,15 +1442,10 @@ fn render_tree_rows(
             let is_denied = node.is_access_denied();
             let is_symlink = node.is_symlink();
             let is_dir = node.is_dir();
-            let disk_capacity = resolve_node_capacity(
-                scan_target,
-                tree,
-                volumes,
-                node_id,
-                &node.name,
-                node.parent,
-            );
-            let is_single_vol_root = !is_multi_root && node_id == root_id && disk_capacity.is_some();
+            let disk_capacity =
+                resolve_node_capacity(scan_target, tree, volumes, node_id, &node.name, node.parent);
+            let is_single_vol_root =
+                !is_multi_root && node_id == root_id && disk_capacity.is_some();
 
             let (icon_el, icon_color) = if is_multi_root && node_id == root_id {
                 (Icon::new(LucideIcon::Monitor), p.accent_primary)
@@ -1522,13 +1521,7 @@ fn render_tree_rows(
                     .border_b_1()
                     .border_color(p.border_cut())
                     .cursor_pointer()
-                    .hover(move |s| {
-                        if is_selected {
-                            s
-                        } else {
-                            s.bg(p.hover_bg())
-                        }
-                    })
+                    .hover(move |s| if is_selected { s } else { s.bg(p.hover_bg()) })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.set_disk_list_hovered(Some(node_id), cx);
@@ -1767,8 +1760,8 @@ fn render_treemap_pane(
         .treemap_root
         .filter(|&id| tree.get(id).is_some_and(|n| !n.removed))
         .unwrap_or(tree.root);
-    let can_go_up = treemap_root != tree.root
-        && tree.get(treemap_root).and_then(|n| n.parent).is_some();
+    let can_go_up =
+        treemap_root != tree.root && tree.get(treemap_root).and_then(|n| n.parent).is_some();
 
     let mut crumbs: Vec<(NodeId, SharedString)> = Vec::new();
     let mut cursor = Some(treemap_root);
@@ -1791,8 +1784,8 @@ fn render_treemap_pane(
         .filter(|&hid| hid != treemap_root);
     let hover_from_list = da.treemap_hovered.is_none() && active_hover.is_some();
 
-    let hover_info: Option<(Option<SharedString>, SharedString, SharedString)> =
-        active_hover.and_then(|hid| {
+    let hover_info: Option<(Option<SharedString>, SharedString, SharedString)> = active_hover
+        .and_then(|hid| {
             let node = tree.get(hid)?;
             let parent_prefix = tree.full_path(hid).and_then(|fp| {
                 let parent = fp.parent()?;
@@ -1911,75 +1904,79 @@ fn render_treemap_pane(
                         .when(!has_hover_info, |r| r.flex_shrink_0())
                         .items_center()
                         .gap_2()
-                        .child(if let Some((parent_prefix, item_name, size_pct)) = hover_info {
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .justify_end()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .justify_end()
-                                        .items_center()
-                                        .overflow_hidden()
-                                        .when_some(parent_prefix, |row, prefix| {
-                                            row.child(
+                        .child(
+                            if let Some((parent_prefix, item_name, size_pct)) = hover_info {
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .justify_end()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        h_flex()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .justify_end()
+                                            .items_center()
+                                            .overflow_hidden()
+                                            .when_some(parent_prefix, |row, prefix| {
+                                                row.child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .flex_shrink(1.0)
+                                                        .truncate()
+                                                        .text_xs()
+                                                        .text_color(solid(p.text_muted))
+                                                        .child(prefix),
+                                                )
+                                            })
+                                            .child(
                                                 div()
-                                                    .min_w_0()
-                                                    .flex_shrink(1.0)
+                                                    .flex_shrink_0()
+                                                    .max_w(px(320.))
                                                     .truncate()
                                                     .text_xs()
-                                                    .text_color(solid(p.text_muted))
-                                                    .child(prefix),
-                                            )
-                                        })
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .max_w(px(320.))
-                                                .truncate()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(solid(p.text_primary))
-                                                .child(item_name),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(solid(p.accent_primary))
-                                        .child(size_pct),
-                                )
-                                .into_any_element()
-                        } else {
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .children(TREEMAP_LEGEND_ITEMS.into_iter().map(|(label, color)| {
-                                    h_flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .w(px(7.))
-                                                .h(px(7.))
-                                                .rounded(px(2.))
-                                                .bg(solid(color)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(solid(p.text_muted))
-                                                .child(label),
-                                        )
-                                }))
-                                .into_any_element()
-                        })
+                                                    .font_medium()
+                                                    .text_color(solid(p.text_primary))
+                                                    .child(item_name),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .text_color(solid(p.accent_primary))
+                                            .child(size_pct),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .children(TREEMAP_LEGEND_ITEMS.into_iter().map(
+                                        |(label, color)| {
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .w(px(7.))
+                                                        .h(px(7.))
+                                                        .rounded(px(2.))
+                                                        .bg(solid(color)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(solid(p.text_muted))
+                                                        .child(label),
+                                                )
+                                        },
+                                    ))
+                                    .into_any_element()
+                            },
+                        )
                         .child(
                             Button::new("da-tm-hide-btn")
                                 .with_size(Size::XSmall)
@@ -2103,12 +2100,8 @@ fn render_treemap_pane(
                                                 }],
                                             )
                                         };
-                                        let line = text_sys.shape_line(
-                                            full_text,
-                                            font_size,
-                                            &runs,
-                                            None,
-                                        );
+                                        let line =
+                                            text_sys.shape_line(full_text, font_size, &runs, None);
                                         Some(ShapedFolderHeader {
                                             x: hdr.x,
                                             y: hdr.y,
@@ -2202,7 +2195,11 @@ fn render_treemap_pane(
 
                             // 3. Leaf tiles inset 0.5px for razor-sharp 1px seams
                             for tile in &cache.layout.leaves {
-                                let inset = if tile.w > 4.0 && tile.h > 4.0 { 0.5 } else { 0.0 };
+                                let inset = if tile.w > 4.0 && tile.h > 4.0 {
+                                    0.5
+                                } else {
+                                    0.0
+                                };
                                 let tw = (tile.w - inset * 2.0).max(1.0);
                                 let th = (tile.h - inset * 2.0).max(1.0);
                                 let rect = Bounds {
@@ -2236,8 +2233,9 @@ fn render_treemap_pane(
                             // 5. Selected node highlight
                             if let Some(sel_id) = selected_node
                                 && sel_id != treemap_root
-                                && let Some(sel) =
-                                    cache.layout.highlight_rect_for_node(&tree_for_paint, sel_id)
+                                && let Some(sel) = cache
+                                    .layout
+                                    .highlight_rect_for_node(&tree_for_paint, sel_id)
                             {
                                 let rect = Bounds {
                                     origin: point(px(ox + sel.x), px(oy + sel.y)),
@@ -2258,8 +2256,9 @@ fn render_treemap_pane(
 
                             // 6. Hovered node highlight
                             if let Some(hov_id) = hovered_node
-                                && let Some(hov) =
-                                    cache.layout.highlight_rect_for_node(&tree_for_paint, hov_id)
+                                && let Some(hov) = cache
+                                    .layout
+                                    .highlight_rect_for_node(&tree_for_paint, hov_id)
                             {
                                 let rect = Bounds {
                                     origin: point(px(ox + hov.x), px(oy + hov.y)),
@@ -2864,7 +2863,11 @@ fn format_count(n: u64) -> String {
 }
 
 fn format_parent_prefix(parent: &str) -> String {
-    let sep = if cfg!(target_os = "windows") { '\\' } else { '/' };
+    let sep = if cfg!(target_os = "windows") {
+        '\\'
+    } else {
+        '/'
+    };
     let trimmed = parent.trim_end_matches(['\\', '/']);
     let with_sep = if trimmed.is_empty() {
         sep.to_string()
@@ -2876,7 +2879,10 @@ fn format_parent_prefix(parent: &str) -> String {
         return with_sep;
     }
 
-    let parts: Vec<&str> = trimmed.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
+    let parts: Vec<&str> = trimmed
+        .split(['\\', '/'])
+        .filter(|s| !s.is_empty())
+        .collect();
     if parts.len() <= 4 {
         return with_sep;
     }
@@ -2912,20 +2918,15 @@ mod tests {
 
     #[test]
     fn resolve_node_capacity_multi_root_sums_scanned_drives_and_skips_subfolders() {
-        let mut tree = DiskTree::new_root(
-            "This PC",
-            PathBuf::new(),
-            true,
-            ScanEngineKind::Hybrid,
-        );
+        let mut tree = DiskTree::new_root("This PC", PathBuf::new(), true, ScanEngineKind::Hybrid);
         let c_id = tree.add_node(tree.root, "C:\\", 0, 0, 0, NodeFlags::DIR);
         let e_id = tree.add_node(tree.root, "E:\\", 0, 0, 0, NodeFlags::DIR);
         let users_id = tree.add_node(c_id, "Users", 0, 0, 0, NodeFlags::DIR);
 
         let volumes = vec![
-            sample_volume("C", 1000, 600), // 400 GB used / 1000 GB total
+            sample_volume("C", 1000, 600),  // 400 GB used / 1000 GB total
             sample_volume("E", 2000, 1200), // 800 GB used / 2000 GB total
-            sample_volume("Z", 500, 100), // not in tree — must not inflate This PC total
+            sample_volume("Z", 500, 100),   // not in tree — must not inflate This PC total
         ];
         let target = DiskScanTarget::AllFixedDrives;
 
@@ -2936,14 +2937,7 @@ mod tests {
             &volumes,
         ));
         assert_eq!(
-            resolve_node_capacity(
-                Some(&target),
-                &tree,
-                &volumes,
-                tree.root,
-                "This PC",
-                None,
-            ),
+            resolve_node_capacity(Some(&target), &tree, &volumes, tree.root, "This PC", None,),
             Some((1_200_000_000_000, 3_000_000_000_000))
         );
 

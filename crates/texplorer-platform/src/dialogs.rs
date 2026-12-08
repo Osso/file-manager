@@ -6,7 +6,10 @@
 use std::path::{Path, PathBuf};
 
 /// Opens a native folder selection dialog and returns the chosen directory (`Ok(None)` if canceled).
-pub fn pick_folder_dialog(title: &str, initial_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+pub fn pick_folder_dialog(
+    title: &str,
+    initial_dir: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
     #[cfg(target_os = "windows")]
     {
         imp::pick_folder(title, initial_dir)

@@ -146,7 +146,13 @@ pub fn run_custom_script(
         .collect::<Vec<_>>()
         .join("\n");
 
-    let mut cmd = build_os_script_command(cmd_str, &args, &resolved_dir, script.terminal, terminal_command);
+    let mut cmd = build_os_script_command(
+        cmd_str,
+        &args,
+        &resolved_dir,
+        script.terminal,
+        terminal_command,
+    );
     cmd.current_dir(&resolved_dir)
         .env("TEXPLORER_DIR", &resolved_dir)
         .env("TEXPLORER_COUNT", selected_paths.len().to_string())
@@ -176,7 +182,10 @@ fn build_os_script_command(
 
         if in_terminal {
             let term = terminal_command.trim();
-            let mut c = if term.eq_ignore_ascii_case("wt.exe") || term.eq_ignore_ascii_case("wt") || term.is_empty() {
+            let mut c = if term.eq_ignore_ascii_case("wt.exe")
+                || term.eq_ignore_ascii_case("wt")
+                || term.is_empty()
+            {
                 let mut wt = Command::new("cmd.exe");
                 wt.arg("/K");
                 wt
@@ -184,7 +193,14 @@ fn build_os_script_command(
                 Command::new(term)
             };
             if lower.ends_with(".ps1") {
-                c.args(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", command]);
+                c.args([
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    command,
+                ]);
             } else {
                 c.arg(command);
             }
@@ -259,10 +275,16 @@ mod tests {
     #[test]
     fn expands_script_placeholders_and_appends_selection_by_default() {
         let dir = PathBuf::from("/tmp/work");
-        let files = vec![PathBuf::from("/tmp/work/a.png"), PathBuf::from("/tmp/work/b.png")];
+        let files = vec![
+            PathBuf::from("/tmp/work/a.png"),
+            PathBuf::from("/tmp/work/b.png"),
+        ];
 
         let default_args = build_script_args(&["-o".to_string(), "4".to_string()], &dir, &files);
-        assert_eq!(default_args, vec!["-o", "4", "/tmp/work/a.png", "/tmp/work/b.png"]);
+        assert_eq!(
+            default_args,
+            vec!["-o", "4", "/tmp/work/a.png", "/tmp/work/b.png"]
+        );
 
         let explicit_args = build_script_args(
             &[

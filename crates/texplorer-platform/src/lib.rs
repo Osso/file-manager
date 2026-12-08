@@ -72,8 +72,8 @@ pub use video_player::{
     fit_video_dimensions, spawn_video_player,
 };
 pub use volumes::{
-    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes,
-    list_wsl_distros, unlock_and_mount_luks,
+    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes, list_wsl_distros,
+    unlock_and_mount_luks,
 };
 pub use watcher::{DirectoryWatcher, WatchEvent};
 pub use win_e_hook::{

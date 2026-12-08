@@ -50,9 +50,7 @@ pub fn execute_search(
     };
 
     // 1. Instant path: query read-only NTFS MFT + USN Index Service via Named Pipe (< 10 ms).
-    if use_mft_service
-        && let Ok(resp) = search_via_service(raw_query, scope_str.clone(), limit)
-    {
+    if use_mft_service && let Ok(resp) = search_via_service(raw_query, scope_str.clone(), limit) {
         let entries = resp.hits.into_iter().map(search_hit_to_entry).collect();
         return Ok(SearchOutcome {
             entries,
@@ -127,7 +125,11 @@ fn parallel_fallback_search(
     let roots = resolve_fallback_roots(scope);
     let scope_lower = match scope {
         SearchScope::Global => None,
-        SearchScope::Folder(dir) => Some(dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase()),
+        SearchScope::Folder(dir) => Some(
+            dir.to_string_lossy()
+                .replace('/', "\\")
+                .to_ascii_lowercase(),
+        ),
     };
 
     let collect_cap = (limit * 2).min(4_000);
@@ -190,7 +192,11 @@ fn parallel_fallback_search(
     ranked.sort_by(|(ra, a), (rb, b)| {
         ra.cmp(rb)
             .then_with(|| a.name.len().cmp(&b.name.len()))
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+            .then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            })
     });
     ranked.truncate(limit);
 
@@ -284,11 +290,11 @@ fn check_and_record(
         return;
     }
 
-    if scope_lower.is_some()
-        || !query.path_filters.is_empty()
-        || !query.exclude_terms.is_empty()
-    {
-        let full_lower = path.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    if scope_lower.is_some() || !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
+        let full_lower = path
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_ascii_lowercase();
         if !query.matches_full_path(&full_lower, scope_lower) {
             return;
         }
@@ -432,7 +438,8 @@ mod tests {
 
     #[test]
     fn fallback_search_filters_by_extension_and_size() {
-        let root = std::env::temp_dir().join(format!("texplorer_search_test_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("texplorer_search_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let sub = root.join("nested");
         std::fs::create_dir_all(&sub).unwrap();

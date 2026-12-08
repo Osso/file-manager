@@ -23,7 +23,11 @@ pub enum GridDisplayRow {
 }
 
 /// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode.
-pub fn entry_group_bucket(entry: &FileEntry, group_by: GroupBy, now_secs: i64) -> (u8, &'static str) {
+pub fn entry_group_bucket(
+    entry: &FileEntry,
+    group_by: GroupBy,
+    now_secs: i64,
+) -> (u8, &'static str) {
     match group_by {
         GroupBy::None => (0, ""),
         GroupBy::Type => match entry.kind {
@@ -176,7 +180,12 @@ impl SelectionSet {
     /// Jumps to the first (`to_end = false`) or last (`to_end = true`) item in the list.
     /// When `extend` is `true` (e.g. `Ctrl+Shift+Down` / `Ctrl+Shift+Up` / `Shift+End` / `Shift+Home`),
     /// selects every item between the current anchor/cursor and that boundary.
-    pub fn select_to_boundary(&mut self, to_end: bool, total: usize, extend: bool) -> Option<usize> {
+    pub fn select_to_boundary(
+        &mut self,
+        to_end: bool,
+        total: usize,
+        extend: bool,
+    ) -> Option<usize> {
         if total == 0 {
             self.clear();
             return None;
@@ -352,9 +361,7 @@ impl PaneModel {
     pub fn go_up(&mut self) -> Option<Location> {
         let parent = self.location.parent()?;
         let previous_name = match &self.location {
-            Location::Local(p) => p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned()),
+            Location::Local(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
             _ => None,
         };
         if self.navigate_to(parent.clone()) {
@@ -379,11 +386,10 @@ impl PaneModel {
         self.rebuild_filter();
 
         if let Some(target_name) = self.pending_select_name.take()
-            && let Some(visible_idx) = self.filtered_indices.iter().position(|&idx| {
-                self.entries[idx]
-                    .name
-                    .eq_ignore_ascii_case(&target_name)
-            })
+            && let Some(visible_idx) = self
+                .filtered_indices
+                .iter()
+                .position(|&idx| self.entries[idx].name.eq_ignore_ascii_case(&target_name))
         {
             self.selection.select_only(visible_idx);
         }
@@ -706,7 +712,10 @@ mod tests {
         assert!(sel.contains(1));
 
         sel.select_range(4, false);
-        assert_eq!(sel.selected.iter().copied().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+        assert_eq!(
+            sel.selected.iter().copied().collect::<Vec<_>>(),
+            vec![1, 2, 3, 4]
+        );
 
         sel.toggle(2);
         assert!(!sel.contains(2));
@@ -747,7 +756,10 @@ mod tests {
 
         assert!(tab.toggle_split());
         assert!(tab.split_enabled);
-        assert_eq!(tab.pane(PaneSide::Right).location, Location::local(r"X:\Projects"));
+        assert_eq!(
+            tab.pane(PaneSide::Right).location,
+            Location::local(r"X:\Projects")
+        );
     }
 
     #[test]

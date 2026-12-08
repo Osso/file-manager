@@ -8,7 +8,9 @@ use gpui_kit::{
         input::Input,
         v_flex,
     },
-    div, prelude::*, px,
+    div,
+    prelude::*,
+    px,
 };
 use texplorer_core::{GroupBy, Location, PaneSide, ViewMode};
 
@@ -132,11 +134,9 @@ pub fn render_pane(
                     }
                 }),
             )
-            .on_scroll(cx.listener(
-                move |this, ev: &ScrollEvent, window, cx| {
-                    this.scroll_pane_breadcrumbs(side, ev, window, cx);
-                },
-            ))
+            .on_scroll(cx.listener(move |this, ev: &ScrollEvent, window, cx| {
+                this.scroll_pane_breadcrumbs(side, ev, window, cx);
+            }))
             // Horizontally scrollable breadcrumb viewport: starts pinned to the rightmost/current
             // folder on navigation (clamped to 0 when the path fits), and lets the user scroll
             // smoothly left/right with the mouse wheel while hovering the address bar.
@@ -149,12 +149,10 @@ pub fn render_pane(
                     .track_scroll(&pane_ui.crumb_scroll)
                     .items_center()
                     .gap_0p5()
-                    .on_scroll(cx.listener(
-                        move |this, _: &ScrollEvent, _, cx| {
-                            this.unpin_pane_breadcrumbs(side);
-                            cx.stop_propagation();
-                        },
-                    ))
+                    .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
+                        this.unpin_pane_breadcrumbs(side);
+                        cx.stop_propagation();
+                    }))
                     .children(crumbs.into_iter().enumerate().map(|(i, seg)| {
                         let is_last = i == last_idx;
                         let target = seg.target;
@@ -192,8 +190,7 @@ pub fn render_pane(
                                         solid(p.text_secondary)
                                     })
                                     .hover(move |s| {
-                                        s.bg(solid(p.bg_hover))
-                                            .text_color(solid(p.text_primary))
+                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
                                     })
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -519,7 +516,14 @@ pub fn render_pane(
                 }),
         )
         // Main scrollable / virtualized body
-        .child(div().flex_1().min_h_0().w_full().overflow_hidden().child(body))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_hidden()
+                .child(body),
+        )
         // Compact inline pane footer (only for directory views or error states)
         .when(!is_special_view || pane_error.is_some(), |el| {
             let summary: SharedString = if let Some(err) = pane_error {

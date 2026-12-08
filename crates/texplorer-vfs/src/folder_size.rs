@@ -119,7 +119,8 @@ mod tests {
 
     #[test]
     fn computes_recursive_folder_sizes_in_fallback_mode() {
-        let root = std::env::temp_dir().join(format!("texplorer_fsize_test_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("texplorer_fsize_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir_a = root.join("A");
         let dir_a_sub = dir_a.join("Sub");

@@ -401,9 +401,7 @@ pub fn color_for_node(tree: &DiskTree, id: NodeId) -> u32 {
     };
     if node.is_dir() {
         let hash = fnv1a_hash(node.name.as_bytes());
-        const DIR_PALETTE: [u32; 6] = [
-            0x2d4a66, 0x3b3f6b, 0x26544d, 0x5c4632, 0x4b3863, 0x3f4c59,
-        ];
+        const DIR_PALETTE: [u32; 6] = [0x2d4a66, 0x3b3f6b, 0x26544d, 0x5c4632, 0x4b3863, 0x3f4c59];
         return DIR_PALETTE[(hash as usize) % DIR_PALETTE.len()];
     }
     let ext = tree.ext_str(id);

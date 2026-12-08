@@ -353,8 +353,20 @@ mod tests {
     fn decodes_synthetic_usn_v2_stream() {
         let mut buf = Vec::new();
         buf.extend_from_slice(&9999i64.to_le_bytes());
-        buf.extend_from_slice(&build_usn_v2_record(100, 5, USN_REASON_FILE_CREATE, 0, "hello.rs"));
-        buf.extend_from_slice(&build_usn_v2_record(101, 5, USN_REASON_FILE_DELETE, 0, "old.rs"));
+        buf.extend_from_slice(&build_usn_v2_record(
+            100,
+            5,
+            USN_REASON_FILE_CREATE,
+            0,
+            "hello.rs",
+        ));
+        buf.extend_from_slice(&build_usn_v2_record(
+            101,
+            5,
+            USN_REASON_FILE_DELETE,
+            0,
+            "old.rs",
+        ));
 
         let (next_usn, deltas) = decode_usn_buffer(&buf).unwrap();
         assert_eq!(next_usn, 9999);

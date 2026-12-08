@@ -27,10 +27,7 @@ pub enum Location {
         inner_path: String,
     },
     /// Virtual search results view.
-    Search {
-        query: String,
-        scope: SearchScope,
-    },
+    Search { query: String, scope: SearchScope },
     /// Built-in Disk Space Analyzer tool view (Tree-Table, GPU Treemap, Top Files, Extensions).
     DiskAnalyzer,
     /// Native OS Trash / Recycle Bin view with item restore and permanent purge.
@@ -78,7 +75,11 @@ impl Location {
                 if inner_path.is_empty() {
                     archive_path.to_string_lossy().into_owned()
                 } else if cfg!(target_os = "windows") {
-                    format!("{}\\{}", archive_path.display(), inner_path.replace('/', "\\"))
+                    format!(
+                        "{}\\{}",
+                        archive_path.display(),
+                        inner_path.replace('/', "\\")
+                    )
                 } else {
                     format!("{}/{}", archive_path.display(), inner_path)
                 }
@@ -88,11 +89,13 @@ impl Location {
                 SearchScope::Folder(dir) => format!("search://{}?in={}", query, dir.display()),
             },
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
-            Self::Trash => if cfg!(target_os = "windows") {
-                "Recycle Bin".to_string()
-            } else {
-                "Trash".to_string()
-            },
+            Self::Trash => {
+                if cfg!(target_os = "windows") {
+                    "Recycle Bin".to_string()
+                } else {
+                    "Trash".to_string()
+                }
+            }
         }
     }
 
@@ -137,11 +140,13 @@ impl Location {
                 }
             }
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
-            Self::Trash => if cfg!(target_os = "windows") {
-                "Recycle Bin".to_string()
-            } else {
-                "Trash".to_string()
-            },
+            Self::Trash => {
+                if cfg!(target_os = "windows") {
+                    "Recycle Bin".to_string()
+                } else {
+                    "Trash".to_string()
+                }
+            }
         }
     }
 
@@ -163,10 +168,7 @@ impl Location {
                 inner_path,
             } => {
                 if inner_path.is_empty() {
-                    archive_path
-                        .parent()
-                        .map(Self::local)
-                        .or(Some(Self::Home))
+                    archive_path.parent().map(Self::local).or(Some(Self::Home))
                 } else if let Some((head, _)) = inner_path.rsplit_once('/') {
                     Some(Self::archive(archive_path.clone(), head))
                 } else {
@@ -370,7 +372,9 @@ fn expand_path_shortcuts(input: &str) -> String {
     if (input == "~" || input.starts_with("~/") || input.starts_with("~\\"))
         && let Some(home) = dirs::home_dir()
     {
-        let suffix = input.trim_start_matches('~').trim_start_matches(['/', '\\']);
+        let suffix = input
+            .trim_start_matches('~')
+            .trim_start_matches(['/', '\\']);
         return if suffix.is_empty() {
             home.to_string_lossy().into_owned()
         } else {
@@ -449,10 +453,7 @@ mod tests {
             assert_eq!(crumbs[3].label, "TExplorer");
 
             assert_eq!(loc.parent(), Some(Location::local(r"X:\Projects")));
-            assert_eq!(
-                Location::local(r"X:\").parent(),
-                Some(Location::Home)
-            );
+            assert_eq!(Location::local(r"X:\").parent(), Some(Location::Home));
         }
         #[cfg(not(target_os = "windows"))]
         {

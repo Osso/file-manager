@@ -471,7 +471,12 @@ mod tests {
         let names: Vec<&str> = items.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             names,
-            vec!["newest_file.zip", "mid_folder", "old_folder", "oldest_file.txt"]
+            vec![
+                "newest_file.zip",
+                "mid_folder",
+                "old_folder",
+                "oldest_file.txt"
+            ]
         );
 
         // Ascending mixes oldest first too.
@@ -481,7 +486,12 @@ mod tests {
         let asc_names: Vec<&str> = items.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             asc_names,
-            vec!["oldest_file.txt", "old_folder", "mid_folder", "newest_file.zip"]
+            vec![
+                "oldest_file.txt",
+                "old_folder",
+                "mid_folder",
+                "newest_file.zip"
+            ]
         );
     }
 }

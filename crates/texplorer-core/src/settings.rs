@@ -613,8 +613,13 @@ impl AppSettings {
         if let Ok(raw) = std::fs::read_to_string(&toml_path) {
             match parse_config_toml(&raw) {
                 Ok(settings) => {
-                    let (effective_colors, theme_mode_override, theme_name, resolved_theme_path, theme_err) =
-                        resolve_effective_colors(&settings, &dir);
+                    let (
+                        effective_colors,
+                        theme_mode_override,
+                        theme_name,
+                        resolved_theme_path,
+                        theme_err,
+                    ) = resolve_effective_colors(&settings, &dir);
                     return ConfigLoadResult {
                         settings,
                         effective_colors,
@@ -646,8 +651,13 @@ impl AppSettings {
                 let (mut parsed, _) = Self::parse_with_migration(&raw);
                 parsed.clamp_values();
                 let _ = parsed.save();
-                let (effective_colors, theme_mode_override, theme_name, resolved_theme_path, theme_err) =
-                    resolve_effective_colors(&parsed, &dir);
+                let (
+                    effective_colors,
+                    theme_mode_override,
+                    theme_name,
+                    resolved_theme_path,
+                    theme_err,
+                ) = resolve_effective_colors(&parsed, &dir);
                 return ConfigLoadResult {
                     settings: parsed,
                     effective_colors,
@@ -767,7 +777,9 @@ impl AppSettings {
         let mut out = Vec::with_capacity(available.len());
         for &kind in &self.quick_access_order {
             if let Some(folder) = available.iter().find(|f| f.kind == kind)
-                && !out.iter().any(|existing: &KnownFolder| existing.kind == kind)
+                && !out
+                    .iter()
+                    .any(|existing: &KnownFolder| existing.kind == kind)
             {
                 out.push(folder.clone());
             }
@@ -976,7 +988,6 @@ impl AppSettings {
         self.pinned_folders.insert(to_idx, item);
         true
     }
-
 }
 
 #[cfg(test)]

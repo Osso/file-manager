@@ -18,9 +18,8 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
         FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_DIRECTORY,
         FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY,
         FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, FIND_FIRST_EX_LARGE_FETCH,
-        FindClose, FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW,
-        WIN32_FIND_DATAW,
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM, FIND_FIRST_EX_LARGE_FETCH, FindClose,
+        FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW, WIN32_FIND_DATAW,
     };
 
     // Normalize the parent directory once rather than re-normalizing every child path (100k+ files).
@@ -31,10 +30,7 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
         pattern_os.push("\\");
     }
     pattern_os.push("*");
-    let wide_pattern: Vec<u16> = pattern_os
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let wide_pattern: Vec<u16> = pattern_os.encode_wide().chain(std::iter::once(0)).collect();
 
     let mut data: WIN32_FIND_DATAW = unsafe { std::mem::zeroed() };
     let handle = unsafe {

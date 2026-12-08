@@ -14,7 +14,9 @@ use gpui_kit::{
         input::{Input, InputState},
         v_flex,
     },
-    div, img, prelude::*, px, uniform_list,
+    div, img,
+    prelude::*,
+    px, uniform_list,
 };
 use texplorer_core::{FileEntry, SearchScope};
 use texplorer_mft::IndexServiceInstallState;
@@ -499,7 +501,10 @@ fn render_search_result_rows(
             let mod_label: SharedString = format_timestamp(entry.modified_secs).into();
             let loc_open = entry.location.clone();
             let is_dir = entry.is_dir();
-            let reveal_path = entry.location.as_local_path().map(|path| path.to_path_buf());
+            let reveal_path = entry
+                .location
+                .as_local_path()
+                .map(|path| path.to_path_buf());
             let row_icon = if let Some(render_img) = sys_icon {
                 div()
                     .w(px(16.))
@@ -541,13 +546,7 @@ fn render_search_result_rows(
                 } else {
                     solid(p.border_subtle)
                 })
-                .hover(move |s| {
-                    if selected {
-                        s
-                    } else {
-                        s.bg(solid(p.bg_hover))
-                    }
-                })
+                .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {

@@ -14,7 +14,8 @@ use tokio::io::AsyncWriteExt;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const REPO_URL: &str = "https://github.com/Textic/TExplorer";
-const LATEST_RELEASE_API_URL: &str = "https://api.github.com/repos/Textic/TExplorer/releases/latest";
+const LATEST_RELEASE_API_URL: &str =
+    "https://api.github.com/repos/Textic/TExplorer/releases/latest";
 const LATEST_RELEASE_WEB_URL: &str = "https://github.com/Textic/TExplorer/releases/latest";
 const SHA256SUMS_ASSET: &str = "SHA256SUMS.txt";
 
@@ -373,12 +374,16 @@ where
         .unwrap_or("texplorer-update.exe");
     let download_path = stage_dir.join(safe_filename);
 
-    let actual_sha256 =
-        stream_asset_with_hash(&client, &info.download_url, &download_path, &mut on_progress)
-            .await
-            .inspect_err(|_| {
-                let _ = fs::remove_dir_all(&stage_dir);
-            })?;
+    let actual_sha256 = stream_asset_with_hash(
+        &client,
+        &info.download_url,
+        &download_path,
+        &mut on_progress,
+    )
+    .await
+    .inspect_err(|_| {
+        let _ = fs::remove_dir_all(&stage_dir);
+    })?;
 
     if let Some(expected) = expected_sha256
         && actual_sha256 != expected
@@ -403,11 +408,10 @@ where
             })?;
             download_path
         }
-        InstallTargetKind::LinuxTarball => {
-            extract_linux_tarball_binary(&download_path, &stage_dir).inspect_err(|_| {
+        InstallTargetKind::LinuxTarball => extract_linux_tarball_binary(&download_path, &stage_dir)
+            .inspect_err(|_| {
                 let _ = fs::remove_dir_all(&stage_dir);
-            })?
-        }
+            })?,
         InstallTargetKind::ManualBrowserFallback => {
             let _ = fs::remove_dir_all(&stage_dir);
             return Err("Automatic install is unavailable for this installation.".to_string());
@@ -632,18 +636,19 @@ fn extract_linux_tarball_binary(tarball_path: &Path, stage_dir: &Path) -> Result
         .map_err(|e| format!("Invalid .tar.gz update archive: {e}"))?;
 
     for entry_res in entries {
-        let mut entry =
-            entry_res.map_err(|e| format!("Corrupted entry in update archive: {e}"))?;
+        let mut entry = entry_res.map_err(|e| format!("Corrupted entry in update archive: {e}"))?;
         if !entry.header().entry_type().is_file() {
             continue;
         }
         let Ok(rel_path) = entry.path() else {
             continue;
         };
-        if rel_path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-        {
+        if rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
             continue;
         }
         let is_target_binary = rel_path
@@ -819,7 +824,9 @@ fn swap_portable_executable(source_exe: &Path, target_exe: &Path) -> Result<Path
         if let Err(perm_err) = fs::set_permissions(target_exe, fs::Permissions::from_mode(0o755)) {
             let _ = fs::remove_file(target_exe);
             let _ = fs::rename(&backup_path, target_exe);
-            return Err(format!("Failed marking updated executable as runnable: {perm_err}"));
+            return Err(format!(
+                "Failed marking updated executable as runnable: {perm_err}"
+            ));
         }
     }
 
@@ -1146,11 +1153,7 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 /// `https://github.com/Textic/TExplorer/releases/tag/v0.6.1`.
 pub fn extract_tag_from_release_url(url: &str) -> Option<String> {
     let (_, after_tag) = url.split_once("/releases/tag/")?;
-    let tag = after_tag
-        .split(['?', '#', '/'])
-        .next()
-        .unwrap_or("")
-        .trim();
+    let tag = after_tag.split(['?', '#', '/']).next().unwrap_or("").trim();
     if tag.is_empty() {
         None
     } else {
@@ -1191,10 +1194,7 @@ fn build_update_info(
     pairs: &[(String, String)],
     checksum_url: Option<String>,
 ) -> UpdateInfo {
-    let version = tag_name
-        .trim()
-        .trim_start_matches(['v', 'V'])
-        .to_string();
+    let version = tag_name.trim().trim_start_matches(['v', 'V']).to_string();
     let preferred_kind = detect_install_kind();
     let (asset_name, download_url, install_kind) =
         match pick_asset_for_install(pairs, preferred_kind, std::env::consts::OS) {
@@ -1303,13 +1303,15 @@ pub async fn check_for_updates() -> Result<Option<UpdateInfo>, String> {
     // ISP CGNAT / shared Wi-Fi / VPNs -> HTTP 403/429). Seamlessly fall back to the non-API
     // web release redirect which has no REST API rate limit.
     if matches!(status, 403 | 429) || status >= 500 {
-        return check_for_updates_via_web_redirect(&client).await.map_err(|fallback_err| {
-            if status == 403 || status == 429 {
-                format!("GitHub rate limit reached (HTTP {status}); {fallback_err}")
-            } else {
-                format!("GitHub API returned HTTP {status}; {fallback_err}")
-            }
-        });
+        return check_for_updates_via_web_redirect(&client)
+            .await
+            .map_err(|fallback_err| {
+                if status == 403 || status == 429 {
+                    format!("GitHub rate limit reached (HTTP {status}); {fallback_err}")
+                } else {
+                    format!("GitHub API returned HTTP {status}; {fallback_err}")
+                }
+            });
     }
 
     if !resp.status().is_success() {
@@ -1423,9 +1425,7 @@ mod tests {
     #[test]
     fn extracts_tag_and_assets_for_web_redirect_fallback() {
         assert_eq!(
-            extract_tag_from_release_url(
-                "https://github.com/Textic/TExplorer/releases/tag/v0.6.1"
-            ),
+            extract_tag_from_release_url("https://github.com/Textic/TExplorer/releases/tag/v0.6.1"),
             Some("v0.6.1".to_string())
         );
         assert_eq!(
@@ -1487,10 +1487,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  texplorer-v0.6
         assert!(args2.is_empty());
 
         // Portable rename-swap + cleanup test in an isolated temp folder.
-        let tmp = std::env::temp_dir().join(format!(
-            "texplorer_native_upd_test_{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("texplorer_native_upd_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
         let target = tmp.join("texplorer.exe");
@@ -1577,10 +1575,8 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  texplorer-v0.6
             ))
         );
 
-        let tmp = std::env::temp_dir().join(format!(
-            "texplorer_linux_upd_test_{}",
-            std::process::id()
-        ));
+        let tmp =
+            std::env::temp_dir().join(format!("texplorer_linux_upd_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 

@@ -320,9 +320,7 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
                         parent_id = p_ref;
                         name = Some(decoded);
                         name_priority = prio;
-                        if !std_info_modified
-                            && let Some(ft) = read_u64(v, 16)
-                        {
+                        if !std_info_modified && let Some(ft) = read_u64(v, 16) {
                             modified_secs = ntfs_filetime_to_unix_secs(ft);
                         }
                         if let Some(dos) = read_u32(v, 56) {
@@ -351,14 +349,12 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
                         }
                         // NTFS stores actual physical bytes on disk at offset 64 (`compressed_size`)
                         // whenever a non-resident $DATA attribute is compressed or sparse.
-                        let physical_alloc = if is_compressed_or_sparse
-                            && run_off >= 72
-                            && attr_len >= 72
-                        {
-                            read_u64(rec, off + 64).unwrap_or(raw_alloc)
-                        } else {
-                            raw_alloc
-                        };
+                        let physical_alloc =
+                            if is_compressed_or_sparse && run_off >= 72 && attr_len >= 72 {
+                                read_u64(rec, off + 64).unwrap_or(raw_alloc)
+                            } else {
+                                raw_alloc
+                            };
                         logical_size = real;
                         allocated_size = physical_alloc;
                         has_data_size = true;
@@ -379,14 +375,12 @@ pub fn parse_mft_record(rec: &[u8], record_id: u64) -> Option<ParsedMftRecord> {
                         let run_off = read_u16(rec, off + 32).unwrap_or(0) as usize;
                         let is_compressed_or_sparse =
                             (attr_flags & (ATTR_FLAG_COMPRESSED | ATTR_FLAG_SPARSE)) != 0;
-                        let physical_alloc = if is_compressed_or_sparse
-                            && run_off >= 72
-                            && attr_len >= 72
-                        {
-                            read_u64(rec, off + 64).unwrap_or(raw_alloc)
-                        } else {
-                            raw_alloc
-                        };
+                        let physical_alloc =
+                            if is_compressed_or_sparse && run_off >= 72 && attr_len >= 72 {
+                                read_u64(rec, off + 64).unwrap_or(raw_alloc)
+                            } else {
+                                raw_alloc
+                            };
                         wof_allocated_size = Some(physical_alloc);
                     }
                 }
@@ -705,9 +699,8 @@ pub fn scan_volume_mft_entries(
             }
 
             let mut new_pos: i64 = 0;
-            let seek_ok = unsafe {
-                SetFilePointerEx(handle, disk_offset as i64, &mut new_pos, FILE_BEGIN)
-            };
+            let seek_ok =
+                unsafe { SetFilePointerEx(handle, disk_offset as i64, &mut new_pos, FILE_BEGIN) };
             if seek_ok == 0 {
                 return Err("Failed seeking raw NTFS volume.".to_string());
             }
@@ -874,12 +867,8 @@ mod tests {
         assert_eq!(parsed.flags & FLAG_IS_DIR, 0);
 
         // Sparse non-resident file: logical 100 MiB, virtual allocated 100 MiB, physical compressed_size 4 MiB.
-        let mut sparse_rec = make_synthetic_mft_record(
-            false,
-            NTFS_ROOT_RECORD_ID,
-            "vm.vhdx",
-            100 * 1024 * 1024,
-        );
+        let mut sparse_rec =
+            make_synthetic_mft_record(false, NTFS_ROOT_RECORD_ID, "vm.vhdx", 100 * 1024 * 1024);
         // Locate ATTR_DATA header and convert it to a sparse non-resident attribute with run_off=72.
         let mut off = 56usize;
         while off + 16 <= sparse_rec.len() {

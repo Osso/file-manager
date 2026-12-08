@@ -232,7 +232,8 @@ impl AppSession {
         let body = serde_json::to_string_pretty(self)
             .map_err(|e| format!("Failed serializing session: {e}"))?;
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, &body).map_err(|e| format!("Failed writing session temp file: {e}"))?;
+        std::fs::write(&tmp, &body)
+            .map_err(|e| format!("Failed writing session temp file: {e}"))?;
         if std::fs::rename(&tmp, &path).is_err() {
             let _ = std::fs::remove_file(&path);
             if let Err(err) = std::fs::rename(&tmp, &path) {
@@ -308,9 +309,7 @@ fn sanitize_location(loc: Location) -> Location {
                 Location::Home
             }
         }
-        Location::Search { .. } | Location::DiskAnalyzer => {
-            Location::Home
-        }
+        Location::Search { .. } | Location::DiskAnalyzer => Location::Home,
     }
 }
 
@@ -370,7 +369,9 @@ mod tests {
         };
 
         let json = serde_json::to_string(&session).unwrap();
-        let parsed = serde_json::from_str::<AppSession>(&json).unwrap().sanitize();
+        let parsed = serde_json::from_str::<AppSession>(&json)
+            .unwrap()
+            .sanitize();
         assert_eq!(parsed.active_tab_index, 1);
         assert_eq!(parsed.tabs[0].left.view_mode, ViewMode::Grid);
         // Stale right path falls back cleanly to its existing parent (`existing_dir`).

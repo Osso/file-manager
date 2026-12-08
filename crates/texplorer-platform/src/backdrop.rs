@@ -153,25 +153,18 @@ mod win_impl {
         }
     }
 
-    fn set_window_composition_attribute(
-        hwnd: HWND,
-        state: u32,
-        flags: u32,
-        gradient_color: u32,
-    ) {
+    fn set_window_composition_attribute(hwnd: HWND, state: u32, flags: u32, gradient_color: u32) {
         unsafe {
             let user32 = GetModuleHandleA(c"user32.dll".as_ptr().cast());
             if user32.is_null() {
                 return;
             }
-            let Some(proc) = GetProcAddress(
-                user32,
-                c"SetWindowCompositionAttribute".as_ptr().cast(),
-            ) else {
+            let Some(proc) =
+                GetProcAddress(user32, c"SetWindowCompositionAttribute".as_ptr().cast())
+            else {
                 return;
             };
-            type SwcaFn =
-                unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
+            type SwcaFn = unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
             let swca: SwcaFn = std::mem::transmute(proc);
             let mut policy = AccentPolicy {
                 accent_state: state,
@@ -253,12 +246,7 @@ mod win_impl {
             WindowBackdrop::Transparent => {
                 clear_dwm_system_backdrop(hwnd, build);
                 if build >= 17763 {
-                    set_window_composition_attribute(
-                        hwnd,
-                        ACCENT_ENABLE_TRANSPARENTGRADIENT,
-                        2,
-                        0,
-                    );
+                    set_window_composition_attribute(hwnd, ACCENT_ENABLE_TRANSPARENTGRADIENT, 2, 0);
                 }
             }
         }

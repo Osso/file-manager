@@ -42,8 +42,7 @@ mod imp {
     };
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     use windows::Win32::UI::Shell::{
-        BHID_DataObject, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists,
-        SHDoDragDrop,
+        BHID_DataObject, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
     };
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
     use windows_core::{HRESULT, PCWSTR, implement};
@@ -159,11 +158,8 @@ mod imp {
             return Ok(NativeDragOutcome::Cancelled);
         }
 
-        let const_pidls: Vec<*const ITEMIDLIST> = pidls
-            .0
-            .iter()
-            .map(|&p| p as *const ITEMIDLIST)
-            .collect();
+        let const_pidls: Vec<*const ITEMIDLIST> =
+            pidls.0.iter().map(|&p| p as *const ITEMIDLIST).collect();
         let shell_array = unsafe { SHCreateShellItemArrayFromIDLists(&const_pidls) }
             .map_err(|e| format!("Failed creating Windows Shell item array for drag: {e}"))?;
         let data_object: IDataObject = unsafe { shell_array.BindToHandler(None, &BHID_DataObject) }

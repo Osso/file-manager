@@ -7,10 +7,9 @@ pub fn system_prefers_dark_mode() -> bool {
         HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
     };
 
-    let subkey: Vec<u16> =
-        "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
-            .encode_utf16()
-            .collect();
+    let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+        .encode_utf16()
+        .collect();
     let value_name: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
 
     let mut key: HKEY = std::ptr::null_mut();

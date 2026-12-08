@@ -8,8 +8,16 @@ use texplorer_core::{KnownFolder, KnownFolderKind, VolumeInfo};
 pub fn list_known_folders() -> Vec<KnownFolder> {
     let candidates: [(KnownFolderKind, &str, Option<PathBuf>); 7] = [
         (KnownFolderKind::Desktop, "Desktop", dirs::desktop_dir()),
-        (KnownFolderKind::Downloads, "Downloads", dirs::download_dir()),
-        (KnownFolderKind::Documents, "Documents", dirs::document_dir()),
+        (
+            KnownFolderKind::Downloads,
+            "Downloads",
+            dirs::download_dir(),
+        ),
+        (
+            KnownFolderKind::Documents,
+            "Documents",
+            dirs::document_dir(),
+        ),
         (KnownFolderKind::Pictures, "Pictures", dirs::picture_dir()),
         (KnownFolderKind::Music, "Music", dirs::audio_dir()),
         (KnownFolderKind::Videos, "Videos", dirs::video_dir()),
@@ -423,7 +431,9 @@ mod linux_impl {
         volumes.sort_by(|a, b| {
             let a_root = a.short_name == "/";
             let b_root = b.short_name == "/";
-            b_root.cmp(&a_root).then_with(|| a.short_name.cmp(&b.short_name))
+            b_root
+                .cmp(&a_root)
+                .then_with(|| a.short_name.cmp(&b.short_name))
         });
         volumes
     }

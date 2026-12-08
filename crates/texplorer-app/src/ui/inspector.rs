@@ -9,7 +9,9 @@ use gpui_kit::{
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, img, prelude::*, px,
+    div, img,
+    prelude::*,
+    px,
 };
 use texplorer_core::{EntryFlags, Location};
 use texplorer_platform::FileLockStatus;
@@ -38,7 +40,9 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
     let p = ws.palette();
     let unit = ws.settings.size_unit;
     let active_pane = ws.active_tab().map(|t| t.model.active_pane_ref());
-    let primary = active_pane.and_then(|pane| pane.primary_selected_entry()).cloned();
+    let primary = active_pane
+        .and_then(|pane| pane.primary_selected_entry())
+        .cloned();
     let sel_count = active_pane.map(|pane| pane.selection.len()).unwrap_or(0);
 
     v_flex()
@@ -125,7 +129,10 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
                     .into();
                 let modified_str: SharedString = format_timestamp(entry.modified_secs).into();
                 let created_str: SharedString = format_timestamp(entry.created_secs).into();
-                let local_path = entry.location.as_local_path().map(|path| path.to_path_buf());
+                let local_path = entry
+                    .location
+                    .as_local_path()
+                    .map(|path| path.to_path_buf());
                 let is_dir = entry.is_dir();
                 let is_local_file = local_path.is_some() && !is_dir;
                 let archive_entry_info = match &entry.location {
@@ -224,20 +231,17 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
                                     .text_color(solid(p.text_primary))
                                     .child(name),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(solid(p.text_muted))
-                                    .child(if sel_count > 1 {
-                                        SharedString::from(format!(
-                                            "{} (+{} more selected)",
-                                            type_label,
-                                            sel_count - 1
-                                        ))
-                                    } else {
-                                        type_label
-                                    }),
-                            ),
+                            .child(div().text_xs().text_color(solid(p.text_muted)).child(
+                                if sel_count > 1 {
+                                    SharedString::from(format!(
+                                        "{} (+{} more selected)",
+                                        type_label,
+                                        sel_count - 1
+                                    ))
+                                } else {
+                                    type_label
+                                },
+                            )),
                     )
                     // Metadata rows
                     .child(
@@ -271,23 +275,20 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
                     )
                     // Attribute badges
                     .when(!attr_badges.is_empty(), |el| {
-                        el.child(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1()
-                                .children(attr_badges.into_iter().map(|badge| {
-                                    div()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded(px(RADIUS_CONTROL))
-                                        .bg(solid(p.bg_elevated))
-                                        .border_1()
-                                        .border_color(solid(p.border_subtle))
-                                        .text_size(px(13.))
-                                        .text_color(solid(p.text_secondary))
-                                        .child(badge)
-                                })),
-                        )
+                        el.child(h_flex().flex_wrap().gap_1().children(
+                            attr_badges.into_iter().map(|badge| {
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(RADIUS_CONTROL))
+                                    .bg(solid(p.bg_elevated))
+                                    .border_1()
+                                    .border_color(solid(p.border_subtle))
+                                    .text_size(px(13.))
+                                    .text_color(solid(p.text_secondary))
+                                    .child(badge)
+                            }),
+                        ))
                     })
                     // Phase 4: File Lock Detector card (local files only)
                     .when(is_local_file, |el| {
@@ -365,17 +366,20 @@ pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl
                                         })),
                                 )
                             })
-                            .when_some(props_path.filter(|_| cfg!(target_os = "windows")), |el, path| {
-                                el.child(
-                                    Button::new("insp-props")
-                                        .with_size(Size::Small)
-                                        .label("Properties")
-                                        .icon(LucideIcon::ExternalLink)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.show_properties_for(&path, cx);
-                                        })),
-                                )
-                            }),
+                            .when_some(
+                                props_path.filter(|_| cfg!(target_os = "windows")),
+                                |el, path| {
+                                    el.child(
+                                        Button::new("insp-props")
+                                            .with_size(Size::Small)
+                                            .label("Properties")
+                                            .icon(LucideIcon::ExternalLink)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.show_properties_for(&path, cx);
+                                            })),
+                                    )
+                                },
+                            ),
                     )
                     .into_any_element()
             }
@@ -738,9 +742,7 @@ fn render_inline_preview(
             )
             .into_any_element(),
         PreviewPayload::Pdf {
-            image,
-            page_count,
-            ..
+            image, page_count, ..
         } => v_flex()
             .w_full()
             .items_center()
@@ -801,9 +803,7 @@ fn render_inline_preview(
                     .truncate()
                     .text_size(px(12.))
                     .text_color(solid(p.text_primary))
-                    .child(
-                        StyledText::new(line.text.clone()).with_highlights(line.spans.clone()),
-                    )
+                    .child(StyledText::new(line.text.clone()).with_highlights(line.spans.clone()))
             }))
             .into_any_element(),
         PreviewPayload::Markdown { source, .. } => v_flex()

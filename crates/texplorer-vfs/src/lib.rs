@@ -86,7 +86,10 @@ pub fn validate_entry_name(name: &str) -> Result<&str, String> {
         return Err("Name cannot be empty or relative.".to_string());
     }
     const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-    if trimmed.chars().any(|c| FORBIDDEN.contains(&c) || c.is_control()) {
+    if trimmed
+        .chars()
+        .any(|c| FORBIDDEN.contains(&c) || c.is_control())
+    {
         return Err("Name contains unsupported characters (< > : \" / \\ | ? *).".to_string());
     }
     Ok(trimmed)

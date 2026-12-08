@@ -10,6 +10,7 @@ fn main() {
         let mut res = tauri_winres::WindowsResource::new();
         // GPUI's Windows platform layer loads resource ID 1 for the window/taskbar HICON.
         res.set_icon_with_id("../../assets/texplorer.ico", "1");
-        res.compile().expect("failed to compile Windows icon resource");
+        res.compile()
+            .expect("failed to compile Windows icon resource");
     }
 }

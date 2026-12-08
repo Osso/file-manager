@@ -439,7 +439,9 @@ fn wake_managed_window(
 fn take_standalone_arg(args: &mut Vec<String>) -> bool {
     let mut found = false;
     args.retain(|arg| {
-        if arg.eq_ignore_ascii_case("--standalone") || arg.eq_ignore_ascii_case("--no-single-instance") {
+        if arg.eq_ignore_ascii_case("--standalone")
+            || arg.eq_ignore_ascii_case("--no-single-instance")
+        {
             found = true;
             false
         } else {
@@ -677,7 +679,10 @@ fn main() {
             let cmd_forward_tx = app_ev_tx.clone();
             cx.spawn(async move |_| {
                 while let Some(cmd) = cmd_rx.next().await {
-                    if cmd_forward_tx.unbounded_send(AppEvent::Command(cmd)).is_err() {
+                    if cmd_forward_tx
+                        .unbounded_send(AppEvent::Command(cmd))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -701,7 +706,11 @@ fn main() {
                 KeyBinding::new("ctrl-r", RefreshPane, Some("TExplorerWorkspace")),
                 KeyBinding::new("ctrl-f", FocusFilter, Some("TExplorerWorkspace")),
                 KeyBinding::new("ctrl-k", OpenGlobalSearch, Some("TExplorerWorkspace")),
-                KeyBinding::new("ctrl-shift-p", OpenCommandPalette, Some("TExplorerWorkspace")),
+                KeyBinding::new(
+                    "ctrl-shift-p",
+                    OpenCommandPalette,
+                    Some("TExplorerWorkspace"),
+                ),
                 KeyBinding::new("ctrl-shift-r", OpenBulkRename, Some("TExplorerWorkspace")),
                 KeyBinding::new("ctrl-b", ToggleSidebar, Some("TExplorerWorkspace")),
                 KeyBinding::new("alt-p", ToggleInspector, Some("TExplorerWorkspace")),
@@ -810,12 +819,13 @@ fn main() {
                                         .is_none_or(|(p, _)| p != parent);
                                     if needs_new {
                                         let ext_tx = ev_tx.clone();
-                                        if let Ok(w) =
-                                            DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+                                        if let Ok(w) = DirectoryWatcher::start(
+                                            parent.to_path_buf(),
+                                            move |_| {
                                                 let _ = ext_tx
                                                     .unbounded_send(AppEvent::ConfigFileChanged);
-                                            })
-                                        {
+                                            },
+                                        ) {
                                             *ev_extra_theme_watcher.borrow_mut() =
                                                 Some((parent.to_path_buf(), w));
                                         }
@@ -943,9 +953,17 @@ fn main() {
                                     .borrow()
                                     .iter()
                                     .find(|w| !is_window_visible_hwnd(w.hwnd))
-                                    .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
+                                    .map(|w| {
+                                        (
+                                            w.handle,
+                                            w.workspace.clone(),
+                                            w.hwnd,
+                                            w.was_maximized.get(),
+                                        )
+                                    });
                                 if let Some((handle, ws, hwnd, was_max)) = hidden {
-                                    let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
+                                    let _ =
+                                        wake_managed_window(handle, ws, hwnd, was_max, None, cx);
                                 } else if let Some((handle, hwnd, was_max)) = ev_windows
                                     .borrow()
                                     .last()
@@ -1003,7 +1021,8 @@ fn main() {
                                 if visible_count == 0
                                     && let Some((handle, ws, hwnd, was_max)) = hidden
                                 {
-                                    let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
+                                    let _ =
+                                        wake_managed_window(handle, ws, hwnd, was_max, None, cx);
                                 } else {
                                     let loaded = AppSettings::load_with_diagnostics();
                                     let offset = (visible_count as f32).min(6.0) * 28.0;
@@ -1093,7 +1112,14 @@ fn main() {
                                     .iter()
                                     .rev()
                                     .find(|w| is_window_visible_hwnd(w.hwnd))
-                                    .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
+                                    .map(|w| {
+                                        (
+                                            w.handle,
+                                            w.workspace.clone(),
+                                            w.hwnd,
+                                            w.was_maximized.get(),
+                                        )
+                                    });
                                 if let Some((handle, ws, hwnd, was_max)) = target {
                                     let _ = handle.update(cx, |_, window, cx| {
                                         window.activate_window();

@@ -670,7 +670,9 @@ mod tests {
         assert!(should_delegate_to_windows_explorer(
             "::{26EE0668-A00A-44D7-9371-BEB064C98683}"
         ));
-        assert!(should_delegate_to_windows_explorer("shell:ControlPanelFolder"));
+        assert!(should_delegate_to_windows_explorer(
+            "shell:ControlPanelFolder"
+        ));
         assert!(should_delegate_to_windows_explorer("ms-settings:storage"));
         assert!(!should_delegate_to_windows_explorer(
             "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
@@ -680,7 +682,9 @@ mod tests {
         ));
         assert!(!should_delegate_to_windows_explorer(r"C:\Users\Admin"));
         assert!(!should_delegate_to_windows_explorer(r"X:\TExplorer"));
-        assert!(!should_delegate_to_windows_explorer(r"\\wsl.localhost\Ubuntu"));
+        assert!(!should_delegate_to_windows_explorer(
+            r"\\wsl.localhost\Ubuntu"
+        ));
     }
 
     #[test]
