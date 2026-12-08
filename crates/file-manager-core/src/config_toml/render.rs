@@ -72,6 +72,7 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, settings: &AppSettings) {
     update_behavior(doc, settings);
     update_tools(doc, settings);
     update_scripts(doc, settings);
+    update_favorite_keys(doc, settings);
 }
 
 fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
@@ -210,6 +211,18 @@ fn update_tools(doc: &mut DocumentMut, settings: &AppSettings) {
     table["quicklook_video_volume"] = toml_edit::value(i64::from(settings.quicklook_video_volume));
 }
 
+fn update_favorite_keys(doc: &mut DocumentMut, settings: &AppSettings) {
+    if settings.favorite_keys.is_empty() {
+        doc.remove("favorite_keys");
+        return;
+    }
+    let mut table = Table::new();
+    for (key, path) in &settings.favorite_keys {
+        table[key.to_string().as_str()] = toml_edit::value(path.to_string_lossy().into_owned());
+    }
+    doc["favorite_keys"] = Item::Table(table);
+}
+
 fn update_scripts(doc: &mut DocumentMut, settings: &AppSettings) {
     if settings.scripts.is_empty() {
         doc.remove("scripts");
@@ -288,6 +301,47 @@ bg_base = "#1e1e2e"
         assert_eq!(reparsed.accent, AccentPreset::Emerald);
         assert_eq!(reparsed.ui_scale_pct, 115);
         assert_eq!(reparsed.colors.bg_base, Some(0x1e1e2e));
+    }
+
+    #[test]
+    fn favorite_keys_survive_gui_save_and_follow_unpin() {
+        let initial = r#"
+[layout]
+pinned_folders = ["/syncthing/Sync", "/syncthing/Shared", "/mnt"]
+
+[favorite_keys]
+s = "/syncthing/Sync"
+S = "/syncthing/Shared"
+"#;
+        let mut settings = parse_config_toml(initial).unwrap();
+        assert_eq!(
+            settings.favorite_for_key('S'),
+            Some(std::path::Path::new("/syncthing/Shared"))
+        );
+        assert_eq!(
+            settings.favorite_key(std::path::Path::new("/mnt")),
+            Some('m')
+        );
+
+        settings.unpin_folder(std::path::Path::new("/syncthing/Sync"));
+        let saved = render_settings_preserving_comments(Some(initial), &settings);
+        let reparsed = parse_config_toml(&saved).unwrap();
+
+        assert_eq!(reparsed.favorite_keys, settings.favorite_keys);
+        assert_eq!(reparsed.favorite_for_key('s'), None);
+        assert_eq!(
+            reparsed.favorite_for_key('m'),
+            Some(std::path::Path::new("/mnt"))
+        );
+    }
+
+    #[test]
+    fn rejects_favorite_key_longer_than_one_character() {
+        let error = parse_config_toml("[favorite_keys]\nsy = \"/syncthing/Sync\"\n").unwrap_err();
+        assert_eq!(
+            error,
+            "favorite_keys: key \"sy\" must be a single character"
+        );
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use crate::config_toml::{ColorOverrides, CustomScript, GroupBy};
 use crate::entry::{KnownFolderKind, ViewMode};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 mod persistence;
@@ -56,6 +57,8 @@ pub struct AppSettings {
     pub quick_access_order: Vec<KnownFolderKind>,
     pub hidden_quick_access: Vec<KnownFolderKind>,
     pub pinned_folders: Vec<PathBuf>,
+    /// One-character jump keys of the Favorites modal (Ctrl+F); every pinned folder has one.
+    pub favorite_keys: BTreeMap<char, PathBuf>,
     pub scripts: Vec<CustomScript>,
     pub details_col_name: u16,
     pub details_col_modified: u16,
@@ -111,6 +114,7 @@ impl Default for AppSettings {
             quick_access_order: Vec::new(),
             hidden_quick_access: Vec::new(),
             pinned_folders: Vec::new(),
+            favorite_keys: BTreeMap::new(),
             scripts: Vec::new(),
             details_col_name: 0,
             details_col_modified: 164,

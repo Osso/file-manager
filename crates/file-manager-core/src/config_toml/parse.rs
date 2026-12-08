@@ -6,6 +6,7 @@ use crate::settings::{
     AccentPreset, AppSettings, IconStyle, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
 };
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Default, Deserialize)]
@@ -17,6 +18,7 @@ struct TomlConfigDocument {
     behavior: Option<TomlBehavior>,
     tools: Option<TomlTools>,
     scripts: Option<Vec<CustomScript>>,
+    favorite_keys: Option<BTreeMap<String, PathBuf>>,
     // Flat fallback keys (if a user writes unsectioned keys at top-level)
     theme: Option<ThemePreset>,
     accent: Option<AccentPreset>,
@@ -343,9 +345,25 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .unwrap_or(defaults.quicklook_video_volume),
         colors: doc.colors.unwrap_or(defaults.colors),
         scripts: doc.scripts.unwrap_or(defaults.scripts),
+        favorite_keys: parse_favorite_keys(doc.favorite_keys.unwrap_or_default())?,
     };
     settings.clamp_values();
+    settings.normalize_favorite_keys();
     Ok(settings)
+}
+
+fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, PathBuf>, String> {
+    raw.into_iter()
+        .map(|(key, path)| {
+            let mut chars = key.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Ok((c, path)),
+                _ => Err(format!(
+                    "favorite_keys: key {key:?} must be a single character"
+                )),
+            }
+        })
+        .collect()
 }
 
 fn nonblank_string(value: String) -> Option<String> {

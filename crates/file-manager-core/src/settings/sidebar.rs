@@ -6,19 +6,64 @@ use std::path::{Path, PathBuf};
 
 impl AppSettings {
     /// Pins a folder to the sidebar if not already present.
+    /// Pins a folder to the sidebar and Favorites, assigning it a free jump key.
     pub fn pin_folder(&mut self, path: PathBuf) -> bool {
         if self.pinned_folders.iter().any(|p| p == &path) {
             return false;
         }
-        self.pinned_folders.push(path);
+        self.pinned_folders.push(path.clone());
+        self.assign_favorite_key(&path);
         true
     }
 
-    /// Removes a pinned folder from the sidebar.
+    /// Removes a pinned folder from the sidebar and Favorites.
     pub fn unpin_folder(&mut self, path: &std::path::Path) -> bool {
         let before = self.pinned_folders.len();
         self.pinned_folders.retain(|p| p != path);
+        self.favorite_keys.retain(|_, p| p != path);
         self.pinned_folders.len() != before
+    }
+
+    /// Jump key of a pinned folder in the Favorites modal.
+    pub fn favorite_key(&self, path: &Path) -> Option<char> {
+        self.favorite_keys
+            .iter()
+            .find(|(_, p)| p.as_path() == path)
+            .map(|(key, _)| *key)
+    }
+
+    /// Pinned folder bound to `key` in the Favorites modal.
+    pub fn favorite_for_key(&self, key: char) -> Option<&Path> {
+        self.favorite_keys.get(&key).map(PathBuf::as_path)
+    }
+
+    /// Drops keys of folders that are not pinned and gives every pinned folder a key.
+    pub fn normalize_favorite_keys(&mut self) {
+        let pinned = &self.pinned_folders;
+        self.favorite_keys.retain(|_, p| pinned.contains(p));
+        for path in self.pinned_folders.clone() {
+            self.assign_favorite_key(&path);
+        }
+    }
+
+    /// Binds the first free character of the folder name, then the first free letter or digit.
+    fn assign_favorite_key(&mut self, path: &Path) {
+        if self.favorite_key(path).is_some() {
+            return;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let fallback = ('a'..='z').chain('0'..='9');
+        let free = name
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .chain(fallback)
+            .find(|key| !self.favorite_keys.contains_key(key));
+        if let Some(key) = free {
+            self.favorite_keys.insert(key, path.to_path_buf());
+        }
     }
 
     /// Returns `true` when `kind` is visible in Quick Access.
@@ -386,5 +431,43 @@ mod tests {
         assert!(s.reorder_pinned_folder(&c, &a));
         assert_eq!(s.pinned_folders, vec![c.clone(), a.clone(), b.clone()]);
         assert!(!s.reorder_pinned_folder(&a, &a));
+    }
+
+    #[test]
+    fn pinning_assigns_first_free_name_character_and_unpin_releases_it() {
+        let mut s = AppSettings::default();
+        let sync = PathBuf::from("/syncthing/Sync");
+        let shared = PathBuf::from("/syncthing/Shared");
+        let screenshots = PathBuf::from("/home/u/Screenshots");
+        s.pin_folder(sync.clone());
+        s.pin_folder(shared.clone());
+        s.pin_folder(screenshots.clone());
+
+        assert_eq!(s.favorite_key(&sync), Some('s'));
+        assert_eq!(s.favorite_key(&shared), Some('h'));
+        assert_eq!(s.favorite_key(&screenshots), Some('c'));
+        assert_eq!(s.favorite_for_key('h'), Some(shared.as_path()));
+
+        assert!(s.unpin_folder(&sync));
+        assert_eq!(s.favorite_for_key('s'), None);
+        s.pin_folder(PathBuf::from("/srv"));
+        assert_eq!(s.favorite_key(Path::new("/srv")), Some('s'));
+    }
+
+    #[test]
+    fn normalizing_keeps_custom_keys_and_keys_unkeyed_pins() {
+        let mut s = AppSettings::default();
+        let mnt = PathBuf::from("/mnt");
+        let repos = PathBuf::from("/home/u/Repos");
+        s.pinned_folders = vec![mnt.clone(), repos.clone()];
+        s.favorite_keys.insert('M', mnt.clone());
+        s.favorite_keys.insert('x', PathBuf::from("/not/pinned"));
+
+        s.normalize_favorite_keys();
+
+        assert_eq!(s.favorite_for_key('M'), Some(mnt.as_path()));
+        assert_eq!(s.favorite_key(&repos), Some('r'));
+        assert_eq!(s.favorite_for_key('x'), None);
+        assert_eq!(s.favorite_keys.len(), 2);
     }
 }
