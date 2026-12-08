@@ -1126,8 +1126,8 @@ row_radius = 6
 [layout]
 # size_unit: "binary" (KiB/MiB/GiB) | "decimal" (KB/MB/GB)
 size_unit = "binary"
-# default_view_mode: "details" | "grid" | "compact"
-default_view_mode = "details"
+# default_view_mode: "columns" | "details" | "grid" | "compact"
+default_view_mode = "columns"
 # default_group_by: "none" | "type" | "date_modified"
 default_group_by = "none"
 show_tabs = true

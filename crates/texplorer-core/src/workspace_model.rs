@@ -398,7 +398,19 @@ impl PaneModel {
         {
             self.selection.select_only(visible_idx);
         }
+        self.select_first_column_entry();
         self.recompute_selection_bytes();
+    }
+
+    /// Gives the columns preview a cursor when a new directory has entries but no selection.
+    pub fn select_first_column_entry(&mut self) {
+        if self.view_mode.for_location(&self.location) == ViewMode::Columns
+            && self.selection.is_empty()
+            && !self.filtered_indices.is_empty()
+        {
+            self.selection.select_only(0);
+            self.recompute_selection_bytes();
+        }
     }
 
     /// Recomputes `selected_bytes` after any selection or folder-size change so UI renders in O(1).
@@ -759,6 +771,38 @@ mod tests {
         assert!(tab.toggle_split());
         assert!(tab.split_enabled);
         assert_eq!(tab.pane(PaneSide::Right).location, Location::local(r"X:\Projects"));
+    }
+
+    #[test]
+    fn columns_navigation_restores_child_and_moves_cursor() {
+        use crate::entry::EntryFlags;
+        let parent = std::env::temp_dir().join("columns-navigation");
+        let child = parent.join("beta");
+        let mut pane = PaneModel::new(Location::local(&child), ViewMode::Columns, false);
+        assert_eq!(pane.go_up(), Some(Location::local(&parent)));
+        let entries = ["alpha", "beta", "gamma"].map(|name| FileEntry {
+            name: name.into(),
+            extension: String::new(),
+            location: Location::local(parent.join(name)),
+            size: None,
+            modified_secs: 0,
+            created_secs: 0,
+            flags: EntryFlags::IS_DIR,
+            kind: FileKind::Folder,
+            type_label: "Folder".into(),
+        });
+        pane.set_entries(entries.to_vec());
+        assert_eq!(
+            pane.primary_selected_entry().unwrap().location,
+            Location::local(&child)
+        );
+        assert_eq!(pane.find_type_ahead("GA"), Some(2));
+        assert_eq!(pane.selection.move_cursor(15, 3, false), Some(2));
+        assert_eq!(pane.selection.move_cursor(-15, 3, true), Some(0));
+        assert_eq!(pane.selection.len(), 3);
+        assert!(pane.navigate_to(Location::local(&child)));
+        pane.set_entries(entries.to_vec());
+        assert_eq!(pane.selection.cursor, Some(0));
     }
 
     #[test]

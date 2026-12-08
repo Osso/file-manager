@@ -333,7 +333,7 @@ mod tests {
                     active_pane: PaneSide::Right,
                     left: SavedPaneState {
                         location: Location::local(&existing_dir),
-                        view_mode: ViewMode::Grid,
+                        view_mode: ViewMode::Columns,
                         sort: SortSpec::default(),
                         show_hidden: true,
                     },
@@ -372,7 +372,7 @@ mod tests {
         let json = serde_json::to_string(&session).unwrap();
         let parsed = serde_json::from_str::<AppSession>(&json).unwrap().sanitize();
         assert_eq!(parsed.active_tab_index, 1);
-        assert_eq!(parsed.tabs[0].left.view_mode, ViewMode::Grid);
+        assert_eq!(parsed.tabs[0].left.view_mode, ViewMode::Columns);
         // Stale right path falls back cleanly to its existing parent (`existing_dir`).
         assert_eq!(
             parsed.tabs[0].right.as_ref().unwrap().location,

@@ -72,6 +72,8 @@ impl FileEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ViewMode {
     #[default]
+    #[serde(alias = "columns")]
+    Columns,
     #[serde(alias = "details", alias = "list")]
     Details,
     #[serde(alias = "grid")]
@@ -81,8 +83,17 @@ pub enum ViewMode {
 }
 
 impl ViewMode {
+    pub fn for_location(self, location: &Location) -> Self {
+        if self == Self::Columns && !matches!(location, Location::Local(_)) {
+            Self::Details
+        } else {
+            self
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
+            Self::Columns => "Columns",
             Self::Details => "Details",
             Self::Grid => "Grid",
             Self::Compact => "Compact",
@@ -91,6 +102,7 @@ impl ViewMode {
 
     pub fn as_toml_str(self) -> &'static str {
         match self {
+            Self::Columns => "columns",
             Self::Details => "details",
             Self::Grid => "grid",
             Self::Compact => "compact",

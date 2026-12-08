@@ -155,7 +155,7 @@ accent = "#89b4fa"
 text_primary = "#cdd6f4"
 
 [layout]
-default_view_mode = "details"     # details | grid | compact
+default_view_mode = "columns"     # columns | details | grid | compact
 default_group_by = "none"         # none | type | date_modified
 show_sidebar = true
 show_inspector = true

@@ -491,7 +491,7 @@ impl Default for AppSettings {
             radius: 4,
             row_radius: 6,
             size_unit: SizeUnit::Binary,
-            default_view_mode: ViewMode::Details,
+            default_view_mode: ViewMode::Columns,
             default_group_by: GroupBy::None,
             show_tabs: true,
             show_brand_title: true,
