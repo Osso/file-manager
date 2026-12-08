@@ -1,6 +1,7 @@
 //! Virtualized tree table and volume capacity columns.
 
 use super::*;
+use file_manager_disk::FileNode;
 
 // ================================================================================================
 // Virtualized Tree-Table View
@@ -308,7 +309,6 @@ fn render_tree_rows(
         return Vec::new();
     };
     let selected = da.selected_node;
-    let is_multi_root = tree.is_virtual_multi_root;
     let root_id = tree.root;
     let volumes = &ws.volumes;
     let scan_target = da.target.as_ref();
@@ -320,61 +320,16 @@ fn render_tree_rows(
             let node = tree.get(row.id)?;
             let node_id = row.id;
             let is_selected = selected == Some(node_id);
-            let indent_px = f32::from(row.depth.min(18)) * 16.0;
-            let is_denied = node.is_access_denied();
-            let is_symlink = node.is_symlink();
             let is_dir = node.is_dir();
             let disk_capacity =
                 resolve_node_capacity(scan_target, tree, volumes, node_id, &node.name, node.parent);
-            let is_single_vol_root =
-                !is_multi_root && node_id == root_id && disk_capacity.is_some();
-
-            let (icon_el, icon_color) = if is_multi_root && node_id == root_id {
-                (Icon::new(LucideIcon::Monitor), p.accent_primary)
-            } else if (is_multi_root && node.parent == Some(root_id)) || is_single_vol_root {
-                (Icon::new(LucideIcon::HardDrive), p.accent_primary)
-            } else if is_denied {
-                (Icon::new(LucideIcon::Lock), p.status_error)
-            } else if is_symlink {
-                (Icon::new(LucideIcon::Link), p.status_info)
-            } else if is_dir {
-                if row.is_expanded {
-                    (Icon::new(LucideIcon::FolderOpen), p.accent_primary)
-                } else {
-                    (Icon::new(LucideIcon::Folder), p.accent_primary)
-                }
-            } else {
-                (Icon::new(LucideIcon::File), p.text_secondary)
-            };
-
-            let name_ss = SharedString::new(Arc::clone(&node.name));
-            let (pct, bar_hex, free_label, capacity_label, has_capacity): (
-                f32,
-                u32,
-                SharedString,
-                SharedString,
-                bool,
-            ) = if let Some((used_bytes, total_bytes)) = disk_capacity {
-                let frac = (used_bytes as f64 / total_bytes as f64).clamp(0.0, 1.0) as f32;
-                let free_bytes = total_bytes.saturating_sub(used_bytes);
-                (
-                    frac * 100.0,
-                    usage_bar_color(frac, p),
-                    format_size(free_bytes, unit).into(),
-                    format_size(total_bytes, unit).into(),
-                    true,
-                )
-            } else {
-                let parent_pct = row.percent_of_parent;
-                let hex = if node_id == root_id {
-                    p.accent_primary
-                } else if parent_pct >= 60.0 {
-                    p.status_warning
-                } else {
-                    p.accent_primary
-                };
-                (parent_pct, hex, "—".into(), "—".into(), false)
-            };
+            let (pct, bar_hex, free_label, capacity_label, has_capacity) = tree_row_usage(
+                disk_capacity,
+                row.percent_of_parent,
+                node_id == root_id,
+                unit,
+                p,
+            );
             let pct_label: SharedString = format!("{pct:.1}%").into();
             let size_label: SharedString = format_size(node.logical_size, unit).into();
             let alloc_label: SharedString = format_size(node.allocated_size, unit).into();
@@ -384,7 +339,6 @@ fn render_tree_rows(
                 "—".into()
             };
             let mod_label: SharedString = format_timestamp(node.modified_ts).into();
-            let is_hidden = node.is_hidden_or_system();
 
             let row_bg = if is_selected {
                 soft_tint(p.accent_primary, if p.is_dark { 0.18 } else { 0.14 })
@@ -431,83 +385,15 @@ fn render_tree_rows(
                             this.open_disk_node_context_menu(node_id, event.position, cx);
                         }),
                     )
-                    // Name column with indentation & chevron
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w(px(180.))
-                            .px_1p5()
-                            .gap_1()
-                            .items_center()
-                            .overflow_hidden()
-                            .child(div().w(px(indent_px)).flex_shrink_0())
-                            .child(if row.has_children {
-                                div()
-                                    .id(("da-exp", ix))
-                                    .w(px(16.))
-                                    .h(px(16.))
-                                    .flex()
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(3.))
-                                    .text_color(solid(p.text_muted))
-                                    .hover(move |s| {
-                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                                    })
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.toggle_disk_node_expand(node_id, cx);
-                                        }),
-                                    )
-                                    .child(
-                                        Icon::new(if row.is_expanded {
-                                            LucideIcon::ChevronDown
-                                        } else {
-                                            LucideIcon::ChevronRight
-                                        })
-                                        .xsmall(),
-                                    )
-                                    .into_any_element()
-                            } else {
-                                div().w(px(16.)).flex_shrink_0().into_any_element()
-                            })
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .child(icon_el.xsmall().text_color(solid(icon_color))),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .when(is_dir, |d| d.font_medium())
-                                    .text_color(if is_denied {
-                                        solid(p.status_error)
-                                    } else if is_hidden {
-                                        solid(p.text_muted)
-                                    } else {
-                                        solid(p.text_primary)
-                                    })
-                                    .child(name_ss),
-                            )
-                            .when(is_denied, |el| {
-                                el.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .px_1()
-                                        .rounded(px(3.))
-                                        .bg(soft_tint(p.status_error, 0.14))
-                                        .text_size(px(10.5))
-                                        .text_color(solid(p.status_error))
-                                        .child("Denied"),
-                                )
-                            }),
-                    )
+                    .child(render_tree_name_cell(
+                        ix,
+                        row,
+                        node,
+                        tree,
+                        disk_capacity.is_some(),
+                        p,
+                        cx,
+                    ))
                     // Usage / % horizontal bar
                     .child(
                         h_flex()
@@ -620,4 +506,152 @@ fn render_tree_rows(
             )
         })
         .collect()
+}
+
+const LARGE_PORTION_WARNING_PERCENT: f32 = 60.0;
+
+type TreeRowUsage = (f32, u32, SharedString, SharedString, bool);
+
+fn tree_row_usage(
+    disk_capacity: Option<(u64, u64)>,
+    parent_pct: f32,
+    is_root: bool,
+    unit: SizeUnit,
+    p: Palette,
+) -> TreeRowUsage {
+    if let Some((used_bytes, total_bytes)) = disk_capacity {
+        let frac = (used_bytes as f64 / total_bytes as f64).clamp(0.0, 1.0) as f32;
+        let free_bytes = total_bytes.saturating_sub(used_bytes);
+        (
+            frac * 100.0,
+            usage_bar_color(frac, p),
+            format_size(free_bytes, unit).into(),
+            format_size(total_bytes, unit).into(),
+            true,
+        )
+    } else {
+        let hex = if is_root {
+            p.accent_primary
+        } else if parent_pct >= LARGE_PORTION_WARNING_PERCENT {
+            p.status_warning
+        } else {
+            p.accent_primary
+        };
+        (parent_pct, hex, "—".into(), "—".into(), false)
+    }
+}
+
+const MAX_TREE_INDENT_DEPTH: u16 = 18;
+const TREE_INDENT_PER_LEVEL: f32 = 16.0;
+
+fn render_tree_name_cell(
+    ix: usize,
+    row: VisibleRow,
+    node: &FileNode,
+    tree: &DiskTree,
+    has_capacity: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let node_id = row.id;
+    let indent_px = f32::from(row.depth.min(MAX_TREE_INDENT_DEPTH)) * TREE_INDENT_PER_LEVEL;
+    let is_denied = node.is_access_denied();
+    let is_symlink = node.is_symlink();
+    let is_dir = node.is_dir();
+    let is_hidden = node.is_hidden_or_system();
+    let is_multi_root = tree.is_virtual_multi_root;
+    let root_id = tree.root;
+    let is_single_vol_root = !is_multi_root && node_id == root_id && has_capacity;
+
+    let (icon_el, icon_color) = if is_multi_root && node_id == root_id {
+        (Icon::new(LucideIcon::Monitor), p.accent_primary)
+    } else if (is_multi_root && node.parent == Some(root_id)) || is_single_vol_root {
+        (Icon::new(LucideIcon::HardDrive), p.accent_primary)
+    } else if is_denied {
+        (Icon::new(LucideIcon::Lock), p.status_error)
+    } else if is_symlink {
+        (Icon::new(LucideIcon::Link), p.status_info)
+    } else if is_dir {
+        if row.is_expanded {
+            (Icon::new(LucideIcon::FolderOpen), p.accent_primary)
+        } else {
+            (Icon::new(LucideIcon::Folder), p.accent_primary)
+        }
+    } else {
+        (Icon::new(LucideIcon::File), p.text_secondary)
+    };
+
+    let name_ss = SharedString::new(Arc::clone(&node.name));
+    h_flex()
+        .flex_1()
+        .min_w(px(180.))
+        .px_1p5()
+        .gap_1()
+        .items_center()
+        .overflow_hidden()
+        .child(div().w(px(indent_px)).flex_shrink_0())
+        .child(if row.has_children {
+            div()
+                .id(("da-exp", ix))
+                .w(px(16.))
+                .h(px(16.))
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .text_color(solid(p.text_muted))
+                .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_disk_node_expand(node_id, cx);
+                    }),
+                )
+                .child(
+                    Icon::new(if row.is_expanded {
+                        LucideIcon::ChevronDown
+                    } else {
+                        LucideIcon::ChevronRight
+                    })
+                    .xsmall(),
+                )
+                .into_any_element()
+        } else {
+            div().w(px(16.)).flex_shrink_0().into_any_element()
+        })
+        .child(
+            div()
+                .flex_shrink_0()
+                .child(icon_el.xsmall().text_color(solid(icon_color))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .when(is_dir, |d| d.font_medium())
+                .text_color(if is_denied {
+                    solid(p.status_error)
+                } else if is_hidden {
+                    solid(p.text_muted)
+                } else {
+                    solid(p.text_primary)
+                })
+                .child(name_ss),
+        )
+        .when(is_denied, |el| {
+            el.child(
+                div()
+                    .flex_shrink_0()
+                    .px_1()
+                    .rounded(px(3.))
+                    .bg(soft_tint(p.status_error, 0.14))
+                    .text_size(px(10.5))
+                    .text_color(solid(p.status_error))
+                    .child("Denied"),
+            )
+        })
 }
