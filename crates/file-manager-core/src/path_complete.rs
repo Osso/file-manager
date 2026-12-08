@@ -52,6 +52,42 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
     }
 }
 
+/// Inline suggestion for `typed`, like zsh-autosuggestions: the text to show after the cursor.
+///
+/// `recent` holds absolute directory paths, most relevant first (visited folders, favorites).
+/// The first one that extends `typed` wins; otherwise the alphabetically first subdirectory
+/// matching the last typed segment. `~/` input matches against the expanded home path.
+pub fn suggest_path(typed: &str, recent: &[String], home: Option<&Path>) -> Option<String> {
+    let expanded = expand_home(typed, home)?;
+    let from_recent = recent
+        .iter()
+        .find(|path| path.len() > expanded.len() && path.starts_with(expanded.as_str()))
+        .map(|path| path[expanded.len()..].to_string());
+    from_recent.or_else(|| suggest_from_directory(typed, home))
+}
+
+fn suggest_from_directory(typed: &str, home: Option<&Path>) -> Option<String> {
+    let split = typed.rfind('/')?;
+    let (parent_text, partial) = (&typed[..=split], &typed[split + 1..]);
+    if partial.is_empty() {
+        return None;
+    }
+    let mut names = matching_directories(&resolve_parent(parent_text, home)?, partial);
+    names.retain(|name| name.len() > partial.len());
+    names.sort();
+    names
+        .first()
+        .map(|name| format!("{}/", &name[partial.len()..]))
+}
+
+fn expand_home(typed: &str, home: Option<&Path>) -> Option<String> {
+    if typed.starts_with('/') {
+        return Some(typed.to_string());
+    }
+    let rest = typed.strip_prefix('~')?;
+    Some(format!("{}{rest}", home?.display()))
+}
+
 fn resolve_parent(parent_text: &str, home: Option<&Path>) -> Option<PathBuf> {
     if parent_text.starts_with('/') {
         return Some(PathBuf::from(parent_text));
@@ -180,6 +216,46 @@ mod tests {
         let dir = fixture();
         assert_eq!(complete("~", dir.path()).text, "~/");
         assert_eq!(complete("~/Mu", dir.path()).text, "~/Music/");
+    }
+
+    #[test]
+    fn suggestion_prefers_recent_paths_then_first_matching_directory() {
+        let dir = fixture();
+        let root = dir.path().display().to_string();
+        let recent = vec!["/elsewhere".to_string(), format!("{root}/Music/albums")];
+        assert_eq!(
+            suggest_path(&format!("{root}/Mu"), &recent, Some(dir.path())),
+            Some("sic/albums".to_string())
+        );
+        assert_eq!(
+            suggest_path(&format!("{root}/Do"), &recent, Some(dir.path())),
+            Some("cuments/".to_string())
+        );
+        assert_eq!(
+            suggest_path("~/Mu", &recent, Some(dir.path())),
+            Some("sic/albums".to_string())
+        );
+    }
+
+    #[test]
+    fn no_suggestion_without_a_longer_match() {
+        let dir = fixture();
+        let root = dir.path().display().to_string();
+        let recent = vec![format!("{root}/Music")];
+        assert_eq!(
+            suggest_path(&format!("{root}/Music"), &recent, Some(dir.path())),
+            None
+        );
+        assert_eq!(
+            suggest_path(&format!("{root}/"), &[], Some(dir.path())),
+            None
+        );
+        assert_eq!(
+            suggest_path(&format!("{root}/zz"), &[], Some(dir.path())),
+            None
+        );
+        assert_eq!(suggest_path("Home", &recent, Some(dir.path())), None);
+        assert_eq!(suggest_path("", &recent, Some(dir.path())), None);
     }
 
     #[test]

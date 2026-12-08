@@ -19,7 +19,7 @@ pub use entry::{
     ViewMode, VolumeInfo, classify_extension, sort_entries,
 };
 pub use location::{BreadcrumbSegment, Location, SearchScope};
-pub use path_complete::{PathCompletion, complete_directory_path};
+pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};
 pub use session::{
     AppSession, DisplayArea, SavedPaneState, SavedTabState, WindowGeometry, resolve_window_restore,
 };
