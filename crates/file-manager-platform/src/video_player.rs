@@ -471,7 +471,11 @@ impl Playback {
         let status = match child.try_wait() {
             Ok(Some(status)) => status,
             Ok(None) => return None,
-            Err(err) => return Some(format!("Cannot check the sound process: {err}")),
+            Err(err) => {
+                self.stop_audio();
+                self.audio_failed = true;
+                return Some(format!("Cannot check the sound process: {err}"));
+            }
         };
         let mut stderr = String::new();
         if let Some(pipe) = child.stderr.as_mut()
@@ -522,11 +526,16 @@ impl Playback {
             }
             VideoCommand::SetMuted(m) => {
                 self.muted = m;
-                self.audio_restart_due = Some(Instant::now() + AUDIO_RESTART_DELAY);
+                self.restart_audio();
             }
             VideoCommand::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);
-                self.audio_restart_due = Some(Instant::now() + AUDIO_RESTART_DELAY);
+                // Silence at once; a slider drag restarts the sound only once it settles.
+                if self.volume == 0.0 {
+                    self.restart_audio();
+                } else {
+                    self.audio_restart_due = Some(Instant::now() + AUDIO_RESTART_DELAY);
+                }
             }
         }
         Ok(true)
@@ -692,6 +701,43 @@ mod tests {
                 "default",
             ]
         );
+    }
+
+    /// A playing video whose sound is the long-running `sleep` process.
+    fn playing_with_sound() -> Playback {
+        Playback {
+            path: PathBuf::from("/v/clip.mp4"),
+            loop_playback: false,
+            native_w: 2,
+            native_h: 2,
+            out_w: 2,
+            out_h: 2,
+            duration_secs: 60.0,
+            position_secs: 0.0,
+            playing: true,
+            muted: false,
+            volume: 1.0,
+            stream: None,
+            next_frame_due: Instant::now(),
+            has_audio: true,
+            audio: Some(Command::new("sleep").arg("30").spawn().unwrap()),
+            audio_failed: false,
+            audio_failure: None,
+            audio_restart_due: None,
+        }
+    }
+
+    #[test]
+    fn muting_or_zero_volume_stops_the_sound_at_once() {
+        for cmd in [VideoCommand::SetMuted(true), VideoCommand::SetVolume(0.0)] {
+            let mut pb = playing_with_sound();
+            let pid = pb.audio.as_ref().unwrap().id();
+            assert!(pb.apply(cmd, &mut false).unwrap());
+            assert!(pb.audio.is_none());
+            assert!(pb.audio_restart_due.is_none());
+            // Reaped by `end_child`, so the pid no longer exists.
+            assert!(!Path::new(&format!("/proc/{pid}")).exists());
+        }
     }
 
     #[test]
