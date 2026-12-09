@@ -452,24 +452,11 @@ pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Op
 
 /// Computes the Freedesktop Thumbnail Managing Standard cache path (`~/.cache/thumbnails/{large,normal}/<md5>.png`).
 fn freedesktop_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
-    use std::fmt::Write as _;
-
     use md5::{Digest, Md5};
 
     let cache_dir = dirs::cache_dir()?.join("thumbnails");
     let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let raw_str = canonical.to_str()?;
-    let mut encoded = String::from("file://");
-    for byte in raw_str.as_bytes() {
-        match *byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                encoded.push(*byte as char);
-            }
-            b => {
-                let _ = write!(encoded, "%{b:02X}");
-            }
-        }
-    }
+    let encoded = file_uri(&canonical);
     let digest = format!("{:x}", Md5::digest(encoded.as_bytes()));
     let buckets: &[&str] = if size_px > 128 {
         &["large", "normal"]
@@ -589,6 +576,52 @@ pub fn parse_desktop_entry(desktop_id: &str, content: &str) -> Option<DesktopApp
 }
 
 /// Splits a `.desktop` `Exec=` line respecting quotes and expands `%f`/`%F`/`%u`/`%U` placeholders.
+/// Replaces the field codes in one `Exec` argument: `%f`/`%F` with `path`, `%u`/`%U` with
+/// `uri`, `%%` with `%`; the codes for icon, name, location etc. expand to nothing. An argument
+/// that was only such a code is dropped (`None`). Sets `used_target` when the file was inserted.
+fn expand_field_codes(tok: &str, path: &str, uri: &str, used_target: &mut bool) -> Option<String> {
+    let mut out = String::with_capacity(tok.len());
+    let mut chars = tok.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '%' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('f' | 'F') => {
+                out.push_str(path);
+                *used_target = true;
+            }
+            Some('u' | 'U') => {
+                out.push_str(uri);
+                *used_target = true;
+            }
+            Some('%') => out.push('%'),
+            Some('i' | 'c' | 'k' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm') => {}
+            Some(other) => {
+                out.push('%');
+                out.push(other);
+            }
+            None => out.push('%'),
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The `file://` URI of `path` with every byte outside `A-Za-z0-9-._~/` percent-encoded: the
+/// form apps expect for `%u` and the one freedesktop thumbnail names are hashed from.
+pub(crate) fn file_uri(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    const ESCAPE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~')
+        .remove(b'/');
+    let encoded = percent_encoding::percent_encode(path.as_os_str().as_bytes(), ESCAPE);
+    format!("file://{encoded}")
+}
+
 pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<String> {
     let mut tokens: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -618,34 +651,12 @@ pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<String> {
     }
 
     let path_str = file_path.to_string_lossy().into_owned();
-    let uri_str = format!("file://{path_str}");
-    let mut expanded = Vec::with_capacity(tokens.len() + 1);
+    let uri_str = file_uri(file_path);
     let mut used_target = false;
-
-    for tok in tokens {
-        match tok.as_str() {
-            "%f" | "%F" => {
-                expanded.push(path_str.clone());
-                used_target = true;
-            }
-            "%u" | "%U" => {
-                expanded.push(uri_str.clone());
-                used_target = true;
-            }
-            "%i" | "%c" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m" => {}
-            other => {
-                if other.contains("%f") || other.contains("%F") {
-                    expanded.push(other.replace("%f", &path_str).replace("%F", &path_str));
-                    used_target = true;
-                } else if other.contains("%u") || other.contains("%U") {
-                    expanded.push(other.replace("%u", &uri_str).replace("%U", &uri_str));
-                    used_target = true;
-                } else {
-                    expanded.push(other.to_string());
-                }
-            }
-        }
-    }
+    let mut expanded: Vec<String> = tokens
+        .iter()
+        .filter_map(|tok| expand_field_codes(tok, &path_str, &uri_str, &mut used_target))
+        .collect();
 
     if !used_target && !expanded.is_empty() {
         expanded.push(path_str);
@@ -884,6 +895,31 @@ MimeType=text/plain;text/x-rust;application/json;
         assert_eq!(
             parse_mimeapps_order(mimeapps, "text/plain"),
             vec!["code.desktop", "nvim.desktop"]
+        );
+    }
+
+    #[test]
+    fn exec_field_codes_encode_uris_and_unescape_percent() {
+        let file = Path::new("/tmp/my file#1.mp4");
+        assert_eq!(
+            expand_desktop_exec("vlc --started-from-file %U", file),
+            vec![
+                "vlc",
+                "--started-from-file",
+                "file:///tmp/my%20file%231.mp4"
+            ]
+        );
+        assert_eq!(
+            expand_desktop_exec("app --icon %i --title=%c %f", file),
+            vec!["app", "--icon", "--title=", "/tmp/my file#1.mp4"]
+        );
+        assert_eq!(
+            expand_desktop_exec("sh -c 'echo 100%%'", file),
+            vec!["sh", "-c", "echo 100%", "/tmp/my file#1.mp4"]
+        ); // The thumbnail-spec form: unchanged so existing ~/.cache/thumbnails names still match.
+        assert_eq!(
+            file_uri(Path::new("/home/a b/é~x.png")),
+            "file:///home/a%20b/%C3%A9~x.png"
         );
     }
 

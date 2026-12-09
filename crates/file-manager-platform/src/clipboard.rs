@@ -13,7 +13,7 @@ pub use linux::{get_clipboard_files, set_clipboard_files};
 
 mod linux {
     use super::ClipboardFiles;
-    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, percent_encode};
+    use percent_encoding::percent_decode_str;
     use std::ffi::OsString;
     use std::io::{self, Read};
     use std::os::fd::AsRawFd;
@@ -28,12 +28,6 @@ mod linux {
     const KDE_CUT: &str = "application/x-kde-cutselection";
     const TEXT_UTF8: &str = "text/plain;charset=utf-8";
     const TEXT: &str = "text/plain";
-    const PATH_ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
-        .remove(b'-')
-        .remove(b'.')
-        .remove(b'_')
-        .remove(b'~')
-        .remove(b'/');
     /// Upper bound for a clipboard read or write; both run on the UI thread's behalf.
     const CLIPBOARD_TIMEOUT: Duration = Duration::from_secs(2);
     static READ_LOCK: Mutex<()> = Mutex::new(());
@@ -112,7 +106,7 @@ mod linux {
                 path.display()
             ));
         }
-        Ok(format!("file://{}", percent_encode(bytes, PATH_ESCAPE)))
+        Ok(crate::linux_desktop::file_uri(path))
     }
 
     fn decode_uri(uri: &str) -> Option<PathBuf> {
