@@ -35,14 +35,14 @@ pub(super) fn execute_action(
         MenuAction::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
         MenuAction::CompressToZip => ws.compress_selected_to_zip(cx),
         MenuAction::ExtractArchiveHere(archive_path) => {
-            ws.extract_archive_here(archive_path, cx);
+            ws.extract_archive_beside(archive_path, Vec::new(), cx);
         }
         MenuAction::ExtractArchiveSelection(archive_path, inner_path) => {
             let mut inner_paths = ws.selected_archive_inner_paths(&archive_path);
             if !inner_paths.iter().any(|p| p == &inner_path) {
                 inner_paths = vec![inner_path];
             }
-            ws.extract_archive_item_to_target(archive_path, inner_paths, cx);
+            ws.extract_archive_beside(archive_path, inner_paths, cx);
         }
         MenuAction::NewFolder(dir) => ws.open_new_folder_prompt(dir, window, cx),
         MenuAction::GroupIntoNewFolder(parent, sources) => {

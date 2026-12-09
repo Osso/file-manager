@@ -90,7 +90,7 @@ impl Workspace {
             None
         });
         if let Some(archive_path) = archive_opt {
-            self.extract_archive_here(archive_path, cx);
+            self.extract_archive_beside(archive_path, Vec::new(), cx);
         } else {
             self.show_toast(
                 "Select a .zip, .7z, .tar, or .tar.gz archive to extract.",
@@ -100,26 +100,19 @@ impl Workspace {
         }
     }
 
-    pub fn extract_archive_here(&mut self, archive_path: PathBuf, cx: &mut Context<Self>) {
-        let Some(parent) = archive_path.parent() else {
-            return;
-        };
-        let dest_dir = parent.join(archive_stem_name(&archive_path));
-        self.extract_archive_entries_into(archive_path, Vec::new(), dest_dir, cx);
-    }
-
-    pub fn extract_archive_item_to_target(
+    /// Extracts `inner_paths` (all entries when empty) into a new folder next to the archive,
+    /// named after it; an existing folder of that name gets a ` (2)` suffix instead of being
+    /// written into.
+    pub fn extract_archive_beside(
         &mut self,
         archive_path: PathBuf,
         inner_paths: Vec<String>,
         cx: &mut Context<Self>,
     ) {
-        // Extract into a clean sibling folder next to the archive.
-        let dest_dir = archive_path
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join(archive_stem_name(&archive_path));
-
+        let Some(parent) = archive_path.parent() else {
+            return;
+        };
+        let dest_dir = unique_keep_both_path(&parent.join(archive_stem_name(&archive_path)));
         self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
     }
 
