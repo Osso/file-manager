@@ -432,7 +432,10 @@ impl Render for Workspace {
                     if tab.pane_ui(side).editing_address {
                         this.cancel_address_edit(tab_id, side, window, cx);
                         this.focus_handle.focus(window, cx);
-                    } else if !tab.model.pane(side).quick_filter.is_empty() {
+                    } else if !tab.model.pane(side).quick_filter.is_empty()
+                        // An open, empty filter box closes too (the picker's always shows).
+                        || (tab.pane_ui(side).filter_open && this.file_picker.is_none())
+                    {
                         this.clear_pane_filter(side, window, cx);
                         this.focus_handle.focus(window, cx);
                     } else if this.file_picker.is_some() {
