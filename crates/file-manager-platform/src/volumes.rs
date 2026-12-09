@@ -460,11 +460,16 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<Pa
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| "Install udisks2 (udisksctl) to unlock LUKS volumes on Linux.".to_string())?;
+        .map_err(|e| {
+            format!("Cannot run udisksctl ({e}). Install udisks2 to unlock LUKS volumes.")
+        })?;
 
-    if let Some(mut stdin) = unlock.stdin.take() {
-        let _ = stdin.write_all(passphrase.as_bytes());
-    }
+    // Dropping stdin after the write closes it, so udisksctl sees the end of the key.
+    let key_written = unlock
+        .stdin
+        .take()
+        .expect("udisksctl stdin is piped")
+        .write_all(passphrase.as_bytes());
     let unlock_out = unlock
         .wait_with_output()
         .map_err(|e| format!("udisksctl unlock failed: {e}"))?;
@@ -477,6 +482,8 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<Pa
             format!("LUKS unlock failed: {msg}")
         });
     }
+    // udisksctl's own error above explains a failed unlock better than the broken pipe.
+    key_written.map_err(|e| format!("Failed to pass the passphrase to udisksctl: {e}"))?;
 
     let unlock_stdout = String::from_utf8_lossy(&unlock_out.stdout);
     let Some(mapped_dev) = parse_udisksctl_unlocked_device(&unlock_stdout) else {

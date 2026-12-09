@@ -211,10 +211,13 @@ fn probe_video(path: &Path) -> Result<(u32, u32, f64), String> {
         ])
         .arg(path)
         .output()
-        .map_err(|_| "Install ffmpeg to preview videos inline on Linux.".to_string())?;
+        .map_err(|e| cannot_run("ffprobe", &e))?;
 
     if !out.status.success() {
-        return Err("Unable to inspect video metadata with ffprobe.".to_string());
+        return Err(format!(
+            "ffprobe could not read the video: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
     let stdout = String::from_utf8_lossy(&out.stdout);
     let (w, h, dur) = parse_ffprobe_metadata(&stdout);
@@ -247,11 +250,14 @@ fn decode_single_frame(
             "pipe:1",
         ])
         .output()
-        .map_err(|_| "Install ffmpeg to preview videos inline on Linux.".to_string())?;
+        .map_err(|e| cannot_run("ffmpeg", &e))?;
 
     let expected = (out_w as usize) * (out_h as usize) * 4;
     if !out.status.success() || out.stdout.len() < expected {
-        return Err("Failed decoding video frame with ffmpeg.".to_string());
+        return Err(format!(
+            "ffmpeg could not decode a frame: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
     let mut buf = out.stdout;
     buf.truncate(expected);
@@ -274,7 +280,11 @@ fn spawn_stream_decoder(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "Install ffmpeg to preview videos inline on Linux.".to_string())
+        .map_err(|e| cannot_run("ffmpeg", &e))
+}
+
+fn cannot_run(program: &str, err: &std::io::Error) -> String {
+    format!("Cannot run {program} ({err}). Install ffmpeg to preview videos inline.")
 }
 
 /// Worker-thread playback state: transport values plus the streaming `ffmpeg` decoder.
