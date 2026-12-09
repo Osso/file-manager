@@ -1,6 +1,7 @@
 //! Virtualized Details view and column headers.
 
 use super::*;
+use gpui_kit::Div;
 use gpui_kit::component::ActiveTheme as _;
 
 /// Renders the virtualized tabular Details view (`28px` uniform rows + Drag & Drop).
@@ -544,47 +545,13 @@ fn render_details_entry_row(
                 }),
         )
         .when(layout.show_modified, |el| {
-            el.child(
-                div()
-                    .w(px(layout.mod_w))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .pl_2()
-                    .pr_2()
-                    .truncate()
-                    .text_xs()
-                    .text_color(solid(p.text_secondary))
-                    .child(modified),
-            )
+            el.child(details_cell(layout.mod_w, p.text_secondary, modified))
         })
         .when(layout.show_type, |el| {
-            el.child(
-                div()
-                    .w(px(layout.type_w))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .pl_2()
-                    .pr_2()
-                    .truncate()
-                    .text_xs()
-                    .text_color(solid(p.text_muted))
-                    .child(type_label),
-            )
+            el.child(details_cell(layout.type_w, p.text_muted, type_label))
         })
         .when(layout.show_size, |el| {
-            el.child(
-                div()
-                    .w(px(layout.size_w))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .pl_2()
-                    .pr_2()
-                    .text_right()
-                    .truncate()
-                    .text_xs()
-                    .text_color(solid(p.text_secondary))
-                    .child(size_label),
-            )
+            el.child(details_cell(layout.size_w, p.text_secondary, size_label).text_right())
         });
 
     h_flex()
@@ -594,4 +561,18 @@ fn render_details_entry_row(
         .bg(p.row_outer_bg())
         .child(row)
         .into_any_element()
+}
+
+/// A fixed-width, truncating text cell of a Details row.
+fn details_cell(width: f32, color: u32, text: SharedString) -> Div {
+    div()
+        .w(px(width))
+        .flex_shrink_0()
+        .overflow_hidden()
+        .pl_2()
+        .pr_2()
+        .truncate()
+        .text_xs()
+        .text_color(solid(color))
+        .child(text)
 }
