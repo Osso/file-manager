@@ -340,7 +340,8 @@ fn run_transfer_worker(
     });
 }
 
-/// Copies or moves each source into `dest_dir`, recording finished `(source, target)` pairs.
+/// Copies or moves each source into `dest_dir`, recording the `(source, target)` pairs it wrote
+/// (see [`copy_entry`]).
 fn transfer_sources(
     state: &mut WorkerState,
     sources: &[PathBuf],
@@ -369,20 +370,25 @@ fn transfer_sources(
             })?;
         }
         match kind {
-            TransferKind::Move => move_entry(state, src, &final_dest)?,
-            TransferKind::Copy => copy_entry(state, src, &final_dest)?,
+            TransferKind::Move => move_entry(state, src, &final_dest, done)?,
+            TransferKind::Copy => copy_entry(state, src, &final_dest, done)?,
         }
-        done.push((src.clone(), final_dest));
     }
     Ok(())
 }
 
 /// Moves `src` to `dest`: an atomic rename when `dest` is free and on the same filesystem,
-/// otherwise copy then delete the source.
-fn move_entry(state: &mut WorkerState, src: &Path, dest: &Path) -> Result<(), WorkerStop> {
+/// otherwise copy then delete the source. Records what it wrote in `written`.
+fn move_entry(
+    state: &mut WorkerState,
+    src: &Path,
+    dest: &Path,
+    written: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), WorkerStop> {
     if !dest.exists() {
         match fs::rename(src, dest) {
             Ok(()) => {
+                written.push((src.to_path_buf(), dest.to_path_buf()));
                 let (sub_files, sub_bytes) = estimate_totals(&[dest.to_path_buf()]);
                 state.files_done = state.files_done.saturating_add(sub_files.max(1));
                 state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
@@ -402,7 +408,7 @@ fn move_entry(state: &mut WorkerState, src: &Path, dest: &Path) -> Result<(), Wo
             Err(_) => {}
         }
     }
-    copy_entry(state, src, dest)?;
+    copy_entry(state, src, dest, written)?;
     remove_source_after_move(src)
 }
 
@@ -485,15 +491,32 @@ fn resolve_transfer_target(
     }
 }
 
-fn copy_entry(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), WorkerStop> {
+/// Copies `src` to `dst`, recording each `(source, target)` it wrote in `written`: a folder it
+/// created, or a file. A folder that already existed (a merge) is not recorded, only what was
+/// written into it, so undo never removes files that were there before.
+fn copy_entry(
+    state: &mut WorkerState,
+    src: &Path,
+    dst: &Path,
+    written: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), WorkerStop> {
     state.check_pause_or_cancel()?;
     let meta = fs::symlink_metadata(src)
         .map_err(|e| WorkerStop::Failed(format!("Failed inspecting \"{}\": {e}", src.display())))?;
 
     if meta.is_dir() {
+        let merging = fs::symlink_metadata(dst).is_ok_and(|m| m.is_dir());
         fs::create_dir_all(dst).map_err(|e| {
             WorkerStop::Failed(format!("Failed creating folder \"{}\": {e}", dst.display()))
         })?;
+        // Inside a new folder, the folder itself is the record.
+        let mut inside_new_folder = Vec::new();
+        let written = if merging {
+            written
+        } else {
+            written.push((src.to_path_buf(), dst.to_path_buf()));
+            &mut inside_new_folder
+        };
         let entries = fs::read_dir(src).map_err(|e| {
             WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
         })?;
@@ -510,6 +533,7 @@ fn copy_entry(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), Wor
                 match state.resolve_conflict(&child_src, &child_dst, false)? {
                     ConflictResolution::Overwrite => {
                         copy_file_chunked(state, &child_src, &child_dst)?;
+                        written.push((child_src, child_dst));
                     }
                     ConflictResolution::Skip => {
                         state.files_done = state.files_done.saturating_add(1);
@@ -522,16 +546,19 @@ fn copy_entry(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), Wor
                     ConflictResolution::KeepBoth => {
                         let unique = unique_keep_both_path(&child_dst);
                         copy_file_chunked(state, &child_src, &unique)?;
+                        written.push((child_src, unique));
                     }
                     ConflictResolution::Cancel => return Err(WorkerStop::Cancelled),
                 }
             } else {
-                copy_entry(state, &child_src, &child_dst)?;
+                copy_entry(state, &child_src, &child_dst, written)?;
             }
         }
         Ok(())
     } else {
-        copy_file_chunked(state, src, dst)
+        copy_file_chunked(state, src, dst)?;
+        written.push((src.to_path_buf(), dst.to_path_buf()));
+        Ok(())
     }
 }
 
@@ -668,6 +695,68 @@ mod tests {
             b"payload-12345"
         );
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn run_to_finish(
+        kind: TransferKind,
+        sources: Vec<PathBuf>,
+        dst_dir: PathBuf,
+    ) -> (TransferSnapshot, Option<UndoAction>) {
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(kind, sources, dst_dir, tx);
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            if let TransferEvent::Finished {
+                snapshot,
+                undo_action,
+            } = ev
+            {
+                return (snapshot, undo_action);
+            }
+        }
+        panic!("transfer did not finish");
+    }
+
+    /// The report: undoing a copy or move into an existing folder removed the files that were
+    /// already in that folder.
+    #[test]
+    fn undo_after_merging_into_an_existing_folder_keeps_what_was_there() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_merge_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("folder/sub")).unwrap();
+        fs::create_dir_all(dst.join("folder")).unwrap();
+        fs::write(src.join("folder/new.txt"), b"new").unwrap();
+        fs::write(src.join("folder/sub/deep.txt"), b"deep").unwrap();
+        fs::write(dst.join("folder/old.txt"), b"old").unwrap();
+
+        let (snapshot, copy_undo) =
+            run_to_finish(TransferKind::Copy, vec![src.join("folder")], dst.clone());
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        let Some(UndoAction::Copy { mut created }) = copy_undo else {
+            panic!("copy undo expected");
+        };
+        created.sort();
+        assert_eq!(
+            created,
+            [dst.join("folder/new.txt"), dst.join("folder/sub")]
+        );
+
+        fs::remove_dir_all(&dst).unwrap();
+        fs::create_dir_all(dst.join("folder")).unwrap();
+        fs::write(dst.join("folder/old.txt"), b"old").unwrap();
+        let (snapshot, move_undo) =
+            run_to_finish(TransferKind::Move, vec![src.join("folder")], dst.clone());
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        let mut history = crate::undo::UndoHistory::default();
+        history.push(move_undo.expect("move undo"));
+        history.undo().unwrap();
+
+        assert_eq!(fs::read(dst.join("folder/old.txt")).unwrap(), b"old");
+        assert!(!dst.join("folder/new.txt").exists());
+        assert_eq!(fs::read(src.join("folder/new.txt")).unwrap(), b"new");
+        assert_eq!(fs::read(src.join("folder/sub/deep.txt")).unwrap(), b"deep");
         let _ = fs::remove_dir_all(&root);
     }
 
