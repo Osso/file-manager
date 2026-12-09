@@ -19,16 +19,6 @@ pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
     let pane_w = ws.measured_pane_width();
     let layout: DetailsColumnLayout =
         compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
-    let active_divider = ws.column_resize.as_ref().map(|r| r.divider);
-    let x_name = 10.0 + layout.name_w;
-    let x_mod = x_name
-        + if layout.show_modified {
-            layout.mod_w
-        } else {
-            0.0
-        };
-    let x_type = x_mod + if layout.show_type { layout.type_w } else { 0.0 };
-    let x_size = x_type + if layout.show_size { layout.size_w } else { 0.0 };
     let pane_dir = model
         .location
         .as_local_path()
@@ -55,133 +45,7 @@ pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
                 }
             }),
         )
-        .child(
-            div()
-                .w_full()
-                .h(ws.ui_px(34.))
-                .pl(px(6.))
-                .flex_shrink_0()
-                .bg(p.elevated_bg())
-                .border_b_1()
-                .border_color(p.border_cut())
-                .child(
-                    h_flex()
-                        .relative()
-                        .w_full()
-                        .h_full()
-                        .pl(px(10.))
-                        .items_center()
-                        .overflow_hidden()
-                        .child(
-                            h_flex()
-                                .w(px(layout.name_w))
-                                .h_full()
-                                .flex_shrink_0()
-                                .pr_2()
-                                .items_center()
-                                .child(sort_header_cell(
-                                    "Name",
-                                    SortColumn::Name,
-                                    sort,
-                                    false,
-                                    p,
-                                    cx,
-                                )),
-                        )
-                        .when(layout.show_modified, |el| {
-                            el.child(
-                                h_flex()
-                                    .w(px(layout.mod_w))
-                                    .h_full()
-                                    .flex_shrink_0()
-                                    .pl_2()
-                                    .pr_2()
-                                    .items_center()
-                                    .child(sort_header_cell(
-                                        "Date Modified",
-                                        SortColumn::Modified,
-                                        sort,
-                                        false,
-                                        p,
-                                        cx,
-                                    )),
-                            )
-                        })
-                        .when(layout.show_type, |el| {
-                            el.child(
-                                h_flex()
-                                    .w(px(layout.type_w))
-                                    .h_full()
-                                    .flex_shrink_0()
-                                    .pl_2()
-                                    .pr_2()
-                                    .items_center()
-                                    .child(sort_header_cell(
-                                        "Type",
-                                        SortColumn::Type,
-                                        sort,
-                                        false,
-                                        p,
-                                        cx,
-                                    )),
-                            )
-                        })
-                        .when(layout.show_size, |el| {
-                            el.child(
-                                h_flex()
-                                    .w(px(layout.size_w))
-                                    .h_full()
-                                    .flex_shrink_0()
-                                    .pl_2()
-                                    .pr_2()
-                                    .items_center()
-                                    .child(sort_header_cell(
-                                        "Size",
-                                        SortColumn::Size,
-                                        sort,
-                                        true,
-                                        p,
-                                        cx,
-                                    )),
-                            )
-                        })
-                        .child(div().flex_1().h_full())
-                        .child(column_resize_handle(
-                            ColumnDivider::Name,
-                            x_name,
-                            active_divider == Some(ColumnDivider::Name),
-                            p,
-                            cx,
-                        ))
-                        .when(layout.show_modified, |el| {
-                            el.child(column_resize_handle(
-                                ColumnDivider::Modified,
-                                x_mod,
-                                active_divider == Some(ColumnDivider::Modified),
-                                p,
-                                cx,
-                            ))
-                        })
-                        .when(layout.show_type, |el| {
-                            el.child(column_resize_handle(
-                                ColumnDivider::Type,
-                                x_type,
-                                active_divider == Some(ColumnDivider::Type),
-                                p,
-                                cx,
-                            ))
-                        })
-                        .when(layout.show_size, |el| {
-                            el.child(column_resize_handle(
-                                ColumnDivider::Size,
-                                x_size,
-                                active_divider == Some(ColumnDivider::Size),
-                                p,
-                                cx,
-                            ))
-                        }),
-                ),
-        )
+        .child(render_details_header(ws, &layout, sort, p, cx))
         .child(if row_count == 0 {
             render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
                 .into_any_element()
@@ -214,6 +78,98 @@ pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
                 .into_any_element()
         })
         .into_any_element()
+}
+
+/// Sortable column titles with a drag handle on each visible column's right edge.
+fn render_details_header(
+    ws: &Workspace,
+    layout: &DetailsColumnLayout,
+    sort: SortSpec,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let active_divider = ws.column_resize.as_ref().map(|r| r.divider);
+    let columns = [
+        (
+            true,
+            layout.name_w,
+            "Name",
+            SortColumn::Name,
+            ColumnDivider::Name,
+        ),
+        (
+            layout.show_modified,
+            layout.mod_w,
+            "Date Modified",
+            SortColumn::Modified,
+            ColumnDivider::Modified,
+        ),
+        (
+            layout.show_type,
+            layout.type_w,
+            "Type",
+            SortColumn::Type,
+            ColumnDivider::Type,
+        ),
+        (
+            layout.show_size,
+            layout.size_w,
+            "Size",
+            SortColumn::Size,
+            ColumnDivider::Size,
+        ),
+    ];
+    let mut cells = Vec::new();
+    let mut handles = Vec::new();
+    let mut right_edge = 10.0;
+    for (shown, width, label, column, divider) in columns {
+        if !shown {
+            continue;
+        }
+        right_edge += width;
+        cells.push(
+            h_flex()
+                .w(px(width))
+                .h_full()
+                .flex_shrink_0()
+                .when(column != SortColumn::Name, |el| el.pl_2())
+                .pr_2()
+                .items_center()
+                .child(sort_header_cell(
+                    label,
+                    column,
+                    sort,
+                    column == SortColumn::Size,
+                    p,
+                    cx,
+                )),
+        );
+        handles.push(
+            column_resize_handle(divider, right_edge, active_divider == Some(divider), p, cx)
+                .into_any_element(),
+        );
+    }
+
+    div()
+        .w_full()
+        .h(ws.ui_px(34.))
+        .pl(px(6.))
+        .flex_shrink_0()
+        .bg(p.elevated_bg())
+        .border_b_1()
+        .border_color(p.border_cut())
+        .child(
+            h_flex()
+                .relative()
+                .w_full()
+                .h_full()
+                .pl(px(10.))
+                .items_center()
+                .overflow_hidden()
+                .children(cells)
+                .child(div().flex_1().h_full())
+                .children(handles),
+        )
 }
 
 fn render_details_rows(
