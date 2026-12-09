@@ -83,6 +83,23 @@ Other workspace shortcuts:
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss / quit |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next Settings category |
 
+## Search
+
+`Ctrl+K` searches the active folder or everywhere. Every word must match, case-insensitively:
+
+| Term | Matches |
+| :--- | :--- |
+| `word` | Names that contain `word` |
+| `!word` | Names and paths that do not contain `word` |
+| `"two words"` | One term with a space |
+| `ext:pdf;docx` (`!ext:`) | Files with (without) one of these extensions |
+| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024) |
+| `path:src/ui` / `in:downloads` | Items whose full path contains the text |
+| `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
+| `/regex/` | Names that match the regular expression |
+
+A malformed filter (for example `size:big` or `/foo(/`) shows an error instead of an empty result.
+
 ## Favorites
 
 Favorites are the sidebar's pinned folders. Pinning a folder gives it a one-character key: the first free character of its name, then the first free letter or digit. Unpinning releases the key. `Ctrl+F` lists the favorites; press a key or click a row to open that folder in the active pane. `Escape` or a click outside closes the list. Change keys in `config.toml`:
