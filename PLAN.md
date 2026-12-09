@@ -16,7 +16,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [ ] Keyboard: disk analyzer (tree expand, treemap zoom, sort, filters, rescan)
 - [ ] QuickLook video: audio playback (mute button, volume slider, M key)
 
-- [ ] Ctrl+1–9 jumps to window tab N
+- [x] Ctrl+1–9 jumps to window tab N
 - [ ] Settings categories: Ctrl+PageUp / Ctrl+PageDown
 - [ ] Command palette: Group By: None / Type / Date Modified
 - [ ] Archive drag into a folder: show the copy conflict prompt on a name clash

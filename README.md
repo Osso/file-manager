@@ -58,6 +58,7 @@ Other workspace shortcuts:
 | `Alt+Left` / `Alt+Right` / `Alt+Up` | Go back / forward / to the parent directory |
 | `Ctrl+T` / `Ctrl+W` | Open / close a tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab |
+| `Ctrl+1` … `Ctrl+9` | Select tab 1–9 |
 | `Ctrl+L` / `Alt+D` | Edit the path in the address bar |
 | `Tab` (address bar) | Complete the directory name like a shell; list the matches when several remain |
 | `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory) |

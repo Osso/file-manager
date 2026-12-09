@@ -5,7 +5,8 @@ use crate::ui::workspace::{
     CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
     GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites,
     OpenGlobalSearch, OpenSettings, PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane,
-    RenameSelected, SelectAllItems, ToggleHiddenFiles, ToggleSidebar, UndoActionCmd,
+    RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles, ToggleSidebar,
+    UndoActionCmd,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -188,6 +189,14 @@ fn register_workspace_key_bindings(cx: &mut App) {
         KeyBinding::new("escape", CancelOrDismiss, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-q", Quit, Some("FileManagerWorkspace")),
     ]);
+    const TAB_KEYS: [&str; 9] = [
+        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
+    ];
+    cx.bind_keys(
+        TAB_KEYS.into_iter().zip(1..).map(|(keys, n)| {
+            KeyBinding::new(keys, SelectTabNumber(n), Some("FileManagerWorkspace"))
+        }),
+    );
 }
 
 struct ConfigWatchState {

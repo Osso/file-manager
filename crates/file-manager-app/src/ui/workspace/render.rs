@@ -180,6 +180,11 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.select_tab((this.active_tab_index + len - 1) % len, window, cx);
         }
     }))
+    .on_action(cx.listener(|this, tab: &SelectTabNumber, window, cx| {
+        if !this.is_modal_blocking() {
+            this.select_tab(tab.0 - 1, window, cx);
+        }
+    }))
     .on_action(unblocked::<FocusAddressBar>(
         cx,
         Workspace::begin_edit_address,

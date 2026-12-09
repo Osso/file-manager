@@ -162,6 +162,11 @@ gpui_kit::actions!(
     ]
 );
 
+/// Ctrl+1–9: activates window tab N (1-based).
+#[derive(Clone, PartialEq, gpui_kit::Action)]
+#[action(namespace = file_manager, no_json)]
+pub struct SelectTabNumber(pub usize);
+
 static TOKIO_RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
 fn tokio_runtime() -> &'static tokio::runtime::Runtime {
