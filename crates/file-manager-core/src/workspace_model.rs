@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
+
+use chrono::{Local, NaiveDate, TimeZone as _};
 
 use uuid::Uuid;
 
@@ -21,11 +22,12 @@ pub enum GridDisplayRow {
     Entries(Vec<usize>),
 }
 
-/// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode.
+/// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode. Date groups
+/// count local calendar days back from `today`.
 pub fn entry_group_bucket(
     entry: &FileEntry,
     group_by: GroupBy,
-    now_secs: i64,
+    today: NaiveDate,
 ) -> (u8, &'static str) {
     match group_by {
         GroupBy::None => (0, ""),
@@ -42,19 +44,17 @@ pub fn entry_group_bucket(
             FileKind::Other => (9, "Files"),
         },
         GroupBy::DateModified => {
-            let age = now_secs.saturating_sub(entry.modified_secs);
-            if age < 86_400 {
-                (0, "Today")
-            } else if age < 2 * 86_400 {
-                (1, "Yesterday")
-            } else if age < 7 * 86_400 {
-                (2, "This Week")
-            } else if age < 30 * 86_400 {
-                (3, "This Month")
-            } else if age < 365 * 86_400 {
-                (4, "This Year")
-            } else {
-                (5, "Earlier")
+            let days_ago = Local
+                .timestamp_opt(entry.modified_secs, 0)
+                .single()
+                .map_or(i64::MAX, |t| (today - t.date_naive()).num_days());
+            match days_ago {
+                ..=0 => (0, "Today"),
+                1 => (1, "Yesterday"),
+                2..=6 => (2, "This Week"),
+                7..=29 => (3, "This Month"),
+                30..=364 => (4, "This Year"),
+                _ => (5, "Earlier"),
             }
         }
     }
@@ -460,10 +460,7 @@ impl PaneModel {
             self.filtered_indices.push(idx);
         }
 
-        let now_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
+        let today = Local::now().date_naive();
 
         self.details_rows.clear();
         if self.group_by == GroupBy::None {
@@ -475,21 +472,18 @@ impl PaneModel {
             let group_by = self.group_by;
             let entries = &self.entries;
             self.filtered_indices
-                .sort_by_key(|&idx| entry_group_bucket(&entries[idx], group_by, now_secs).0);
+                .sort_by_key(|&idx| entry_group_bucket(&entries[idx], group_by, today).0);
 
             self.details_rows.reserve(self.filtered_indices.len() + 10);
             let mut i = 0;
             while i < self.filtered_indices.len() {
                 let (bucket, label) =
-                    entry_group_bucket(&self.entries[self.filtered_indices[i]], group_by, now_secs);
+                    entry_group_bucket(&self.entries[self.filtered_indices[i]], group_by, today);
                 let start = i;
                 while i < self.filtered_indices.len()
-                    && entry_group_bucket(
-                        &self.entries[self.filtered_indices[i]],
-                        group_by,
-                        now_secs,
-                    )
-                    .0 == bucket
+                    && entry_group_bucket(&self.entries[self.filtered_indices[i]], group_by, today)
+                        .0
+                        == bucket
                 {
                     i += 1;
                 }
@@ -675,7 +669,36 @@ impl TabModel {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
     use super::*;
+
+    #[test]
+    fn date_groups_follow_local_calendar_days() {
+        // SAFETY: the only test in this crate that reads or writes TZ.
+        unsafe { std::env::set_var("TZ", "America/Chicago") };
+        let modified = |secs: i64| FileEntry {
+            name: "f".into(),
+            extension: String::new(),
+            location: Location::local("/tmp/f"),
+            kind: FileKind::Other,
+            size: Some(1),
+            modified_secs: secs,
+            created_secs: 0,
+            type_label: "File".into(),
+            flags: crate::entry::EntryFlags::empty(),
+        };
+        let today = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let label = |secs| entry_group_bucket(&modified(secs), GroupBy::DateModified, today).1;
+        // 2026-12-09 00:30 CST: minutes into today.
+        assert_eq!(label(1_796_797_800), "Today");
+        // 2026-12-08 23:30 CST: one hour earlier, but yesterday (a rolling 24 h window said Today).
+        assert_eq!(label(1_796_794_200), "Yesterday");
+        // 2026-12-03 12:00 CST: six calendar days back.
+        assert_eq!(label(1_796_320_800), "This Week");
+        // 2026-12-02 12:00 CST: seven calendar days back.
+        assert_eq!(label(1_796_234_400), "This Month");
+    }
 
     #[test]
     fn selection_set_handles_single_toggle_range_and_arrows() {

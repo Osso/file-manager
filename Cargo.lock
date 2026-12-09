@@ -1700,6 +1700,7 @@ name = "file-manager-core"
 version = "1.0.0"
 dependencies = [
  "bitflags 2.13.2",
+ "chrono",
  "dirs 6.0.0",
  "pi-theme",
  "serde",
