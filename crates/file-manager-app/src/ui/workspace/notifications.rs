@@ -31,6 +31,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Writes `config.toml`; a failure is shown as an error toast instead of being dropped.
+    pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if let Err(err) = self.settings.save() {
+            self.show_toast(err, ToastKind::Error, cx);
+        }
+    }
+
     pub fn is_modal_blocking(&self) -> bool {
         self.active_modal.is_some()
             || self.global_search.is_some()

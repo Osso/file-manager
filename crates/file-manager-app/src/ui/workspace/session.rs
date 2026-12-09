@@ -73,12 +73,14 @@ impl Workspace {
             tabs,
             window: self.last_window_geometry,
         };
-        let _ = session.save();
+        if let Err(err) = session.save() {
+            eprintln!("{err}");
+        }
     }
 
     pub fn toggle_restore_tabs_on_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.restore_tabs_on_startup = !self.settings.restore_tabs_on_startup;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         if self.settings.restore_tabs_on_startup {
             self.save_session(Some(window));
         } else {

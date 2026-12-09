@@ -167,7 +167,7 @@ impl Workspace {
             video.handle.set_muted(true);
             self.settings.quicklook_video_muted = true;
         }
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
@@ -185,7 +185,7 @@ impl Workspace {
             self.settings.quicklook_video_volume = vol;
         }
         if persist {
-            let _ = self.settings.save();
+            self.save_settings(cx);
         }
         cx.notify();
     }

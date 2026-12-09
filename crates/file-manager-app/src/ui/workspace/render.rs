@@ -150,7 +150,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     el.on_action(unblocked::<NewTab>(cx, |this, window, cx| {
         if !this.settings.show_tabs {
             this.settings.show_tabs = true;
-            let _ = this.settings.save();
+            this.save_settings(cx);
         }
         this.open_new_tab(Location::home(), window, cx);
     }))

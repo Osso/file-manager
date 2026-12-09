@@ -227,7 +227,7 @@ impl Workspace {
 
     pub fn toggle_calculate_folder_sizes(&mut self, cx: &mut Context<Self>) {
         self.settings.calculate_folder_sizes = !self.settings.calculate_folder_sizes;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         if self.settings.calculate_folder_sizes {
             self.refresh_visible_panes(cx);
         }

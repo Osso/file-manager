@@ -5,21 +5,21 @@ use super::*;
 impl Workspace {
     pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.settings.pin_folder(path) {
-            let _ = self.settings.save();
+            self.save_settings(cx);
             self.show_toast("Pinned folder to sidebar", ToastKind::Success, cx);
         }
     }
 
     pub fn unpin_folder(&mut self, path: &Path, cx: &mut Context<Self>) {
         if self.settings.unpin_folder(path) {
-            let _ = self.settings.save();
+            self.save_settings(cx);
             cx.notify();
         }
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.settings.show_sidebar = !self.settings.show_sidebar;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
@@ -80,7 +80,7 @@ impl Workspace {
     pub fn set_theme(&mut self, preset: ThemePreset, cx: &mut Context<Self>) {
         self.system_is_dark = system_prefers_dark_mode();
         self.settings.theme = preset;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         self.broadcast_appearance_sync(cx);
@@ -93,7 +93,7 @@ impl Workspace {
 
     pub fn set_accent(&mut self, preset: AccentPreset, cx: &mut Context<Self>) {
         self.settings.accent = preset;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         apply_theme(self.palette(), &self.settings, cx);
         self.broadcast_appearance_sync(cx);
         cx.notify();
@@ -109,7 +109,7 @@ impl Workspace {
             return;
         }
         self.settings.interface_size = size;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
@@ -125,7 +125,7 @@ impl Workspace {
             return;
         }
         self.settings.grid_item_size = clamped;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
             let _ = bus.tx.unbounded_send(AppCommand::SyncGridItemSize(clamped));
         }
@@ -139,7 +139,7 @@ impl Workspace {
         self.theme_mode_override = None;
         self.active_theme_name = None;
         self.config_error = None;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         self.request_config_reload(window, cx);
@@ -241,7 +241,7 @@ impl Workspace {
 
     pub fn set_size_unit(&mut self, unit: SizeUnit, cx: &mut Context<Self>) {
         self.settings.size_unit = unit;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
@@ -250,25 +250,25 @@ impl Workspace {
             return;
         }
         self.settings.icon_style = style;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
     pub fn set_default_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
         self.settings.default_view_mode = mode;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
     pub fn toggle_show_tabs(&mut self, cx: &mut Context<Self>) {
         self.settings.show_tabs = !self.settings.show_tabs;
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
         if self.settings.hide_quick_access(kind) {
-            let _ = self.settings.save();
+            self.save_settings(cx);
             self.show_toast(
                 "Removed from Quick Access (restore anytime in Settings)",
                 ToastKind::Info,
@@ -279,7 +279,7 @@ impl Workspace {
 
     pub fn toggle_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
         self.settings.toggle_quick_access(kind);
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
@@ -293,14 +293,14 @@ impl Workspace {
             .settings
             .reorder_quick_access(from, to, &self.known_folders)
         {
-            let _ = self.settings.save();
+            self.save_settings(cx);
             cx.notify();
         }
     }
 
     pub fn reset_quick_access(&mut self, cx: &mut Context<Self>) {
         self.settings.reset_quick_access();
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
@@ -310,7 +310,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.settings.toggle_sidebar_section_collapsed(section);
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
@@ -320,13 +320,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.settings.toggle_sidebar_section_visible(section);
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 
     pub fn reorder_pinned_folder(&mut self, from: PathBuf, to: PathBuf, cx: &mut Context<Self>) {
         if self.settings.reorder_pinned_folder(&from, &to) {
-            let _ = self.settings.save();
+            self.save_settings(cx);
             cx.notify();
         }
     }
@@ -338,14 +338,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.settings.reorder_sidebar_section(from, to) {
-            let _ = self.settings.save();
+            self.save_settings(cx);
             cx.notify();
         }
     }
 
     pub fn reset_sidebar_sections(&mut self, cx: &mut Context<Self>) {
         self.settings.reset_sidebar_sections();
-        let _ = self.settings.save();
+        self.save_settings(cx);
         cx.notify();
     }
 }

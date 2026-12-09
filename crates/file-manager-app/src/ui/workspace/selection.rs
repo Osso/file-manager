@@ -140,7 +140,7 @@ impl Workspace {
             self.settings.details_col_modified = 164;
             self.settings.details_col_type = 144;
             self.settings.details_col_size = 106;
-            let _ = self.settings.save();
+            self.save_settings(cx);
             cx.notify();
             return;
         }
@@ -208,7 +208,7 @@ impl Workspace {
                 if let Some(video) = self.video_playback.as_mut() {
                     video.dragging_volume = false;
                 }
-                let _ = self.settings.save();
+                self.save_settings(cx);
                 cx.notify();
                 return true;
             }
@@ -468,7 +468,7 @@ impl Workspace {
             }
         }
         if save_video_prefs {
-            let _ = self.settings.save();
+            self.save_settings(cx);
         }
         self.finish_column_resize(cx);
         self.finish_marquee_selection(cx);
@@ -477,7 +477,7 @@ impl Workspace {
     fn finish_column_resize(&mut self, cx: &mut Context<Self>) {
         if let Some(resize) = self.column_resize.take() {
             if resize.moved {
-                let _ = self.settings.save();
+                self.save_settings(cx);
             }
             cx.notify();
         }
