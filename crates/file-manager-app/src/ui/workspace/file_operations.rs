@@ -460,8 +460,10 @@ pub(super) fn group_paths_into_new_folder(
     };
     if let Err(err) = moved {
         // Empty again after the rollback; a restore failure is already named in `err`.
-        let _ = std::fs::remove_dir(&folder);
-        return Err(err);
+        return Err(match std::fs::remove_dir(&folder) {
+            Ok(()) => err,
+            Err(rm) => format!("{err} (cannot remove {}: {rm})", folder.display()),
+        });
     }
     Ok((folder, pairs))
 }

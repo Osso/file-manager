@@ -86,9 +86,13 @@ impl UndoAction {
             })),
             Self::GroupIntoFolder { folder, pairs } => {
                 let undone = move_pairs_back(pairs, "undo grouping")?;
-                // Remove the created folder only if it is now empty (never delete newly added user files).
-                if folder.is_dir() {
-                    let _ = std::fs::remove_dir(folder);
+                // Remove the created folder only if it is now empty (never delete newly added user
+                // files). The files are back, so a folder that cannot go is only logged.
+                if folder.is_dir()
+                    && let Err(err) = std::fs::remove_dir(folder)
+                    && err.kind() != std::io::ErrorKind::DirectoryNotEmpty
+                {
+                    eprintln!("Undo grouping: cannot remove {}: {err}", folder.display());
                 }
                 Ok(Some(Self::GroupIntoFolder {
                     folder: folder.clone(),
