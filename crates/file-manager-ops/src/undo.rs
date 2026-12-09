@@ -208,7 +208,12 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<bool, String> {
         ));
     }
     if let Some(parent) = dst.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Cannot {what}: creating \"{}\" failed: {e}",
+                parent.display()
+            )
+        })?;
     }
     match std::fs::rename(src, dst) {
         Ok(()) => {}
@@ -223,34 +228,63 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Renames the `(src, dst)` pairs whose source still exists.
 fn two_phase_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
-    let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::with_capacity(pairs.len());
-    for (src, dst) in pairs {
-        if !src.exists() {
-            continue;
-        }
+    let present: Vec<(PathBuf, PathBuf)> = pairs
+        .iter()
+        .filter(|(src, _)| src.exists())
+        .cloned()
+        .collect();
+    rename_pairs_two_phase(&present)
+}
+
+/// Renames every `(src, dst)` pair through unique temporary siblings, so swapped or chained
+/// names (`a -> b`, `b -> a`) never collide. On failure the renames already made are undone;
+/// an item that cannot be put back is named in the error.
+pub fn rename_pairs_two_phase(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let mut staged: Vec<PathBuf> = Vec::with_capacity(pairs.len());
+    for (src, _) in pairs {
         let parent = src.parent().unwrap_or_else(|| Path::new(""));
-        let tmp = parent.join(format!(".file_manager_undo_{}", Uuid::new_v4().simple()));
+        let tmp = parent.join(format!(".file_manager_ren_{}", Uuid::new_v4().simple()));
         if let Err(err) = std::fs::rename(src, &tmp) {
-            for (o, t, _) in staged.iter().rev() {
-                let _ = std::fs::rename(t, o);
-            }
-            return Err(format!("Failed staging batch rename: {err}"));
+            let unstage = staged.iter().zip(pairs).rev();
+            let restore = unstage.map(|(tmp, (src, _))| (tmp.as_path(), src.as_path()));
+            let error = format!("Failed to stage \"{}\": {err}", src.display());
+            return Err(with_rollback(error, restore));
         }
-        staged.push((src.clone(), tmp, dst.clone()));
+        staged.push(tmp);
     }
-    for (i, (_, tmp, dst)) in staged.iter().enumerate() {
+    for (i, (tmp, (_, dst))) in staged.iter().zip(pairs).enumerate() {
         if let Err(err) = std::fs::rename(tmp, dst) {
-            for (o, _, d) in staged[..i].iter().rev() {
-                let _ = std::fs::rename(d, o);
-            }
-            for (o, t, _) in &staged[i..] {
-                let _ = std::fs::rename(t, o);
-            }
-            return Err(format!("Failed completing batch rename: {err}"));
+            let finished = pairs[..i].iter().rev();
+            let pending = staged[i..].iter().zip(&pairs[i..]);
+            let restore = finished
+                .map(|(src, dst)| (dst.as_path(), src.as_path()))
+                .chain(pending.map(|(tmp, (src, _))| (tmp.as_path(), src.as_path())));
+            let error = format!("Failed to rename to \"{}\": {err}", dst.display());
+            return Err(with_rollback(error, restore));
         }
     }
     Ok(())
+}
+
+/// Performs the `(from, to)` restoring renames and appends any that failed to `error`.
+fn with_rollback<'a>(error: String, restore: impl Iterator<Item = (&'a Path, &'a Path)>) -> String {
+    let failed: Vec<String> = restore
+        .filter_map(|(from, to)| {
+            let err = std::fs::rename(from, to).err()?;
+            Some(format!(
+                "\"{}\" is left at \"{}\" ({err})",
+                to.display(),
+                from.display()
+            ))
+        })
+        .collect();
+    if failed.is_empty() {
+        error
+    } else {
+        format!("{error}; could not restore {}", failed.join(", "))
+    }
 }
 
 fn copy_recursively_simple(src: &Path, dst: &Path) -> Result<(), String> {
@@ -340,6 +374,57 @@ impl UndoHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fm-two-phase-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn two_phase_rename_swaps_names() {
+        let dir = scratch_dir("swap");
+        std::fs::write(dir.join("a"), "A").unwrap();
+        std::fs::write(dir.join("b"), "B").unwrap();
+        let pairs = [
+            (dir.join("a"), dir.join("b")),
+            (dir.join("b"), dir.join("a")),
+        ];
+        rename_pairs_two_phase(&pairs).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "B");
+        assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "A");
+        assert_eq!(names_in(&dir), ["a", "b"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn two_phase_rename_failure_restores_every_source() {
+        let dir = scratch_dir("rollback");
+        std::fs::write(dir.join("a"), "A").unwrap();
+        std::fs::write(dir.join("b"), "B").unwrap();
+        // The first pair completes; the second cannot (its target folder is missing).
+        let pairs = [
+            (dir.join("a"), dir.join("x")),
+            (dir.join("b"), dir.join("missing").join("y")),
+        ];
+        let err = rename_pairs_two_phase(&pairs).unwrap_err();
+        assert!(err.starts_with("Failed to rename to"), "{err}");
+        assert!(!err.contains("could not restore"), "{err}");
+        assert_eq!(names_in(&dir), ["a", "b"]);
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "A");
+        assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "B");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn undo_and_redo_rename_and_move_round_trip() {

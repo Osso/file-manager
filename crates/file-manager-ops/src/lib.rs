@@ -13,4 +13,4 @@ pub use queue::{
     TransferControl, TransferEvent, TransferKind, TransferSnapshot, TransferStatus,
     spawn_transfer_job,
 };
-pub use undo::{UndoAction, UndoHistory};
+pub use undo::{UndoAction, UndoHistory, rename_pairs_two_phase};

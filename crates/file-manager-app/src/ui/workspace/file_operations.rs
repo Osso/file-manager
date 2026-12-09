@@ -426,8 +426,7 @@ fn prompt_name_selection(kind: &TextPromptKind, name: &str) -> std::ops::Range<u
 }
 
 /// Creates a new folder named `folder_name` inside `parent` and atomically moves every item in
-/// `sources` into it. Rolls back already-moved items and removes the empty folder if any rename
-/// fails so partial/broken states are never left behind.
+/// `sources` into it. If any move fails, the moved items go back and the new folder is removed.
 pub(super) fn group_paths_into_new_folder(
     parent: &Path,
     folder_name: &str,
@@ -437,40 +436,22 @@ pub(super) fn group_paths_into_new_folder(
         return Err("No items selected to group.".to_string());
     }
     let folder = file_manager_vfs::create_folder(parent, folder_name)?;
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(sources.len());
-
-    for src in sources {
-        if src == &folder || !src.exists() {
-            continue;
-        }
-        let Some(file_name) = src.file_name() else {
-            continue;
-        };
-        let dest = folder.join(file_name);
-        if let Err(err) = std::fs::rename(src, &dest) {
-            // Roll back any items already moved so the operation stays clean on failure.
-            for (orig, placed) in moved.iter().rev() {
-                let _ = std::fs::rename(placed, orig);
-            }
-            let _ = std::fs::remove_dir(&folder);
-            return Err(format!(
-                "Failed moving \"{}\" into \"{}\": {err}",
-                file_name.to_string_lossy(),
-                folder
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            ));
-        }
-        moved.push((src.clone(), dest));
-    }
-
-    if moved.is_empty() {
+    let pairs: Vec<(PathBuf, PathBuf)> = sources
+        .iter()
+        .filter(|src| **src != folder && src.exists())
+        .filter_map(|src| Some((src.clone(), folder.join(src.file_name()?))))
+        .collect();
+    let moved = if pairs.is_empty() {
+        Err("No selected items could be moved into the new folder.".to_string())
+    } else {
+        file_manager_ops::rename_pairs_two_phase(&pairs)
+    };
+    if let Err(err) = moved {
+        // Empty again after the rollback; a restore failure is already named in `err`.
         let _ = std::fs::remove_dir(&folder);
-        return Err("No selected items could be moved into the new folder.".to_string());
+        return Err(err);
     }
-
-    Ok((folder, moved))
+    Ok((folder, pairs))
 }
 
 #[cfg(test)]

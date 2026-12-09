@@ -8,9 +8,8 @@ use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
 use regex::RegexBuilder;
-use uuid::Uuid;
 
-use crate::undo::UndoAction;
+use crate::undo::{UndoAction, rename_pairs_two_phase};
 
 /// Text casing transformation applied to the filename stem during Bulk Rename.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -217,45 +216,12 @@ pub fn execute_bulk_rename(rows: &[BulkRenamePreviewRow]) -> Result<UndoAction, 
         return Err("No items would be renamed with the current rules.".to_string());
     }
 
-    // Phase 1: Move each source to a unique temporary sibling name.
-    let mut staged: Vec<(PathBuf, PathBuf, PathBuf)> = Vec::with_capacity(active.len());
-    for row in &active {
-        let parent = row.source.parent().unwrap_or_else(|| Path::new(""));
-        let temp_name = format!(".file_manager_ren_{}", Uuid::new_v4().simple());
-        let temp_path = parent.join(temp_name);
-        if let Err(err) = std::fs::rename(&row.source, &temp_path) {
-            // Roll back already staged items before failing.
-            for (orig, tmp, _) in staged.iter().rev() {
-                let _ = std::fs::rename(tmp, orig);
-            }
-            return Err(format!(
-                "Failed staging rename for \"{}\": {err}",
-                row.old_name
-            ));
-        }
-        staged.push((row.source.clone(), temp_path, row.destination.clone()));
-    }
-
-    // Phase 2: Move each staged temp item to its final destination.
-    let mut completed: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(staged.len());
-    for (i, (orig, temp_path, dest)) in staged.iter().enumerate() {
-        if let Err(err) = std::fs::rename(temp_path, dest) {
-            // Roll back both completed renames and remaining staged files.
-            for (o, d) in completed.iter().rev() {
-                let _ = std::fs::rename(d, o);
-            }
-            for (o, tmp, _) in &staged[i..] {
-                let _ = std::fs::rename(tmp, o);
-            }
-            return Err(format!(
-                "Failed finalizing rename to \"{}\": {err}",
-                dest.display()
-            ));
-        }
-        completed.push((orig.clone(), dest.clone()));
-    }
-
-    Ok(UndoAction::BulkRename { pairs: completed })
+    let pairs: Vec<(PathBuf, PathBuf)> = active
+        .iter()
+        .map(|row| (row.source.clone(), row.destination.clone()))
+        .collect();
+    rename_pairs_two_phase(&pairs)?;
+    Ok(UndoAction::BulkRename { pairs })
 }
 
 fn split_name_ext(name: &str, is_dir: bool) -> (String, String) {
