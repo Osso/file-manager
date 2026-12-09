@@ -1,4 +1,4 @@
-use file_manager_core::{GroupBy, Location, PaneModel, ViewMode};
+use file_manager_core::{GroupBy, Location, PaneModel, SizeUnit, ViewMode};
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, MouseButton, MouseDownEvent, Point, ScrollEvent,
     SharedString, Stateful, Window,
@@ -30,30 +30,16 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
         return v_flex().size_full().bg(p.canvas_bg()).into_any_element();
     };
     let model = &tab.model.pane;
-    let unit = ws.settings.size_unit;
 
-    let view_mode = model.view_mode.for_location(&model.location);
-    let is_disk_analyzer = model.location == Location::DiskAnalyzer;
-    let is_trash = model.location == Location::Trash;
-    let is_special_view = is_special_location(&model.location);
-    let total_visible = model.filtered_indices.len();
-    let selected_count = model.selection.len();
-    let selected_bytes = model.selected_bytes;
-    let pane_error = model.error.clone();
-    let is_loading = model.loading;
-    let filter_non_empty = !model.quick_filter.trim().is_empty();
-
-    let body = if is_disk_analyzer {
-        render_disk_analyzer(ws, cx).into_any_element()
-    } else if is_trash {
-        render_trash_view(ws, cx).into_any_element()
-    } else {
-        match view_mode {
+    let body = match model.location {
+        Location::DiskAnalyzer => render_disk_analyzer(ws, cx).into_any_element(),
+        Location::Trash => render_trash_view(ws, cx).into_any_element(),
+        _ => match model.view_mode.for_location(&model.location) {
             ViewMode::Columns => render_columns_view(ws, cx).into_any_element(),
             ViewMode::Details => render_details_view(ws, cx).into_any_element(),
             ViewMode::Grid => render_grid_view(ws, cx).into_any_element(),
             ViewMode::Compact => render_compact_view(ws, cx).into_any_element(),
-        }
+        },
     };
 
     v_flex()
@@ -70,70 +56,68 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
                 .child(body),
         )
         // Compact inline pane footer (only for directory views or error states)
-        .when(!is_special_view || pane_error.is_some(), |el| {
-            let summary: SharedString = if let Some(err) = pane_error {
-                err.into()
-            } else if is_loading {
-                "Loading directory...".into()
-            } else if selected_count > 0 {
-                if selected_bytes > 0 {
-                    format!(
-                        "{}  •  {selected_count} selected ({})",
-                        count_noun(total_visible, "item"),
-                        format_size(selected_bytes, unit)
-                    )
-                    .into()
-                } else {
-                    format!(
-                        "{}  •  {selected_count} selected",
-                        count_noun(total_visible, "item")
-                    )
-                    .into()
-                }
-            } else {
-                count_noun(total_visible, "item").into()
-            };
+        .when(
+            !is_special_location(&model.location) || model.error.is_some(),
+            |el| el.child(render_pane_footer(ws, model, p)),
+        )
+        .into_any_element()
+}
 
-            let has_err = model.error.is_some();
-            el.child(
-                h_flex()
-                    .w_full()
-                    .h(ws.ui_px(28.))
-                    .px(ws.ui_px(8.))
-                    .gap(ws.ui_px(8.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_between()
-                    .bg(p.chrome_bg())
-                    .border_t_1()
-                    .border_color(p.border_cut())
-                    .child(
-                        div()
-                            .truncate()
-                            .text_xs()
-                            .text_color(if has_err {
-                                solid(p.status_error)
-                            } else {
-                                solid(p.text_muted)
-                            })
-                            .child(summary),
-                    )
-                    .when(filter_non_empty, |inner| {
-                        inner.child(
-                            div()
-                                .px(ws.ui_px(4.))
-                                .rounded(ws.radius())
-                                .bg(solid(p.bg_elevated))
-                                .border_1()
-                                .border_color(solid(p.border))
-                                .text_xs()
-                                .text_color(solid(p.text_secondary))
-                                .child("Filtered"),
-                        )
-                    }),
+/// The footer line: the error, loading state, or item and selection counts, plus a
+/// "Filtered" badge while the folder filter has text.
+fn render_pane_footer(ws: &Workspace, model: &PaneModel, p: Palette) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .h(ws.ui_px(28.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .bg(p.chrome_bg())
+        .border_t_1()
+        .border_color(p.border_cut())
+        .child(
+            div()
+                .truncate()
+                .text_xs()
+                .text_color(if model.error.is_some() {
+                    solid(p.status_error)
+                } else {
+                    solid(p.text_muted)
+                })
+                .child(pane_summary(model, ws.settings.size_unit)),
+        )
+        .when(!model.quick_filter.trim().is_empty(), |inner| {
+            inner.child(
+                div()
+                    .px(ws.ui_px(4.))
+                    .rounded(ws.radius())
+                    .bg(solid(p.bg_elevated))
+                    .border_1()
+                    .border_color(solid(p.border))
+                    .text_xs()
+                    .text_color(solid(p.text_secondary))
+                    .child("Filtered"),
             )
         })
-        .into_any_element()
+}
+
+/// "12 items  •  2 selected (3.4 MB)", the pane error, or the loading notice.
+fn pane_summary(model: &PaneModel, unit: SizeUnit) -> SharedString {
+    if let Some(err) = &model.error {
+        return err.clone().into();
+    }
+    if model.loading {
+        return "Loading directory...".into();
+    }
+    let items = count_noun(model.filtered_indices.len(), "item");
+    let selected = model.selection.len();
+    match (selected, model.selected_bytes) {
+        (0, _) => items.into(),
+        (n, 0) => format!("{items}  •  {n} selected").into(),
+        (n, bytes) => format!("{items}  •  {n} selected ({})", format_size(bytes, unit)).into(),
+    }
 }
 
 fn is_special_location(location: &Location) -> bool {
