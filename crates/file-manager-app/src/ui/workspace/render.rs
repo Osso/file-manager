@@ -219,39 +219,7 @@ impl Render for Workspace {
                 this.open_settings_modal(cx);
             }))
             .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
-                if this.context_menu.is_some() {
-                    this.dismiss_context_menu(cx);
-                } else if !this.conflict_queue.is_empty() {
-                    this.resolve_active_conflict(ConflictResolution::Cancel, cx);
-                } else if this.disk_analyzer.confirm_trash.is_some() {
-                    this.cancel_trash_disk_node(cx);
-                } else if this.command_palette.is_some() {
-                    this.close_command_palette(window, cx);
-                } else if this.bulk_rename.is_some() {
-                    this.close_bulk_rename(window, cx);
-                } else if this.global_search.is_some() {
-                    this.close_global_search(window, cx);
-                } else if this.quicklook_open {
-                    this.close_quicklook(cx);
-                    this.focus_handle.focus(window, cx);
-                } else if this.active_modal.is_some() {
-                    this.close_modal(cx);
-                    this.focus_handle.focus(window, cx);
-                } else if let Some(tab) = this.active_tab() {
-                    let tab_id = tab.model.id;
-                    if tab.ui.editing_address {
-                        this.cancel_address_edit(tab_id, window, cx);
-                        this.focus_handle.focus(window, cx);
-                    } else if !tab.model.pane.quick_filter.is_empty()
-                        // An open, empty filter box closes too (the picker's always shows).
-                        || (tab.ui.filter_open && this.file_picker.is_none())
-                    {
-                        this.clear_pane_filter(window, cx);
-                        this.focus_handle.focus(window, cx);
-                    } else if this.file_picker.is_some() {
-                        this.cancel_file_picker();
-                    }
-                }
+                this.cancel_or_dismiss(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
                 this.request_app_quit(Some(window), cx);
@@ -271,87 +239,7 @@ impl Render for Workspace {
             )
             // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
             .when_some(self.file_picker.as_ref(), |el, picker| {
-                let confirm_label: &'static str = if picker.options.save {
-                    "Save"
-                } else if picker.options.directory {
-                    "Select Folder"
-                } else {
-                    "Open"
-                };
-                let title_hint: SharedString = picker
-                    .options
-                    .title
-                    .clone()
-                    .unwrap_or_else(|| {
-                        if picker.options.save {
-                            "Save File".to_string()
-                        } else if picker.options.directory {
-                            "Choose Folder".to_string()
-                        } else if picker.options.multiple {
-                            "Choose Files".to_string()
-                        } else {
-                            "Choose File".to_string()
-                        }
-                    })
-                    .into();
-                el.child(
-                    h_flex()
-                        .id("file-picker-bar")
-                        .w_full()
-                        .h(px(46.))
-                        .px_3p5()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .bg(solid(p.bg_elevated))
-                        .border_t_1()
-                        .border_color(solid(p.border))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child(title_hint),
-                        )
-                        .when_some(picker.save_input.as_ref(), |bar, inp| {
-                            bar.child(
-                                div()
-                                    .flex_1()
-                                    .max_w(px(420.))
-                                    .h(px(30.))
-                                    .px_2()
-                                    .rounded(cx.theme().radius_lg)
-                                    .bg(solid(p.bg_base))
-                                    .border_1()
-                                    .border_color(solid(p.border))
-                                    .child(
-                                        Input::new(inp).with_size(Size::Small).appearance(false),
-                                    ),
-                            )
-                        })
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Button::new("picker-cancel")
-                                        .with_size(Size::Small)
-                                        .label("Cancel")
-                                        .on_click(cx.listener(|this, _, _, _| {
-                                            this.cancel_file_picker();
-                                        })),
-                                )
-                                .child(
-                                    Button::new("picker-confirm")
-                                        .with_size(Size::Small)
-                                        .primary()
-                                        .label(confirm_label)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.confirm_file_picker(window, cx);
-                                        })),
-                                ),
-                        ),
-                )
+                el.child(render_file_picker_bar(picker, p, cx))
             })
             // Bottom-right floating transfer queue drawer
             .when(has_transfers, |el| {
@@ -359,44 +247,7 @@ impl Render for Workspace {
             })
             // Subtle bottom-right toast banner (lifted above transfer drawer when visible)
             .when_some(self.toast.clone(), |el, toast| {
-                let dot_hex = match toast.kind {
-                    ToastKind::Info => p.status_info,
-                    ToastKind::Success => p.status_success,
-                    ToastKind::Error => p.status_error,
-                };
-                el.child(
-                    h_flex()
-                        .id("toast-banner")
-                        .absolute()
-                        .right(px(16.))
-                        .bottom(if has_transfers { px(16.) } else { px(34.) })
-                        .px_3()
-                        .py_2()
-                        .gap_2()
-                        .items_center()
-                        .rounded(cx.theme().radius_lg)
-                        .cursor_pointer()
-                        .bg(solid(p.bg_elevated))
-                        .border_1()
-                        .border_color(solid(p.border))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toast = None;
-                            cx.notify();
-                        }))
-                        .child(
-                            div()
-                                .w(px(6.))
-                                .h(px(6.))
-                                .rounded(px(999.))
-                                .bg(solid(dot_hex)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(solid(p.text_primary))
-                                .child(toast.message),
-                        ),
-                )
+                el.child(render_toast(toast, has_transfers, p, cx))
             })
             // Floating context menu overlay
             .when_some(self.context_menu.clone(), |el, menu| {
@@ -446,4 +297,174 @@ impl Workspace {
         self.active_tab()
             .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
     }
+}
+
+impl Workspace {
+    /// Escape: close the topmost overlay, else leave address editing, else clear the filter,
+    /// else cancel the file picker.
+    fn cancel_or_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.context_menu.is_some() {
+            self.dismiss_context_menu(cx);
+        } else if !self.conflict_queue.is_empty() {
+            self.resolve_active_conflict(ConflictResolution::Cancel, cx);
+        } else if self.disk_analyzer.confirm_trash.is_some() {
+            self.cancel_trash_disk_node(cx);
+        } else if self.command_palette.is_some() {
+            self.close_command_palette(window, cx);
+        } else if self.bulk_rename.is_some() {
+            self.close_bulk_rename(window, cx);
+        } else if self.global_search.is_some() {
+            self.close_global_search(window, cx);
+        } else if self.quicklook_open {
+            self.close_quicklook(cx);
+            self.focus_handle.focus(window, cx);
+        } else if self.active_modal.is_some() {
+            self.close_modal(cx);
+            self.focus_handle.focus(window, cx);
+        } else if let Some(tab) = self.active_tab() {
+            let tab_id = tab.model.id;
+            if tab.ui.editing_address {
+                self.cancel_address_edit(tab_id, window, cx);
+                self.focus_handle.focus(window, cx);
+            } else if !tab.model.pane.quick_filter.is_empty()
+                || (tab.ui.filter_open && self.file_picker.is_none())
+            {
+                // An open, empty filter box closes too (the picker's always shows).
+                self.clear_pane_filter(window, cx);
+                self.focus_handle.focus(window, cx);
+            } else if self.file_picker.is_some() {
+                self.cancel_file_picker();
+            }
+        }
+    }
+}
+
+/// Bottom bar of picker mode: title, optional save-name field, Cancel and confirm buttons.
+fn render_file_picker_bar(
+    picker: &FilePickerState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let confirm_label: &'static str = if picker.options.save {
+        "Save"
+    } else if picker.options.directory {
+        "Select Folder"
+    } else {
+        "Open"
+    };
+    let title_hint: SharedString = picker
+        .options
+        .title
+        .clone()
+        .unwrap_or_else(|| {
+            if picker.options.save {
+                "Save File".to_string()
+            } else if picker.options.directory {
+                "Choose Folder".to_string()
+            } else if picker.options.multiple {
+                "Choose Files".to_string()
+            } else {
+                "Choose File".to_string()
+            }
+        })
+        .into();
+    h_flex()
+        .id("file-picker-bar")
+        .w_full()
+        .h(px(46.))
+        .px_3p5()
+        .gap_3()
+        .items_center()
+        .justify_between()
+        .bg(solid(p.bg_elevated))
+        .border_t_1()
+        .border_color(solid(p.border))
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(title_hint),
+        )
+        .when_some(picker.save_input.as_ref(), |bar, inp| {
+            bar.child(
+                div()
+                    .flex_1()
+                    .max_w(px(420.))
+                    .h(px(30.))
+                    .px_2()
+                    .rounded(cx.theme().radius_lg)
+                    .bg(solid(p.bg_base))
+                    .border_1()
+                    .border_color(solid(p.border))
+                    .child(Input::new(inp).with_size(Size::Small).appearance(false)),
+            )
+        })
+        .child(
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(
+                    Button::new("picker-cancel")
+                        .with_size(Size::Small)
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, _| {
+                            this.cancel_file_picker();
+                        })),
+                )
+                .child(
+                    Button::new("picker-confirm")
+                        .with_size(Size::Small)
+                        .primary()
+                        .label(confirm_label)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm_file_picker(window, cx);
+                        })),
+                ),
+        )
+}
+
+/// Bottom-right toast banner, lifted when the transfer drawer is hidden; click dismisses it.
+fn render_toast(
+    toast: ToastBanner,
+    has_transfers: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let dot_hex = match toast.kind {
+        ToastKind::Info => p.status_info,
+        ToastKind::Success => p.status_success,
+        ToastKind::Error => p.status_error,
+    };
+    h_flex()
+        .id("toast-banner")
+        .absolute()
+        .right(px(16.))
+        .bottom(if has_transfers { px(16.) } else { px(34.) })
+        .px_3()
+        .py_2()
+        .gap_2()
+        .items_center()
+        .rounded(cx.theme().radius_lg)
+        .cursor_pointer()
+        .bg(solid(p.bg_elevated))
+        .border_1()
+        .border_color(solid(p.border))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.toast = None;
+            cx.notify();
+        }))
+        .child(
+            div()
+                .w(px(6.))
+                .h(px(6.))
+                .rounded(px(999.))
+                .bg(solid(dot_hex)),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_primary))
+                .child(toast.message),
+        )
 }
