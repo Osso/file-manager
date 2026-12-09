@@ -126,114 +126,112 @@ fn render_sidebar_categories(
                     )
                 }),
         )
-        .child({
-            let ordered = ws.settings.normalized_sidebar_order();
+        .child(
             v_flex().gap_1p5().children(
-                ordered
+                ws.settings
+                    .normalized_sidebar_order()
                     .into_iter()
                     .enumerate()
-                    .map(|(idx, section)| {
-                    let visible = ws.settings.is_sidebar_section_visible(section);
-                    let collapsed =
-                        ws.settings.is_sidebar_section_collapsed(section);
-                    let icon = match section {
-                        SidebarSection::QuickAccess => LucideIcon::Folder,
-                        SidebarSection::Pinned => LucideIcon::Pin,
-                        SidebarSection::Drives => LucideIcon::HardDrive,
-                    };
-                    let drag_payload = DraggedSidebarSection {
-                        section,
-                        label: section.label().into(),
-                    };
+                    .map(|(idx, section)| render_section_row(ws, idx, section, p, cx)),
+            ),
+        )
+}
 
-                    h_flex()
-                        .id(("sb-sec-row", idx))
-                        .w_full()
-                        .px_2p5()
-                        .py_1p5()
-                        .gap_2()
-                        .items_center()
-                        .justify_between()
-                        .rounded(cx.theme().radius)
-                        .cursor_grab()
-                        .bg(solid(p.bg_surface))
-                        .border_1()
-                        .border_color(solid(p.border_subtle))
-                        .hover(move |s| s.border_color(solid(p.border)))
-                        .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
-                            cx.new(|_| SidebarDragGhost {
-                                label: drag.label.clone(),
-                                palette: p,
-                                cursor_offset,
-                            })
-                        })
-                        .drag_over::<DraggedSidebarSection>(
-                            move |style, drag, _, _| {
-                                if drag.section != section {
-                                    style
-                                        .bg(soft_tint(p.accent_primary, 0.14))
-                                        .border_color(solid(p.accent_primary))
-                                } else {
-                                    style
-                                }
-                            },
-                        )
-                        .on_drop(cx.listener(
-                            move |this, drag: &DraggedSidebarSection, _, cx| {
-                                cx.stop_propagation();
-                                this.reorder_sidebar_section(
-                                    drag.section,
-                                    section,
-                                    cx,
-                                );
-                            },
-                        ))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .items_center()
-                                .gap_2()
-                                .child(drag_grip_handle(p))
-                                .child(Icon::new(icon).xsmall().text_color(
-                                    if visible {
-                                        solid(p.accent_primary)
-                                    } else {
-                                        solid(p.text_muted)
-                                    },
-                                ))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(if visible {
-                                            solid(p.text_primary)
-                                        } else {
-                                            solid(p.text_muted)
-                                        })
-                                        .child(section.label()),
-                                )
-                                .when(visible && collapsed, |el| {
-                                    el.child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(solid(p.text_muted))
-                                            .child("(Collapsed)"),
-                                    )
-                                }),
-                        )
-                        .child(choice_pill(
-                            ("sb-sec-vis", idx),
-                            if visible { "Visible" } else { "Hidden" },
-                            visible,
-                            p,
-                            cx.listener(move |this, _, _, cx| {
-                                this.toggle_sidebar_section_visible(section, cx);
-                            }), cx,
-                        ))
-                },
-            ))
+/// One draggable sidebar category with its Visible / Hidden pill.
+fn render_section_row(
+    ws: &Workspace,
+    idx: usize,
+    section: SidebarSection,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let visible = ws.settings.is_sidebar_section_visible(section);
+    let collapsed = ws.settings.is_sidebar_section_collapsed(section);
+    let icon = match section {
+        SidebarSection::QuickAccess => LucideIcon::Folder,
+        SidebarSection::Pinned => LucideIcon::Pin,
+        SidebarSection::Drives => LucideIcon::HardDrive,
+    };
+    let (icon_hex, label_hex) = if visible {
+        (p.accent_primary, p.text_primary)
+    } else {
+        (p.text_muted, p.text_muted)
+    };
+    let drag_payload = DraggedSidebarSection {
+        section,
+        label: section.label().into(),
+    };
+
+    h_flex()
+        .id(("sb-sec-row", idx))
+        .w_full()
+        .px_2p5()
+        .py_1p5()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .rounded(cx.theme().radius)
+        .cursor_grab()
+        .bg(solid(p.bg_surface))
+        .border_1()
+        .border_color(solid(p.border_subtle))
+        .hover(move |s| s.border_color(solid(p.border)))
+        .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
+            cx.new(|_| SidebarDragGhost {
+                label: drag.label.clone(),
+                palette: p,
+                cursor_offset,
+            })
         })
+        .drag_over::<DraggedSidebarSection>(move |style, drag, _, _| {
+            if drag.section != section {
+                style
+                    .bg(soft_tint(p.accent_primary, 0.14))
+                    .border_color(solid(p.accent_primary))
+            } else {
+                style
+            }
+        })
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedSidebarSection, _, cx| {
+                cx.stop_propagation();
+                this.reorder_sidebar_section(drag.section, section, cx);
+            }),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .child(drag_grip_handle(p))
+                .child(Icon::new(icon).xsmall().text_color(solid(icon_hex)))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(solid(label_hex))
+                        .child(section.label()),
+                )
+                .when(visible && collapsed, |el| {
+                    el.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(solid(p.text_muted))
+                            .child("(Collapsed)"),
+                    )
+                }),
+        )
+        .child(choice_pill(
+            ("sb-sec-vis", idx),
+            if visible { "Visible" } else { "Hidden" },
+            visible,
+            p,
+            cx.listener(move |this, _, _, cx| {
+                this.toggle_sidebar_section_visible(section, cx);
+            }),
+            cx,
+        ))
 }
 
 fn render_quick_access_folders(
