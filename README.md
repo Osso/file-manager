@@ -98,7 +98,7 @@ Other workspace shortcuts:
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |
 
-A malformed filter (for example `size:big` or `/foo(/`) shows an error instead of an empty result.
+`!` works with words, `ext:`, `dir:` and `file:`. A malformed filter (for example `size:big`, `/foo(/` or `!path:src`) shows an error instead of an empty or wrong result.
 
 ## Favorites
 

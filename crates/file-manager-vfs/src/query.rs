@@ -184,9 +184,20 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
         }
 
         let lower = body.to_ascii_lowercase();
+        let is_regex = body.len() >= 3 && body.starts_with('/') && body.ends_with('/');
+        if negated
+            && (is_regex
+                || ["size:", "path:", "in:"]
+                    .iter()
+                    .any(|p| lower.starts_with(p)))
+        {
+            return Err(format!(
+                "{token}: ! works only with words, ext:, dir: and file:"
+            ));
+        }
 
         // Regex literal `/pattern/`
-        if !negated && body.len() >= 3 && body.starts_with('/') && body.ends_with('/') {
+        if is_regex {
             let pattern = &body[1..body.len() - 1];
             let re = RegexBuilder::new(pattern)
                 .case_insensitive(true)
@@ -409,7 +420,12 @@ mod tests {
             "Invalid size filter size:big, e.g. size:>10mb"
         );
         assert_eq!(err("ext:"), "ext: needs an extension, e.g. ext:pdf;docx");
-        assert_eq!(err("!in:"), "in: needs a folder name, e.g. path:src/ui");
+        assert_eq!(err("in:"), "in: needs a folder name, e.g. path:src/ui");
+        assert_eq!(
+            err("!path:src"),
+            "!path:src: ! works only with words, ext:, dir: and file:"
+        );
+        assert!(parse_query("!size:>1mb").is_err() && parse_query("!/^a/").is_err());
         assert!(parse_query("size:>1mb ext:rs in:src /^a/").is_ok());
     }
 }
