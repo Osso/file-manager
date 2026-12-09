@@ -46,22 +46,22 @@ fn parallel_search(
     cancel: &AtomicBool,
 ) -> Result<SearchOutcome, String> {
     let started = Instant::now();
-    let roots = resolve_fallback_roots(scope);
+    let root = match scope {
+        SearchScope::Folder(dir) => dir.clone(),
+        SearchScope::Global => PathBuf::from("/"),
+    };
+    let walker = Walker {
+        query,
+        cancel,
+        collect_cap: (limit * 2).min(4_000),
+        matches: Mutex::new(Vec::with_capacity(limit.min(256))),
+        total_found: AtomicUsize::new(0),
+        hit_cap_reached: AtomicBool::new(false),
+    };
 
-    let collect_cap = (limit * 2).min(4_000);
-    let matches: Mutex<Vec<(u8, FileEntry)>> = Mutex::new(Vec::with_capacity(limit.min(256)));
-    let total_found = AtomicUsize::new(0);
-    let hit_cap_reached = AtomicBool::new(false);
-
-    // Collect level-1 seed directories across all roots so `rayon` spreads work smoothly across CPU cores.
+    // Collect level-1 seed directories so `rayon` spreads work smoothly across CPU cores.
     let mut seed_dirs: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        let Ok(rd) = std::fs::read_dir(&root) else {
-            continue;
-        };
+    if let Ok(rd) = std::fs::read_dir(&root) {
         for item in rd.flatten() {
             if cancel.load(Ordering::Relaxed) {
                 break;
@@ -71,15 +71,7 @@ fn parallel_search(
                 continue;
             }
             if let Ok(meta) = item.metadata() {
-                check_and_record(
-                    &path,
-                    &meta,
-                    query,
-                    &matches,
-                    &total_found,
-                    collect_cap,
-                    &hit_cap_reached,
-                );
+                walker.record(&path, &meta);
                 if meta.is_dir() && !meta.file_type().is_symlink() {
                     seed_dirs.push(path);
                 }
@@ -87,22 +79,11 @@ fn parallel_search(
         }
     }
 
-    seed_dirs.par_iter().for_each(|seed| {
-        if cancel.load(Ordering::Relaxed) || hit_cap_reached.load(Ordering::Relaxed) {
-            return;
-        }
-        walk_dir_iterative(
-            seed,
-            query,
-            &matches,
-            &total_found,
-            collect_cap,
-            &hit_cap_reached,
-            cancel,
-        );
-    });
+    seed_dirs.par_iter().for_each(|seed| walker.walk(seed));
 
-    let mut ranked = matches.into_inner().unwrap_or_default();
+    let total_matches = walker.total_found.load(Ordering::Relaxed);
+    let hit_cap_reached = walker.hit_cap_reached.load(Ordering::Relaxed);
+    let mut ranked = walker.matches.into_inner().unwrap_or_default();
     ranked.sort_by(|(ra, a), (rb, b)| {
         ra.cmp(rb)
             .then_with(|| a.name.len().cmp(&b.name.len()))
@@ -114,9 +95,8 @@ fn parallel_search(
     });
     ranked.truncate(limit);
 
-    let total_matches = total_found.load(Ordering::Relaxed);
     let entries: Vec<FileEntry> = ranked.into_iter().map(|(_, e)| e).collect();
-    let truncated = total_matches > entries.len() || hit_cap_reached.load(Ordering::Relaxed);
+    let truncated = total_matches > entries.len() || hit_cap_reached;
 
     Ok(SearchOutcome {
         entries,
@@ -126,148 +106,133 @@ fn parallel_search(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn walk_dir_iterative(
-    start: &Path,
-    query: &ParsedQuery,
-    matches: &Mutex<Vec<(u8, FileEntry)>>,
-    total_found: &AtomicUsize,
+/// Shared state of one parallel search walk.
+struct Walker<'a> {
+    query: &'a ParsedQuery,
+    cancel: &'a AtomicBool,
+    /// Matches kept for ranking; counting continues past it to report the total.
     collect_cap: usize,
-    hit_cap_reached: &AtomicBool,
-    cancel: &AtomicBool,
-) {
-    let mut stack: Vec<(PathBuf, u16)> = vec![(start.to_path_buf(), 1)];
-    while let Some((dir, depth)) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) || hit_cap_reached.load(Ordering::Relaxed) {
-            return;
-        }
-        if depth > 64 {
-            continue;
-        }
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for item in rd.flatten() {
-            if cancel.load(Ordering::Relaxed) || hit_cap_reached.load(Ordering::Relaxed) {
+    matches: Mutex<Vec<(u8, FileEntry)>>,
+    total_found: AtomicUsize,
+    hit_cap_reached: AtomicBool,
+}
+
+impl Walker<'_> {
+    fn should_stop(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed) || self.hit_cap_reached.load(Ordering::Relaxed)
+    }
+
+    /// Depth-first walk below `start` (up to 64 levels), recording every match.
+    fn walk(&self, start: &Path) {
+        let mut stack: Vec<(PathBuf, u16)> = vec![(start.to_path_buf(), 1)];
+        while let Some((dir, depth)) = stack.pop() {
+            if self.should_stop() {
                 return;
             }
-            let path = item.path();
-            if is_linux_virtual_pseudo_dir(&path) {
+            if depth > 64 {
                 continue;
             }
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            let Ok(rd) = std::fs::read_dir(&dir) else {
                 continue;
             };
-            check_and_record(
-                &path,
-                &meta,
-                query,
-                matches,
-                total_found,
-                collect_cap,
-                hit_cap_reached,
-            );
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                stack.push((path, depth + 1));
+            for item in rd.flatten() {
+                if self.should_stop() {
+                    return;
+                }
+                let path = item.path();
+                if is_linux_virtual_pseudo_dir(&path) {
+                    continue;
+                }
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                self.record(&path, &meta);
+                if meta.is_dir() && !meta.file_type().is_symlink() {
+                    stack.push((path, depth + 1));
+                }
             }
         }
     }
-}
 
-#[allow(clippy::too_many_arguments)]
-fn check_and_record(
-    path: &Path,
-    meta: &std::fs::Metadata,
-    query: &ParsedQuery,
-    matches: &Mutex<Vec<(u8, FileEntry)>>,
-    total_found: &AtomicUsize,
-    collect_cap: usize,
-    hit_cap_reached: &AtomicBool,
-) {
-    let Some(name_os) = path.file_name() else {
-        return;
-    };
-    let name = name_os.to_string_lossy();
-    let name_lower = name.to_ascii_lowercase();
-    let is_dir = meta.is_dir();
-    let size = if is_dir { 0 } else { meta.len() };
+    /// Counts `path` if it matches the query and keeps it while under `collect_cap`.
+    fn record(&self, path: &Path, meta: &std::fs::Metadata) {
+        let query = self.query;
+        let Some(name_os) = path.file_name() else {
+            return;
+        };
+        let name = name_os.to_string_lossy();
+        let name_lower = name.to_ascii_lowercase();
+        let is_dir = meta.is_dir();
+        let size = if is_dir { 0 } else { meta.len() };
 
-    if !query.matches_fast(QueryCandidate {
-        name_lower: &name_lower,
-        is_dir,
-        size,
-    }) {
-        return;
-    }
-
-    if !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
-        let full_lower = path.to_string_lossy().to_ascii_lowercase();
-        if !query.matches_full_path(&full_lower) {
+        if !query.matches_fast(QueryCandidate {
+            name_lower: &name_lower,
+            is_dir,
+            size,
+        }) {
             return;
         }
-    }
 
-    let prev = total_found.fetch_add(1, Ordering::Relaxed);
-    if prev >= collect_cap {
-        hit_cap_reached.store(true, Ordering::Relaxed);
-        return;
-    }
+        if !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
+            let full_lower = path.to_string_lossy().to_ascii_lowercase();
+            if !query.matches_full_path(&full_lower) {
+                return;
+            }
+        }
 
-    let is_symlink = meta.file_type().is_symlink();
-    let mut flags = EntryFlags::empty();
-    if is_dir {
-        flags |= EntryFlags::IS_DIR;
-    }
-    if is_symlink {
-        flags |= EntryFlags::IS_SYMLINK;
-    }
+        let prev = self.total_found.fetch_add(1, Ordering::Relaxed);
+        if prev >= self.collect_cap {
+            self.hit_cap_reached.store(true, Ordering::Relaxed);
+            return;
+        }
 
-    let extension = if is_dir {
-        String::new()
-    } else {
-        name.rsplit_once('.')
-            .map(|(_, e)| e.to_ascii_lowercase())
-            .unwrap_or_default()
-    };
-    let (kind, type_label) = classify_extension(&extension, is_dir, is_symlink);
-    let modified_secs = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let created_secs = meta
-        .created()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(modified_secs);
+        let is_symlink = meta.file_type().is_symlink();
+        let mut flags = EntryFlags::empty();
+        if is_dir {
+            flags |= EntryFlags::IS_DIR;
+        }
+        if is_symlink {
+            flags |= EntryFlags::IS_SYMLINK;
+        }
 
-    let rank = query.relevance_rank(&name_lower, is_dir);
-    let entry = FileEntry {
-        name: name.into_owned(),
-        extension,
-        location: Location::local(path),
-        size: if is_dir { None } else { Some(size) },
-        modified_secs,
-        created_secs,
-        flags,
-        kind,
-        type_label,
-    };
+        let extension = if is_dir {
+            String::new()
+        } else {
+            name.rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .unwrap_or_default()
+        };
+        let (kind, type_label) = classify_extension(&extension, is_dir, is_symlink);
+        let modified_secs = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let created_secs = meta
+            .created()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(modified_secs);
 
-    if let Ok(mut guard) = matches.lock()
-        && guard.len() < collect_cap
-    {
-        guard.push((rank, entry));
-    }
-}
+        let rank = query.relevance_rank(&name_lower, is_dir);
+        let entry = FileEntry {
+            name: name.into_owned(),
+            extension,
+            location: Location::local(path),
+            size: if is_dir { None } else { Some(size) },
+            modified_secs,
+            created_secs,
+            flags,
+            kind,
+            type_label,
+        };
 
-fn resolve_fallback_roots(scope: &SearchScope) -> Vec<PathBuf> {
-    match scope {
-        SearchScope::Folder(dir) => vec![dir.clone()],
-        SearchScope::Global => {
-            vec![PathBuf::from("/")]
+        if let Ok(mut guard) = self.matches.lock()
+            && guard.len() < self.collect_cap
+        {
+            guard.push((rank, entry));
         }
     }
 }
