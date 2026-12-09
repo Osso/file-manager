@@ -100,17 +100,17 @@ impl Workspace {
 }
 
 impl TabUiState {
-    pub(super) fn scroll_selection_to_item(&self, idx: usize, strategy: ScrollStrategy) {
-        let view_mode = self.model.pane.view_mode;
-        let scroll_idx = selection_scroll_index(view_mode, idx);
-        self.ui.scroll_handle.scroll_to_item(scroll_idx, strategy);
-    }
-}
-
-pub(super) fn selection_scroll_index(view_mode: ViewMode, idx: usize) -> usize {
-    if view_mode == ViewMode::Grid {
-        idx / 6
-    } else {
-        idx
+    /// Scrolls the list row holding visible entry `idx` into view; `grid_cols` is the current
+    /// Grid column count ([`Workspace::grid_view_columns`]).
+    pub(super) fn scroll_selection_to_item(
+        &self,
+        idx: usize,
+        grid_cols: usize,
+        strategy: ScrollStrategy,
+    ) {
+        let pane = &self.model.pane;
+        let view_mode = pane.view_mode.for_location(&pane.location);
+        let row = pane.list_row_of(view_mode, idx, grid_cols);
+        self.ui.scroll_handle.scroll_to_item(row, strategy);
     }
 }

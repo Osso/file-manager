@@ -177,6 +177,7 @@ impl Workspace {
         let mut uncached_folders = Vec::new();
         let mut archive_password_needed: Option<PathBuf> = None;
         let calc_folders = self.settings.calculate_folder_sizes;
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             let pane = &mut tab.model.pane;
             if pane.load_generation != generation {
@@ -202,7 +203,7 @@ impl Workspace {
                         || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
                         && let Some(idx) = pane.selection.cursor
                     {
-                        tab.scroll_selection_to_item(idx, ScrollStrategy::Center);
+                        tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
                     }
                 }
                 Err(err) => {

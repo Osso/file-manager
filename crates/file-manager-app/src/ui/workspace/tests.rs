@@ -347,13 +347,3 @@ fn breadcrumb_wheel_scroll_unpins_left_and_repins_at_right_end() {
         (0.0, true)
     );
 }
-
-#[test]
-fn selection_scroll_index_maps_grid_entries_to_rows() {
-    use super::layout::selection_scroll_index;
-    assert_eq!(selection_scroll_index(ViewMode::Grid, 5), 0);
-    assert_eq!(selection_scroll_index(ViewMode::Grid, 6), 1);
-    for mode in [ViewMode::Details, ViewMode::Compact, ViewMode::Columns] {
-        assert_eq!(selection_scroll_index(mode, 11), 11);
-    }
-}

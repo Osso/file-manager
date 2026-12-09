@@ -96,6 +96,7 @@ impl Workspace {
         cx: &mut Context<Self>,
         select: impl FnOnce(&mut file_manager_core::SelectionSet, usize) -> Option<usize>,
     ) {
+        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -105,7 +106,7 @@ impl Workspace {
             return;
         };
         pane.recompute_selection_bytes();
-        tab.scroll_selection_to_item(idx, ScrollStrategy::Nearest);
+        tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Nearest);
         self.sync_preview_for_selection(cx);
         cx.notify();
     }
@@ -218,6 +219,7 @@ impl Workspace {
         self.type_ahead_at = Instant::now();
         self.type_ahead_buf.push_str(ch);
         let prefix = self.type_ahead_buf.clone();
+        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -227,7 +229,7 @@ impl Workspace {
         };
         pane.selection.select_only(vis_idx);
         pane.recompute_selection_bytes();
-        tab.scroll_selection_to_item(vis_idx, ScrollStrategy::Center);
+        tab.scroll_selection_to_item(vis_idx, grid_cols, ScrollStrategy::Center);
         self.sync_preview_for_selection(cx);
         cx.notify();
     }

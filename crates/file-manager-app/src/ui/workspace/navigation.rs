@@ -507,12 +507,13 @@ impl Workspace {
     /// Enter in the filter: select the first match and move focus to the list, keeping the
     /// filter, so arrows walk the matches and Enter opens (or, in the picker, returns) one.
     fn focus_first_filter_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut()
             && !tab.model.pane.filtered_indices.is_empty()
         {
             tab.model.pane.selection.select_only(0);
             tab.model.pane.recompute_selection_bytes();
-            tab.scroll_selection_to_item(0, ScrollStrategy::Top);
+            tab.scroll_selection_to_item(0, grid_cols, ScrollStrategy::Top);
         }
         self.focus_handle.focus(window, cx);
         self.sync_preview_for_selection(cx);

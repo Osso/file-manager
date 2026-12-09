@@ -517,6 +517,23 @@ impl PaneModel {
     }
 
     /// Builds grouped grid rows (interleaved group headers and `cols`-wide entry chunks).
+    /// Index of the list row that shows visible entry `vis_idx` in `view_mode`, with
+    /// `grid_cols` tiles per Grid row. Group headers count as rows.
+    pub fn list_row_of(&self, view_mode: ViewMode, vis_idx: usize, grid_cols: usize) -> usize {
+        let row = match view_mode {
+            ViewMode::Grid if self.group_by == GroupBy::None => Some(vis_idx / grid_cols.max(1)),
+            ViewMode::Grid => self.build_grid_display_rows(grid_cols).iter().position(
+                |row| matches!(row, GridDisplayRow::Entries(ix) if ix.contains(&vis_idx)),
+            ),
+            ViewMode::Details => self
+                .details_rows
+                .iter()
+                .position(|row| *row == DetailsDisplayRow::Entry(vis_idx)),
+            ViewMode::Columns | ViewMode::Compact => Some(vis_idx),
+        };
+        row.unwrap_or(vis_idx)
+    }
+
     pub fn build_grid_display_rows(&self, cols: usize) -> Vec<GridDisplayRow> {
         let cols = cols.max(1);
         if self.group_by == GroupBy::None {
@@ -928,6 +945,11 @@ mod tests {
         assert_eq!(pane.visible_entry(0).unwrap().name, "docs");
         assert_eq!(pane.visible_entry(1).unwrap().name, "photo.png");
         assert_eq!(pane.visible_entry(2).unwrap().name, "old.rs");
+
+        // Rows of `old.rs` (entry 2) count the three group headers above it.
+        assert_eq!(pane.list_row_of(ViewMode::Details, 2, 4), 5);
+        assert_eq!(pane.list_row_of(ViewMode::Grid, 2, 4), 5);
+        assert_eq!(pane.list_row_of(ViewMode::Compact, 2, 4), 2);
 
         pane.set_group_by(GroupBy::DateModified);
         assert_eq!(pane.visible_entry(0).unwrap().name, "photo.png");
