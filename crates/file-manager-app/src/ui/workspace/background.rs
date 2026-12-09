@@ -34,7 +34,6 @@ impl Workspace {
                 gtk_bookmarks,
                 discovered_scripts,
                 default_explorer_status,
-                service_install_state,
                 startup_prewarm_enabled,
             } => {
                 self.known_folders = known_folders;
@@ -42,7 +41,6 @@ impl Workspace {
                 self.gtk_bookmarks = gtk_bookmarks;
                 self.discovered_scripts = discovered_scripts;
                 self.default_explorer_status = default_explorer_status;
-                self.service_install_state = service_install_state;
                 self.settings.start_minimized_with_windows = startup_prewarm_enabled;
                 cx.notify();
             }
@@ -183,28 +181,6 @@ impl Workspace {
                 generation,
                 outcome,
             } => self.apply_global_search_result(generation, outcome, window, cx),
-            BgEvent::ServiceStatusReady {
-                install_state,
-                live_status,
-            } => {
-                self.service_install_state = install_state;
-                self.service_live_status = live_status;
-                cx.notify();
-            }
-            BgEvent::ServiceActionFinished {
-                result,
-                install_state,
-                live_status,
-            } => {
-                self.service_busy = false;
-                self.service_install_state = install_state;
-                self.service_live_status = live_status;
-                match result {
-                    Ok(msg) => self.show_toast(msg, ToastKind::Success, window, cx),
-                    Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
-                }
-                cx.notify();
-            }
             BgEvent::NativeDrop(drop_ev) => {
                 self.handle_native_drop_event(drop_ev, window, cx);
             }
@@ -625,18 +601,12 @@ impl Workspace {
         if let Some(parent) = target_dir.parent() {
             dirs_to_refresh.push(parent.to_path_buf());
         }
-        self.mark_fresh_disk_sizes(&target_dir);
-        if let Some(parent) = target_dir.parent() {
-            self.mark_fresh_disk_sizes(parent);
-        }
         for src in &job_sources {
             if let Some(name) = src.file_name() {
                 let dest_item = target_dir.join(name);
-                self.mark_fresh_disk_sizes(&dest_item);
                 self.invalidate_folder_sizes_under(&dest_item);
             }
             if let Some(src_parent) = src.parent() {
-                self.mark_fresh_disk_sizes(src_parent);
                 if !dirs_to_refresh.iter().any(|d| paths_same(d, src_parent)) {
                     dirs_to_refresh.push(src_parent.to_path_buf());
                 }
@@ -723,7 +693,6 @@ impl Workspace {
                     gs.results = res.entries;
                     gs.total_matches = res.total_matches;
                     gs.elapsed_ms = res.elapsed_ms;
-                    gs.from_mft = res.from_mft;
                     gs.truncated = res.truncated;
                     gs.selected_idx = 0;
                 }
@@ -821,7 +790,6 @@ impl Workspace {
                 let show_hidden = self.settings.show_hidden_files;
                 self.disk_analyzer.rebuild_views(show_hidden);
                 if let Some(parent) = path.parent() {
-                    self.mark_fresh_disk_sizes(parent);
                     self.invalidate_folder_sizes_under(parent);
                     self.refresh_panes_showing(parent, cx);
                 }

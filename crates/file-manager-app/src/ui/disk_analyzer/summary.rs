@@ -47,11 +47,10 @@ pub(super) fn render_summary_footer(
         )
     };
     let summary: SharedString = format!(
-        "{size_summary}  •  {} files, {} folders  •  {:.2}s ({})",
+        "{size_summary}  •  {} files, {} folders  •  {:.2}s",
         format_count(tree.total_files),
         format_count(tree.total_dirs),
         da.elapsed_ms as f64 / 1000.0,
-        tree.engine.label(),
     )
     .into();
     let denied = tree.total_denied;

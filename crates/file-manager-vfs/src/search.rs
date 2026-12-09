@@ -1,5 +1,4 @@
-//! Hybrid instant search engine: queries `file-manager-service` ($MFT + live USN Journal) first,
-//! transparently falling back to a multi-threaded `rayon` filesystem walk without Admin privileges.
+//! Everything-style search over a multi-threaded `rayon` filesystem walk.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -7,28 +6,23 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Instant, UNIX_EPOCH};
 
 use file_manager_core::{EntryFlags, FileEntry, Location, SearchScope, classify_extension};
-use file_manager_mft::{
-    FLAG_IS_COMPRESSED, FLAG_IS_DIR, FLAG_IS_HIDDEN, FLAG_IS_READONLY, FLAG_IS_SYMLINK,
-    FLAG_IS_SYSTEM, ParsedQuery, QueryCandidate, SearchHit, parse_query, search_via_service,
-};
 use rayon::prelude::*;
 
-/// Result batch returned by either the MFT Index Service or the parallel fallback engine.
+use crate::query::{ParsedQuery, QueryCandidate, parse_query};
+
+/// Result batch of one search.
 #[derive(Debug, Clone)]
 pub struct SearchOutcome {
     pub entries: Vec<FileEntry>,
     pub total_matches: usize,
     pub elapsed_ms: u64,
-    pub from_mft: bool,
     pub truncated: bool,
 }
 
-/// Executes an Everything-style search across `scope` (using MFT Service when enabled and ready,
-/// or parallel multi-threaded fallback walk otherwise).
+/// Executes an Everything-style search across `scope` with a parallel filesystem walk.
 pub fn execute_search(
     raw_query: &str,
     scope: &SearchScope,
-    use_mft_service: bool,
     limit: usize,
     cancel: &AtomicBool,
 ) -> Result<SearchOutcome, String> {
@@ -38,84 +32,14 @@ pub fn execute_search(
             entries: Vec::new(),
             total_matches: 0,
             elapsed_ms: 0,
-            from_mft: false,
             truncated: false,
         });
     }
 
-    let limit = limit.clamp(1, 2_000);
-    let scope_str = match scope {
-        SearchScope::Global => None,
-        SearchScope::Folder(dir) => Some(dir.to_string_lossy().into_owned()),
-    };
-
-    // 1. Instant path: query read-only NTFS MFT + USN Index Service via Named Pipe (< 10 ms).
-    if use_mft_service && let Ok(resp) = search_via_service(raw_query, scope_str.clone(), limit) {
-        let entries = resp.hits.into_iter().map(search_hit_to_entry).collect();
-        return Ok(SearchOutcome {
-            entries,
-            total_matches: resp.total_matches,
-            elapsed_ms: resp.elapsed_ms,
-            from_mft: true,
-            truncated: resp.truncated,
-        });
-    }
-
-    // 2. Automatic zero-privilege fallback: multi-threaded parallel filesystem walk using `rayon`.
-    parallel_fallback_search(&query, scope, limit, cancel)
+    parallel_search(&query, scope, limit.clamp(1, 2_000), cancel)
 }
 
-fn search_hit_to_entry(hit: SearchHit) -> FileEntry {
-    let mut flags = EntryFlags::empty();
-    if (hit.flags & FLAG_IS_DIR) != 0 {
-        flags |= EntryFlags::IS_DIR;
-    }
-    if (hit.flags & FLAG_IS_HIDDEN) != 0 {
-        flags |= EntryFlags::IS_HIDDEN;
-    }
-    if (hit.flags & FLAG_IS_SYSTEM) != 0 {
-        flags |= EntryFlags::IS_SYSTEM;
-    }
-    if (hit.flags & FLAG_IS_READONLY) != 0 {
-        flags |= EntryFlags::IS_READONLY;
-    }
-    if (hit.flags & FLAG_IS_SYMLINK) != 0 {
-        flags |= EntryFlags::IS_SYMLINK;
-    }
-    if (hit.flags & FLAG_IS_COMPRESSED) != 0 {
-        flags |= EntryFlags::IS_COMPRESSED;
-    }
-
-    let is_dir = flags.contains(EntryFlags::IS_DIR);
-    let is_symlink = flags.contains(EntryFlags::IS_SYMLINK);
-    let extension = if is_dir {
-        String::new()
-    } else {
-        hit.name
-            .rsplit_once('.')
-            .map(|(_, e)| e.to_ascii_lowercase())
-            .unwrap_or_default()
-    };
-    let (kind, type_label) = classify_extension(&extension, is_dir, is_symlink);
-
-    FileEntry {
-        name: hit.name,
-        extension,
-        location: Location::local(hit.full_path),
-        size: if is_dir && hit.size == 0 {
-            None
-        } else {
-            Some(hit.size)
-        },
-        modified_secs: hit.modified_secs,
-        created_secs: hit.modified_secs,
-        flags,
-        kind,
-        type_label,
-    }
-}
-
-fn parallel_fallback_search(
+fn parallel_search(
     query: &ParsedQuery,
     scope: &SearchScope,
     limit: usize,
@@ -208,7 +132,6 @@ fn parallel_fallback_search(
         entries,
         total_matches,
         elapsed_ms: started.elapsed().as_millis() as u64,
-        from_mft: false,
         truncated,
     })
 }
@@ -437,7 +360,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fallback_search_filters_by_extension_and_size() {
+    fn search_filters_by_extension_and_size() {
         let root =
             std::env::temp_dir().join(format!("file_manager_search_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -451,13 +374,11 @@ mod tests {
         let res = execute_search(
             "ext:rs size:>1kb",
             &SearchScope::Folder(root.clone()),
-            false,
             100,
             &cancel,
         )
         .unwrap();
 
-        assert!(!res.from_mft);
         assert_eq!(res.entries.len(), 1);
         assert_eq!(res.entries[0].name, "alpha.rs");
 

@@ -44,7 +44,6 @@ pub enum PaletteCommand {
     OpenTerminal,
     OpenEditor,
     OpenSettings,
-    RebuildMftIndex,
     SetTheme(ThemePreset),
     SetAccent(AccentPreset),
 }
@@ -71,11 +70,7 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
         PaletteItem {
             id: "cp-global-search",
             category: "Search",
-            title: if cfg!(target_os = "windows") {
-                "Global File Search (MFT / Parallel)"
-            } else {
-                "Global File Search (Parallel)"
-            },
+            title: "Global File Search",
             shortcut: Some("Ctrl+K"),
             icon: LucideIcon::Search,
             cmd: PaletteCommand::GlobalSearch,
@@ -274,17 +269,6 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
         },
     ];
 
-    if cfg!(target_os = "windows") {
-        items.push(PaletteItem {
-            id: "cp-mft-rebuild",
-            category: "Search",
-            title: "Rebuild NTFS $MFT Index Service",
-            shortcut: None,
-            icon: LucideIcon::RefreshCw,
-            cmd: PaletteCommand::RebuildMftIndex,
-        });
-    }
-
     for theme in ThemePreset::ALL {
         let (id, title) = match theme {
             ThemePreset::FilesSystem => ("cp-th-sys", "Theme: System (Files Auto)"),
@@ -410,7 +394,6 @@ pub fn execute_palette_command(
             }
         }
         PaletteCommand::OpenSettings => ws.open_settings_modal(window, cx),
-        PaletteCommand::RebuildMftIndex => ws.rebuild_mft_index(cx),
         PaletteCommand::SetTheme(theme) => ws.set_theme(theme, window, cx),
         PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
     }

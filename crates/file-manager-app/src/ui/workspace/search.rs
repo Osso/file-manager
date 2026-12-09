@@ -1,10 +1,8 @@
-//! Global search and search service controls.
+//! Global search.
 
 use super::*;
 
 impl Workspace {
-    // --- Phase 3: Global Search (Ctrl+K), Background Folder Sizes & MFT Service Controls ---
-
     pub fn open_global_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.context_menu = None;
         self.quicklook_open = false;
@@ -15,21 +13,14 @@ impl Workspace {
         self.bulk_rename_subs.clear();
         self.command_palette = None;
         self.command_palette_subs.clear();
-        self.refresh_service_status(cx);
 
         let active_folder = self
             .active_tab()
             .and_then(|t| t.model.pane.location.as_local_path())
             .map(|p| p.to_path_buf());
-        let initial_scope = if self.service_install_state == IndexServiceInstallState::Running
-            && self.settings.use_mft_service
-        {
-            SearchScope::Global
-        } else if let Some(ref dir) = active_folder {
-            SearchScope::Folder(dir.clone())
-        } else {
-            SearchScope::Global
-        };
+        let initial_scope = active_folder
+            .clone()
+            .map_or(SearchScope::Global, SearchScope::Folder);
 
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -66,7 +57,6 @@ impl Workspace {
             results: Vec::new(),
             total_matches: 0,
             elapsed_ms: 0,
-            from_mft: false,
             truncated: false,
             searching: false,
             selected_idx: 0,
@@ -124,15 +114,8 @@ impl Workspace {
         };
         cx.notify();
 
-        let delay_ms = if self.service_install_state == IndexServiceInstallState::Running
-            && self.settings.use_mft_service
-        {
-            35
-        } else {
-            140
-        };
         cx.spawn_in(window, async move |weak, cx| {
-            smol_sleep(Duration::from_millis(delay_ms)).await;
+            smol_sleep(Duration::from_millis(140)).await;
             let _ = weak.update_in(cx, |this, _window, cx| {
                 let matches_gen = this
                     .global_search
@@ -165,14 +148,12 @@ impl Workspace {
             gs.searching = true;
             (gs.scope.clone(), gs.generation, cancel)
         };
-        let use_mft = self.settings.use_mft_service;
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
-            let outcome = tokio::task::spawn_blocking(move || {
-                execute_search(&query, &scope, use_mft, 400, &cancel)
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Search worker failed: {e}")));
+            let outcome =
+                tokio::task::spawn_blocking(move || execute_search(&query, &scope, 400, &cancel))
+                    .await
+                    .unwrap_or_else(|e| Err(format!("Search worker failed: {e}")));
             let _ = tx.unbounded_send(BgEvent::GlobalSearchReady {
                 generation,
                 outcome,
@@ -250,111 +231,6 @@ impl Workspace {
             tab.model.pane.pending_select_name = name;
         }
         self.navigate_pane(parent, window, cx);
-    }
-
-    pub fn refresh_service_status(&mut self, _cx: &mut Context<Self>) {
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let (install_state, live_status) = tokio::task::spawn_blocking(|| {
-                let install = query_service_install_state();
-                let live = if install == IndexServiceInstallState::Running {
-                    query_live_service_status()
-                } else {
-                    None
-                };
-                (install, live)
-            })
-            .await
-            .unwrap_or((IndexServiceInstallState::Unavailable, None));
-            let _ = tx.unbounded_send(BgEvent::ServiceStatusReady {
-                install_state,
-                live_status,
-            });
-        });
-    }
-
-    fn run_service_action<F>(&mut self, action: F, cx: &mut Context<Self>)
-    where
-        F: FnOnce() -> Result<String, String> + Send + 'static,
-    {
-        if self.service_busy {
-            return;
-        }
-        self.service_busy = true;
-        cx.notify();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let (result, install_state, live_status) = tokio::task::spawn_blocking(move || {
-                let res = action();
-                let install = query_service_install_state();
-                let live = if install == IndexServiceInstallState::Running {
-                    query_live_service_status()
-                } else {
-                    None
-                };
-                (res, install, live)
-            })
-            .await
-            .unwrap_or_else(|e| {
-                (
-                    Err(format!("Service worker failed: {e}")),
-                    query_service_install_state(),
-                    None,
-                )
-            });
-            let _ = tx.unbounded_send(BgEvent::ServiceActionFinished {
-                result,
-                install_state,
-                live_status,
-            });
-        });
-    }
-
-    pub fn install_mft_service(&mut self, cx: &mut Context<Self>) {
-        self.run_service_action(
-            || {
-                install_service_elevated()?;
-                Ok("Installed and started File Manager NTFS MFT Index Service".to_string())
-            },
-            cx,
-        );
-    }
-
-    pub fn start_mft_service(&mut self, cx: &mut Context<Self>) {
-        self.run_service_action(
-            || {
-                start_service_elevated()?;
-                Ok("Started File Manager NTFS MFT Index Service".to_string())
-            },
-            cx,
-        );
-    }
-
-    pub fn uninstall_mft_service(&mut self, cx: &mut Context<Self>) {
-        self.run_service_action(
-            || {
-                uninstall_service_elevated()?;
-                Ok("Uninstalled File Manager NTFS MFT Index Service".to_string())
-            },
-            cx,
-        );
-    }
-
-    pub fn rebuild_mft_index(&mut self, cx: &mut Context<Self>) {
-        self.folder_size_cache.clear();
-        self.run_service_action(
-            || {
-                rebuild_index_via_service()?;
-                Ok("Rebuilding NTFS $MFT index in background...".to_string())
-            },
-            cx,
-        );
-    }
-
-    pub fn toggle_use_mft_service(&mut self, cx: &mut Context<Self>) {
-        self.settings.use_mft_service = !self.settings.use_mft_service;
-        let _ = self.settings.save();
-        cx.notify();
     }
 
     pub fn toggle_calculate_folder_sizes(&mut self, cx: &mut Context<Self>) {

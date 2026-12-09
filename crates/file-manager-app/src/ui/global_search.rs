@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use file_manager_core::{FileEntry, SearchScope};
-use file_manager_mft::IndexServiceInstallState;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, SharedString,
     UniformListScrollHandle,
@@ -37,7 +36,6 @@ pub struct GlobalSearchState {
     pub results: Vec<FileEntry>,
     pub total_matches: usize,
     pub elapsed_ms: u64,
-    pub from_mft: bool,
     pub truncated: bool,
     pub searching: bool,
     pub selected_idx: usize,
@@ -45,8 +43,8 @@ pub struct GlobalSearchState {
     pub cancel_flag: Arc<AtomicBool>,
 }
 
-/// Renders the Everything-style `Ctrl+K` Global Search modal with scope switching,
-/// engine indicator (`MFT Instant` vs `Parallel Fallback`), and virtualized hit rows.
+/// Renders the Everything-style `Ctrl+K` Global Search modal with scope switching and
+/// virtualized hit rows.
 pub fn render_global_search_modal(
     ws: &Workspace,
     state: &GlobalSearchState,
@@ -58,13 +56,6 @@ pub fn render_global_search_modal(
     let result_count = state.results.len();
     let has_query = !state.query_text.trim().is_empty();
     let searching = state.searching;
-    let service_running = ws.service_install_state == IndexServiceInstallState::Running
-        && ws.settings.use_mft_service;
-    let using_mft = if has_query && !searching && result_count > 0 {
-        state.from_mft
-    } else {
-        service_running
-    };
 
     let status_summary: SharedString = if !has_query {
         "Syntax: ext:rs;toml  •  size:>10mb  •  dir:  •  file:  •  !exclude  •  /regex/".into()
@@ -274,46 +265,6 @@ pub fn render_global_search_modal(
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    h_flex()
-                                        .flex_shrink_0()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .gap_1()
-                                        .items_center()
-                                        .rounded(px(3.))
-                                        .bg(if using_mft {
-                                            soft_tint(p.status_success, 0.14)
-                                        } else {
-                                            solid(p.bg_elevated)
-                                        })
-                                        .child(
-                                            div()
-                                                .w(px(6.))
-                                                .h(px(6.))
-                                                .rounded(px(999.))
-                                                .bg(solid(if using_mft {
-                                                    p.status_success
-                                                } else {
-                                                    p.text_muted
-                                                })),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .font_semibold()
-                                                .text_color(solid(if using_mft {
-                                                    p.status_success
-                                                } else {
-                                                    p.text_secondary
-                                                }))
-                                                .child(if using_mft {
-                                                    "MFT Instant"
-                                                } else {
-                                                    "Parallel Fallback"
-                                                }),
-                                        ),
-                                )
-                                .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
@@ -328,31 +279,6 @@ pub fn render_global_search_modal(
                                 .flex_shrink_0()
                                 .items_center()
                                 .gap_1p5()
-                                .when(!service_running, |el| {
-                                    el.child(
-                                        div()
-                                            .id("gs-setup-mft")
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded(cx.theme().radius)
-                                            .cursor_pointer()
-                                            .text_size(px(12.))
-                                            .font_medium()
-                                            .text_color(solid(p.accent_primary))
-                                            .hover(move |s| {
-                                                s.bg(soft_tint(p.accent_primary, 0.12))
-                                            })
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.close_global_search(window, cx);
-                                                this.open_settings_category(
-                                                    crate::ui::modals::SettingsCategory::Search,
-                                                    window,
-                                                    cx,
-                                                );
-                                            }))
-                                            .child("Setup MFT Service"),
-                                    )
-                                })
                                 .when(has_query, |el| {
                                     el.child(
                                         div()

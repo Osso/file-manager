@@ -34,7 +34,6 @@ impl Workspace {
         if let Some(prev_cancel) = self.folder_size_cancels.remove(&tab_id) {
             prev_cancel.store(true, Ordering::Relaxed);
         }
-        let use_mft = self.settings.use_mft_service;
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
@@ -69,7 +68,7 @@ impl Workspace {
                 let mut entries = match &loc_clone {
                     Location::Search { query, scope } => {
                         let cancel = AtomicBool::new(false);
-                        execute_search(query, scope, use_mft, 1_000, &cancel).map(|r| r.entries)?
+                        execute_search(query, scope, 1_000, &cancel).map(|r| r.entries)?
                     }
                     _ => file_manager_vfs::list_location(&loc_clone)?,
                 };
@@ -86,11 +85,6 @@ impl Workspace {
             });
         });
         cx.notify();
-    }
-
-    pub(super) fn mark_fresh_disk_sizes(&mut self, path: &Path) {
-        let expiry = Instant::now() + Duration::from_secs(5);
-        self.fresh_disk_size_dirs.insert(path.to_path_buf(), expiry);
     }
 
     pub(super) fn is_path_under_active_transfer(&self, path: &Path) -> bool {
@@ -110,27 +104,15 @@ impl Workspace {
         if let Some(prev) = self.folder_size_cancels.remove(&tab_id) {
             prev.store(true, Ordering::Relaxed);
         }
-        let now = Instant::now();
-        self.fresh_disk_size_dirs.retain(|_, exp| *exp > now);
-        let force_disk = folders.iter().any(|folder| {
-            self.is_path_under_active_transfer(folder)
-                || self.fresh_disk_size_dirs.keys().any(|fresh| {
-                    is_same_or_descendant_path(folder, fresh)
-                        || is_same_or_descendant_path(fresh, folder)
-                })
-        });
-
         let cancel = Arc::new(AtomicBool::new(false));
         self.folder_size_cancels.insert(tab_id, Arc::clone(&cancel));
-        let use_mft = self.settings.use_mft_service && !force_disk;
         let tx = self.bg_tx.clone();
 
         tokio_runtime().spawn(async move {
-            let sizes = tokio::task::spawn_blocking(move || {
-                resolve_folder_sizes(&folders, use_mft, &cancel)
-            })
-            .await
-            .unwrap_or_default();
+            let sizes =
+                tokio::task::spawn_blocking(move || resolve_folder_sizes(&folders, &cancel))
+                    .await
+                    .unwrap_or_default();
             if !sizes.is_empty() {
                 let _ = tx.unbounded_send(BgEvent::FolderSizesReady {
                     tab_id,

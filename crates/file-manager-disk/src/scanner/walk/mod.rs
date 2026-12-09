@@ -8,7 +8,7 @@ use std::time::Instant;
 use super::{
     DiskScanEvent, DiskScanProgress, cluster_size_for_path, folder_display_name, scan_io_pool,
 };
-use crate::tree::{DiskTree, NodeFlags, NodeId, ScanEngineKind};
+use crate::tree::{DiskTree, NodeFlags, NodeId};
 
 #[cfg(not(target_os = "windows"))]
 mod unix;
@@ -67,7 +67,6 @@ impl WalkCounters {
             .map(|g| g.clone())
             .unwrap_or_default();
         on_event(DiskScanEvent::Progress(DiskScanProgress {
-            engine: ScanEngineKind::ParallelWalk,
             files_scanned: self.files.load(Ordering::Relaxed),
             dirs_scanned: self.dirs.load(Ordering::Relaxed),
             bytes_scanned: self.bytes.load(Ordering::Relaxed),
@@ -100,7 +99,6 @@ where
     let counters = Arc::new(WalkCounters::new(root_path.to_string_lossy().into_owned()));
 
     on_event(DiskScanEvent::Progress(DiskScanProgress {
-        engine: ScanEngineKind::ParallelWalk,
         files_scanned: 0,
         dirs_scanned: 0,
         bytes_scanned: 0,
@@ -159,12 +157,7 @@ fn build_walk_tree(
     counters: &WalkCounters,
 ) -> DiskTree {
     let root_name = folder_display_name(root_path);
-    let mut tree = DiskTree::new_root(
-        root_name,
-        root_path.to_path_buf(),
-        false,
-        ScanEngineKind::ParallelWalk,
-    );
+    let mut tree = DiskTree::new_root(root_name, root_path.to_path_buf(), false);
     let est_total =
         (counters.files.load(Ordering::Relaxed) + counters.dirs.load(Ordering::Relaxed)) as usize;
     tree.reserve_nodes(est_total.min(2_000_000));

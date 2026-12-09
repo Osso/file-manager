@@ -1,67 +1,22 @@
-//! Hybrid background folder-size engine:
-//! 1. Queries `file-manager-service` for instant `< 1 ms` recursive NTFS folder totals.
-//! 2. Falls back transparently to parallel `rayon` directory summation with symlink/junction
-//!    loop protection and cooperative cancellation when the service is not running.
+//! Background folder sizes: parallel `rayon` directory summation with symlink/junction loop
+//! protection and cooperative cancellation.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use file_manager_mft::get_folder_sizes_via_service;
 use rayon::prelude::*;
 
-/// Resolves recursive byte sizes for a batch of folder paths.
-pub fn resolve_folder_sizes(
-    folders: &[PathBuf],
-    use_mft_service: bool,
-    cancel: &AtomicBool,
-) -> Vec<(PathBuf, u64)> {
-    if folders.is_empty() || cancel.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-
-    let mut resolved: HashMap<PathBuf, u64> = HashMap::with_capacity(folders.len());
-    let mut unresolved: Vec<PathBuf> = Vec::new();
-
-    if use_mft_service {
-        let req_paths: Vec<String> = folders
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        if let Ok(entries) = get_folder_sizes_via_service(req_paths) {
-            for (folder, entry) in folders.iter().zip(entries) {
-                if let Some(bytes) = entry.bytes {
-                    resolved.insert(folder.clone(), bytes);
-                } else {
-                    unresolved.push(folder.clone());
-                }
-            }
-        } else {
-            unresolved.extend(folders.iter().cloned());
-        }
-    } else {
-        unresolved.extend(folders.iter().cloned());
-    }
-
-    if !unresolved.is_empty() && !cancel.load(Ordering::Relaxed) {
-        let computed: Vec<(PathBuf, u64)> = unresolved
-            .into_par_iter()
-            .filter_map(|dir| {
-                if cancel.load(Ordering::Relaxed) {
-                    return None;
-                }
-                let bytes = compute_folder_size_blocking(&dir, cancel)?;
-                Some((dir, bytes))
-            })
-            .collect();
-        for (dir, bytes) in computed {
-            resolved.insert(dir, bytes);
-        }
-    }
-
+/// Resolves recursive byte sizes for a batch of folder paths, in input order. Folders that
+/// cannot be read, or are not reached before `cancel`, are left out.
+pub fn resolve_folder_sizes(folders: &[PathBuf], cancel: &AtomicBool) -> Vec<(PathBuf, u64)> {
     folders
-        .iter()
-        .filter_map(|p| resolved.get(p).map(|&b| (p.clone(), b)))
+        .par_iter()
+        .filter_map(|dir| {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            Some((dir.clone(), compute_folder_size_blocking(dir, cancel)?))
+        })
         .collect()
 }
 
@@ -118,7 +73,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn computes_recursive_folder_sizes_in_fallback_mode() {
+    fn computes_recursive_folder_sizes() {
         let root =
             std::env::temp_dir().join(format!("file_manager_fsize_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -133,7 +88,7 @@ mod tests {
         std::fs::write(dir_b.join("three.bin"), vec![0u8; 400]).unwrap();
 
         let cancel = AtomicBool::new(false);
-        let sizes = resolve_folder_sizes(&[dir_a.clone(), dir_b.clone()], false, &cancel);
+        let sizes = resolve_folder_sizes(&[dir_a.clone(), dir_b.clone()], &cancel);
         assert_eq!(sizes, vec![(dir_a, 3500), (dir_b, 400)]);
 
         let _ = std::fs::remove_dir_all(&root);

@@ -14,7 +14,7 @@ pub(super) fn render_settings_card(
 
     let appearance_section = render_appearance_section(ws, p, is_windows, cx);
     let interface_section = render_interface_section(ws, p, is_windows, cx);
-    let search_section = render_search_section(ws, p, is_windows, cx);
+    let search_section = render_search_section(ws, p, cx);
     let windows_section = render_windows_section(ws, p, is_windows, cx);
 
     let active_content = match active_category {

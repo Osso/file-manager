@@ -73,27 +73,6 @@ impl FileNode {
     }
 }
 
-/// Engine used to build a `DiskTree` snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ScanEngineKind {
-    MftService,
-    NtfsMft,
-    #[default]
-    ParallelWalk,
-    Hybrid,
-}
-
-impl ScanEngineKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::MftService => "MFT Service",
-            Self::NtfsMft => "NTFS MFT",
-            Self::ParallelWalk => "Parallel Walk",
-            Self::Hybrid => "MFT + Walk",
-        }
-    }
-}
-
 /// Sortable columns in the Disk Space Analyzer tree table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiskSortColumn {
@@ -192,7 +171,6 @@ pub struct DiskTree {
     /// Base filesystem path corresponding to `root`. Empty for multi-drive virtual roots (`This PC`).
     pub root_path: PathBuf,
     pub is_virtual_multi_root: bool,
-    pub engine: ScanEngineKind,
     pub total_files: u64,
     pub total_dirs: u64,
     pub total_denied: u64,
@@ -204,7 +182,6 @@ impl DiskTree {
         name: impl Into<Arc<str>>,
         root_path: PathBuf,
         is_virtual_multi_root: bool,
-        engine: ScanEngineKind,
     ) -> Self {
         let root_node = FileNode {
             parent: None,
@@ -225,7 +202,6 @@ impl DiskTree {
             root: 0,
             root_path,
             is_virtual_multi_root,
-            engine,
             total_files: 0,
             total_dirs: 0,
             total_denied: 0,
@@ -936,12 +912,7 @@ mod tests {
 
     #[test]
     fn rolls_up_sizes_counts_and_soft_deletes() {
-        let mut tree = DiskTree::new_root(
-            "C:\\",
-            PathBuf::from("C:\\"),
-            false,
-            ScanEngineKind::ParallelWalk,
-        );
+        let mut tree = DiskTree::new_root("C:\\", PathBuf::from("C:\\"), false);
         let dir_a = tree.add_node(tree.root, "Windows", 0, 0, 100, NodeFlags::DIR);
         let dir_b = tree.add_node(tree.root, "Games", 0, 0, 200, NodeFlags::DIR);
         let file1 = tree.add_node(dir_a, "kernel.dll", 1_000, 4_096, 150, NodeFlags::empty());

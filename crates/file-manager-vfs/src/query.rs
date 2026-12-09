@@ -1,4 +1,4 @@
-//! Everything-style search query parser & matcher shared by the MFT index and parallel fallback.
+//! Everything-style search query parser & matcher.
 //!
 //! Supported syntax:
 //! - Multiple space-separated terms (logical AND) and `"quoted phrases"`
@@ -40,7 +40,6 @@ impl SizeComparison {
 
 #[derive(Debug, Clone)]
 pub struct ParsedQuery {
-    pub raw: String,
     pub include_terms: Vec<String>,
     pub exclude_terms: Vec<String>,
     pub include_exts: Vec<String>,
@@ -180,7 +179,6 @@ pub fn path_within_scope(full_path_lower: &str, scope_lower: &str) -> bool {
 /// Parses an Everything-style query string into structured predicates.
 pub fn parse_query(raw: &str) -> ParsedQuery {
     let mut q = ParsedQuery {
-        raw: raw.to_string(),
         include_terms: Vec::new(),
         exclude_terms: Vec::new(),
         include_exts: Vec::new(),

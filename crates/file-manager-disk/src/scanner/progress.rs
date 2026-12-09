@@ -1,12 +1,11 @@
 //! Scan progress snapshots and events sent to the UI.
 
-use crate::tree::{DiskTree, ScanEngineKind};
+use crate::tree::DiskTree;
 use std::sync::Arc;
 
 /// Live progress snapshot emitted periodically during a disk scan.
 #[derive(Debug, Clone)]
 pub struct DiskScanProgress {
-    pub engine: ScanEngineKind,
     pub files_scanned: u64,
     pub dirs_scanned: u64,
     pub bytes_scanned: u64,

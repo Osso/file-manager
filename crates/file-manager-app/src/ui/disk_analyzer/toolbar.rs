@@ -14,7 +14,6 @@ pub(super) fn render_target_toolbar(
         Some(DiskScanTarget::Folder(path)) => Some(path.to_string_lossy().into_owned().into()),
         _ => None,
     };
-    let engine_label = da.tree.as_ref().map(|t| t.engine.label());
     let has_target = da.target.is_some();
     let scanning = da.scanning;
 
@@ -99,21 +98,6 @@ pub(super) fn render_target_toolbar(
                 .flex_shrink_0()
                 .items_center()
                 .gap_1p5()
-                .when_some(engine_label, |el, label| {
-                    el.child(
-                        div()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(cx.theme().radius)
-                            .bg(solid(p.bg_elevated))
-                            .border_1()
-                            .border_color(solid(p.border_subtle))
-                            .text_size(px(11.5))
-                            .font_medium()
-                            .text_color(solid(p.text_secondary))
-                            .child(label),
-                    )
-                })
                 .child(if scanning {
                     Button::new("da-cancel-scan")
                         .with_size(Size::XSmall)
@@ -195,7 +179,6 @@ pub(super) fn render_scan_progress_bar(
     unit: SizeUnit,
 ) -> impl IntoElement {
     let prog = ws.disk_analyzer.progress.as_ref();
-    let engine_label = prog.map(|pr| pr.engine.label()).unwrap_or("Scanning");
     let stats_line: SharedString = if let Some(pr) = prog {
         format!(
             "{} files  •  {} folders  •  {}  •  {:.1}s",
@@ -225,28 +208,13 @@ pub(super) fn render_scan_progress_bar(
         .border_b_1()
         .border_color(soft_tint(p.accent_primary, 0.28))
         .child(
-            h_flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded(px(3.))
-                        .bg(solid(p.accent_primary))
-                        .text_size(px(11.))
-                        .font_semibold()
-                        .text_color(solid(p.accent_fg))
-                        .child(engine_label),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(stats_line),
-                ),
+            h_flex().flex_shrink_0().items_center().gap_2().child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(solid(p.text_primary))
+                    .child(stats_line),
+            ),
         )
         .child(
             div()

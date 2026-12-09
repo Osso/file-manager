@@ -5,9 +5,7 @@ members = [
     "crates/file-manager-platform",
     "crates/file-manager-vfs",
     "crates/file-manager-ops",
-    "crates/file-manager-mft",
     "crates/file-manager-disk",
-    "crates/file-manager-service",
     "crates/file-manager-app",
 ]
 default-members = ["crates/file-manager-app"]

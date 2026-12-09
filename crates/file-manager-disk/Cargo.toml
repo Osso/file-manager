@@ -4,14 +4,12 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Arena-backed disk space tree, squarified GPU treemap layout, and hybrid MFT/parallel filesystem scanner for File Manager"
+description = "Arena-backed disk space tree, squarified GPU treemap layout, and parallel filesystem scanner for File Manager"
 
 [dependencies]
 bitflags.workspace = true
 rayon.workspace = true
 file-manager-core = { path = "../file-manager-core" }
-file-manager-mft = { path = "../file-manager-mft" }
-file-manager-platform = { path = "../file-manager-platform" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

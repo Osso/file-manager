@@ -23,7 +23,6 @@ raw-window-handle = "0.6"
 smallvec.workspace = true
 file-manager-core = { path = "../file-manager-core" }
 file-manager-disk = { path = "../file-manager-disk" }
-file-manager-mft = { path = "../file-manager-mft" }
 file-manager-ops = { path = "../file-manager-ops" }
 file-manager-platform = { path = "../file-manager-platform" }
 file-manager-vfs = { path = "../file-manager-vfs" }

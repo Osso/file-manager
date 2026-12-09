@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod folder_size;
 pub mod local;
+mod query;
 pub mod search;
 
 use std::path::{Path, PathBuf};
@@ -21,7 +22,7 @@ pub fn list_location(location: &Location) -> Result<Vec<FileEntry>, String> {
         } => archive::list_archive_dir(archive_path, inner_path),
         Location::Search { query, scope } => {
             let cancel = AtomicBool::new(false);
-            search::execute_search(query, scope, true, 1_000, &cancel).map(|res| res.entries)
+            search::execute_search(query, scope, 1_000, &cancel).map(|res| res.entries)
         }
     }
 }

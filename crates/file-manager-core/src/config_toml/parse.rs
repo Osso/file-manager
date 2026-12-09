@@ -44,7 +44,6 @@ struct TomlConfigDocument {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     calculate_folder_sizes: Option<bool>,
-    use_mft_service: Option<bool>,
     replace_default_explorer: Option<bool>,
     intercept_win_e: Option<bool>,
     win_e_new_window: Option<bool>,
@@ -120,7 +119,6 @@ struct TomlLayout {
 #[serde(default)]
 struct TomlBehavior {
     calculate_folder_sizes: Option<bool>,
-    use_mft_service: Option<bool>,
     replace_default_explorer: Option<bool>,
     intercept_win_e: Option<bool>,
     win_e_new_window: Option<bool>,
@@ -279,10 +277,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .calculate_folder_sizes
             .or(doc.calculate_folder_sizes)
             .unwrap_or(defaults.calculate_folder_sizes),
-        use_mft_service: behavior
-            .use_mft_service
-            .or(doc.use_mft_service)
-            .unwrap_or(defaults.use_mft_service),
         replace_default_explorer: behavior
             .replace_default_explorer
             .or(doc.replace_default_explorer)
@@ -371,7 +365,7 @@ mono_font_family = "Mono"
 font_size_px = 16
 show_hidden_files = true
 show_tabs = false
-use_mft_service = false
+calculate_folder_sizes = false
 terminal_command = "kitty"
 quicklook_video_volume = 15
 
@@ -381,7 +375,7 @@ font_size = 250
 [layout]
 show_hidden_files = false
 [behavior]
-use_mft_service = true
+calculate_folder_sizes = true
 [tools]
 quicklook_video_volume = 200
 "#;
@@ -392,7 +386,7 @@ quicklook_video_volume = 200
         assert_eq!(settings.font_size_px, 24);
         assert!(!settings.show_hidden_files);
         assert!(!settings.show_tabs);
-        assert!(settings.use_mft_service);
+        assert!(settings.calculate_folder_sizes);
         assert_eq!(settings.terminal_command, "kitty");
         assert_eq!(settings.quicklook_video_volume, 100);
         assert_eq!(settings.radius, AppSettings::default().radius);

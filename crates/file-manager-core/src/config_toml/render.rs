@@ -190,7 +190,6 @@ fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
 fn update_behavior(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "behavior");
     table["calculate_folder_sizes"] = toml_edit::value(settings.calculate_folder_sizes);
-    table["use_mft_service"] = toml_edit::value(settings.use_mft_service);
     table["replace_default_explorer"] = toml_edit::value(settings.replace_default_explorer);
     table["intercept_win_e"] = toml_edit::value(settings.intercept_win_e);
     table["win_e_new_window"] = toml_edit::value(settings.win_e_new_window);

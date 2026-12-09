@@ -1685,7 +1685,6 @@ dependencies = [
  "dirs 6.0.0",
  "file-manager-core",
  "file-manager-disk",
- "file-manager-mft",
  "file-manager-ops",
  "file-manager-platform",
  "file-manager-vfs",
@@ -1721,21 +1720,8 @@ version = "1.0.0"
 dependencies = [
  "bitflags 2.13.2",
  "file-manager-core",
- "file-manager-mft",
- "file-manager-platform",
  "libc",
  "rayon",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "file-manager-mft"
-version = "1.0.0"
-dependencies = [
- "rayon",
- "regex",
- "serde",
- "serde_json",
  "windows-sys 0.59.0",
 ]
 
@@ -1772,23 +1758,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "file-manager-service"
-version = "1.0.0"
-dependencies = [
- "file-manager-mft",
- "rayon",
- "serde_json",
- "windows-sys 0.59.0",
-]
-
-[[package]]
 name = "file-manager-vfs"
 version = "1.0.0"
 dependencies = [
  "file-manager-core",
- "file-manager-mft",
  "flate2",
  "rayon",
+ "regex",
  "sevenz-rust",
  "tar",
  "windows-sys 0.59.0",

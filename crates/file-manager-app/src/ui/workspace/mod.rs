@@ -52,11 +52,6 @@ use file_manager_core::{
     sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
-use file_manager_mft::{
-    IndexServiceInstallState, IndexServiceStatus, install_service_elevated,
-    query_live_service_status, query_service_install_state, rebuild_index_via_service,
-    start_service_elevated, uninstall_service_elevated,
-};
 use file_manager_ops::{
     BulkRenameSpec, ConflictDecision, ConflictPrompt, ConflictResolution, RenameCasing,
     TransferControl, TransferEvent, TransferKind, TransferSnapshot, TransferStatus, UndoAction,
@@ -234,7 +229,6 @@ enum BgEvent {
         gtk_bookmarks: Vec<(String, PathBuf)>,
         discovered_scripts: Vec<CustomScript>,
         default_explorer_status: DefaultExplorerStatus,
-        service_install_state: IndexServiceInstallState,
         startup_prewarm_enabled: bool,
     },
     StartupVolumesReady(Vec<VolumeInfo>, Vec<LockedLuksVolume>),
@@ -310,15 +304,6 @@ enum BgEvent {
     GlobalSearchReady {
         generation: u64,
         outcome: Result<SearchOutcome, String>,
-    },
-    ServiceStatusReady {
-        install_state: IndexServiceInstallState,
-        live_status: Option<IndexServiceStatus>,
-    },
-    ServiceActionFinished {
-        result: Result<String, String>,
-        install_state: IndexServiceInstallState,
-        live_status: Option<IndexServiceStatus>,
     },
     DiskScan {
         generation: u64,
@@ -511,9 +496,6 @@ pub struct Workspace {
     /// Set while Empty Trash runs.
     pub trash_emptying: Option<EmptyTrashProgress>,
     pub default_explorer_status: DefaultExplorerStatus,
-    pub service_install_state: IndexServiceInstallState,
-    pub service_live_status: Option<IndexServiceStatus>,
-    pub service_busy: bool,
     pub tabs: Vec<TabUiState>,
     pub active_tab_index: usize,
     pub context_menu: Option<ContextMenuState>,
@@ -531,7 +513,6 @@ pub struct Workspace {
     command_palette_subs: Vec<Subscription>,
     folder_size_cache: HashMap<PathBuf, u64>,
     folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
-    fresh_disk_size_dirs: HashMap<PathBuf, Instant>,
     pub native_drop_hover: bool,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
@@ -602,7 +583,6 @@ impl Workspace {
                 let gtk_bookmarks = list_gtk_bookmarks();
                 let discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
                 let default_explorer_status = query_default_explorer_status();
-                let service_install_state = query_service_install_state();
                 let startup_prewarm_enabled = is_startup_prewarm_enabled();
                 let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
                     known_folders,
@@ -610,7 +590,6 @@ impl Workspace {
                     gtk_bookmarks,
                     discovered_scripts,
                     default_explorer_status,
-                    service_install_state,
                     startup_prewarm_enabled,
                 });
                 let volumes = list_volumes();
@@ -710,9 +689,6 @@ impl Workspace {
             trash_error: None,
             trash_emptying: None,
             default_explorer_status: DefaultExplorerStatus::Disabled,
-            service_install_state: IndexServiceInstallState::NotInstalled,
-            service_live_status: None,
-            service_busy: false,
             tabs: Vec::new(),
             active_tab_index: 0,
             context_menu: None,
@@ -730,7 +706,6 @@ impl Workspace {
             command_palette_subs: Vec::new(),
             folder_size_cache: HashMap::new(),
             folder_size_cancels: HashMap::new(),
-            fresh_disk_size_dirs: HashMap::new(),
             native_drop_hover: false,
             quicklook_open: false,
             preview_location: None,
@@ -805,7 +780,6 @@ impl Workspace {
             });
         }
 
-        ws.refresh_service_status(cx);
         let assoc_tx = ws.bg_tx.clone();
         watch_file_associations(move || {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);

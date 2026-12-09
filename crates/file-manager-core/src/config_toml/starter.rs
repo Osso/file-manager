@@ -72,7 +72,6 @@ show_sidebar = true
 
 [behavior]
 calculate_folder_sizes = true
-use_mft_service = true
 restore_tabs_on_startup = true
 sync_gtk_bookmarks = true
 

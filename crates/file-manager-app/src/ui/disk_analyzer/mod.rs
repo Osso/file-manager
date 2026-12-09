@@ -308,7 +308,7 @@ fn format_parent_prefix(parent: &str) -> String {
 mod tests {
     use super::*;
     use file_manager_core::DriveKind;
-    use file_manager_disk::{NodeFlags, ScanEngineKind};
+    use file_manager_disk::NodeFlags;
 
     fn sample_volume(letter: &str, total_gb: u64, free_gb: u64) -> VolumeInfo {
         let gb = 1_000_000_000u64;
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn resolve_node_capacity_multi_root_sums_scanned_drives_and_skips_subfolders() {
-        let mut tree = DiskTree::new_root("This PC", PathBuf::new(), true, ScanEngineKind::Hybrid);
+        let mut tree = DiskTree::new_root("This PC", PathBuf::new(), true);
         let c_id = tree.add_node(tree.root, "C:\\", 0, 0, 0, NodeFlags::DIR);
         let e_id = tree.add_node(tree.root, "E:\\", 0, 0, 0, NodeFlags::DIR);
         let users_id = tree.add_node(c_id, "Users", 0, 0, 0, NodeFlags::DIR);
@@ -392,12 +392,7 @@ mod tests {
         let live_c = sample_volume("C", 1000, 620); // 380 GB used / 1000 GB total
         let volumes = vec![live_c.clone()];
 
-        let mut vol_tree = DiskTree::new_root(
-            "C:\\",
-            PathBuf::from("C:\\"),
-            false,
-            ScanEngineKind::NtfsMft,
-        );
+        let mut vol_tree = DiskTree::new_root("C:\\", PathBuf::from("C:\\"), false);
         let games_id = vol_tree.add_node(vol_tree.root, "Games", 0, 0, 0, NodeFlags::DIR);
         let vol_target = DiskScanTarget::Volume(stale_c);
 
@@ -430,7 +425,6 @@ mod tests {
             "Projects",
             PathBuf::from("C:\\Users\\demo\\Projects"),
             false,
-            ScanEngineKind::ParallelWalk,
         );
         let folder_target = DiskScanTarget::Folder(PathBuf::from("C:\\Users\\demo\\Projects"));
         assert!(!tree_has_volume_capacity_columns(

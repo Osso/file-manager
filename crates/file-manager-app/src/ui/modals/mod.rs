@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use file_manager_core::{
     AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode, WindowBackdrop,
 };
-use file_manager_mft::IndexServiceInstallState;
 use file_manager_platform::{DefaultExplorerStatus, DesktopAppEntry, supports_native_mica};
 use gpui_kit::{
     Context, DragMoveEvent, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Render, ScrollDelta,
@@ -13,7 +12,7 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     canvas,
     component::{
-        Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
+        Icon, Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputState},

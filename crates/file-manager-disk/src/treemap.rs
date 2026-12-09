@@ -453,16 +453,11 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::tree::{NodeFlags, ScanEngineKind};
+    use crate::tree::NodeFlags;
 
     #[test]
     fn squarified_layout_stays_within_bounds_and_hit_tests() {
-        let mut tree = DiskTree::new_root(
-            "X:\\",
-            PathBuf::from("X:\\"),
-            false,
-            ScanEngineKind::ParallelWalk,
-        );
+        let mut tree = DiskTree::new_root("X:\\", PathBuf::from("X:\\"), false);
         let dir = tree.add_node(tree.root, "Videos", 0, 0, 0, NodeFlags::DIR);
         let big = tree.add_node(dir, "capture.mp4", 600, 600, 0, NodeFlags::empty());
         let med = tree.add_node(tree.root, "archive.7z", 300, 300, 0, NodeFlags::empty());

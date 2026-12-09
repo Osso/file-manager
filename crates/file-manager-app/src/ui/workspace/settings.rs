@@ -49,7 +49,6 @@ impl Workspace {
         }
         self.default_explorer_status = query_default_explorer_status();
         self.settings.start_minimized_with_windows = is_startup_prewarm_enabled();
-        self.refresh_service_status(cx);
         self.context_menu = None;
         self.quicklook_open = false;
         self.stop_video_playback();
