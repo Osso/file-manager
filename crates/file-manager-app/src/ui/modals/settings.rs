@@ -8,15 +8,10 @@ pub(super) fn render_settings_card(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let active_category = ws.settings_category;
-
-    let appearance_section = render_appearance_section(ws, p, cx);
-    let interface_section = render_interface_section(ws, p, cx);
-    let search_section = render_search_section(ws, p, cx);
-
     let active_content = match active_category {
-        SettingsCategory::Appearance => appearance_section.into_any_element(),
-        SettingsCategory::Interface => interface_section.into_any_element(),
-        SettingsCategory::Search => search_section.into_any_element(),
+        SettingsCategory::Appearance => render_appearance_section(ws, p, cx).into_any_element(),
+        SettingsCategory::Interface => render_interface_section(ws, p, cx).into_any_element(),
+        SettingsCategory::Search => render_search_section(ws, p, cx).into_any_element(),
     };
 
     modal_card("settings-modal-card", 820., p, cx)
@@ -50,15 +45,7 @@ pub(super) fn render_settings_card(
                                 .child("Settings"),
                         ),
                 )
-                .child(
-                    Button::new("settings-close")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(LucideIcon::X)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_modal(cx);
-                        })),
-                ),
+                .child(modal_close_button("settings-close", cx)),
         )
         // Two-column split body: left category rail + right scrollable section content
         .child(
@@ -79,63 +66,12 @@ pub(super) fn render_settings_card(
                         .bg(solid(p.bg_base))
                         .border_r_1()
                         .border_color(solid(p.border_subtle))
-                        .children(SettingsCategory::ALL.iter().copied().map(|cat| {
-                            let selected = active_category == cat;
-
-                            h_flex()
-                                .id(cat.id())
-                                .w_full()
-                                .h(px(36.))
-                                .px_2p5()
-                                .gap_2()
-                                .items_center()
-                                .justify_between()
-                                .rounded(cx.theme().radius)
-                                .cursor_pointer()
-                                .bg(if selected {
-                                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-                                } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .border_1()
-                                .border_color(if selected {
-                                    soft_tint(p.accent_primary, 0.35)
-                                } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.set_settings_category(cat, cx);
-                                }))
-                                .child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(Icon::new(cat.icon()).xsmall().text_color(
-                                            if selected {
-                                                solid(p.accent_primary)
-                                            } else {
-                                                solid(p.text_secondary)
-                                            },
-                                        ))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(if selected {
-                                                    solid(p.text_primary)
-                                                } else {
-                                                    solid(p.text_secondary)
-                                                })
-                                                .child(cat.label()),
-                                        ),
-                                )
-                        })),
+                        .children(
+                            SettingsCategory::ALL
+                                .iter()
+                                .copied()
+                                .map(|cat| render_category_row(cat, active_category == cat, p, cx)),
+                        ),
                 )
                 // Right Scrollable Settings Content Pane
                 .child(
@@ -149,6 +85,66 @@ pub(super) fn render_settings_card(
                         .gap_4()
                         .bg(solid(p.bg_surface))
                         .child(active_content),
+                ),
+        )
+}
+
+/// One entry of the left category rail.
+fn render_category_row(
+    cat: SettingsCategory,
+    selected: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    h_flex()
+        .id(cat.id())
+        .w_full()
+        .h(px(36.))
+        .px_2p5()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .bg(if selected {
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .border_1()
+        .border_color(if selected {
+            soft_tint(p.accent_primary, 0.35)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.set_settings_category(cat, cx);
+        }))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .items_center()
+                .child(Icon::new(cat.icon()).xsmall().text_color(if selected {
+                    solid(p.accent_primary)
+                } else {
+                    solid(p.text_secondary)
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(if selected {
+                            solid(p.text_primary)
+                        } else {
+                            solid(p.text_secondary)
+                        })
+                        .child(cat.label()),
                 ),
         )
 }
