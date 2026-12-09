@@ -23,14 +23,6 @@ pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> V
         });
     }
     rows.extend([
-        MenuRow::Item {
-            id: "ctx-qa-split",
-            label: "Open in Split Pane".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Columns2),
-            danger: false,
-            action: MenuAction::OpenOppositePane(loc),
-        },
         MenuRow::Separator,
         MenuRow::Item {
             id: "ctx-qa-analyze",
@@ -98,14 +90,6 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
         });
     }
     rows.extend([
-        MenuRow::Item {
-            id: "ctx-vol-split",
-            label: "Open in Split Pane".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Columns2),
-            danger: false,
-            action: MenuAction::OpenOppositePane(loc),
-        },
         MenuRow::Separator,
         MenuRow::Item {
             id: "ctx-vol-analyze",

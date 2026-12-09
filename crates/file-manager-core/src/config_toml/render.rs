@@ -136,11 +136,9 @@ fn update_layout(doc: &mut DocumentMut, settings: &AppSettings) {
     table["default_view_mode"] = toml_edit::value(settings.default_view_mode.as_toml_str());
     table["default_group_by"] = toml_edit::value(settings.default_group_by.as_toml_str());
     table["show_tabs"] = toml_edit::value(settings.show_tabs);
-    table["show_brand_title"] = toml_edit::value(settings.show_brand_title);
     table["show_hidden_files"] = toml_edit::value(settings.show_hidden_files);
     table["show_file_extensions"] = toml_edit::value(settings.show_file_extensions);
     table["show_sidebar"] = toml_edit::value(settings.show_sidebar);
-    table["show_inspector"] = toml_edit::value(settings.show_inspector);
     table["details_col_name"] = toml_edit::value(i64::from(settings.details_col_name));
     table["details_col_modified"] = toml_edit::value(i64::from(settings.details_col_modified));
     table["details_col_type"] = toml_edit::value(i64::from(settings.details_col_type));
@@ -271,7 +269,7 @@ mod tests {
             ViewMode::Columns
         );
         assert_eq!(
-            ViewMode::Columns.for_location(&crate::Location::Home),
+            ViewMode::Columns.for_location(&crate::Location::Trash),
             ViewMode::Details
         );
     }

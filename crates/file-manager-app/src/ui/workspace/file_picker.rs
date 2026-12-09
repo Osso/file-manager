@@ -10,7 +10,7 @@ impl Workspace {
         let opts = picker.options.clone();
         let active_dir = self.active_tab().and_then(|t| {
             t.model
-                .active_pane_ref()
+                .pane
                 .location
                 .as_local_path()
                 .map(|p| p.to_path_buf())
@@ -18,7 +18,7 @@ impl Workspace {
         let selected_entries: Vec<(PathBuf, bool)> = self
             .active_tab()
             .map(|t| {
-                let pane = t.model.active_pane_ref();
+                let pane = &t.model.pane;
                 pane.selected_entries()
                     .into_iter()
                     .filter_map(|e| {

@@ -6,7 +6,6 @@ use uuid::Uuid;
 use crate::entry::{SortSpec, ViewMode};
 use crate::location::Location;
 use crate::settings::AppSettings;
-use crate::workspace_model::PaneSide;
 
 const SESSION_SCHEMA_VERSION: u32 = 1;
 const MAX_SAVED_TABS: usize = 32;
@@ -21,18 +20,6 @@ pub struct SavedPaneState {
     pub sort: SortSpec,
     #[serde(default)]
     pub show_hidden: bool,
-}
-
-/// Persisted state of one top-level tab (single or Dual-Pane split).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SavedTabState {
-    #[serde(default)]
-    pub split_enabled: bool,
-    #[serde(default)]
-    pub active_pane: PaneSide,
-    pub left: SavedPaneState,
-    #[serde(default)]
-    pub right: Option<SavedPaneState>,
 }
 
 /// Persisted desktop window bounds, maximized state, and owning display identifier.
@@ -184,7 +171,7 @@ pub struct AppSession {
     #[serde(default)]
     pub active_tab_index: usize,
     #[serde(default)]
-    pub tabs: Vec<SavedTabState>,
+    pub tabs: Vec<SavedPaneState>,
     #[serde(default)]
     pub window: Option<WindowGeometry>,
 }
@@ -257,13 +244,7 @@ impl AppSession {
         self.tabs.truncate(MAX_SAVED_TABS);
 
         for tab in &mut self.tabs {
-            tab.left.location = sanitize_location(tab.left.location.clone());
-            if let Some(right) = tab.right.as_mut() {
-                right.location = sanitize_location(right.location.clone());
-            } else {
-                tab.split_enabled = false;
-                tab.active_pane = PaneSide::Left;
-            }
+            tab.location = sanitize_location(tab.location.clone());
         }
 
         if self.tabs.is_empty() {
@@ -277,7 +258,6 @@ impl AppSession {
 
 fn sanitize_location(loc: Location) -> Location {
     match loc {
-        Location::Home => Location::Home,
         Location::Trash => Location::Trash,
         Location::Local(path) => {
             if path.is_dir() {
@@ -290,7 +270,7 @@ fn sanitize_location(loc: Location) -> Location {
                 }
                 cur = parent;
             }
-            Location::Home
+            Location::home()
         }
         Location::Archive {
             archive_path,
@@ -306,10 +286,10 @@ fn sanitize_location(loc: Location) -> Location {
             {
                 Location::local(parent)
             } else {
-                Location::Home
+                Location::home()
             }
         }
-        Location::Search { .. } | Location::DiskAnalyzer => Location::Home,
+        Location::Search { .. } | Location::DiskAnalyzer => Location::home(),
     }
 }
 
@@ -341,35 +321,20 @@ mod tests {
             version: 1,
             active_tab_index: 5,
             tabs: vec![
-                SavedTabState {
-                    split_enabled: true,
-                    active_pane: PaneSide::Right,
-                    left: SavedPaneState {
-                        location: Location::local(&existing_dir),
-                        view_mode: ViewMode::Grid,
-                        sort: SortSpec::default(),
-                        show_hidden: true,
-                    },
-                    right: Some(SavedPaneState {
-                        location: Location::local(&stale_dir),
-                        view_mode: ViewMode::Compact,
-                        sort: SortSpec::default(),
-                        show_hidden: false,
-                    }),
+                SavedPaneState {
+                    location: Location::local(&stale_dir),
+                    view_mode: ViewMode::Grid,
+                    sort: SortSpec::default(),
+                    show_hidden: true,
                 },
-                SavedTabState {
-                    split_enabled: false,
-                    active_pane: PaneSide::Left,
-                    left: SavedPaneState {
-                        location: Location::Search {
-                            query: "ext:rs".to_string(),
-                            scope: SearchScope::Global,
-                        },
-                        view_mode: ViewMode::Details,
-                        sort: SortSpec::default(),
-                        show_hidden: false,
+                SavedPaneState {
+                    location: Location::Search {
+                        query: "ext:rs".to_string(),
+                        scope: SearchScope::Global,
                     },
-                    right: None,
+                    view_mode: ViewMode::Details,
+                    sort: SortSpec::default(),
+                    show_hidden: false,
                 },
             ],
             window: Some(WindowGeometry {
@@ -387,14 +352,11 @@ mod tests {
             .unwrap()
             .sanitize();
         assert_eq!(parsed.active_tab_index, 1);
-        assert_eq!(parsed.tabs[0].left.view_mode, ViewMode::Grid);
-        // Stale right path falls back cleanly to its existing parent (`existing_dir`).
-        assert_eq!(
-            parsed.tabs[0].right.as_ref().unwrap().location,
-            Location::local(&existing_dir)
-        );
-        // Ephemeral search tab sanitizes back to Home.
-        assert_eq!(parsed.tabs[1].left.location, Location::Home);
+        assert_eq!(parsed.tabs[0].view_mode, ViewMode::Grid);
+        // A stale path falls back cleanly to its existing parent (`existing_dir`).
+        assert_eq!(parsed.tabs[0].location, Location::local(&existing_dir));
+        // Ephemeral search tab sanitizes back to the home folder.
+        assert_eq!(parsed.tabs[1].location, Location::home());
         assert!(parsed.window.unwrap().is_valid());
 
         let bad_geom = WindowGeometry {

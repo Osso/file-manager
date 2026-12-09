@@ -162,7 +162,7 @@ pub enum DriveKind {
     Unknown,
 }
 
-/// Mounted storage volume displayed in the sidebar and Home dashboard.
+/// Mounted storage volume displayed in the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VolumeInfo {
     pub root_path: PathBuf,
@@ -207,7 +207,6 @@ pub enum KnownFolderKind {
     Pictures,
     Music,
     Videos,
-    UserHome,
 }
 
 /// Resolved standard OS folder entry.

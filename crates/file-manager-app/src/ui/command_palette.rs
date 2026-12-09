@@ -1,4 +1,4 @@
-use file_manager_core::{AccentPreset, Location, PaneSide, ThemePreset, ViewMode};
+use file_manager_core::{AccentPreset, Location, ThemePreset, ViewMode};
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -26,16 +26,12 @@ pub enum PaletteCommand {
     AnalyzeActiveFolder,
     BulkRename,
     QuickLook,
-    ComputeChecksums,
-    CheckFileLocks,
     CompressZip,
     ExtractArchive,
     NewTab,
     CloseTab,
     GoHome,
-    ToggleSplit,
     ToggleSidebar,
-    ToggleInspector,
     ToggleHidden,
     ToggleTabs,
     ToggleRestoreSession,
@@ -116,22 +112,6 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             cmd: PaletteCommand::QuickLook,
         },
         PaletteItem {
-            id: "cp-hashes",
-            category: "Tools",
-            title: "Compute SHA-256 & MD5 Checksums",
-            shortcut: None,
-            icon: LucideIcon::ShieldCheck,
-            cmd: PaletteCommand::ComputeChecksums,
-        },
-        PaletteItem {
-            id: "cp-locks",
-            category: "Tools",
-            title: "Check File Locks (Restart Manager)",
-            shortcut: None,
-            icon: LucideIcon::TriangleAlert,
-            cmd: PaletteCommand::CheckFileLocks,
-        },
-        PaletteItem {
             id: "cp-zip",
             category: "Archive",
             title: "Compress Selected Items to ZIP",
@@ -166,18 +146,10 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
         PaletteItem {
             id: "cp-home",
             category: "Navigation",
-            title: "Go to Home / This PC",
+            title: "Go to Home Folder",
             shortcut: None,
             icon: LucideIcon::House,
             cmd: PaletteCommand::GoHome,
-        },
-        PaletteItem {
-            id: "cp-split",
-            category: "Layout",
-            title: "Toggle Dual-Pane Split View",
-            shortcut: Some("Ctrl+\\"),
-            icon: LucideIcon::Columns2,
-            cmd: PaletteCommand::ToggleSplit,
         },
         PaletteItem {
             id: "cp-sidebar",
@@ -186,14 +158,6 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             shortcut: Some("Ctrl+B"),
             icon: LucideIcon::List,
             cmd: PaletteCommand::ToggleSidebar,
-        },
-        PaletteItem {
-            id: "cp-inspector",
-            category: "Layout",
-            title: "Toggle Preview & Inspector Panel",
-            shortcut: Some("Alt+P"),
-            icon: LucideIcon::Eye,
-            cmd: PaletteCommand::ToggleInspector,
         },
         PaletteItem {
             id: "cp-hidden",
@@ -385,52 +349,43 @@ pub fn execute_palette_command(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    let side = ws
-        .active_tab()
-        .map(|t| t.model.active_pane)
-        .unwrap_or(PaneSide::Left);
-
     match cmd {
         PaletteCommand::GlobalSearch => ws.open_global_search(window, cx),
         PaletteCommand::OpenDiskAnalyzer => {
             ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
         }
         PaletteCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
-        PaletteCommand::BulkRename => ws.open_bulk_rename_for_pane(side, window, cx),
+        PaletteCommand::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
         PaletteCommand::QuickLook => ws.toggle_quicklook(cx),
-        PaletteCommand::ComputeChecksums => ws.compute_checksums_for_selection(cx),
-        PaletteCommand::CheckFileLocks => ws.check_locks_for_selection(cx),
-        PaletteCommand::CompressZip => ws.compress_selected_to_zip(side, window, cx),
-        PaletteCommand::ExtractArchive => ws.extract_selected_archive_here(side, window, cx),
-        PaletteCommand::NewTab => ws.open_new_tab(Location::Home, window, cx),
+        PaletteCommand::CompressZip => ws.compress_selected_to_zip(window, cx),
+        PaletteCommand::ExtractArchive => ws.extract_selected_archive_here(window, cx),
+        PaletteCommand::NewTab => ws.open_new_tab(Location::home(), window, cx),
         PaletteCommand::CloseTab => {
             let idx = ws.active_tab_index;
             ws.close_tab_at(idx, window, cx);
         }
-        PaletteCommand::GoHome => ws.navigate_active_pane(Location::Home, window, cx),
-        PaletteCommand::ToggleSplit => ws.toggle_split_active_tab(window, cx),
+        PaletteCommand::GoHome => ws.navigate_pane(Location::home(), window, cx),
         PaletteCommand::ToggleSidebar => ws.toggle_sidebar(cx),
-        PaletteCommand::ToggleInspector => ws.toggle_inspector(cx),
-        PaletteCommand::ToggleHidden => ws.toggle_hidden_for_pane(side, cx),
+        PaletteCommand::ToggleHidden => ws.toggle_hidden_for_pane(cx),
         PaletteCommand::ToggleTabs => ws.toggle_show_tabs(cx),
         PaletteCommand::ToggleRestoreSession => ws.toggle_restore_tabs_on_startup(window, cx),
-        PaletteCommand::ViewMode(m) => ws.set_pane_view_mode(side, m, cx),
+        PaletteCommand::ViewMode(m) => ws.set_pane_view_mode(m, cx),
         PaletteCommand::NewFolder => {
             if let Some(dir) = ws
                 .active_tab()
-                .and_then(|t| t.model.pane(side).location.as_local_path())
+                .and_then(|t| t.model.pane.location.as_local_path())
                 .map(|p| p.to_path_buf())
             {
-                ws.open_new_folder_prompt(side, dir, window, cx);
+                ws.open_new_folder_prompt(dir, window, cx);
             }
         }
         PaletteCommand::NewFile => {
             if let Some(dir) = ws
                 .active_tab()
-                .and_then(|t| t.model.pane(side).location.as_local_path())
+                .and_then(|t| t.model.pane.location.as_local_path())
                 .map(|p| p.to_path_buf())
             {
-                ws.open_new_file_prompt(side, dir, window, cx);
+                ws.open_new_file_prompt(dir, window, cx);
             }
         }
         PaletteCommand::Undo => ws.undo_last_action(window, cx),
@@ -438,7 +393,7 @@ pub fn execute_palette_command(
         PaletteCommand::OpenTerminal => {
             if let Some(dir) = ws
                 .active_tab()
-                .and_then(|t| t.model.pane(side).location.as_local_path())
+                .and_then(|t| t.model.pane.location.as_local_path())
                 .map(|p| p.to_path_buf())
             {
                 ws.open_terminal_at(&dir, cx);
@@ -447,7 +402,7 @@ pub fn execute_palette_command(
         PaletteCommand::OpenEditor => {
             if let Some(dir) = ws
                 .active_tab()
-                .and_then(|t| t.model.pane(side).location.as_local_path())
+                .and_then(|t| t.model.pane.location.as_local_path())
                 .map(|p| p.to_path_buf())
             {
                 ws.open_editor_at(&dir, cx);

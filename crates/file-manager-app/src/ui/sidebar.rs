@@ -4,23 +4,17 @@ use file_manager_core::{KnownFolderKind, Location, SidebarSection};
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, IconName, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        scroll::ScrollableElement as _,
-        v_flex,
-    },
+    component::{StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex},
     div,
     prelude::*,
     px, relative,
 };
 
 use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, drive_kind_icon, known_folder_icon, soft_tint, solid,
-    usage_bar_color,
+    Palette, RADIUS_ROW, drive_kind_icon, known_folder_icon, soft_tint, solid, usage_bar_color,
 };
 use crate::ui::context_menu::ContextMenuTarget;
+use crate::ui::pane::{ICON_SIZE, chrome_icon};
 use crate::ui::workspace::Workspace;
 
 /// Drag payload for reordering sidebar categories (in both the sidebar and Settings).
@@ -78,10 +72,10 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
     let p = ws.palette();
     let current_loc = ws
         .active_tab()
-        .map(|t| t.model.active_pane_ref().location.clone())
-        .unwrap_or(Location::Home);
+        .map(|t| t.model.pane.location.clone())
+        .unwrap_or_else(Location::home);
 
-    let is_home = current_loc == Location::Home;
+    let is_home = current_loc == Location::home();
     let is_trash = current_loc == Location::Trash;
     let visible_quick_access: Vec<_> = ws
         .settings
@@ -104,6 +98,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                     }
                     Some(
                         render_quick_access_section(
+                            ws,
                             &visible_quick_access,
                             &current_loc,
                             collapsed,
@@ -153,19 +148,19 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scrollbar()
-                .p_2()
-                .gap_3()
-                // Primary Home / This PC item
+                .p(ws.ui_px(8.))
+                .gap(ws.ui_px(8.))
+                // Home folder
                 .child(
                     div()
                         .id("sb-home")
                         .w_full()
-                        .h(ws.ui_px(34.))
-                        .px_2p5()
+                        .h(ws.ui_px(30.))
+                        .px(ws.ui_px(8.))
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .rounded(px(RADIUS_CONTROL))
+                        .gap(ws.ui_px(8.))
+                        .rounded(ws.radius())
                         .cursor_pointer()
                         .bg(if is_home {
                             p.card_hover_bg()
@@ -180,17 +175,15 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         })
                         .hover(move |s| s.bg(p.hover_bg()))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_active_pane(Location::Home, window, cx);
+                            this.navigate_pane(Location::home(), window, cx);
                         }))
-                        .child(
-                            Icon::new(LucideIcon::House)
-                                .xsmall()
-                                .text_color(if is_home {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_secondary)
-                                }),
-                        )
+                        .child(chrome_icon(ws, LucideIcon::House, ICON_SIZE).text_color(
+                            if is_home {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_secondary)
+                            },
+                        ))
                         .child(
                             div()
                                 .text_xs()
@@ -204,12 +197,12 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                     div()
                         .id("sb-trash")
                         .w_full()
-                        .h(ws.ui_px(34.))
-                        .px_2p5()
+                        .h(ws.ui_px(30.))
+                        .px(ws.ui_px(8.))
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .rounded(px(RADIUS_CONTROL))
+                        .gap(ws.ui_px(8.))
+                        .rounded(ws.radius())
                         .cursor_pointer()
                         .bg(if is_trash {
                             p.card_hover_bg()
@@ -224,17 +217,15 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         })
                         .hover(move |s| s.bg(p.hover_bg()))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_active_pane(Location::Trash, window, cx);
+                            this.navigate_pane(Location::Trash, window, cx);
                         }))
-                        .child(
-                            Icon::new(LucideIcon::Trash)
-                                .xsmall()
-                                .text_color(if is_trash {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_secondary)
-                                }),
-                        )
+                        .child(chrome_icon(ws, LucideIcon::Trash, ICON_SIZE).text_color(
+                            if is_trash {
+                                solid(p.accent_primary)
+                            } else {
+                                solid(p.text_secondary)
+                            },
+                        ))
                         .child(
                             div()
                                 .text_xs()
@@ -252,6 +243,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
 }
 
 fn render_quick_access_section(
+    ws: &Workspace,
     visible_quick_access: &[file_manager_core::KnownFolder],
     current_loc: &Location,
     collapsed: bool,
@@ -261,11 +253,11 @@ fn render_quick_access_section(
     v_flex()
         .gap_0p5()
         .child(collapsible_section_header(
+            ws,
             "sb-sec-quick-access",
             SidebarSection::QuickAccess,
             collapsed,
             p,
-            None,
             cx,
         ))
         .when(!collapsed, |el| {
@@ -286,11 +278,11 @@ fn render_quick_access_section(
                 h_flex()
                     .id(("sb-known", i))
                     .w_full()
-                    .h(px(32.))
-                    .px_2p5()
-                    .gap_2()
+                    .h(ws.ui_px(30.))
+                    .px(ws.ui_px(8.))
+                    .gap(ws.ui_px(8.))
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(ws.radius())
                     .cursor_pointer()
                     .bg(if active {
                         solid(p.bg_elevated)
@@ -324,7 +316,7 @@ fn render_quick_access_section(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_active_pane(Location::local(&path_click), window, cx);
+                            this.navigate_pane(Location::local(&path_click), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -334,7 +326,7 @@ fn render_quick_access_section(
                             if this.settings.show_tabs {
                                 this.open_new_tab(loc, window, cx);
                             } else {
-                                this.navigate_active_pane(loc, window, cx);
+                                this.navigate_pane(loc, window, cx);
                             }
                         }),
                     )
@@ -349,7 +341,7 @@ fn render_quick_access_section(
                             );
                         }),
                     )
-                    .child(Icon::new(icon).xsmall().text_color(if active {
+                    .child(chrome_icon(ws, icon, ICON_SIZE).text_color(if active {
                         solid(p.accent_primary)
                     } else {
                         solid(p.text_secondary)
@@ -381,11 +373,11 @@ fn render_pinned_section(
     v_flex()
         .gap_0p5()
         .child(collapsible_section_header(
+            ws,
             "sb-sec-pinned",
             SidebarSection::Pinned,
             collapsed,
             p,
-            None,
             cx,
         ))
         .when(!collapsed, |el| {
@@ -411,11 +403,11 @@ fn render_pinned_section(
                         h_flex()
                             .id(("sb-pinned", i))
                             .w_full()
-                            .h(ws.ui_px(32.))
-                            .px_2p5()
-                            .gap_2()
+                            .h(ws.ui_px(30.))
+                            .px(ws.ui_px(8.))
+                            .gap(ws.ui_px(8.))
                             .items_center()
-                            .rounded(px(RADIUS_CONTROL))
+                            .rounded(ws.radius())
                             .cursor_pointer()
                             .bg(if active {
                                 solid(p.bg_elevated)
@@ -453,11 +445,7 @@ fn render_pinned_section(
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.navigate_active_pane(
-                                        Location::local(&path_open),
-                                        window,
-                                        cx,
-                                    );
+                                    this.navigate_pane(Location::local(&path_open), window, cx);
                                 }),
                             )
                             .on_mouse_down(
@@ -467,15 +455,17 @@ fn render_pinned_section(
                                     if this.settings.show_tabs {
                                         this.open_new_tab(loc, window, cx);
                                     } else {
-                                        this.navigate_active_pane(loc, window, cx);
+                                        this.navigate_pane(loc, window, cx);
                                     }
                                 }),
                             )
-                            .child(Icon::new(LucideIcon::Pin).xsmall().text_color(if active {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_muted)
-                            }))
+                            .child(chrome_icon(ws, LucideIcon::Pin, ICON_SIZE).text_color(
+                                if active {
+                                    solid(p.accent_primary)
+                                } else {
+                                    solid(p.text_muted)
+                                },
+                            ))
                             .child(
                                 div()
                                     .flex_1()
@@ -509,7 +499,7 @@ fn render_pinned_section(
                                             this.unpin_folder(&path_unpin, cx);
                                         }),
                                     )
-                                    .child(Icon::new(LucideIcon::X).xsmall()),
+                                    .child(chrome_icon(ws, LucideIcon::X, 12.)),
                             )
                     }),
             )
@@ -536,11 +526,11 @@ fn render_pinned_section(
                                 h_flex()
                                     .id(("sb-gtk-bm", gi))
                                     .w_full()
-                                    .h(ws.ui_px(32.))
-                                    .px_2p5()
-                                    .gap_2()
+                                    .h(ws.ui_px(30.))
+                                    .px(ws.ui_px(8.))
+                                    .gap(ws.ui_px(8.))
                                     .items_center()
-                                    .rounded(px(RADIUS_CONTROL))
+                                    .rounded(ws.radius())
                                     .cursor_pointer()
                                     .bg(if active {
                                         solid(p.bg_elevated)
@@ -551,7 +541,7 @@ fn render_pinned_section(
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            this.navigate_active_pane(
+                                            this.navigate_pane(
                                                 Location::local(&path_open),
                                                 window,
                                                 cx,
@@ -565,17 +555,19 @@ fn render_pinned_section(
                                             if this.settings.show_tabs {
                                                 this.open_new_tab(loc, window, cx);
                                             } else {
-                                                this.navigate_active_pane(loc, window, cx);
+                                                this.navigate_pane(loc, window, cx);
                                             }
                                         }),
                                     )
-                                    .child(Icon::new(LucideIcon::Folder).xsmall().text_color(
-                                        if active {
-                                            solid(p.accent_primary)
-                                        } else {
-                                            solid(p.text_muted)
-                                        },
-                                    ))
+                                    .child(
+                                        chrome_icon(ws, LucideIcon::Folder, ICON_SIZE).text_color(
+                                            if active {
+                                                solid(p.accent_primary)
+                                            } else {
+                                                solid(p.text_muted)
+                                            },
+                                        ),
+                                    )
                                     .child(
                                         div()
                                             .flex_1()
@@ -612,24 +604,14 @@ fn render_drives_section(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let refresh_btn = Button::new("sb-refresh-drives")
-        .with_size(Size::XSmall)
-        .ghost()
-        .icon(IconName::RefreshCw)
-        .tooltip("Refresh Drives")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.refresh_volumes(cx);
-        }))
-        .into_any_element();
-
     v_flex()
         .gap_0p5()
         .child(collapsible_section_header(
+            ws,
             "sb-sec-drives",
             SidebarSection::Drives,
             collapsed,
             p,
-            Some(refresh_btn),
             cx,
         ))
         .when(!collapsed, |el| {
@@ -652,10 +634,10 @@ fn render_drives_section(
                     .id(("sb-drive", i))
                     .w_full()
                     .h(ws.ui_px(36.))
-                    .px_2p5()
-                    .gap_2()
+                    .px(ws.ui_px(8.))
+                    .gap(ws.ui_px(8.))
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(ws.radius())
                     .cursor_pointer()
                     .bg(if active {
                         solid(p.bg_elevated)
@@ -666,7 +648,7 @@ fn render_drives_section(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_active_pane(target.clone(), window, cx);
+                            this.navigate_pane(target.clone(), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -676,7 +658,7 @@ fn render_drives_section(
                             if this.settings.show_tabs {
                                 this.open_new_tab(loc, window, cx);
                             } else {
-                                this.navigate_active_pane(loc, window, cx);
+                                this.navigate_pane(loc, window, cx);
                             }
                         }),
                     )
@@ -692,13 +674,13 @@ fn render_drives_section(
                         }),
                     )
                     .child(
-                        Icon::new(drive_kind_icon(vol.kind))
-                            .xsmall()
-                            .text_color(if active {
+                        chrome_icon(ws, drive_kind_icon(vol.kind), ICON_SIZE).text_color(
+                            if active {
                                 solid(p.accent_primary)
                             } else {
                                 solid(p.text_secondary)
-                            }),
+                            },
+                        ),
                     )
                     .child(
                         v_flex()
@@ -735,10 +717,10 @@ fn render_drives_section(
                     .id(("sb-luks", i))
                     .w_full()
                     .h(ws.ui_px(30.))
-                    .px_2p5()
-                    .gap_2()
+                    .px(ws.ui_px(8.))
+                    .gap(ws.ui_px(8.))
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(ws.radius())
                     .cursor_pointer()
                     .hover(move |s| s.bg(p.hover_bg()))
                     .on_mouse_down(
@@ -748,8 +730,7 @@ fn render_drives_section(
                         }),
                     )
                     .child(
-                        Icon::new(LucideIcon::Lock)
-                            .xsmall()
+                        chrome_icon(ws, LucideIcon::Lock, ICON_SIZE)
                             .text_color(solid(p.status_warning)),
                     )
                     .child(
@@ -784,11 +765,11 @@ fn render_wsl_section(
     v_flex()
         .gap_0p5()
         .child(collapsible_section_header(
+            ws,
             "sb-sec-wsl",
             SidebarSection::LinuxWsl,
             collapsed,
             p,
-            None,
             cx,
         ))
         .when(!collapsed, |el| {
@@ -802,11 +783,11 @@ fn render_wsl_section(
                 h_flex()
                     .id(("sb-wsl", i))
                     .w_full()
-                    .h(ws.ui_px(32.))
-                    .px_2p5()
-                    .gap_2()
+                    .h(ws.ui_px(30.))
+                    .px(ws.ui_px(8.))
+                    .gap(ws.ui_px(8.))
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(ws.radius())
                     .cursor_pointer()
                     .bg(if active {
                         solid(p.bg_elevated)
@@ -817,7 +798,7 @@ fn render_wsl_section(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_active_pane(open_loc.clone(), window, cx);
+                            this.navigate_pane(open_loc.clone(), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -826,18 +807,16 @@ fn render_wsl_section(
                             if this.settings.show_tabs {
                                 this.open_new_tab(mid_loc.clone(), window, cx);
                             } else {
-                                this.navigate_active_pane(mid_loc.clone(), window, cx);
+                                this.navigate_pane(mid_loc.clone(), window, cx);
                             }
                         }),
                     )
                     .child(
-                        Icon::new(LucideIcon::Terminal)
-                            .xsmall()
-                            .text_color(if active {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            }),
+                        chrome_icon(ws, LucideIcon::Terminal, ICON_SIZE).text_color(if active {
+                            solid(p.accent_primary)
+                        } else {
+                            solid(p.text_secondary)
+                        }),
                     )
                     .child(
                         div()
@@ -857,11 +836,11 @@ fn render_wsl_section(
 }
 
 fn collapsible_section_header(
+    ws: &Workspace,
     id: &'static str,
     section: SidebarSection,
     collapsed: bool,
     p: Palette,
-    trailing: Option<AnyElement>,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let chevron = if collapsed {
@@ -875,70 +854,57 @@ fn collapsible_section_header(
     };
 
     h_flex()
+        .id(id)
         .w_full()
+        .h(ws.ui_px(28.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
         .items_center()
-        .justify_between()
-        .gap_1()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .text_color(solid(p.text_muted))
+        .hover(move |s| s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary)))
+        .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
+            cx.new(|_| SidebarDragGhost {
+                label: drag.label.clone(),
+                palette: p,
+                cursor_offset,
+            })
+        })
+        .drag_over::<DraggedSidebarSection>(move |style, drag, _, _| {
+            if drag.section != section {
+                style
+                    .bg(soft_tint(p.accent_primary, 0.16))
+                    .border_t_2()
+                    .border_color(solid(p.accent_primary))
+            } else {
+                style
+            }
+        })
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedSidebarSection, _window, cx| {
+                cx.stop_propagation();
+                this.reorder_sidebar_section(drag.section, section, cx);
+            }),
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.toggle_sidebar_section_collapsed(section, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                this.open_context_menu(ev.position, ContextMenuTarget::SidebarSection(section), cx);
+            }),
+        )
+        .child(chrome_icon(ws, chevron, 12.))
         .child(
-            h_flex()
-                .id(id)
+            div()
                 .flex_1()
                 .min_w_0()
-                .h(px(26.))
-                .px_1p5()
-                .gap_1()
-                .items_center()
-                .rounded(px(RADIUS_CONTROL))
-                .cursor_pointer()
-                .text_color(solid(p.text_muted))
-                .hover(move |s| s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary)))
-                .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
-                    cx.new(|_| SidebarDragGhost {
-                        label: drag.label.clone(),
-                        palette: p,
-                        cursor_offset,
-                    })
-                })
-                .drag_over::<DraggedSidebarSection>(move |style, drag, _, _| {
-                    if drag.section != section {
-                        style
-                            .bg(soft_tint(p.accent_primary, 0.16))
-                            .border_t_2()
-                            .border_color(solid(p.accent_primary))
-                    } else {
-                        style
-                    }
-                })
-                .on_drop(
-                    cx.listener(move |this, drag: &DraggedSidebarSection, _window, cx| {
-                        cx.stop_propagation();
-                        this.reorder_sidebar_section(drag.section, section, cx);
-                    }),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.toggle_sidebar_section_collapsed(section, cx);
-                }))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        window.prevent_default();
-                        this.open_context_menu(
-                            ev.position,
-                            ContextMenuTarget::SidebarSection(section),
-                            cx,
-                        );
-                    }),
-                )
-                .child(Icon::new(chevron).xsmall())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.))
-                        .font_semibold()
-                        .child(section.header_label()),
-                ),
+                .truncate()
+                .text_xs()
+                .font_semibold()
+                .child(section.header_label()),
         )
-        .when_some(trailing, |el, action| el.child(action))
 }

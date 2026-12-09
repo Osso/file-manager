@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use file_manager_core::{PaneSide, SizeUnit, VolumeInfo};
+use file_manager_core::{SizeUnit, VolumeInfo};
 use file_manager_disk::{
     DiskScanProgress, DiskScanTarget, DiskSortColumn, DiskSortSpec, DiskTree, ExtensionStat,
     NodeId, TREEMAP_LEGEND_ITEMS, TreemapLayout, VisibleRow, color_for_extension,
@@ -85,11 +85,7 @@ pub struct TreemapCanvasCache {
 }
 
 /// Renders the complete built-in Disk Space Analyzer tool inside an explorer pane.
-pub fn render_disk_analyzer(
-    ws: &Workspace,
-    _side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub fn render_disk_analyzer(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let da = &ws.disk_analyzer;
     let unit = ws.settings.size_unit;

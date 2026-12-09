@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn build_entry_rows(ws: &Workspace, side: &PaneSide, entry: &FileEntry) -> Vec<MenuRow> {
+pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow> {
     let mut rows = Vec::new();
     let is_dir = entry.is_dir();
     let is_archive_file = !is_dir
@@ -63,18 +63,10 @@ pub(super) fn build_entry_rows(ws: &Workspace, side: &PaneSide, entry: &FileEntr
                 action: MenuAction::OpenNewTab(nav_target.clone()),
             });
         }
-        rows.push(MenuRow::Item {
-            id: "ctx-open-split",
-            label: "Open in Split Pane".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Columns2),
-            danger: false,
-            action: MenuAction::OpenOppositePane(nav_target),
-        });
     }
 
     if let Some(path) = entry.location.as_local_path() {
-        append_local_entry_rows(&mut rows, ws, side, entry, path, is_dir, is_archive_file);
+        append_local_entry_rows(&mut rows, ws, entry, path, is_dir, is_archive_file);
     } else if let Location::Archive {
         archive_path,
         inner_path,
@@ -87,11 +79,7 @@ pub(super) fn build_entry_rows(ws: &Workspace, side: &PaneSide, entry: &FileEntr
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Download),
             danger: false,
-            action: MenuAction::ExtractArchiveSelection(
-                *side,
-                archive_path.clone(),
-                inner_path.clone(),
-            ),
+            action: MenuAction::ExtractArchiveSelection(archive_path.clone(), inner_path.clone()),
         });
         rows.push(MenuRow::Item {
             id: "ctx-arch-copy-path",
@@ -202,7 +190,7 @@ fn append_native_menu_rows(
     }
 }
 
-fn append_delete_rows(rows: &mut Vec<MenuRow>, side: &PaneSide) {
+fn append_delete_rows(rows: &mut Vec<MenuRow>) {
     rows.push(MenuRow::Separator);
     rows.push(MenuRow::Item {
         id: "ctx-trash",
@@ -215,7 +203,7 @@ fn append_delete_rows(rows: &mut Vec<MenuRow>, side: &PaneSide) {
         shortcut: Some("Del"),
         icon: MenuIcon::Kit(IconName::Delete),
         danger: true,
-        action: MenuAction::TrashSelected(*side),
+        action: MenuAction::TrashSelected,
     });
     rows.push(MenuRow::Item {
         id: "ctx-perm-del",
@@ -223,31 +211,11 @@ fn append_delete_rows(rows: &mut Vec<MenuRow>, side: &PaneSide) {
         shortcut: Some("Shift+Del"),
         icon: MenuIcon::Kit(IconName::Delete),
         danger: true,
-        action: MenuAction::PermanentDeleteSelected(*side),
+        action: MenuAction::PermanentDeleteSelected,
     });
 }
 
 fn append_file_tool_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is_dir: bool) {
-    if !is_dir {
-        rows.push(MenuRow::Separator);
-        rows.push(MenuRow::Item {
-            id: "ctx-checksums",
-            label: "Compute Checksums".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::ShieldCheck),
-            danger: false,
-            action: MenuAction::ComputeChecksums,
-        });
-        rows.push(MenuRow::Item {
-            id: "ctx-file-locks",
-            label: "Check File Locks".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::TriangleAlert),
-            danger: false,
-            action: MenuAction::CheckFileLocks,
-        });
-    }
-
     rows.push(MenuRow::Separator);
     rows.push(MenuRow::Item {
         id: "ctx-terminal",
@@ -288,14 +256,13 @@ fn append_file_tool_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
 fn append_local_entry_rows(
     rows: &mut Vec<MenuRow>,
     ws: &Workspace,
-    side: &PaneSide,
     entry: &FileEntry,
     path: &std::path::Path,
     is_dir: bool,
     is_archive_file: bool,
 ) {
     let path_buf = path.to_path_buf();
-    let mut selected_paths = ws.selected_local_paths(*side);
+    let mut selected_paths = ws.selected_local_paths();
     if selected_paths.is_empty() {
         selected_paths.push(path_buf.clone());
     }
@@ -318,7 +285,7 @@ fn append_local_entry_rows(
         shortcut: Some("Ctrl+X"),
         icon: MenuIcon::Lucide(LucideIcon::Scissors),
         danger: false,
-        action: MenuAction::CutSelected(*side),
+        action: MenuAction::CutSelected,
     });
     rows.push(MenuRow::Item {
         id: "ctx-copy",
@@ -326,7 +293,7 @@ fn append_local_entry_rows(
         shortcut: Some("Ctrl+C"),
         icon: MenuIcon::Lucide(LucideIcon::Copy),
         danger: false,
-        action: MenuAction::CopySelected(*side),
+        action: MenuAction::CopySelected,
     });
     if is_dir {
         rows.push(MenuRow::Item {
@@ -344,7 +311,7 @@ fn append_local_entry_rows(
         shortcut: Some("F2"),
         icon: MenuIcon::Lucide(LucideIcon::Pencil),
         danger: false,
-        action: MenuAction::RenameEntry(*side, path_buf.clone(), entry.name.clone()),
+        action: MenuAction::RenameEntry(path_buf.clone(), entry.name.clone()),
     });
     rows.push(MenuRow::Item {
         id: "ctx-bulk-rename",
@@ -352,7 +319,7 @@ fn append_local_entry_rows(
         shortcut: Some("Ctrl+Shift+R"),
         icon: MenuIcon::Lucide(LucideIcon::Pencil),
         danger: false,
-        action: MenuAction::BulkRename(*side),
+        action: MenuAction::BulkRename,
     });
     let common_parent = selected_paths
         .first()
@@ -374,7 +341,7 @@ fn append_local_entry_rows(
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
             danger: false,
-            action: MenuAction::GroupIntoNewFolder(*side, parent_dir, selected_paths.clone()),
+            action: MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.clone()),
         });
     }
     rows.push(MenuRow::Item {
@@ -383,7 +350,7 @@ fn append_local_entry_rows(
         shortcut: None,
         icon: MenuIcon::Lucide(LucideIcon::FileArchive),
         danger: false,
-        action: MenuAction::CompressToZip(*side),
+        action: MenuAction::CompressToZip,
     });
     rows.push(MenuRow::Item {
         id: "ctx-copy-path",
@@ -403,7 +370,7 @@ fn append_local_entry_rows(
         shortcut: None,
         icon: MenuIcon::Lucide(LucideIcon::Link),
         danger: false,
-        action: MenuAction::CreateSymlinkHere(*side, path_buf.clone()),
+        action: MenuAction::CreateSymlinkHere(path_buf.clone()),
     });
     if !is_dir {
         rows.push(MenuRow::Item {
@@ -412,12 +379,12 @@ fn append_local_entry_rows(
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Link),
             danger: false,
-            action: MenuAction::CreateHardlinkHere(*side, path_buf.clone()),
+            action: MenuAction::CreateHardlinkHere(path_buf.clone()),
         });
     }
 
     append_file_tool_rows(rows, &path_buf, is_dir);
     append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
     append_native_menu_rows(rows, ws, path_buf, selected_paths);
-    append_delete_rows(rows, side);
+    append_delete_rows(rows);
 }

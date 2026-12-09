@@ -40,11 +40,9 @@ struct TomlConfigDocument {
     default_view_mode: Option<ViewMode>,
     default_group_by: Option<GroupBy>,
     show_tabs: Option<bool>,
-    show_brand_title: Option<bool>,
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
-    show_inspector: Option<bool>,
     calculate_folder_sizes: Option<bool>,
     use_mft_service: Option<bool>,
     replace_default_explorer: Option<bool>,
@@ -103,11 +101,9 @@ struct TomlLayout {
     #[serde(alias = "group_by")]
     default_group_by: Option<GroupBy>,
     show_tabs: Option<bool>,
-    show_brand_title: Option<bool>,
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
-    show_inspector: Option<bool>,
     sidebar_section_order: Option<Vec<SidebarSection>>,
     hidden_sidebar_sections: Option<Vec<SidebarSection>>,
     collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
@@ -227,10 +223,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .show_tabs
             .or(doc.show_tabs)
             .unwrap_or(defaults.show_tabs),
-        show_brand_title: layout
-            .show_brand_title
-            .or(doc.show_brand_title)
-            .unwrap_or(defaults.show_brand_title),
         show_hidden_files: layout
             .show_hidden_files
             .or(doc.show_hidden_files)
@@ -243,10 +235,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .show_sidebar
             .or(doc.show_sidebar)
             .unwrap_or(defaults.show_sidebar),
-        show_inspector: layout
-            .show_inspector
-            .or(doc.show_inspector)
-            .unwrap_or(defaults.show_inspector),
         sidebar_section_order: layout
             .sidebar_section_order
             .or(doc.sidebar_section_order)

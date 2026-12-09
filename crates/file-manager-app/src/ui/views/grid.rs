@@ -3,17 +3,13 @@
 use super::*;
 
 /// Renders a virtualized Grid of flat tiles powered by native Windows Shell thumbnails.
-pub fn render_grid_view(
-    ws: &Workspace,
-    side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
         return div().size_full().into_any_element();
     };
-    let model = tab.model.pane(side);
-    let pane_ui = tab.pane_ui(side);
+    let model = &tab.model.pane;
+    let pane_ui = &tab.ui;
     let total = model.filtered_indices.len();
     let is_loading = model.loading;
     let error = model.error.clone();
@@ -21,7 +17,7 @@ pub fn render_grid_view(
         .location
         .as_local_path()
         .map(|path| path.to_path_buf());
-    let cols = ws.grid_view_columns(tab.model.split_enabled);
+    let cols = ws.grid_view_columns();
     let group_by = model.group_by;
     let grouped_rows = if group_by != GroupBy::None {
         Some(model.build_grid_display_rows(cols))
@@ -29,12 +25,8 @@ pub fn render_grid_view(
         None
     };
     let row_count = total.div_ceil(cols);
-    let list_id = match side {
-        PaneSide::Left => "grid-list-left",
-        PaneSide::Right => "grid-list-right",
-    };
-    let native_drop_active =
-        ws.native_drop_hover_side == Some(side) && matches!(model.location, Location::Local(_));
+    let list_id = "grid-list";
+    let native_drop_active = ws.native_drop_hover && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -99,7 +91,7 @@ pub fn render_grid_view(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 if !window.default_prevented() {
-                    this.open_pane_bg_context_menu(side, ev, cx);
+                    this.open_pane_bg_context_menu(ev, cx);
                 }
             }),
         )
@@ -153,7 +145,6 @@ pub fn render_grid_view(
                                     let selected_val = model.selection.contains(vis_idx);
                                     Some(render_grouped_grid_tile(
                                         ws,
-                                        side,
                                         vis_idx,
                                         &entry,
                                         selected_val,
@@ -176,7 +167,7 @@ pub fn render_grid_view(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.begin_marquee_selection(side, ev, window, cx);
+                        this.begin_marquee_selection(ev, window, cx);
                     }),
                 )
                 .child(
@@ -184,13 +175,13 @@ pub fn render_grid_view(
                         list_id,
                         row_count,
                         cx.processor(move |this, range: Range<usize>, _window, cx| {
-                            render_grid_rows(this, side, cols, range, cx)
+                            render_grid_rows(this, cols, range, cx)
                         }),
                     )
                     .track_scroll(&pane_ui.scroll_handle)
                     .size_full(),
                 )
-                .when_some(ws.active_marquee_rect(side), |el, (l, t, w, h)| {
+                .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
                     el.child(render_marquee_overlay(l, t, w, h, p))
                 })
                 .into_any_element()
@@ -200,7 +191,6 @@ pub fn render_grid_view(
 
 fn render_grid_rows(
     ws: &mut Workspace,
-    side: PaneSide,
     cols: usize,
     range: Range<usize>,
     cx: &mut Context<Workspace>,
@@ -208,7 +198,7 @@ fn render_grid_rows(
     // Collect visible entries for this range first so we can query/enqueue thumbnails cleanly.
     let total = ws
         .active_tab()
-        .map(|t| t.model.pane(side).filtered_indices.len())
+        .map(|t| t.model.pane.filtered_indices.len())
         .unwrap_or(0);
     if total == 0 {
         return Vec::new();
@@ -218,7 +208,7 @@ fn render_grid_rows(
     let last_idx = (range.end * cols).min(total);
     let mut visible_items = Vec::with_capacity(last_idx.saturating_sub(first_idx));
     if let Some(tab) = ws.active_tab() {
-        let model = tab.model.pane(side);
+        let model = &tab.model.pane;
         for vis_idx in first_idx..last_idx {
             if let Some(entry) = model.visible_entry(vis_idx) {
                 visible_items.push((vis_idx, entry.clone(), model.selection.contains(vis_idx)));
@@ -279,7 +269,6 @@ fn render_grid_rows(
                     let thumb = thumbs.get(offset).cloned().flatten();
                     Some(render_grid_tile(
                         ws,
-                        side,
                         GridTile {
                             vis_idx,
                             entry,
@@ -351,7 +340,6 @@ fn render_grid_fallback_icon(
 
 fn render_grouped_grid_tile(
     ws: &Workspace,
-    side: PaneSide,
     vis_idx: usize,
     entry: &file_manager_core::FileEntry,
     selected_val: bool,
@@ -367,13 +355,7 @@ fn render_grouped_grid_tile(
     let sub = grid_entry_subtitle(entry, unit);
     let visual = render_grid_fallback_icon(icon, icon_hex, icon_dimensions, is_cut, p);
     v_flex()
-        .id((
-            match side {
-                PaneSide::Left => "grid-grp-l",
-                PaneSide::Right => "grid-grp-r",
-            },
-            vis_idx,
-        ))
+        .id(("grid-grp", vis_idx))
         .flex_1()
         .min_w_0()
         .h_full()
@@ -404,14 +386,14 @@ fn render_grouped_grid_tile(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+                this.handle_entry_left_click(vis_idx, ev, window, cx);
             }),
         )
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 window.prevent_default();
-                this.handle_entry_right_click(side, vis_idx, ev, cx);
+                this.handle_entry_right_click(vis_idx, ev, cx);
             }),
         )
         .child(visual)
@@ -442,7 +424,6 @@ struct GridTile<'a> {
 
 fn render_grid_tile(
     ws: &Workspace,
-    side: PaneSide,
     tile: GridTile<'_>,
     dimensions: GridTileDimensions,
     cx: &mut Context<Workspace>,
@@ -465,8 +446,8 @@ fn render_grid_tile(
     let name: SharedString = entry.name.clone().into();
     let sub = grid_entry_subtitle(entry, unit);
 
-    let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
-    let archive_drag_payload = build_archive_drag_payload(ws, side, entry);
+    let drag_payload = build_drag_payload(ws, local_path.as_ref(), &entry.name);
+    let archive_drag_payload = build_archive_drag_payload(ws, entry);
     let drop_dir_int = if is_dir { local_path.clone() } else { None };
     let drop_dir_ext = drop_dir_int.clone();
     let drop_dir_arch = drop_dir_int.clone();
@@ -492,13 +473,7 @@ fn render_grid_tile(
     };
 
     v_flex()
-        .id((
-            match side {
-                PaneSide::Left => "grid-tile-l",
-                PaneSide::Right => "grid-tile-r",
-            },
-            vis_idx,
-        ))
+        .id(("grid-tile", vis_idx))
         .flex_1()
         .min_w_0()
         .h_full()
@@ -594,14 +569,14 @@ fn render_grid_tile(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+                this.handle_entry_left_click(vis_idx, ev, window, cx);
             }),
         )
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 window.prevent_default();
-                this.handle_entry_right_click(side, vis_idx, ev, cx);
+                this.handle_entry_right_click(vis_idx, ev, cx);
             }),
         )
         .child(visual)

@@ -66,11 +66,9 @@ default_view_mode = "columns"
 # default_group_by: "none" | "type" | "date_modified"
 default_group_by = "none"
 show_tabs = true
-show_brand_title = true
 show_hidden_files = false
 show_file_extensions = true
 show_sidebar = true
-show_inspector = false
 
 [behavior]
 calculate_folder_sizes = true

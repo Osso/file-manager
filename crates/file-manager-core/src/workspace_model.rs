@@ -1,7 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::config_toml::GroupBy;
@@ -57,23 +56,6 @@ pub fn entry_group_bucket(
             } else {
                 (5, "Earlier")
             }
-        }
-    }
-}
-
-/// Identifies one side of a split tab.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-pub enum PaneSide {
-    #[default]
-    Left,
-    Right,
-}
-
-impl PaneSide {
-    pub fn opposite(self) -> Self {
-        match self {
-            Self::Left => Self::Right,
-            Self::Right => Self::Left,
         }
     }
 }
@@ -648,73 +630,23 @@ fn contains_ascii_case_insensitive(haystack: &[u8], needle_lower: &[u8]) -> bool
     false
 }
 
-/// A top-level browser tab containing either a single pane or a Dual-Pane split.
+/// A top-level browser tab: one explorer pane.
 #[derive(Debug, Clone)]
 pub struct TabModel {
     pub id: Uuid,
-    pub split_enabled: bool,
-    pub active_pane: PaneSide,
-    pub left: PaneModel,
-    pub right: Option<PaneModel>,
+    pub pane: PaneModel,
 }
 
 impl TabModel {
     pub fn new(location: Location, view_mode: ViewMode, show_hidden: bool) -> Self {
         Self {
             id: Uuid::new_v4(),
-            split_enabled: false,
-            active_pane: PaneSide::Left,
-            left: PaneModel::new(location, view_mode, show_hidden),
-            right: None,
+            pane: PaneModel::new(location, view_mode, show_hidden),
         }
     }
 
     pub fn title(&self) -> String {
-        self.active_pane_ref().location.tab_title()
-    }
-
-    pub fn pane(&self, side: PaneSide) -> &PaneModel {
-        match side {
-            PaneSide::Left => &self.left,
-            PaneSide::Right => self.right.as_ref().unwrap_or(&self.left),
-        }
-    }
-
-    pub fn pane_mut(&mut self, side: PaneSide) -> &mut PaneModel {
-        match side {
-            PaneSide::Left => &mut self.left,
-            PaneSide::Right => self.right.as_mut().unwrap_or(&mut self.left),
-        }
-    }
-
-    pub fn active_pane_ref(&self) -> &PaneModel {
-        self.pane(self.active_pane)
-    }
-
-    pub fn active_pane_mut(&mut self) -> &mut PaneModel {
-        let side = self.active_pane;
-        self.pane_mut(side)
-    }
-
-    /// Toggles Dual-Pane split for this tab, cloning the left pane's location on first enable.
-    pub fn toggle_split(&mut self) -> bool {
-        if self.split_enabled {
-            self.split_enabled = false;
-            self.active_pane = PaneSide::Left;
-            false
-        } else {
-            self.split_enabled = true;
-            if self.right.is_none() {
-                let mut right = PaneModel::new(
-                    self.left.location.clone(),
-                    self.left.view_mode,
-                    self.left.show_hidden,
-                );
-                right.group_by = self.left.group_by;
-                self.right = Some(right);
-            }
-            true
-        }
+        self.pane.location.tab_title()
     }
 }
 
@@ -762,22 +694,14 @@ mod tests {
     }
 
     #[test]
-    fn pane_history_and_dual_pane_split_work() {
-        let mut tab = TabModel::new(Location::Home, ViewMode::Details, false);
-        assert_eq!(tab.title(), "Home");
+    fn pane_history_works() {
+        let mut tab = TabModel::new(Location::Trash, ViewMode::Details, false);
 
-        assert!(tab.left.navigate_to(Location::local(r"X:\Projects")));
-        assert!(tab.left.can_go_back());
-        assert_eq!(tab.left.go_back(), Some(Location::Home));
-        assert!(tab.left.can_go_forward());
-        assert_eq!(tab.left.go_forward(), Some(Location::local(r"X:\Projects")));
-
-        assert!(tab.toggle_split());
-        assert!(tab.split_enabled);
-        assert_eq!(
-            tab.pane(PaneSide::Right).location,
-            Location::local(r"X:\Projects")
-        );
+        assert!(tab.pane.navigate_to(Location::local(r"X:\Projects")));
+        assert!(tab.pane.can_go_back());
+        assert_eq!(tab.pane.go_back(), Some(Location::Trash));
+        assert!(tab.pane.can_go_forward());
+        assert_eq!(tab.pane.go_forward(), Some(Location::local(r"X:\Projects")));
     }
 
     #[test]

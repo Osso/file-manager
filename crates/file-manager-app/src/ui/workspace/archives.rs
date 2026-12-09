@@ -3,12 +3,12 @@
 use super::*;
 
 impl Workspace {
-    pub fn selected_archive_inner_paths(&self, side: PaneSide, archive_path: &Path) -> Vec<String> {
+    pub fn selected_archive_inner_paths(&self, archive_path: &Path) -> Vec<String> {
         let Some(tab) = self.active_tab() else {
             return Vec::new();
         };
         tab.model
-            .pane(side)
+            .pane
             .selected_entries()
             .into_iter()
             .filter_map(|e| match &e.location {
@@ -21,13 +21,8 @@ impl Workspace {
             .collect()
     }
 
-    pub fn compress_selected_to_zip(
-        &mut self,
-        side: PaneSide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let sources = self.selected_local_paths(side);
+    pub fn compress_selected_to_zip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sources = self.selected_local_paths();
         if sources.is_empty() {
             self.show_toast(
                 "Select local files or folders to compress.",
@@ -81,14 +76,9 @@ impl Workspace {
         });
     }
 
-    pub fn extract_selected_archive_here(
-        &mut self,
-        side: PaneSide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn extract_selected_archive_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let archive_opt = self.active_tab().and_then(|t| {
-            let pane = t.model.pane(side);
+            let pane = &t.model.pane;
             if let Some(entry) = pane.primary_selected_entry()
                 && !entry.is_dir()
                 && let Some(local) = entry.location.as_local_path()
@@ -133,25 +123,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // When Dual-Pane is open and the opposite pane points to a local folder, extract straight into it;
-        // otherwise extract into a clean sibling folder next to the archive.
-        let dest_dir = self
-            .active_tab()
-            .filter(|t| t.model.split_enabled)
-            .and_then(|t| {
-                let opp = t.model.active_pane.opposite();
-                t.model
-                    .pane(opp)
-                    .location
-                    .as_local_path()
-                    .map(|p| p.to_path_buf())
-            })
-            .unwrap_or_else(|| {
-                archive_path
-                    .parent()
-                    .unwrap_or_else(|| Path::new("."))
-                    .join(archive_stem_name(&archive_path))
-            });
+        // Extract into a clean sibling folder next to the archive.
+        let dest_dir = archive_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(archive_stem_name(&archive_path));
 
         self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, window, cx);
     }

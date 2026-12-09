@@ -3,17 +3,13 @@
 use super::*;
 
 /// Renders a high-density Compact virtualized list (`24px` rows + Drag & Drop).
-pub fn render_compact_view(
-    ws: &Workspace,
-    side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
         return div().size_full().into_any_element();
     };
-    let model = tab.model.pane(side);
-    let pane_ui = tab.pane_ui(side);
+    let model = &tab.model.pane;
+    let pane_ui = &tab.ui;
     let is_loading = model.loading;
     let narrow = model.view_mode.for_location(&model.location) == ViewMode::Columns;
     let row_count = if narrow && is_loading {
@@ -26,12 +22,8 @@ pub fn render_compact_view(
         .location
         .as_local_path()
         .map(|path| path.to_path_buf());
-    let list_id = match side {
-        PaneSide::Left => "compact-list-left",
-        PaneSide::Right => "compact-list-right",
-    };
-    let native_drop_active =
-        ws.native_drop_hover_side == Some(side) && matches!(model.location, Location::Local(_));
+    let list_id = "compact-list";
+    let native_drop_active = ws.native_drop_hover && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -96,7 +88,7 @@ pub fn render_compact_view(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 if !window.default_prevented() {
-                    this.open_pane_bg_context_menu(side, ev, cx);
+                    this.open_pane_bg_context_menu(ev, cx);
                 }
             }),
         )
@@ -112,7 +104,7 @@ pub fn render_compact_view(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.begin_marquee_selection(side, ev, window, cx);
+                        this.begin_marquee_selection(ev, window, cx);
                     }),
                 )
                 .child(
@@ -120,13 +112,13 @@ pub fn render_compact_view(
                         list_id,
                         row_count,
                         cx.processor(move |this, range: Range<usize>, _window, cx| {
-                            render_compact_rows(this, side, range, cx)
+                            render_compact_rows(this, range, cx)
                         }),
                     )
                     .track_scroll(&pane_ui.scroll_handle)
                     .size_full(),
                 )
-                .when_some(ws.active_marquee_rect(side), |el, (l, t, w, h)| {
+                .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
                     el.child(render_marquee_overlay(l, t, w, h, p))
                 })
                 .into_any_element()
@@ -136,7 +128,6 @@ pub fn render_compact_view(
 
 fn render_compact_rows(
     ws: &mut Workspace,
-    side: PaneSide,
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
@@ -144,13 +135,13 @@ fn render_compact_rows(
     let unit = ws.settings.size_unit;
     let compact_row_h = ws.compact_row_height();
     let narrow = ws.active_tab().is_some_and(|tab| {
-        let pane = tab.model.pane(side);
+        let pane = &tab.model.pane;
         pane.view_mode.for_location(&pane.location) == ViewMode::Columns
     });
 
     let mut visible_items = Vec::with_capacity(range.len());
     if let Some(tab) = ws.active_tab() {
-        let model = tab.model.pane(side);
+        let model = &tab.model.pane;
         for vis_idx in range {
             if let Some(entry) = model.visible_entry(vis_idx) {
                 visible_items.push((vis_idx, entry.clone(), model.selection.contains(vis_idx)));
@@ -176,17 +167,11 @@ fn render_compact_rows(
                 .map(|b| format_size(b, unit))
                 .unwrap_or_default()
                 .into();
-            let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
-            let archive_drag_payload = build_archive_drag_payload(ws, side, &entry);
+            let drag_payload = build_drag_payload(ws, local_path.as_ref(), &entry.name);
+            let archive_drag_payload = build_archive_drag_payload(ws, &entry);
 
             let row = h_flex()
-                .id((
-                    match side {
-                        PaneSide::Left => "cmp-row-l",
-                        PaneSide::Right => "cmp-row-r",
-                    },
-                    vis_idx,
-                ))
+                .id(("cmp-row", vis_idx))
                 .w_full()
                 .h_full()
                 .px_2p5()
@@ -228,14 +213,14 @@ fn render_compact_rows(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+                        this.handle_entry_left_click(vis_idx, ev, window, cx);
                     }),
                 )
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         window.prevent_default();
-                        this.handle_entry_right_click(side, vis_idx, ev, cx);
+                        this.handle_entry_right_click(vis_idx, ev, cx);
                     }),
                 )
                 .child(render_compact_entry_name(ws, &entry, sys_icon))

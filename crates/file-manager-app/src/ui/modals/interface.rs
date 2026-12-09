@@ -22,7 +22,6 @@ pub(super) fn render_interface_section(
                 .when(is_windows && ws.settings.show_tabs, |el| {
                     el.child(render_win_e_behavior(ws, p, cx))
                 })
-                .child(render_header_title(ws, p, cx))
                 .child(render_restore_session(ws, p, cx))
                 .child(render_sidebar_categories(ws, p, is_windows, cx))
                 .child(render_quick_access_folders(ws, p, cx))
@@ -105,38 +104,6 @@ fn render_win_e_behavior(
         )
 }
 
-fn render_header_title(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    h_flex()
-        .p_3()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
-        .child(setting_label(
-            "Header Title (File Manager)",
-            "Show or hide the File Manager title text at the top-left.",
-            p,
-        ))
-        .child(choice_pill(
-            "ui-show-brand",
-            if ws.settings.show_brand_title {
-                "Visible"
-            } else {
-                "Hidden"
-            },
-            ws.settings.show_brand_title,
-            p,
-            cx.listener(|this, _, _, cx| {
-                this.toggle_show_brand_title(cx);
-            }),
-        ))
-}
-
 fn render_restore_session(
     ws: &Workspace,
     p: Palette,
@@ -151,7 +118,7 @@ fn render_restore_session(
         .border_color(solid(p.border_subtle))
         .child(setting_label(
             "Restore Tabs & Window on Startup",
-            "Automatically reopen your previous tabs, Dual-Pane splits, and window size.",
+            "Automatically reopen your previous tabs and window size.",
             p,
         ))
         .child(choice_pill(

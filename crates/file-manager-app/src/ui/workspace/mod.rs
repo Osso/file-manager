@@ -10,7 +10,6 @@ mod disk;
 mod favorites;
 mod file_operations;
 mod file_picker;
-mod inspection;
 mod keyboard;
 mod layout;
 mod lifecycle;
@@ -48,9 +47,9 @@ use std::time::{Duration, Instant};
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, InterfaceSize, KnownFolder,
-    KnownFolderKind, Location, PaneSide, SavedPaneState, SavedTabState, SearchScope,
-    SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo,
-    WindowBackdrop, WindowGeometry, sort_entries,
+    KnownFolderKind, Location, SavedPaneState, SearchScope, SidebarSection, SizeUnit, SortColumn,
+    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry,
+    sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_mft::{
@@ -65,27 +64,26 @@ use file_manager_ops::{
     unique_keep_both_path,
 };
 use file_manager_platform::{
-    DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, FileLockStatus, FilePickerOptions,
-    LaunchIntent, LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry,
-    VideoNotify, VideoPlayerHandle, VideoStartOptions, bring_current_process_window_to_front,
-    create_hardlink, create_symlink, cursor_screen_pos, delete_permanently_batch,
-    discover_directory_scripts, elevated_new_item, elevated_rename_item, empty_trash,
-    enable_default_explorer, get_clipboard_files, inspect_file_lock, install_native_drop_target,
-    is_access_denied_message, is_elevated, is_startup_prewarm_enabled, launch_with_desktop_app,
-    list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
-    list_trash_items, list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item,
-    open_terminal_here, pick_folder_dialog, purge_trash_items, query_default_explorer_status,
-    restore_all_trash_items, restore_trash_items, restore_windows_explorer,
-    reveal_in_windows_explorer, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    set_startup_prewarm, set_win_e_interception, spawn_video_player, start_native_file_drag,
-    system_prefers_dark_mode, unlock_and_mount_luks, watch_file_associations,
+    DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, FilePickerOptions, LaunchIntent,
+    LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry, VideoNotify,
+    VideoPlayerHandle, VideoStartOptions, bring_current_process_window_to_front, create_hardlink,
+    create_symlink, cursor_screen_pos, delete_permanently_batch, discover_directory_scripts,
+    elevated_new_item, elevated_rename_item, empty_trash, enable_default_explorer,
+    get_clipboard_files, install_native_drop_target, is_access_denied_message, is_elevated,
+    is_startup_prewarm_enabled, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
+    list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes,
+    list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
+    pick_folder_dialog, purge_trash_items, query_default_explorer_status, restore_all_trash_items,
+    restore_trash_items, restore_windows_explorer, reveal_in_windows_explorer, run_custom_script,
+    set_clipboard_files, set_linux_icon_theme, set_startup_prewarm, set_win_e_interception,
+    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
+    watch_file_associations,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
     is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
 use file_manager_vfs::folder_size::resolve_folder_sizes;
-use file_manager_vfs::hash::{FileHashes, compute_file_hashes};
 use file_manager_vfs::search::{SearchOutcome, execute_search};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
@@ -130,7 +128,6 @@ use crate::ui::disk_analyzer::{
 };
 use crate::ui::global_search::{GlobalSearchState, render_global_search_modal};
 use crate::ui::header::render_header;
-use crate::ui::inspector::{HashInspectState, render_inspector};
 use crate::ui::modals::{
     ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind, render_active_modal,
 };
@@ -150,8 +147,6 @@ gpui_kit::actions!(
         CloseTab,
         NextTab,
         PrevTab,
-        ToggleSplitPane,
-        SwitchActivePane,
         FocusAddressBar,
         GoBack,
         GoForward,
@@ -164,7 +159,6 @@ gpui_kit::actions!(
         OpenCommandPalette,
         OpenBulkRename,
         ToggleSidebar,
-        ToggleInspector,
         ToggleHiddenFiles,
         SelectAllItems,
         CopySelected,
@@ -230,7 +224,6 @@ enum BgEvent {
     ColumnLoaded {
         tab_id: Uuid,
         pane_id: Uuid,
-        side: PaneSide,
         column: columns::ColumnSide,
         generation: u64,
         content: columns::ColumnContent,
@@ -259,14 +252,12 @@ enum BgEvent {
     },
     DirectoryLoaded {
         tab_id: Uuid,
-        side: PaneSide,
         generation: u64,
         sort: SortSpec,
         result: Result<Vec<FileEntry>, String>,
     },
     DirectoryChanged {
         tab_id: Uuid,
-        side: PaneSide,
         directory: PathBuf,
     },
     ThumbnailReady {
@@ -295,16 +286,6 @@ enum BgEvent {
         generation: u64,
         notify: VideoNotify,
     },
-    HashesReady {
-        generation: u64,
-        path: PathBuf,
-        result: Result<FileHashes, String>,
-    },
-    LockChecked {
-        generation: u64,
-        path: PathBuf,
-        status: FileLockStatus,
-    },
     ArchiveOpFinished {
         result: Result<(String, PathBuf), String>,
         retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
@@ -313,16 +294,14 @@ enum BgEvent {
     NativeShellMenuDone(Result<(), String>),
     ShellOpFinished {
         result: Result<Option<String>, String>,
-        refresh_side: Option<PaneSide>,
+        refresh: bool,
     },
     ElevatedTextOpFinished {
-        side: PaneSide,
         result: Result<(PathBuf, UndoAction), String>,
     },
     DismissToast(u64),
     FolderSizesReady {
         tab_id: Uuid,
-        side: PaneSide,
         generation: u64,
         sizes: Vec<(PathBuf, u64)>,
     },
@@ -420,24 +399,7 @@ pub struct PaneUiState {
 /// Combined domain model and GPUI controls for one top-level tab.
 pub struct TabUiState {
     pub model: TabModel,
-    pub left_ui: PaneUiState,
-    pub right_ui: Option<PaneUiState>,
-}
-
-impl TabUiState {
-    pub fn pane_ui(&self, side: PaneSide) -> &PaneUiState {
-        match side {
-            PaneSide::Left => &self.left_ui,
-            PaneSide::Right => self.right_ui.as_ref().unwrap_or(&self.left_ui),
-        }
-    }
-
-    pub fn pane_ui_mut(&mut self, side: PaneSide) -> &mut PaneUiState {
-        match side {
-            PaneSide::Left => &mut self.left_ui,
-            PaneSide::Right => self.right_ui.as_mut().unwrap_or(&mut self.left_ui),
-        }
-    }
+    pub ui: PaneUiState,
 }
 
 /// Active column whose right-edge divider is being drag-resized in Details view.
@@ -451,7 +413,6 @@ pub enum ColumnDivider {
 
 #[derive(Debug, Clone)]
 pub struct ColumnResizeState {
-    pub side: PaneSide,
     pub divider: ColumnDivider,
     pub start_x: f32,
     pub pane_avail_cols: f32,
@@ -469,7 +430,6 @@ pub struct ColumnResizeState {
 #[derive(Debug, Clone)]
 pub struct MarqueeSelection {
     pub tab_id: Uuid,
-    pub side: PaneSide,
     pub origin_x: f32,
     pub origin_y: f32,
     pub origin_content_y: f32,
@@ -527,7 +487,7 @@ pub struct FilePickerState {
     _subs: Vec<Subscription>,
 }
 
-/// Root GPUI view coordinating tabs, dual-pane splits, transfers, preview/QuickLook, and OS shell.
+/// Root GPUI view coordinating tabs, transfers, preview/QuickLook, and OS shell.
 pub struct Workspace {
     focus_handle: FocusHandle,
     pub settings: AppSettings,
@@ -566,9 +526,9 @@ pub struct Workspace {
     pub command_palette: Option<CommandPaletteState>,
     command_palette_subs: Vec<Subscription>,
     folder_size_cache: HashMap<PathBuf, u64>,
-    folder_size_cancels: HashMap<(Uuid, PaneSide), Arc<AtomicBool>>,
+    folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     fresh_disk_size_dirs: HashMap<PathBuf, Instant>,
-    pub native_drop_hover_side: Option<PaneSide>,
+    pub native_drop_hover: bool,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
     pub preview_payload: PreviewPayload,
@@ -579,17 +539,7 @@ pub struct Workspace {
     video_generation: u64,
     stale_gpu_images: Vec<Arc<RenderImage>>,
     external_ole_drag_active: bool,
-    pub hash_target: Option<PathBuf>,
-    pub hash_state: HashInspectState,
-    hash_generation: u64,
-    hash_cancel: Arc<AtomicBool>,
-    pub hash_verify_input: Entity<InputState>,
-    pub hash_verify_text: String,
-    _hash_verify_sub: Subscription,
     _window_bounds_sub: Subscription,
-    pub lock_target: Option<PathBuf>,
-    pub lock_status: FileLockStatus,
-    lock_generation: u64,
     pub transfers: Vec<TransferJobState>,
     pub conflict_queue: VecDeque<ConflictPrompt>,
     pub conflict_apply_to_all: bool,
@@ -608,11 +558,11 @@ pub struct Workspace {
     pub marquee: Option<MarqueeSelection>,
     pub column_resize: Option<ColumnResizeState>,
     entry_claimed_mouse_down: bool,
-    pending_collapse_selection: Option<(Uuid, PaneSide, usize)>,
-    entry_double_click: DoubleClickGuard<(PaneSide, Location)>,
+    pending_collapse_selection: Option<(Uuid, usize)>,
+    entry_double_click: DoubleClickGuard<Location>,
     disk_double_click: DoubleClickGuard<NodeId>,
     pub disk_analyzer: DiskAnalyzerState,
-    deferred_panes: HashSet<(Uuid, PaneSide)>,
+    deferred_panes: HashSet<Uuid>,
     bg_tx: UnboundedSender<BgEvent>,
 }
 
@@ -671,7 +621,10 @@ impl Workspace {
             LaunchIntent::OpenLocation(path) => Some((Location::local(path), None)),
             LaunchIntent::SelectFile(path) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or_else(Location::home);
                 Some((parent, name))
             }
             LaunchIntent::OpenNewWindow {
@@ -683,7 +636,10 @@ impl Workspace {
                 ..
             } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or_else(Location::home);
                 Some((parent, name))
             }
             LaunchIntent::FilePicker(opts) => {
@@ -693,7 +649,7 @@ impl Workspace {
                     .filter(|p| p.is_dir())
                     .or_else(dirs::home_dir)
                     .map(Location::local)
-                    .unwrap_or(Location::Home);
+                    .unwrap_or_else(Location::home);
                 let (save_input, subs) = if opts.save {
                     let initial_name = opts
                         .initial_name
@@ -724,20 +680,6 @@ impl Workspace {
             _ => None,
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
-
-        let hash_verify_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Paste expected SHA-256 or MD5 to verify...")
-        });
-        let hash_verify_sub = cx.subscribe_in(
-            &hash_verify_input,
-            window,
-            |this, state, ev: &InputEvent, _window, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    this.hash_verify_text = state.read(cx).value().to_string();
-                    cx.notify();
-                }
-            },
-        );
 
         let window_bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
             this.capture_window_geometry(window, Some(cx));
@@ -784,7 +726,7 @@ impl Workspace {
             folder_size_cache: HashMap::new(),
             folder_size_cancels: HashMap::new(),
             fresh_disk_size_dirs: HashMap::new(),
-            native_drop_hover_side: None,
+            native_drop_hover: false,
             quicklook_open: false,
             preview_location: None,
             preview_payload: PreviewPayload::Loading,
@@ -795,17 +737,7 @@ impl Workspace {
             video_generation: 0,
             stale_gpu_images: Vec::new(),
             external_ole_drag_active: false,
-            hash_target: None,
-            hash_state: HashInspectState::Idle,
-            hash_generation: 0,
-            hash_cancel: Arc::new(AtomicBool::new(false)),
-            hash_verify_input,
-            hash_verify_text: String::new(),
-            _hash_verify_sub: hash_verify_sub,
             _window_bounds_sub: window_bounds_sub,
-            lock_target: None,
-            lock_status: FileLockStatus::NotChecked,
-            lock_generation: 0,
             transfers: Vec::new(),
             conflict_queue: VecDeque::new(),
             conflict_apply_to_all: false,
@@ -857,7 +789,7 @@ impl Workspace {
         if let Some((loc, pending_select)) = explicit_launch {
             ws.open_tab_with_selection(loc, pending_select, window, cx);
         } else if !restored {
-            ws.open_tab_with_selection(Location::Home, None, window, cx);
+            ws.open_tab_with_selection(Location::home(), None, window, cx);
         }
         if let Ok(wh) = HasWindowHandle::window_handle(window)
             && let RawWindowHandle::Win32(win32) = wh.as_raw()

@@ -1,6 +1,6 @@
 //! Transparent virtual archive provider supporting `.zip`, `.7z`, `.tar`, and `.tar.gz`/`.tgz`:
 //! - Cached directory listing (`Location::Archive`) with virtual intermediate folder synthesis
-//! - In-memory single-entry reading for live Inspector & Spacebar QuickLook preview
+//! - In-memory single-entry reading for Columns and Spacebar QuickLook previews
 //! - Safe Zip-Slip-protected extraction (full archive or selective entries/subfolders)
 //! - Deflate `.zip` compression from selected files and folders
 
@@ -244,7 +244,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
     Ok(out)
 }
 
-/// Reads up to `max_bytes` from a single file inside an archive for instant Inspector/QuickLook preview.
+/// Reads up to `max_bytes` from a single file inside an archive for instant Columns/QuickLook previews.
 pub fn read_archive_entry_bytes(
     archive_path: &Path,
     inner_path: &str,

@@ -22,12 +22,11 @@ impl Workspace {
 
     pub fn copy_or_cut_selected(
         &mut self,
-        side: PaneSide,
         is_cut: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let paths = self.selected_local_paths(side);
+        let paths = self.selected_local_paths();
         if paths.is_empty() {
             return;
         }
@@ -267,7 +266,6 @@ impl Workspace {
 
     pub fn create_link_beside(
         &mut self,
-        side: PaneSide,
         target: PathBuf,
         hardlink: bool,
         window: &mut Window,
@@ -303,7 +301,7 @@ impl Workspace {
                     ToastKind::Info,
                     cx,
                 );
-                self.refresh_pane(side, window, cx);
+                self.refresh_pane(window, cx);
             }
             Err(err) => {
                 self.set_toast_simple(err, ToastKind::Error, cx);
@@ -313,7 +311,6 @@ impl Workspace {
 
     pub fn paste_clipboard_as_links(
         &mut self,
-        side: PaneSide,
         dest_dir: PathBuf,
         hardlink: bool,
         window: &mut Window,
@@ -351,7 +348,7 @@ impl Workspace {
         if created > 0 {
             let label = if hardlink { "hardlink" } else { "symlink" };
             self.set_toast_simple(format!("Created {created} {label}(s)"), ToastKind::Info, cx);
-            self.refresh_pane(side, window, cx);
+            self.refresh_pane(window, cx);
         } else if let Some(err) = first_err {
             self.set_toast_simple(err, ToastKind::Error, cx);
         }
@@ -440,7 +437,7 @@ pub(super) fn filter_effective_transfer_sources(
 ///
 /// Guarantees that dragging a file out of File Manager (e.g. over Chrome) and bringing it back to
 /// drop onto its own folder never duplicates the file unless `Ctrl` is explicitly held, while
-/// still allowing drops into subfolders, the opposite split pane, and WinRAR/7-Zip extracts.
+/// still allowing drops into subfolders and WinRAR/7-Zip extracts.
 pub(super) fn resolve_native_drop_transfer(
     sources: Vec<PathBuf>,
     dest_dir: &Path,

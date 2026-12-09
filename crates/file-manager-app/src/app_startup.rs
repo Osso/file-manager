@@ -5,8 +5,7 @@ use crate::ui::workspace::{
     CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
     GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites,
     OpenGlobalSearch, OpenSettings, PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane,
-    RenameSelected, SelectAllItems, SwitchActivePane, ToggleHiddenFiles, ToggleInspector,
-    ToggleSidebar, ToggleSplitPane, UndoActionCmd,
+    RenameSelected, SelectAllItems, ToggleHiddenFiles, ToggleSidebar, UndoActionCmd,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -189,13 +188,6 @@ fn register_workspace_key_bindings(cx: &mut App) {
         KeyBinding::new("ctrl-w", CloseTab, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-\\", ToggleSplitPane, Some("FileManagerWorkspace")),
-        KeyBinding::new("f3", ToggleSplitPane, Some("FileManagerWorkspace")),
-        KeyBinding::new(
-            "ctrl-shift-s",
-            SwitchActivePane,
-            Some("FileManagerWorkspace"),
-        ),
         KeyBinding::new("ctrl-l", FocusAddressBar, Some("FileManagerWorkspace")),
         // Registered after the input defaults, so it wins over their Tab (IndentInline).
         KeyBinding::new("tab", CompleteAddress, Some("AddressBar > Input")),
@@ -216,7 +208,6 @@ fn register_workspace_key_bindings(cx: &mut App) {
         ),
         KeyBinding::new("ctrl-shift-r", OpenBulkRename, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-b", ToggleSidebar, Some("FileManagerWorkspace")),
-        KeyBinding::new("alt-p", ToggleInspector, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-h", ToggleHiddenFiles, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-a", SelectAllItems, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-c", CopySelected, Some("FileManagerWorkspace")),

@@ -11,31 +11,16 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(existing_idx) = self.tabs.iter().position(|t| {
-            t.model.left.location == Location::DiskAnalyzer
-                || t.model
-                    .right
-                    .as_ref()
-                    .is_some_and(|r| r.location == Location::DiskAnalyzer)
-        }) {
+        if let Some(existing_idx) = self
+            .tabs
+            .iter()
+            .position(|t| t.model.pane.location == Location::DiskAnalyzer)
+        {
             self.select_tab(existing_idx, window, cx);
-            if let Some(tab) = self.tabs.get_mut(existing_idx) {
-                if tab.model.left.location == Location::DiskAnalyzer {
-                    tab.model.active_pane = PaneSide::Left;
-                } else if tab.model.split_enabled
-                    && tab
-                        .model
-                        .right
-                        .as_ref()
-                        .is_some_and(|r| r.location == Location::DiskAnalyzer)
-                {
-                    tab.model.active_pane = PaneSide::Right;
-                }
-            }
         } else if open_in_new_tab && self.settings.show_tabs {
             self.open_new_tab(Location::DiskAnalyzer, window, cx);
         } else {
-            self.navigate_active_pane(Location::DiskAnalyzer, window, cx);
+            self.navigate_pane(Location::DiskAnalyzer, window, cx);
         }
 
         if let Some(scan_target) = target {
@@ -52,7 +37,7 @@ impl Workspace {
     ) {
         let local_path = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().location.as_local_path())
+            .and_then(|t| t.model.pane.location.as_local_path())
             .map(Path::to_path_buf);
 
         let target = local_path.map(|path| {
@@ -357,18 +342,21 @@ impl Workspace {
             if self.settings.show_tabs {
                 self.open_new_tab(target, window, cx);
             } else {
-                self.navigate_active_pane(target, window, cx);
+                self.navigate_pane(target, window, cx);
             }
         } else {
             let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+            let parent = path
+                .parent()
+                .map(Location::local)
+                .unwrap_or_else(Location::home);
             if self.settings.show_tabs {
                 self.open_tab_with_selection(parent, file_name, window, cx);
             } else {
                 if let Some(tab) = self.active_tab_mut() {
-                    tab.model.active_pane_mut().pending_select_name = file_name;
+                    tab.model.pane.pending_select_name = file_name;
                 }
-                self.navigate_active_pane(parent, window, cx);
+                self.navigate_pane(parent, window, cx);
             }
         }
     }

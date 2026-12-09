@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Drag payload for internal file/folder drag & drop (into folders or across Dual-Pane).
+/// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
 pub struct DraggedEntries {
     pub paths: Vec<PathBuf>,
@@ -10,7 +10,7 @@ pub struct DraggedEntries {
 }
 
 /// Drag payload for extracting entries directly out of a browsed archive (`Location::Archive`)
-/// into a local folder or opposite Dual-Pane via Drag & Drop.
+/// into a local folder via Drag & Drop.
 #[derive(Clone)]
 pub struct DraggedArchiveEntries {
     pub archive_path: PathBuf,
@@ -67,12 +67,11 @@ pub(super) fn build_external_drag_payload(drag: &DraggedEntries) -> Option<Exter
 
 pub(super) fn build_drag_payload(
     ws: &Workspace,
-    side: PaneSide,
     entry_path: Option<&PathBuf>,
     entry_name: &str,
 ) -> Option<DraggedEntries> {
     let path = entry_path?;
-    let selected = ws.selected_local_paths(side);
+    let selected = ws.selected_local_paths();
     let paths = if selected.iter().any(|p| p == path) {
         selected
     } else {
@@ -88,7 +87,6 @@ pub(super) fn build_drag_payload(
 
 pub(super) fn build_archive_drag_payload(
     ws: &Workspace,
-    side: PaneSide,
     entry: &file_manager_core::FileEntry,
 ) -> Option<DraggedArchiveEntries> {
     let Location::Archive {
@@ -98,7 +96,7 @@ pub(super) fn build_archive_drag_payload(
     else {
         return None;
     };
-    let selected = ws.selected_archive_inner_paths(side, archive_path);
+    let selected = ws.selected_archive_inner_paths(archive_path);
     let inner_paths = if selected.iter().any(|p| p == inner_path) {
         selected
     } else {

@@ -692,7 +692,7 @@ fn extract_shell_icon_by_attributes(
         .collect();
 
     // Primary: fetch the exact resolution icon from the Windows Shell system image list
-    // (`SHIL_LARGE` 32x32 for lists, `SHIL_EXTRALARGE` 48x48 for Grid/Inspector).
+    // (`SHIL_LARGE` 32x32 for lists, `SHIL_EXTRALARGE` 48x48 for Grid).
     let mut shfi = SHFILEINFOW::default();
     let idx_ok = unsafe {
         SHGetFileInfoW(

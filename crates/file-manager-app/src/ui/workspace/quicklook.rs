@@ -3,17 +3,17 @@
 use super::*;
 
 impl Workspace {
-    /// Triggers an asynchronous preview load whenever Inspector or QuickLook is visible
+    /// Triggers an asynchronous preview load while QuickLook is open
     /// (supporting both local filesystem items and virtual archive entries).
     pub(super) fn sync_preview_for_selection(&mut self, cx: &mut Context<Self>) {
         self.sync_video_playback_for_quicklook();
 
-        if !self.settings.show_inspector && !self.quicklook_open {
+        if !self.quicklook_open {
             return;
         }
         let target = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+            .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| matches!(e.location, Location::Local(_) | Location::Archive { .. }))
             .map(|e| (e.location.clone(), e.kind));
 
@@ -83,7 +83,7 @@ impl Workspace {
         }
         let target_video = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+            .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| e.kind == FileKind::Video)
             .and_then(|e| e.location.as_local_path())
             .map(|p| p.to_path_buf());
@@ -411,7 +411,7 @@ impl Workspace {
         }
         let has_selection = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+            .and_then(|t| t.model.pane.primary_selected_entry())
             .is_some();
         if has_selection {
             self.quicklook_open = true;

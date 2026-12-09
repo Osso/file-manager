@@ -86,7 +86,7 @@ impl Workspace {
                 if !self.settings.restore_tabs_on_startup {
                     self.tabs.truncate(1);
                     self.active_tab_index = 0;
-                    self.navigate_active_pane(Location::Home, window, cx);
+                    self.navigate_pane(Location::home(), window, cx);
                 } else {
                     self.ensure_active_tab_loaded(cx);
                     self.refresh_visible_panes(cx);
@@ -129,7 +129,7 @@ impl Workspace {
                 if open_in_tab {
                     self.open_new_tab(target, window, cx);
                 } else {
-                    self.navigate_active_pane(target, window, cx);
+                    self.navigate_pane(target, window, cx);
                 }
             }
             LaunchIntent::SelectFile(path)
@@ -138,14 +138,17 @@ impl Workspace {
                 ..
             } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or_else(Location::home);
                 if open_in_tab {
                     self.open_tab_with_selection(parent, name, window, cx);
                 } else {
                     if let Some(tab) = self.active_tab_mut() {
-                        tab.model.active_pane_mut().pending_select_name = name;
+                        tab.model.pane.pending_select_name = name;
                     }
-                    self.navigate_active_pane(parent, window, cx);
+                    self.navigate_pane(parent, window, cx);
                 }
             }
             LaunchIntent::OpenDefault
@@ -154,9 +157,9 @@ impl Workspace {
                 select_file: None,
             } => {
                 if open_in_tab {
-                    self.open_new_tab(Location::Home, window, cx);
+                    self.open_new_tab(Location::home(), window, cx);
                 } else {
-                    self.navigate_active_pane(Location::Home, window, cx);
+                    self.navigate_pane(Location::home(), window, cx);
                 }
             }
             LaunchIntent::DelegateToWindowsExplorer(raw) => {

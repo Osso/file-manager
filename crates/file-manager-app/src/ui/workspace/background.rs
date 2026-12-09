@@ -13,25 +13,21 @@ impl Workspace {
             BgEvent::ColumnLoaded {
                 tab_id,
                 pane_id,
-                side,
                 column,
                 generation,
                 content,
             } => {
-                self.apply_column_result(tab_id, pane_id, side, column, generation, content, cx);
+                self.apply_column_result(tab_id, pane_id, column, generation, content, cx);
             }
             BgEvent::DirectoryLoaded {
                 tab_id,
-                side,
                 generation,
                 sort,
                 result,
-            } => self.apply_directory_loaded((tab_id, side), generation, sort, result, window, cx),
-            BgEvent::DirectoryChanged {
-                tab_id,
-                side,
-                directory,
-            } => self.reload_changed_directory((tab_id, side), directory, cx),
+            } => self.apply_directory_loaded(tab_id, generation, sort, result, window, cx),
+            BgEvent::DirectoryChanged { tab_id, directory } => {
+                self.reload_changed_directory(tab_id, directory, cx)
+            }
             BgEvent::StartupFastDataReady {
                 known_folders,
                 wsl_distros,
@@ -135,29 +131,6 @@ impl Workspace {
             BgEvent::VideoNotify { generation, notify } => {
                 self.apply_video_notification(generation, notify, window, cx)
             }
-            BgEvent::HashesReady {
-                generation,
-                path,
-                result,
-            } => {
-                if generation == self.hash_generation && self.hash_target.as_ref() == Some(&path) {
-                    self.hash_state = match result {
-                        Ok(hashes) => HashInspectState::Ready(hashes),
-                        Err(err) => HashInspectState::Error(err),
-                    };
-                    cx.notify();
-                }
-            }
-            BgEvent::LockChecked {
-                generation,
-                path,
-                status,
-            } => {
-                if generation == self.lock_generation && self.lock_target.as_ref() == Some(&path) {
-                    self.lock_status = status;
-                    cx.notify();
-                }
-            }
             BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract,
@@ -170,12 +143,9 @@ impl Workspace {
                     self.refresh_visible_panes(cx);
                 }
             }
-            BgEvent::ShellOpFinished {
-                result,
-                refresh_side,
-            } => {
-                if let Some(side) = refresh_side {
-                    self.refresh_pane(side, window, cx);
+            BgEvent::ShellOpFinished { result, refresh } => {
+                if refresh {
+                    self.refresh_pane(window, cx);
                 }
                 match result {
                     Ok(Some(msg)) => self.show_toast(msg, ToastKind::Success, window, cx),
@@ -183,16 +153,16 @@ impl Workspace {
                     Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
                 }
             }
-            BgEvent::ElevatedTextOpFinished { side, result } => match result {
+            BgEvent::ElevatedTextOpFinished { result } => match result {
                 Ok((created_path, undo_action)) => {
                     self.undo_history.push(undo_action);
                     let name = created_path
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned());
                     if let Some(tab) = self.active_tab_mut() {
-                        tab.model.pane_mut(side).pending_select_name = name;
+                        tab.model.pane.pending_select_name = name;
                     }
-                    self.refresh_pane(side, window, cx);
+                    self.refresh_pane(window, cx);
                     self.focus_handle.focus(window, cx);
                 }
                 Err(err) => {
@@ -201,10 +171,9 @@ impl Workspace {
             },
             BgEvent::FolderSizesReady {
                 tab_id,
-                side,
                 generation,
                 sizes,
-            } => self.apply_folder_sizes((tab_id, side), generation, sizes, cx),
+            } => self.apply_folder_sizes(tab_id, generation, sizes, cx),
             BgEvent::GlobalSearchReady {
                 generation,
                 outcome,
@@ -258,7 +227,7 @@ impl Workspace {
 
     fn apply_directory_loaded(
         &mut self,
-        (tab_id, side): (Uuid, PaneSide),
+        tab_id: Uuid,
         generation: u64,
         sort: SortSpec,
         result: Result<Vec<FileEntry>, String>,
@@ -269,7 +238,7 @@ impl Workspace {
         let mut archive_password_needed: Option<PathBuf> = None;
         let calc_folders = self.settings.calculate_folder_sizes;
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let pane = tab.model.pane_mut(side);
+            let pane = &mut tab.model.pane;
             if pane.load_generation != generation {
                 return;
             }
@@ -304,7 +273,7 @@ impl Workspace {
                         || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
                         && let Some(idx) = pane.selection.cursor
                     {
-                        tab.scroll_selection_to_item(side, idx, ScrollStrategy::Center);
+                        tab.scroll_selection_to_item(idx, ScrollStrategy::Center);
                     }
                 }
                 Err(err) => {
@@ -325,12 +294,12 @@ impl Workspace {
             }
             self.sync_preview_for_selection(cx);
             if !uncached_folders.is_empty() {
-                self.spawn_folder_size_calculation(tab_id, side, generation, uncached_folders);
+                self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
             }
             if let Some(archive_path) = archive_password_needed {
                 self.open_archive_password_prompt(
                     archive_path,
-                    ArchivePasswordRetry::BrowsePane(side),
+                    ArchivePasswordRetry::BrowsePane,
                     window,
                     cx,
                 );
@@ -341,7 +310,7 @@ impl Workspace {
 
     fn reload_changed_directory(
         &mut self,
-        (tab_id, side): (Uuid, PaneSide),
+        tab_id: Uuid,
         directory: PathBuf,
         cx: &mut Context<Self>,
     ) {
@@ -351,10 +320,10 @@ impl Workspace {
             .iter()
             .find(|t| t.model.id == tab_id)
             .is_some_and(|tab| {
-                tab.model.pane(side).location.as_local_path() == Some(directory.as_path())
+                tab.model.pane.location.as_local_path() == Some(directory.as_path())
             });
         if should_reload {
-            self.reload_pane_by_id(tab_id, side, cx);
+            self.reload_pane_by_id(tab_id, cx);
         }
     }
 
@@ -375,7 +344,7 @@ impl Workspace {
                         window,
                         cx,
                     );
-                    self.navigate_active_pane(Location::local(path), window, cx);
+                    self.navigate_pane(Location::local(path), window, cx);
                 } else {
                     self.show_toast(format!("Unlocked {device}"), ToastKind::Success, window, cx);
                 }
@@ -693,7 +662,7 @@ impl Workspace {
 
     fn apply_folder_sizes(
         &mut self,
-        (tab_id, side): (Uuid, PaneSide),
+        tab_id: Uuid,
         generation: u64,
         sizes: Vec<(PathBuf, u64)>,
         cx: &mut Context<Self>,
@@ -707,7 +676,7 @@ impl Workspace {
             }
         }
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let pane = tab.model.pane_mut(side);
+            let pane = &mut tab.model.pane;
             if pane.load_generation == generation {
                 let size_map: HashMap<&Path, u64> =
                     sizes.iter().map(|(p, b)| (p.as_path(), *b)).collect();

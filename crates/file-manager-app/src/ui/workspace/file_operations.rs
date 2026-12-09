@@ -25,7 +25,6 @@ impl Workspace {
 
     pub fn open_new_folder_prompt(
         &mut self,
-        side: PaneSide,
         parent: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -34,7 +33,7 @@ impl Workspace {
             "New Folder",
             "Create",
             "New folder",
-            TextPromptKind::NewFolder { side, parent },
+            TextPromptKind::NewFolder { parent },
             window,
             cx,
         );
@@ -42,7 +41,6 @@ impl Workspace {
 
     pub fn open_group_into_new_folder_prompt(
         &mut self,
-        side: PaneSide,
         parent: PathBuf,
         sources: Vec<PathBuf>,
         window: &mut Window,
@@ -55,11 +53,7 @@ impl Workspace {
             "New Folder with Selection",
             "Create & Move",
             "New folder",
-            TextPromptKind::GroupIntoNewFolder {
-                side,
-                parent,
-                sources,
-            },
+            TextPromptKind::GroupIntoNewFolder { parent, sources },
             window,
             cx,
         );
@@ -67,7 +61,6 @@ impl Workspace {
 
     pub fn open_new_file_prompt(
         &mut self,
-        side: PaneSide,
         parent: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -76,7 +69,7 @@ impl Workspace {
             "New File",
             "Create",
             "untitled.txt",
-            TextPromptKind::NewFile { side, parent },
+            TextPromptKind::NewFile { parent },
             window,
             cx,
         );
@@ -84,7 +77,6 @@ impl Workspace {
 
     pub fn open_rename_prompt(
         &mut self,
-        side: PaneSide,
         target: PathBuf,
         current_name: String,
         window: &mut Window,
@@ -94,7 +86,7 @@ impl Workspace {
             "Rename Item",
             "Rename",
             &current_name,
-            TextPromptKind::Rename { side, target },
+            TextPromptKind::Rename { target },
             window,
             cx,
         );
@@ -172,8 +164,8 @@ impl Workspace {
                 set_archive_password(&archive_path, value);
                 self.close_modal(cx);
                 match retry {
-                    ArchivePasswordRetry::BrowsePane(side) => {
-                        self.refresh_pane(side, window, cx);
+                    ArchivePasswordRetry::BrowsePane => {
+                        self.refresh_pane(window, cx);
                     }
                     ArchivePasswordRetry::Extract {
                         archive_path,
@@ -228,35 +220,29 @@ impl Workspace {
 
         let kind_for_elev = kind.clone();
         let outcome = match kind {
-            TextPromptKind::NewFolder { side, parent } => {
+            TextPromptKind::NewFolder { parent } => {
                 file_manager_vfs::create_folder(&parent, &value)
-                    .map(|p| (side, p.clone(), UndoAction::CreateDir { path: p }, None))
+                    .map(|p| (p.clone(), UndoAction::CreateDir { path: p }, None))
             }
-            TextPromptKind::GroupIntoNewFolder {
-                side,
-                parent,
-                sources,
-            } => group_paths_into_new_folder(&parent, &value, &sources).map(|(folder, pairs)| {
-                let count = pairs.len();
-                let folder_name = folder
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| value.trim().to_string());
-                (
-                    side,
-                    folder.clone(),
-                    UndoAction::GroupIntoFolder { folder, pairs },
-                    Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
-                )
-            }),
-            TextPromptKind::NewFile { side, parent } => {
-                file_manager_vfs::create_file(&parent, &value)
-                    .map(|p| (side, p.clone(), UndoAction::CreateFile { path: p }, None))
-            }
-            TextPromptKind::Rename { side, target } => {
-                file_manager_vfs::rename_item(&target, &value).map(|new_p| {
+            TextPromptKind::GroupIntoNewFolder { parent, sources } => {
+                group_paths_into_new_folder(&parent, &value, &sources).map(|(folder, pairs)| {
+                    let count = pairs.len();
+                    let folder_name = folder
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| value.trim().to_string());
                     (
-                        side,
+                        folder.clone(),
+                        UndoAction::GroupIntoFolder { folder, pairs },
+                        Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
+                    )
+                })
+            }
+            TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
+                .map(|p| (p.clone(), UndoAction::CreateFile { path: p }, None)),
+            TextPromptKind::Rename { target } => file_manager_vfs::rename_item(&target, &value)
+                .map(|new_p| {
+                    (
                         new_p.clone(),
                         UndoAction::Rename {
                             from: target,
@@ -264,24 +250,23 @@ impl Workspace {
                         },
                         None,
                     )
-                })
-            }
+                }),
             TextPromptKind::ArchivePassword { .. } | TextPromptKind::LuksUnlock { .. } => {
                 unreachable!()
             }
         };
 
         match outcome {
-            Ok((side, created_path, undo_action, success_toast)) => {
+            Ok((created_path, undo_action, success_toast)) => {
                 self.undo_history.push(undo_action);
                 let name = created_path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned());
                 if let Some(tab) = self.active_tab_mut() {
-                    tab.model.pane_mut(side).pending_select_name = name;
+                    tab.model.pane.pending_select_name = name;
                 }
                 self.close_modal(cx);
-                self.refresh_pane(side, window, cx);
+                self.refresh_pane(window, cx);
                 if let Some(msg) = success_toast {
                     self.show_toast(msg, ToastKind::Success, window, cx);
                 }
@@ -298,7 +283,7 @@ impl Workspace {
                     };
                     let tx = self.bg_tx.clone();
                     match kind_for_elev {
-                        TextPromptKind::NewFolder { side, parent } => {
+                        TextPromptKind::NewFolder { parent } => {
                             self.close_modal(cx);
                             tokio_runtime().spawn(async move {
                                 let res = tokio::task::spawn_blocking(move || {
@@ -311,17 +296,12 @@ impl Workspace {
                                     Err(format!("Elevated folder worker failed: {e}"))
                                 });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    side,
                                     result: res,
                                 });
                             });
                             return;
                         }
-                        TextPromptKind::GroupIntoNewFolder {
-                            side,
-                            parent,
-                            sources,
-                        } => {
+                        TextPromptKind::GroupIntoNewFolder { parent, sources } => {
                             self.close_modal(cx);
                             tokio_runtime().spawn(async move {
                                 let res = tokio::task::spawn_blocking(move || {
@@ -352,13 +332,12 @@ impl Workspace {
                                     Err(format!("Elevated folder grouping worker failed: {e}"))
                                 });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    side,
                                     result: res,
                                 });
                             });
                             return;
                         }
-                        TextPromptKind::NewFile { side, parent } => {
+                        TextPromptKind::NewFile { parent } => {
                             self.close_modal(cx);
                             tokio_runtime().spawn(async move {
                                 let res = tokio::task::spawn_blocking(move || {
@@ -371,13 +350,12 @@ impl Workspace {
                                     Err(format!("Elevated file worker failed: {e}"))
                                 });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    side,
                                     result: res,
                                 });
                             });
                             return;
                         }
-                        TextPromptKind::Rename { side, target } => {
+                        TextPromptKind::Rename { target } => {
                             self.close_modal(cx);
                             tokio_runtime().spawn(async move {
                                 let res = tokio::task::spawn_blocking(move || {
@@ -398,7 +376,6 @@ impl Workspace {
                                     Err(format!("Elevated rename worker failed: {e}"))
                                 });
                                 let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    side,
                                     result: res,
                                 });
                             });
@@ -413,13 +390,8 @@ impl Workspace {
         }
     }
 
-    pub fn trash_selected(
-        &mut self,
-        side: PaneSide,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) {
-        let paths = self.selected_local_paths(side);
+    pub fn trash_selected(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+        let paths = self.selected_local_paths();
         if paths.is_empty() {
             return;
         }
@@ -441,23 +413,22 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Recycle Bin worker failed: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: Some(side),
+                refresh: true,
             });
         });
     }
 
-    pub fn prompt_permanent_delete(&mut self, side: PaneSide, cx: &mut Context<Self>) {
-        let paths = self.selected_local_paths(side);
+    pub fn prompt_permanent_delete(&mut self, cx: &mut Context<Self>) {
+        let paths = self.selected_local_paths();
         if paths.is_empty() {
             return;
         }
-        self.active_modal = Some(ActiveModal::ConfirmPermanentDelete { side, paths });
+        self.active_modal = Some(ActiveModal::ConfirmPermanentDelete { paths });
         cx.notify();
     }
 
     pub fn confirm_permanent_delete(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ActiveModal::ConfirmPermanentDelete { side, paths }) = self.active_modal.take()
-        else {
+        let Some(ActiveModal::ConfirmPermanentDelete { paths }) = self.active_modal.take() else {
             return;
         };
         cx.notify();
@@ -472,7 +443,7 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Delete worker failed: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: Some(side),
+                refresh: true,
             });
         });
     }

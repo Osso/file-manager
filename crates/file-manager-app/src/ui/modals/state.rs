@@ -64,7 +64,6 @@ pub enum ActiveModal {
         input: Entity<InputState>,
     },
     ConfirmPermanentDelete {
-        side: PaneSide,
         paths: Vec<PathBuf>,
     },
     OpenWithPicker {
@@ -77,7 +76,7 @@ pub enum ActiveModal {
 
 #[derive(Clone)]
 pub enum ArchivePasswordRetry {
-    BrowsePane(PaneSide),
+    BrowsePane,
     Extract {
         archive_path: PathBuf,
         inner_paths: Vec<String>,
@@ -89,20 +88,16 @@ pub enum ArchivePasswordRetry {
 #[derive(Clone)]
 pub enum TextPromptKind {
     NewFolder {
-        side: PaneSide,
         parent: PathBuf,
     },
     GroupIntoNewFolder {
-        side: PaneSide,
         parent: PathBuf,
         sources: Vec<PathBuf>,
     },
     NewFile {
-        side: PaneSide,
         parent: PathBuf,
     },
     Rename {
-        side: PaneSide,
         target: PathBuf,
     },
     ArchivePassword {

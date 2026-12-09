@@ -3,19 +3,14 @@
 use super::*;
 
 impl Workspace {
-    // --- Phase 4: Bulk Rename, Command Palette, Checksums, File Locks & Transparent Archives ---
+    // --- Bulk Rename, Command Palette & Transparent Archives ---
 
-    pub fn open_bulk_rename_for_pane(
-        &mut self,
-        side: PaneSide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let mut sources = self.selected_local_paths(side);
+    pub fn open_bulk_rename_for_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut sources = self.selected_local_paths();
         if sources.is_empty()
             && let Some(tab) = self.active_tab()
         {
-            let pane = tab.model.pane(side);
+            let pane = &tab.model.pane;
             sources = pane
                 .filtered_indices
                 .iter()
@@ -77,7 +72,6 @@ impl Workspace {
 
         self.bulk_rename_subs = subs;
         self.bulk_rename = Some(BulkRenameState {
-            side,
             sources,
             find_input,
             replace_input,
@@ -161,10 +155,10 @@ impl Workspace {
     }
 
     pub fn apply_bulk_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((side, rows, has_regex_err)) = self
+        let Some((rows, has_regex_err)) = self
             .bulk_rename
             .as_ref()
-            .map(|br| (br.side, br.preview_rows.clone(), br.regex_error.is_some()))
+            .map(|br| (br.preview_rows.clone(), br.regex_error.is_some()))
         else {
             return;
         };
@@ -179,7 +173,7 @@ impl Workspace {
                 };
                 self.undo_history.push(undo_action);
                 self.close_bulk_rename(window, cx);
-                self.refresh_pane(side, window, cx);
+                self.refresh_pane(window, cx);
                 self.show_toast(
                     format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
                     ToastKind::Success,

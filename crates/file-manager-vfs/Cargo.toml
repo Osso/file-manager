@@ -4,14 +4,12 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "Virtual File System layer for File Manager (local directories, Home, archives, checksums, hybrid search, background folder sizes)"
+description = "Virtual File System layer for File Manager (local directories, archives, hybrid search, background folder sizes)"
 
 [dependencies]
 flate2.workspace = true
-md-5.workspace = true
 rayon.workspace = true
 sevenz-rust.workspace = true
-sha2.workspace = true
 tar.workspace = true
 file-manager-core = { path = "../file-manager-core" }
 file-manager-mft = { path = "../file-manager-mft" }

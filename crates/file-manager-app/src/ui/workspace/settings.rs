@@ -17,26 +17,9 @@ impl Workspace {
         }
     }
 
-    pub fn refresh_volumes(&mut self, cx: &mut Context<Self>) {
-        self.volumes = list_volumes();
-        self.locked_luks_volumes = list_locked_luks_volumes();
-        self.known_folders = list_known_folders();
-        self.wsl_distros = list_wsl_distros();
-        cx.notify();
-    }
-
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.settings.show_sidebar = !self.settings.show_sidebar;
         let _ = self.settings.save();
-        cx.notify();
-    }
-
-    pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
-        self.settings.show_inspector = !self.settings.show_inspector;
-        let _ = self.settings.save();
-        if self.settings.show_inspector {
-            self.sync_preview_for_selection(cx);
-        }
         cx.notify();
     }
 
@@ -126,7 +109,7 @@ impl Workspace {
         apply_theme(p, &self.settings, cx);
         apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         self.broadcast_appearance_sync(cx);
-        if self.settings.show_inspector || self.quicklook_open {
+        if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
         }
@@ -289,7 +272,7 @@ impl Workspace {
         }
         self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
         self.gtk_bookmarks = list_gtk_bookmarks();
-        if self.settings.show_inspector || self.quicklook_open {
+        if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
         }
@@ -437,12 +420,6 @@ impl Workspace {
             let _ = self.settings.save();
             cx.notify();
         }
-    }
-
-    pub fn toggle_show_brand_title(&mut self, cx: &mut Context<Self>) {
-        self.settings.show_brand_title = !self.settings.show_brand_title;
-        let _ = self.settings.save();
-        cx.notify();
     }
 
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {

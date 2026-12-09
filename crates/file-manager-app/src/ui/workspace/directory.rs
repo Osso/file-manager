@@ -6,23 +6,18 @@ impl Workspace {
     pub(super) fn refresh_panes_showing(&mut self, dir: &Path, cx: &mut Context<Self>) {
         let mut to_reload = Vec::new();
         for tab in &self.tabs {
-            for side in [PaneSide::Left, PaneSide::Right] {
-                if side == PaneSide::Right && !tab.model.split_enabled {
-                    continue;
-                }
-                if tab
-                    .model
-                    .pane(side)
-                    .location
-                    .as_local_path()
-                    .is_some_and(|p| paths_same(p, dir))
-                {
-                    to_reload.push((tab.model.id, side));
-                }
+            if tab
+                .model
+                .pane
+                .location
+                .as_local_path()
+                .is_some_and(|p| paths_same(p, dir))
+            {
+                to_reload.push(tab.model.id);
             }
         }
-        for (tab_id, side) in to_reload {
-            self.reload_pane_by_id(tab_id, side, cx);
+        for tab_id in to_reload {
+            self.reload_pane_by_id(tab_id, cx);
         }
     }
 
@@ -31,37 +26,25 @@ impl Workspace {
             return;
         };
         let tab_id = tab.model.id;
-        let is_split = tab.model.split_enabled;
-        self.reload_pane_by_id(tab_id, PaneSide::Left, cx);
-        if is_split {
-            self.reload_pane_by_id(tab_id, PaneSide::Right, cx);
-        }
+        self.reload_pane_by_id(tab_id, cx);
     }
 
-    pub(super) fn reload_pane_by_id(
-        &mut self,
-        tab_id: Uuid,
-        side: PaneSide,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn reload_pane_by_id(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
         self.entry_double_click.reset();
-        if let Some(prev_cancel) = self.folder_size_cancels.remove(&(tab_id, side)) {
+        if let Some(prev_cancel) = self.folder_size_cancels.remove(&tab_id) {
             prev_cancel.store(true, Ordering::Relaxed);
         }
         let use_mft = self.settings.use_mft_service;
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        let pane = tab.model.pane_mut(side);
+        let pane = &mut tab.model.pane;
         pane.load_generation = pane.load_generation.wrapping_add(1);
         let generation = pane.load_generation;
         let location = pane.location.clone();
         let sort = pane.sort;
 
-        if matches!(
-            location,
-            Location::Home | Location::DiskAnalyzer | Location::Trash
-        ) {
+        if matches!(location, Location::DiskAnalyzer | Location::Trash) {
             pane.entries.clear();
             pane.filtered_indices.clear();
             pane.details_rows.clear();
@@ -97,7 +80,6 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Directory task panicked: {e}")));
             let _ = tx.unbounded_send(BgEvent::DirectoryLoaded {
                 tab_id,
-                side,
                 generation,
                 sort,
                 result,
@@ -122,11 +104,10 @@ impl Workspace {
     pub(super) fn spawn_folder_size_calculation(
         &mut self,
         tab_id: Uuid,
-        side: PaneSide,
         generation: u64,
         folders: Vec<PathBuf>,
     ) {
-        if let Some(prev) = self.folder_size_cancels.remove(&(tab_id, side)) {
+        if let Some(prev) = self.folder_size_cancels.remove(&tab_id) {
             prev.store(true, Ordering::Relaxed);
         }
         let now = Instant::now();
@@ -140,8 +121,7 @@ impl Workspace {
         });
 
         let cancel = Arc::new(AtomicBool::new(false));
-        self.folder_size_cancels
-            .insert((tab_id, side), Arc::clone(&cancel));
+        self.folder_size_cancels.insert(tab_id, Arc::clone(&cancel));
         let use_mft = self.settings.use_mft_service && !force_disk;
         let tx = self.bg_tx.clone();
 
@@ -154,7 +134,6 @@ impl Workspace {
             if !sizes.is_empty() {
                 let _ = tx.unbounded_send(BgEvent::FolderSizesReady {
                     tab_id,
-                    side,
                     generation,
                     sizes,
                 });
@@ -168,14 +147,14 @@ impl Workspace {
         });
     }
 
-    pub(super) fn rebind_watcher(&mut self, tab_id: Uuid, side: PaneSide) {
+    pub(super) fn rebind_watcher(&mut self, tab_id: Uuid) {
         let tx = self.bg_tx.clone();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        let pane = tab.model.pane(side);
+        let pane = &mut tab.model.pane;
         let dir_opt = pane.location.as_local_path().map(|p| p.to_path_buf());
-        let ui = tab.pane_ui_mut(side);
+        let ui = &mut tab.ui;
         ui.watcher = None;
         let Some(dir) = dir_opt else {
             return;
@@ -184,7 +163,6 @@ impl Workspace {
             && let Ok(watcher) = DirectoryWatcher::start(dir, move |ev| {
                 let _ = tx.unbounded_send(BgEvent::DirectoryChanged {
                     tab_id,
-                    side,
                     directory: ev.directory,
                 });
             })
