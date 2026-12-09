@@ -29,30 +29,21 @@ pub(super) fn render_video_player_body(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let progress = if video.duration_secs > 0.0 {
-        (video.position_secs / video.duration_secs).clamp(0.0, 1.0) as f32
-    } else {
-        0.0
-    };
-    let pos_label: SharedString = format_media_time(video.position_secs).into();
-    let dur_label: SharedString = format_media_time(video.duration_secs).into();
-    let bounds_cell = video.seek_bar_bounds.clone();
-    let volume_bounds_cell = video.volume_bar_bounds.clone();
-    let effective_vol: u8 = if video.muted {
-        0
-    } else {
-        video.volume.min(100)
-    };
-    let vol_progress: f32 = effective_vol as f32 / 100.0;
-    let vol_icon = if effective_vol == 0 {
-        LucideIcon::VolumeX
-    } else if effective_vol < 50 {
-        LucideIcon::Volume1
-    } else {
-        LucideIcon::Volume2
-    };
-    let vol_label: SharedString = format!("{effective_vol}%").into();
+    v_flex()
+        .flex_1()
+        .size_full()
+        .bg(solid(p.bg_base))
+        .child(render_video_stage(video, fallback_payload, p, cx))
+        .child(render_video_transport(video, p, cx))
+}
 
+/// The current frame (or the thumbnail until the first frame); a click toggles play / pause.
+fn render_video_stage(
+    video: &VideoPlaybackState,
+    fallback_payload: &PreviewPayload,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     let stage_content = if let Some(frame) = video.frame.as_ref() {
         img(frame.clone())
             .max_w_full()
@@ -73,157 +64,182 @@ pub(super) fn render_video_player_body(
             .into_any_element()
     };
 
-    v_flex()
+    div()
+        .id("ql-video-stage")
         .flex_1()
-        .size_full()
-        .bg(solid(p.bg_base))
-        // Video frame canvas (click anywhere on video to play/pause)
+        .min_h_0()
+        .w_full()
+        .p_3()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.video_toggle_play(cx);
+            }),
+        )
+        .child(stage_content)
+}
+
+/// Play / pause, position, seek bar, duration and the volume control.
+fn render_video_transport(
+    video: &VideoPlaybackState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let progress = if video.duration_secs > 0.0 {
+        (video.position_secs / video.duration_secs).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let pos_label: SharedString = format_media_time(video.position_secs).into();
+    let dur_label: SharedString = format_media_time(video.duration_secs).into();
+    let bounds_cell = video.seek_bar_bounds.clone();
+    h_flex()
+        .w_full()
+        .h(px(44.))
+        .px_3p5()
+        .gap_3()
+        .flex_shrink_0()
+        .items_center()
+        .bg(solid(p.bg_elevated))
+        .border_t_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            Button::new("ql-video-play-toggle")
+                .with_size(Size::XSmall)
+                .ghost()
+                .icon(if video.playing {
+                    LucideIcon::Pause
+                } else {
+                    LucideIcon::Play
+                })
+                .tooltip(if video.playing {
+                    "Pause (K)"
+                } else {
+                    "Play (K)"
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.video_toggle_play(cx);
+                })),
+        )
         .child(
             div()
-                .id("ql-video-stage")
+                .flex_shrink_0()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(12.5))
+                .text_color(solid(p.text_secondary))
+                .child(pos_label),
+        )
+        .child(
+            div()
+                .id("ql-video-seek-bar")
                 .flex_1()
-                .min_h_0()
-                .w_full()
-                .p_3()
+                .h(px(24.))
+                .relative()
                 .flex()
                 .items_center()
-                .justify_center()
                 .cursor_pointer()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.video_toggle_play(cx);
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.video_seek_to_position(ev.position.x, true, cx);
                     }),
                 )
-                .child(stage_content),
+                .children(slider_track(progress, 12., bounds_cell, p)),
         )
-        // Flat video transport & seek bar (shown ONLY for videos, never for GIFs)
         .child(
-            h_flex()
-                .w_full()
-                .h(px(44.))
-                .px_3p5()
-                .gap_3()
+            div()
                 .flex_shrink_0()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(12.5))
+                .text_color(solid(p.text_muted))
+                .child(dur_label),
+        )
+        .child(render_video_volume(video, p, cx))
+}
+
+/// Mute button, volume bar and percentage; scrolling over it steps the volume by 5.
+fn render_video_volume(
+    video: &VideoPlaybackState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let volume_bounds_cell = video.volume_bar_bounds.clone();
+    let effective_vol: u8 = if video.muted {
+        0
+    } else {
+        video.volume.min(100)
+    };
+    let vol_progress: f32 = effective_vol as f32 / 100.0;
+    let vol_icon = if effective_vol == 0 {
+        LucideIcon::VolumeX
+    } else if effective_vol < 50 {
+        LucideIcon::Volume1
+    } else {
+        LucideIcon::Volume2
+    };
+    let vol_label: SharedString = format!("{effective_vol}%").into();
+
+    h_flex()
+        .id("ql-video-volume-control")
+        .flex_shrink_0()
+        .items_center()
+        .gap_1p5()
+        .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+            cx.stop_propagation();
+            let dy = match ev.delta {
+                ScrollDelta::Lines(pt) => pt.y,
+                ScrollDelta::Pixels(pt) => f32::from(pt.y) / 20.0,
+            };
+            if dy.abs() > 0.001 {
+                let step = if dy > 0.0 { 5 } else { -5 };
+                this.video_adjust_volume_step(step, cx);
+            }
+        }))
+        .child(
+            Button::new("ql-video-mute-toggle")
+                .with_size(Size::XSmall)
+                .ghost()
+                .icon(vol_icon)
+                .tooltip(if effective_vol == 0 {
+                    "Unmute (M) • Scroll to adjust volume"
+                } else {
+                    "Mute (M) • Scroll to adjust volume"
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.video_toggle_mute(cx);
+                })),
+        )
+        .child(
+            div()
+                .id("ql-video-volume-bar")
+                .w(px(76.))
+                .h(px(24.))
+                .relative()
+                .flex()
                 .items_center()
-                .bg(solid(p.bg_elevated))
-                .border_t_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    Button::new("ql-video-play-toggle")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(if video.playing {
-                            LucideIcon::Pause
-                        } else {
-                            LucideIcon::Play
-                        })
-                        .tooltip(if video.playing {
-                            "Pause (K)"
-                        } else {
-                            "Play (K)"
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.video_toggle_play(cx);
-                        })),
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.video_set_volume_from_position(ev.position.x, true, cx);
+                    }),
                 )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.5))
-                        .text_color(solid(p.text_secondary))
-                        .child(pos_label),
-                )
-                .child(
-                    div()
-                        .id("ql-video-seek-bar")
-                        .flex_1()
-                        .h(px(24.))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.video_seek_to_position(ev.position.x, true, cx);
-                            }),
-                        )
-                        .children(slider_track(progress, 12., bounds_cell, p)),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_size(px(12.5))
-                        .text_color(solid(p.text_muted))
-                        .child(dur_label),
-                )
-                .child(
-                    h_flex()
-                        .id("ql-video-volume-control")
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_1p5()
-                        .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
-                            cx.stop_propagation();
-                            let dy = match ev.delta {
-                                ScrollDelta::Lines(pt) => pt.y,
-                                ScrollDelta::Pixels(pt) => f32::from(pt.y) / 20.0,
-                            };
-                            if dy.abs() > 0.001 {
-                                let step = if dy > 0.0 { 5 } else { -5 };
-                                this.video_adjust_volume_step(step, cx);
-                            }
-                        }))
-                        .child(
-                            Button::new("ql-video-mute-toggle")
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(vol_icon)
-                                .tooltip(if effective_vol == 0 {
-                                    "Unmute (M) • Scroll to adjust volume"
-                                } else {
-                                    "Mute (M) • Scroll to adjust volume"
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.video_toggle_mute(cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .id("ql-video-volume-bar")
-                                .w(px(76.))
-                                .h(px(24.))
-                                .relative()
-                                .flex()
-                                .items_center()
-                                .cursor_pointer()
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        this.video_set_volume_from_position(
-                                            ev.position.x,
-                                            true,
-                                            cx,
-                                        );
-                                    }),
-                                )
-                                .children(slider_track(vol_progress, 10., volume_bounds_cell, p)),
-                        )
-                        .child(
-                            div()
-                                .w(px(30.))
-                                .text_right()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_size(px(11.5))
-                                .text_color(solid(p.text_muted))
-                                .child(vol_label),
-                        ),
-                ),
+                .children(slider_track(vol_progress, 10., volume_bounds_cell, p)),
+        )
+        .child(
+            div()
+                .w(px(30.))
+                .text_right()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(11.5))
+                .text_color(solid(p.text_muted))
+                .child(vol_label),
         )
 }
 
