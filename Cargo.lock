@@ -1693,7 +1693,6 @@ dependencies = [
  "gpui-kit",
  "image",
  "pi-theme",
- "raw-window-handle",
  "smallvec",
  "tauri-winres",
  "tokio",

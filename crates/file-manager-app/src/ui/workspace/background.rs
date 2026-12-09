@@ -167,9 +167,6 @@ impl Workspace {
                 generation,
                 outcome,
             } => self.apply_global_search_result(generation, outcome, window, cx),
-            BgEvent::NativeDrop(drop_ev) => {
-                self.handle_native_drop_event(drop_ev, window, cx);
-            }
             BgEvent::DiskScan { generation, event } => {
                 self.apply_disk_scan_event(generation, event, window, cx)
             }
@@ -566,7 +563,6 @@ impl Workspace {
             TransferStatus::Completed | TransferStatus::Cancelled
         );
         let mut job_sources: Vec<PathBuf> = Vec::new();
-        let mut stage_to_clean: Option<PathBuf> = None;
         if let Some(job) = self
             .transfers
             .iter_mut()
@@ -574,9 +570,7 @@ impl Workspace {
         {
             job.snapshot = snapshot;
             job_sources = job.sources.clone();
-            stage_to_clean = job.cleanup_stage_dir.take();
         }
-        Self::cleanup_stage_dir_async(stage_to_clean);
         if let Some(undo) = undo_action {
             self.undo_history.push(undo);
         }

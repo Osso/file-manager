@@ -3,6 +3,17 @@
 use super::*;
 
 impl Workspace {
+    /// An internal or external drag has started; preserve the multi-selection instead of
+    /// collapsing to the clicked row on mouse-up.
+    pub(super) fn handle_entries_drag_move(
+        &mut self,
+        _ev: &DragMoveEvent<DraggedEntries>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) {
+        self.pending_collapse_selection = None;
+    }
+
     pub fn handle_entry_left_click(
         &mut self,
         vis_idx: usize,
@@ -414,7 +425,6 @@ impl Workspace {
         self.entry_claimed_mouse_down = false;
         if let Some((col_tab_id, col_idx)) = self.pending_collapse_selection.take()
             && !cx.has_active_drag()
-            && !self.external_ole_drag_active
         {
             let collapsed = if let Some(tab) = self.active_tab_mut()
                 && tab.model.id == col_tab_id

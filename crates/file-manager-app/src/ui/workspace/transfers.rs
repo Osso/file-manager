@@ -7,19 +7,6 @@ impl Workspace {
         self.cut_paths.contains(path)
     }
 
-    pub(super) fn cleanup_stage_dir_async(stage_dir: Option<PathBuf>) {
-        if let Some(dir) = stage_dir {
-            tokio_runtime().spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let _ = std::fs::remove_dir_all(&dir);
-                })
-                .await;
-            });
-        }
-    }
-
-    // --- Phase 2: Clipboard (CF_HDROP), Drag & Drop, Transfer Queue, Conflicts, Undo/Redo, QuickLook ---
-
     pub fn copy_or_cut_selected(
         &mut self,
         is_cut: bool,
@@ -115,20 +102,8 @@ impl Workspace {
         dest_dir: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        self.enqueue_transfer_with_cleanup(kind, sources, dest_dir, None, cx);
-    }
-
-    pub(super) fn enqueue_transfer_with_cleanup(
-        &mut self,
-        kind: TransferKind,
-        sources: Vec<PathBuf>,
-        dest_dir: PathBuf,
-        cleanup_stage_dir: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
         let sources = filter_effective_transfer_sources(kind, sources, &dest_dir, false);
         if sources.is_empty() {
-            Self::cleanup_stage_dir_async(cleanup_stage_dir);
             return;
         }
         let (xfer_tx, mut xfer_rx) = unbounded::<TransferEvent>();
@@ -161,7 +136,6 @@ impl Workspace {
             },
             control,
             sources,
-            cleanup_stage_dir,
         });
 
         let bg_tx = self.bg_tx.clone();
@@ -433,53 +407,6 @@ pub(super) fn filter_effective_transfer_sources(
         .collect()
 }
 
-/// Resolves the transfer kind and effective source paths for an incoming native OLE drop.
-///
-/// Guarantees that dragging a file out of File Manager (e.g. over Chrome) and bringing it back to
-/// drop onto its own folder never duplicates the file unless `Ctrl` is explicitly held, while
-/// still allowing drops into subfolders and WinRAR/7-Zip extracts.
-pub(super) fn resolve_native_drop_transfer(
-    sources: Vec<PathBuf>,
-    dest_dir: &Path,
-    from_self_drag: bool,
-    ctrl_held: bool,
-    has_stage_dir: bool,
-) -> Option<(TransferKind, Vec<PathBuf>)> {
-    if sources.is_empty() {
-        return None;
-    }
-    let kind = if from_self_drag && !has_stage_dir {
-        if ctrl_held || !same_volume(&sources[0], dest_dir) {
-            TransferKind::Copy
-        } else {
-            TransferKind::Move
-        }
-    } else {
-        TransferKind::Copy
-    };
-
-    let filtered: Vec<PathBuf> = if !has_stage_dir && !ctrl_held {
-        sources
-            .into_iter()
-            .filter(|src| {
-                let Some(name) = src.file_name() else {
-                    return false;
-                };
-                !paths_same(src, &dest_dir.join(name))
-            })
-            .collect()
-    } else {
-        sources
-    };
-
-    let effective = filter_effective_transfer_sources(kind, filtered, dest_dir, true);
-    if effective.is_empty() {
-        None
-    } else {
-        Some((kind, effective))
-    }
-}
-
 /// Returns `true` when dropping `sources` into `dest_dir` via internal drag-and-drop
 /// would actually move or copy at least one item.
 pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bool {
@@ -503,16 +430,11 @@ pub(super) fn quote_path_for_clipboard(raw: &str) -> String {
     }
 }
 
-/// Formats one or more local paths wrapped in double quotes (CRLF-separated on Windows).
+/// Formats one or more local paths wrapped in double quotes, one per line.
 pub(super) fn format_quoted_paths_for_clipboard(paths: &[PathBuf]) -> String {
-    let sep = if cfg!(target_os = "windows") {
-        "\r\n"
-    } else {
-        "\n"
-    };
     paths
         .iter()
         .map(|p| quote_path_for_clipboard(&p.display().to_string()))
         .collect::<Vec<_>>()
-        .join(sep)
+        .join("\n")
 }

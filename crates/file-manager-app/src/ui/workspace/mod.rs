@@ -13,7 +13,6 @@ mod file_picker;
 mod keyboard;
 mod layout;
 mod lifecycle;
-mod native_drop;
 mod navigation;
 mod notifications;
 mod quicklook;
@@ -31,7 +30,6 @@ mod transfers;
 use transfers::is_same_or_descendant_path;
 pub use transfers::is_valid_internal_drop_target;
 use transfers::paths_same;
-use transfers::resolve_native_drop_transfer;
 
 #[path = "../columns.rs"]
 pub(crate) mod columns;
@@ -59,16 +57,15 @@ use file_manager_ops::{
 };
 use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
-    LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry, VideoNotify,
-    VideoPlayerHandle, VideoStartOptions, create_hardlink, create_symlink,
-    delete_permanently_batch, discover_directory_scripts, elevated_new_item, elevated_rename_item,
-    empty_trash, get_clipboard_files, install_native_drop_target, is_access_denied_message,
-    is_elevated, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
-    list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes,
-    list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
+    LockedLuksVolume, ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle, VideoStartOptions,
+    create_hardlink, create_symlink, delete_permanently_batch, discover_directory_scripts,
+    elevated_new_item, elevated_rename_item, empty_trash, get_clipboard_files,
+    is_access_denied_message, is_elevated, launch_with_desktop_app, list_gtk_bookmarks,
+    list_known_folders, list_locked_luks_volumes, list_open_with_apps, list_trash_items,
+    list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
     pick_folder_dialog, purge_trash_items, restore_all_trash_items, restore_trash_items,
     reveal_in_file_manager, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
+    spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
@@ -95,7 +92,6 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use uuid::Uuid;
 
 use crate::preview::{
@@ -303,7 +299,6 @@ enum BgEvent {
         permanent: bool,
         result: Result<(), String>,
     },
-    NativeDrop(NativeDropEvent),
 }
 
 #[derive(Clone, Copy)]
@@ -346,7 +341,6 @@ pub struct TransferJobState {
     pub snapshot: TransferSnapshot,
     pub control: Arc<TransferControl>,
     pub sources: Vec<PathBuf>,
-    pub cleanup_stage_dir: Option<PathBuf>,
 }
 
 /// UI-bound state for a single explorer pane.
@@ -496,7 +490,6 @@ pub struct Workspace {
     command_palette_subs: Vec<Subscription>,
     folder_size_cache: HashMap<PathBuf, u64>,
     folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
-    pub native_drop_hover: bool,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
     pub preview_payload: PreviewPayload,
@@ -506,7 +499,6 @@ pub struct Workspace {
     pub video_playback: Option<VideoPlaybackState>,
     video_generation: u64,
     stale_gpu_images: Vec<Arc<RenderImage>>,
-    external_ole_drag_active: bool,
     _window_bounds_sub: Subscription,
     pub transfers: Vec<TransferJobState>,
     pub conflict_queue: VecDeque<ConflictPrompt>,
@@ -681,7 +673,6 @@ impl Workspace {
             command_palette_subs: Vec::new(),
             folder_size_cache: HashMap::new(),
             folder_size_cancels: HashMap::new(),
-            native_drop_hover: false,
             quicklook_open: false,
             preview_location: None,
             preview_payload: PreviewPayload::Loading,
@@ -691,7 +682,6 @@ impl Workspace {
             video_playback: None,
             video_generation: 0,
             stale_gpu_images: Vec::new(),
-            external_ole_drag_active: false,
             _window_bounds_sub: window_bounds_sub,
             transfers: Vec::new(),
             conflict_queue: VecDeque::new(),
@@ -745,14 +735,6 @@ impl Workspace {
             ws.open_tab_with_selection(loc, pending_select, window, cx);
         } else if !restored {
             ws.open_tab_with_selection(Location::home(), None, window, cx);
-        }
-        if let Ok(wh) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::Win32(win32) = wh.as_raw()
-        {
-            let drop_tx = ws.bg_tx.clone();
-            let _ = install_native_drop_target(win32.hwnd.get(), move |ev| {
-                let _ = drop_tx.unbounded_send(BgEvent::NativeDrop(ev));
-            });
         }
 
         ws.focus_initial_target(window, cx);

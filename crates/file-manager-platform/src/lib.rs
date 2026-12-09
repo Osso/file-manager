@@ -6,8 +6,6 @@ pub mod elevated_fs;
 pub mod elevation;
 pub mod launch;
 pub mod linux_desktop;
-pub mod ole_drag;
-pub mod ole_drop;
 pub mod pdf_render;
 pub mod scripts;
 pub mod shell_worker;
@@ -34,8 +32,6 @@ pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
     set_linux_icon_theme,
 };
-pub use ole_drag::{NativeDragOutcome, start_native_file_drag};
-pub use ole_drop::{NativeDropEvent, install_native_drop_target};
 pub use pdf_render::{
     RenderedPdfPage, fit_pdf_dimensions, render_pdf_page_from_bytes, render_pdf_page_from_path,
 };

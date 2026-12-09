@@ -27,7 +27,6 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
     };
     let row_count = total.div_ceil(cols);
     let list_id = "grid-list";
-    let native_drop_active = ws.native_drop_hover && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -38,9 +37,6 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         .size_full()
         .bg(p.canvas_bg())
         .overflow_hidden()
-        .when(native_drop_active, |el| {
-            el.border_1().border_color(solid(p.accent_primary))
-        })
         .drag_over::<DraggedEntries>(move |style, drag, _, _| {
             if pane_dir_drag
                 .as_ref()

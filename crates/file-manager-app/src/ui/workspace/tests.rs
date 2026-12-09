@@ -11,47 +11,6 @@ use super::transfers::quote_path_for_clipboard;
 use super::*;
 
 #[test]
-fn native_drop_never_duplicates_file_dragged_back_into_same_folder() {
-    #[cfg(target_os = "windows")]
-    let dir = PathBuf::from(r"C:\Photos");
-    #[cfg(not(target_os = "windows"))]
-    let dir = PathBuf::from("/home/demo/Photos");
-    let img = dir.join("20260912_175648.jpg");
-    let sub = dir.join("Subfolder");
-
-    // Dragged out of File Manager (e.g. toward Chrome) and dropped back into the same folder:
-    // must be a complete no-op instead of creating `... (2).jpg`.
-    assert_eq!(
-        resolve_native_drop_transfer(vec![img.clone()], &dir, true, false, false),
-        None
-    );
-    // Same-folder drop from another window without Ctrl: also a no-op.
-    assert_eq!(
-        resolve_native_drop_transfer(vec![img.clone()], &dir, false, false, false),
-        None
-    );
-    // Explicit Ctrl+Drag copy into same folder is allowed.
-    assert_eq!(
-        resolve_native_drop_transfer(vec![img.clone()], &dir, true, true, false),
-        Some((TransferKind::Copy, vec![img.clone()]))
-    );
-    // Dropping self-drag into a subfolder on the same drive moves it.
-    assert_eq!(
-        resolve_native_drop_transfer(vec![img.clone()], &sub, true, false, false),
-        Some((TransferKind::Move, vec![img.clone()]))
-    );
-    // Dropping self-drag onto another Windows drive copies it.
-    #[cfg(target_os = "windows")]
-    {
-        let other_drive = PathBuf::from(r"D:\Backup");
-        assert_eq!(
-            resolve_native_drop_transfer(vec![img.clone()], &other_drive, true, false, false),
-            Some((TransferKind::Copy, vec![img]))
-        );
-    }
-}
-
-#[test]
 fn marquee_selects_items_dragging_upward_in_details_and_grid() {
     // Dragging upward from empty area below 5 Details rows (32px each, total 160px) up to row 2 (y=70).
     let hits = compute_marquee_hits(
