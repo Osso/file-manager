@@ -1,10 +1,10 @@
+use std::fs::Metadata;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use file_manager_core::{EntryFlags, FileEntry, Location, classify_extension};
 
 pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
-    use std::time::UNIX_EPOCH;
-
     let read_dir = std::fs::read_dir(dir)
         .map_err(|e| format!("Failed to read directory \"{}\": {e}", dir.display()))?;
     let mut entries = Vec::new();
@@ -16,51 +16,51 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             continue;
         };
-        let is_dir = meta.is_dir();
-        let is_symlink = meta.file_type().is_symlink();
-        let mut flags = EntryFlags::empty();
-        if is_dir {
-            flags |= EntryFlags::IS_DIR;
-        }
-        if is_symlink {
-            flags |= EntryFlags::IS_SYMLINK;
-        }
-        if name.starts_with('.') {
-            flags |= EntryFlags::IS_HIDDEN;
-        }
-        let extension = if is_dir {
-            String::new()
-        } else {
-            extract_extension(&name)
-        };
-        let (kind, type_label) = classify_extension(&extension, is_dir, is_symlink);
-        let modified_secs = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let created_secs = meta
-            .created()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(modified_secs);
-
-        entries.push(FileEntry {
-            location: Location::local(path),
-            name,
-            extension,
-            size: if is_dir { None } else { Some(meta.len()) },
-            modified_secs,
-            created_secs,
-            flags,
-            kind,
-            type_label,
-        });
+        entries.push(entry_from_metadata(&path, name, &meta));
     }
 
     Ok(entries)
+}
+
+/// The listing entry for `path` named `name`, from its `symlink_metadata`. Directory listings
+/// and search results share it so both classify and flag entries the same way.
+pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) -> FileEntry {
+    let is_dir = meta.is_dir();
+    let is_symlink = meta.file_type().is_symlink();
+    let mut flags = EntryFlags::empty();
+    if is_dir {
+        flags |= EntryFlags::IS_DIR;
+    }
+    if is_symlink {
+        flags |= EntryFlags::IS_SYMLINK;
+    }
+    if name.starts_with('.') {
+        flags |= EntryFlags::IS_HIDDEN;
+    }
+    let extension = if is_dir {
+        String::new()
+    } else {
+        extract_extension(&name)
+    };
+    let (kind, type_label) = classify_extension(&extension, is_dir, is_symlink);
+    let modified_secs = unix_secs(meta.modified()).unwrap_or(0);
+    let created_secs = unix_secs(meta.created()).unwrap_or(modified_secs);
+    FileEntry {
+        location: Location::local(path),
+        name,
+        extension,
+        size: if is_dir { None } else { Some(meta.len()) },
+        modified_secs,
+        created_secs,
+        flags,
+        kind,
+        type_label,
+    }
+}
+
+fn unix_secs(time: std::io::Result<SystemTime>) -> Option<i64> {
+    let since_epoch = time.ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(since_epoch.as_secs() as i64)
 }
 
 fn extract_extension(name: &str) -> String {

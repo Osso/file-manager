@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::Instant;
 
-use file_manager_core::{EntryFlags, FileEntry, Location, SearchScope, classify_extension};
+use file_manager_core::{FileEntry, SearchScope};
 use rayon::prelude::*;
 
+use crate::local::entry_from_metadata;
 use crate::query::{ParsedQuery, QueryCandidate, parse_query};
 
 /// Result batch of one search.
@@ -186,48 +187,8 @@ impl Walker<'_> {
             return;
         }
 
-        let is_symlink = meta.file_type().is_symlink();
-        let mut flags = EntryFlags::empty();
-        if is_dir {
-            flags |= EntryFlags::IS_DIR;
-        }
-        if is_symlink {
-            flags |= EntryFlags::IS_SYMLINK;
-        }
-
-        let extension = if is_dir {
-            String::new()
-        } else {
-            name.rsplit_once('.')
-                .map(|(_, e)| e.to_ascii_lowercase())
-                .unwrap_or_default()
-        };
-        let (kind, type_label) = classify_extension(&extension, is_dir, is_symlink);
-        let modified_secs = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let created_secs = meta
-            .created()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(modified_secs);
-
         let rank = query.relevance_rank(&name_lower, is_dir);
-        let entry = FileEntry {
-            name: name.into_owned(),
-            extension,
-            location: Location::local(path),
-            size: if is_dir { None } else { Some(size) },
-            modified_secs,
-            created_secs,
-            flags,
-            kind,
-            type_label,
-        };
+        let entry = entry_from_metadata(path, name.into_owned(), meta);
 
         if let Ok(mut guard) = self.matches.lock()
             && guard.len() < self.collect_cap
@@ -267,6 +228,32 @@ mod tests {
 
         assert_eq!(res.entries.len(), 1);
         assert_eq!(res.entries[0].name, "alpha.rs");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_hits_match_directory_listing_entries() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_same_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".bashrc"), b"x").unwrap();
+        std::fs::write(root.join("Bash.TXT"), b"yy").unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let mut hits = execute_search("bash", &SearchScope::Folder(root.clone()), 100, &cancel)
+            .unwrap()
+            .entries;
+        let mut listed = crate::local::list_local_dir(&root).unwrap();
+        hits.sort_by(|a, b| a.name.cmp(&b.name));
+        listed.sort_by(|a, b| a.name.cmp(&b.name));
+
+        // A dotfile is hidden and has no extension, in search results as in the folder view.
+        assert_eq!(hits, listed);
+        assert!(hits[0].is_hidden());
+        assert_eq!(hits[0].extension, "");
+        assert_eq!(hits[1].extension, "txt");
 
         let _ = std::fs::remove_dir_all(&root);
     }
