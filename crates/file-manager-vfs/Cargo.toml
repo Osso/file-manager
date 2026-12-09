@@ -7,6 +7,7 @@ license.workspace = true
 description = "Virtual File System layer for File Manager (local directories, archives, search, background folder sizes)"
 
 [dependencies]
+chrono.workspace = true
 flate2.workspace = true
 rayon.workspace = true
 regex.workspace = true

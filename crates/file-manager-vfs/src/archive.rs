@@ -9,6 +9,8 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+
+use chrono::{Local, NaiveDate, TimeZone as _};
 use std::time::UNIX_EPOCH;
 
 use file_manager_core::{
@@ -530,26 +532,14 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     Ok(out)
 }
 
+/// ZIP (DOS) timestamps are local wall-clock time with no zone.
 fn zip_datetime_to_unix(dt: zip::DateTime) -> Option<i64> {
-    let y = i64::from(dt.year());
-    let m = i64::from(dt.month());
-    let d = i64::from(dt.day());
-    let days = days_from_civil(y, m, d);
-    let secs = days * 86_400
-        + i64::from(dt.hour()) * 3_600
-        + i64::from(dt.minute()) * 60
-        + i64::from(dt.second());
-    Some(secs)
-}
-
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = year - i64::from(month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    let naive = NaiveDate::from_ymd_opt(dt.year().into(), dt.month().into(), dt.day().into())?
+        .and_hms_opt(dt.hour().into(), dt.minute().into(), dt.second().into())?;
+    Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .map(|t| t.timestamp())
 }
 
 fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> {
@@ -745,6 +735,15 @@ fn safe_join(dest_dir: &Path, rel_posix: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zip_times_are_read_as_local_time() {
+        // SAFETY: the only test in this crate that reads or writes TZ.
+        unsafe { std::env::set_var("TZ", "America/Chicago") };
+        let dt = zip::DateTime::from_date_and_time(2026, 12, 9, 14, 0, 0).unwrap();
+        // 2026-12-09 14:00 CST.
+        assert_eq!(zip_datetime_to_unix(dt), Some(1_796_846_400));
+    }
 
     #[test]
     fn compresses_browses_reads_and_extracts_zip_archive() {

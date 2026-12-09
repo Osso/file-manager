@@ -1752,6 +1752,7 @@ dependencies = [
 name = "file-manager-vfs"
 version = "1.0.0"
 dependencies = [
+ "chrono",
  "file-manager-core",
  "flate2",
  "rayon",
