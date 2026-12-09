@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{App, StyleRefinement};
 
 /// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
@@ -19,10 +20,10 @@ pub struct DraggedArchiveEntries {
     pub label: SharedString,
 }
 
-pub(super) struct DragBadgeView {
-    pub(super) label: SharedString,
-    pub(super) palette: Palette,
-    pub(super) cursor_offset: Point<Pixels>,
+struct DragBadgeView {
+    label: SharedString,
+    palette: Palette,
+    cursor_offset: Point<Pixels>,
 }
 
 impl Render for DragBadgeView {
@@ -58,7 +59,83 @@ impl Render for DragBadgeView {
     }
 }
 
-pub(super) fn build_external_drag_payload(drag: &DraggedEntries) -> Option<ExternalDragPayload> {
+/// Makes `el` draggable as `entry`, or as the whole selection when the entry is selected: local
+/// entries drop into folders and other apps, archive members extract into local folders.
+pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
+    el: E,
+    ws: &Workspace,
+    entry: &file_manager_core::FileEntry,
+    palette: Palette,
+) -> E {
+    let badge = move |label: &SharedString, cursor_offset, cx: &mut App| {
+        let label = label.clone();
+        cx.new(|_| DragBadgeView {
+            label,
+            palette,
+            cursor_offset,
+        })
+    };
+    let local_path = entry.location.as_local_path().map(PathBuf::from);
+    let el = match build_drag_payload(ws, local_path.as_ref(), &entry.name) {
+        Some(payload) => {
+            el.on_drag(payload, move |drag, offset, _, cx| {
+                badge(&drag.label, offset, cx)
+            })
+            .external_drag_payload::<DraggedEntries>(|drag, _, _| build_external_drag_payload(drag))
+        }
+        None => el,
+    };
+    match build_archive_drag_payload(ws, entry) {
+        Some(payload) => el.on_drag(payload, move |drag, offset, _, cx| {
+            badge(&drag.label, offset, cx)
+        }),
+        None => el,
+    }
+}
+
+/// Makes `el` accept dropped entries, archive members and external files into `dest`, styled by
+/// `highlight` while an acceptable drag hovers it.
+pub(super) fn folder_drop_target<E: InteractiveElement>(
+    el: E,
+    dest: PathBuf,
+    highlight: impl Fn(StyleRefinement) -> StyleRefinement + Copy + 'static,
+    cx: &Context<Workspace>,
+) -> E {
+    let hover_dest = dest.clone();
+    let entries_dest = dest.clone();
+    let archive_dest = dest.clone();
+    el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
+        if is_valid_internal_drop_target(&drag.paths, &hover_dest) {
+            highlight(style)
+        } else {
+            style
+        }
+    })
+    .drag_over::<DraggedArchiveEntries>(move |style, _, _, _| highlight(style))
+    .drag_over::<ExternalPaths>(move |style, _, _, _| highlight(style))
+    .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
+        cx.stop_propagation();
+        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), false, window, cx);
+    }))
+    .on_drop(
+        cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
+            cx.stop_propagation();
+            this.extract_archive_entries_into(
+                drag.archive_path.clone(),
+                drag.inner_paths.clone(),
+                archive_dest.clone(),
+                window,
+                cx,
+            );
+        }),
+    )
+    .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
+        cx.stop_propagation();
+        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
+    }))
+}
+
+fn build_external_drag_payload(drag: &DraggedEntries) -> Option<ExternalDragPayload> {
     if drag.paths.is_empty() {
         return None;
     }
@@ -66,7 +143,7 @@ pub(super) fn build_external_drag_payload(drag: &DraggedEntries) -> Option<Exter
     Some(ExternalDragPayload::Files(FileDragPaths::new(entries)))
 }
 
-pub(super) fn build_drag_payload(
+fn build_drag_payload(
     ws: &Workspace,
     entry_path: Option<&PathBuf>,
     entry_name: &str,
@@ -86,7 +163,7 @@ pub(super) fn build_drag_payload(
     Some(DraggedEntries { paths, label })
 }
 
-pub(super) fn build_archive_drag_payload(
+fn build_archive_drag_payload(
     ws: &Workspace,
     entry: &file_manager_core::FileEntry,
 ) -> Option<DraggedArchiveEntries> {

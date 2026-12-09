@@ -27,63 +27,19 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
     };
     let row_count = total.div_ceil(cols);
     let list_id = "grid-list";
-    let pane_dir_drag = pane_dir.clone();
-    let pane_dir_has_local = pane_dir.is_some();
-    let pane_dir_int = pane_dir.clone();
-    let pane_dir_ext = pane_dir.clone();
-    let pane_dir_arch = pane_dir;
 
     v_flex()
         .size_full()
         .bg(p.canvas_bg())
         .overflow_hidden()
-        .drag_over::<DraggedEntries>(move |style, drag, _, _| {
-            if pane_dir_drag
-                .as_ref()
-                .is_some_and(|dest| is_valid_internal_drop_target(&drag.paths, dest))
-            {
-                style.border_1().border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
+        .when_some(pane_dir, |el, dir| {
+            folder_drop_target(
+                el,
+                dir,
+                move |style| style.border_1().border_color(solid(p.accent_primary)),
+                cx,
+            )
         })
-        .drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
-            if pane_dir_has_local {
-                style.border_1().border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .drag_over::<ExternalPaths>(move |style, _, _, _| {
-            if pane_dir_has_local {
-                style.border_1().border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
-            if let Some(ref dest) = pane_dir_int {
-                this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
-            }
-        }))
-        .on_drop(
-            cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
-                if let Some(ref dest) = pane_dir_arch {
-                    this.extract_archive_entries_into(
-                        drag.archive_path.clone(),
-                        drag.inner_paths.clone(),
-                        dest.clone(),
-                        window,
-                        cx,
-                    );
-                }
-            }),
-        )
-        .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
-            if let Some(ref dest) = pane_dir_ext {
-                this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
-            }
-        }))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -444,11 +400,7 @@ fn render_grid_tile(
     let name: SharedString = entry.name.clone().into();
     let sub = grid_entry_subtitle(entry, unit);
 
-    let drag_payload = build_drag_payload(ws, local_path.as_ref(), &entry.name);
-    let archive_drag_payload = build_archive_drag_payload(ws, entry);
-    let drop_dir_int = if is_dir { local_path.clone() } else { None };
-    let drop_dir_ext = drop_dir_int.clone();
-    let drop_dir_arch = drop_dir_int.clone();
+    let drop_dir = if is_dir { local_path.clone() } else { None };
 
     let visual = if let Some(render_img) = thumb {
         let (bw, bh) = if is_dir {
@@ -499,66 +451,14 @@ fn render_grid_tile(
                 s.bg(p.card_hover_bg()).border_color(solid(p.border))
             }
         })
-        .when_some(drag_payload, |el, payload| {
-            let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                cx.new(|_| DragBadgeView {
-                    label: drag.label.clone(),
-                    palette: p,
-                    cursor_offset,
-                })
-            });
-            el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
-                build_external_drag_payload(drag)
-            })
-        })
-        .when_some(archive_drag_payload, |el, payload| {
-            el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                cx.new(|_| DragBadgeView {
-                    label: drag.label.clone(),
-                    palette: p,
-                    cursor_offset,
-                })
-            })
-        })
-        .when_some(drop_dir_int, |el, dest| {
-            let dest_hover = dest.clone();
-            el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
-                if is_valid_internal_drop_target(&drag.paths, &dest_hover) {
-                    style.border_color(solid(p.accent_primary))
-                } else {
-                    style
-                }
-            })
-            .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
-                cx.stop_propagation();
-                this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
-            }))
-        })
-        .when_some(drop_dir_arch, |el, dest| {
-            el.drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
-                style.border_color(solid(p.accent_primary))
-            })
-            .on_drop(cx.listener(
-                move |this, drag: &DraggedArchiveEntries, window, cx| {
-                    cx.stop_propagation();
-                    this.extract_archive_entries_into(
-                        drag.archive_path.clone(),
-                        drag.inner_paths.clone(),
-                        dest.clone(),
-                        window,
-                        cx,
-                    );
-                },
-            ))
-        })
-        .when_some(drop_dir_ext, |el, dest| {
-            el.drag_over::<ExternalPaths>(move |style, _, _, _| {
-                style.border_color(solid(p.accent_primary))
-            })
-            .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
-                cx.stop_propagation();
-                this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
-            }))
+        .map(|el| entry_drag_source(el, ws, entry, p))
+        .when_some(drop_dir, |el, dir| {
+            folder_drop_target(
+                el,
+                dir,
+                move |style| style.border_color(solid(p.accent_primary)),
+                cx,
+            )
         })
         .on_mouse_down(
             MouseButton::Left,

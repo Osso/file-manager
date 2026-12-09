@@ -24,63 +24,19 @@ pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
         .as_local_path()
         .map(|path| path.to_path_buf());
     let list_id = "compact-list";
-    let pane_dir_drag = pane_dir.clone();
-    let pane_dir_has_local = pane_dir.is_some();
-    let pane_dir_int = pane_dir.clone();
-    let pane_dir_ext = pane_dir.clone();
-    let pane_dir_arch = pane_dir;
 
     v_flex()
         .size_full()
         .bg(p.canvas_bg())
         .overflow_hidden()
-        .drag_over::<DraggedEntries>(move |style, drag, _, _| {
-            if pane_dir_drag
-                .as_ref()
-                .is_some_and(|dest| is_valid_internal_drop_target(&drag.paths, dest))
-            {
-                style.border_1().border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
+        .when_some(pane_dir, |el, dir| {
+            folder_drop_target(
+                el,
+                dir,
+                move |style| style.border_1().border_color(solid(p.accent_primary)),
+                cx,
+            )
         })
-        .drag_over::<DraggedArchiveEntries>(move |style, _, _, _| {
-            if pane_dir_has_local {
-                style.border_1().border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .drag_over::<ExternalPaths>(move |style, _, _, _| {
-            if pane_dir_has_local {
-                style.border_1().border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
-            if let Some(ref dest) = pane_dir_int {
-                this.handle_dropped_paths(drag.paths.clone(), dest.clone(), false, window, cx);
-            }
-        }))
-        .on_drop(
-            cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
-                if let Some(ref dest) = pane_dir_arch {
-                    this.extract_archive_entries_into(
-                        drag.archive_path.clone(),
-                        drag.inner_paths.clone(),
-                        dest.clone(),
-                        window,
-                        cx,
-                    );
-                }
-            }),
-        )
-        .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
-            if let Some(ref dest) = pane_dir_ext {
-                this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
-            }
-        }))
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -155,17 +111,11 @@ fn render_compact_rows(
         .into_iter()
         .zip(sys_icons)
         .map(|((vis_idx, entry, selected), sys_icon)| {
-            let local_path = entry
-                .location
-                .as_local_path()
-                .map(|path| path.to_path_buf());
             let size: SharedString = entry
                 .size
                 .map(|b| format_size(b, unit))
                 .unwrap_or_default()
                 .into();
-            let drag_payload = build_drag_payload(ws, local_path.as_ref(), &entry.name);
-            let archive_drag_payload = build_archive_drag_payload(ws, &entry);
 
             let row = h_flex()
                 .id(("cmp-row", vis_idx))
@@ -182,27 +132,7 @@ fn render_compact_rows(
                     p.row_even_bg()
                 })
                 .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-                .when_some(drag_payload, |el, payload| {
-                    let el = el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                        cx.new(|_| DragBadgeView {
-                            label: drag.label.clone(),
-                            palette: p,
-                            cursor_offset,
-                        })
-                    });
-                    el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
-                        build_external_drag_payload(drag)
-                    })
-                })
-                .when_some(archive_drag_payload, |el, payload| {
-                    el.on_drag(payload, move |drag, cursor_offset, _, cx| {
-                        cx.new(|_| DragBadgeView {
-                            label: drag.label.clone(),
-                            palette: p,
-                            cursor_offset,
-                        })
-                    })
-                })
+                .map(|el| entry_drag_source(el, ws, &entry, p))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
