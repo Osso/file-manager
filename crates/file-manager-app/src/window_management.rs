@@ -105,7 +105,7 @@ fn resolve_window_options(
             (Some(displays[idx].id()), wb)
         })
         .unwrap_or_else(|| {
-            let mut b = WindowBounds::centered(size(px(1440.), px(900.)), cx);
+            let mut b = WindowBounds::centered(None, size(px(1440.), px(900.)), cx);
             if cascade_offset > 0.0
                 && let WindowBounds::Windowed(mut r) = b
             {
@@ -200,7 +200,7 @@ pub(crate) fn open_workspace_window(
     let hwnd_cell = Rc::new(Cell::new(0isize));
     let hwnd_capture = hwnd_cell.clone();
 
-    let Ok((handle, workspace)) = gpui_kit::open_window(options, cx, move |window, cx| {
+    let opening = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_rem_size(px(initial_rem));
         if let Ok(wh) = HasWindowHandle::window_handle(window)
             && let RawWindowHandle::Win32(win32) = wh.as_raw()
@@ -219,31 +219,41 @@ pub(crate) fn open_workspace_window(
                 cx,
             )
         })
-    }) else {
-        return;
-    };
-
-    let hwnd = hwnd_cell.get();
-    windows.borrow_mut().push(ManagedWindow {
-        handle,
-        workspace: workspace.clone(),
-        hwnd,
-        was_maximized: was_maximized.clone(),
     });
 
-    register_window_close_handler(
-        handle,
-        workspace,
-        hwnd,
-        was_maximized,
-        WindowLifecycle {
-            windows,
-            tray_guard,
-            force_quit,
-            keep_in_background,
-        },
-        cx,
-    );
+    // The window opens asynchronously; track it once it exists.
+    cx.spawn(async move |cx| {
+        let (handle, workspace) = match opening.await {
+            Ok(opened) => opened,
+            Err(err) => {
+                eprintln!("Failed to open a workspace window: {err:#}");
+                return;
+            }
+        };
+        let hwnd = hwnd_cell.get();
+        windows.borrow_mut().push(ManagedWindow {
+            handle,
+            workspace: workspace.clone(),
+            hwnd,
+            was_maximized: was_maximized.clone(),
+        });
+        cx.update(|cx| {
+            register_window_close_handler(
+                handle,
+                workspace,
+                hwnd,
+                was_maximized,
+                WindowLifecycle {
+                    windows,
+                    tray_guard,
+                    force_quit,
+                    keep_in_background,
+                },
+                cx,
+            );
+        });
+    })
+    .detach();
 }
 
 fn register_window_close_handler(
