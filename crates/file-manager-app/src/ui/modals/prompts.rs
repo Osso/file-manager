@@ -70,6 +70,8 @@ pub(super) fn render_text_prompt_card(
 pub(super) fn render_open_with_card(
     path: &std::path::Path,
     apps: &[DesktopAppEntry],
+    cursor: usize,
+    scroll: &ScrollHandle,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -99,9 +101,12 @@ pub(super) fn render_open_with_card(
         .child(
             v_flex()
                 .id("open-with-app-list")
+                .track_scroll(scroll)
                 .flex_1()
                 .max_h(px(360.))
-                .overflow_y_scrollbar()
+                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+                // would ignore the tracked one and its scroll_to_item.
+                .overflow_y_scroll()
                 .p_2()
                 .gap_1()
                 .when(apps.is_empty(), |el| {
@@ -116,16 +121,19 @@ pub(super) fn render_open_with_card(
                 .children(
                     apps.iter()
                         .enumerate()
-                        .map(|(i, app)| render_open_with_app_row(i, app, path, p, cx)),
-                ),
+                        .map(|(i, app)| render_open_with_app_row(i, app, i == cursor, path, p, cx)),
+                )
+                .vertical_scrollbar(scroll),
         )
         .child(render_open_with_footer(path, p, cx))
 }
 
-/// One installed application; clicking it opens `path` with that app.
+/// One installed application; clicking it (or Enter on the highlighted one) opens `path` with
+/// that app.
 fn render_open_with_app_row(
     i: usize,
     app: &DesktopAppEntry,
+    highlighted: bool,
     path: &std::path::Path,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -138,13 +146,22 @@ fn render_open_with_app_row(
         .id(("open-with-app", i))
         .w_full()
         .h(px(36.))
+        .flex_shrink_0()
         .px_2p5()
         .gap_2()
         .items_center()
         .justify_between()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .hover(move |s| s.bg(solid(p.bg_hover)))
+        .when(highlighted, |el| {
+            el.bg(soft_tint(
+                p.accent_primary,
+                if p.is_dark { 0.16 } else { 0.12 },
+            ))
+        })
+        .when(!highlighted, |el| {
+            el.hover(move |s| s.bg(solid(p.bg_hover)))
+        })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.launch_open_with_app(app_clone.clone(), target_path.clone(), cx);
         }))

@@ -10,7 +10,7 @@ pub(super) fn execute_action(
 ) {
     match action {
         MenuAction::OpenEntry(loc, is_dir) => ws.open_location_or_file(loc, is_dir, window, cx),
-        MenuAction::OpenWith(path) => ws.open_with_for(&path, cx),
+        MenuAction::OpenWith(path) => ws.open_with_for(&path),
         MenuAction::QuickLook => ws.toggle_quicklook(cx),
         MenuAction::OpenNewTab(loc) => ws.open_new_tab(loc, window, cx),
         MenuAction::CutSelected => ws.copy_or_cut_selected(true, cx),

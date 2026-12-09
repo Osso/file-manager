@@ -60,6 +60,9 @@ pub enum ActiveModal {
     OpenWithPicker {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,
+        /// The app ↑ / ↓ highlight and Enter launches.
+        cursor: usize,
+        scroll: ScrollHandle,
     },
     /// Pinned folders with their jump keys (Ctrl+F).
     Favorites,

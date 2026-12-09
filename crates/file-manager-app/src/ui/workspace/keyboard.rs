@@ -1,6 +1,7 @@
 //! Workspace keyboard shortcuts.
 
 use super::*;
+use crate::ui::stepped_row;
 
 impl Workspace {
     /// Ctrl+PageUp / Ctrl+PageDown switch Settings categories.
@@ -31,6 +32,34 @@ impl Workspace {
         }
     }
 
+    /// Open With: ↑ / ↓ / Home / End move the highlight, Enter launches the highlighted app.
+    /// Escape closes through `CancelOrDismiss`.
+    fn handle_open_with_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        if ev.keystroke.modifiers.modified() {
+            return;
+        }
+        let Some(ActiveModal::OpenWithPicker {
+            path,
+            apps,
+            cursor,
+            scroll,
+        }) = &mut self.active_modal
+        else {
+            return;
+        };
+        let key = ev.keystroke.key.as_str();
+        if key == "enter" {
+            if let Some(app) = apps.get(*cursor).cloned() {
+                let path = path.clone();
+                self.launch_open_with_app(app, path, cx);
+            }
+        } else if let Some(index) = stepped_row(Some(*cursor), apps.len(), key) {
+            *cursor = index;
+            scroll.scroll_to_item(index);
+            cx.notify();
+        }
+    }
+
     pub(super) fn handle_key_down(
         &mut self,
         ev: &KeyDownEvent,
@@ -42,6 +71,10 @@ impl Workspace {
         }
         if matches!(self.active_modal, Some(ActiveModal::Favorites)) {
             self.handle_favorites_key(ev, window, cx);
+            return;
+        }
+        if matches!(self.active_modal, Some(ActiveModal::OpenWithPicker { .. })) {
+            self.handle_open_with_key(ev, cx);
             return;
         }
         if matches!(self.active_modal, Some(ActiveModal::Settings)) {

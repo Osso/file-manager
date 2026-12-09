@@ -24,12 +24,9 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 
 - [x] PDF zoom in QuickLook: + / − / 0 (Fit)
 - [x] One terminal resolver (Settings, $TERMINAL, xdg-terminal-exec; error when none) for Open Terminal, terminal scripts, Open With
+- [x] Open With from the keyboard: Alt+Enter (selected file or disk-analyzer file); ↑/↓/Home/End/Enter in the app list
 
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
-
-## Waiting on user
-
-- Open With keyboard path
 
 ## Blocked
 

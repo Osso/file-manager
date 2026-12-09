@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use file_manager_core::{AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode};
 use file_manager_platform::DesktopAppEntry;
 use gpui_kit::{
-    Context, Div, Entity, MouseDownEvent, SharedString, Stateful, Window,
+    Context, Div, Entity, MouseDownEvent, ScrollHandle, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _,
@@ -95,9 +95,12 @@ pub fn render_active_modal(
         ActiveModal::ConfirmPermanentDelete { paths, .. } => {
             render_delete_confirm_card(paths, p, cx).into_any_element()
         }
-        ActiveModal::OpenWithPicker { path, apps } => {
-            render_open_with_card(path, apps, p, cx).into_any_element()
-        }
+        ActiveModal::OpenWithPicker {
+            path,
+            apps,
+            cursor,
+            scroll,
+        } => render_open_with_card(path, apps, *cursor, scroll, p, cx).into_any_element(),
         ActiveModal::Favorites => render_favorites_card(ws, p, cx).into_any_element(),
     };
 

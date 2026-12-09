@@ -283,6 +283,11 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.open_rename_prompt(path, name, window, cx);
         }
     }))
+    .on_action(unblocked::<OpenWithSelected>(cx, |this, _, _| {
+        if let Some(path) = this.open_with_target() {
+            this.open_with_for(&path);
+        }
+    }))
     .on_action(unblocked::<DeleteToTrash>(cx, |this, _, cx| {
         if this.is_trash_active() {
             this.purge_trash_cursor_item(cx);

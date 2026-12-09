@@ -155,6 +155,7 @@ gpui_kit::actions!(
         RedoActionCmd,
         CreateNewFolder,
         RenameSelected,
+        OpenWithSelected,
         DeleteToTrash,
         DeletePermanent,
         OpenSettings,

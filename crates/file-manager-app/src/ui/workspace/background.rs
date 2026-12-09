@@ -44,7 +44,12 @@ impl Workspace {
                 cx.notify();
             }
             BgEvent::OpenWithAppsLoaded { path, apps } => {
-                self.active_modal = Some(ActiveModal::OpenWithPicker { path, apps });
+                self.active_modal = Some(ActiveModal::OpenWithPicker {
+                    path,
+                    apps,
+                    cursor: 0,
+                    scroll: ScrollHandle::new(),
+                });
                 cx.notify();
             }
             BgEvent::LuksUnlockFinished { device, result } => {

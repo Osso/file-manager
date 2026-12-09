@@ -104,20 +104,42 @@ impl Workspace {
         });
     }
 
-    pub fn open_with_for(&mut self, path: &Path, _cx: &mut Context<Self>) {
+    /// The file Alt+Enter offers Open With for: the selected file, or in the disk analyzer the
+    /// selected file node. Folders have no Open With.
+    pub(super) fn open_with_target(&self) -> Option<PathBuf> {
+        if self.is_disk_analyzer_active() {
+            let da = &self.disk_analyzer;
+            let (tree, id) = (da.tree.as_ref()?, da.selected_node?);
+            return tree
+                .full_path(id)
+                .filter(|_| !tree.get(id).is_some_and(|n| n.is_dir()));
+        }
+        let entry = self.active_tab()?.model.pane.primary_selected_entry()?;
+        (!entry.is_dir())
+            .then(|| entry.location.as_local_path().map(Path::to_path_buf))
+            .flatten()
+    }
+
+    pub fn open_with_for(&mut self, path: &Path) {
         let path_owned = path.to_path_buf();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
-            let apps = tokio::task::spawn_blocking({
+            let listed = tokio::task::spawn_blocking({
                 let p = path_owned.clone();
                 move || list_open_with_apps(&p)
             })
-            .await
-            .unwrap_or_default();
-            let _ = tx.unbounded_send(BgEvent::OpenWithAppsLoaded {
-                path: path_owned,
-                apps,
-            });
+            .await;
+            let event = match listed {
+                Ok(apps) => BgEvent::OpenWithAppsLoaded {
+                    path: path_owned,
+                    apps,
+                },
+                Err(err) => BgEvent::ShellOpFinished {
+                    result: Err(format!("Cannot list applications: {err}")),
+                    refresh: false,
+                },
+            };
+            let _ = tx.unbounded_send(event);
         });
     }
 
