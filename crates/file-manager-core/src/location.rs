@@ -186,56 +186,24 @@ impl Location {
 
     /// Builds clickable breadcrumb segments for the address bar.
     pub fn breadcrumbs(&self) -> Vec<BreadcrumbSegment> {
-        let mut out = vec![BreadcrumbSegment {
+        self.breadcrumbs_with_home(dirs::home_dir().as_deref())
+    }
+
+    /// Breadcrumb segments where a path inside `home` starts at a "Home" crumb for that
+    /// directory (`Home > Downloads`); other paths start at their root (`/ > mnt`).
+    fn breadcrumbs_with_home(&self, home: Option<&Path>) -> Vec<BreadcrumbSegment> {
+        let dashboard = BreadcrumbSegment {
             label: "Home".to_string(),
             target: Self::Home,
-        }];
-
+        };
         match self {
-            Self::Home => {}
-            Self::Local(path) => {
-                let mut acc = PathBuf::new();
-                for comp in path.components() {
-                    match comp {
-                        Component::Prefix(prefix) => {
-                            acc.push(prefix.as_os_str());
-                            let mut target = acc.clone();
-                            target.push(std::path::MAIN_SEPARATOR_STR);
-                            let label = prefix
-                                .as_os_str()
-                                .to_string_lossy()
-                                .trim_end_matches(['\\', '/'])
-                                .to_string();
-                            out.push(BreadcrumbSegment {
-                                label,
-                                target: Self::local(target),
-                            });
-                        }
-                        Component::RootDir => {
-                            acc.push(comp.as_os_str());
-                            if out.len() == 1 {
-                                out.push(BreadcrumbSegment {
-                                    label: "/".to_string(),
-                                    target: Self::local(&acc),
-                                });
-                            }
-                        }
-                        Component::Normal(part) => {
-                            acc.push(part);
-                            out.push(BreadcrumbSegment {
-                                label: part.to_string_lossy().into_owned(),
-                                target: Self::local(&acc),
-                            });
-                        }
-                        Component::CurDir | Component::ParentDir => {}
-                    }
-                }
-            }
+            Self::Home => vec![dashboard],
+            Self::Local(path) => local_breadcrumbs(path, home),
             Self::Archive {
                 archive_path,
                 inner_path,
             } => {
-                out = Self::local(archive_path).breadcrumbs();
+                let mut out = local_breadcrumbs(archive_path, home);
                 if let Some(last) = out.last_mut() {
                     last.target = Self::archive(archive_path.clone(), "");
                 }
@@ -250,32 +218,23 @@ impl Location {
                         target: Self::archive(archive_path.clone(), &acc),
                     });
                 }
+                out
             }
-            Self::Search { query, .. } => {
-                out.push(BreadcrumbSegment {
+            Self::Search { query, .. } => vec![
+                dashboard,
+                BreadcrumbSegment {
                     label: format!("Search: {query}"),
                     target: self.clone(),
-                });
-            }
-            Self::DiskAnalyzer => {
-                out.push(BreadcrumbSegment {
-                    label: "Disk Space Analyzer".to_string(),
-                    target: Self::DiskAnalyzer,
-                });
-            }
-            Self::Trash => {
-                out.push(BreadcrumbSegment {
-                    label: if cfg!(target_os = "windows") {
-                        "Recycle Bin".to_string()
-                    } else {
-                        "Trash".to_string()
-                    },
-                    target: Self::Trash,
-                });
-            }
+                },
+            ],
+            Self::DiskAnalyzer | Self::Trash => vec![
+                dashboard,
+                BreadcrumbSegment {
+                    label: self.display_path(),
+                    target: self.clone(),
+                },
+            ],
         }
-
-        out
     }
 
     /// Parses user-entered text from the editable address bar into a `Location`.
@@ -368,6 +327,57 @@ pub fn normalize_archive_inner(inner: &str) -> String {
         .join("/")
 }
 
+/// Breadcrumbs of a local directory: "Home" plus the folders below it when `path` is inside
+/// `home`, otherwise one crumb per component from the root.
+fn local_breadcrumbs(path: &Path, home: Option<&Path>) -> Vec<BreadcrumbSegment> {
+    let mut out = Vec::new();
+    let (mut acc, rest) = match home.and_then(|home| Some((home, path.strip_prefix(home).ok()?))) {
+        Some((home, rest)) => {
+            out.push(BreadcrumbSegment {
+                label: "Home".to_string(),
+                target: Location::local(home),
+            });
+            (home.to_path_buf(), rest)
+        }
+        None => (PathBuf::new(), path),
+    };
+    for comp in rest.components() {
+        match comp {
+            Component::Prefix(prefix) => {
+                acc.push(prefix.as_os_str());
+                let mut target = acc.clone();
+                target.push(std::path::MAIN_SEPARATOR_STR);
+                out.push(BreadcrumbSegment {
+                    label: prefix
+                        .as_os_str()
+                        .to_string_lossy()
+                        .trim_end_matches(['\\', '/'])
+                        .to_string(),
+                    target: Location::local(target),
+                });
+            }
+            Component::RootDir => {
+                acc.push(comp.as_os_str());
+                if out.is_empty() {
+                    out.push(BreadcrumbSegment {
+                        label: "/".to_string(),
+                        target: Location::local(&acc),
+                    });
+                }
+            }
+            Component::Normal(part) => {
+                acc.push(part);
+                out.push(BreadcrumbSegment {
+                    label: part.to_string_lossy().into_owned(),
+                    target: Location::local(&acc),
+                });
+            }
+            Component::CurDir | Component::ParentDir => {}
+        }
+    }
+    out
+}
+
 fn expand_path_shortcuts(input: &str) -> String {
     if (input == "~" || input.starts_with("~/") || input.starts_with("~\\"))
         && let Some(home) = dirs::home_dir()
@@ -445,12 +455,10 @@ mod tests {
             let loc = Location::local(r"X:\Projects\File Manager");
             assert_eq!(loc.tab_title(), "File Manager");
 
-            let crumbs = loc.breadcrumbs();
-            assert_eq!(crumbs.len(), 4);
-            assert_eq!(crumbs[0].label, "Home");
-            assert_eq!(crumbs[1].label, "X:");
-            assert_eq!(crumbs[2].label, "Projects");
-            assert_eq!(crumbs[3].label, "File Manager");
+            let crumbs = loc.breadcrumbs_with_home(None);
+            let labels: Vec<_> = crumbs.iter().map(|c| c.label.as_str()).collect();
+            assert_eq!(labels, ["X:", "Projects", "File Manager"]);
+            assert_eq!(crumbs[0].target, Location::local(r"X:\"));
 
             assert_eq!(loc.parent(), Some(Location::local(r"X:\Projects")));
             assert_eq!(Location::local(r"X:\").parent(), Some(Location::Home));
@@ -460,19 +468,63 @@ mod tests {
             let loc = Location::local("/home/demo/Projects/File Manager");
             assert_eq!(loc.tab_title(), "File Manager");
 
-            let crumbs = loc.breadcrumbs();
-            assert_eq!(crumbs.len(), 6);
-            assert_eq!(crumbs[0].label, "Home");
-            assert_eq!(crumbs[1].label, "/");
-            assert_eq!(crumbs[2].label, "home");
-            assert_eq!(crumbs[3].label, "demo");
-            assert_eq!(crumbs[4].label, "Projects");
-            assert_eq!(crumbs[5].label, "File Manager");
-
             assert_eq!(loc.parent(), Some(Location::local("/home/demo/Projects")));
             assert_eq!(Location::local("/").parent(), Some(Location::Home));
         }
         assert_eq!(Location::Home.parent(), None);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn breadcrumbs_start_at_home_inside_the_home_directory() {
+        let home = Some(Path::new("/home/osso"));
+        let labels = |loc: &Location| -> Vec<String> {
+            loc.breadcrumbs_with_home(home)
+                .into_iter()
+                .map(|c| c.label)
+                .collect()
+        };
+
+        let downloads = Location::local("/home/osso/Downloads").breadcrumbs_with_home(home);
+        assert_eq!(
+            downloads,
+            [
+                BreadcrumbSegment {
+                    label: "Home".into(),
+                    target: Location::local("/home/osso"),
+                },
+                BreadcrumbSegment {
+                    label: "Downloads".into(),
+                    target: Location::local("/home/osso/Downloads"),
+                },
+            ]
+        );
+        assert_eq!(labels(&Location::local("/home/osso")), ["Home"]);
+        assert_eq!(
+            labels(&Location::local("/home/osso/.local/state")),
+            ["Home", ".local", "state"]
+        );
+        // Outside home: the absolute path from the root, without a Home crumb.
+        let mnt = Location::local("/mnt/data").breadcrumbs_with_home(home);
+        assert_eq!(
+            mnt.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            ["/", "mnt", "data"]
+        );
+        assert_eq!(mnt[0].target, Location::local("/"));
+        assert_eq!(
+            labels(&Location::local("/home/ossox")),
+            ["/", "home", "ossox"]
+        );
+        assert_eq!(labels(&Location::local("/")), ["/"]);
+        // Archives continue the path of the archive file; virtual views keep the dashboard.
+        let arch = Location::archive("/home/osso/a.zip", "src/ui").breadcrumbs_with_home(home);
+        assert_eq!(
+            arch.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            ["Home", "a.zip", "src", "ui"]
+        );
+        assert_eq!(arch[1].target, Location::archive("/home/osso/a.zip", ""));
+        assert_eq!(labels(&Location::Trash), ["Home", "Trash"]);
+        assert_eq!(labels(&Location::Home), ["Home"]);
     }
 
     #[test]
