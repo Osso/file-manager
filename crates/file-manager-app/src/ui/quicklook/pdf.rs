@@ -9,34 +9,41 @@ pub(super) fn render_pdf_preview_body(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let zoom = ws.pdf_zoom;
+    let toolbar = render_pdf_toolbar(&pdf, zoom, p, cx);
+    let img_id = (
+        "ql-preview-pdf",
+        ws.preview_generation ^ ((pdf.page_index as u64) << 32),
+    );
+    v_flex()
+        .flex_1()
+        .size_full()
+        .bg(solid(p.bg_base))
+        .child(render_pdf_stage(pdf, zoom, img_id, p, cx))
+        .child(toolbar)
+}
+
+/// Zoom 1.0 fits the whole page; anything else is a fixed-width, scrollable page.
+fn is_fit_zoom(zoom: f32) -> bool {
+    (zoom - 1.0).abs() < 0.01
+}
+
+/// The page image: fitted (wheel flips pages) or zoomed (wheel scrolls).
+fn render_pdf_stage(
+    pdf: PdfViewData,
+    zoom: f32,
+    img_id: (&'static str, u64),
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     let PdfViewData {
         image,
-        page_index,
         page_count,
         page_width,
         page_height,
-        loading_page,
+        ..
     } = pdf;
-    let can_prev = page_index > 0;
-    let can_next = page_index.saturating_add(1) < page_count;
-    let zoom = ws.pdf_zoom;
-    let is_fit = (zoom - 1.0).abs() < 0.01;
-    let page_label: SharedString = if let Some(target) = loading_page {
-        format!("Loading page {} / {}...", target + 1, page_count).into()
-    } else {
-        format!("Page {} / {}", page_index + 1, page_count).into()
-    };
-    let zoom_label: SharedString = if is_fit {
-        "Fit".into()
-    } else {
-        format!("{}%", (zoom * 100.0).round() as u32).into()
-    };
-    let img_id = (
-        "ql-preview-pdf",
-        ws.preview_generation ^ ((page_index as u64) << 32),
-    );
-
-    let stage = if is_fit {
+    if is_fit_zoom(zoom) {
         div()
             .id("ql-pdf-stage-fit")
             .flex_1()
@@ -118,110 +125,130 @@ pub(super) fn render_pdf_preview_body(
                     ),
             )
             .into_any_element()
-    };
+    }
+}
 
-    v_flex()
-        .flex_1()
-        .size_full()
-        .bg(solid(p.bg_base))
-        .child(stage)
+/// Page and zoom controls under the page.
+fn render_pdf_toolbar(
+    pdf: &PdfViewData,
+    zoom: f32,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let PdfViewData {
+        page_index,
+        page_count,
+        loading_page,
+        ..
+    } = *pdf;
+    let can_prev = page_index > 0;
+    let can_next = page_index.saturating_add(1) < page_count;
+    let is_fit = is_fit_zoom(zoom);
+    let page_label: SharedString = if let Some(target) = loading_page {
+        format!("Loading page {} / {}...", target + 1, page_count).into()
+    } else {
+        format!("Page {} / {}", page_index + 1, page_count).into()
+    };
+    let zoom_label: SharedString = if is_fit {
+        "Fit".into()
+    } else {
+        format!("{}%", (zoom * 100.0).round() as u32).into()
+    };
+    h_flex()
+        .w_full()
+        .h(px(40.))
+        .px_3p5()
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .bg(solid(p.bg_elevated))
+        .border_t_1()
+        .border_color(solid(p.border_subtle))
         .child(
             h_flex()
-                .w_full()
-                .h(px(40.))
-                .px_3p5()
-                .flex_shrink_0()
                 .items_center()
-                .justify_between()
-                .gap_3()
-                .bg(solid(p.bg_elevated))
-                .border_t_1()
-                .border_color(solid(p.border_subtle))
+                .gap_1p5()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            Button::new("ql-pdf-prev")
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(LucideIcon::ChevronLeft)
-                                .disabled(!can_prev)
-                                .tooltip("Previous Page (← / PgUp)")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pdf_step_page(-1, cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .min_w(px(110.))
-                                .text_center()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_size(px(12.5))
-                                .text_color(solid(if loading_page.is_some() {
-                                    p.accent_primary
-                                } else {
-                                    p.text_primary
-                                }))
-                                .child(page_label),
-                        )
-                        .child(
-                            Button::new("ql-pdf-next")
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(LucideIcon::ChevronRight)
-                                .disabled(!can_next)
-                                .tooltip("Next Page (→ / PgDn)")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pdf_step_page(1, cx);
-                                })),
-                        ),
+                    Button::new("ql-pdf-prev")
+                        .with_size(Size::XSmall)
+                        .ghost()
+                        .icon(LucideIcon::ChevronLeft)
+                        .disabled(!can_prev)
+                        .tooltip("Previous Page (← / PgUp)")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pdf_step_page(-1, cx);
+                        })),
                 )
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            Button::new("ql-pdf-zoom-fit")
-                                .with_size(Size::XSmall)
-                                .secondary()
-                                .label("Fit")
-                                .disabled(is_fit)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pdf_set_zoom(1.0, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("ql-pdf-zoom-out")
-                                .with_size(Size::XSmall)
-                                .secondary()
-                                .label("−")
-                                .disabled(zoom <= 1.0)
-                                .tooltip("Zoom Out")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pdf_adjust_zoom(-0.25, cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .w(px(44.))
-                                .text_center()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_size(px(12.))
-                                .text_color(solid(p.text_secondary))
-                                .child(zoom_label),
-                        )
-                        .child(
-                            Button::new("ql-pdf-zoom-in")
-                                .with_size(Size::XSmall)
-                                .secondary()
-                                .label("+")
-                                .disabled(zoom >= 2.0)
-                                .tooltip("Zoom In")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pdf_adjust_zoom(0.25, cx);
-                                })),
-                        ),
+                    div()
+                        .min_w(px(110.))
+                        .text_center()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(12.5))
+                        .text_color(solid(if loading_page.is_some() {
+                            p.accent_primary
+                        } else {
+                            p.text_primary
+                        }))
+                        .child(page_label),
+                )
+                .child(
+                    Button::new("ql-pdf-next")
+                        .with_size(Size::XSmall)
+                        .ghost()
+                        .icon(LucideIcon::ChevronRight)
+                        .disabled(!can_next)
+                        .tooltip("Next Page (→ / PgDn)")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pdf_step_page(1, cx);
+                        })),
+                ),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    Button::new("ql-pdf-zoom-fit")
+                        .with_size(Size::XSmall)
+                        .secondary()
+                        .label("Fit")
+                        .disabled(is_fit)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pdf_set_zoom(1.0, cx);
+                        })),
+                )
+                .child(
+                    Button::new("ql-pdf-zoom-out")
+                        .with_size(Size::XSmall)
+                        .secondary()
+                        .label("−")
+                        .disabled(zoom <= 1.0)
+                        .tooltip("Zoom Out")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pdf_adjust_zoom(-0.25, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .w(px(44.))
+                        .text_center()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_size(px(12.))
+                        .text_color(solid(p.text_secondary))
+                        .child(zoom_label),
+                )
+                .child(
+                    Button::new("ql-pdf-zoom-in")
+                        .with_size(Size::XSmall)
+                        .secondary()
+                        .label("+")
+                        .disabled(zoom >= 2.0)
+                        .tooltip("Zoom In")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pdf_adjust_zoom(0.25, cx);
+                        })),
                 ),
         )
 }
