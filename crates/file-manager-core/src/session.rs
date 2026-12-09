@@ -221,20 +221,16 @@ impl AppSession {
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, &body)
             .map_err(|e| format!("Failed writing session temp file: {e}"))?;
-        if std::fs::rename(&tmp, &path).is_err() {
-            let _ = std::fs::remove_file(&path);
-            if let Err(err) = std::fs::rename(&tmp, &path) {
-                let _ = std::fs::remove_file(&tmp);
-                std::fs::write(&path, &body)
-                    .map_err(|e| format!("Failed saving session ({err}): {e}"))?;
-            }
-        }
-        Ok(())
+        std::fs::rename(&tmp, &path).map_err(|e| format!("Failed replacing session file: {e}"))
     }
 
     /// Removes any saved session file (used when session restore is disabled).
     pub fn clear() {
-        let _ = std::fs::remove_file(Self::session_path());
+        if let Err(e) = std::fs::remove_file(Self::session_path())
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("Failed to remove the saved session: {e}");
+        }
     }
 
     /// Filters invalid coordinates, ephemeral search views, and stale deleted paths.

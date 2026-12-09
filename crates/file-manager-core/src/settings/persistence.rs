@@ -121,17 +121,18 @@ impl AppSettings {
         std::fs::create_dir_all(&dir)
             .map_err(|e| format!("Failed to create settings directory: {e}"))?;
         let path = Self::config_path();
-        let existing = std::fs::read_to_string(&path).ok();
+        // An unreadable config must not be replaced by a fresh render that loses its comments.
+        let existing = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("Failed to read config.toml before saving: {e}")),
+        };
         let toml_text = render_settings_preserving_comments(existing.as_deref(), self);
 
         note_self_save();
         let tmp_path = dir.join("config.toml.tmp");
-        let write_result = std::fs::write(&tmp_path, &toml_text).and_then(|()| {
-            std::fs::rename(&tmp_path, &path).or_else(|_| {
-                let _ = std::fs::remove_file(&tmp_path);
-                std::fs::write(&path, &toml_text)
-            })
-        });
+        let write_result =
+            std::fs::write(&tmp_path, &toml_text).and_then(|()| std::fs::rename(&tmp_path, &path));
         note_self_save();
         write_result.map_err(|e| format!("Failed to write config.toml: {e}"))
     }
