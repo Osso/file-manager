@@ -12,10 +12,9 @@ use gpui_kit::{
     px, relative,
 };
 
-use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, format_size, format_timestamp, soft_tint, solid,
-};
+use crate::theme::{Palette, format_size, format_timestamp, soft_tint, solid};
 use crate::ui::workspace::Workspace;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Renders the bottom-right floating Transfer Queue drawer showing active and recent copy/move jobs.
 pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -36,7 +35,7 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(solid(p.border))
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .overflow_hidden()
         .occlude()
         .child(
@@ -62,7 +61,7 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
                             .id("xfer-clear-done")
                             .px_1p5()
                             .py_0p5()
-                            .rounded(px(RADIUS_CONTROL))
+                            .rounded(cx.theme().radius)
                             .cursor_pointer()
                             .text_size(px(12.))
                             .text_color(solid(p.text_muted))
@@ -277,7 +276,7 @@ pub fn render_conflict_modal(
                 .bg(solid(p.bg_surface))
                 .border_1()
                 .border_color(solid(p.border))
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
                 .child(
@@ -324,14 +323,14 @@ pub fn render_conflict_modal(
                                     src_size,
                                     src_time,
                                     p.status_info,
-                                    p,
+                                    p, cx,
                                 ))
                                 .child(compare_card(
                                     "Destination (Existing)",
                                     dst_size,
                                     dst_time,
                                     p.status_warning,
-                                    p,
+                                    p, cx,
                                 )),
                         )
                         // Apply to all toggle
@@ -445,13 +444,14 @@ fn compare_card(
     time_text: SharedString,
     dot_hex: u32,
     p: Palette,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     v_flex()
         .flex_1()
         .min_w_0()
         .p_2p5()
         .gap_1()
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .bg(solid(p.bg_base))
         .border_1()
         .border_color(solid(p.border_subtle))

@@ -25,9 +25,7 @@ use gpui_kit::{
     px, relative,
 };
 
-use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, full_hit_input, known_folder_icon, soft_tint, solid,
-};
+use crate::theme::{Palette, full_hit_input, known_folder_icon, soft_tint, solid};
 use crate::ui::sidebar::{
     DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection, SidebarDragGhost,
 };

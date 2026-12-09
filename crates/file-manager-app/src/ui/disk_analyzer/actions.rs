@@ -43,6 +43,7 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
             cx.listener(|this, _, _, cx| {
                 this.set_disk_analyzer_tab(DiskAnalyzerTab::Tree, cx);
             }),
+            cx,
         ))
         .child(subtab_btn(
             "da-tab-files",
@@ -52,6 +53,7 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
             cx.listener(|this, _, _, cx| {
                 this.set_disk_analyzer_tab(DiskAnalyzerTab::TopFiles, cx);
             }),
+            cx,
         ))
         .child(subtab_btn(
             "da-tab-exts",
@@ -61,6 +63,7 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
             cx.listener(|this, _, _, cx| {
                 this.set_disk_analyzer_tab(DiskAnalyzerTab::Extensions, cx);
             }),
+            cx,
         ))
         .child(
             div()
@@ -80,7 +83,7 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
                     .gap_1()
                     .flex_shrink_0()
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .cursor_pointer()
                     .bg(soft_tint(p.accent_primary, 0.16))
                     .border_1()
@@ -104,7 +107,7 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
                     .gap_1()
                     .flex_shrink_0()
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .cursor_pointer()
                     .bg(if denied_only {
                         soft_tint(p.status_error, 0.16)
@@ -145,7 +148,7 @@ fn render_filter_input(
         .gap_1()
         .flex_shrink_0()
         .items_center()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(if filter_non_empty {
@@ -276,7 +279,7 @@ fn render_selected_item_actions(
                     .flex()
                     .items_center()
                     .gap_1()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .cursor_pointer()
                     .bg(soft_tint(p.status_error, 0.12))
                     .border_1()
@@ -318,7 +321,7 @@ fn render_selected_item_actions(
                     .px_2()
                     .gap_1()
                     .items_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .cursor_pointer()
                     .bg(if show_treemap {
                         soft_tint(p.accent_primary, 0.16)
@@ -354,12 +357,13 @@ fn subtab_btn(
     active: bool,
     p: Palette,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     div()
         .id(id)
         .px_2p5()
         .py_1()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .cursor_pointer()
         .text_xs()
         .font_medium()

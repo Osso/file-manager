@@ -22,10 +22,10 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    RADIUS_CONTROL, RADIUS_ROW, file_kind_visual, format_size, format_timestamp, full_hit_input,
-    soft_tint, solid,
+    file_kind_visual, format_size, format_timestamp, full_hit_input, soft_tint, solid,
 };
 use crate::ui::workspace::Workspace;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Interactive state for the `Ctrl+K` Global Search overlay.
 pub struct GlobalSearchState {
@@ -145,7 +145,7 @@ pub fn render_global_search_modal(
                 .bg(solid(p.bg_surface))
                 .border_1()
                 .border_color(solid(p.border))
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
                 // Search Input Bar
@@ -183,7 +183,7 @@ pub fn render_global_search_modal(
                                 .items_center()
                                 .gap_1()
                                 .p_0p5()
-                                .rounded(px(RADIUS_CONTROL))
+                                .rounded(cx.theme().radius)
                                 .bg(solid(p.bg_base))
                                 .border_1()
                                 .border_color(solid(p.border_subtle))
@@ -334,7 +334,7 @@ pub fn render_global_search_modal(
                                             .id("gs-setup-mft")
                                             .px_2()
                                             .py_0p5()
-                                            .rounded(px(RADIUS_CONTROL))
+                                            .rounded(cx.theme().radius)
                                             .cursor_pointer()
                                             .text_size(px(12.))
                                             .font_medium()
@@ -359,7 +359,7 @@ pub fn render_global_search_modal(
                                             .id("gs-open-tab")
                                             .px_2()
                                             .py_0p5()
-                                            .rounded(px(RADIUS_CONTROL))
+                                            .rounded(cx.theme().radius)
                                             .cursor_pointer()
                                             .bg(solid(p.bg_elevated))
                                             .border_1()
@@ -611,7 +611,7 @@ fn render_search_result_rows(
                             .flex_shrink_0()
                             .items_center()
                             .justify_center()
-                            .rounded(px(RADIUS_CONTROL))
+                            .rounded(cx.theme().radius)
                             .text_color(solid(p.text_muted))
                             .hover(move |s| {
                                 s.bg(solid(p.bg_elevated))

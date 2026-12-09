@@ -18,8 +18,9 @@ use gpui_kit::{
     px, uniform_list,
 };
 
-use crate::theme::{RADIUS_CONTROL, RADIUS_ROW, full_hit_input, soft_tint, solid};
+use crate::theme::{full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Interactive state for the `Ctrl+Shift+R` Bulk Rename modal.
 pub struct BulkRenameState {
@@ -109,7 +110,7 @@ pub fn render_bulk_rename_modal(
                 .bg(solid(p.bg_surface))
                 .border_1()
                 .border_color(solid(p.border))
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
                 // Header
@@ -167,12 +168,19 @@ pub fn render_bulk_rename_modal(
                                 .w_full()
                                 .gap_2()
                                 .items_center()
-                                .child(labeled_input("Find", "br-find-hit", &state.find_input, p))
+                                .child(labeled_input(
+                                    "Find",
+                                    "br-find-hit",
+                                    &state.find_input,
+                                    p,
+                                    cx,
+                                ))
                                 .child(labeled_input(
                                     "Replace",
                                     "br-replace-hit",
                                     &state.replace_input,
                                     p,
+                                    cx,
                                 ))
                                 .child(
                                     v_flex()
@@ -195,6 +203,7 @@ pub fn render_bulk_rename_modal(
                                                     cx.listener(|this, _, _, cx| {
                                                         this.toggle_bulk_rename_regex(cx);
                                                     }),
+                                                    cx,
                                                 ))
                                                 .child(toggle_chip(
                                                     "br-toggle-case",
@@ -204,6 +213,7 @@ pub fn render_bulk_rename_modal(
                                                     cx.listener(|this, _, _, cx| {
                                                         this.toggle_bulk_rename_case(cx);
                                                     }),
+                                                    cx,
                                                 )),
                                         ),
                                 ),
@@ -219,6 +229,7 @@ pub fn render_bulk_rename_modal(
                                     "br-template-hit",
                                     &state.template_input,
                                     p,
+                                    cx,
                                 ))
                                 .child(
                                     v_flex()
@@ -236,7 +247,7 @@ pub fn render_bulk_rename_modal(
                                                 .w_full()
                                                 .h(px(34.))
                                                 .px_2()
-                                                .rounded(px(RADIUS_CONTROL))
+                                                .rounded(cx.theme().radius)
                                                 .bg(solid(p.bg_base))
                                                 .border_1()
                                                 .border_color(solid(p.border_subtle))
@@ -274,6 +285,7 @@ pub fn render_bulk_rename_modal(
                                             cx.listener(move |this, _, _, cx| {
                                                 this.set_bulk_rename_casing(casing, cx);
                                             }),
+                                            cx,
                                         )
                                     }),
                                 )),
@@ -480,6 +492,7 @@ fn labeled_input(
     hit_id: &'static str,
     input: &Entity<InputState>,
     p: crate::theme::Palette,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     v_flex()
         .flex_1()
@@ -496,7 +509,7 @@ fn labeled_input(
                 .w_full()
                 .h(px(34.))
                 .px_2()
-                .rounded(px(RADIUS_CONTROL))
+                .rounded(cx.theme().radius)
                 .bg(solid(p.bg_base))
                 .border_1()
                 .border_color(solid(p.border_subtle))
@@ -514,6 +527,7 @@ fn toggle_chip(
     active: bool,
     p: crate::theme::Palette,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     div()
         .id(id)
@@ -522,7 +536,7 @@ fn toggle_chip(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .cursor_pointer()
         .bg(if active {
             soft_tint(p.accent_primary, 0.16)

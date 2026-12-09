@@ -46,6 +46,7 @@ pub(super) fn render_target_toolbar(
                     cx.listener(|this, _, _, cx| {
                         this.start_disk_scan(DiskScanTarget::AllFixedDrives, cx);
                     }),
+                    cx,
                 ))
                 .children(ws.volumes.iter().enumerate().map(|(idx, vol)| {
                     let selected = da
@@ -67,6 +68,7 @@ pub(super) fn render_target_toolbar(
                         cx.listener(move |this, _, _, cx| {
                             this.start_disk_scan(DiskScanTarget::Volume(vol_clone.clone()), cx);
                         }),
+                        cx,
                     )
                 }))
                 .child(target_chip(
@@ -78,6 +80,7 @@ pub(super) fn render_target_toolbar(
                     cx.listener(|this, _, _, cx| {
                         this.pick_disk_analyzer_folder(cx);
                     }),
+                    cx,
                 ))
                 .when_some(custom_folder_label, |el, folder_text| {
                     el.child(
@@ -101,7 +104,7 @@ pub(super) fn render_target_toolbar(
                         div()
                             .px_2()
                             .py_0p5()
-                            .rounded(px(RADIUS_CONTROL))
+                            .rounded(cx.theme().radius)
                             .bg(solid(p.bg_elevated))
                             .border_1()
                             .border_color(solid(p.border_subtle))
@@ -143,6 +146,7 @@ fn target_chip(
     active: bool,
     p: Palette,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     h_flex()
         .id(id)
@@ -151,7 +155,7 @@ fn target_chip(
         .gap_1p5()
         .flex_shrink_0()
         .items_center()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .cursor_pointer()
         .bg(if active {
             soft_tint(p.accent_primary, 0.16)

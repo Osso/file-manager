@@ -1,6 +1,7 @@
 //! File and archive drag payloads and drag badges.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
@@ -25,7 +26,7 @@ pub(super) struct DragBadgeView {
 }
 
 impl Render for DragBadgeView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
         // GPUI roots the drag view at `(mouse_position - cursor_offset)`, so shifting by
         // `cursor_offset + (14, 12)` anchors the pill right next to the mouse cursor regardless
@@ -38,7 +39,7 @@ impl Render for DragBadgeView {
             .py_1()
             .gap_1p5()
             .items_center()
-            .rounded(px(RADIUS_CONTROL))
+            .rounded(cx.theme().radius)
             .bg(solid(p.bg_elevated))
             .border_1()
             .border_color(solid(p.accent_primary))

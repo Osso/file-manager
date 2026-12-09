@@ -114,7 +114,7 @@ use crate::preview::{
     resolve_system_icon_target,
 };
 use crate::theme::{
-    Palette, RADIUS_ROW, apply_backdrop_to_window, apply_theme, crisp_resize_handle_appearance,
+    Palette, apply_backdrop_to_window, apply_theme, crisp_resize_handle_appearance,
     effective_rem_size, resolve_palette_with_overrides, solid,
 };
 use crate::ui::bulk_rename::{BulkRenameState, render_bulk_rename_modal};

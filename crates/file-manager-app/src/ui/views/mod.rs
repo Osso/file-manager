@@ -19,10 +19,7 @@ use gpui_kit::{
     px, uniform_list,
 };
 
-use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, file_kind_visual, format_size, format_timestamp,
-    soft_tint, solid,
-};
+use crate::theme::{Palette, file_kind_visual, format_size, format_timestamp, soft_tint, solid};
 use crate::ui::workspace::{ColumnDivider, Workspace, is_valid_internal_drop_target};
 
 mod compact;

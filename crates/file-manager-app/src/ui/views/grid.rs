@@ -1,6 +1,7 @@
 //! Virtualized thumbnail grid and tiles.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Renders a virtualized Grid of flat tiles powered by native Windows Shell thumbnails.
 pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -318,6 +319,7 @@ fn render_grid_fallback_icon(
     dimensions: GridIconDimensions,
     is_cut: bool,
     p: Palette,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     div()
         .w(px(dimensions.box_px))
@@ -325,7 +327,7 @@ fn render_grid_fallback_icon(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .bg(soft_tint(icon_hex, 0.14))
         .child(
             Icon::new(icon)
@@ -353,7 +355,7 @@ fn render_grouped_grid_tile(
     let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
     let name: SharedString = entry.name.clone().into();
     let sub = grid_entry_subtitle(entry, unit);
-    let visual = render_grid_fallback_icon(icon, icon_hex, icon_dimensions, is_cut, p);
+    let visual = render_grid_fallback_icon(icon, icon_hex, icon_dimensions, is_cut, p, cx);
     v_flex()
         .id(("grid-grp", vis_idx))
         .flex_1()
@@ -363,7 +365,7 @@ fn render_grouped_grid_tile(
         .gap_1p5()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .cursor_pointer()
         .bg(if selected_val {
             soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
@@ -465,11 +467,11 @@ fn render_grid_tile(
             .items_center()
             .justify_center()
             .overflow_hidden()
-            .rounded(px(RADIUS_CONTROL))
+            .rounded(cx.theme().radius)
             .child(img(render_img).size_full().object_fit(ObjectFit::Contain))
             .into_any_element()
     } else {
-        render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p).into_any_element()
+        render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p, cx).into_any_element()
     };
 
     v_flex()
@@ -481,7 +483,7 @@ fn render_grid_tile(
         .gap_1p5()
         .items_center()
         .justify_center()
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .cursor_pointer()
         .bg(if selected_val {
             soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })

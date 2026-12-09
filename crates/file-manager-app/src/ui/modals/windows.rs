@@ -1,6 +1,7 @@
 //! Windows Explorer integration options.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_windows_section(
     ws: &Workspace,
@@ -23,7 +24,7 @@ pub(super) fn render_windows_section(
         .child(section_heading("WINDOWS INTEGRATION", p))
         .child(
             v_flex()
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .bg(solid(p.bg_base))
                 .border_1()
                 .border_color(solid(p.border_subtle))
@@ -50,7 +51,7 @@ pub(super) fn render_windows_section(
                                     div()
                                         .px_2()
                                         .py_0p5()
-                                        .rounded(px(RADIUS_CONTROL))
+                                        .rounded(cx.theme().radius)
                                         .bg(soft_tint(status_hex, 0.14))
                                         .text_size(px(13.))
                                         .font_medium()
@@ -106,7 +107,7 @@ pub(super) fn render_windows_section(
                                             div()
                                                 .px_2()
                                                 .py_0p5()
-                                                .rounded(px(RADIUS_CONTROL))
+                                                .rounded(cx.theme().radius)
                                                 .bg(soft_tint(p.status_success, 0.14))
                                                 .text_size(px(13.))
                                                 .font_medium()
@@ -125,7 +126,7 @@ pub(super) fn render_windows_section(
                                         p,
                                         cx.listener(|this, _, _, cx| {
                                             this.toggle_intercept_win_e(cx);
-                                        }),
+                                        }), cx,
                                     )),
                             ),
                     )
@@ -153,7 +154,7 @@ pub(super) fn render_windows_section(
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.toggle_native_context_menu_default(cx);
-                                }),
+                                }), cx,
                             )),
                     )
                     .child(
@@ -180,7 +181,7 @@ pub(super) fn render_windows_section(
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.toggle_keep_running_in_background(cx);
-                                }),
+                                }), cx,
                             )),
                     )
                     .child(
@@ -205,7 +206,7 @@ pub(super) fn render_windows_section(
                                 p,
                                 cx.listener(|this, _, window, cx| {
                                     this.toggle_start_minimized_with_windows(window, cx);
-                                }),
+                                }), cx,
                             )),
                     )
                 }),

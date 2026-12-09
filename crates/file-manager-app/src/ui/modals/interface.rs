@@ -1,6 +1,7 @@
 //! Interface, sidebar and pinned-folder options.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_interface_section(
     ws: &Workspace,
@@ -13,7 +14,7 @@ pub(super) fn render_interface_section(
         .child(section_heading("INTERFACE & SIDEBAR", p))
         .child(
             v_flex()
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .bg(solid(p.bg_base))
                 .border_1()
                 .border_color(solid(p.border_subtle))
@@ -60,6 +61,7 @@ fn render_top_tab_bar(
             cx.listener(|this, _, _, cx| {
                 this.toggle_show_tabs(cx);
             }),
+            cx,
         ))
 }
 
@@ -91,6 +93,7 @@ fn render_win_e_behavior(
                     cx.listener(|this, _, _, cx| {
                         this.set_win_e_new_window(true, cx);
                     }),
+                    cx,
                 ))
                 .child(choice_pill(
                     "ui-win-e-new-tab",
@@ -100,6 +103,7 @@ fn render_win_e_behavior(
                     cx.listener(|this, _, _, cx| {
                         this.set_win_e_new_window(false, cx);
                     }),
+                    cx,
                 )),
         )
 }
@@ -133,6 +137,7 @@ fn render_restore_session(
             cx.listener(|this, _, window, cx| {
                 this.toggle_restore_tabs_on_startup(window, cx);
             }),
+            cx,
         ))
 }
 
@@ -200,7 +205,7 @@ fn render_sidebar_categories(
                         .gap_2()
                         .items_center()
                         .justify_between()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .cursor_grab()
                         .bg(solid(p.bg_surface))
                         .border_1()
@@ -275,7 +280,7 @@ fn render_sidebar_categories(
                             p,
                             cx.listener(move |this, _, _, cx| {
                                 this.toggle_sidebar_section_visible(section, cx);
-                            }),
+                            }), cx,
                         ))
                 },
             ))
@@ -337,7 +342,7 @@ fn render_quick_access_folders(
                         .gap_2()
                         .items_center()
                         .justify_between()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .cursor_grab()
                         .bg(solid(p.bg_surface))
                         .border_1()
@@ -403,7 +408,7 @@ fn render_quick_access_folders(
                             p,
                             cx.listener(move |this, _, _, cx| {
                                 this.toggle_quick_access(kind, cx);
-                            }),
+                            }), cx,
                         ))
                 },
             ))
@@ -447,7 +452,7 @@ fn render_pinned_folders(
                     .gap_2()
                     .items_center()
                     .justify_between()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .cursor_grab()
                     .bg(solid(p.bg_surface))
                     .border_1()

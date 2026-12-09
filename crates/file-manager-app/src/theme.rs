@@ -31,9 +31,6 @@ pub fn register_bundled_fonts(cx: &mut App) {
     }
 }
 
-pub const RADIUS_ROW: f32 = 6.;
-pub const RADIUS_CONTROL: f32 = 4.;
-
 /// Computes the effective GPUI root `rem` / UI font size from `settings.font_size_px`
 /// scaled by `settings.interface_size`.
 ///

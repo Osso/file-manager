@@ -1,6 +1,7 @@
 //! Floating context menu layout and row rendering.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Renders the flat floating context menu clamped cleanly inside the viewport.
 pub fn render_context_menu(
@@ -77,7 +78,7 @@ pub fn render_context_menu(
                 .bg(solid(p.bg_elevated))
                 .border_1()
                 .border_color(solid(p.border))
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .occlude()
                 .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
                     match row {
@@ -122,7 +123,7 @@ pub fn render_context_menu(
                                 .gap_2()
                                 .items_center()
                                 .justify_between()
-                                .rounded(px(RADIUS_CONTROL))
+                                .rounded(cx.theme().radius)
                                 .cursor_pointer()
                                 .hover(move |s| {
                                     if danger {

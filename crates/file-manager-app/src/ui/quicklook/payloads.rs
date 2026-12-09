@@ -1,6 +1,7 @@
 //! QuickLook payload badges and preview bodies.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn preview_badge(
     entry: &FileEntry,
@@ -257,7 +258,7 @@ pub(super) fn render_preview_body(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(RADIUS_ROW))
+                        .rounded(cx.theme().radius_lg)
                         .bg(soft_tint(p.accent_primary, 0.14))
                         .child(
                             Icon::new(LucideIcon::Folder)

@@ -1,6 +1,7 @@
 //! Favorites modal card: pinned folders and their jump keys.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_favorites_card(
     ws: &Workspace,
@@ -27,7 +28,7 @@ pub(super) fn render_favorites_card(
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(solid(p.border))
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .overflow_hidden()
         .occlude()
         .child(
@@ -96,7 +97,7 @@ fn render_favorite_row(
         .px_2p5()
         .gap_3()
         .items_center()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .cursor_pointer()
         .hover(move |s| s.bg(solid(p.bg_hover)))
         .on_click(cx.listener(move |this, _, window, cx| {
@@ -109,7 +110,7 @@ fn render_favorite_row(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(RADIUS_CONTROL))
+                .rounded(cx.theme().radius)
                 .bg(solid(p.bg_elevated))
                 .border_1()
                 .border_color(solid(p.border))

@@ -231,7 +231,7 @@ fn render_treemap_header(
                                 .id(("da-tm-crumb", ix))
                                 .px_1p5()
                                 .py_0p5()
-                                .rounded(px(RADIUS_CONTROL))
+                                .rounded(cx.theme().radius)
                                 .cursor_pointer()
                                 .text_xs()
                                 .when(is_last, |d| {

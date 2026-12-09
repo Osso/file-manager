@@ -10,7 +10,8 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{Palette, RADIUS_CONTROL, RADIUS_ROW, format_size, soft_tint, solid};
+use crate::theme::{Palette, format_size, soft_tint, solid};
+use gpui_kit::component::ActiveTheme as _;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_inline_preview(
@@ -21,6 +22,7 @@ pub(super) fn render_inline_preview(
     fallback_hex: u32,
     unit: file_manager_core::SizeUnit,
     p: Palette,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     match payload {
         PreviewPayload::Image {
@@ -110,7 +112,7 @@ pub(super) fn render_inline_preview(
             .h(px(148.))
             .p_2()
             .overflow_hidden()
-            .rounded(px(RADIUS_CONTROL))
+            .rounded(cx.theme().radius)
             .bg(solid(p.bg_surface))
             .border_1()
             .border_color(solid(p.border_subtle))
@@ -129,7 +131,7 @@ pub(super) fn render_inline_preview(
             .h(px(140.))
             .p_2()
             .overflow_hidden()
-            .rounded(px(RADIUS_CONTROL))
+            .rounded(cx.theme().radius)
             .bg(solid(p.bg_surface))
             .border_1()
             .border_color(solid(p.border_subtle))
@@ -150,7 +152,7 @@ pub(super) fn render_inline_preview(
         } => v_flex()
             .items_center()
             .gap_1p5()
-            .child(render_icon_box(sys_icon, fallback_icon, fallback_hex))
+            .child(render_icon_box(sys_icon, fallback_icon, fallback_hex, cx))
             .child(
                 div()
                     .text_size(px(13.))
@@ -161,7 +163,7 @@ pub(super) fn render_inline_preview(
                     )),
             )
             .into_any_element(),
-        _ => render_icon_box(sys_icon, fallback_icon, fallback_hex).into_any_element(),
+        _ => render_icon_box(sys_icon, fallback_icon, fallback_hex, cx).into_any_element(),
     }
 }
 
@@ -169,6 +171,7 @@ fn render_icon_box(
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     icon: LucideIcon,
     icon_hex: u32,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     if let Some(render_img) = sys_icon {
         div()
@@ -191,7 +194,7 @@ fn render_icon_box(
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(RADIUS_ROW))
+            .rounded(cx.theme().radius_lg)
             .bg(soft_tint(icon_hex, 0.14))
             .child(Icon::new(icon).large().text_color(solid(icon_hex)))
             .into_any_element()

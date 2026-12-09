@@ -1,6 +1,7 @@
 //! Text input, open-with and deletion confirmation cards.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_text_prompt_card(
     title: &'static str,
@@ -21,7 +22,7 @@ pub(super) fn render_text_prompt_card(
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(solid(p.border))
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .overflow_hidden()
         .occlude()
         .child(
@@ -68,7 +69,7 @@ pub(super) fn render_text_prompt_card(
                         .w_full()
                         .h(px(34.))
                         .px_2p5()
-                        .rounded(px(RADIUS_ROW))
+                        .rounded(cx.theme().radius_lg)
                         .bg(solid(p.bg_base))
                         .border_1()
                         .border_color(solid(p.border))
@@ -119,7 +120,7 @@ pub(super) fn render_open_with_card(
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(solid(p.border))
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .overflow_hidden()
         .occlude()
         .child(
@@ -190,7 +191,7 @@ pub(super) fn render_open_with_card(
                         .gap_2()
                         .items_center()
                         .justify_between()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .cursor_pointer()
                         .hover(move |s| s.bg(solid(p.bg_hover)))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -292,7 +293,7 @@ pub(super) fn render_delete_confirm_card(
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(solid(p.border))
-        .rounded(px(RADIUS_ROW))
+        .rounded(cx.theme().radius_lg)
         .overflow_hidden()
         .occlude()
         .child(

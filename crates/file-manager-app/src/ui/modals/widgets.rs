@@ -1,6 +1,7 @@
 //! Shared settings row labels, choice pills and drag handles.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn section_heading(text: &'static str, p: Palette) -> impl IntoElement {
     div()
@@ -66,12 +67,13 @@ pub(super) fn choice_pill(
     active: bool,
     p: Palette,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    cx: &gpui_kit::App,
 ) -> impl IntoElement {
     div()
         .id(id)
         .px_2p5()
         .py_1()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .cursor_pointer()
         .bg(if active {
             soft_tint(p.accent_primary, 0.16)

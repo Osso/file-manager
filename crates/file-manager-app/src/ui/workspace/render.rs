@@ -1,6 +1,7 @@
 //! GPUI workspace layout and rendering.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -411,7 +412,7 @@ impl Render for Workspace {
                                     .max_w(px(420.))
                                     .h(px(30.))
                                     .px_2()
-                                    .rounded(px(RADIUS_ROW))
+                                    .rounded(cx.theme().radius_lg)
                                     .bg(solid(p.bg_base))
                                     .border_1()
                                     .border_color(solid(p.border))
@@ -465,7 +466,7 @@ impl Render for Workspace {
                         .py_2()
                         .gap_2()
                         .items_center()
-                        .rounded(px(RADIUS_ROW))
+                        .rounded(cx.theme().radius_lg)
                         .cursor_pointer()
                         .bg(solid(p.bg_elevated))
                         .border_1()

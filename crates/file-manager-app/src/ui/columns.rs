@@ -5,9 +5,10 @@ use file_manager_core::PaneModel;
 use gpui_kit::{AnyElement, relative, uniform_list};
 
 use super::*;
-use crate::theme::{RADIUS_CONTROL, file_kind_visual, soft_tint};
+use crate::theme::{file_kind_visual, soft_tint};
 use crate::ui::inline_preview::render_inline_preview;
 use crate::ui::views::{render_compact_entry_name, render_compact_view};
+use gpui_kit::component::ActiveTheme as _;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum ColumnSide {
@@ -311,8 +312,8 @@ fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>
         Some(ColumnContent::Listing(Ok(entries))) if !entries.is_empty() => uniform_list(
             id,
             entries.len(),
-            cx.processor(move |this, range: Range<usize>, _, _| {
-                render_listing_rows(this, column, range)
+            cx.processor(move |this, range: Range<usize>, _, cx| {
+                render_listing_rows(this, column, range, cx)
             }),
         )
         .track_scroll(state.scroll(column))
@@ -321,7 +322,7 @@ fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>
         Some(ColumnContent::Listing(Ok(_))) => column_message(ws, "Empty folder"),
         Some(ColumnContent::Listing(Err(error))) => column_message(ws, error),
         Some(ColumnContent::Preview(payload)) => {
-            render_file_preview(ws, &tab.model.pane, payload, slot.generation)
+            render_file_preview(ws, &tab.model.pane, payload, slot.generation, cx)
         }
         None if slot.key.is_some() => column_message(ws, "Loading…"),
         None => div().into_any_element(),
@@ -350,6 +351,7 @@ fn render_file_preview(
     pane: &PaneModel,
     payload: &PreviewPayload,
     generation: u64,
+    cx: &gpui_kit::App,
 ) -> AnyElement {
     let Some(entry) = pane.primary_selected_entry() else {
         return div().into_any_element();
@@ -370,6 +372,7 @@ fn render_file_preview(
             color,
             ws.settings.size_unit,
             p,
+            cx,
         ))
         .child(
             div()
@@ -385,6 +388,7 @@ fn render_listing_rows(
     ws: &mut Workspace,
     column: ColumnSide,
     range: Range<usize>,
+    cx: &gpui_kit::App,
 ) -> Vec<AnyElement> {
     let Some(tab) = ws.active_tab() else {
         return Vec::new();
@@ -400,12 +404,17 @@ fn render_listing_rows(
         .into_iter()
         .map(|entry| {
             let selected = matches!(column, ColumnSide::Parent) && current == entry.location;
-            render_listing_row(ws, &entry, selected)
+            render_listing_row(ws, &entry, selected, cx)
         })
         .collect()
 }
 
-fn render_listing_row(ws: &mut Workspace, entry: &FileEntry, selected: bool) -> AnyElement {
+fn render_listing_row(
+    ws: &mut Workspace,
+    entry: &FileEntry,
+    selected: bool,
+    cx: &gpui_kit::App,
+) -> AnyElement {
     let p = ws.palette();
     let sys_icon = ws.get_or_request_entry_icon(entry, 32);
     div()
@@ -417,7 +426,7 @@ fn render_listing_row(ws: &mut Workspace, entry: &FileEntry, selected: bool) -> 
                 .size_full()
                 .px_2p5()
                 .items_center()
-                .rounded(px(RADIUS_CONTROL))
+                .rounded(cx.theme().radius)
                 .bg(if selected {
                     soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
                 } else {

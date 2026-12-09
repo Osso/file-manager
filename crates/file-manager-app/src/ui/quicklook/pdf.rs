@@ -1,6 +1,7 @@
 //! Paginated PDF preview body.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_pdf_preview_body(
     ws: &Workspace,
@@ -68,7 +69,7 @@ pub(super) fn render_pdf_preview_body(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(solid(p.border))
                     .overflow_hidden()
@@ -104,7 +105,7 @@ pub(super) fn render_pdf_preview_body(
                     .w(px(render_w))
                     .h(px(render_h))
                     .flex_shrink_0()
-                    .rounded(px(RADIUS_CONTROL))
+                    .rounded(cx.theme().radius)
                     .border_1()
                     .border_color(solid(p.border))
                     .overflow_hidden()

@@ -20,16 +20,14 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, file_kind_visual, format_size, format_timestamp,
-    soft_tint, solid,
-};
+use crate::theme::{Palette, file_kind_visual, format_size, format_timestamp, soft_tint, solid};
 use crate::ui::workspace::{VideoPlaybackState, Workspace};
 
 mod payloads;
 mod pdf;
 mod video;
 
+use gpui_kit::component::ActiveTheme as _;
 use payloads::{preview_badge, render_preview_body};
 use pdf::render_pdf_preview_body;
 pub use video::format_media_time;
@@ -106,7 +104,7 @@ pub fn render_quicklook_modal(
                 .bg(solid(p.bg_surface))
                 .border_1()
                 .border_color(solid(p.border))
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
                 .child(render_quicklook_header(entry, badge_text, p, cx))
@@ -182,7 +180,7 @@ fn render_quicklook_header(
                         .flex_shrink_0()
                         .px_2()
                         .py_0p5()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .bg(solid(p.bg_base))
                         .border_1()
                         .border_color(solid(p.border_subtle))

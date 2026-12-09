@@ -15,8 +15,9 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{RADIUS_CONTROL, RADIUS_ROW, full_hit_input, soft_tint, solid};
+use crate::theme::{full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Action dispatched when an entry is chosen from the `Ctrl+Shift+P` Command Palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -481,7 +482,7 @@ pub fn render_command_palette_modal(
                 .bg(solid(p.bg_surface))
                 .border_1()
                 .border_color(solid(p.border))
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
                 .child(
@@ -554,7 +555,7 @@ pub fn render_command_palette_modal(
                                 .gap_2()
                                 .items_center()
                                 .justify_between()
-                                .rounded(px(RADIUS_CONTROL))
+                                .rounded(cx.theme().radius)
                                 .cursor_pointer()
                                 .bg(if selected {
                                     soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })

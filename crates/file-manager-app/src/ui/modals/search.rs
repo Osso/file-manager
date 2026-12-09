@@ -1,6 +1,7 @@
 //! Search and indexing options.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_search_section(
     ws: &Workspace,
@@ -41,7 +42,7 @@ pub(super) fn render_search_section(
         .child(section_heading("SEARCH & INDEXING", p))
         .child(
             v_flex()
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .bg(solid(p.bg_base))
                 .border_1()
                 .border_color(solid(p.border_subtle))
@@ -69,7 +70,7 @@ pub(super) fn render_search_section(
                                         div()
                                             .px_2()
                                             .py_0p5()
-                                            .rounded(px(RADIUS_CONTROL))
+                                            .rounded(cx.theme().radius)
                                             .bg(soft_tint(svc_badge_hex, 0.14))
                                             .text_size(px(13.))
                                             .font_medium()
@@ -147,7 +148,7 @@ pub(super) fn render_search_section(
                                 p,
                                 cx.listener(|this, _, _, cx| {
                                     this.toggle_use_mft_service(cx);
-                                }),
+                                }), cx,
                             )),
                     )
                 })
@@ -177,7 +178,7 @@ pub(super) fn render_search_section(
                             p,
                             cx.listener(|this, _, _, cx| {
                                 this.toggle_calculate_folder_sizes(cx);
-                            }),
+                            }), cx,
                         )),
                 ),
         )

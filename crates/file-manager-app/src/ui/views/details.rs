@@ -1,6 +1,7 @@
 //! Virtualized Details view and column headers.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Renders the virtualized tabular Details view (`28px` uniform rows + Drag & Drop).
 pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -555,7 +556,7 @@ fn render_details_entry_row(
         .h_full()
         .px(px(10.))
         .items_center()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .cursor_pointer()
         .bg(row_bg)
         .border_b_1()

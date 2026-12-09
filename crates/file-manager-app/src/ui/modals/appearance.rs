@@ -1,6 +1,7 @@
 //! Appearance, theme, backdrop and icon options.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Drag token for smooth pointer-captured dragging of the Surface Opacity slider
 /// (uses GPUI's `DispatchPhase::Capture` `on_drag_move`, immune to modal `.occlude()`).
@@ -53,7 +54,7 @@ pub(super) fn render_appearance_section(
         .child(section_heading("APPEARANCE", p))
         .child(
             v_flex()
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .bg(solid(p.bg_base))
                 .border_1()
                 .border_color(solid(p.border_subtle))
@@ -177,7 +178,7 @@ fn render_interface_size(
                         p,
                         cx.listener(move |this, _, window, cx| {
                             this.set_interface_size(size, window, cx);
-                        }),
+                        }), cx,
                     )
                 })),
         )
@@ -220,6 +221,7 @@ fn render_grid_tile_size(
                             cx.listener(move |this, _, _, cx| {
                                 this.set_grid_item_size(px_size, cx);
                             }),
+                            cx,
                         )
                     }),
                 )
@@ -228,7 +230,7 @@ fn render_grid_tile_size(
                     |el| {
                         let custom_lbl: SharedString =
                             format!("Custom ({}px)", ws.settings.grid_item_size).into();
-                        el.child(custom_value_pill(custom_lbl, p))
+                        el.child(custom_value_pill(custom_lbl, p, cx))
                     },
                 ),
         )
@@ -276,7 +278,7 @@ fn render_theme_palette(
                         .flex()
                         .items_center()
                         .gap_1p5()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .cursor_pointer()
                         .bg(if active {
                             soft_tint(p.accent_primary, 0.14)
@@ -347,7 +349,7 @@ fn render_accent_palette(
                         .flex()
                         .items_center()
                         .gap_1p5()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .cursor_pointer()
                         .bg(if active {
                             soft_tint(dot_hex, 0.14)
@@ -428,6 +430,7 @@ fn render_window_backdrop(
                         cx.listener(move |this, _, window, cx| {
                             this.set_window_backdrop(mode, window, cx);
                         }),
+                        cx,
                     )
                 })),
         )
@@ -481,7 +484,7 @@ fn render_icon_style(
                     p,
                     cx.listener(|this, _, _, cx| {
                         this.set_icon_style(IconStyle::SystemFiles, cx);
-                    }),
+                    }), cx,
                 ))
                 .child(choice_pill(
                     "icon-style-sys-all",
@@ -494,7 +497,7 @@ fn render_icon_style(
                     p,
                     cx.listener(|this, _, _, cx| {
                         this.set_icon_style(IconStyle::SystemAll, cx);
-                    }),
+                    }), cx,
                 ))
                 .child(choice_pill(
                     "icon-style-minimal",
@@ -503,7 +506,7 @@ fn render_icon_style(
                     p,
                     cx.listener(|this, _, _, cx| {
                         this.set_icon_style(IconStyle::Minimal, cx);
-                    }),
+                    }), cx,
                 )),
         )
 }
@@ -537,6 +540,7 @@ fn render_size_units(
                     cx.listener(|this, _, _, cx| {
                         this.set_size_unit(SizeUnit::Binary, cx);
                     }),
+                    cx,
                 ))
                 .child(choice_pill(
                     "unit-dec",
@@ -546,6 +550,7 @@ fn render_size_units(
                     cx.listener(|this, _, _, cx| {
                         this.set_size_unit(SizeUnit::Decimal, cx);
                     }),
+                    cx,
                 )),
         )
 }
@@ -577,6 +582,7 @@ fn render_default_view(
                     cx.listener(|this, _, _, cx| {
                         this.set_default_view_mode(ViewMode::Columns, cx);
                     }),
+                    cx,
                 ))
                 .child(choice_pill(
                     "dvm-details",
@@ -586,6 +592,7 @@ fn render_default_view(
                     cx.listener(|this, _, _, cx| {
                         this.set_default_view_mode(ViewMode::Details, cx);
                     }),
+                    cx,
                 ))
                 .child(choice_pill(
                     "dvm-grid",
@@ -595,6 +602,7 @@ fn render_default_view(
                     cx.listener(|this, _, _, cx| {
                         this.set_default_view_mode(ViewMode::Grid, cx);
                     }),
+                    cx,
                 ))
                 .child(choice_pill(
                     "dvm-compact",
@@ -604,6 +612,7 @@ fn render_default_view(
                     cx.listener(|this, _, _, cx| {
                         this.set_default_view_mode(ViewMode::Compact, cx);
                     }),
+                    cx,
                 )),
         )
 }
@@ -750,11 +759,11 @@ fn render_opacity_slider(
         )
 }
 
-fn custom_value_pill(label: SharedString, p: Palette) -> impl IntoElement {
+fn custom_value_pill(label: SharedString, p: Palette, cx: &gpui_kit::App) -> impl IntoElement {
     div()
         .px_2p5()
         .py_1()
-        .rounded(px(RADIUS_CONTROL))
+        .rounded(cx.theme().radius)
         .bg(soft_tint(p.accent_primary, 0.14))
         .border_1()
         .border_color(solid(p.accent_primary))

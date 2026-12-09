@@ -11,11 +11,12 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    Palette, RADIUS_ROW, drive_kind_icon, known_folder_icon, soft_tint, solid, usage_bar_color,
+    Palette, drive_kind_icon, known_folder_icon, soft_tint, solid, usage_bar_color,
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::{ICON_SIZE, chrome_icon};
 use crate::ui::workspace::Workspace;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Drag payload for reordering sidebar categories (in both the sidebar and Settings).
 #[derive(Clone)]
@@ -46,7 +47,7 @@ pub struct SidebarDragGhost {
 }
 
 impl Render for SidebarDragGhost {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         h_flex()
             .relative()
             .left(self.cursor_offset.x + px(12.))
@@ -55,7 +56,7 @@ impl Render for SidebarDragGhost {
             .py_1()
             .gap_1p5()
             .items_center()
-            .rounded(px(RADIUS_ROW))
+            .rounded(cx.theme().radius_lg)
             .bg(solid(self.palette.bg_elevated))
             .border_1()
             .border_color(solid(self.palette.accent_primary))

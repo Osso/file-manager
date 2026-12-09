@@ -16,7 +16,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{RADIUS_CONTROL, RADIUS_ROW, soft_tint, solid};
+use crate::theme::{soft_tint, solid};
 use crate::ui::modals::SettingsCategory;
 use crate::ui::workspace::Workspace;
 

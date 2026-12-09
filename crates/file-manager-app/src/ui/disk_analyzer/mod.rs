@@ -33,10 +33,11 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, crisp_resize_handle_appearance, format_size,
-    format_timestamp, full_hit_input, soft_tint, solid, usage_bar_color,
+    Palette, crisp_resize_handle_appearance, format_size, format_timestamp, full_hit_input,
+    soft_tint, solid, usage_bar_color,
 };
 use crate::ui::workspace::Workspace;
+use gpui_kit::component::ActiveTheme as _;
 
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -207,7 +208,7 @@ fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(RADIUS_ROW))
+                .rounded(cx.theme().radius_lg)
                 .bg(soft_tint(p.accent_primary, 0.12))
                 .child(
                     Icon::new(LucideIcon::HardDrive)

@@ -3,6 +3,7 @@
 use file_manager_platform::EmptyTrashProgress;
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Renders the native OS Trash / Recycle Bin view with item restore and permanent purge controls.
 pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -164,7 +165,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                         .py_2()
                         .gap_3()
                         .items_center()
-                        .rounded(px(RADIUS_CONTROL))
+                        .rounded(cx.theme().radius)
                         .bg(if i % 2 == 1 {
                             p.row_odd_bg()
                         } else {

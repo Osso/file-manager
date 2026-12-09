@@ -1,6 +1,7 @@
 //! Virtualized Compact list and shared entry name.
 
 use super::*;
+use gpui_kit::component::ActiveTheme as _;
 
 /// Renders a high-density Compact virtualized list (`24px` rows + Drag & Drop).
 pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -177,7 +178,7 @@ fn render_compact_rows(
                 .px_2p5()
                 .gap_2()
                 .items_center()
-                .rounded(px(RADIUS_CONTROL))
+                .rounded(cx.theme().radius)
                 .cursor_pointer()
                 .bg(if selected {
                     soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
