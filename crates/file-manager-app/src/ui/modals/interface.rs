@@ -158,10 +158,7 @@ fn render_section_row(
         (p.text_muted, p.text_muted)
     };
     let label: SharedString = section.label().into();
-    let drag_payload = DraggedSidebarSection {
-        section,
-        label: label.clone(),
-    };
+    let drag_payload = DraggedSidebarSection { section };
 
     reorderable_row(
         ("sb-sec-row", idx),
@@ -249,10 +246,7 @@ fn render_quick_access_folders(
                     let visible = ws.settings.is_quick_access_visible(kind);
                     let label: SharedString = folder.name.clone().into();
                     let icon = known_folder_icon(kind);
-                    let drag_payload = DraggedQuickAccessItem {
-                        kind,
-                        label: label.clone(),
-                    };
+                    let drag_payload = DraggedQuickAccessItem { kind };
 
                     reorderable_row(
                         ("qa-row", idx),
@@ -330,10 +324,7 @@ fn render_pinned_folders(
                     .unwrap_or_else(|| path.display().to_string())
                     .into();
                 let path_unpin = path.clone();
-                let drag_payload = DraggedPinnedFolder {
-                    path: path.clone(),
-                    label: label.clone(),
-                };
+                let drag_payload = DraggedPinnedFolder { path: path.clone() };
                 reorderable_row(
                     ("pin-set-row", idx),
                     drag_payload,
@@ -390,9 +381,7 @@ fn reorderable_row<T: Clone + PartialEq + 'static>(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let over_target = payload.clone();
-    let drop_target = payload.clone();
-    h_flex()
+    let row = h_flex()
         .id(id)
         .w_full()
         .px_2p5()
@@ -405,25 +394,18 @@ fn reorderable_row<T: Clone + PartialEq + 'static>(
         .bg(solid(p.bg_surface))
         .border_1()
         .border_color(solid(p.border_subtle))
-        .hover(move |s| s.border_color(solid(p.border)))
-        .on_drag(payload, move |_, cursor_offset, _, cx| {
-            cx.new(|_| SidebarDragGhost {
-                label: label.clone(),
-                palette: p,
-                cursor_offset,
-            })
-        })
-        .drag_over::<T>(move |style, drag, _, _| {
-            if *drag != over_target {
-                style
-                    .bg(soft_tint(p.accent_primary, 0.14))
-                    .border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .on_drop(cx.listener(move |this, drag: &T, _, cx| {
-            cx.stop_propagation();
-            on_drop(this, drag, &drop_target, cx);
-        }))
+        .hover(move |s| s.border_color(solid(p.border)));
+    reorder_drag(
+        row,
+        payload,
+        label,
+        move |style| {
+            style
+                .bg(soft_tint(p.accent_primary, 0.14))
+                .border_color(solid(p.accent_primary))
+        },
+        on_drop,
+        p,
+        cx,
+    )
 }

@@ -22,7 +22,7 @@ use gpui_kit::{
 
 use crate::theme::{Palette, full_hit_input, known_folder_icon, soft_tint, solid};
 use crate::ui::sidebar::{
-    DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection, SidebarDragGhost,
+    DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection, reorder_drag,
 };
 use crate::ui::workspace::Workspace;
 

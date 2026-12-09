@@ -22,21 +22,18 @@ use gpui_kit::component::ActiveTheme as _;
 #[derive(Clone, PartialEq)]
 pub struct DraggedSidebarSection {
     pub section: SidebarSection,
-    pub label: SharedString,
 }
 
 /// Drag payload for reordering Quick Access folders (in both the sidebar and Settings).
 #[derive(Clone, PartialEq)]
 pub struct DraggedQuickAccessItem {
     pub kind: KnownFolderKind,
-    pub label: SharedString,
 }
 
 /// Drag payload for reordering Pinned folders (in both the sidebar and Settings).
 #[derive(Clone, PartialEq)]
 pub struct DraggedPinnedFolder {
     pub path: PathBuf,
-    pub label: SharedString,
 }
 
 /// Lightweight flat ghost pill rendered under the cursor while dragging sidebar items/categories.
@@ -239,35 +236,20 @@ fn render_quick_access_section(
                 let folder_ctx = folder.clone();
                 let icon = known_folder_icon(kind);
                 let label: SharedString = folder.name.clone().into();
-                let drag_payload = DraggedQuickAccessItem {
-                    kind,
-                    label: label.clone(),
-                };
-
                 sidebar_nav_row(ws, ("sb-known", i), path_mid, active, p, cx)
-                    .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
-                        cx.new(|_| SidebarDragGhost {
-                            label: drag.label.clone(),
-                            palette: p,
-                            cursor_offset,
-                        })
+                    .map(|row| {
+                        reorder_drag(
+                            row,
+                            DraggedQuickAccessItem { kind },
+                            label.clone(),
+                            sidebar_drop_highlight(p),
+                            |this, drag, target, cx| {
+                                this.reorder_quick_access(drag.kind, target.kind, cx)
+                            },
+                            p,
+                            cx,
+                        )
                     })
-                    .drag_over::<DraggedQuickAccessItem>(move |style, drag, _, _| {
-                        if drag.kind != kind {
-                            style
-                                .bg(soft_tint(p.accent_primary, 0.16))
-                                .border_t_2()
-                                .border_color(solid(p.accent_primary))
-                        } else {
-                            style
-                        }
-                    })
-                    .on_drop(cx.listener(
-                        move |this, drag: &DraggedQuickAccessItem, _window, cx| {
-                            cx.stop_propagation();
-                            this.reorder_quick_access(drag.kind, kind, cx);
-                        },
-                    ))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -468,10 +450,6 @@ fn collapsible_section_header(
     } else {
         LucideIcon::ChevronDown
     };
-    let drag_payload = DraggedSidebarSection {
-        section,
-        label: section.label().into(),
-    };
 
     h_flex()
         .id(id)
@@ -484,29 +462,19 @@ fn collapsible_section_header(
         .cursor_pointer()
         .text_color(solid(p.text_muted))
         .hover(move |s| s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary)))
-        .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
-            cx.new(|_| SidebarDragGhost {
-                label: drag.label.clone(),
-                palette: p,
-                cursor_offset,
-            })
+        .map(|row| {
+            reorder_drag(
+                row,
+                DraggedSidebarSection { section },
+                section.label().into(),
+                sidebar_drop_highlight(p),
+                |this, drag, target, cx| {
+                    this.reorder_sidebar_section(drag.section, target.section, cx)
+                },
+                p,
+                cx,
+            )
         })
-        .drag_over::<DraggedSidebarSection>(move |style, drag, _, _| {
-            if drag.section != section {
-                style
-                    .bg(soft_tint(p.accent_primary, 0.16))
-                    .border_t_2()
-                    .border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .on_drop(
-            cx.listener(move |this, drag: &DraggedSidebarSection, _window, cx| {
-                cx.stop_propagation();
-                this.reorder_sidebar_section(drag.section, section, cx);
-            }),
-        )
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_sidebar_section_collapsed(section, cx);
         }))
@@ -581,38 +549,22 @@ fn render_pinned_row(
     let target = Location::local(path);
     let active = *current_loc == target;
     let name: SharedString = target.tab_title().into();
-    let path_drag_over = path.clone();
-    let path_drop = path.clone();
     let path_unpin = path.clone();
-    let drag_payload = DraggedPinnedFolder {
-        path: path.clone(),
-        label: name.clone(),
-    };
 
     sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, p, cx)
-        .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
-            cx.new(|_| SidebarDragGhost {
-                label: drag.label.clone(),
-                palette: p,
-                cursor_offset,
-            })
+        .map(|row| {
+            reorder_drag(
+                row,
+                DraggedPinnedFolder { path: path.clone() },
+                name.clone(),
+                sidebar_drop_highlight(p),
+                |this, drag, target, cx| {
+                    this.reorder_pinned_folder(drag.path.clone(), target.path.clone(), cx)
+                },
+                p,
+                cx,
+            )
         })
-        .drag_over::<DraggedPinnedFolder>(move |style, drag, _, _| {
-            if drag.path != path_drag_over {
-                style
-                    .bg(soft_tint(p.accent_primary, 0.16))
-                    .border_t_2()
-                    .border_color(solid(p.accent_primary))
-            } else {
-                style
-            }
-        })
-        .on_drop(
-            cx.listener(move |this, drag: &DraggedPinnedFolder, _window, cx| {
-                cx.stop_propagation();
-                this.reorder_pinned_folder(drag.path.clone(), path_drop.clone(), cx);
-            }),
-        )
         .child(sidebar_row_icon(
             ws,
             LucideIcon::Pin,
@@ -710,6 +662,52 @@ fn containing_volume<'a>(volumes: &'a [VolumeInfo], path: &Path) -> Option<&'a V
         .iter()
         .filter(|vol| path.starts_with(&vol.root_path))
         .max_by_key(|vol| vol.root_path.components().count())
+}
+
+/// Makes `row` a drag-to-reorder item: dragging it carries `payload` under a `label` ghost,
+/// another row's payload over it is styled by `highlight`, and dropping that payload calls
+/// `on_drop(this, dragged, target, cx)`.
+pub(super) fn reorder_drag<T: Clone + PartialEq + 'static>(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    payload: T,
+    label: SharedString,
+    highlight: impl Fn(gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement + 'static,
+    on_drop: impl Fn(&mut Workspace, &T, &T, &mut Context<Workspace>) + 'static,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let over_target = payload.clone();
+    let drop_target = payload.clone();
+    row.on_drag(payload, move |_, cursor_offset, _, cx| {
+        cx.new(|_| SidebarDragGhost {
+            label: label.clone(),
+            palette: p,
+            cursor_offset,
+        })
+    })
+    .drag_over::<T>(move |style, drag, _, _| {
+        if *drag != over_target {
+            highlight(style)
+        } else {
+            style
+        }
+    })
+    .on_drop(cx.listener(move |this, drag: &T, _, cx| {
+        cx.stop_propagation();
+        on_drop(this, drag, &drop_target, cx);
+    }))
+}
+
+/// Drop-target style in the sidebar: a tinted row with an accent line on top.
+fn sidebar_drop_highlight(
+    p: Palette,
+) -> impl Fn(gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement + 'static {
+    move |style| {
+        style
+            .bg(soft_tint(p.accent_primary, 0.16))
+            .border_t_2()
+            .border_color(solid(p.accent_primary))
+    }
 }
 
 #[cfg(test)]
