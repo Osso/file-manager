@@ -216,13 +216,18 @@ impl Location {
 }
 
 /// Normalizes a filesystem path by removing redundant trailing separators (except the root).
+/// Works on the raw bytes, so names that are not valid UTF-8 keep their exact bytes.
 pub fn normalize_local_path(path: &Path) -> PathBuf {
-    let raw = path.to_string_lossy();
-    let trimmed = raw.trim_end_matches('/');
-    if trimmed.is_empty() && raw.starts_with('/') {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = path.as_os_str().as_bytes();
+    let kept = raw
+        .iter()
+        .rposition(|&b| b != b'/')
+        .map_or(0, |last| last + 1);
+    if kept == 0 && raw.starts_with(b"/") {
         PathBuf::from("/")
     } else {
-        PathBuf::from(trimmed)
+        PathBuf::from(std::ffi::OsStr::from_bytes(&raw[..kept]))
     }
 }
 
@@ -292,6 +297,19 @@ fn expand_home(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizing_keeps_bytes_that_are_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let raw = std::ffi::OsStr::from_bytes(b"/tmp/bad\xffname//");
+        let normalized = normalize_local_path(Path::new(raw));
+        assert_eq!(normalized.as_os_str().as_bytes(), b"/tmp/bad\xffname");
+        assert_eq!(normalize_local_path(Path::new("///")), PathBuf::from("/"));
+        assert_eq!(
+            normalize_local_path(Path::new("rel/dir/")),
+            PathBuf::from("rel/dir")
+        );
+    }
 
     #[test]
     fn normalizes_trailing_separators_and_root() {

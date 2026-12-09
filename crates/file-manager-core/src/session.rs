@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entry::{SortSpec, ViewMode};
-use crate::location::Location;
+use crate::location::{Location, SearchScope};
 use crate::settings::AppSettings;
 
 const SESSION_SCHEMA_VERSION: u32 = 1;
@@ -231,12 +231,23 @@ impl AppSession {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed creating session directory: {e}"))?;
         }
-        let body = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("Failed serializing session: {e}"))?;
+        let body = self.to_json()?;
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, &body)
             .map_err(|e| format!("Failed writing session temp file: {e}"))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("Failed replacing session file: {e}"))
+    }
+
+    /// The session as JSON. JSON holds only UTF-8, so a tab whose path is not valid UTF-8 is
+    /// saved at its deepest UTF-8 ancestor folder (a search there restores to Home, as every
+    /// search does).
+    fn to_json(&self) -> Result<String, String> {
+        let mut session = self.clone();
+        for tab in &mut session.tabs {
+            tab.location = utf8_location(std::mem::replace(&mut tab.location, Location::Trash));
+        }
+        serde_json::to_string_pretty(&session)
+            .map_err(|e| format!("Failed serializing session: {e}"))
     }
 
     /// Removes any saved session file (used when session restore is disabled).
@@ -265,6 +276,31 @@ impl AppSession {
         }
         self
     }
+}
+
+fn utf8_location(loc: Location) -> Location {
+    let path = match &loc {
+        Location::Local(path)
+        | Location::Archive {
+            archive_path: path, ..
+        } => path,
+        Location::Search {
+            scope: SearchScope::Folder(path),
+            ..
+        } => path,
+        _ => return loc,
+    };
+    if path.to_str().is_some() {
+        return loc;
+    }
+    if matches!(loc, Location::Search { .. }) {
+        return Location::home();
+    }
+    let ancestor = path
+        .ancestors()
+        .find(|a| a.to_str().is_some())
+        .unwrap_or(std::path::Path::new("/"));
+    Location::local(ancestor)
 }
 
 fn sanitize_location(loc: Location) -> Location {
@@ -307,7 +343,28 @@ fn sanitize_location(loc: Location) -> Location {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::location::SearchScope;
+
+    #[test]
+    fn a_tab_in_a_non_utf8_folder_is_saved_at_its_utf8_ancestor() {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/ok/bad\xffdir/sub"));
+        let tab = |location| SavedPaneState {
+            location,
+            view_mode: ViewMode::Details,
+            sort: SortSpec::default(),
+            show_hidden: false,
+        };
+        let session = AppSession {
+            tabs: vec![tab(Location::local(&bad)), tab(Location::local("/tmp/ok"))],
+            ..AppSession::default()
+        };
+        let restored: AppSession = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+        let locations: Vec<Location> = restored.tabs.into_iter().map(|t| t.location).collect();
+        assert_eq!(
+            locations,
+            [Location::local("/tmp/ok"), Location::local("/tmp/ok")]
+        );
+    }
 
     #[test]
     fn columns_session_round_trip() {
