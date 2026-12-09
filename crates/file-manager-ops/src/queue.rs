@@ -326,11 +326,13 @@ fn run_transfer_worker(
 
     let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
     let result = transfer_sources(&mut state, &sources, &dest_dir, &mut done);
-    let (status, undo_action) = match result {
-        Ok(()) => (TransferStatus::Completed, undo_for_transfer(kind, done)),
-        Err(WorkerStop::Cancelled) => (TransferStatus::Cancelled, None),
-        Err(WorkerStop::Failed(err)) => (TransferStatus::Failed(err), None),
+    let status = match result {
+        Ok(()) => TransferStatus::Completed,
+        Err(WorkerStop::Cancelled) => TransferStatus::Cancelled,
+        Err(WorkerStop::Failed(err)) => TransferStatus::Failed(err),
     };
+    // A cancelled or failed job can still undo the items it finished.
+    let undo_action = undo_for_transfer(kind, done);
 
     state.ema_speed = 0.0;
     let final_snap = state.snapshot(status);
@@ -509,51 +511,12 @@ fn copy_entry(
         fs::create_dir_all(dst).map_err(|e| {
             WorkerStop::Failed(format!("Failed creating folder \"{}\": {e}", dst.display()))
         })?;
-        // Inside a new folder, the folder itself is the record.
-        let mut inside_new_folder = Vec::new();
-        let written = if merging {
-            written
-        } else {
-            written.push((src.to_path_buf(), dst.to_path_buf()));
-            &mut inside_new_folder
-        };
-        let entries = fs::read_dir(src).map_err(|e| {
-            WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
-        })?;
-        for entry in entries {
-            let entry = entry.map_err(|e| {
-                WorkerStop::Failed(format!(
-                    "Failed reading entry in \"{}\": {e}",
-                    src.display()
-                ))
-            })?;
-            let child_src = entry.path();
-            let child_dst = dst.join(entry.file_name());
-            if child_dst.exists() && !child_src.is_dir() {
-                match state.resolve_conflict(&child_src, &child_dst, false)? {
-                    ConflictResolution::Overwrite => {
-                        copy_file_chunked(state, &child_src, &child_dst)?;
-                        written.push((child_src, child_dst));
-                    }
-                    ConflictResolution::Skip => {
-                        state.files_done = state.files_done.saturating_add(1);
-                        let sz = fs::symlink_metadata(&child_src)
-                            .map(|m| m.len())
-                            .unwrap_or(0);
-                        state.bytes_done = state.bytes_done.saturating_add(sz);
-                        state.emit_progress(TransferStatus::Running, false);
-                    }
-                    ConflictResolution::KeepBoth => {
-                        let unique = unique_keep_both_path(&child_dst);
-                        copy_file_chunked(state, &child_src, &unique)?;
-                        written.push((child_src, unique));
-                    }
-                    ConflictResolution::Cancel => return Err(WorkerStop::Cancelled),
-                }
-            } else {
-                copy_entry(state, &child_src, &child_dst, written)?;
-            }
+        if merging {
+            return copy_dir_contents(state, src, dst, written);
         }
+        // A new folder is recorded as a whole, once it is complete.
+        copy_dir_contents(state, src, dst, &mut Vec::new())?;
+        written.push((src.to_path_buf(), dst.to_path_buf()));
         Ok(())
     } else {
         copy_file_chunked(state, src, dst)?;
@@ -562,9 +525,56 @@ fn copy_entry(
     }
 }
 
-fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), WorkerStop> {
-    const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB buffered stream
+/// Copies the entries of folder `src` into the existing folder `dst`, asking about each file
+/// that is already there.
+fn copy_dir_contents(
+    state: &mut WorkerState,
+    src: &Path,
+    dst: &Path,
+    written: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), WorkerStop> {
+    let entries = fs::read_dir(src).map_err(|e| {
+        WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|e| {
+            WorkerStop::Failed(format!(
+                "Failed reading entry in \"{}\": {e}",
+                src.display()
+            ))
+        })?;
+        let child_src = entry.path();
+        let child_dst = dst.join(entry.file_name());
+        if child_dst.exists() && !child_src.is_dir() {
+            match state.resolve_conflict(&child_src, &child_dst, false)? {
+                ConflictResolution::Overwrite => {
+                    copy_file_chunked(state, &child_src, &child_dst)?;
+                    written.push((child_src, child_dst));
+                }
+                ConflictResolution::Skip => {
+                    state.files_done = state.files_done.saturating_add(1);
+                    let sz = fs::symlink_metadata(&child_src)
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    state.bytes_done = state.bytes_done.saturating_add(sz);
+                    state.emit_progress(TransferStatus::Running, false);
+                }
+                ConflictResolution::KeepBoth => {
+                    let unique = unique_keep_both_path(&child_dst);
+                    copy_file_chunked(state, &child_src, &unique)?;
+                    written.push((child_src, unique));
+                }
+                ConflictResolution::Cancel => return Err(WorkerStop::Cancelled),
+            }
+        } else {
+            copy_entry(state, &child_src, &child_dst, written)?;
+        }
+    }
+    Ok(())
+}
 
+/// Copies one file; on failure or cancel the partial target is removed.
+fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), WorkerStop> {
     state.current_item = src
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -575,6 +585,29 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
         .map_err(|e| WorkerStop::Failed(format!("Failed opening \"{}\": {e}", src.display())))?;
     let mut writer = File::create(dst)
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
+    let copied = stream_file(state, src, dst, &mut reader, &mut writer);
+    if copied.is_err() {
+        // A partial file is not a copy of anything.
+        drop(writer);
+        if let Err(err) = fs::remove_file(dst) {
+            eprintln!("Cannot remove the partial copy {}: {err}", dst.display());
+        }
+    }
+    copied?;
+    state.files_done = state.files_done.saturating_add(1);
+    state.emit_progress(TransferStatus::Running, false);
+    Ok(())
+}
+
+/// Copies `reader` into `writer` in chunks, honouring pause and cancel.
+fn stream_file(
+    state: &mut WorkerState,
+    src: &Path,
+    dst: &Path,
+    reader: &mut File,
+    writer: &mut File,
+) -> Result<(), WorkerStop> {
+    const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB buffered stream
 
     let mut buf = vec![0u8; CHUNK_SIZE];
     loop {
@@ -594,10 +627,7 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
 
     writer
         .flush()
-        .map_err(|e| WorkerStop::Failed(format!("Failed flushing \"{}\": {e}", dst.display())))?;
-    state.files_done = state.files_done.saturating_add(1);
-    state.emit_progress(TransferStatus::Running, false);
-    Ok(())
+        .map_err(|e| WorkerStop::Failed(format!("Failed flushing \"{}\": {e}", dst.display())))
 }
 
 /// Removes the source of a move once its copy is complete. On failure the destination holds
@@ -715,6 +745,54 @@ mod tests {
             }
         }
         panic!("transfer did not finish");
+    }
+
+    #[test]
+    fn a_cancelled_copy_can_still_undo_the_items_it_finished() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_cancel_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("a.txt"), b"a").unwrap();
+        fs::write(src.join("b.txt"), b"b").unwrap();
+        fs::write(dst.join("b.txt"), b"old b").unwrap();
+
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(
+            TransferKind::Copy,
+            vec![src.join("a.txt"), src.join("b.txt")],
+            dst.clone(),
+            tx,
+        );
+        let mut finished = None;
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            match ev {
+                TransferEvent::Conflict(mut prompt) => prompt.respond(ConflictDecision {
+                    resolution: ConflictResolution::Cancel,
+                    apply_to_all: false,
+                }),
+                TransferEvent::Finished {
+                    snapshot,
+                    undo_action,
+                } => {
+                    finished = Some((snapshot.status, undo_action));
+                    break;
+                }
+                TransferEvent::Progress(_) => {}
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            finished,
+            Some((
+                TransferStatus::Cancelled,
+                Some(UndoAction::Copy {
+                    created: vec![dst.join("a.txt")]
+                })
+            ))
+        );
     }
 
     /// The report: undoing a copy or move into an existing folder removed the files that were
