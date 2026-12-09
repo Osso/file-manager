@@ -75,9 +75,9 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
     let current_loc = ws
         .active_tab()
         .map(|t| t.model.pane.location.clone())
-        .unwrap_or(Location::Home);
+        .unwrap_or_else(Location::home);
 
-    let is_home = current_loc == Location::Home;
+    let is_home = current_loc == Location::home();
     let is_trash = current_loc == Location::Trash;
     let visible_quick_access: Vec<_> = ws
         .settings
@@ -151,7 +151,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 .overflow_y_scrollbar()
                 .p_2()
                 .gap_3()
-                // Primary Home / This PC item
+                // Home folder
                 .child(
                     div()
                         .id("sb-home")
@@ -176,7 +176,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         })
                         .hover(move |s| s.bg(p.hover_bg()))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_pane(Location::Home, window, cx);
+                            this.navigate_pane(Location::home(), window, cx);
                         }))
                         .child(
                             Icon::new(LucideIcon::House)

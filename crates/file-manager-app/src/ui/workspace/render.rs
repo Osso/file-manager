@@ -110,7 +110,7 @@ impl Render for Workspace {
                     this.settings.show_tabs = true;
                     let _ = this.settings.save();
                 }
-                this.open_new_tab(Location::Home, window, cx);
+                this.open_new_tab(Location::home(), window, cx);
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 if this.is_modal_blocking() {

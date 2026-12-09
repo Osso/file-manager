@@ -645,7 +645,10 @@ impl Workspace {
             LaunchIntent::OpenLocation(path) => Some((Location::local(path), None)),
             LaunchIntent::SelectFile(path) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or_else(Location::home);
                 Some((parent, name))
             }
             LaunchIntent::OpenNewWindow {
@@ -657,7 +660,10 @@ impl Workspace {
                 ..
             } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+                let parent = path
+                    .parent()
+                    .map(Location::local)
+                    .unwrap_or_else(Location::home);
                 Some((parent, name))
             }
             LaunchIntent::FilePicker(opts) => {
@@ -667,7 +673,7 @@ impl Workspace {
                     .filter(|p| p.is_dir())
                     .or_else(dirs::home_dir)
                     .map(Location::local)
-                    .unwrap_or(Location::Home);
+                    .unwrap_or_else(Location::home);
                 let (save_input, subs) = if opts.save {
                     let initial_name = opts
                         .initial_name
@@ -831,7 +837,7 @@ impl Workspace {
         if let Some((loc, pending_select)) = explicit_launch {
             ws.open_tab_with_selection(loc, pending_select, window, cx);
         } else if !restored {
-            ws.open_tab_with_selection(Location::Home, None, window, cx);
+            ws.open_tab_with_selection(Location::home(), None, window, cx);
         }
         if let Ok(wh) = HasWindowHandle::window_handle(window)
             && let RawWindowHandle::Win32(win32) = wh.as_raw()

@@ -258,7 +258,6 @@ impl AppSession {
 
 fn sanitize_location(loc: Location) -> Location {
     match loc {
-        Location::Home => Location::Home,
         Location::Trash => Location::Trash,
         Location::Local(path) => {
             if path.is_dir() {
@@ -271,7 +270,7 @@ fn sanitize_location(loc: Location) -> Location {
                 }
                 cur = parent;
             }
-            Location::Home
+            Location::home()
         }
         Location::Archive {
             archive_path,
@@ -287,10 +286,10 @@ fn sanitize_location(loc: Location) -> Location {
             {
                 Location::local(parent)
             } else {
-                Location::Home
+                Location::home()
             }
         }
-        Location::Search { .. } | Location::DiskAnalyzer => Location::Home,
+        Location::Search { .. } | Location::DiskAnalyzer => Location::home(),
     }
 }
 
@@ -356,8 +355,8 @@ mod tests {
         assert_eq!(parsed.tabs[0].view_mode, ViewMode::Grid);
         // A stale path falls back cleanly to its existing parent (`existing_dir`).
         assert_eq!(parsed.tabs[0].location, Location::local(&existing_dir));
-        // Ephemeral search tab sanitizes back to Home.
-        assert_eq!(parsed.tabs[1].location, Location::Home);
+        // Ephemeral search tab sanitizes back to the home folder.
+        assert_eq!(parsed.tabs[1].location, Location::home());
         assert!(parsed.window.unwrap().is_valid());
 
         let bad_geom = WindowGeometry {

@@ -240,7 +240,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+        let parent = path
+            .parent()
+            .map(Location::local)
+            .unwrap_or_else(Location::home);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
         self.close_global_search(window, cx);
         if let Some(tab) = self.active_tab_mut() {

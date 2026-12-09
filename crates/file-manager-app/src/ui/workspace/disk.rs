@@ -346,7 +346,10 @@ impl Workspace {
             }
         } else {
             let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            let parent = path.parent().map(Location::local).unwrap_or(Location::Home);
+            let parent = path
+                .parent()
+                .map(Location::local)
+                .unwrap_or_else(Location::home);
             if self.settings.show_tabs {
                 self.open_tab_with_selection(parent, file_name, window, cx);
             } else {

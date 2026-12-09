@@ -6,7 +6,7 @@ use file_manager_core::{KnownFolder, KnownFolderKind, VolumeInfo};
 
 /// Returns the list of standard user Quick Access folders available on this machine.
 pub fn list_known_folders() -> Vec<KnownFolder> {
-    let candidates: [(KnownFolderKind, &str, Option<PathBuf>); 7] = [
+    let candidates: [(KnownFolderKind, &str, Option<PathBuf>); 6] = [
         (KnownFolderKind::Desktop, "Desktop", dirs::desktop_dir()),
         (
             KnownFolderKind::Downloads,
@@ -21,7 +21,6 @@ pub fn list_known_folders() -> Vec<KnownFolder> {
         (KnownFolderKind::Pictures, "Pictures", dirs::picture_dir()),
         (KnownFolderKind::Music, "Music", dirs::audio_dir()),
         (KnownFolderKind::Videos, "Videos", dirs::video_dir()),
-        (KnownFolderKind::UserHome, "User Home", dirs::home_dir()),
     ];
 
     candidates

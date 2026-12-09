@@ -17,14 +17,6 @@ impl Workspace {
         }
     }
 
-    pub fn refresh_volumes(&mut self, cx: &mut Context<Self>) {
-        self.volumes = list_volumes();
-        self.locked_luks_volumes = list_locked_luks_volumes();
-        self.known_folders = list_known_folders();
-        self.wsl_distros = list_wsl_distros();
-        cx.notify();
-    }
-
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.settings.show_sidebar = !self.settings.show_sidebar;
         let _ = self.settings.save();

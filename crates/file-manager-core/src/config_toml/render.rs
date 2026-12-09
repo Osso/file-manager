@@ -270,7 +270,7 @@ mod tests {
             ViewMode::Columns
         );
         assert_eq!(
-            ViewMode::Columns.for_location(&crate::Location::Home),
+            ViewMode::Columns.for_location(&crate::Location::Trash),
             ViewMode::Details
         );
     }

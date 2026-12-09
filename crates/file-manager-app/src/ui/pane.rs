@@ -14,7 +14,7 @@ use gpui_kit::{
 use crate::theme::{Palette, format_size, full_hit_input, path_tooltip, soft_tint, solid};
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
-    render_compact_view, render_details_view, render_grid_view, render_home_view, render_trash_view,
+    render_compact_view, render_details_view, render_grid_view, render_trash_view,
 };
 use crate::ui::workspace::{
     AcceptAddressSuggestion, CompleteAddress, Workspace, columns::render_columns_view,
@@ -31,7 +31,6 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
     let unit = ws.settings.size_unit;
 
     let view_mode = model.view_mode.for_location(&model.location);
-    let is_home = model.location == Location::Home;
     let is_disk_analyzer = model.location == Location::DiskAnalyzer;
     let is_trash = model.location == Location::Trash;
     let is_special_view = is_special_location(&model.location);
@@ -42,9 +41,7 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
     let is_loading = model.loading;
     let filter_non_empty = !model.quick_filter.trim().is_empty();
 
-    let body = if is_home {
-        render_home_view(ws, cx).into_any_element()
-    } else if is_disk_analyzer {
+    let body = if is_disk_analyzer {
         render_disk_analyzer(ws, cx).into_any_element()
     } else if is_trash {
         render_trash_view(ws, cx).into_any_element()
@@ -133,10 +130,7 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
 }
 
 fn is_special_location(location: &Location) -> bool {
-    matches!(
-        location,
-        Location::Home | Location::DiskAnalyzer | Location::Trash
-    )
+    matches!(location, Location::DiskAnalyzer | Location::Trash)
 }
 
 /// Navigation toolbar: history buttons, path bar, filter and view controls.

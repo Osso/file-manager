@@ -16,21 +16,19 @@ use gpui_kit::{
     },
     div, img,
     prelude::*,
-    px, relative, uniform_list,
+    px, uniform_list,
 };
 
 use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, drive_kind_icon, file_kind_visual, format_size,
-    format_timestamp, known_folder_icon, soft_tint, solid, usage_bar_color,
+    Palette, RADIUS_CONTROL, RADIUS_ROW, file_kind_visual, format_size, format_timestamp,
+    soft_tint, solid,
 };
-use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::workspace::{ColumnDivider, Workspace, is_valid_internal_drop_target};
 
 mod compact;
 mod details;
 mod drag;
 mod grid;
-mod home;
 mod layout;
 mod shared;
 mod trash;
@@ -43,7 +41,6 @@ use drag::{
 };
 pub use drag::{DraggedArchiveEntries, DraggedEntries};
 pub use grid::render_grid_view;
-pub use home::render_home_view;
 pub use layout::{
     DETAILS_DRAG_MIN_NAME_PX, DetailsColumnLayout, LIST_MARQUEE_GUTTER_PX,
     compute_details_column_layout,

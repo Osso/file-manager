@@ -165,7 +165,7 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
         PaletteItem {
             id: "cp-home",
             category: "Navigation",
-            title: "Go to Home / This PC",
+            title: "Go to Home Folder",
             shortcut: None,
             icon: LucideIcon::House,
             cmd: PaletteCommand::GoHome,
@@ -388,12 +388,12 @@ pub fn execute_palette_command(
         PaletteCommand::CheckFileLocks => ws.check_locks_for_selection(cx),
         PaletteCommand::CompressZip => ws.compress_selected_to_zip(window, cx),
         PaletteCommand::ExtractArchive => ws.extract_selected_archive_here(window, cx),
-        PaletteCommand::NewTab => ws.open_new_tab(Location::Home, window, cx),
+        PaletteCommand::NewTab => ws.open_new_tab(Location::home(), window, cx),
         PaletteCommand::CloseTab => {
             let idx = ws.active_tab_index;
             ws.close_tab_at(idx, window, cx);
         }
-        PaletteCommand::GoHome => ws.navigate_pane(Location::Home, window, cx),
+        PaletteCommand::GoHome => ws.navigate_pane(Location::home(), window, cx),
         PaletteCommand::ToggleSidebar => ws.toggle_sidebar(cx),
         PaletteCommand::ToggleInspector => ws.toggle_inspector(cx),
         PaletteCommand::ToggleHidden => ws.toggle_hidden_for_pane(cx),

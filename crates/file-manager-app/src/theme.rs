@@ -893,7 +893,6 @@ pub fn known_folder_icon(kind: KnownFolderKind) -> LucideIcon {
         KnownFolderKind::Pictures => LucideIcon::Image,
         KnownFolderKind::Music => LucideIcon::Music,
         KnownFolderKind::Videos => LucideIcon::Film,
-        KnownFolderKind::UserHome => LucideIcon::House,
     }
 }
 

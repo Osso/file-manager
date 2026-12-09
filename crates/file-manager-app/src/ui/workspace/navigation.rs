@@ -151,7 +151,7 @@ impl Workspace {
 
     pub fn close_tab_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() <= 1 {
-            self.navigate_pane(Location::Home, window, cx);
+            self.navigate_pane(Location::home(), window, cx);
             return;
         }
         if index < self.tabs.len() {
@@ -259,7 +259,6 @@ impl Workspace {
         let loc = self.active_tab().map(|t| t.model.pane.location.clone());
         self.invalidate_system_icons(cx);
         match loc {
-            Some(Location::Home) => self.refresh_volumes(cx),
             Some(Location::DiskAnalyzer) => self.rescan_disk_analyzer(cx),
             Some(Location::Trash) => self.refresh_trash_items(cx),
             _ => self.reload_pane_by_id(tab_id, cx),
@@ -540,7 +539,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if is_dir || matches!(location, Location::Home) {
+        if is_dir {
             self.navigate_pane(location, window, cx);
         } else if let Some(path) = location.as_local_path() {
             if let Some(ref picker) = self.file_picker {

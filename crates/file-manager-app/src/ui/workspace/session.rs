@@ -31,16 +31,14 @@ impl Workspace {
         } else {
             "File Manager"
         };
-        let desired = match self.active_tab().map(|t| t.model.pane.location.clone()) {
-            Some(Location::Home) | None => app_name.to_string(),
-            Some(loc) => {
-                let tab_title = loc.tab_title();
-                if tab_title.is_empty() || tab_title.eq_ignore_ascii_case("Home") {
-                    app_name.to_string()
-                } else {
-                    format!("{app_name} - {tab_title}")
-                }
-            }
+        let tab_title = self
+            .active_tab()
+            .map(|t| t.model.pane.location.tab_title())
+            .unwrap_or_default();
+        let desired = if tab_title.is_empty() {
+            app_name.to_string()
+        } else {
+            format!("{app_name} - {tab_title}")
         };
         if self.last_window_title != desired {
             window.set_window_title(&desired);

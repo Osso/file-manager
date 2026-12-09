@@ -11,13 +11,10 @@ use std::sync::atomic::AtomicBool;
 
 use file_manager_core::{FileEntry, Location};
 
-/// Lists all entries for `location`.
-///
-/// `Location::Home` returns an empty entry list because the Home view renders dedicated
-/// volume and quick-access cards instead of tabular file rows.
+/// Lists all entries for `location`. Disk Analyzer and Trash render their own views.
 pub fn list_location(location: &Location) -> Result<Vec<FileEntry>, String> {
     match location {
-        Location::Home | Location::DiskAnalyzer | Location::Trash => Ok(Vec::new()),
+        Location::DiskAnalyzer | Location::Trash => Ok(Vec::new()),
         Location::Local(path) => local::list_local_dir(path),
         Location::Archive {
             archive_path,

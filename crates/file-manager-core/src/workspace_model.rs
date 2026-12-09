@@ -695,12 +695,11 @@ mod tests {
 
     #[test]
     fn pane_history_works() {
-        let mut tab = TabModel::new(Location::Home, ViewMode::Details, false);
-        assert_eq!(tab.title(), "Home");
+        let mut tab = TabModel::new(Location::Trash, ViewMode::Details, false);
 
         assert!(tab.pane.navigate_to(Location::local(r"X:\Projects")));
         assert!(tab.pane.can_go_back());
-        assert_eq!(tab.pane.go_back(), Some(Location::Home));
+        assert_eq!(tab.pane.go_back(), Some(Location::Trash));
         assert!(tab.pane.can_go_forward());
         assert_eq!(tab.pane.go_forward(), Some(Location::local(r"X:\Projects")));
     }

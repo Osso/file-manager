@@ -44,10 +44,7 @@ impl Workspace {
         let location = pane.location.clone();
         let sort = pane.sort;
 
-        if matches!(
-            location,
-            Location::Home | Location::DiskAnalyzer | Location::Trash
-        ) {
+        if matches!(location, Location::DiskAnalyzer | Location::Trash) {
             pane.entries.clear();
             pane.filtered_indices.clear();
             pane.details_rows.clear();

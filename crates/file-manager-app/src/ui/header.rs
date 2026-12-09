@@ -73,7 +73,6 @@ pub fn render_header(
                         let tab_full_path: SharedString =
                             tab.model.pane.location.display_path().into();
                         let tab_icon = match tab.model.pane.location {
-                            Location::Home => LucideIcon::House,
                             Location::Archive { .. } => LucideIcon::FileArchive,
                             Location::Search { .. } => LucideIcon::Search,
                             Location::DiskAnalyzer => LucideIcon::HardDrive,
@@ -169,7 +168,7 @@ pub fn render_header(
                         .icon(LucideIcon::Plus)
                         .tooltip("New Tab (Ctrl+T)")
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_new_tab(Location::Home, window, cx);
+                            this.open_new_tab(Location::home(), window, cx);
                         })),
                 ),
             )

@@ -22,7 +22,7 @@ pub enum DefaultExplorerStatus {
 }
 
 /// Returns `true` when `arg` targets Windows' "This PC" / "Home" / File Explorer root
-/// virtual namespace, which File Manager can render natively on its `Location::Home` page.
+/// virtual namespace, which File Manager opens as the user's home folder.
 pub fn is_home_or_this_pc_namespace(arg: &str) -> bool {
     let trimmed = arg.trim().trim_matches('"');
     let lower = trimmed.to_ascii_lowercase();
