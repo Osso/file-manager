@@ -77,7 +77,9 @@ impl AppSettings {
 
         // Fresh install: create starter commented `config.toml` so Linux/Arch users find it right away.
         let defaults = Self::default();
-        let _ = defaults.ensure_config_file_exists();
+        if let Err(err) = defaults.ensure_config_file_exists() {
+            eprintln!("{err}");
+        }
         default_diagnostics(defaults, None)
     }
 

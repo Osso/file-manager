@@ -218,14 +218,26 @@ pub fn start_single_instance_server(
         let _ = std::fs::remove_file(&sock_path);
     }
 
-    let Ok(listener) = UnixListener::bind(&sock_path) else {
-        return SingleInstanceGuard {
-            stop_flag: Arc::new(AtomicBool::new(false)),
-            thread: None,
-            socket_path: None,
-        };
+    let listener = match UnixListener::bind(&sock_path) {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!(
+                "Single-instance socket {} unavailable, later launches open new windows: {err}",
+                sock_path.display()
+            );
+            return SingleInstanceGuard {
+                stop_flag: Arc::new(AtomicBool::new(false)),
+                thread: None,
+                socket_path: None,
+            };
+        }
     };
-    let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
+    if let Err(err) = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600)) {
+        eprintln!(
+            "Failed to restrict {} to the owner: {err}",
+            sock_path.display()
+        );
+    }
 
     let stop_flag = Arc::new(AtomicBool::new(false));
     let stop_bg = stop_flag.clone();
