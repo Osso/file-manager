@@ -332,7 +332,7 @@ fn render_tree_rows(
                                     this.toggle_disk_node_expand(node_id, cx);
                                     this.set_disk_treemap_root(node_id, cx);
                                 } else {
-                                    this.reveal_disk_node_in_explorer(node_id, window, cx);
+                                    this.show_disk_node_in_pane(node_id, window, cx);
                                 }
                             } else {
                                 this.select_disk_node(node_id, false, cx);

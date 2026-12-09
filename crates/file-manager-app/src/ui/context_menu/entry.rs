@@ -136,16 +136,6 @@ fn append_custom_script_rows(
     }
 }
 
-fn append_reveal_row(rows: &mut Vec<MenuRow>, path_buf: PathBuf) {
-    rows.push(MenuRow::Separator);
-    rows.push(MenuRow::item(
-        "ctx-reveal",
-        "Reveal in File Manager",
-        LucideIcon::Folder,
-        MenuAction::RevealInFileManager(path_buf),
-    ));
-}
-
 fn append_delete_rows(rows: &mut Vec<MenuRow>) {
     rows.push(MenuRow::Separator);
     rows.push(
@@ -310,7 +300,6 @@ fn append_local_entry_rows(
 
     append_file_tool_rows(rows, &path_buf, is_dir);
     append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
-    append_reveal_row(rows, path_buf);
     append_delete_rows(rows);
 }
 

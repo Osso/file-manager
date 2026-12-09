@@ -57,7 +57,6 @@ pub(super) fn execute_action(
             ws.run_custom_script_action(*script, cwd, selected, cx);
         }
         MenuAction::PinFolder(path) => ws.pin_folder(path, cx),
-        MenuAction::RevealInFileManager(path) => ws.reveal_in_file_manager(&path, cx),
         MenuAction::TrashSelected => ws.trash_selected(),
         MenuAction::PermanentDeleteSelected => ws.prompt_permanent_delete(cx),
         MenuAction::RefreshPane => ws.refresh_pane(cx),
@@ -72,8 +71,8 @@ pub(super) fn execute_action(
         MenuAction::AnalyzeDiskTarget(target) => {
             ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
         }
-        MenuAction::DiskRevealInFileManager(nid) => {
-            ws.reveal_disk_node_in_explorer(nid, window, cx);
+        MenuAction::DiskShowInPane(nid) => {
+            ws.show_disk_node_in_pane(nid, window, cx);
         }
         MenuAction::DiskOpenItem(nid) => {
             ws.open_disk_node_item(nid, window, cx);

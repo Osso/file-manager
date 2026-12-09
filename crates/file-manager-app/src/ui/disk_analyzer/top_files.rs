@@ -133,7 +133,7 @@ fn render_top_file_rows(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             if this.register_disk_node_click(node_id, event.click_count) {
-                                this.reveal_disk_node_in_explorer(node_id, window, cx);
+                                this.show_disk_node_in_pane(node_id, window, cx);
                             } else {
                                 this.select_disk_node(node_id, false, cx);
                             }

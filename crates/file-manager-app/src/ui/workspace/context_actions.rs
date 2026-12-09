@@ -91,22 +91,6 @@ impl Workspace {
         });
     }
 
-    pub fn reveal_in_file_manager(&mut self, path: &Path, _cx: &mut Context<Self>) {
-        let path_owned = path.to_path_buf();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                reveal_in_file_manager(&path_owned).map(|()| None)
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Failed revealing in the file manager: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: false,
-            });
-        });
-    }
-
     pub fn open_item_local(&self, path: PathBuf) {
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {

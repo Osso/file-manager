@@ -22,36 +22,6 @@ pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Reveals `path` in the desktop's file manager (`org.freedesktop.FileManager1.ShowItems`),
-/// falling back to opening the containing folder.
-pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
-    if path.is_file() {
-        let uri = crate::linux_desktop::file_uri(path);
-        let dbus_ok = Command::new("dbus-send")
-            .args([
-                "--session",
-                "--dest=org.freedesktop.FileManager1",
-                "--type=method_call",
-                "/org/freedesktop/FileManager1",
-                "org.freedesktop.FileManager1.ShowItems",
-                &format!("array:string:{uri}"),
-                "string:",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success());
-        if dbus_ok {
-            return Ok(());
-        }
-        if let Some(parent) = path.parent() {
-            return open_item(parent);
-        }
-    }
-    open_item(path)
-}
-
 /// The directory a terminal opens in: `path` itself, or its parent when `path` is a file.
 fn terminal_dir(path: &Path) -> &Path {
     if path.is_file() {

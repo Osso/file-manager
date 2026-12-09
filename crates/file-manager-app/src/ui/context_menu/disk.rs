@@ -14,10 +14,10 @@ pub(super) fn build_disk_node_rows(
     let mut rows = Vec::new();
     if path.is_some() {
         rows.push(MenuRow::item(
-            "ctx-da-reveal",
+            "ctx-da-show",
             "Open in File Manager",
             LucideIcon::FolderOpen,
-            MenuAction::DiskRevealInFileManager(node_id),
+            MenuAction::DiskShowInPane(node_id),
         ));
     }
     if let Some(file) = path.filter(|_| !is_dir) {
@@ -74,12 +74,6 @@ pub(super) fn build_disk_node_rows(
             "Open Terminal Here",
             LucideIcon::Terminal,
             MenuAction::OpenTerminal(path.to_path_buf()),
-        ));
-        rows.push(MenuRow::item(
-            "ctx-da-reveal",
-            "Reveal in File Manager",
-            LucideIcon::Folder,
-            MenuAction::RevealInFileManager(path.to_path_buf()),
         ));
     }
     if can_delete {

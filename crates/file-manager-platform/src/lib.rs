@@ -18,7 +18,7 @@ pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
 pub use dialogs::pick_folder_dialog;
 pub use launch::{
     create_hardlink, create_symlink, delete_permanently_batch, move_to_trash, open_in_editor,
-    open_item, open_terminal_here, reveal_in_file_manager,
+    open_item, open_terminal_here,
 };
 pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,

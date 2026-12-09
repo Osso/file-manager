@@ -62,9 +62,9 @@ use file_manager_platform::{
     empty_trash, get_clipboard_files, launch_with_desktop_app, list_gtk_bookmarks,
     list_known_folders, list_locked_luks_volumes, list_open_with_apps, list_trash_items,
     list_volumes, move_to_trash, open_in_editor, open_item, open_terminal_here, pick_folder_dialog,
-    purge_trash_items, restore_all_trash_items, restore_trash_items, reveal_in_file_manager,
-    run_custom_script, set_clipboard_files, set_linux_icon_theme, spawn_video_player,
-    system_prefers_dark_mode, unlock_and_mount_luks,
+    purge_trash_items, restore_all_trash_items, restore_trash_items, run_custom_script,
+    set_clipboard_files, set_linux_icon_theme, spawn_video_player, system_prefers_dark_mode,
+    unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,

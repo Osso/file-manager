@@ -222,7 +222,7 @@ fn render_selected_item_actions(
                     .icon(LucideIcon::FolderOpen)
                     .label("Open in File Manager")
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.reveal_disk_node_in_explorer(nid, window, cx);
+                        this.show_disk_node_in_pane(nid, window, cx);
                     })),
             )
             .child(

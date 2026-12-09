@@ -323,7 +323,7 @@ impl Workspace {
         );
     }
 
-    pub fn reveal_disk_node_in_explorer(
+    pub fn show_disk_node_in_pane(
         &mut self,
         id: NodeId,
         window: &mut Window,
@@ -352,7 +352,7 @@ impl Workspace {
         };
         let is_dir = tree.get(id).is_some_and(|n| n.is_dir());
         if is_dir {
-            self.reveal_disk_node_in_explorer(id, window, cx);
+            self.show_disk_node_in_pane(id, window, cx);
         } else if let Err(err) = open_item(&path) {
             self.show_toast(err, ToastKind::Error, cx);
         }
