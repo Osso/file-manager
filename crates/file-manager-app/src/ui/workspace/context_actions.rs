@@ -5,7 +5,6 @@ use super::*;
 impl Workspace {
     pub fn handle_entry_right_click(
         &mut self,
-        side: PaneSide,
         vis_idx: usize,
         ev: &MouseDownEvent,
         cx: &mut Context<Self>,
@@ -16,8 +15,7 @@ impl Workspace {
             let Some(tab) = self.active_tab_mut() else {
                 return;
             };
-            tab.model.active_pane = side;
-            let pane = tab.model.pane_mut(side);
+            let pane = &mut tab.model.pane;
             if !pane.selection.contains(vis_idx) {
                 pane.selection.select_only(vis_idx);
                 pane.recompute_selection_bytes();
@@ -30,7 +28,7 @@ impl Workspace {
         // By default Shift + Right Click invokes the native Windows Shell menu directly.
         // When `native_context_menu_default` is enabled, Right Click and Shift + Right Click swap.
         if ev.modifiers.shift ^ self.settings.native_context_menu_default {
-            let paths = self.selected_local_paths(side);
+            let paths = self.selected_local_paths();
             if !paths.is_empty() {
                 self.show_native_windows_menu(paths, cx);
                 return;
@@ -38,22 +36,14 @@ impl Workspace {
         }
 
         if let Some(entry) = entry_opt {
-            self.open_context_menu(ev.position, ContextMenuTarget::Entry { side, entry }, cx);
+            self.open_context_menu(ev.position, ContextMenuTarget::Entry { entry }, cx);
         }
     }
 
-    pub fn open_pane_bg_context_menu(
-        &mut self,
-        side: PaneSide,
-        ev: &MouseDownEvent,
-        cx: &mut Context<Self>,
-    ) {
-        let loc_opt = self
-            .active_tab()
-            .map(|t| t.model.pane(side).location.clone());
+    pub fn open_pane_bg_context_menu(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
+        let loc_opt = self.active_tab().map(|t| t.model.pane.location.clone());
         match loc_opt {
             Some(Location::Local(directory)) => {
-                self.set_active_pane(side, cx);
                 if ev.modifiers.shift ^ self.settings.native_context_menu_default {
                     self.context_menu = None;
                     self.show_native_windows_bg_menu(directory, cx);
@@ -61,7 +51,7 @@ impl Workspace {
                 }
                 self.open_context_menu(
                     ev.position,
-                    ContextMenuTarget::PaneBackground { side, directory },
+                    ContextMenuTarget::PaneBackground { directory },
                     cx,
                 );
             }
@@ -118,7 +108,7 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Failed launching terminal: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: None,
+                refresh: false,
             });
         });
     }
@@ -135,7 +125,7 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Failed launching editor: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: None,
+                refresh: false,
             });
         });
     }
@@ -151,7 +141,7 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Failed launching Windows Explorer: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: None,
+                refresh: false,
             });
         });
     }
@@ -162,7 +152,7 @@ impl Workspace {
             .show_properties(path.to_path_buf(), move |res| {
                 let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                     result: res.map(|()| None),
-                    refresh_side: None,
+                    refresh: false,
                 });
             });
     }
@@ -175,7 +165,7 @@ impl Workspace {
                 .unwrap_or_else(|e| Err(format!("Failed opening item: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: None,
+                refresh: false,
             });
         });
     }
@@ -202,7 +192,7 @@ impl Workspace {
         self.shell_worker.open_with(path.to_path_buf(), move |res| {
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result: res.map(|()| None),
-                refresh_side: None,
+                refresh: false,
             });
         });
     }
@@ -224,7 +214,7 @@ impl Workspace {
             .unwrap_or_else(|e| Err(format!("Failed launching app: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
-                refresh_side: None,
+                refresh: false,
             });
         });
     }

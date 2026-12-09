@@ -5,7 +5,7 @@ use super::*;
 impl Workspace {
     pub fn compute_checksums_for_selection(&mut self, cx: &mut Context<Self>) {
         let file_path = self.active_tab().and_then(|t| {
-            let entry = t.model.active_pane_ref().primary_selected_entry()?;
+            let entry = t.model.pane.primary_selected_entry()?;
             if entry.is_dir() {
                 return None;
             }
@@ -52,7 +52,7 @@ impl Workspace {
 
     pub fn check_locks_for_selection(&mut self, cx: &mut Context<Self>) {
         let file_path = self.active_tab().and_then(|t| {
-            let entry = t.model.active_pane_ref().primary_selected_entry()?;
+            let entry = t.model.pane.primary_selected_entry()?;
             if entry.is_dir() {
                 return None;
             }

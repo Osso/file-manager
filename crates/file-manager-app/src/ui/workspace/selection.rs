@@ -5,7 +5,6 @@ use super::*;
 impl Workspace {
     pub fn handle_entry_left_click(
         &mut self,
-        side: PaneSide,
         vis_idx: usize,
         ev: &MouseDownEvent,
         window: &mut Window,
@@ -17,11 +16,11 @@ impl Workspace {
         let has_selection_modifiers = ev.modifiers.shift || ev.modifiers.control;
         let clicked_entry = self
             .active_tab()
-            .and_then(|tab| tab.model.pane(side).visible_entry(vis_idx))
+            .and_then(|tab| tab.model.pane.visible_entry(vis_idx))
             .map(|e| (e.location.clone(), e.is_dir()));
         let is_double_click = clicked_entry.as_ref().is_some_and(|(loc, _)| {
             self.entry_double_click.register_click(
-                (side, loc.clone()),
+                loc.clone(),
                 ev.click_count,
                 has_selection_modifiers,
             )
@@ -34,8 +33,7 @@ impl Workspace {
                 return;
             };
             let tab_id = tab.model.id;
-            tab.model.active_pane = side;
-            let pane = tab.model.pane_mut(side);
+            let pane = &mut tab.model.pane;
             if is_double_click {
                 pane.selection.select_only(vis_idx);
                 pane.recompute_selection_bytes();
@@ -48,7 +46,7 @@ impl Workspace {
                     ev.modifiers.control,
                 );
                 pane.recompute_selection_bytes();
-                (None, defer_collapse.then_some((tab_id, side, vis_idx)))
+                (None, defer_collapse.then_some((tab_id, vis_idx)))
             }
         };
         self.pending_collapse_selection = next_pending_collapse;
@@ -65,7 +63,6 @@ impl Workspace {
     /// Starts rubber-band drag selection when left-clicking empty background inside a file list.
     pub fn begin_marquee_selection(
         &mut self,
-        side: PaneSide,
         ev: &MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -81,18 +78,17 @@ impl Workspace {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
-        tab.model.active_pane = side;
         let tab_id = tab.model.id;
         let additive = ev.modifiers.control;
 
         let (bounds_y, scroll_y) = {
-            let state = tab.pane_ui(side).scroll_handle.0.borrow();
+            let state = tab.ui.scroll_handle.0.borrow();
             let by: f32 = state.base_handle.bounds().origin.y.into();
             let sy: f32 = state.base_handle.offset().y.into();
             (by, sy)
         };
 
-        let pane = tab.model.pane_mut(side);
+        let pane = &mut tab.model.pane;
         let initial_selection: Vec<usize> = if additive {
             pane.selection.selected.iter().copied().collect()
         } else {
@@ -106,7 +102,6 @@ impl Workspace {
 
         self.marquee = Some(MarqueeSelection {
             tab_id,
-            side,
             origin_x,
             origin_y,
             origin_content_y: origin_y - bounds_y - scroll_y,
@@ -124,7 +119,6 @@ impl Workspace {
     /// Starts drag-resizing a Details view column divider (double-click resets all widths).
     pub fn begin_column_resize(
         &mut self,
-        side: PaneSide,
         divider: ColumnDivider,
         ev: &MouseDownEvent,
         cx: &mut Context<Self>,
@@ -140,12 +134,11 @@ impl Workspace {
             return;
         }
         let (pref_name, pref_mod, pref_type, pref_size) = self.details_column_widths();
-        let pane_w = self.measured_pane_width(side);
+        let pane_w = self.measured_pane_width();
         let layout =
             compute_details_column_layout(pane_w, pref_name, pref_mod, pref_type, pref_size);
         let pane_avail_cols = (layout.avail_w - layout.min_gutter_w).max(DETAILS_DRAG_MIN_NAME_PX);
         self.column_resize = Some(ColumnResizeState {
-            side,
             divider,
             start_x: ev.position.x.into(),
             pane_avail_cols,
@@ -254,7 +247,7 @@ impl Workspace {
         let curr_x: f32 = ev.position.x.into();
         let curr_y: f32 = ev.position.y.into();
 
-        let (tab_id, side, origin_x, origin_content_y, additive, initial_selection) = {
+        let (tab_id, origin_x, origin_content_y, additive, initial_selection) = {
             let Some(m) = self.marquee.as_mut() else {
                 return;
             };
@@ -268,7 +261,6 @@ impl Workspace {
             }
             (
                 m.tab_id,
-                m.side,
                 m.origin_x,
                 m.origin_content_y,
                 m.additive,
@@ -276,13 +268,12 @@ impl Workspace {
             )
         };
 
-        let split_enabled = self.active_tab().is_some_and(|t| t.model.split_enabled);
-        let grid_cols = self.grid_view_columns(split_enabled);
+        let grid_cols = self.grid_view_columns();
         let details_row_h = self.details_row_height();
         let compact_row_h = self.compact_row_height();
         let grid_row_h = self.grid_row_height();
         let (col_name_w, col_mod_w, col_type_w, col_size_w) = self.details_column_widths();
-        let details_pane_w = self.measured_pane_width(side);
+        let details_pane_w = self.measured_pane_width();
 
         let Some(tab) = self.active_tab_mut() else {
             self.marquee = None;
@@ -293,12 +284,12 @@ impl Workspace {
             return;
         }
 
-        let pane = tab.model.pane(side);
+        let pane = &mut tab.model.pane;
         let view_mode = pane.view_mode.for_location(&pane.location);
-        let total = tab.model.pane(side).filtered_indices.len();
+        let total = tab.model.pane.filtered_indices.len();
 
         let (bounds_x, bounds_y, bounds_w, bounds_h, mut scroll_y) = {
-            let state = tab.pane_ui(side).scroll_handle.0.borrow();
+            let state = tab.ui.scroll_handle.0.borrow();
             let b = state.base_handle.bounds();
             let bx: f32 = b.origin.x.into();
             let by: f32 = b.origin.y.into();
@@ -317,7 +308,7 @@ impl Workspace {
         };
 
         // Smooth edge auto-scroll when dragging above or below the list viewport.
-        let details_row_total = tab.model.pane(side).details_rows.len();
+        let details_row_total = tab.model.pane.details_rows.len();
         let total_rows = match view_mode {
             ViewMode::Grid => total.div_ceil(grid_cols.max(1)),
             ViewMode::Details => details_row_total,
@@ -326,14 +317,8 @@ impl Workspace {
         let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
         if curr_y < bounds_y && scroll_y < 0.0 {
             scroll_y = (scroll_y + 18.0).min(0.0);
-            let off = tab
-                .pane_ui(side)
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .offset();
-            tab.pane_ui(side)
+            let off = tab.ui.scroll_handle.0.borrow().base_handle.offset();
+            tab.ui
                 .scroll_handle
                 .0
                 .borrow()
@@ -344,14 +329,8 @@ impl Workspace {
                 });
         } else if curr_y > bounds_y + bounds_h && -scroll_y < max_scroll {
             scroll_y = (scroll_y - 18.0).max(-max_scroll);
-            let off = tab
-                .pane_ui(side)
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .offset();
-            tab.pane_ui(side)
+            let off = tab.ui.scroll_handle.0.borrow().base_handle.offset();
+            tab.ui
                 .scroll_handle
                 .0
                 .borrow()
@@ -407,7 +386,7 @@ impl Workspace {
             },
         );
 
-        let pane = tab.model.pane_mut(side);
+        let pane = &mut tab.model.pane;
         let hits: Vec<usize> = if view_mode == ViewMode::Details {
             raw_hits
                 .into_iter()
@@ -445,14 +424,14 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.entry_claimed_mouse_down = false;
-        if let Some((col_tab_id, col_side, col_idx)) = self.pending_collapse_selection.take()
+        if let Some((col_tab_id, col_idx)) = self.pending_collapse_selection.take()
             && !cx.has_active_drag()
             && !self.external_ole_drag_active
         {
             let collapsed = if let Some(tab) = self.active_tab_mut()
                 && tab.model.id == col_tab_id
             {
-                let pane = tab.model.pane_mut(col_side);
+                let pane = &mut tab.model.pane;
                 if pane.visible_entry(col_idx).is_some() {
                     pane.selection.select_only(col_idx);
                     pane.recompute_selection_bytes();
@@ -510,17 +489,17 @@ impl Workspace {
     }
 
     /// Returns `(left, top, width, height)` in viewport-local pixels when a rubber-band selection
-    /// box is actively being dragged inside `side`.
-    pub fn active_marquee_rect(&self, side: PaneSide) -> Option<(f32, f32, f32, f32)> {
+    /// box is actively being dragged.
+    pub fn active_marquee_rect(&self) -> Option<(f32, f32, f32, f32)> {
         let m = self.marquee.as_ref()?;
-        if !m.active || m.side != side {
+        if !m.active {
             return None;
         }
         let tab = self.active_tab()?;
         if tab.model.id != m.tab_id {
             return None;
         }
-        let state = tab.pane_ui(side).scroll_handle.0.borrow();
+        let state = tab.ui.scroll_handle.0.borrow();
         let b = state.base_handle.bounds();
         let bx: f32 = b.origin.x.into();
         let by: f32 = b.origin.y.into();
@@ -546,12 +525,12 @@ impl Workspace {
         Some((left, top, right - left, bottom - top))
     }
 
-    pub fn selected_local_paths(&self, side: PaneSide) -> Vec<PathBuf> {
+    pub fn selected_local_paths(&self) -> Vec<PathBuf> {
         let Some(tab) = self.active_tab() else {
             return Vec::new();
         };
         tab.model
-            .pane(side)
+            .pane
             .selected_entries()
             .into_iter()
             .filter_map(|e| e.location.as_local_path().map(|p| p.to_path_buf()))

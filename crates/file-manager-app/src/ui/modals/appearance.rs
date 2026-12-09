@@ -560,7 +560,7 @@ fn render_default_view(
         .gap_3()
         .child(setting_label(
             "Default View Mode",
-            "Layout used when opening new tabs or split panes.",
+            "Layout used when opening new tabs.",
             p,
         ))
         .child(

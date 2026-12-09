@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use file_manager_core::{
-    CustomScript, FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, PaneSide,
-    SidebarSection, VolumeInfo,
+    CustomScript, FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, SidebarSection,
+    VolumeInfo,
 };
 use file_manager_disk::{DiskScanTarget, NodeId};
 use gpui_kit::{
@@ -37,10 +37,8 @@ use types::{MenuAction, MenuIcon, MenuRow};
 
 fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
     match target {
-        ContextMenuTarget::Entry { side, entry } => build_entry_rows(ws, side, entry),
-        ContextMenuTarget::PaneBackground { side, directory } => {
-            build_background_rows(ws, side, directory)
-        }
+        ContextMenuTarget::Entry { entry } => build_entry_rows(ws, entry),
+        ContextMenuTarget::PaneBackground { directory } => build_background_rows(ws, directory),
         ContextMenuTarget::KnownFolder(folder) => build_known_folder_rows(ws, folder),
         ContextMenuTarget::Volume(vol) => build_volume_rows(ws, vol),
         ContextMenuTarget::SidebarSection(section) => build_sidebar_section_rows(ws, section),

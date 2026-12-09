@@ -48,9 +48,9 @@ use std::time::{Duration, Instant};
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, InterfaceSize, KnownFolder,
-    KnownFolderKind, Location, PaneSide, SavedPaneState, SavedTabState, SearchScope,
-    SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo,
-    WindowBackdrop, WindowGeometry, sort_entries,
+    KnownFolderKind, Location, SavedPaneState, SearchScope, SidebarSection, SizeUnit, SortColumn,
+    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry,
+    sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_mft::{
@@ -150,8 +150,6 @@ gpui_kit::actions!(
         CloseTab,
         NextTab,
         PrevTab,
-        ToggleSplitPane,
-        SwitchActivePane,
         FocusAddressBar,
         GoBack,
         GoForward,
@@ -230,7 +228,6 @@ enum BgEvent {
     ColumnLoaded {
         tab_id: Uuid,
         pane_id: Uuid,
-        side: PaneSide,
         column: columns::ColumnSide,
         generation: u64,
         content: columns::ColumnContent,
@@ -259,14 +256,12 @@ enum BgEvent {
     },
     DirectoryLoaded {
         tab_id: Uuid,
-        side: PaneSide,
         generation: u64,
         sort: SortSpec,
         result: Result<Vec<FileEntry>, String>,
     },
     DirectoryChanged {
         tab_id: Uuid,
-        side: PaneSide,
         directory: PathBuf,
     },
     ThumbnailReady {
@@ -313,16 +308,14 @@ enum BgEvent {
     NativeShellMenuDone(Result<(), String>),
     ShellOpFinished {
         result: Result<Option<String>, String>,
-        refresh_side: Option<PaneSide>,
+        refresh: bool,
     },
     ElevatedTextOpFinished {
-        side: PaneSide,
         result: Result<(PathBuf, UndoAction), String>,
     },
     DismissToast(u64),
     FolderSizesReady {
         tab_id: Uuid,
-        side: PaneSide,
         generation: u64,
         sizes: Vec<(PathBuf, u64)>,
     },
@@ -420,24 +413,7 @@ pub struct PaneUiState {
 /// Combined domain model and GPUI controls for one top-level tab.
 pub struct TabUiState {
     pub model: TabModel,
-    pub left_ui: PaneUiState,
-    pub right_ui: Option<PaneUiState>,
-}
-
-impl TabUiState {
-    pub fn pane_ui(&self, side: PaneSide) -> &PaneUiState {
-        match side {
-            PaneSide::Left => &self.left_ui,
-            PaneSide::Right => self.right_ui.as_ref().unwrap_or(&self.left_ui),
-        }
-    }
-
-    pub fn pane_ui_mut(&mut self, side: PaneSide) -> &mut PaneUiState {
-        match side {
-            PaneSide::Left => &mut self.left_ui,
-            PaneSide::Right => self.right_ui.as_mut().unwrap_or(&mut self.left_ui),
-        }
-    }
+    pub ui: PaneUiState,
 }
 
 /// Active column whose right-edge divider is being drag-resized in Details view.
@@ -451,7 +427,6 @@ pub enum ColumnDivider {
 
 #[derive(Debug, Clone)]
 pub struct ColumnResizeState {
-    pub side: PaneSide,
     pub divider: ColumnDivider,
     pub start_x: f32,
     pub pane_avail_cols: f32,
@@ -469,7 +444,6 @@ pub struct ColumnResizeState {
 #[derive(Debug, Clone)]
 pub struct MarqueeSelection {
     pub tab_id: Uuid,
-    pub side: PaneSide,
     pub origin_x: f32,
     pub origin_y: f32,
     pub origin_content_y: f32,
@@ -527,7 +501,7 @@ pub struct FilePickerState {
     _subs: Vec<Subscription>,
 }
 
-/// Root GPUI view coordinating tabs, dual-pane splits, transfers, preview/QuickLook, and OS shell.
+/// Root GPUI view coordinating tabs, transfers, preview/QuickLook, and OS shell.
 pub struct Workspace {
     focus_handle: FocusHandle,
     pub settings: AppSettings,
@@ -566,9 +540,9 @@ pub struct Workspace {
     pub command_palette: Option<CommandPaletteState>,
     command_palette_subs: Vec<Subscription>,
     folder_size_cache: HashMap<PathBuf, u64>,
-    folder_size_cancels: HashMap<(Uuid, PaneSide), Arc<AtomicBool>>,
+    folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     fresh_disk_size_dirs: HashMap<PathBuf, Instant>,
-    pub native_drop_hover_side: Option<PaneSide>,
+    pub native_drop_hover: bool,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
     pub preview_payload: PreviewPayload,
@@ -608,11 +582,11 @@ pub struct Workspace {
     pub marquee: Option<MarqueeSelection>,
     pub column_resize: Option<ColumnResizeState>,
     entry_claimed_mouse_down: bool,
-    pending_collapse_selection: Option<(Uuid, PaneSide, usize)>,
-    entry_double_click: DoubleClickGuard<(PaneSide, Location)>,
+    pending_collapse_selection: Option<(Uuid, usize)>,
+    entry_double_click: DoubleClickGuard<Location>,
     disk_double_click: DoubleClickGuard<NodeId>,
     pub disk_analyzer: DiskAnalyzerState,
-    deferred_panes: HashSet<(Uuid, PaneSide)>,
+    deferred_panes: HashSet<Uuid>,
     bg_tx: UnboundedSender<BgEvent>,
 }
 
@@ -784,7 +758,7 @@ impl Workspace {
             folder_size_cache: HashMap::new(),
             folder_size_cancels: HashMap::new(),
             fresh_disk_size_dirs: HashMap::new(),
-            native_drop_hover_side: None,
+            native_drop_hover: false,
             quicklook_open: false,
             preview_location: None,
             preview_payload: PreviewPayload::Loading,

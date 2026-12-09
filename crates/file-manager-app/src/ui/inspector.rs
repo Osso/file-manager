@@ -39,7 +39,7 @@ pub enum HashInspectState {
 pub fn render_inspector(ws: &mut Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
-    let active_pane = ws.active_tab().map(|t| t.model.active_pane_ref());
+    let active_pane = ws.active_tab().map(|t| &t.model.pane);
     let primary = active_pane
         .and_then(|pane| pane.primary_selected_entry())
         .cloned();

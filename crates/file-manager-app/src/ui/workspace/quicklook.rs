@@ -13,7 +13,7 @@ impl Workspace {
         }
         let target = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+            .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| matches!(e.location, Location::Local(_) | Location::Archive { .. }))
             .map(|e| (e.location.clone(), e.kind));
 
@@ -83,7 +83,7 @@ impl Workspace {
         }
         let target_video = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+            .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| e.kind == FileKind::Video)
             .and_then(|e| e.location.as_local_path())
             .map(|p| p.to_path_buf());
@@ -411,7 +411,7 @@ impl Workspace {
         }
         let has_selection = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+            .and_then(|t| t.model.pane.primary_selected_entry())
             .is_some();
         if has_selection {
             self.quicklook_open = true;

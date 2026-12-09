@@ -74,7 +74,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
     let p = ws.palette();
     let current_loc = ws
         .active_tab()
-        .map(|t| t.model.active_pane_ref().location.clone())
+        .map(|t| t.model.pane.location.clone())
         .unwrap_or(Location::Home);
 
     let is_home = current_loc == Location::Home;
@@ -176,7 +176,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         })
                         .hover(move |s| s.bg(p.hover_bg()))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_active_pane(Location::Home, window, cx);
+                            this.navigate_pane(Location::Home, window, cx);
                         }))
                         .child(
                             Icon::new(LucideIcon::House)
@@ -220,7 +220,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                         })
                         .hover(move |s| s.bg(p.hover_bg()))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_active_pane(Location::Trash, window, cx);
+                            this.navigate_pane(Location::Trash, window, cx);
                         }))
                         .child(
                             Icon::new(LucideIcon::Trash)
@@ -319,7 +319,7 @@ fn render_quick_access_section(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_active_pane(Location::local(&path_click), window, cx);
+                            this.navigate_pane(Location::local(&path_click), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -329,7 +329,7 @@ fn render_quick_access_section(
                             if this.settings.show_tabs {
                                 this.open_new_tab(loc, window, cx);
                             } else {
-                                this.navigate_active_pane(loc, window, cx);
+                                this.navigate_pane(loc, window, cx);
                             }
                         }),
                     )
@@ -447,11 +447,7 @@ fn render_pinned_section(
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.navigate_active_pane(
-                                        Location::local(&path_open),
-                                        window,
-                                        cx,
-                                    );
+                                    this.navigate_pane(Location::local(&path_open), window, cx);
                                 }),
                             )
                             .on_mouse_down(
@@ -461,7 +457,7 @@ fn render_pinned_section(
                                     if this.settings.show_tabs {
                                         this.open_new_tab(loc, window, cx);
                                     } else {
-                                        this.navigate_active_pane(loc, window, cx);
+                                        this.navigate_pane(loc, window, cx);
                                     }
                                 }),
                             )
@@ -545,7 +541,7 @@ fn render_pinned_section(
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            this.navigate_active_pane(
+                                            this.navigate_pane(
                                                 Location::local(&path_open),
                                                 window,
                                                 cx,
@@ -559,7 +555,7 @@ fn render_pinned_section(
                                             if this.settings.show_tabs {
                                                 this.open_new_tab(loc, window, cx);
                                             } else {
-                                                this.navigate_active_pane(loc, window, cx);
+                                                this.navigate_pane(loc, window, cx);
                                             }
                                         }),
                                     )
@@ -649,7 +645,7 @@ fn render_drives_section(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_active_pane(target.clone(), window, cx);
+                            this.navigate_pane(target.clone(), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -659,7 +655,7 @@ fn render_drives_section(
                             if this.settings.show_tabs {
                                 this.open_new_tab(loc, window, cx);
                             } else {
-                                this.navigate_active_pane(loc, window, cx);
+                                this.navigate_pane(loc, window, cx);
                             }
                         }),
                     )
@@ -799,7 +795,7 @@ fn render_wsl_section(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_active_pane(open_loc.clone(), window, cx);
+                            this.navigate_pane(open_loc.clone(), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -808,7 +804,7 @@ fn render_wsl_section(
                             if this.settings.show_tabs {
                                 this.open_new_tab(mid_loc.clone(), window, cx);
                             } else {
-                                this.navigate_active_pane(mid_loc.clone(), window, cx);
+                                this.navigate_pane(mid_loc.clone(), window, cx);
                             }
                         }),
                     )

@@ -22,17 +22,17 @@ impl Workspace {
         self.pending_collapse_selection = None;
         let key = ev.keystroke.key.as_str();
         let mods = ev.keystroke.modifiers;
-        let Some(side) = self.active_tab().map(|t| t.model.active_pane) else {
+        if self.active_tab().is_none() {
             return;
-        };
-        if self.blocks_key_while_columns_load(side, key) {
+        }
+        if self.blocks_key_while_columns_load(key) {
             return;
         }
 
         // Ctrl+Shift+Up/Down extends selection to the first/last entry.
         let extend_to_boundary = mods.control && mods.shift && !mods.alt && !mods.platform;
         if extend_to_boundary && !self.quicklook_open && matches!(key, "up" | "down") {
-            self.select_keyboard_boundary(side, key == "down", true, cx);
+            self.select_keyboard_boundary(key == "down", true, cx);
             return;
         }
         if key == "enter" && mods.control && self.file_picker.is_some() {
@@ -51,83 +51,62 @@ impl Workspace {
             "up" | "down" => {
                 let delta = if key == "up" { -1 } else { 1 };
                 let extend = mods.shift && !self.quicklook_open;
-                self.move_keyboard_cursor(side, delta, extend, cx);
+                self.move_keyboard_cursor(delta, extend, cx);
             }
             "home" | "end" if !self.quicklook_open => {
-                self.select_keyboard_boundary(side, key == "end", mods.shift, cx);
+                self.select_keyboard_boundary(key == "end", mods.shift, cx);
             }
             "pageup" | "pagedown" => {
                 let delta = if key == "pageup" { -1 } else { 1 };
-                self.step_keyboard_page(side, delta, mods.shift, cx);
+                self.step_keyboard_page(delta, mods.shift, cx);
             }
-            "enter" => self.open_keyboard_selection(side, window, cx),
-            "right" if !self.quicklook_open && self.columns_active(side) => {
-                self.open_keyboard_selection(side, window, cx);
+            "enter" => self.open_keyboard_selection(window, cx),
+            "right" if !self.quicklook_open && self.columns_active() => {
+                self.open_keyboard_selection(window, cx);
             }
             _ if self.quicklook_open => self.dispatch_quicklook_key(key, cx),
-            _ => self.dispatch_pane_key(side, ev, window, cx),
+            _ => self.dispatch_pane_key(ev, window, cx),
         }
     }
 
-    fn blocks_key_while_columns_load(&self, side: PaneSide, key: &str) -> bool {
-        let loading = self.columns_active(side)
-            && self
-                .active_tab()
-                .is_some_and(|tab| tab.model.pane(side).loading);
+    fn blocks_key_while_columns_load(&self, key: &str) -> bool {
+        let loading =
+            self.columns_active() && self.active_tab().is_some_and(|tab| tab.model.pane.loading);
         loading && !self.quicklook_open && !matches!(key, "left" | "backspace" | "tab")
     }
 
-    fn move_keyboard_cursor(
-        &mut self,
-        side: PaneSide,
-        delta: isize,
-        extend: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.update_keyboard_selection(side, cx, |selection, total| {
+    fn move_keyboard_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
+        self.update_keyboard_selection(cx, |selection, total| {
             selection.move_cursor(delta, total, extend)
         });
     }
 
-    fn select_keyboard_boundary(
-        &mut self,
-        side: PaneSide,
-        to_end: bool,
-        extend: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.update_keyboard_selection(side, cx, |selection, total| {
+    fn select_keyboard_boundary(&mut self, to_end: bool, extend: bool, cx: &mut Context<Self>) {
+        self.update_keyboard_selection(cx, |selection, total| {
             selection.select_to_boundary(to_end, total, extend)
         });
     }
 
     fn update_keyboard_selection(
         &mut self,
-        side: PaneSide,
         cx: &mut Context<Self>,
         select: impl FnOnce(&mut file_manager_core::SelectionSet, usize) -> Option<usize>,
     ) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
-        let pane = tab.model.pane_mut(side);
+        let pane = &mut tab.model.pane;
         let total = pane.filtered_indices.len();
         let Some(idx) = select(&mut pane.selection, total) else {
             return;
         };
         pane.recompute_selection_bytes();
-        tab.scroll_selection_to_item(side, idx, ScrollStrategy::Nearest);
+        tab.scroll_selection_to_item(idx, ScrollStrategy::Nearest);
         self.sync_preview_for_selection(cx);
         cx.notify();
     }
 
-    fn step_keyboard_page(
-        &mut self,
-        side: PaneSide,
-        delta: i32,
-        extend: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn step_keyboard_page(&mut self, delta: i32, extend: bool, cx: &mut Context<Self>) {
         if self.quicklook_open {
             if matches!(self.preview_payload, PreviewPayload::Pdf { page_count, .. } if page_count > 1)
             {
@@ -135,19 +114,14 @@ impl Workspace {
             }
         } else {
             const PAGE_STEP: isize = 15;
-            self.move_keyboard_cursor(side, (delta as isize) * PAGE_STEP, extend, cx);
+            self.move_keyboard_cursor((delta as isize) * PAGE_STEP, extend, cx);
         }
     }
 
-    fn open_keyboard_selection(
-        &mut self,
-        side: PaneSide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_keyboard_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.active_tab().and_then(|t| {
             t.model
-                .pane(side)
+                .pane
                 .primary_selected_entry()
                 .map(|e| (e.location.clone(), e.is_dir()))
         });
@@ -178,49 +152,34 @@ impl Workspace {
 
     fn dispatch_pane_key(
         &mut self,
-        side: PaneSide,
         ev: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match ev.keystroke.key.as_str() {
-            "left" if self.columns_active(side) => self.go_up(side, window, cx),
+            "left" if self.columns_active() => self.go_up(window, cx),
             "left" => {
                 let can_back = self
                     .active_tab()
-                    .is_some_and(|t| t.model.pane(side).can_go_back());
+                    .is_some_and(|t| t.model.pane.can_go_back());
                 if can_back {
-                    self.go_back(side, window, cx);
+                    self.go_back(window, cx);
                 } else {
-                    self.go_up(side, window, cx);
+                    self.go_up(window, cx);
                 }
             }
-            "right" => self.navigate_keyboard_right(side, window, cx),
-            "backspace" => self.go_up(side, window, cx),
+            "right" => self.navigate_keyboard_right(window, cx),
+            "backspace" => self.go_up(window, cx),
             // `/` cannot occur in a file name, so it never shadows type-ahead.
             // The Open/Save picker keeps its original keys (filter on Ctrl+F).
-            "/" if self.file_picker.is_none() => self.focus_filter(side, window, cx),
-            "tab" => {
-                if let Some(tab) = self.active_tab_mut()
-                    && tab.model.split_enabled
-                {
-                    tab.model.active_pane = tab.model.active_pane.opposite();
-                    self.sync_preview_for_selection(cx);
-                    cx.notify();
-                }
-            }
-            _ => self.jump_to_typed_prefix(side, ev, cx),
+            "/" if self.file_picker.is_none() => self.focus_filter(window, cx),
+            _ => self.jump_to_typed_prefix(ev, cx),
         }
     }
 
-    fn navigate_keyboard_right(
-        &mut self,
-        side: PaneSide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn navigate_keyboard_right(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.active_tab().and_then(|t| {
-            let pane = t.model.pane(side);
+            let pane = &t.model.pane;
             pane.primary_selected_entry().map(|e| {
                 let is_navigable =
                     e.is_dir() || e.location.as_local_path().is_some_and(is_supported_archive);
@@ -232,16 +191,16 @@ impl Workspace {
             None => {
                 let can_fwd = self
                     .active_tab()
-                    .is_some_and(|t| t.model.pane(side).can_go_forward());
+                    .is_some_and(|t| t.model.pane.can_go_forward());
                 if can_fwd {
-                    self.go_forward(side, window, cx);
+                    self.go_forward(window, cx);
                 }
             }
             _ => {}
         }
     }
 
-    fn jump_to_typed_prefix(&mut self, side: PaneSide, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn jump_to_typed_prefix(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let Some(ch) = ev.keystroke.key_char.as_deref() else {
             return;
         };
@@ -258,13 +217,13 @@ impl Workspace {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
-        let pane = tab.model.pane_mut(side);
+        let pane = &mut tab.model.pane;
         let Some(vis_idx) = pane.find_type_ahead(&prefix) else {
             return;
         };
         pane.selection.select_only(vis_idx);
         pane.recompute_selection_bytes();
-        tab.scroll_selection_to_item(side, vis_idx, ScrollStrategy::Center);
+        tab.scroll_selection_to_item(vis_idx, ScrollStrategy::Center);
         self.sync_preview_for_selection(cx);
         cx.notify();
     }

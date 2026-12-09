@@ -5,7 +5,7 @@ use super::*;
 impl Workspace {
     /// Estimates the available inner width (in logical px) of a single explorer pane for
     /// responsive Home and Grid column counts.
-    pub fn estimated_pane_width(&self, split_enabled: bool) -> f32 {
+    pub fn estimated_pane_width(&self) -> f32 {
         let mut width = self
             .last_window_geometry
             .as_ref()
@@ -17,9 +17,6 @@ impl Workspace {
         }
         if self.settings.show_inspector {
             width -= 320.0;
-        }
-        if split_enabled {
-            width *= 0.5;
         }
         width.max(260.0)
     }
@@ -67,21 +64,21 @@ impl Workspace {
         (f32::from(self.settings.grid_item_size.clamp(80, 180)) + 28.0).round()
     }
 
-    /// Computes responsive column count for Grid view based on window & split layout.
-    pub fn grid_view_columns(&self, split_enabled: bool) -> usize {
-        let inner = (self.estimated_pane_width(split_enabled) - 24.0).max(160.0);
+    /// Computes responsive column count for Grid view based on the window width.
+    pub fn grid_view_columns(&self) -> usize {
+        let inner = (self.estimated_pane_width() - 24.0).max(160.0);
         let cell = f32::from(self.settings.grid_item_size.clamp(80, 180)) + 26.0;
         ((inner / cell).floor() as usize).clamp(2, 12)
     }
 
-    /// Returns the live measured width (in logical px) of `side`, falling back to
+    /// Returns the live measured width (in logical px) of the pane, falling back to
     /// `estimated_pane_width` before the list's first layout pass.
-    pub fn measured_pane_width(&self, side: PaneSide) -> f32 {
+    pub fn measured_pane_width(&self) -> f32 {
         let Some(tab) = self.active_tab() else {
-            return self.estimated_pane_width(false);
+            return self.estimated_pane_width();
         };
         let measured_w: f32 = tab
-            .pane_ui(side)
+            .ui
             .scroll_handle
             .0
             .borrow()
@@ -93,7 +90,7 @@ impl Workspace {
         if measured_w > 60.0 {
             measured_w
         } else {
-            self.estimated_pane_width(tab.model.split_enabled)
+            self.estimated_pane_width()
         }
     }
 
@@ -113,28 +110,16 @@ impl Workspace {
 }
 
 impl TabUiState {
-    pub(super) fn scroll_selection_to_item(
-        &self,
-        side: PaneSide,
-        idx: usize,
-        strategy: ScrollStrategy,
-    ) {
-        let view_mode = self.model.pane(side).view_mode;
-        let scroll_idx = selection_scroll_index(view_mode, self.model.split_enabled, idx);
-        self.pane_ui(side)
-            .scroll_handle
-            .scroll_to_item(scroll_idx, strategy);
+    pub(super) fn scroll_selection_to_item(&self, idx: usize, strategy: ScrollStrategy) {
+        let view_mode = self.model.pane.view_mode;
+        let scroll_idx = selection_scroll_index(view_mode, idx);
+        self.ui.scroll_handle.scroll_to_item(scroll_idx, strategy);
     }
 }
 
-pub(super) fn selection_scroll_index(
-    view_mode: ViewMode,
-    split_enabled: bool,
-    idx: usize,
-) -> usize {
+pub(super) fn selection_scroll_index(view_mode: ViewMode, idx: usize) -> usize {
     if view_mode == ViewMode::Grid {
-        let cols = if split_enabled { 4 } else { 6 };
-        idx / cols
+        idx / 6
     } else {
         idx
     }

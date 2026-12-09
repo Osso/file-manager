@@ -3,26 +3,22 @@
 use super::*;
 
 /// Renders the virtualized tabular Details view (`28px` uniform rows + Drag & Drop).
-pub fn render_details_view(
-    ws: &Workspace,
-    side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
         return div().size_full().into_any_element();
     };
-    let model = tab.model.pane(side);
-    let pane_ui = tab.pane_ui(side);
+    let model = &tab.model.pane;
+    let pane_ui = &tab.ui;
     let row_count = model.details_rows.len();
     let sort = model.sort;
     let is_loading = model.loading;
     let error = model.error.clone();
     let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
-    let pane_w = ws.measured_pane_width(side);
+    let pane_w = ws.measured_pane_width();
     let layout: DetailsColumnLayout =
         compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
-    let active_divider = ws.column_resize.as_ref().map(|r| (r.side, r.divider));
+    let active_divider = ws.column_resize.as_ref().map(|r| r.divider);
     let x_name = 10.0 + layout.name_w;
     let x_mod = x_name
         + if layout.show_modified {
@@ -36,12 +32,8 @@ pub fn render_details_view(
         .location
         .as_local_path()
         .map(|path| path.to_path_buf());
-    let list_id = match side {
-        PaneSide::Left => "details-list-left",
-        PaneSide::Right => "details-list-right",
-    };
-    let native_drop_active =
-        ws.native_drop_hover_side == Some(side) && matches!(model.location, Location::Local(_));
+    let list_id = "details-list";
+    let native_drop_active = ws.native_drop_hover && matches!(model.location, Location::Local(_));
     let pane_dir_drag = pane_dir.clone();
     let pane_dir_has_local = pane_dir.is_some();
     let pane_dir_int = pane_dir.clone();
@@ -106,7 +98,7 @@ pub fn render_details_view(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 if !window.default_prevented() {
-                    this.open_pane_bg_context_menu(side, ev, cx);
+                    this.open_pane_bg_context_menu(ev, cx);
                 }
             }),
         )
@@ -135,7 +127,6 @@ pub fn render_details_view(
                                 .pr_2()
                                 .items_center()
                                 .child(sort_header_cell(
-                                    side,
                                     "Name",
                                     SortColumn::Name,
                                     sort,
@@ -154,7 +145,6 @@ pub fn render_details_view(
                                     .pr_2()
                                     .items_center()
                                     .child(sort_header_cell(
-                                        side,
                                         "Date Modified",
                                         SortColumn::Modified,
                                         sort,
@@ -174,7 +164,6 @@ pub fn render_details_view(
                                     .pr_2()
                                     .items_center()
                                     .child(sort_header_cell(
-                                        side,
                                         "Type",
                                         SortColumn::Type,
                                         sort,
@@ -194,7 +183,6 @@ pub fn render_details_view(
                                     .pr_2()
                                     .items_center()
                                     .child(sort_header_cell(
-                                        side,
                                         "Size",
                                         SortColumn::Size,
                                         sort,
@@ -206,39 +194,35 @@ pub fn render_details_view(
                         })
                         .child(div().flex_1().h_full())
                         .child(column_resize_handle(
-                            side,
                             ColumnDivider::Name,
                             x_name,
-                            active_divider == Some((side, ColumnDivider::Name)),
+                            active_divider == Some(ColumnDivider::Name),
                             p,
                             cx,
                         ))
                         .when(layout.show_modified, |el| {
                             el.child(column_resize_handle(
-                                side,
                                 ColumnDivider::Modified,
                                 x_mod,
-                                active_divider == Some((side, ColumnDivider::Modified)),
+                                active_divider == Some(ColumnDivider::Modified),
                                 p,
                                 cx,
                             ))
                         })
                         .when(layout.show_type, |el| {
                             el.child(column_resize_handle(
-                                side,
                                 ColumnDivider::Type,
                                 x_type,
-                                active_divider == Some((side, ColumnDivider::Type)),
+                                active_divider == Some(ColumnDivider::Type),
                                 p,
                                 cx,
                             ))
                         })
                         .when(layout.show_size, |el| {
                             el.child(column_resize_handle(
-                                side,
                                 ColumnDivider::Size,
                                 x_size,
-                                active_divider == Some((side, ColumnDivider::Size)),
+                                active_divider == Some(ColumnDivider::Size),
                                 p,
                                 cx,
                             ))
@@ -257,7 +241,7 @@ pub fn render_details_view(
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.begin_marquee_selection(side, ev, window, cx);
+                        this.begin_marquee_selection(ev, window, cx);
                     }),
                 )
                 .child(
@@ -265,13 +249,13 @@ pub fn render_details_view(
                         list_id,
                         row_count,
                         cx.processor(move |this, range: Range<usize>, _window, cx| {
-                            render_details_rows(this, side, range, cx)
+                            render_details_rows(this, range, cx)
                         }),
                     )
                     .track_scroll(&pane_ui.scroll_handle)
                     .size_full(),
                 )
-                .when_some(ws.active_marquee_rect(side), |el, (l, t, w, h)| {
+                .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
                     el.child(render_marquee_overlay(l, t, w, h, p))
                 })
                 .into_any_element()
@@ -281,14 +265,13 @@ pub fn render_details_view(
 
 fn render_details_rows(
     ws: &mut Workspace,
-    side: PaneSide,
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
     let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
-    let pane_w = ws.measured_pane_width(side);
+    let pane_w = ws.measured_pane_width();
     let layout =
         compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
 
@@ -311,7 +294,7 @@ fn render_details_rows(
 
     let mut resolved = Vec::with_capacity(range.len());
     {
-        let model = tab.model.pane(side);
+        let model = &tab.model.pane;
         for display_idx in range {
             match model.details_rows.get(display_idx).copied() {
                 Some(DetailsDisplayRow::GroupHeader { label, count }) => {
@@ -385,7 +368,6 @@ fn render_details_rows(
                 is_cursor,
             } => render_details_entry_row(
                 ws,
-                side,
                 DetailsEntryRow {
                     vis_idx,
                     entry,
@@ -403,22 +385,17 @@ fn render_details_rows(
 /// Wraps a fixed-width Details header cell with a draggable left-edge column resize handle
 /// (double-click any divider to reset default widths).
 fn column_resize_handle(
-    side: PaneSide,
     divider: ColumnDivider,
     boundary_x: f32,
     active: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let div_id = match (side, divider) {
-        (PaneSide::Left, ColumnDivider::Name) => "col-div-l-name",
-        (PaneSide::Left, ColumnDivider::Modified) => "col-div-l-mod",
-        (PaneSide::Left, ColumnDivider::Type) => "col-div-l-type",
-        (PaneSide::Left, ColumnDivider::Size) => "col-div-l-size",
-        (PaneSide::Right, ColumnDivider::Name) => "col-div-r-name",
-        (PaneSide::Right, ColumnDivider::Modified) => "col-div-r-mod",
-        (PaneSide::Right, ColumnDivider::Type) => "col-div-r-type",
-        (PaneSide::Right, ColumnDivider::Size) => "col-div-r-size",
+    let div_id = match divider {
+        ColumnDivider::Name => "col-div-name",
+        ColumnDivider::Modified => "col-div-mod",
+        ColumnDivider::Type => "col-div-type",
+        ColumnDivider::Size => "col-div-size",
     };
 
     div()
@@ -438,7 +415,7 @@ fn column_resize_handle(
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();
-                this.begin_column_resize(side, divider, ev, cx);
+                this.begin_column_resize(divider, ev, cx);
             }),
         )
         .child(
@@ -455,7 +432,6 @@ fn column_resize_handle(
 }
 
 fn sort_header_cell(
-    side: PaneSide,
     label: &'static str,
     column: SortColumn,
     sort: SortSpec,
@@ -465,15 +441,11 @@ fn sort_header_cell(
 ) -> impl IntoElement + use<> {
     let is_active = sort.column == column;
     let descending = sort.descending;
-    let id = match (side, column) {
-        (PaneSide::Left, SortColumn::Name) => "hdr-l-name",
-        (PaneSide::Left, SortColumn::Modified) => "hdr-l-mod",
-        (PaneSide::Left, SortColumn::Type) => "hdr-l-type",
-        (PaneSide::Left, SortColumn::Size) => "hdr-l-size",
-        (PaneSide::Right, SortColumn::Name) => "hdr-r-name",
-        (PaneSide::Right, SortColumn::Modified) => "hdr-r-mod",
-        (PaneSide::Right, SortColumn::Type) => "hdr-r-type",
-        (PaneSide::Right, SortColumn::Size) => "hdr-r-size",
+    let id = match column {
+        SortColumn::Name => "hdr-name",
+        SortColumn::Modified => "hdr-mod",
+        SortColumn::Type => "hdr-type",
+        SortColumn::Size => "hdr-size",
     };
 
     h_flex()
@@ -495,7 +467,7 @@ fn sort_header_cell(
         })
         .hover(move |s| s.text_color(solid(p.text_primary)))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.toggle_sort_column(side, column, cx);
+            this.toggle_sort_column(column, cx);
         }))
         .child(div().min_w_0().truncate().child(label))
         .when(is_active, |el| {
@@ -528,7 +500,6 @@ struct DetailsRowStyle {
 
 fn render_details_entry_row(
     ws: &Workspace,
-    side: PaneSide,
     item: DetailsEntryRow,
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     style: DetailsRowStyle,
@@ -571,20 +542,14 @@ fn render_details_entry_row(
         p.row_even_bg()
     };
 
-    let drag_payload = build_drag_payload(ws, side, local_path.as_ref(), &entry.name);
-    let archive_drag_payload = build_archive_drag_payload(ws, side, &entry);
+    let drag_payload = build_drag_payload(ws, local_path.as_ref(), &entry.name);
+    let archive_drag_payload = build_archive_drag_payload(ws, &entry);
     let drop_dir_int = if is_dir { local_path.clone() } else { None };
     let drop_dir_ext = drop_dir_int.clone();
     let drop_dir_arch = drop_dir_int.clone();
 
     let row = h_flex()
-        .id((
-            match side {
-                PaneSide::Left => "det-row-l",
-                PaneSide::Right => "det-row-r",
-            },
-            vis_idx,
-        ))
+        .id(("det-row", vis_idx))
         .w(px(layout.total_cols_w + 20.0))
         .flex_shrink_0()
         .h_full()
@@ -668,14 +633,14 @@ fn render_details_entry_row(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                this.handle_entry_left_click(side, vis_idx, ev, window, cx);
+                this.handle_entry_left_click(vis_idx, ev, window, cx);
             }),
         )
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                 window.prevent_default();
-                this.handle_entry_right_click(side, vis_idx, ev, cx);
+                this.handle_entry_right_click(vis_idx, ev, cx);
             }),
         )
         .child(

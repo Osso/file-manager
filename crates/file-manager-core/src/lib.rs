@@ -21,13 +21,12 @@ pub use entry::{
 pub use location::{BreadcrumbSegment, Location, SearchScope};
 pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};
 pub use session::{
-    AppSession, DisplayArea, SavedPaneState, SavedTabState, WindowGeometry, resolve_window_restore,
+    AppSession, DisplayArea, SavedPaneState, WindowGeometry, resolve_window_restore,
 };
 pub use settings::{
     AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
     WindowBackdrop,
 };
 pub use workspace_model::{
-    DetailsDisplayRow, GridDisplayRow, PaneModel, PaneSide, SelectionSet, TabModel,
-    entry_group_bucket,
+    DetailsDisplayRow, GridDisplayRow, PaneModel, SelectionSet, TabModel, entry_group_bucket,
 };

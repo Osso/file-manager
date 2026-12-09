@@ -205,13 +205,10 @@ fn quotes_single_and_multiple_paths_like_windows_copy_as_path() {
 
 #[test]
 fn double_click_guard_requires_two_clicks_on_same_item_after_navigation() {
-    let mut guard = DoubleClickGuard::<(PaneSide, Location)>::default();
-    let folder_a = (PaneSide::Left, Location::local(r"C:\FolderA"));
-    let folder_b = (PaneSide::Left, Location::local(r"C:\FolderA\FolderB"));
-    let file_c = (
-        PaneSide::Left,
-        Location::local(r"C:\FolderA\FolderB\notes.txt"),
-    );
+    let mut guard = DoubleClickGuard::<Location>::default();
+    let folder_a = Location::local(r"C:\FolderA");
+    let folder_b = Location::local(r"C:\FolderA\FolderB");
+    let file_c = Location::local(r"C:\FolderA\FolderB\notes.txt");
 
     // Click 1 & 2 on FolderA -> opens FolderA on click 2.
     assert!(!guard.register_click(folder_a.clone(), 1, false));
@@ -318,7 +315,6 @@ fn windows_style_column_resize_drag_shifts_columns_and_preserves_right_gutter() 
     // 1000px pane -> avail = 974, min_gutter = 44 -> pane_avail_cols = 930.
     // Initial auto-fit: Name=516, Mod=164, Type=144, Size=106 (total = 930).
     let base = ColumnResizeState {
-        side: PaneSide::Left,
         divider: ColumnDivider::Name,
         start_x: 526.0,
         pane_avail_cols: 930.0,
@@ -404,12 +400,9 @@ fn breadcrumb_wheel_scroll_unpins_left_and_repins_at_right_end() {
 #[test]
 fn selection_scroll_index_maps_grid_entries_to_rows() {
     use super::layout::selection_scroll_index;
-    assert_eq!(selection_scroll_index(ViewMode::Grid, false, 5), 0);
-    assert_eq!(selection_scroll_index(ViewMode::Grid, false, 6), 1);
-    assert_eq!(selection_scroll_index(ViewMode::Grid, true, 4), 1);
-    assert_eq!(selection_scroll_index(ViewMode::Grid, true, 11), 2);
+    assert_eq!(selection_scroll_index(ViewMode::Grid, 5), 0);
+    assert_eq!(selection_scroll_index(ViewMode::Grid, 6), 1);
     for mode in [ViewMode::Details, ViewMode::Compact, ViewMode::Columns] {
-        assert_eq!(selection_scroll_index(mode, true, 11), 11);
-        assert_eq!(selection_scroll_index(mode, false, 11), 11);
+        assert_eq!(selection_scroll_index(mode, 11), 11);
     }
 }

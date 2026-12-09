@@ -3,126 +3,49 @@
 use super::*;
 
 impl Workspace {
-    fn hit_test_native_drop_pane(
+    /// The local folder row under a native drop in Details/Compact/Columns view, if any.
+    fn native_drop_hovered_folder(
         &self,
         client_x: f32,
         client_y: f32,
         window: &Window,
-    ) -> Option<(PaneSide, Option<PathBuf>)> {
+    ) -> Option<PathBuf> {
         let tab = self.active_tab()?;
         let scale = window.scale_factor().max(1.0);
         let lx = client_x / scale;
         let ly = client_y / scale;
-
-        let sides: &[PaneSide] = if tab.model.split_enabled {
-            &[PaneSide::Left, PaneSide::Right]
-        } else {
-            &[PaneSide::Left]
-        };
-
-        let mut chosen_side: Option<PaneSide> = None;
-        for &side in sides {
-            let b = tab
-                .pane_ui(side)
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .bounds();
-            let bx: f32 = b.origin.x.into();
-            let by: f32 = b.origin.y.into();
-            let bw: f32 = b.size.width.into();
-            let bh: f32 = b.size.height.into();
-            if bw > 1.0 && bh > 1.0 && lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh {
-                chosen_side = Some(side);
-                break;
-            }
-        }
-
-        if chosen_side.is_none() && tab.model.split_enabled {
-            let left_b = tab
-                .pane_ui(PaneSide::Left)
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .bounds();
-            let right_b = tab
-                .pane_ui(PaneSide::Right)
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .bounds();
-            let rx: f32 = right_b.origin.x.into();
-            let rw: f32 = right_b.size.width.into();
-            let lx_b: f32 = left_b.origin.x.into();
-            let lw: f32 = left_b.size.width.into();
-            if rw > 1.0 && lx >= rx {
-                chosen_side = Some(PaneSide::Right);
-            } else if lw > 1.0 && lx >= lx_b {
-                chosen_side = Some(PaneSide::Left);
-            } else {
-                let win_w = self
-                    .last_window_geometry
-                    .as_ref()
-                    .map(|g| g.width)
-                    .unwrap_or(1280.0);
-                let sidebar_w = if self.settings.show_sidebar {
-                    256.0
-                } else {
-                    0.0
-                };
-                let inspector_w = if self.settings.show_inspector {
-                    328.0
-                } else {
-                    0.0
-                };
-                let mid_x = sidebar_w + ((win_w - sidebar_w - inspector_w).max(200.0) * 0.5);
-                chosen_side = Some(if lx >= mid_x {
-                    PaneSide::Right
-                } else {
-                    PaneSide::Left
-                });
-            }
-        }
-        let side = chosen_side.unwrap_or(tab.model.active_pane);
-
-        // If dropped directly over a local folder row in Details/Compact view, target that subfolder.
-        let mut hovered_folder: Option<PathBuf> = None;
-        let pane = tab.model.pane(side);
+        let pane = &tab.model.pane;
         let view_mode = pane.view_mode.for_location(&pane.location);
-        if matches!(
+        if !matches!(
             view_mode,
             ViewMode::Details | ViewMode::Compact | ViewMode::Columns
         ) {
-            let state = tab.pane_ui(side).scroll_handle.0.borrow();
-            let b = state.base_handle.bounds();
-            let bx: f32 = b.origin.x.into();
-            let by: f32 = b.origin.y.into();
-            let bw: f32 = b.size.width.into();
-            let bh: f32 = b.size.height.into();
-            let scroll_y: f32 = state.base_handle.offset().y.into();
-            if bw > 1.0 && bh > 1.0 && lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh {
-                let row_h = if view_mode == ViewMode::Details {
-                    32.0
-                } else {
-                    28.0
-                };
-                let content_y = ly - by - scroll_y;
-                if content_y >= 0.0 {
-                    let row_idx = (content_y / row_h).floor() as usize;
-                    if let Some(entry) = pane.visible_entry(row_idx)
-                        && entry.is_dir()
-                        && let Some(local) = entry.location.as_local_path()
-                    {
-                        hovered_folder = Some(local.to_path_buf());
-                    }
-                }
-            }
+            return None;
         }
-
-        Some((side, hovered_folder))
+        let state = tab.ui.scroll_handle.0.borrow();
+        let b = state.base_handle.bounds();
+        let bx: f32 = b.origin.x.into();
+        let by: f32 = b.origin.y.into();
+        let bw: f32 = b.size.width.into();
+        let bh: f32 = b.size.height.into();
+        let scroll_y: f32 = state.base_handle.offset().y.into();
+        if !(bw > 1.0 && bh > 1.0 && lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh) {
+            return None;
+        }
+        let row_h = if view_mode == ViewMode::Details {
+            32.0
+        } else {
+            28.0
+        };
+        let content_y = ly - by - scroll_y;
+        if content_y < 0.0 {
+            return None;
+        }
+        let entry = pane.visible_entry((content_y / row_h).floor() as usize)?;
+        if !entry.is_dir() {
+            return None;
+        }
+        entry.location.as_local_path().map(Path::to_path_buf)
     }
 
     pub(super) fn handle_native_drop_event(
@@ -132,18 +55,15 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            NativeDropEvent::Entered { client_x, client_y }
-            | NativeDropEvent::Over { client_x, client_y } => {
-                let next = self
-                    .hit_test_native_drop_pane(client_x, client_y, window)
-                    .map(|(side, _)| side);
-                if self.native_drop_hover_side != next {
-                    self.native_drop_hover_side = next;
+            NativeDropEvent::Entered { .. } | NativeDropEvent::Over { .. } => {
+                let next = self.active_tab().is_some();
+                if self.native_drop_hover != next {
+                    self.native_drop_hover = next;
                     cx.notify();
                 }
             }
             NativeDropEvent::Left => {
-                if self.native_drop_hover_side.take().is_some() {
+                if std::mem::take(&mut self.native_drop_hover) {
                     cx.notify();
                 }
             }
@@ -155,21 +75,14 @@ impl Workspace {
                 from_self_drag,
                 ctrl_held,
             } => {
-                self.native_drop_hover_side = None;
+                self.native_drop_hover = false;
                 cx.notify();
-                if paths.is_empty() {
+                if paths.is_empty() || self.active_tab().is_none() {
                     Self::cleanup_stage_dir_async(stage_dir);
                     return;
                 }
-                let Some((side, hovered_folder)) =
-                    self.hit_test_native_drop_pane(client_x, client_y, window)
-                else {
-                    Self::cleanup_stage_dir_async(stage_dir);
-                    return;
-                };
-                let pane_loc = self
-                    .active_tab()
-                    .map(|t| t.model.pane(side).location.clone());
+                let hovered_folder = self.native_drop_hovered_folder(client_x, client_y, window);
+                let pane_loc = self.active_tab().map(|t| t.model.pane.location.clone());
                 match pane_loc {
                     Some(Location::Local(pane_dir)) => {
                         let dest_dir = hovered_folder.unwrap_or(pane_dir);

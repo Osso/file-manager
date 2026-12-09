@@ -1,7 +1,6 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use file_manager_core::PaneSide;
 use file_manager_ops::{BulkRenamePreviewRow, BulkRenameSpec, RenameCasing};
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString,
@@ -24,7 +23,6 @@ use crate::ui::workspace::Workspace;
 
 /// Interactive state for the `Ctrl+Shift+R` Bulk Rename modal.
 pub struct BulkRenameState {
-    pub side: PaneSide,
     pub sources: Vec<PathBuf>,
     pub find_input: Entity<InputState>,
     pub replace_input: Entity<InputState>,

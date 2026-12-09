@@ -161,29 +161,17 @@ fn load_column(request: Request, worker: ShellWorker, palette: Palette) -> Colum
 }
 
 impl Workspace {
-    // Synchronize only visible panes. The request keys make repeated renders inexpensive.
+    // Synchronize the visible pane. The request keys make repeated renders inexpensive.
     pub(super) fn sync_columns(&mut self) {
-        let Some(tab) = self.active_tab() else { return };
-        let sides = if tab.model.split_enabled {
-            &[PaneSide::Left, PaneSide::Right][..]
-        } else {
-            &[PaneSide::Left][..]
-        };
-        for &side in sides {
-            self.sync_column_pane(side);
-        }
-    }
-
-    fn sync_column_pane(&mut self, side: PaneSide) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let tab_id = tab.model.id;
-        let pane = tab.model.pane(side);
+        let pane = &tab.model.pane;
         let pane_id = pane.id;
         let load_generation = pane.load_generation;
         let (parent, preview) = requests(pane);
-        let state = &mut tab.pane_ui_mut(side).columns;
+        let state = &mut tab.ui.columns;
         let jobs: Vec<_> = [(ColumnSide::Parent, parent), (ColumnSide::Preview, preview)]
             .into_iter()
             .filter_map(|(column, request)| {
@@ -194,7 +182,7 @@ impl Workspace {
             })
             .collect();
         for (column, generation, request) in jobs {
-            self.spawn_column_load(tab_id, pane_id, side, column, generation, request);
+            self.spawn_column_load(tab_id, pane_id, column, generation, request);
         }
     }
 
@@ -202,7 +190,6 @@ impl Workspace {
         &self,
         tab_id: Uuid,
         pane_id: Uuid,
-        side: PaneSide,
         column: ColumnSide,
         generation: u64,
         request: Request,
@@ -219,7 +206,6 @@ impl Workspace {
             let _ = tx.unbounded_send(BgEvent::ColumnLoaded {
                 tab_id,
                 pane_id,
-                side,
                 column,
                 generation,
                 content,
@@ -231,7 +217,6 @@ impl Workspace {
         &mut self,
         tab_id: Uuid,
         pane_id: Uuid,
-        side: PaneSide,
         column: ColumnSide,
         generation: u64,
         content: ColumnContent,
@@ -240,7 +225,7 @@ impl Workspace {
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
             return;
         };
-        let pane = tab.model.pane(side);
+        let pane = &tab.model.pane;
         if pane.id != pane_id {
             return;
         }
@@ -251,7 +236,7 @@ impl Workspace {
             ColumnSide::Preview => preview,
         };
         let key = request.map(|request| (pane.load_generation, request));
-        let state = &mut tab.pane_ui_mut(side).columns;
+        let state = &mut tab.ui.columns;
         let slot = state.slot_mut(column);
         if slot.key != key || !slot.accept(generation, content) {
             return;
@@ -267,19 +252,15 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn columns_active(&self, side: PaneSide) -> bool {
+    pub(super) fn columns_active(&self) -> bool {
         self.active_tab().is_some_and(|tab| {
-            let pane = tab.model.pane(side);
+            let pane = &tab.model.pane;
             pane.view_mode.for_location(&pane.location) == ViewMode::Columns
         })
     }
 }
 
-pub(crate) fn render_columns_view(
-    ws: &Workspace,
-    side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub(crate) fn render_columns_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     h_flex()
         .size_full()
@@ -293,7 +274,7 @@ pub(crate) fn render_columns_view(
                 .overflow_hidden()
                 .border_r_1()
                 .border_color(p.border_cut())
-                .child(render_column(ws, side, ColumnSide::Parent, cx)),
+                .child(render_column(ws, ColumnSide::Parent, cx)),
         )
         .child(
             div()
@@ -304,7 +285,7 @@ pub(crate) fn render_columns_view(
                 .overflow_hidden()
                 .border_r_1()
                 .border_color(p.border_cut())
-                .child(render_compact_view(ws, side, cx)),
+                .child(render_compact_view(ws, cx)),
         )
         .child(
             div()
@@ -312,33 +293,26 @@ pub(crate) fn render_columns_view(
                 .h_full()
                 .min_w_0()
                 .overflow_hidden()
-                .child(render_column(ws, side, ColumnSide::Preview, cx)),
+                .child(render_column(ws, ColumnSide::Preview, cx)),
         )
 }
 
-fn render_column(
-    ws: &Workspace,
-    side: PaneSide,
-    column: ColumnSide,
-    cx: &mut Context<Workspace>,
-) -> AnyElement {
+fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>) -> AnyElement {
     let Some(tab) = ws.active_tab() else {
         return div().into_any_element();
     };
-    let state = &tab.pane_ui(side).columns;
+    let state = &tab.ui.columns;
     let slot = state.slot(column);
-    let id = match (side, column) {
-        (PaneSide::Left, ColumnSide::Parent) => "columns-parent-left",
-        (PaneSide::Right, ColumnSide::Parent) => "columns-parent-right",
-        (PaneSide::Left, ColumnSide::Preview) => "columns-preview-left",
-        (PaneSide::Right, ColumnSide::Preview) => "columns-preview-right",
+    let id = match column {
+        ColumnSide::Parent => "columns-parent",
+        ColumnSide::Preview => "columns-preview",
     };
     let body = match &slot.content {
         Some(ColumnContent::Listing(Ok(entries))) if !entries.is_empty() => uniform_list(
             id,
             entries.len(),
             cx.processor(move |this, range: Range<usize>, _, _| {
-                render_listing_rows(this, side, column, range)
+                render_listing_rows(this, column, range)
             }),
         )
         .track_scroll(state.scroll(column))
@@ -347,7 +321,7 @@ fn render_column(
         Some(ColumnContent::Listing(Ok(_))) => column_message(ws, "Empty folder"),
         Some(ColumnContent::Listing(Err(error))) => column_message(ws, error),
         Some(ColumnContent::Preview(payload)) => {
-            render_file_preview(ws, tab.model.pane(side), payload, slot.generation)
+            render_file_preview(ws, &tab.model.pane, payload, slot.generation)
         }
         None if slot.key.is_some() => column_message(ws, "Loading…"),
         None => div().into_any_element(),
@@ -409,18 +383,16 @@ fn render_file_preview(
 
 fn render_listing_rows(
     ws: &mut Workspace,
-    side: PaneSide,
     column: ColumnSide,
     range: Range<usize>,
 ) -> Vec<AnyElement> {
     let Some(tab) = ws.active_tab() else {
         return Vec::new();
     };
-    let Some(ColumnContent::Listing(Ok(entries))) = &tab.pane_ui(side).columns.slot(column).content
-    else {
+    let Some(ColumnContent::Listing(Ok(entries))) = &tab.ui.columns.slot(column).content else {
         return Vec::new();
     };
-    let current = tab.model.pane(side).location.clone();
+    let current = tab.model.pane.location.clone();
     let items: Vec<_> = range
         .filter_map(|index| entries.get(index).cloned())
         .collect();

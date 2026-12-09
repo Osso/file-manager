@@ -118,7 +118,7 @@ fn render_restore_session(
         .border_color(solid(p.border_subtle))
         .child(setting_label(
             "Restore Tabs & Window on Startup",
-            "Automatically reopen your previous tabs, Dual-Pane splits, and window size.",
+            "Automatically reopen your previous tabs and window size.",
             p,
         ))
         .child(choice_pill(

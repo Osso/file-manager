@@ -19,7 +19,7 @@ impl Workspace {
 
         let active_folder = self
             .active_tab()
-            .and_then(|t| t.model.active_pane_ref().location.as_local_path())
+            .and_then(|t| t.model.pane.location.as_local_path())
             .map(|p| p.to_path_buf());
         let initial_scope = if self.service_install_state == IndexServiceInstallState::Running
             && self.settings.use_mft_service
@@ -229,7 +229,7 @@ impl Workspace {
             if self.settings.show_tabs {
                 self.open_new_tab(loc, window, cx);
             } else {
-                self.navigate_active_pane(loc, window, cx);
+                self.navigate_pane(loc, window, cx);
             }
         }
     }
@@ -244,9 +244,9 @@ impl Workspace {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
         self.close_global_search(window, cx);
         if let Some(tab) = self.active_tab_mut() {
-            tab.model.active_pane_mut().pending_select_name = name;
+            tab.model.pane.pending_select_name = name;
         }
-        self.navigate_active_pane(parent, window, cx);
+        self.navigate_pane(parent, window, cx);
     }
 
     pub fn refresh_service_status(&mut self, _cx: &mut Context<Self>) {

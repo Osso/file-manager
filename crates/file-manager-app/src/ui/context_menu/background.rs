@@ -2,11 +2,7 @@
 
 use super::*;
 
-pub(super) fn build_background_rows(
-    ws: &Workspace,
-    side: &PaneSide,
-    directory: &PathBuf,
-) -> Vec<MenuRow> {
+pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<MenuRow> {
     let mut rows = vec![
         MenuRow::Item {
             id: "ctx-bg-paste",
@@ -22,7 +18,7 @@ pub(super) fn build_background_rows(
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Link),
             danger: false,
-            action: MenuAction::PasteAsSymlink(*side, directory.clone()),
+            action: MenuAction::PasteAsSymlink(directory.clone()),
         },
         MenuRow::Item {
             id: "ctx-bg-paste-hardlink",
@@ -30,14 +26,14 @@ pub(super) fn build_background_rows(
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Link),
             danger: false,
-            action: MenuAction::PasteAsHardlink(*side, directory.clone()),
+            action: MenuAction::PasteAsHardlink(directory.clone()),
         },
         MenuRow::Separator,
         MenuRow::Item {
             id: "ctx-bg-group-cycle",
             label: match ws
                 .active_tab()
-                .map(|t| t.model.pane(*side).group_by)
+                .map(|t| t.model.pane.group_by)
                 .unwrap_or(GroupBy::None)
             {
                 GroupBy::None => "Group By: Type",
@@ -49,10 +45,9 @@ pub(super) fn build_background_rows(
             icon: MenuIcon::Lucide(LucideIcon::List),
             danger: false,
             action: MenuAction::SetGroupBy(
-                *side,
                 match ws
                     .active_tab()
-                    .map(|t| t.model.pane(*side).group_by)
+                    .map(|t| t.model.pane.group_by)
                     .unwrap_or(GroupBy::None)
                 {
                     GroupBy::None => GroupBy::Type,
@@ -68,7 +63,7 @@ pub(super) fn build_background_rows(
             shortcut: Some("Ctrl+Shift+N"),
             icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
             danger: false,
-            action: MenuAction::NewFolder(*side, directory.clone()),
+            action: MenuAction::NewFolder(directory.clone()),
         },
         MenuRow::Item {
             id: "ctx-bg-new-file",
@@ -76,7 +71,7 @@ pub(super) fn build_background_rows(
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::FilePlus),
             danger: false,
-            action: MenuAction::NewFile(*side, directory.clone()),
+            action: MenuAction::NewFile(directory.clone()),
         },
         MenuRow::Separator,
         MenuRow::Item {
@@ -85,7 +80,7 @@ pub(super) fn build_background_rows(
             shortcut: Some("F5"),
             icon: MenuIcon::Lucide(LucideIcon::RefreshCw),
             danger: false,
-            action: MenuAction::RefreshPane(*side),
+            action: MenuAction::RefreshPane,
         },
         MenuRow::Item {
             id: "ctx-bg-copy-path",

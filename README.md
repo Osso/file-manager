@@ -6,8 +6,8 @@ Build this fork from source on Linux. Windows code remains in the workspace, but
 
 ## Features
 
-- Browse local files with Columns, Details, Grid, or Compact views. Use tabs and a dual-pane layout.
-- One toolbar with the path bar spans the full window width above the sidebar and controls the active pane. In split view each pane shows its path in a slim header.
+- Browse local files with Columns, Details, Grid, or Compact views. Use tabs.
+- One toolbar with the path bar spans the full window width above the sidebar.
 - Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
 - Preview files with QuickLook and the Inspector. Browse ZIP, 7z, TAR, and TAR.GZ archives.
 - Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
@@ -58,8 +58,6 @@ Other workspace shortcuts:
 | `Alt+Left` / `Alt+Right` / `Alt+Up` | Go back / forward / to the parent directory |
 | `Ctrl+T` / `Ctrl+W` | Open / close a tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab |
-| `Ctrl+\` / `F3` | Toggle the split pane |
-| `Tab` / `Ctrl+Shift+S` | Switch the active split pane |
 | `Ctrl+L` / `Alt+D` | Edit the path in the address bar |
 | `Tab` (address bar) | Complete the directory name like a shell; list the matches when several remain |
 | `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory) |

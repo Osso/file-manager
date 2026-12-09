@@ -11,17 +11,7 @@ impl Render for Workspace {
         self.sync_window_title(window);
         self.sync_columns();
         let p = self.palette();
-        let is_split = self.active_tab().is_some_and(|t| t.model.split_enabled);
-
-        let main_panes = if is_split {
-            h_resizable("dual-pane-split")
-                .with_handle_appearance(crisp_resize_handle_appearance(p))
-                .child(resizable_panel().child(render_pane(self, PaneSide::Left, true, cx)))
-                .child(resizable_panel().child(render_pane(self, PaneSide::Right, true, cx)))
-                .into_any_element()
-        } else {
-            render_pane(self, PaneSide::Left, false, cx).into_any_element()
-        };
+        let main_panes = render_pane(self, cx).into_any_element();
 
         let center_and_inspector = if self.settings.show_inspector {
             h_resizable("center-inspector-split")
@@ -57,7 +47,7 @@ impl Render for Workspace {
 
         let quicklook_entry = if self.quicklook_open {
             self.active_tab()
-                .and_then(|t| t.model.active_pane_ref().primary_selected_entry())
+                .and_then(|t| t.model.pane.primary_selected_entry())
                 .cloned()
         } else {
             None
@@ -95,9 +85,9 @@ impl Render for Workspace {
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
                     if !window.default_prevented()
                         && !this.is_modal_blocking()
-                        && let Some(side) = this.active_tab().map(|t| t.model.active_pane)
+                        && this.active_tab().is_some()
                     {
-                        this.go_back(side, window, cx);
+                        this.go_back(window, cx);
                     }
                 }),
             )
@@ -106,9 +96,9 @@ impl Render for Workspace {
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
                     if !window.default_prevented()
                         && !this.is_modal_blocking()
-                        && let Some(side) = this.active_tab().map(|t| t.model.active_pane)
+                        && this.active_tab().is_some()
                     {
-                        this.go_forward(side, window, cx);
+                        this.go_forward(window, cx);
                     }
                 }),
             )
@@ -151,73 +141,35 @@ impl Render for Workspace {
                     this.select_tab(prev, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleSplitPane, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.toggle_split_active_tab(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchActivePane, _, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                if let Some(tab) = this.active_tab_mut()
-                    && tab.model.split_enabled
-                {
-                    tab.model.active_pane = tab.model.active_pane.opposite();
-                    this.sync_preview_for_selection(cx);
-                    cx.notify();
-                }
-            }))
             .on_action(cx.listener(|this, _: &FocusAddressBar, window, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.begin_edit_address(side, window, cx);
+                this.begin_edit_address(window, cx);
             }))
             .on_action(cx.listener(|this, _: &GoBack, window, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.go_back(side, window, cx);
+                this.go_back(window, cx);
             }))
             .on_action(cx.listener(|this, _: &GoForward, window, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.go_forward(side, window, cx);
+                this.go_forward(window, cx);
             }))
             .on_action(cx.listener(|this, _: &GoUp, window, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.go_up(side, window, cx);
+                this.go_up(window, cx);
             }))
             .on_action(cx.listener(|this, _: &RefreshPane, window, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.refresh_pane(side, window, cx);
+                this.refresh_pane(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
                 this.open_favorites(window, cx);
@@ -249,11 +201,7 @@ impl Render for Workspace {
                 if this.bulk_rename.is_some() {
                     this.close_bulk_rename(window, cx);
                 } else {
-                    let side = this
-                        .active_tab()
-                        .map(|t| t.model.active_pane)
-                        .unwrap_or(PaneSide::Left);
-                    this.open_bulk_rename_for_pane(side, window, cx);
+                    this.open_bulk_rename_for_pane(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
@@ -272,18 +220,14 @@ impl Render for Workspace {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.toggle_hidden_for_pane(side, cx);
+                this.toggle_hidden_for_pane(cx);
             }))
             .on_action(cx.listener(|this, _: &SelectAllItems, _, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
                 if let Some(tab) = this.active_tab_mut() {
-                    let pane = tab.model.active_pane_mut();
+                    let pane = &mut tab.model.pane;
                     let total = pane.filtered_indices.len();
                     pane.selection.select_all(total);
                     pane.recompute_selection_bytes();
@@ -294,21 +238,13 @@ impl Render for Workspace {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.copy_or_cut_selected(side, false, window, cx);
+                this.copy_or_cut_selected(false, window, cx);
             }))
             .on_action(cx.listener(|this, _: &CutSelected, window, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
-                this.copy_or_cut_selected(side, true, window, cx);
+                this.copy_or_cut_selected(true, window, cx);
             }))
             .on_action(cx.listener(|this, _: &PasteItems, window, cx| {
                 if this.is_modal_blocking() {
@@ -316,7 +252,7 @@ impl Render for Workspace {
                 }
                 let dir = this.active_tab().and_then(|t| {
                     t.model
-                        .active_pane_ref()
+                        .pane
                         .location
                         .as_local_path()
                         .map(|p| p.to_path_buf())
@@ -341,13 +277,10 @@ impl Render for Workspace {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let loc_info = this.active_tab().map(|t| {
-                    let side = t.model.active_pane;
-                    (side, t.model.pane(side).location.clone())
-                });
+                let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
                 match loc_info {
-                    Some((side, Location::Local(dir))) => {
-                        this.open_new_folder_prompt(side, dir, window, cx);
+                    Some(Location::Local(dir)) => {
+                        this.open_new_folder_prompt(dir, window, cx);
                     }
                     _ => {}
                 }
@@ -357,13 +290,12 @@ impl Render for Workspace {
                     return;
                 }
                 let info = this.active_tab().and_then(|t| {
-                    let side = t.model.active_pane;
-                    let entry = t.model.pane(side).primary_selected_entry()?;
-                    Some((side, entry.location.clone(), entry.name.clone()))
+                    let entry = t.model.pane.primary_selected_entry()?;
+                    Some((entry.location.clone(), entry.name.clone()))
                 });
                 match info {
-                    Some((side, Location::Local(path), name)) => {
-                        this.open_rename_prompt(side, path, name, window, cx);
+                    Some((Location::Local(path), name)) => {
+                        this.open_rename_prompt(path, name, window, cx);
                     }
                     _ => {}
                 }
@@ -372,39 +304,31 @@ impl Render for Workspace {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
                 if this
                     .active_tab()
-                    .is_some_and(|t| t.model.pane(side).location == Location::DiskAnalyzer)
+                    .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
                 {
                     if let Some(nid) = this.disk_analyzer.selected_node {
                         this.prompt_trash_disk_node(nid, cx);
                     }
                     return;
                 }
-                this.trash_selected(side, window, cx);
+                this.trash_selected(window, cx);
             }))
             .on_action(cx.listener(|this, _: &DeletePermanent, _, cx| {
                 if this.is_modal_blocking() {
                     return;
                 }
-                let side = this
-                    .active_tab()
-                    .map(|t| t.model.active_pane)
-                    .unwrap_or(PaneSide::Left);
                 if this
                     .active_tab()
-                    .is_some_and(|t| t.model.pane(side).location == Location::DiskAnalyzer)
+                    .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
                 {
                     if let Some(nid) = this.disk_analyzer.selected_node {
                         this.prompt_permanent_delete_disk_node(nid, cx);
                     }
                     return;
                 }
-                this.prompt_permanent_delete(side, cx);
+                this.prompt_permanent_delete(cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.open_settings_modal(window, cx);
@@ -428,15 +352,14 @@ impl Render for Workspace {
                     this.focus_handle.focus(window, cx);
                 } else if let Some(tab) = this.active_tab() {
                     let tab_id = tab.model.id;
-                    let side = tab.model.active_pane;
-                    if tab.pane_ui(side).editing_address {
-                        this.cancel_address_edit(tab_id, side, window, cx);
+                    if tab.ui.editing_address {
+                        this.cancel_address_edit(tab_id, window, cx);
                         this.focus_handle.focus(window, cx);
-                    } else if !tab.model.pane(side).quick_filter.is_empty()
+                    } else if !tab.model.pane.quick_filter.is_empty()
                         // An open, empty filter box closes too (the picker's always shows).
-                        || (tab.pane_ui(side).filter_open && this.file_picker.is_none())
+                        || (tab.ui.filter_open && this.file_picker.is_none())
                     {
-                        this.clear_pane_filter(side, window, cx);
+                        this.clear_pane_filter(window, cx);
                         this.focus_handle.focus(window, cx);
                     } else if this.file_picker.is_some() {
                         this.cancel_file_picker();
@@ -448,9 +371,9 @@ impl Render for Workspace {
             }))
             // Top 40px frameless header
             .child(render_header(self, window, cx))
-            // Navigation toolbar of the active pane, full width above the sidebar
+            // Navigation toolbar, full width above the sidebar
             .child(render_pane_toolbar(self, cx))
-            // Edge-to-edge split body
+            // Sidebar and pane body
             .child(
                 div()
                     .flex_1()

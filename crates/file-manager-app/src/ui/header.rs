@@ -13,7 +13,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{Palette, RADIUS_CONTROL, path_tooltip, soft_tint, solid};
+use crate::theme::{Palette, RADIUS_CONTROL, path_tooltip, solid};
 use crate::ui::workspace::Workspace;
 
 /// Renders the 38px integrated frameless titlebar with optional brand text (`File Manager`),
@@ -26,10 +26,6 @@ pub fn render_header(
 ) -> impl IntoElement {
     let p = ws.palette();
     let active_tab = ws.active_tab_index;
-    let split_active = ws
-        .active_tab()
-        .map(|t| t.model.split_enabled)
-        .unwrap_or(false);
     let show_tabs = ws.settings.show_tabs;
     let show_window_controls = should_show_window_controls_for_platform(
         cfg!(target_os = "linux"),
@@ -75,9 +71,8 @@ pub fn render_header(
                         let is_active = idx == active_tab;
                         let title: SharedString = tab.model.title().into();
                         let tab_full_path: SharedString =
-                            tab.model.active_pane_ref().location.display_path().into();
-                        let is_split = tab.model.split_enabled;
-                        let tab_icon = match tab.model.active_pane_ref().location {
+                            tab.model.pane.location.display_path().into();
+                        let tab_icon = match tab.model.pane.location {
                             Location::Home => LucideIcon::House,
                             Location::Archive { .. } => LucideIcon::FileArchive,
                             Location::Search { .. } => LucideIcon::Search,
@@ -142,13 +137,6 @@ pub fn render_header(
                                     })
                                     .child(title),
                             )
-                            .when(is_split, |inner| {
-                                inner.child(
-                                    Icon::new(LucideIcon::Columns2)
-                                        .xsmall()
-                                        .text_color(solid(p.text_muted)),
-                                )
-                            })
                             .child(
                                 div()
                                     .id(("tab-close", idx))
@@ -209,39 +197,6 @@ pub fn render_header(
                         el.pr_2()
                     }
                 })
-                .child(
-                    div()
-                        .id("hdr-toggle-split")
-                        .h(ws.ui_px(28.))
-                        .px_2()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .rounded(px(RADIUS_CONTROL))
-                        .cursor_pointer()
-                        .bg(if split_active {
-                            soft_tint(p.accent_primary, 0.14)
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .text_color(if split_active {
-                            solid(p.accent_primary)
-                        } else {
-                            solid(p.text_secondary)
-                        })
-                        .hover(move |s| {
-                            if split_active {
-                                s
-                            } else {
-                                s.bg(p.hover_bg()).text_color(solid(p.text_primary))
-                            }
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_split_active_tab(window, cx);
-                        }))
-                        .child(Icon::new(LucideIcon::Columns2).xsmall())
-                        .child(div().text_xs().font_medium().child("Split")),
-                )
                 .child(
                     Button::new("hdr-toggle-inspector")
                         .with_size(Size::XSmall)

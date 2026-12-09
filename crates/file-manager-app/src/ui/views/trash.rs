@@ -3,11 +3,7 @@
 use super::*;
 
 /// Renders the native OS Trash / Recycle Bin view with item restore and permanent purge controls.
-pub fn render_trash_view(
-    ws: &Workspace,
-    _side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     use gpui_kit::component::button::{Button, ButtonVariants as _};
 
     let p = ws.palette();

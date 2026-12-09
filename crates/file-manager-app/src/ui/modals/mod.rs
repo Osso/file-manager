@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use file_manager_core::{
-    AccentPreset, IconStyle, PaneSide, SidebarSection, SizeUnit, ThemePreset, ViewMode,
-    WindowBackdrop,
+    AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode, WindowBackdrop,
 };
 use file_manager_mft::IndexServiceInstallState;
 use file_manager_platform::{DefaultExplorerStatus, DesktopAppEntry, supports_native_mica};

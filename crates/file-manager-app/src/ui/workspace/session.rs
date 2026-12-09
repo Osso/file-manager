@@ -31,10 +31,7 @@ impl Workspace {
         } else {
             "File Manager"
         };
-        let desired = match self
-            .active_tab()
-            .map(|t| t.model.active_pane_ref().location.clone())
-        {
+        let desired = match self.active_tab().map(|t| t.model.pane.location.clone()) {
             Some(Location::Home) | None => app_name.to_string(),
             Some(loc) => {
                 let tab_title = loc.tab_title();
@@ -62,24 +59,14 @@ impl Workspace {
         if !self.settings.restore_tabs_on_startup || self.tabs.is_empty() {
             return;
         }
-        let tabs: Vec<SavedTabState> = self
+        let tabs: Vec<SavedPaneState> = self
             .tabs
             .iter()
-            .map(|t| SavedTabState {
-                split_enabled: t.model.split_enabled,
-                active_pane: t.model.active_pane,
-                left: SavedPaneState {
-                    location: t.model.left.location.clone(),
-                    view_mode: t.model.left.view_mode,
-                    sort: t.model.left.sort,
-                    show_hidden: t.model.left.show_hidden,
-                },
-                right: t.model.right.as_ref().map(|r| SavedPaneState {
-                    location: r.location.clone(),
-                    view_mode: r.view_mode,
-                    sort: r.sort,
-                    show_hidden: r.show_hidden,
-                }),
+            .map(|t| SavedPaneState {
+                location: t.model.pane.location.clone(),
+                view_mode: t.model.pane.view_mode,
+                sort: t.model.pane.sort,
+                show_hidden: t.model.pane.show_hidden,
             })
             .collect();
         let session = AppSession {

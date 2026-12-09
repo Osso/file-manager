@@ -3,22 +3,17 @@
 use super::*;
 
 /// Renders the "Home / This PC" overview dashboard with Quick Access cards and Drive cards.
-pub fn render_home_view(
-    ws: &Workspace,
-    side: PaneSide,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+pub fn render_home_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
-    let split_enabled = ws.active_tab().is_some_and(|t| t.model.split_enabled);
     const HOME_HORIZONTAL_PADDING_PX: f32 = 48.0;
     const MIN_HOME_CONTENT_WIDTH_PX: f32 = 220.0;
     const QUICK_ACCESS_CARD_WIDTH_PX: f32 = 230.0;
     const QUICK_ACCESS_GAP_PX: f32 = 10.0;
     const DRIVE_CARD_WIDTH_PX: f32 = 280.0;
     const DRIVE_GAP_PX: f32 = 14.0;
-    let inner_w = (ws.estimated_pane_width(split_enabled) - HOME_HORIZONTAL_PADDING_PX)
-        .max(MIN_HOME_CONTENT_WIDTH_PX);
+    let inner_w =
+        (ws.estimated_pane_width() - HOME_HORIZONTAL_PADDING_PX).max(MIN_HOME_CONTENT_WIDTH_PX);
     let visible_quick_access: Vec<_> = ws
         .settings
         .ordered_quick_access(&ws.known_folders)
@@ -37,26 +32,17 @@ pub fn render_home_view(
         .max(1);
 
     v_flex()
-        .id(match side {
-            PaneSide::Left => "home-view-left",
-            PaneSide::Right => "home-view-right",
-        })
+        .id("home-view")
         .size_full()
         .bg(p.canvas_bg())
         .overflow_y_scrollbar()
         .p_5()
         .gap_6()
         .when(!visible_quick_access.is_empty(), |el| {
-            el.child(render_quick_access(
-                visible_quick_access,
-                qa_cols,
-                side,
-                p,
-                cx,
-            ))
+            el.child(render_quick_access(visible_quick_access, qa_cols, p, cx))
         })
-        .child(render_drives(ws, drv_cols, side, unit, p, cx))
-        .child(render_tools(ws, qa_cols, side, unit, p, cx))
+        .child(render_drives(ws, drv_cols, unit, p, cx))
+        .child(render_tools(ws, qa_cols, unit, p, cx))
 }
 
 fn home_section_header(title: &'static str, p: Palette) -> impl IntoElement {
@@ -70,7 +56,6 @@ fn home_section_header(title: &'static str, p: Palette) -> impl IntoElement {
 fn render_quick_access(
     visible_quick_access: Vec<file_manager_core::KnownFolder>,
     qa_cols: u16,
-    side: PaneSide,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
@@ -91,13 +76,7 @@ fn render_quick_access(
                         let sub: SharedString = folder.path.to_string_lossy().into_owned().into();
 
                         h_flex()
-                            .id((
-                                match side {
-                                    PaneSide::Left => "home-qa-l",
-                                    PaneSide::Right => "home-qa-r",
-                                },
-                                i,
-                            ))
+                            .id(("home-qa", i))
                             .w_full()
                             .min_w_0()
                             .p_2p5()
@@ -112,7 +91,7 @@ fn render_quick_access(
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.navigate_pane(side, target.clone(), window, cx);
+                                    this.navigate_pane(target.clone(), window, cx);
                                 }),
                             )
                             .on_mouse_down(
@@ -121,7 +100,7 @@ fn render_quick_access(
                                     if this.settings.show_tabs {
                                         this.open_new_tab(mid_target.clone(), window, cx);
                                     } else {
-                                        this.navigate_pane(side, mid_target.clone(), window, cx);
+                                        this.navigate_pane(mid_target.clone(), window, cx);
                                     }
                                 }),
                             )
@@ -178,7 +157,6 @@ fn render_quick_access(
 fn render_drives(
     ws: &Workspace,
     drv_cols: u16,
-    side: PaneSide,
     unit: file_manager_core::SizeUnit,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -204,13 +182,7 @@ fn render_drives(
                 .into();
 
                 v_flex()
-                    .id((
-                        match side {
-                            PaneSide::Left => "home-drv-l",
-                            PaneSide::Right => "home-drv-r",
-                        },
-                        i,
-                    ))
+                    .id(("home-drv", i))
                     .w_full()
                     .min_w_0()
                     .p_3()
@@ -224,7 +196,7 @@ fn render_drives(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_pane(side, target.clone(), window, cx);
+                            this.navigate_pane(target.clone(), window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -233,7 +205,7 @@ fn render_drives(
                             if this.settings.show_tabs {
                                 this.open_new_tab(mid_target.clone(), window, cx);
                             } else {
-                                this.navigate_pane(side, mid_target.clone(), window, cx);
+                                this.navigate_pane(mid_target.clone(), window, cx);
                             }
                         }),
                     )
@@ -323,7 +295,6 @@ fn render_drives(
 fn render_tools(
     ws: &Workspace,
     qa_cols: u16,
-    side: PaneSide,
     unit: file_manager_core::SizeUnit,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -350,10 +321,7 @@ fn render_tools(
                         "Visualize folder sizes, Treemap, largest files & extensions".into()
                     };
                     h_flex()
-                        .id(match side {
-                            PaneSide::Left => "home-tool-disk-l",
-                            PaneSide::Right => "home-tool-disk-r",
-                        })
+                        .id("home-tool-disk")
                         .w_full()
                         .min_w_0()
                         .p_2p5()

@@ -9,9 +9,7 @@ impl Workspace {
         }
         // The Open/Save picker keeps its original Ctrl+F: focus the folder filter.
         if self.file_picker.is_some() {
-            if let Some(side) = self.active_tab().map(|t| t.model.active_pane) {
-                self.focus_filter(side, window, cx);
-            }
+            self.focus_filter(window, cx);
             return;
         }
         self.active_modal = Some(ActiveModal::Favorites);
@@ -42,19 +40,14 @@ impl Workspace {
 
     pub fn open_favorite(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.close_modal(cx);
-        self.navigate_active_pane(Location::local(path), window, cx);
+        self.navigate_pane(Location::local(path), window, cx);
         self.focus_handle.focus(window, cx);
     }
 
     /// Shows the filter box and focuses it.
-    pub(super) fn focus_filter(
-        &mut self,
-        side: PaneSide,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.active_tab_mut() {
-            let ui = tab.pane_ui_mut(side);
+            let ui = &mut tab.ui;
             ui.filter_open = true;
             let input = ui.filter_input.clone();
             input.update(cx, |s, cx| s.focus(window, cx));

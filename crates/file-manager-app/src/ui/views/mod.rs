@@ -4,8 +4,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use file_manager_core::{
-    DetailsDisplayRow, EntryFlags, GridDisplayRow, GroupBy, Location, PaneSide, SortColumn,
-    SortSpec, ViewMode,
+    DetailsDisplayRow, EntryFlags, GridDisplayRow, GroupBy, Location, SortColumn, SortSpec,
+    ViewMode,
 };
 use gpui_kit::{
     Context, ExternalDragPayload, ExternalPaths, FileDragPaths, MouseButton, MouseDownEvent,

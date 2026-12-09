@@ -1,7 +1,7 @@
-use file_manager_core::{GroupBy, Location, PaneSide, ViewMode};
+use file_manager_core::{GroupBy, Location, ViewMode};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, MouseButton, MouseDownEvent, NavigationDirection, Point,
-    ScrollEvent, SharedString, Stateful, Window,
+    AnyElement, Context, Div, ElementId, MouseButton, MouseDownEvent, Point, ScrollEvent,
+    SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _, h_flex, input::Input, tooltip::Tooltip, v_flex,
@@ -20,20 +20,14 @@ use crate::ui::workspace::{
     AcceptAddressSuggestion, CompleteAddress, Workspace, columns::render_columns_view,
 };
 
-/// Renders one explorer pane: the active view and its status footer. In split view a slim
-/// header shows the pane's path; the navigation toolbar is drawn by [`render_pane_toolbar`].
-pub fn render_pane(
-    ws: &Workspace,
-    side: PaneSide,
-    is_split: bool,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+/// Renders the explorer pane: the active view and its status footer; the navigation toolbar is
+/// drawn by [`render_pane_toolbar`].
+pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
         return v_flex().size_full().bg(p.canvas_bg()).into_any_element();
     };
-    let model = tab.model.pane(side);
-    let is_active = !is_split || tab.model.active_pane == side;
+    let model = &tab.model.pane;
     let unit = ws.settings.size_unit;
 
     let view_mode = model.view_mode.for_location(&model.location);
@@ -49,61 +43,24 @@ pub fn render_pane(
     let filter_non_empty = !model.quick_filter.trim().is_empty();
 
     let body = if is_home {
-        render_home_view(ws, side, cx).into_any_element()
+        render_home_view(ws, cx).into_any_element()
     } else if is_disk_analyzer {
-        render_disk_analyzer(ws, side, cx).into_any_element()
+        render_disk_analyzer(ws, cx).into_any_element()
     } else if is_trash {
-        render_trash_view(ws, side, cx).into_any_element()
+        render_trash_view(ws, cx).into_any_element()
     } else {
         match view_mode {
-            ViewMode::Columns => render_columns_view(ws, side, cx).into_any_element(),
-            ViewMode::Details => render_details_view(ws, side, cx).into_any_element(),
-            ViewMode::Grid => render_grid_view(ws, side, cx).into_any_element(),
-            ViewMode::Compact => render_compact_view(ws, side, cx).into_any_element(),
+            ViewMode::Columns => render_columns_view(ws, cx).into_any_element(),
+            ViewMode::Details => render_details_view(ws, cx).into_any_element(),
+            ViewMode::Grid => render_grid_view(ws, cx).into_any_element(),
+            ViewMode::Compact => render_compact_view(ws, cx).into_any_element(),
         }
     };
 
     v_flex()
-        .id(match side {
-            PaneSide::Left => "pane-root-left",
-            PaneSide::Right => "pane-root-right",
-        })
         .size_full()
         .bg(p.pane_container_bg())
         .overflow_hidden()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.set_active_pane(side, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Navigate(NavigationDirection::Back),
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                if !this.is_modal_blocking() {
-                    window.prevent_default();
-                    this.set_active_pane(side, cx);
-                    this.go_back(side, window, cx);
-                }
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Navigate(NavigationDirection::Forward),
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                if !this.is_modal_blocking() {
-                    window.prevent_default();
-                    this.set_active_pane(side, cx);
-                    this.go_forward(side, window, cx);
-                }
-            }),
-        )
-        .when(is_split, |el| {
-            el.child(render_split_pane_header(
-                ws,
-                model.location.display_path(),
-                is_active,
-            ))
-        })
         // Main scrollable / virtualized body
         .child(
             div()
@@ -175,46 +132,6 @@ pub fn render_pane(
         .into_any_element()
 }
 
-/// Slim header of a split pane: its path, with an accent line on the active pane.
-fn render_split_pane_header(ws: &Workspace, path: String, is_active: bool) -> impl IntoElement {
-    let p = ws.palette();
-    v_flex()
-        .w_full()
-        .flex_shrink_0()
-        .child(div().w_full().h(px(2.)).bg(if is_active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.border_subtle)
-        }))
-        .child(
-            div()
-                .w_full()
-                .h(ws.ui_px(28.))
-                .px(ws.ui_px(8.))
-                .flex()
-                .items_center()
-                .overflow_hidden()
-                .bg(p.chrome_bg())
-                .border_b_1()
-                .border_color(p.border_cut())
-                .text_xs()
-                .text_color(if is_active {
-                    solid(p.text_primary)
-                } else {
-                    solid(p.text_muted)
-                })
-                // Ellipsis at the start: the last folders identify the pane.
-                .child(
-                    div()
-                        .w_full()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis_start()
-                        .child(SharedString::from(path)),
-                ),
-        )
-}
-
 fn is_special_location(location: &Location) -> bool {
     matches!(
         location,
@@ -222,23 +139,15 @@ fn is_special_location(location: &Location) -> bool {
     )
 }
 
-fn side_tag(side: PaneSide) -> &'static str {
-    match side {
-        PaneSide::Left => "left",
-        PaneSide::Right => "right",
-    }
-}
-
-/// Navigation toolbar of the active pane: history buttons, path bar, filter and view controls.
+/// Navigation toolbar: history buttons, path bar, filter and view controls.
 /// Drawn once, full width above the sidebar, so a long path gets the whole window width.
 pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
         return div().into_any_element();
     };
-    let side = tab.model.active_pane;
-    let pane_ui = tab.pane_ui(side);
-    let model = tab.model.pane(side);
+    let pane_ui = &tab.ui;
+    let model = &tab.model.pane;
     let can_back = model.can_go_back();
     let can_forward = model.can_go_forward();
     let can_up = model.can_go_up();
@@ -249,7 +158,6 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let filter_non_empty = !model.quick_filter.trim().is_empty();
     let editing_address = pane_ui.editing_address;
     let control_h = ws.ui_px(CONTROL_HEIGHT);
-    let side_tag = side_tag(side);
 
     let full_path_str = model.location.display_path();
     {
@@ -270,14 +178,14 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let address_bar = if editing_address {
         let tooltip_path = full_path.clone();
         h_flex()
-            .id((side_tag, 100usize))
+            .id("toolbar-100")
             .key_context("AddressBar")
             .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
-                this.complete_address(side, window, cx);
+                this.complete_address(window, cx);
             }))
             .on_action(
                 cx.listener(move |this, _: &AcceptAddressSuggestion, window, cx| {
-                    this.accept_address_suggestion(side, window, cx);
+                    this.accept_address_suggestion(window, cx);
                 }),
             )
             .flex_1()
@@ -298,7 +206,7 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                     .h_full()
                     .child(
                         full_hit_input(
-                            (side_tag, 101usize),
+                            "toolbar-101",
                             &pane_ui.address_input,
                             Input::new(&pane_ui.address_input)
                                 .with_size(Size::Small)
@@ -317,7 +225,7 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         let tooltip_path = full_path;
 
         h_flex()
-            .id((side_tag, 102usize))
+            .id("toolbar-102")
             .flex_1()
             .min_w(px(140.))
             .h(control_h)
@@ -335,26 +243,26 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                     if !window.default_prevented() {
                         window.prevent_default();
-                        this.begin_edit_address(side, window, cx);
+                        this.begin_edit_address(window, cx);
                     }
                 }),
             )
             .on_scroll(cx.listener(move |this, ev: &ScrollEvent, window, cx| {
-                this.scroll_pane_breadcrumbs(side, ev, window, cx);
+                this.scroll_pane_breadcrumbs(ev, window, cx);
             }))
             // Horizontally scrollable breadcrumb viewport: starts pinned to the rightmost/current
             // folder on navigation (clamped to 0 when the path fits), and lets the user scroll
             // smoothly left/right with the mouse wheel while hovering the address bar.
             .child(
                 h_flex()
-                    .id((side_tag, 105usize))
+                    .id("toolbar-105")
                     .min_w_0()
                     .h_full()
                     .overflow_x_scroll()
                     .track_scroll(&pane_ui.crumb_scroll)
                     .items_center()
                     .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
-                        this.unpin_pane_breadcrumbs(side);
+                        this.unpin_pane_breadcrumbs();
                         cx.stop_propagation();
                     }))
                     .children(crumbs.into_iter().enumerate().map(|(i, seg)| {
@@ -373,13 +281,7 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                             })
                             .child(
                                 div()
-                                    .id((
-                                        match side {
-                                            PaneSide::Left => "crumb-l",
-                                            PaneSide::Right => "crumb-r",
-                                        },
-                                        i,
-                                    ))
+                                    .id(("crumb", i))
                                     .h(ws.ui_px(CONTROL_HEIGHT - 6.))
                                     .px(ws.ui_px(6.))
                                     .flex()
@@ -402,14 +304,9 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                                             window.prevent_default();
                                             if is_last {
-                                                this.begin_edit_address(side, window, cx);
+                                                this.begin_edit_address(window, cx);
                                             } else {
-                                                this.navigate_pane(
-                                                    side,
-                                                    target.clone(),
-                                                    window,
-                                                    cx,
-                                                );
+                                                this.navigate_pane(target.clone(), window, cx);
                                             }
                                         }),
                                     )
@@ -442,24 +339,23 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                 .border_color(p.border_cut())
                 .child(render_history_buttons(
                     ws,
-                    side,
                     [can_back, can_forward, can_up],
                     cx,
                 ))
                 .child(address_bar)
                 // Hidden until `/` (always shown in the Open/Save picker) so the path bar
-                // keeps its width in narrow and split panes.
+                // keeps its width in narrow windows.
                 .when(show_filter, |el| {
-                    el.child(render_filter_box(ws, side, filter_non_empty, cx))
+                    el.child(render_filter_box(ws, filter_non_empty, cx))
                 })
                 .when(!is_special_view, |el| {
                     let local = matches!(model.location, Location::Local(_));
-                    el.child(render_view_mode_group(ws, side, view_mode, local, cx))
+                    el.child(render_view_mode_group(ws, view_mode, local, cx))
                         .child(
-                            toggle_control(ws, (side_tag, 106usize), group_by != GroupBy::None)
+                            toggle_control(ws, "toolbar-106", group_by != GroupBy::None)
                                 .px(ws.ui_px(8.))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.cycle_pane_group_by(side, cx);
+                                    this.cycle_pane_group_by(cx);
                                 }))
                                 .child(match group_by {
                                     GroupBy::None => "Group",
@@ -468,10 +364,10 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                                 }),
                         )
                         .child(
-                            toggle_control(ws, (side_tag, 107usize), show_hidden)
+                            toggle_control(ws, "toolbar-107", show_hidden)
                                 .w(control_h)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_hidden_for_pane(side, cx);
+                                    this.toggle_hidden_for_pane(cx);
                                 }))
                                 .child(chrome_icon(
                                     ws,
@@ -496,11 +392,9 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
 /// Back, forward and up buttons.
 fn render_history_buttons(
     ws: &Workspace,
-    side: PaneSide,
     enabled: [bool; 3],
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let tag = side_tag(side);
     let [can_back, can_forward, can_up] = enabled;
     h_flex()
         .flex_shrink_0()
@@ -508,29 +402,29 @@ fn render_history_buttons(
         .gap(ws.ui_px(2.))
         .child(icon_button(
             ws,
-            (tag, 1usize),
+            "toolbar-1",
             LucideIcon::ArrowLeft,
             "Back (Alt+Left)",
             can_back,
-            move |this, window, cx| this.go_back(side, window, cx),
+            move |this, window, cx| this.go_back(window, cx),
             cx,
         ))
         .child(icon_button(
             ws,
-            (tag, 2usize),
+            "toolbar-2",
             LucideIcon::ArrowRight,
             "Forward (Alt+Right)",
             can_forward,
-            move |this, window, cx| this.go_forward(side, window, cx),
+            move |this, window, cx| this.go_forward(window, cx),
             cx,
         ))
         .child(icon_button(
             ws,
-            (tag, 3usize),
+            "toolbar-3",
             LucideIcon::ArrowUp,
             "Up (Alt+Up)",
             can_up,
-            move |this, window, cx| this.go_up(side, window, cx),
+            move |this, window, cx| this.go_up(window, cx),
             cx,
         ))
 }
@@ -538,16 +432,14 @@ fn render_history_buttons(
 /// Quick filter box: search icon, input and a clear button while it holds text.
 fn render_filter_box(
     ws: &Workspace,
-    side: PaneSide,
     filter_non_empty: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let tag = side_tag(side);
     let Some(tab) = ws.active_tab() else {
         return div().into_any_element();
     };
-    let pane_ui = tab.pane_ui(side);
+    let pane_ui = &tab.ui;
     h_flex()
         .w(ws.ui_px(186.))
         .h(ws.ui_px(CONTROL_HEIGHT))
@@ -566,7 +458,7 @@ fn render_filter_box(
         .child(chrome_icon(ws, LucideIcon::Search, ICON_SIZE).text_color(solid(p.text_muted)))
         .child(
             full_hit_input(
-                (tag, 103usize),
+                "toolbar-103",
                 &pane_ui.filter_input,
                 Input::new(&pane_ui.filter_input)
                     .with_size(Size::XSmall)
@@ -578,7 +470,7 @@ fn render_filter_box(
         .when(filter_non_empty, |inner| {
             inner.child(
                 div()
-                    .id((tag, 104usize))
+                    .id("toolbar-104")
                     .size(ws.ui_px(CONTROL_HEIGHT - 16.))
                     .flex()
                     .flex_shrink_0()
@@ -591,7 +483,7 @@ fn render_filter_box(
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
-                            this.clear_pane_filter(side, window, cx);
+                            this.clear_pane_filter(window, cx);
                         }),
                     )
                     .child(chrome_icon(ws, LucideIcon::X, 12.)),
@@ -603,7 +495,6 @@ fn render_filter_box(
 /// Outlined segmented group of the view mode buttons; Columns only for local folders.
 fn render_view_mode_group(
     ws: &Workspace,
-    side: PaneSide,
     current: ViewMode,
     local: bool,
     cx: &mut Context<Workspace>,
@@ -629,7 +520,7 @@ fn render_view_mode_group(
                 .into_iter()
                 .filter(|(mode, _)| local || *mode != ViewMode::Columns)
                 .map(|(mode, icon)| {
-                    view_mode_btn(ws, side, mode, mode == current, icon, cx).into_any_element()
+                    view_mode_btn(ws, mode, mode == current, icon, cx).into_any_element()
                 })
                 .collect::<Vec<_>>(),
         )
@@ -637,28 +528,17 @@ fn render_view_mode_group(
 
 fn view_mode_btn(
     ws: &Workspace,
-    side: PaneSide,
     mode: ViewMode,
     active: bool,
     icon: LucideIcon,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let id = match (side, mode) {
-        (PaneSide::Left, ViewMode::Columns) => "vm-l-columns",
-        (PaneSide::Right, ViewMode::Columns) => "vm-r-columns",
-        (PaneSide::Left, ViewMode::Details) => "vm-l-details",
-        (PaneSide::Left, ViewMode::Grid) => "vm-l-grid",
-        (PaneSide::Left, ViewMode::Compact) => "vm-l-compact",
-        (PaneSide::Right, ViewMode::Details) => "vm-r-details",
-        (PaneSide::Right, ViewMode::Grid) => "vm-r-grid",
-        (PaneSide::Right, ViewMode::Compact) => "vm-r-compact",
-    };
     // Fills the group's height inside its inset and border; square.
     let size = ws.ui_px(CONTROL_HEIGHT - 6.);
 
     div()
-        .id(id)
+        .id(mode.as_toml_str())
         .size(size)
         .flex()
         .items_center()
@@ -675,7 +555,7 @@ fn view_mode_btn(
             }
         })
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.set_pane_view_mode(side, mode, cx);
+            this.set_pane_view_mode(mode, cx);
         }))
         .child(chrome_icon(ws, icon, ICON_SIZE))
 }
