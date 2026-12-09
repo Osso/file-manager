@@ -1,7 +1,8 @@
 use crate::ui::modals::modal_backdrop;
-use file_manager_ops::{ConflictPrompt, ConflictResolution, TransferStatus};
+use file_manager_core::SizeUnit;
+use file_manager_ops::{ConflictPrompt, ConflictResolution, TransferSnapshot, TransferStatus};
 use gpui_kit::{
-    Context, MouseButton, MouseDownEvent, SharedString,
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _,
@@ -14,15 +15,11 @@ use gpui_kit::{
 };
 
 use crate::theme::{Palette, format_size, format_timestamp, soft_tint, solid};
-use crate::ui::workspace::Workspace;
+use crate::ui::workspace::{TransferJobState, Workspace};
 use gpui_kit::component::ActiveTheme as _;
 
 /// Renders the bottom-right floating Transfer Queue drawer showing active and recent copy/move jobs.
 pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
-    if ws.transfers.is_empty() {
-        return div().into_any_element();
-    }
-
     let p = ws.palette();
     let unit = ws.settings.size_unit;
     let has_finished = ws.transfers.iter().any(|t| t.snapshot.status.is_terminal());
@@ -76,149 +73,171 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
                     )
                 }),
         )
-        .children(ws.transfers.iter().enumerate().map(|(idx, job)| {
-            let snap = &job.snapshot;
-            let job_id = snap.job_id;
-            let frac = snap.fraction();
-            let is_paused = matches!(snap.status, TransferStatus::Paused);
-            let is_terminal = snap.status.is_terminal();
+        .children(
+            ws.transfers
+                .iter()
+                .enumerate()
+                .map(|(idx, job)| render_transfer_row(idx, job, unit, p, cx)),
+        )
+}
 
-            let (status_text, bar_hex): (SharedString, u32) = match &snap.status {
-                TransferStatus::Queued => ("Queued...".into(), p.text_muted),
-                TransferStatus::Running => {
-                    let speed = if snap.speed_bytes_per_sec > 1.0 {
-                        format!(
-                            " • {}/s",
-                            format_size(snap.speed_bytes_per_sec as u64, unit)
-                        )
-                    } else {
-                        String::new()
-                    };
-                    (
-                        format!(
-                            "{}/{} items ({:.0}%){speed}",
-                            snap.files_done,
-                            snap.files_total.max(1),
-                            frac * 100.0
-                        )
-                        .into(),
-                        p.accent_primary,
-                    )
-                }
-                TransferStatus::Paused => ("Paused".into(), p.status_warning),
-                TransferStatus::WaitingConflict => {
-                    ("Waiting for conflict decision...".into(), p.status_warning)
-                }
-                TransferStatus::Completed => ("Completed".into(), p.status_success),
-                TransferStatus::Cancelled => ("Cancelled".into(), p.text_muted),
-                TransferStatus::Failed(err) => (err.clone().into(), p.status_error),
-            };
-
-            let title: SharedString = snap.title.clone().into();
-            let current: SharedString = snap.current_item.clone().into();
-
-            v_flex()
-                .id(("xfer-item", idx))
-                .w_full()
-                .p_2p5()
-                .gap_1p5()
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(solid(p.text_primary))
-                                .child(title),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .gap_0p5()
-                                .when(!is_terminal, |el| {
-                                    el.child(
-                                        Button::new(("xfer-pause", idx))
-                                            .with_size(Size::XSmall)
-                                            .ghost()
-                                            .icon(if is_paused {
-                                                LucideIcon::Play
-                                            } else {
-                                                LucideIcon::Pause
-                                            })
-                                            .tooltip(if is_paused { "Resume" } else { "Pause" })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.toggle_pause_transfer(job_id, cx);
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new(("xfer-cancel", idx))
-                                            .with_size(Size::XSmall)
-                                            .ghost()
-                                            .icon(LucideIcon::X)
-                                            .tooltip("Cancel")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.cancel_transfer(job_id, cx);
-                                            })),
-                                    )
-                                })
-                                .when(is_terminal, |el| {
-                                    el.child(
-                                        Button::new(("xfer-dismiss", idx))
-                                            .with_size(Size::XSmall)
-                                            .ghost()
-                                            .icon(LucideIcon::X)
-                                            .tooltip("Dismiss")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.dismiss_transfer(job_id, cx);
-                                            })),
-                                    )
-                                }),
-                        ),
+/// Status text and progress-bar color for one transfer.
+fn transfer_status_line(
+    snap: &TransferSnapshot,
+    unit: SizeUnit,
+    p: Palette,
+) -> (SharedString, u32) {
+    match &snap.status {
+        TransferStatus::Queued => ("Queued...".into(), p.text_muted),
+        TransferStatus::Running => {
+            let speed = if snap.speed_bytes_per_sec > 1.0 {
+                format!(
+                    " • {}/s",
+                    format_size(snap.speed_bytes_per_sec as u64, unit)
                 )
+            } else {
+                String::new()
+            };
+            (
+                format!(
+                    "{}/{} items ({:.0}%){speed}",
+                    snap.files_done,
+                    snap.files_total.max(1),
+                    snap.fraction() * 100.0
+                )
+                .into(),
+                p.accent_primary,
+            )
+        }
+        TransferStatus::Paused => ("Paused".into(), p.status_warning),
+        TransferStatus::WaitingConflict => {
+            ("Waiting for conflict decision...".into(), p.status_warning)
+        }
+        TransferStatus::Completed => ("Completed".into(), p.status_success),
+        TransferStatus::Cancelled => ("Cancelled".into(), p.text_muted),
+        TransferStatus::Failed(err) => (err.clone().into(), p.status_error),
+    }
+}
+
+/// One job: title, pause/cancel (or dismiss when finished), progress bar, status and current item.
+fn render_transfer_row(
+    idx: usize,
+    job: &TransferJobState,
+    unit: SizeUnit,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let snap = &job.snapshot;
+    let job_id = snap.job_id;
+    let frac = snap.fraction();
+    let is_paused = matches!(snap.status, TransferStatus::Paused);
+    let is_terminal = snap.status.is_terminal();
+
+    let (status_text, bar_hex) = transfer_status_line(snap, unit, p);
+
+    let title: SharedString = snap.title.clone().into();
+    let current: SharedString = snap.current_item.clone().into();
+
+    v_flex()
+        .id(("xfer-item", idx))
+        .w_full()
+        .p_2p5()
+        .gap_1p5()
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
                 .child(
                     div()
-                        .w_full()
-                        .h(px(4.))
-                        .rounded(px(2.))
-                        .bg(solid(p.bg_base))
-                        .overflow_hidden()
-                        .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(solid(p.text_primary))
+                        .child(title),
                 )
                 .child(
                     h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(13.))
-                                .text_color(solid(p.text_muted))
-                                .child(status_text),
-                        )
-                        .when(!current.is_empty() && !is_terminal, |el| {
+                        .flex_shrink_0()
+                        .gap_0p5()
+                        .when(!is_terminal, |el| {
                             el.child(
-                                div()
-                                    .max_w(px(130.))
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .text_color(solid(p.text_secondary))
-                                    .child(current),
+                                Button::new(("xfer-pause", idx))
+                                    .with_size(Size::XSmall)
+                                    .ghost()
+                                    .icon(if is_paused {
+                                        LucideIcon::Play
+                                    } else {
+                                        LucideIcon::Pause
+                                    })
+                                    .tooltip(if is_paused { "Resume" } else { "Pause" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_pause_transfer(job_id, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new(("xfer-cancel", idx))
+                                    .with_size(Size::XSmall)
+                                    .ghost()
+                                    .icon(LucideIcon::X)
+                                    .tooltip("Cancel")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.cancel_transfer(job_id, cx);
+                                    })),
+                            )
+                        })
+                        .when(is_terminal, |el| {
+                            el.child(
+                                Button::new(("xfer-dismiss", idx))
+                                    .with_size(Size::XSmall)
+                                    .ghost()
+                                    .icon(LucideIcon::X)
+                                    .tooltip("Dismiss")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.dismiss_transfer(job_id, cx);
+                                    })),
                             )
                         }),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(4.))
+                .rounded(px(2.))
+                .bg(solid(p.bg_base))
+                .overflow_hidden()
+                .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(13.))
+                        .text_color(solid(p.text_muted))
+                        .child(status_text),
                 )
-        }))
-        .into_any_element()
+                .when(!current.is_empty() && !is_terminal, |el| {
+                    el.child(
+                        div()
+                            .max_w(px(130.))
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(solid(p.text_secondary))
+                            .child(current),
+                    )
+                }),
+        )
 }
 
 /// Renders the interactive File Conflict Resolution modal (`Overwrite | Skip | Keep Both | Cancel`).
