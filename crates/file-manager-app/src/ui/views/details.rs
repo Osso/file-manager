@@ -435,22 +435,18 @@ fn render_details_entry_row(
         details_row_h,
         details_icon_px,
     } = style;
-    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-    let is_hidden = entry.is_hidden();
     let local_path = entry
         .location
         .as_local_path()
         .map(|path| path.to_path_buf());
     let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
     let is_dir = entry.is_dir();
-    let name: SharedString = entry.name.clone().into();
     let modified: SharedString = format_timestamp(entry.modified_secs).into();
     let type_label: SharedString = entry.type_label.clone().into();
     let size_label: SharedString = match entry.size {
         Some(bytes) => format_size(bytes, unit).into(),
         None => "—".into(),
     };
-    let is_symlink = entry.flags.contains(EntryFlags::IS_SYMLINK);
     let row_bg = if selected {
         soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
     } else if vis_idx % 2 == 1 {
@@ -500,50 +496,14 @@ fn render_details_entry_row(
                 this.handle_entry_right_click(vis_idx, ev, cx);
             }),
         )
-        .child(
-            h_flex()
-                .w(px(layout.name_w))
-                .flex_shrink_0()
-                .min_w_0()
-                .overflow_hidden()
-                .pr_2()
-                .gap_2()
-                .items_center()
-                .child(render_row_entry_icon(
-                    sys_icon,
-                    RowIconAppearance {
-                        fallback_icon: icon,
-                        icon_hex,
-                        px_size: details_icon_px,
-                        small: true,
-                        is_hidden,
-                        is_cut,
-                    },
-                    p,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(if is_cut {
-                            solid(p.text_muted)
-                        } else if is_hidden {
-                            solid(p.text_secondary)
-                        } else {
-                            solid(p.text_primary)
-                        })
-                        .child(name),
-                )
-                .when(is_symlink, |el| {
-                    el.child(
-                        Icon::new(LucideIcon::Link)
-                            .xsmall()
-                            .text_color(solid(p.text_muted)),
-                    )
-                }),
-        )
+        .child(render_name_cell(
+            &entry,
+            sys_icon,
+            layout.name_w,
+            details_icon_px,
+            is_cut,
+            p,
+        ))
         .when(layout.show_modified, |el| {
             el.child(details_cell(layout.mod_w, p.text_secondary, modified))
         })
@@ -561,6 +521,62 @@ fn render_details_entry_row(
         .bg(p.row_outer_bg())
         .child(row)
         .into_any_element()
+}
+
+/// Icon, name and symlink badge, dimmed for hidden and cut entries.
+fn render_name_cell(
+    entry: &file_manager_core::FileEntry,
+    sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    width: f32,
+    icon_px: f32,
+    is_cut: bool,
+    p: Palette,
+) -> impl IntoElement {
+    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+    let is_hidden = entry.is_hidden();
+    let name_color = if is_cut {
+        p.text_muted
+    } else if is_hidden {
+        p.text_secondary
+    } else {
+        p.text_primary
+    };
+    h_flex()
+        .w(px(width))
+        .flex_shrink_0()
+        .min_w_0()
+        .overflow_hidden()
+        .pr_2()
+        .gap_2()
+        .items_center()
+        .child(render_row_entry_icon(
+            sys_icon,
+            RowIconAppearance {
+                fallback_icon: icon,
+                icon_hex,
+                px_size: icon_px,
+                small: true,
+                is_hidden,
+                is_cut,
+            },
+            p,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(solid(name_color))
+                .child(SharedString::from(entry.name.clone())),
+        )
+        .when(entry.flags.contains(EntryFlags::IS_SYMLINK), |el| {
+            el.child(
+                Icon::new(LucideIcon::Link)
+                    .xsmall()
+                    .text_color(solid(p.text_muted)),
+            )
+        })
 }
 
 /// A fixed-width, truncating text cell of a Details row.
