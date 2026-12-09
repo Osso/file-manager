@@ -220,6 +220,9 @@ pub struct PaneModel {
     pub selected_bytes: u64,
     pub loading: bool,
     pub error: Option<String>,
+    /// What the listing left out, appended to the item count (search: "1000 items of 2345
+    /// matches  •  3 folders could not be read").
+    pub listing_note: Option<String>,
     pub load_generation: u64,
     /// Optional filename to select automatically once the current directory load finishes.
     pub pending_select_name: Option<String>,
@@ -244,6 +247,7 @@ impl PaneModel {
             selected_bytes: 0,
             loading: false,
             error: None,
+            listing_note: None,
             load_generation: 0,
             pending_select_name: None,
         }
@@ -259,6 +263,7 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.loading = false;
         self.error = error;
+        self.listing_note = None;
     }
 
     fn clear_entries_if_search_target(&mut self) {

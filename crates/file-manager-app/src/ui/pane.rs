@@ -111,7 +111,10 @@ fn pane_summary(model: &PaneModel, unit: SizeUnit) -> SharedString {
     if model.loading {
         return "Loading directory...".into();
     }
-    let items = count_noun(model.filtered_indices.len(), "item");
+    let mut items = count_noun(model.filtered_indices.len(), "item");
+    if let Some(note) = &model.listing_note {
+        items.push_str(note);
+    }
     let selected = model.selection.len();
     match (selected, model.selected_bytes) {
         (0, _) => items.into(),

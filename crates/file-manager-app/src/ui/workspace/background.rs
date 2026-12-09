@@ -176,7 +176,7 @@ impl Workspace {
         tab_id: Uuid,
         generation: u64,
         sort: SortSpec,
-        result: Result<Vec<FileEntry>, String>,
+        result: Result<(Vec<FileEntry>, Option<String>), String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -191,7 +191,8 @@ impl Workspace {
             }
             let is_local_dir = matches!(pane.location, Location::Local(_));
             match result {
-                Ok(mut entries) => {
+                Ok((mut entries, note)) => {
+                    pane.listing_note = note;
                     let mut patched_cached_sizes = false;
                     if calc_folders && is_local_dir {
                         (patched_cached_sizes, uncached_folders) =
@@ -635,6 +636,7 @@ impl Workspace {
             gs.searching = false;
             match outcome {
                 Ok(res) => {
+                    gs.unreadable_note = res.unreadable_note();
                     gs.results = res.entries;
                     gs.total_matches = res.total_matches;
                     gs.elapsed_ms = res.elapsed_ms;
@@ -644,6 +646,7 @@ impl Workspace {
                 Err(err) => {
                     gs.results.clear();
                     gs.total_matches = 0;
+                    gs.unreadable_note = None;
                     self.show_toast(err, ToastKind::Error, cx);
                 }
             }

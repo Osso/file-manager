@@ -240,7 +240,8 @@ enum BgEvent {
         tab_id: Uuid,
         generation: u64,
         sort: SortSpec,
-        result: Result<Vec<FileEntry>, String>,
+        /// The entries and, for a search, what it left out ([`PaneModel::listing_note`]).
+        result: Result<(Vec<FileEntry>, Option<String>), String>,
     },
     DirectoryChanged {
         tab_id: Uuid,

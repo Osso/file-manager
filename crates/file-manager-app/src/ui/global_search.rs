@@ -39,6 +39,8 @@ pub struct GlobalSearchState {
     pub total_matches: usize,
     pub elapsed_ms: u64,
     pub truncated: bool,
+    /// "3 folders could not be read" when the last search could not cover everything.
+    pub unreadable_note: Option<String>,
     pub searching: bool,
     pub selected_idx: usize,
     pub generation: u64,
@@ -223,20 +225,24 @@ fn render_status_strip(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let has_query = !state.query_text.trim().is_empty();
-    let status_summary: SharedString = if !has_query {
-        "Syntax: ext:rs;toml  •  size:>10mb  •  dir:  •  file:  •  !exclude  •  /regex/".into()
-    } else if state.searching {
-        "Searching...".into()
-    } else if state.truncated {
+    let counts = if state.truncated {
         format!(
             "Showing {} of {} matches ({} ms)",
             state.results.len(),
             state.total_matches,
             state.elapsed_ms
         )
-        .into()
     } else {
-        format!("{} matches ({} ms)", state.results.len(), state.elapsed_ms).into()
+        format!("{} matches ({} ms)", state.results.len(), state.elapsed_ms)
+    };
+    let status_summary: SharedString = if !has_query {
+        "Syntax: ext:rs;toml  •  size:>10mb  •  dir:  •  file:  •  !exclude  •  /regex/".into()
+    } else if state.searching {
+        "Searching...".into()
+    } else if let Some(note) = &state.unreadable_note {
+        format!("{counts}  •  {note}").into()
+    } else {
+        counts.into()
     };
 
     h_flex()

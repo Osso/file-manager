@@ -18,6 +18,19 @@ pub struct SearchOutcome {
     pub total_matches: usize,
     pub elapsed_ms: u64,
     pub truncated: bool,
+    /// Folders below the searched one that could not be read, so were not searched.
+    pub unreadable_dirs: usize,
+}
+
+impl SearchOutcome {
+    /// "37 folders could not be read" when the search did not cover everything.
+    pub fn unreadable_note(&self) -> Option<String> {
+        match self.unreadable_dirs {
+            0 => None,
+            1 => Some("1 folder could not be read".to_string()),
+            n => Some(format!("{n} folders could not be read")),
+        }
+    }
 }
 
 /// Executes an Everything-style search across `scope` with a parallel filesystem walk.
@@ -34,6 +47,7 @@ pub fn execute_search(
             total_matches: 0,
             elapsed_ms: 0,
             truncated: false,
+            unreadable_dirs: 0,
         });
     }
 
@@ -59,6 +73,7 @@ fn parallel_search(
         matches: Mutex::new(Vec::with_capacity(limit.min(256))),
         total_found: AtomicUsize::new(0),
         hit_cap_reached: AtomicBool::new(false),
+        unreadable_dirs: AtomicUsize::new(0),
     };
 
     // Collect level-1 seed directories so `rayon` spreads work smoothly across CPU cores.
@@ -101,6 +116,7 @@ fn parallel_search(
         total_matches,
         elapsed_ms: started.elapsed().as_millis() as u64,
         truncated,
+        unreadable_dirs: walker.unreadable_dirs.load(Ordering::Relaxed),
     })
 }
 
@@ -115,6 +131,7 @@ struct Walker<'a> {
     matches: Mutex<Vec<(u8, FileEntry)>>,
     total_found: AtomicUsize,
     hit_cap_reached: AtomicBool,
+    unreadable_dirs: AtomicUsize,
 }
 
 impl Walker<'_> {
@@ -132,8 +149,14 @@ impl Walker<'_> {
             if depth > 64 {
                 continue;
             }
-            let Ok(rd) = std::fs::read_dir(&dir) else {
-                continue;
+            let rd = match std::fs::read_dir(&dir) {
+                Ok(rd) => rd,
+                // Removed since it was listed: nothing was left unsearched.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
             };
             for item in rd.flatten() {
                 if self.should_stop() {
@@ -234,6 +257,35 @@ mod tests {
         assert_eq!(res.entries[0].name, "alpha.rs");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn folders_that_cannot_be_read_are_counted() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_denied_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let locked = root.join("open/locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("hidden.txt"), b"x").unwrap();
+        std::fs::write(root.join("open/seen.txt"), b"x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root can read any folder; the case does not exist then.
+        let readable_anyway = std::fs::read_dir(&locked).is_ok();
+
+        let cancel = AtomicBool::new(false);
+        let res = execute_search("txt", &SearchScope::Folder(root.clone()), 100, &cancel);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let res = res.unwrap();
+        if !readable_anyway {
+            let names: Vec<&str> = res.entries.iter().map(|e| e.name.as_str()).collect();
+            assert_eq!(names, ["seen.txt"]);
+            assert_eq!(
+                res.unreadable_note().as_deref(),
+                Some("1 folder could not be read")
+            );
+        }
     }
 
     #[test]

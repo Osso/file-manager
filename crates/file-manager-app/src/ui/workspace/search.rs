@@ -58,6 +58,7 @@ impl Workspace {
             total_matches: 0,
             elapsed_ms: 0,
             truncated: false,
+            unreadable_note: None,
             searching: false,
             selected_idx: 0,
             generation: 0,

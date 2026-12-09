@@ -59,15 +59,17 @@ impl Workspace {
         tokio_runtime().spawn(async move {
             let loc_clone = location.clone();
             let result = tokio::task::spawn_blocking(move || {
-                let mut entries = match &loc_clone {
+                let (mut entries, note) = match &loc_clone {
                     Location::Search { query, scope } => {
                         let cancel = AtomicBool::new(false);
-                        execute_search(query, scope, 1_000, &cancel).map(|r| r.entries)?
+                        let outcome = execute_search(query, scope, 1_000, &cancel)?;
+                        let note = search_listing_note(&outcome);
+                        (outcome.entries, note)
                     }
-                    _ => file_manager_vfs::list_location(&loc_clone)?,
+                    _ => (file_manager_vfs::list_location(&loc_clone)?, None),
                 };
                 sort_entries(&mut entries, sort);
-                Ok(entries)
+                Ok((entries, note))
             })
             .await
             .unwrap_or_else(|e| Err(format!("Directory task panicked: {e}")));
@@ -146,5 +148,43 @@ impl Workspace {
             Ok(watcher) => ui.watcher = Some(watcher),
             Err(err) => eprintln!("{err}"),
         }
+    }
+}
+
+/// " of 2345 matches  •  3 folders could not be read": what a search tab leaves out, to follow
+/// the item count.
+fn search_listing_note(outcome: &SearchOutcome) -> Option<String> {
+    let mut note = String::new();
+    if outcome.truncated {
+        note.push_str(&format!(" of {} matches", outcome.total_matches));
+    }
+    if let Some(unreadable) = outcome.unreadable_note() {
+        note.push_str(&format!("  •  {unreadable}"));
+    }
+    (!note.is_empty()).then_some(note)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_tab_note_says_what_the_results_leave_out() {
+        let outcome = |truncated, unreadable_dirs| SearchOutcome {
+            entries: Vec::new(),
+            total_matches: 2345,
+            elapsed_ms: 0,
+            truncated,
+            unreadable_dirs,
+        };
+        assert_eq!(search_listing_note(&outcome(false, 0)), None);
+        assert_eq!(
+            search_listing_note(&outcome(true, 0)).as_deref(),
+            Some(" of 2345 matches")
+        );
+        assert_eq!(
+            search_listing_note(&outcome(true, 3)).as_deref(),
+            Some(" of 2345 matches  •  3 folders could not be read")
+        );
     }
 }
