@@ -530,6 +530,8 @@ pub struct Workspace {
     disk_double_click: DoubleClickGuard<NodeId>,
     pub disk_analyzer: DiskAnalyzerState,
     deferred_panes: HashSet<Uuid>,
+    /// Results from background work. The receiver ends only with this workspace (its window
+    /// closed), so senders ignore a failed send: there is no window left to report to.
     bg_tx: UnboundedSender<BgEvent>,
 }
 
