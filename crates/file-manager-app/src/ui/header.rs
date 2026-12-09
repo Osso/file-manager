@@ -3,22 +3,18 @@ use gpui_kit::{
     Context, Decorations, InteractiveElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     SharedString, StatefulInteractiveElement, Window, WindowControlArea,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, IconName, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-    },
+    component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex},
     div,
     prelude::*,
     px,
 };
 
-use crate::theme::{Palette, RADIUS_CONTROL, path_tooltip, solid};
+use crate::theme::{Palette, path_tooltip, solid};
+use crate::ui::pane::{chrome_icon, icon_button};
 use crate::ui::workspace::Workspace;
 
-/// Renders the 38px integrated frameless titlebar with optional brand text (`File Manager`),
-/// optional scrollable tabs, a dedicated `WindowControlArea::Drag` spacer,
-/// layout controls, and native window controls.
+/// Renders the integrated frameless title bar: sidebar toggle, optional scrollable tabs,
+/// a `WindowControlArea::Drag` spacer, the settings button and native window controls.
 pub fn render_header(
     ws: &Workspace,
     window: &Window,
@@ -37,25 +33,24 @@ pub fn render_header(
     h_flex()
         .id("app-header-bar")
         .w_full()
-        .h(ws.ui_px(40.))
+        .h(ws.ui_px(42.))
         .flex_shrink_0()
         .items_center()
+        .pl(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
         .bg(p.header_bg())
         .border_b_1()
         .border_color(p.border_cut())
         // Sidebar toggle (sibling outside Drag area so clicks always register)
-        .child(
-            div().flex_shrink_0().pl_2().pr_1p5().child(
-                Button::new("hdr-toggle-sidebar")
-                    .with_size(Size::XSmall)
-                    .ghost()
-                    .icon(IconName::PanelLeft)
-                    .tooltip("Toggle Sidebar (Ctrl+B)")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_sidebar(cx);
-                    })),
-            ),
-        )
+        .child(icon_button(
+            ws,
+            "hdr-toggle-sidebar",
+            IconName::PanelLeft,
+            "Toggle Sidebar (Ctrl+B)",
+            true,
+            |this, _, cx| this.toggle_sidebar(cx),
+            cx,
+        ))
         // Optional scrollable tab strip + new tab button
         .when(show_tabs, |el| {
             el.child(
@@ -65,7 +60,7 @@ pub fn render_header(
                     .min_w_0()
                     .h_full()
                     .items_center()
-                    .gap_1()
+                    .gap(ws.ui_px(4.))
                     .overflow_x_scroll()
                     .children(ws.tabs.iter().enumerate().map(|(idx, tab)| {
                         let is_active = idx == active_tab;
@@ -85,10 +80,10 @@ pub fn render_header(
                             .h(ws.ui_px(30.))
                             .max_w(ws.ui_px(210.))
                             .min_w(ws.ui_px(104.))
-                            .px_2()
-                            .gap_1p5()
+                            .px(ws.ui_px(8.))
+                            .gap(ws.ui_px(4.))
                             .items_center()
-                            .rounded(px(RADIUS_CONTROL))
+                            .rounded(ws.radius())
                             .cursor_pointer()
                             .tooltip(move |window, cx| {
                                 path_tooltip(tab_full_path.clone(), window, cx)
@@ -117,7 +112,7 @@ pub fn render_header(
                                     this.close_tab_at(idx, window, cx);
                                 }),
                             )
-                            .child(Icon::new(tab_icon).xsmall().text_color(if is_active {
+                            .child(chrome_icon(ws, tab_icon, 12.).text_color(if is_active {
                                 solid(p.accent_primary)
                             } else {
                                 solid(p.text_muted)
@@ -156,22 +151,19 @@ pub fn render_header(
                                             this.close_tab_at(idx, window, cx);
                                         }),
                                     )
-                                    .child(Icon::new(LucideIcon::X).xsmall()),
+                                    .child(chrome_icon(ws, LucideIcon::X, 12.)),
                             )
                     })),
             )
-            .child(
-                div().flex_shrink_0().pl_1().child(
-                    Button::new("hdr-new-tab")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(LucideIcon::Plus)
-                        .tooltip("New Tab (Ctrl+T)")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_new_tab(Location::home(), window, cx);
-                        })),
-                ),
-            )
+            .child(icon_button(
+                ws,
+                "hdr-new-tab",
+                LucideIcon::Plus,
+                "New Tab (Ctrl+T)",
+                true,
+                |this, window, cx| this.open_new_tab(Location::home(), window, cx),
+                cx,
+            ))
         })
         // Flexible draggable empty titlebar spacer
         .child(attach_titlebar_drag(
@@ -185,27 +177,18 @@ pub fn render_header(
         ))
         // Right utility controls (outside Drag area)
         .child(
-            h_flex()
+            div()
                 .flex_shrink_0()
-                .items_center()
-                .gap_1()
-                .map(|el| {
-                    if show_window_controls {
-                        el.pr_1p5()
-                    } else {
-                        el.pr_2()
-                    }
-                })
-                .child(
-                    Button::new("hdr-open-settings")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(IconName::Settings)
-                        .tooltip("Settings (Ctrl+,)")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_settings_modal(window, cx);
-                        })),
-                ),
+                .when(!show_window_controls, |el| el.pr(ws.ui_px(8.)))
+                .child(icon_button(
+                    ws,
+                    "hdr-open-settings",
+                    IconName::Settings,
+                    "Settings (Ctrl+,)",
+                    true,
+                    |this, window, cx| this.open_settings_modal(window, cx),
+                    cx,
+                )),
         )
         // Native window controls flush at the right edge (hidden on Linux when the WM renders
         // server-side decorations so minimize/maximize/close buttons are never duplicated).
