@@ -6,15 +6,27 @@ use file_manager_platform::{EmptyTrashProgress, TrashEntry};
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::{Div, Stateful};
+use gpui_kit::{AnyElement, Div, Stateful};
 
 /// Renders the Trash view with item restore and permanent purge controls.
 pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
+    v_flex()
+        .size_full()
+        .bg(p.canvas_bg())
+        .overflow_hidden()
+        .child(render_trash_header(ws, p, cx))
+        .child(render_trash_body(ws, p, cx))
+}
+
+/// Title, item count, and the Trash buttons (or the Empty Trash progress).
+fn render_trash_header(
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     let count = ws.trash_items.len();
-    let loading = ws.trash_loading;
-    let error = ws.trash_error.clone();
-    let summary: SharedString = if loading {
+    let summary: SharedString = if ws.trash_loading {
         "Loading trashed items...".into()
     } else if count == 0 {
         "Trash is empty".into()
@@ -22,102 +34,101 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         format!("{} in Trash", count_noun(count, "item")).into()
     };
 
-    v_flex()
-        .size_full()
-        .bg(p.canvas_bg())
-        .overflow_hidden()
+    h_flex()
+        .w_full()
+        .px_4()
+        .py_2p5()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .bg(p.chrome_bg())
+        .border_b_1()
+        .border_color(p.border_cut())
         .child(
             h_flex()
-                .w_full()
-                .px_4()
-                .py_2p5()
                 .items_center()
-                .justify_between()
-                .gap_3()
-                .bg(p.chrome_bg())
-                .border_b_1()
-                .border_color(p.border_cut())
+                .gap_2()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Icon::new(LucideIcon::Trash)
-                                .small()
-                                .text_color(solid(p.accent_primary)),
-                        )
-                        .child(
-                            v_flex()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .text_color(solid(p.text_primary))
-                                        .child("Trash"),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(solid(p.text_muted))
-                                        .child(summary),
-                                ),
-                        ),
+                    Icon::new(LucideIcon::Trash)
+                        .small()
+                        .text_color(solid(p.accent_primary)),
                 )
-                .child(if let Some(progress) = ws.trash_emptying {
-                    render_empty_progress(progress, p).into_any_element()
-                } else {
-                    render_trash_actions(count, cx).into_any_element()
-                }),
-        )
-        .child(if let Some(err) = error {
-            render_empty_state(false, Some(err), false, p).into_any_element()
-        } else if loading && count == 0 {
-            render_empty_state(true, None, false, p).into_any_element()
-        } else if count == 0 {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
                 .child(
                     v_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Icon::new(LucideIcon::Trash)
-                                .with_size(Size::Medium)
-                                .text_color(solid(p.text_muted)),
-                        )
                         .child(
                             div()
                                 .text_sm()
-                                .font_medium()
-                                .text_color(solid(p.text_secondary))
-                                .child("Trash is empty"),
+                                .font_semibold()
+                                .text_color(solid(p.text_primary))
+                                .child("Trash"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(solid(p.text_muted))
+                                .child(summary),
                         ),
-                )
-                .into_any_element()
+                ),
+        )
+        .child(if let Some(progress) = ws.trash_emptying {
+            render_empty_progress(progress, p).into_any_element()
         } else {
-            v_flex()
-                .id("trash-items-scroll")
-                .track_scroll(&ws.trash_scroll)
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
-                // would ignore the tracked one and its scroll_to_item.
-                .overflow_y_scroll()
-                .p_2()
-                .gap_1()
-                .children(
-                    ws.trash_items
-                        .iter()
-                        .enumerate()
-                        .map(|(i, item)| render_trash_row(i, item, i == ws.trash_cursor, p, cx)),
-                )
-                .vertical_scrollbar(&ws.trash_scroll)
-                .into_any_element()
+            render_trash_actions(count, cx).into_any_element()
         })
+}
+
+/// The error, loading or empty state, or the list of trashed items.
+fn render_trash_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    let count = ws.trash_items.len();
+    if let Some(err) = ws.trash_error.clone() {
+        render_empty_state(false, Some(err), false, p).into_any_element()
+    } else if ws.trash_loading && count == 0 {
+        render_empty_state(true, None, false, p).into_any_element()
+    } else if count == 0 {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                v_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Icon::new(LucideIcon::Trash)
+                            .with_size(Size::Medium)
+                            .text_color(solid(p.text_muted)),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .text_color(solid(p.text_secondary))
+                            .child("Trash is empty"),
+                    ),
+            )
+            .into_any_element()
+    } else {
+        v_flex()
+            .id("trash-items-scroll")
+            .track_scroll(&ws.trash_scroll)
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+            // would ignore the tracked one and its scroll_to_item.
+            .overflow_y_scroll()
+            .p_2()
+            .gap_1()
+            .children(
+                ws.trash_items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| render_trash_row(i, item, i == ws.trash_cursor, p, cx)),
+            )
+            .vertical_scrollbar(&ws.trash_scroll)
+            .into_any_element()
+    }
 }
 
 /// Refresh, plus Restore All / Empty Trash when the Trash has items.
