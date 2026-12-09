@@ -83,7 +83,13 @@ impl TreemapLayout {
             return layout;
         }
 
-        layout.layout_dir(tree, root_id, 0.0, 0.0, width, height, 0, show_hidden);
+        let full = Area {
+            x: 0.0,
+            y: 0.0,
+            w: width,
+            h: height,
+        };
+        layout.layout_dir(tree, root_id, full, 0, show_hidden);
         layout
     }
 
@@ -131,19 +137,15 @@ impl TreemapLayout {
         None
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn layout_dir(
         &mut self,
         tree: &DiskTree,
         dir_id: NodeId,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
+        area: Area,
         depth: u8,
         show_hidden: bool,
     ) {
-        if self.leaves.len() >= MAX_TILES || w < MIN_TILE_SIDE || h < MIN_TILE_SIDE {
+        if self.leaves.len() >= MAX_TILES || area.w < MIN_TILE_SIDE || area.h < MIN_TILE_SIDE {
             return;
         }
 
@@ -172,12 +174,17 @@ impl TreemapLayout {
             return;
         }
 
-        let area = f64::from(w) * f64::from(h);
-        let mut positioned: Vec<(NodeId, f32, f32, f32, f32)> = Vec::with_capacity(items.len());
-        squarify_into(&items, total_size, area, x, y, w, h, &mut positioned);
+        let mut positioned: Vec<(NodeId, Area)> = Vec::with_capacity(items.len());
+        squarify_into(&items, total_size, area, &mut positioned);
 
         let child_depth = depth.saturating_add(1);
-        for (cid, rx, ry, rw, rh) in positioned {
+        for (cid, tile) in positioned {
+            let Area {
+                x: rx,
+                y: ry,
+                w: rw,
+                h: rh,
+            } = tile;
             if self.leaves.len() >= MAX_TILES {
                 break;
             }
@@ -230,16 +237,13 @@ impl TreemapLayout {
                 };
 
                 let before_leaves = self.leaves.len();
-                self.layout_dir(
-                    tree,
-                    cid,
-                    inner_x,
-                    inner_y,
-                    inner_w,
-                    inner_h,
-                    child_depth,
-                    show_hidden,
-                );
+                let inner = Area {
+                    x: inner_x,
+                    y: inner_y,
+                    w: inner_w,
+                    h: inner_h,
+                };
+                self.layout_dir(tree, cid, inner, child_depth, show_hidden);
                 if self.leaves.len() == before_leaves {
                     self.leaves.push(TreemapRect {
                         node_id: cid,
@@ -268,17 +272,30 @@ impl TreemapLayout {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A rectangle in canvas coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Area {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+/// Squarified layout of `items` (sorted largest first, sizes summing to `total_size`) inside
+/// `area`, appended to `out`.
 fn squarify_into(
     items: &[(NodeId, u64)],
     total_size: u64,
-    total_area: f64,
-    mut x: f32,
-    mut y: f32,
-    mut w: f32,
-    mut h: f32,
-    out: &mut Vec<(NodeId, f32, f32, f32, f32)>,
+    area: Area,
+    out: &mut Vec<(NodeId, Area)>,
 ) {
+    let Area {
+        mut x,
+        mut y,
+        mut w,
+        mut h,
+    } = area;
+    let total_area = f64::from(w) * f64::from(h);
     let scale = total_area / (total_size as f64);
     let mut idx = 0usize;
     let mut row: Vec<(NodeId, f64)> = Vec::with_capacity(32);
@@ -328,7 +345,15 @@ fn squarify_into(
                 } else {
                     ((item_area / denom) * f64::from(h)) as f32
                 };
-                out.push((nid, x, cy, strip_w, ih));
+                out.push((
+                    nid,
+                    Area {
+                        x,
+                        y: cy,
+                        w: strip_w,
+                        h: ih,
+                    },
+                ));
                 cy += ih;
             }
             x += strip_w;
@@ -343,7 +368,15 @@ fn squarify_into(
                 } else {
                     ((item_area / denom) * f64::from(w)) as f32
                 };
-                out.push((nid, cx, y, iw, strip_h));
+                out.push((
+                    nid,
+                    Area {
+                        x: cx,
+                        y,
+                        w: iw,
+                        h: strip_h,
+                    },
+                ));
                 cx += iw;
             }
             y += strip_h;
