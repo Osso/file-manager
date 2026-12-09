@@ -105,12 +105,11 @@ fn render_grouped_grid(
         *pane_ui.grouped_grid_rows.borrow_mut() = rows.clone();
     }
     let cols = ws.grid_view_columns();
-    let icon_dimensions =
-        grid_icon_dimensions(f32::from(ws.settings.grid_item_size.clamp(80, 180)));
+    let dimensions = grid_tile_dimensions(ws);
     list(
         state,
         cx.processor(move |this, ix: usize, _window, cx| {
-            render_grouped_grid_row(this, &rows[ix], ix, cols, row_h, icon_dimensions, cx)
+            render_grouped_grid_row(this, &rows[ix], ix, cols, row_h, dimensions, cx)
         }),
     )
     .size_full()
@@ -118,12 +117,12 @@ fn render_grouped_grid(
 }
 
 fn render_grouped_grid_row(
-    ws: &Workspace,
+    ws: &mut Workspace,
     row: &GridDisplayRow,
     ix: usize,
     cols: usize,
     row_h: f32,
-    icon_dimensions: GridIconDimensions,
+    dimensions: GridTileDimensions,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
     let p = ws.palette();
@@ -149,31 +148,7 @@ fn render_grouped_grid_row(
                 .into_any_element()
         }
         GridDisplayRow::Entries(vis_indices) => {
-            let Some(model) = ws.active_tab().map(|t| &t.model.pane) else {
-                return div().into_any_element();
-            };
-            let pad_count = cols.saturating_sub(vis_indices.len());
-            h_flex()
-                .w_full()
-                .h(px(row_h))
-                .px_3()
-                .py_1p5()
-                .gap_2()
-                .items_center()
-                .children(vis_indices.iter().filter_map(|&vis_idx| {
-                    let entry = model.visible_entry(vis_idx)?.clone();
-                    let selected = model.selection.contains(vis_idx);
-                    Some(render_grouped_grid_tile(
-                        ws,
-                        vis_idx,
-                        &entry,
-                        selected,
-                        icon_dimensions,
-                        cx,
-                    ))
-                }))
-                .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
-                .into_any_element()
+            render_tile_row(ws, vis_indices.iter().copied(), cols, row_h, dimensions, cx)
         }
     }
 }
@@ -184,94 +159,107 @@ fn render_grid_rows(
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
-    // Collect visible entries for this range first so we can query/enqueue thumbnails cleanly.
     let total = ws
         .active_tab()
         .map(|t| t.model.pane.filtered_indices.len())
         .unwrap_or(0);
-    if total == 0 {
-        return Vec::new();
-    }
-
-    let first_idx = range.start * cols;
-    let last_idx = (range.end * cols).min(total);
-    let mut visible_items = Vec::with_capacity(last_idx.saturating_sub(first_idx));
-    if let Some(tab) = ws.active_tab() {
-        let model = &tab.model.pane;
-        for vis_idx in first_idx..last_idx {
-            if let Some(entry) = model.visible_entry(vis_idx) {
-                visible_items.push((vis_idx, entry.clone(), model.selection.contains(vis_idx)));
-            }
-        }
-    }
-
-    // Resolve or enqueue native OS thumbnails/icons strictly for the visible viewport range.
-    let icon_style = ws.settings.icon_style;
-    let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
     let row_h = ws.grid_row_height();
-    let dimensions = GridTileDimensions {
-        icon: grid_icon_dimensions(tile_size),
-        thumb_box_w: (tile_size * 0.72).round().clamp(48.0, 148.0),
-        thumb_box_h: (tile_size * 0.56).round().clamp(38.0, 114.0),
-        folder_box: (tile_size * 0.46).round().clamp(36.0, 86.0),
-    };
-    let thumb_req_px = (tile_size * 1.15).round().clamp(64.0, 224.0) as i32;
-    let mut thumbs: Vec<Option<std::sync::Arc<gpui_kit::RenderImage>>> =
-        Vec::with_capacity(visible_items.len());
-    for (_, entry, _) in &visible_items {
-        let thumb = if entry.is_dir() {
-            if icon_style.uses_system_folder_icons() {
-                ws.get_or_request_entry_icon(entry, 48)
-            } else {
-                None
-            }
-        } else if let Some(local) = entry.location.as_local_path() {
-            ws.get_or_request_thumbnail(
-                local,
-                entry.modified_secs,
-                thumb_req_px,
-                icon_style.uses_system_file_icons(),
-            )
-        } else if icon_style.uses_system_file_icons() {
-            ws.get_or_request_entry_icon(entry, 48)
-        } else {
-            None
-        };
-        thumbs.push(thumb);
-    }
-
+    let dimensions = grid_tile_dimensions(ws);
     range
         .map(|row_idx| {
             let start = row_idx * cols;
             let end = (start + cols).min(total);
-
-            h_flex()
-                .w_full()
-                .h(px(row_h))
-                .px_3()
-                .py_1p5()
-                .gap_2()
-                .items_center()
-                .children((start..end).filter_map(|vis_idx| {
-                    let offset = vis_idx.checked_sub(first_idx)?;
-                    let (_, entry, selected) = visible_items.get(offset)?;
-                    let thumb = thumbs.get(offset).cloned().flatten();
-                    Some(render_grid_tile(
-                        ws,
-                        GridTile {
-                            vis_idx,
-                            entry,
-                            selected: *selected,
-                            thumb,
-                        },
-                        dimensions,
-                        cx,
-                    ))
-                }))
-                .children((end..start + cols).map(|_| div().flex_1().min_w_0()))
-                .into_any_element()
+            render_tile_row(ws, start..end, cols, row_h, dimensions, cx)
         })
         .collect()
+}
+
+/// One row of tiles for the visible indices `vis_indices`, padded to `cols` cells. Thumbnails
+/// are requested here, so only rows on screen load them.
+fn render_tile_row(
+    ws: &mut Workspace,
+    vis_indices: impl Iterator<Item = usize>,
+    cols: usize,
+    row_h: f32,
+    dimensions: GridTileDimensions,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    let items: Vec<(usize, file_manager_core::FileEntry, bool)> = ws
+        .active_tab()
+        .map(|tab| {
+            let model = &tab.model.pane;
+            vis_indices
+                .filter_map(|vis_idx| {
+                    let entry = model.visible_entry(vis_idx)?.clone();
+                    Some((vis_idx, entry, model.selection.contains(vis_idx)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let pad_count = cols.saturating_sub(items.len());
+    let tiles: Vec<_> = items
+        .into_iter()
+        .map(|(vis_idx, entry, selected)| {
+            let thumb = grid_tile_thumbnail(ws, &entry, dimensions.thumb_request_px);
+            let tile = GridTile {
+                vis_idx,
+                entry: &entry,
+                selected,
+                thumb,
+            };
+            render_grid_tile(ws, tile, dimensions, cx)
+        })
+        .collect();
+    h_flex()
+        .w_full()
+        .h(px(row_h))
+        .px_3()
+        .py_1p5()
+        .gap_2()
+        .items_center()
+        .children(tiles)
+        .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
+        .into_any_element()
+}
+
+/// The cached thumbnail (files) or theme icon for `entry`, requested when missing. `None`
+/// means the tile draws its fallback glyph.
+fn grid_tile_thumbnail(
+    ws: &mut Workspace,
+    entry: &file_manager_core::FileEntry,
+    request_px: i32,
+) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
+    let icon_style = ws.settings.icon_style;
+    if entry.is_dir() {
+        if icon_style.uses_system_folder_icons() {
+            ws.get_or_request_entry_icon(entry, 48)
+        } else {
+            None
+        }
+    } else if let Some(local) = entry.location.as_local_path() {
+        ws.get_or_request_thumbnail(
+            local,
+            entry.modified_secs,
+            request_px,
+            icon_style.uses_system_file_icons(),
+        )
+    } else if icon_style.uses_system_file_icons() {
+        ws.get_or_request_entry_icon(entry, 48)
+    } else {
+        None
+    }
+}
+
+/// Tile geometry for the current grid item size.
+fn grid_tile_dimensions(ws: &Workspace) -> GridTileDimensions {
+    let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
+    GridTileDimensions {
+        icon: grid_icon_dimensions(tile_size),
+        thumb_box_w: (tile_size * 0.72).round().clamp(48.0, 148.0),
+        thumb_box_h: (tile_size * 0.56).round().clamp(38.0, 114.0),
+        folder_box: (tile_size * 0.46).round().clamp(36.0, 86.0),
+        thumb_request_px: (tile_size * 1.15).round().clamp(64.0, 224.0) as i32,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -286,6 +274,7 @@ struct GridTileDimensions {
     thumb_box_w: f32,
     thumb_box_h: f32,
     folder_box: f32,
+    thumb_request_px: i32,
 }
 
 fn grid_entry_subtitle(
@@ -325,83 +314,6 @@ fn render_grid_fallback_icon(
                 } else {
                     solid(icon_hex)
                 }),
-        )
-}
-
-fn render_grouped_grid_tile(
-    ws: &Workspace,
-    vis_idx: usize,
-    entry: &file_manager_core::FileEntry,
-    selected_val: bool,
-    icon_dimensions: GridIconDimensions,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    let p = ws.palette();
-    let unit = ws.settings.size_unit;
-    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-    let local_path = entry.location.as_local_path().map(PathBuf::from);
-    let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
-    let name: SharedString = entry.name.clone().into();
-    let sub = grid_entry_subtitle(entry, unit);
-    let visual = render_grid_fallback_icon(icon, icon_hex, icon_dimensions, is_cut, p, cx);
-    v_flex()
-        .id(("grid-grp", vis_idx))
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .p_2()
-        .gap_1p5()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius_lg)
-        .cursor_pointer()
-        .bg(if selected_val {
-            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-        } else {
-            p.card_bg()
-        })
-        .border_1()
-        .border_color(if selected_val {
-            solid(p.accent_primary)
-        } else {
-            p.border_cut()
-        })
-        .hover(move |s| {
-            if selected_val {
-                s
-            } else {
-                s.bg(p.card_hover_bg()).border_color(solid(p.border))
-            }
-        })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                this.handle_entry_left_click(vis_idx, ev, window, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                this.handle_entry_right_click(vis_idx, ev, cx);
-            }),
-        )
-        .child(visual)
-        .child(
-            div()
-                .w_full()
-                .text_center()
-                .truncate()
-                .text_xs()
-                .font_medium()
-                .text_color(solid(p.text_primary))
-                .child(name),
-        )
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(solid(p.text_muted))
-                .child(sub),
         )
 }
 
