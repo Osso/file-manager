@@ -521,6 +521,9 @@ pub struct Workspace {
     toast_seq: u64,
     type_ahead_buf: String,
     type_ahead_at: Instant,
+    /// The item type-ahead last selected; once the selection moves elsewhere (Enter, arrows, a
+    /// click), the next letter starts a new prefix.
+    type_ahead_hit: Option<Location>,
     last_window_geometry: Option<WindowGeometry>,
     last_window_title: String,
     pub marquee: Option<MarqueeSelection>,
@@ -631,6 +634,7 @@ impl Workspace {
             toast_seq: 0,
             type_ahead_buf: String::new(),
             type_ahead_at: Instant::now() - Duration::from_secs(5),
+            type_ahead_hit: None,
             last_window_geometry: initial_window_geom,
             last_window_title: "File Manager".to_string(),
             marquee: None,

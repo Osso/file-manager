@@ -319,7 +319,11 @@ impl Workspace {
             return;
         }
         const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(750);
-        if self.type_ahead_at.elapsed() > TYPE_AHEAD_TIMEOUT {
+        let selected = self
+            .active_tab()
+            .and_then(|t| t.model.pane.primary_selected_entry())
+            .map(|e| e.location.clone());
+        if self.type_ahead_at.elapsed() > TYPE_AHEAD_TIMEOUT || selected != self.type_ahead_hit {
             self.type_ahead_buf.clear();
         }
         self.type_ahead_at = Instant::now();
@@ -335,7 +339,9 @@ impl Workspace {
         };
         pane.selection.select_only(vis_idx);
         pane.recompute_selection_bytes();
+        let hit = pane.visible_entry(vis_idx).map(|e| e.location.clone());
         tab.scroll_selection_to_item(vis_idx, grid_cols, ScrollStrategy::Center);
+        self.type_ahead_hit = hit;
         self.sync_preview_for_selection(cx);
         cx.notify();
     }
