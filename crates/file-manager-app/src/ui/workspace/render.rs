@@ -290,7 +290,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     }))
     .on_action(unblocked::<DeleteToTrash>(cx, |this, _, cx| {
         if this.is_trash_active() {
-            this.purge_trash_cursor_item(cx);
+            this.purge_trash_cursor_item();
         } else if this.is_disk_analyzer_active() {
             if let Some(nid) = this.disk_analyzer.selected_node {
                 this.prompt_trash_disk_node(nid, cx);
@@ -301,7 +301,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     }))
     .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {
         if this.is_trash_active() {
-            this.purge_trash_cursor_item(cx);
+            this.purge_trash_cursor_item();
         } else if this.is_disk_analyzer_active() {
             if let Some(nid) = this.disk_analyzer.selected_node {
                 this.prompt_permanent_delete_disk_node(nid, cx);

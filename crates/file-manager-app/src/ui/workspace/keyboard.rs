@@ -27,7 +27,7 @@ impl Workspace {
             "down" => self.set_trash_cursor(cursor + 1, cx),
             "home" => self.set_trash_cursor(0, cx),
             "end" => self.set_trash_cursor(usize::MAX, cx),
-            "enter" => self.restore_trash_cursor_item(cx),
+            "enter" => self.restore_trash_cursor_item(),
             _ => {}
         }
     }

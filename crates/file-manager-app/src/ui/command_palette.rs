@@ -526,7 +526,7 @@ pub fn execute_palette_command(
                 ws.open_new_file_prompt(dir, window, cx);
             }
         }
-        PaletteCommand::RestoreAllTrash => ws.restore_all_trash_action(cx),
+        PaletteCommand::RestoreAllTrash => ws.restore_all_trash_action(),
         PaletteCommand::EmptyTrash => ws.empty_trash_action(cx),
         PaletteCommand::DiskSort(column) => ws.set_disk_sort_column(column, cx),
         PaletteCommand::DiskToggleTreemap => ws.toggle_disk_treemap(cx),

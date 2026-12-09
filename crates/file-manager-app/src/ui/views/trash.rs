@@ -140,8 +140,8 @@ fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoE
                     .with_size(Size::XSmall)
                     .primary()
                     .label("Restore All")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.restore_all_trash_action(cx);
+                    .on_click(cx.listener(|this, _, _, _| {
+                        this.restore_all_trash_action();
                     })),
             )
             .child(
@@ -226,8 +226,8 @@ fn render_trash_row(
                         .with_size(Size::XSmall)
                         .secondary()
                         .label("Restore")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.restore_trash_item(restore_id.clone(), restore_name.clone(), cx);
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            this.restore_trash_item(restore_id.clone(), restore_name.clone());
                         })),
                 )
                 .child(
@@ -235,8 +235,8 @@ fn render_trash_row(
                         .with_size(Size::XSmall)
                         .danger()
                         .label("Delete")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.purge_trash_item(purge_id.clone(), purge_name.clone(), cx);
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            this.purge_trash_item(purge_id.clone(), purge_name.clone());
                         })),
                 ),
         )

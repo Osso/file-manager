@@ -359,42 +359,37 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn restore_trash_item(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+    /// Runs one Trash job on its own thread; its message or error arrives as `TrashActionDone`.
+    fn spawn_trash_action(
+        &self,
+        thread: &str,
+        job: impl FnOnce() -> Result<String, String> + Send + 'static,
+    ) {
         let tx = self.bg_tx.clone();
         std::thread::Builder::new()
-            .name("file-manager-trash-restore".to_string())
+            .name(format!("file-manager-trash-{thread}"))
             .spawn(move || {
-                let result = restore_trash_items(&[id]).map(|_| format!("Restored \"{name}\""));
-                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
+                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result: job() });
             })
-            .expect("failed to spawn file-manager-trash-restore thread");
-        cx.notify();
+            .expect("failed to spawn a Trash thread");
     }
 
-    pub fn restore_all_trash_action(&mut self, cx: &mut Context<Self>) {
-        let tx = self.bg_tx.clone();
-        std::thread::Builder::new()
-            .name("file-manager-trash-restore-all".to_string())
-            .spawn(move || {
-                let result =
-                    restore_all_trash_items().map(|n| format!("Restored {n} item(s) from Trash"));
-                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
-            })
-            .expect("failed to spawn file-manager-trash-restore-all thread");
-        cx.notify();
+    pub fn restore_trash_item(&self, id: String, name: String) {
+        self.spawn_trash_action("restore", move || {
+            restore_trash_items(&[id]).map(|_| format!("Restored \"{name}\""))
+        });
     }
 
-    pub fn purge_trash_item(&mut self, id: String, name: String, cx: &mut Context<Self>) {
-        let tx = self.bg_tx.clone();
-        std::thread::Builder::new()
-            .name("file-manager-trash-purge".to_string())
-            .spawn(move || {
-                let result =
-                    purge_trash_items(&[id]).map(|_| format!("Permanently deleted \"{name}\""));
-                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
-            })
-            .expect("failed to spawn file-manager-trash-purge thread");
-        cx.notify();
+    pub fn restore_all_trash_action(&self) {
+        self.spawn_trash_action("restore-all", || {
+            restore_all_trash_items().map(|n| format!("Restored {n} item(s) from Trash"))
+        });
+    }
+
+    pub fn purge_trash_item(&self, id: String, name: String) {
+        self.spawn_trash_action("purge", move || {
+            purge_trash_items(&[id]).map(|_| format!("Permanently deleted \"{name}\""))
+        });
     }
 
     /// Moves the Trash view highlight to `index` (clamped) and scrolls it into view.
@@ -408,18 +403,18 @@ impl Workspace {
     }
 
     /// Restores the highlighted Trash item.
-    pub fn restore_trash_cursor_item(&mut self, cx: &mut Context<Self>) {
+    pub fn restore_trash_cursor_item(&self) {
         if let Some(item) = self.trash_items.get(self.trash_cursor) {
             let (id, name) = (item.id.clone(), item.name.clone());
-            self.restore_trash_item(id, name, cx);
+            self.restore_trash_item(id, name);
         }
     }
 
     /// Deletes the highlighted Trash item permanently.
-    pub fn purge_trash_cursor_item(&mut self, cx: &mut Context<Self>) {
+    pub fn purge_trash_cursor_item(&self) {
         if let Some(item) = self.trash_items.get(self.trash_cursor) {
             let (id, name) = (item.id.clone(), item.name.clone());
-            self.purge_trash_item(id, name, cx);
+            self.purge_trash_item(id, name);
         }
     }
 
