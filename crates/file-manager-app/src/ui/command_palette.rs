@@ -532,6 +532,7 @@ pub fn execute_palette_command(
         PaletteCommand::DiskToggleTreemap => ws.toggle_disk_treemap(cx),
         PaletteCommand::DiskToggleDeniedOnly => ws.toggle_disk_denied_only(cx),
         PaletteCommand::DiskClearFilters => {
+            ws.disk_analyzer.denied_only = false;
             ws.clear_disk_filter(window, cx);
             ws.set_disk_ext_filter(None, false, cx);
         }
