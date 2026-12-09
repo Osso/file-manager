@@ -131,7 +131,11 @@ impl Workspace {
             state.set_value(initial_owned, window, cx);
             state
         });
-        input.update(cx, |s, cx| s.focus(window, cx));
+        let selection = prompt_name_selection(&kind, initial);
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.set_selected_range(selection, cx);
+        });
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 this.submit_text_prompt(window, cx);
@@ -535,6 +539,21 @@ impl Workspace {
     }
 }
 
+/// The part of a prompt's initial name selected for overtyping: a file's stem (so typing keeps
+/// `.txt`), or a folder's whole name. Dotfiles like `.bashrc` have no extension to keep.
+fn prompt_name_selection(kind: &TextPromptKind, name: &str) -> std::ops::Range<usize> {
+    let keeps_extension = match kind {
+        TextPromptKind::NewFile { .. } => true,
+        TextPromptKind::Rename { target } => !target.is_dir(),
+        _ => false,
+    };
+    let end = match name.rfind('.') {
+        Some(dot) if keeps_extension && dot > 0 => dot,
+        _ => name.len(),
+    };
+    0..end
+}
+
 /// Creates a new folder named `folder_name` inside `parent` and atomically moves every item in
 /// `sources` into it. Rolls back already-moved items and removes the empty folder if any rename
 /// fails so partial/broken states are never left behind.
@@ -581,4 +600,35 @@ pub(super) fn group_paths_into_new_folder(
     }
 
     Ok((folder, moved))
+}
+
+#[cfg(test)]
+mod prompt_selection_tests {
+    use super::*;
+
+    #[test]
+    fn files_select_the_stem_and_folders_the_whole_name() {
+        let dir = std::env::temp_dir();
+        let new_file = TextPromptKind::NewFile {
+            parent: dir.clone(),
+        };
+        assert_eq!(prompt_name_selection(&new_file, "untitled.txt"), 0..8);
+        assert_eq!(prompt_name_selection(&new_file, "archive.tar.gz"), 0..11);
+        assert_eq!(prompt_name_selection(&new_file, ".bashrc"), 0..7);
+        assert_eq!(prompt_name_selection(&new_file, "Makefile"), 0..8);
+
+        let new_folder = TextPromptKind::NewFolder {
+            parent: dir.clone(),
+        };
+        assert_eq!(prompt_name_selection(&new_folder, "New folder"), 0..10);
+
+        let rename_dir = TextPromptKind::Rename {
+            target: dir.clone(),
+        };
+        assert_eq!(prompt_name_selection(&rename_dir, "v1.2"), 0..4);
+        let rename_file = TextPromptKind::Rename {
+            target: dir.join("fm-no-such-file.jpg"),
+        };
+        assert_eq!(prompt_name_selection(&rename_file, "photo.jpg"), 0..5);
+    }
 }
