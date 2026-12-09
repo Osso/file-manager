@@ -423,7 +423,7 @@ impl DiskTree {
         filter_query: &str,
         denied_only: bool,
     ) -> Vec<VisibleRow> {
-        let needle = filter_query.trim().to_ascii_lowercase();
+        let needle = filter_query.trim().to_lowercase();
         if !needle.is_empty() || denied_only {
             return self.flatten_filtered(&needle, denied_only, show_hidden, sort);
         }
@@ -496,7 +496,7 @@ impl DiskTree {
             if pass && denied_only && !node.is_access_denied() {
                 pass = false;
             }
-            if pass && !needle.is_empty() && !node.name.to_ascii_lowercase().contains(needle) {
+            if pass && !needle.is_empty() && !node.name.to_lowercase().contains(needle) {
                 pass = false;
             }
             if pass {
@@ -533,7 +533,7 @@ impl DiskTree {
         ext_filter: Option<&str>,
         denied_only: bool,
     ) -> Vec<NodeId> {
-        let needle = filter_query.trim().to_ascii_lowercase();
+        let needle = filter_query.trim().to_lowercase();
         let ext_needle = ext_filter
             .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
             .filter(|e| !e.is_empty());
@@ -556,7 +556,7 @@ impl DiskTree {
                 if denied_only
                     && node.is_access_denied()
                     && id != self.root
-                    && (needle.is_empty() || node.name.to_ascii_lowercase().contains(&needle))
+                    && (needle.is_empty() || node.name.to_lowercase().contains(&needle))
                 {
                     files.push(id);
                 }
@@ -572,7 +572,7 @@ impl DiskTree {
                 {
                     continue;
                 }
-                if !needle.is_empty() && !node.name.to_ascii_lowercase().contains(&needle) {
+                if !needle.is_empty() && !node.name.to_lowercase().contains(&needle) {
                     continue;
                 }
                 files.push(id);
@@ -833,5 +833,27 @@ mod tests {
         let exts = tree.extension_stats(true);
         assert_eq!(exts.len(), 1);
         assert_eq!(exts[0].ext, ".so");
+    }
+
+    #[test]
+    fn the_name_filter_matches_accented_letters_in_either_case() {
+        let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+        let photos = tree.add_node(tree.root, "Photos", 0, 0, 0, NodeFlags::DIR);
+        tree.add_node(photos, "Été.jpg", 10, 4_096, 0, NodeFlags::empty());
+        tree.add_node(photos, "winter.jpg", 20, 4_096, 0, NodeFlags::empty());
+        tree.finalize_rollups();
+
+        let top: Vec<String> = tree
+            .top_files(10, true, "ÉTÉ", None, false)
+            .into_iter()
+            .map(|id| tree.get(id).unwrap().name.to_string())
+            .collect();
+        assert_eq!(top, ["Été.jpg"]);
+        let rows: Vec<String> = tree
+            .flatten_visible(&HashSet::new(), DiskSortSpec::default(), true, "été", false)
+            .into_iter()
+            .map(|r| tree.get(r.id).unwrap().name.to_string())
+            .collect();
+        assert!(rows.iter().any(|n| n == "Été.jpg") && !rows.iter().any(|n| n == "winter.jpg"));
     }
 }
