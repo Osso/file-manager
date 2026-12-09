@@ -1,7 +1,5 @@
 use std::path::PathBuf;
 
-#[cfg(any(not(target_os = "linux"), test))]
-use file_manager_core::DriveKind;
 use file_manager_core::{KnownFolder, KnownFolderKind, VolumeInfo};
 
 /// Returns the list of standard user Quick Access folders available on this machine.
@@ -44,7 +42,6 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
     linux_impl::list_volumes()
 }
 
-#[cfg(any(target_os = "linux", test))]
 mod linux_mounts {
     use std::path::Path;
 
@@ -508,6 +505,7 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use file_manager_core::DriveKind;
 
     #[test]
     fn parses_lsblk_luks_and_udisksctl_output() {
