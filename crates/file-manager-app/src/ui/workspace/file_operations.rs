@@ -169,7 +169,7 @@ impl Workspace {
                 self.close_modal(cx);
                 match retry {
                     ArchivePasswordRetry::BrowsePane => {
-                        self.refresh_pane(window, cx);
+                        self.refresh_pane(cx);
                     }
                     ArchivePasswordRetry::Extract {
                         archive_path,
@@ -258,7 +258,7 @@ impl Workspace {
                     tab.model.pane.pending_select_name = name;
                 }
                 self.close_modal(cx);
-                self.refresh_pane(window, cx);
+                self.refresh_pane(cx);
                 if let Some(msg) = success_toast {
                     self.show_toast(msg, ToastKind::Success, cx);
                 }
@@ -270,7 +270,7 @@ impl Workspace {
         }
     }
 
-    pub fn trash_selected(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+    pub fn trash_selected(&mut self) {
         let paths = self.selected_local_paths();
         if paths.is_empty() {
             return;
@@ -307,7 +307,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn confirm_permanent_delete(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn confirm_permanent_delete(&mut self, cx: &mut Context<Self>) {
         let Some(ActiveModal::ConfirmPermanentDelete { paths }) = self.active_modal.take() else {
             return;
         };

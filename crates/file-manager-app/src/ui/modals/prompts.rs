@@ -194,13 +194,8 @@ pub(super) fn render_open_with_card(
                         .rounded(cx.theme().radius)
                         .cursor_pointer()
                         .hover(move |s| s.bg(solid(p.bg_hover)))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.launch_open_with_app(
-                                app_clone.clone(),
-                                target_path.clone(),
-                                window,
-                                cx,
-                            );
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.launch_open_with_app(app_clone.clone(), target_path.clone(), cx);
                         }))
                         .child(
                             h_flex()
@@ -341,8 +336,8 @@ pub(super) fn render_delete_confirm_card(
                                 .with_size(Size::Small)
                                 .danger()
                                 .label("Delete Forever")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.confirm_permanent_delete(window, cx);
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_permanent_delete(cx);
                                 })),
                         ),
                 ),

@@ -238,13 +238,7 @@ impl Workspace {
         self.copy_text_to_clipboard(&joined, &notice, cx);
     }
 
-    pub fn create_link_beside(
-        &mut self,
-        target: PathBuf,
-        hardlink: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
         let Some(parent) = target.parent() else {
             return;
         };
@@ -275,7 +269,7 @@ impl Workspace {
                     ToastKind::Info,
                     cx,
                 );
-                self.refresh_pane(window, cx);
+                self.refresh_pane(cx);
             }
             Err(err) => {
                 self.show_toast(err, ToastKind::Error, cx);
@@ -287,7 +281,6 @@ impl Workspace {
         &mut self,
         dest_dir: PathBuf,
         hardlink: bool,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Ok(Some(clip)) = get_clipboard_files() else {
@@ -322,7 +315,7 @@ impl Workspace {
         if created > 0 {
             let label = if hardlink { "hardlink" } else { "symlink" };
             self.show_toast(format!("Created {created} {label}(s)"), ToastKind::Info, cx);
-            self.refresh_pane(window, cx);
+            self.refresh_pane(cx);
         } else if let Some(err) = first_err {
             self.show_toast(err, ToastKind::Error, cx);
         }

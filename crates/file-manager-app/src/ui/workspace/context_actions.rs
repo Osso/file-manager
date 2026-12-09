@@ -141,7 +141,6 @@ impl Workspace {
         &mut self,
         app: DesktopAppEntry,
         path: PathBuf,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.close_modal(cx);

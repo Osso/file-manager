@@ -412,7 +412,7 @@ impl Workspace {
         }
     }
 
-    pub fn confirm_trash_disk_node(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn confirm_trash_disk_node(&mut self, cx: &mut Context<Self>) {
         let Some(confirm) = self.disk_analyzer.confirm_trash.clone() else {
             return;
         };

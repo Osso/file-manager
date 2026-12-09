@@ -17,16 +17,16 @@ pub(super) fn execute_action(
         MenuAction::CopySelected => ws.copy_or_cut_selected(false, cx),
         MenuAction::PasteInto(dir) => ws.paste_clipboard_into(dir, cx),
         MenuAction::PasteAsSymlink(dir) => {
-            ws.paste_clipboard_as_links(dir, false, window, cx);
+            ws.paste_clipboard_as_links(dir, false, cx);
         }
         MenuAction::PasteAsHardlink(dir) => {
-            ws.paste_clipboard_as_links(dir, true, window, cx);
+            ws.paste_clipboard_as_links(dir, true, cx);
         }
         MenuAction::CreateSymlinkHere(target) => {
-            ws.create_link_beside(target, false, window, cx);
+            ws.create_link_beside(target, false, cx);
         }
         MenuAction::CreateHardlinkHere(target) => {
-            ws.create_link_beside(target, true, window, cx);
+            ws.create_link_beside(target, true, cx);
         }
         MenuAction::SetGroupBy(group_by) => ws.set_pane_group_by(group_by, cx),
         MenuAction::RenameEntry(path, current) => {
@@ -58,9 +58,9 @@ pub(super) fn execute_action(
         }
         MenuAction::PinFolder(path) => ws.pin_folder(path, cx),
         MenuAction::RevealInFileManager(path) => ws.reveal_in_file_manager(&path, cx),
-        MenuAction::TrashSelected => ws.trash_selected(window, cx),
+        MenuAction::TrashSelected => ws.trash_selected(),
         MenuAction::PermanentDeleteSelected => ws.prompt_permanent_delete(cx),
-        MenuAction::RefreshPane => ws.refresh_pane(window, cx),
+        MenuAction::RefreshPane => ws.refresh_pane(cx),
         MenuAction::HideQuickAccess(kind) => ws.hide_quick_access(kind, cx),
         MenuAction::ToggleSidebarSectionCollapsed(sec) => {
             ws.toggle_sidebar_section_collapsed(sec, cx);

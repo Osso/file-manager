@@ -113,7 +113,9 @@ impl Render for Workspace {
             .on_action(unblocked::<GoBack>(cx, Self::go_back))
             .on_action(unblocked::<GoForward>(cx, Self::go_forward))
             .on_action(unblocked::<GoUp>(cx, Self::go_up))
-            .on_action(unblocked::<RefreshPane>(cx, Self::refresh_pane))
+            .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
+                this.refresh_pane(cx)
+            }))
             .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
                 this.open_favorites(window, cx);
             }))
@@ -201,13 +203,13 @@ impl Render for Workspace {
                     this.open_rename_prompt(path, name, window, cx);
                 }
             }))
-            .on_action(unblocked::<DeleteToTrash>(cx, |this, window, cx| {
+            .on_action(unblocked::<DeleteToTrash>(cx, |this, _, cx| {
                 if this.is_disk_analyzer_active() {
                     if let Some(nid) = this.disk_analyzer.selected_node {
                         this.prompt_trash_disk_node(nid, cx);
                     }
                 } else {
-                    this.trash_selected(window, cx);
+                    this.trash_selected();
                 }
             }))
             .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {

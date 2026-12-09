@@ -272,7 +272,7 @@ impl Workspace {
         }
     }
 
-    pub fn refresh_pane(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn refresh_pane(&mut self, cx: &mut Context<Self>) {
         let Some(tab_id) = self.active_tab().map(|t| t.model.id) else {
             return;
         };

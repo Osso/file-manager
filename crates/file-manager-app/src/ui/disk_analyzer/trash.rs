@@ -110,8 +110,8 @@ pub(super) fn render_trash_confirm_bar(
                         .disabled(trashing)
                         .icon(IconName::Delete)
                         .label(confirm_label)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_trash_disk_node(window, cx);
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm_trash_disk_node(cx);
                         })),
                 ),
         )

@@ -172,7 +172,7 @@ impl Workspace {
                 };
                 self.undo_history.push(undo_action);
                 self.close_bulk_rename(window, cx);
-                self.refresh_pane(window, cx);
+                self.refresh_pane(cx);
                 self.show_toast(
                     format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
                     ToastKind::Success,

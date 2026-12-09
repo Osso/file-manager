@@ -126,7 +126,7 @@ impl Workspace {
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
             BgEvent::ShellOpFinished { result, refresh } => {
                 if refresh {
-                    self.refresh_pane(window, cx);
+                    self.refresh_pane(cx);
                 }
                 match result {
                     Ok(Some(msg)) => self.show_toast(msg, ToastKind::Success, cx),
