@@ -70,6 +70,48 @@ fn render_tree_header(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    use DiskSortColumn as Col;
+    let leading = [
+        ("da-hdr-name", "Name", Col::Name, None, false),
+        (
+            "da-hdr-pct",
+            "Usage / %",
+            Col::PercentOfParent,
+            Some(120.),
+            false,
+        ),
+        (
+            "da-hdr-size",
+            "Total Size",
+            Col::LogicalSize,
+            Some(92.),
+            true,
+        ),
+        (
+            "da-hdr-alloc",
+            "Allocated",
+            Col::AllocatedSize,
+            Some(92.),
+            true,
+        ),
+    ];
+    let trailing = [
+        ("da-hdr-items", "Items", Col::ItemCount, Some(84.), true),
+        ("da-hdr-mod", "Modified", Col::Modified, Some(124.), true),
+    ];
+    let mut sortable = |(id, label, col, fixed_width, align_right)| {
+        let cell = TreeHeaderCell {
+            id,
+            label,
+            col,
+            fixed_width,
+            align_right,
+        };
+        tree_header_cell(cell, sort, p, cx).into_any_element()
+    };
+    let leading = leading.map(&mut sortable);
+    let trailing = trailing.map(&mut sortable);
+
     h_flex()
         .w_full()
         .h(px(30.))
@@ -79,82 +121,12 @@ fn render_tree_header(
         .bg(p.elevated_bg())
         .border_b_1()
         .border_color(p.border_cut())
-        .child(tree_header_cell(
-            TreeHeaderCell {
-                id: "da-hdr-name",
-                label: "Name",
-                col: DiskSortColumn::Name,
-                fixed_width: None,
-                align_right: false,
-            },
-            sort,
-            p,
-            cx,
-        ))
-        .child(tree_header_cell(
-            TreeHeaderCell {
-                id: "da-hdr-pct",
-                label: "Usage / %",
-                col: DiskSortColumn::PercentOfParent,
-                fixed_width: Some(120.),
-                align_right: false,
-            },
-            sort,
-            p,
-            cx,
-        ))
-        .child(tree_header_cell(
-            TreeHeaderCell {
-                id: "da-hdr-size",
-                label: "Total Size",
-                col: DiskSortColumn::LogicalSize,
-                fixed_width: Some(92.),
-                align_right: true,
-            },
-            sort,
-            p,
-            cx,
-        ))
-        .child(tree_header_cell(
-            TreeHeaderCell {
-                id: "da-hdr-alloc",
-                label: "Allocated",
-                col: DiskSortColumn::AllocatedSize,
-                fixed_width: Some(92.),
-                align_right: true,
-            },
-            sort,
-            p,
-            cx,
-        ))
+        .children(leading)
         .when(show_volume_cols, |el| {
             el.child(col_hdr_static("Free Space", Some(92.), true, p))
                 .child(col_hdr_static("Capacity", Some(92.), true, p))
         })
-        .child(tree_header_cell(
-            TreeHeaderCell {
-                id: "da-hdr-items",
-                label: "Items",
-                col: DiskSortColumn::ItemCount,
-                fixed_width: Some(84.),
-                align_right: true,
-            },
-            sort,
-            p,
-            cx,
-        ))
-        .child(tree_header_cell(
-            TreeHeaderCell {
-                id: "da-hdr-mod",
-                label: "Modified",
-                col: DiskSortColumn::Modified,
-                fixed_width: Some(124.),
-                align_right: true,
-            },
-            sort,
-            p,
-            cx,
-        ))
+        .children(trailing)
 }
 
 struct TreeHeaderCell {
