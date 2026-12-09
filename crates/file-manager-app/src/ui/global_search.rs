@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    file_kind_visual, format_size, format_timestamp, full_hit_input, soft_tint, solid,
+    Palette, file_kind_visual, format_size, format_timestamp, full_hit_input, soft_tint, solid,
 };
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
@@ -51,34 +51,6 @@ pub fn render_global_search_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let is_global = matches!(state.scope, SearchScope::Global);
-    let has_folder_scope = state.active_folder.is_some();
-    let result_count = state.results.len();
-    let has_query = !state.query_text.trim().is_empty();
-    let searching = state.searching;
-
-    let status_summary: SharedString = if !has_query {
-        "Syntax: ext:rs;toml  •  size:>10mb  •  dir:  •  file:  •  !exclude  •  /regex/".into()
-    } else if searching {
-        "Searching...".into()
-    } else if state.truncated {
-        format!(
-            "Showing {} of {} matches ({} ms)",
-            result_count, state.total_matches, state.elapsed_ms
-        )
-        .into()
-    } else {
-        format!("{} matches ({} ms)", result_count, state.elapsed_ms).into()
-    };
-
-    let folder_scope_label: SharedString = state
-        .active_folder
-        .as_ref()
-        .and_then(|dir| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Current Folder".to_string())
-        .into();
-
     div()
         .id("global-search-overlay")
         .absolute()
@@ -139,231 +111,16 @@ pub fn render_global_search_modal(
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
-                // Search Input Bar
+                .child(render_search_bar(state, p, cx))
+                .child(render_status_strip(state, p, cx))
                 .child(
-                    h_flex()
+                    div()
+                        .flex_1()
+                        .min_h_0()
                         .w_full()
-                        .h(px(48.))
-                        .px_3p5()
-                        .gap_2p5()
-                        .flex_shrink_0()
-                        .items_center()
-                        .bg(solid(p.bg_elevated))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            Icon::new(LucideIcon::Search)
-                                .small()
-                                .text_color(solid(p.accent_primary)),
-                        )
-                        .child(
-                            full_hit_input(
-                                "global-search-input-hit",
-                                &state.input,
-                                Input::new(&state.input)
-                                    .with_size(Size::Small)
-                                    .appearance(false),
-                            )
-                            .flex_1()
-                            .min_w_0(),
-                        )
-                        // Scope Switcher
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1()
-                                .p_0p5()
-                                .rounded(cx.theme().radius)
-                                .bg(solid(p.bg_base))
-                                .border_1()
-                                .border_color(solid(p.border_subtle))
-                                .child(
-                                    div()
-                                        .id("gs-scope-global")
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded(px(3.))
-                                        .cursor_pointer()
-                                        .text_size(px(13.))
-                                        .font_medium()
-                                        .bg(if is_global {
-                                            soft_tint(p.accent_primary, 0.16)
-                                        } else {
-                                            gpui_kit::transparent_black()
-                                        })
-                                        .text_color(if is_global {
-                                            solid(p.accent_primary)
-                                        } else {
-                                            solid(p.text_muted)
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.set_global_search_scope(SearchScope::Global, cx);
-                                        }))
-                                        .child("Everywhere"),
-                                )
-                                .when(has_folder_scope, |el| {
-                                    let active_dir = state.active_folder.clone().unwrap();
-                                    el.child(
-                                        div()
-                                            .id("gs-scope-folder")
-                                            .max_w(px(130.))
-                                            .truncate()
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded(px(3.))
-                                            .cursor_pointer()
-                                            .text_size(px(13.))
-                                            .font_medium()
-                                            .bg(if !is_global {
-                                                soft_tint(p.accent_primary, 0.16)
-                                            } else {
-                                                gpui_kit::transparent_black()
-                                            })
-                                            .text_color(if !is_global {
-                                                solid(p.accent_primary)
-                                            } else {
-                                                solid(p.text_muted)
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.set_global_search_scope(
-                                                    SearchScope::Folder(active_dir.clone()),
-                                                    cx,
-                                                );
-                                            }))
-                                            .child(folder_scope_label),
-                                    )
-                                }),
-                        )
-                        .child(
-                            Button::new("gs-close")
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(LucideIcon::X)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.close_global_search(window, cx);
-                                })),
-                        ),
+                        .bg(solid(p.bg_base))
+                        .child(render_results(state, p, cx)),
                 )
-                // Status & Engine strip
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(34.))
-                        .px_3p5()
-                        .gap_2()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_between()
-                        .bg(solid(p.bg_surface))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(13.))
-                                        .text_color(solid(p.text_muted))
-                                        .child(status_summary),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1p5()
-                                .when(has_query, |el| {
-                                    el.child(
-                                        div()
-                                            .id("gs-open-tab")
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded(cx.theme().radius)
-                                            .cursor_pointer()
-                                            .bg(solid(p.bg_elevated))
-                                            .border_1()
-                                            .border_color(solid(p.border_subtle))
-                                            .text_size(px(12.))
-                                            .font_medium()
-                                            .text_color(solid(p.text_primary))
-                                            .hover(move |s| s.bg(solid(p.bg_hover)))
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.open_global_search_in_tab(window, cx);
-                                            }))
-                                            .child("Open in Tab"),
-                                    )
-                                }),
-                        ),
-                )
-                // Virtualized Results Area
-                .child(div().flex_1().min_h_0().w_full().bg(solid(p.bg_base)).child(
-                    if !has_query {
-                        v_flex()
-                            .size_full()
-                            .items_center()
-                            .justify_center()
-                            .gap_1p5()
-                            .px_6()
-                            .child(
-                                Icon::new(LucideIcon::Search)
-                                    .large()
-                                    .text_color(solid(p.text_muted)),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(solid(p.text_primary))
-                                    .child("Instant Global File Search"),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(solid(p.text_muted))
-                                    .child("Type any filename or combine filters like ext:rs, size:>50mb, dir:, !target, or /regex/."),
-                            )
-                            .into_any_element()
-                    } else if result_count == 0 && !searching {
-                        v_flex()
-                            .size_full()
-                            .items_center()
-                            .justify_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(solid(p.text_primary))
-                                    .child("No matches found"),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(solid(p.text_muted))
-                                    .child("Try broadening your search terms or switching scope to Everywhere."),
-                            )
-                            .into_any_element()
-                    } else {
-                        uniform_list(
-                            "global-search-results-list",
-                            result_count,
-                            cx.processor(|this, range: Range<usize>, _window, cx| {
-                                render_search_result_rows(this, range, cx)
-                            }),
-                        )
-                        .track_scroll(&state.scroll_handle)
-                        .size_full()
-                        .into_any_element()
-                    },
-                ))
-                // Footer Shortcut Strip
                 .child(
                     h_flex()
                         .w_full()
@@ -383,6 +140,242 @@ pub fn render_global_search_modal(
                         ),
                 ),
         )
+}
+
+/// Query input, Everywhere / current-folder scope switch, and close button.
+fn render_search_bar(
+    state: &GlobalSearchState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let is_global = matches!(state.scope, SearchScope::Global);
+    let folder_chip = state.active_folder.clone().map(|dir| {
+        let label: SharedString = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Current Folder".to_string())
+            .into();
+        scope_chip("gs-scope-folder", !is_global, p)
+            .max_w(px(130.))
+            .truncate()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.set_global_search_scope(SearchScope::Folder(dir.clone()), cx);
+            }))
+            .child(label)
+    });
+
+    h_flex()
+        .w_full()
+        .h(px(48.))
+        .px_3p5()
+        .gap_2p5()
+        .flex_shrink_0()
+        .items_center()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            Icon::new(LucideIcon::Search)
+                .small()
+                .text_color(solid(p.accent_primary)),
+        )
+        .child(
+            full_hit_input(
+                "global-search-input-hit",
+                &state.input,
+                Input::new(&state.input)
+                    .with_size(Size::Small)
+                    .appearance(false),
+            )
+            .flex_1()
+            .min_w_0(),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .p_0p5()
+                .rounded(cx.theme().radius)
+                .bg(solid(p.bg_base))
+                .border_1()
+                .border_color(solid(p.border_subtle))
+                .child(
+                    scope_chip("gs-scope-global", is_global, p)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_global_search_scope(SearchScope::Global, cx);
+                        }))
+                        .child("Everywhere"),
+                )
+                .children(folder_chip),
+        )
+        .child(
+            Button::new("gs-close")
+                .with_size(Size::XSmall)
+                .ghost()
+                .icon(LucideIcon::X)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_global_search(window, cx);
+                })),
+        )
+}
+
+fn scope_chip(id: &'static str, active: bool, p: Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .px_2()
+        .py_0p5()
+        .rounded(px(3.))
+        .cursor_pointer()
+        .text_size(px(13.))
+        .font_medium()
+        .bg(if active {
+            soft_tint(p.accent_primary, 0.16)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .text_color(solid(if active {
+            p.accent_primary
+        } else {
+            p.text_muted
+        }))
+}
+
+/// Query syntax hint or match count, plus "Open in Tab" once a query is entered.
+fn render_status_strip(
+    state: &GlobalSearchState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let has_query = !state.query_text.trim().is_empty();
+    let status_summary: SharedString = if !has_query {
+        "Syntax: ext:rs;toml  •  size:>10mb  •  dir:  •  file:  •  !exclude  •  /regex/".into()
+    } else if state.searching {
+        "Searching...".into()
+    } else if state.truncated {
+        format!(
+            "Showing {} of {} matches ({} ms)",
+            state.results.len(),
+            state.total_matches,
+            state.elapsed_ms
+        )
+        .into()
+    } else {
+        format!("{} matches ({} ms)", state.results.len(), state.elapsed_ms).into()
+    };
+
+    h_flex()
+        .w_full()
+        .h(px(34.))
+        .px_3p5()
+        .gap_2()
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .bg(solid(p.bg_surface))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .text_color(solid(p.text_muted))
+                .child(status_summary),
+        )
+        .when(has_query, |el| {
+            el.child(
+                div()
+                    .id("gs-open-tab")
+                    .flex_shrink_0()
+                    .px_2()
+                    .py_0p5()
+                    .rounded(cx.theme().radius)
+                    .cursor_pointer()
+                    .bg(solid(p.bg_elevated))
+                    .border_1()
+                    .border_color(solid(p.border_subtle))
+                    .text_size(px(12.))
+                    .font_medium()
+                    .text_color(solid(p.text_primary))
+                    .hover(move |s| s.bg(solid(p.bg_hover)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_global_search_in_tab(window, cx);
+                    }))
+                    .child("Open in Tab"),
+            )
+        })
+}
+
+/// Syntax help before a query, "No matches" after an empty search, else the virtualized hits.
+fn render_results(
+    state: &GlobalSearchState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    let has_query = !state.query_text.trim().is_empty();
+    let result_count = state.results.len();
+    let searching = state.searching;
+    if !has_query {
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_1p5()
+            .px_6()
+            .child(
+                Icon::new(LucideIcon::Search)
+                    .large()
+                    .text_color(solid(p.text_muted)),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(solid(p.text_primary))
+                    .child("Instant Global File Search"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child("Type any filename or combine filters like ext:rs, size:>50mb, dir:, !target, or /regex/."),
+            )
+            .into_any_element()
+    } else if result_count == 0 && !searching {
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_1()
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(solid(p.text_primary))
+                    .child("No matches found"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child("Try broadening your search terms or switching scope to Everywhere."),
+            )
+            .into_any_element()
+    } else {
+        uniform_list(
+            "global-search-results-list",
+            result_count,
+            cx.processor(|this, range: Range<usize>, _window, cx| {
+                render_search_result_rows(this, range, cx)
+            }),
+        )
+        .track_scroll(&state.scroll_handle)
+        .size_full()
+        .into_any_element()
+    }
 }
 
 fn render_search_result_rows(
