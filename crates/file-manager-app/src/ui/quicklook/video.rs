@@ -1,5 +1,10 @@
 //! Video playback controls and preview body.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::{AnyElement, Bounds, Pixels};
+
 use super::*;
 
 /// Formats playback timestamps as `M:SS` or `H:MM:SS`.
@@ -146,44 +151,7 @@ pub(super) fn render_video_player_body(
                                 this.video_seek_to_position(ev.position.x, true, cx);
                             }),
                         )
-                        // Track rail + filled progress
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(4.))
-                                .rounded(px(999.))
-                                .bg(solid(p.border))
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(relative(progress))
-                                        .bg(solid(p.accent_primary)),
-                                ),
-                        )
-                        // Playhead thumb
-                        .child(
-                            div()
-                                .absolute()
-                                .top(px(6.))
-                                .left(relative(progress))
-                                .ml(px(-6.))
-                                .w(px(12.))
-                                .h(px(12.))
-                                .rounded(px(999.))
-                                .bg(solid(p.accent_primary)),
-                        )
-                        // Zero-cost bounds measurer for click & drag scrubbing
-                        .child(
-                            canvas(
-                                move |bounds, _, _| {
-                                    bounds_cell.set(Some(bounds));
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .inset_0(),
-                        ),
+                        .children(slider_track(progress, 12., bounds_cell, p)),
                 )
                 .child(
                     div()
@@ -244,41 +212,7 @@ pub(super) fn render_video_player_body(
                                         );
                                     }),
                                 )
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .h(px(4.))
-                                        .rounded(px(999.))
-                                        .bg(solid(p.border))
-                                        .overflow_hidden()
-                                        .child(
-                                            div()
-                                                .h_full()
-                                                .w(relative(vol_progress))
-                                                .bg(solid(p.accent_primary)),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(px(7.))
-                                        .left(relative(vol_progress))
-                                        .ml(px(-5.))
-                                        .w(px(10.))
-                                        .h(px(10.))
-                                        .rounded(px(999.))
-                                        .bg(solid(p.accent_primary)),
-                                )
-                                .child(
-                                    canvas(
-                                        move |bounds, _, _| {
-                                            volume_bounds_cell.set(Some(bounds));
-                                        },
-                                        |_, _, _, _| {},
-                                    )
-                                    .absolute()
-                                    .inset_0(),
-                                ),
+                                .children(slider_track(vol_progress, 10., volume_bounds_cell, p)),
                         )
                         .child(
                             div()
@@ -291,4 +225,46 @@ pub(super) fn render_video_player_body(
                         ),
                 ),
         )
+}
+
+/// Rail with filled progress, a round thumb of `thumb` px centered in a 24 px tall bar, and an
+/// invisible canvas that records the bar bounds for click and drag hit-testing.
+fn slider_track(
+    progress: f32,
+    thumb: f32,
+    bounds_cell: Rc<Cell<Option<Bounds<Pixels>>>>,
+    p: Palette,
+) -> [AnyElement; 3] {
+    [
+        div()
+            .w_full()
+            .h(px(4.))
+            .rounded(px(999.))
+            .bg(solid(p.border))
+            .overflow_hidden()
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(progress))
+                    .bg(solid(p.accent_primary)),
+            )
+            .into_any_element(),
+        div()
+            .absolute()
+            .top(px((24. - thumb) / 2.))
+            .left(relative(progress))
+            .ml(px(-thumb / 2.))
+            .w(px(thumb))
+            .h(px(thumb))
+            .rounded(px(999.))
+            .bg(solid(p.accent_primary))
+            .into_any_element(),
+        canvas(
+            move |bounds, _, _| bounds_cell.set(Some(bounds)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .into_any_element(),
+    ]
 }
