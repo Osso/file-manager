@@ -367,16 +367,11 @@ impl PaneModel {
         self.error = None;
         self.rebuild_filter();
 
-        let exact_name = self.view_mode.for_location(&self.location) == ViewMode::Columns;
         if let Some(target_name) = self.pending_select_name.take()
-            && let Some(visible_idx) = self.filtered_indices.iter().position(|&idx| {
-                let name = &self.entries[idx].name;
-                if exact_name {
-                    name == &target_name
-                } else {
-                    name.eq_ignore_ascii_case(&target_name)
-                }
-            })
+            && let Some(visible_idx) = self
+                .filtered_indices
+                .iter()
+                .position(|&idx| self.entries[idx].name == target_name)
         {
             self.selection.select_only(visible_idx);
         }
@@ -743,30 +738,32 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn columns_go_up_selects_exact_case() {
+    fn go_up_selects_the_exact_case_child_in_every_view() {
         let parent = std::env::temp_dir().join("columns-navigation");
-        let mut pane = PaneModel::new(
-            Location::local(parent.join("beta")),
-            ViewMode::Columns,
-            false,
-        );
-        assert_eq!(pane.go_up(), Some(Location::local(&parent)));
-        pane.set_presorted_entries(
-            ["Beta", "beta"]
-                .map(|name| FileEntry {
-                    name: name.into(),
-                    extension: String::new(),
-                    location: Location::local(parent.join(name)),
-                    size: None,
-                    modified_secs: 0,
-                    created_secs: 0,
-                    flags: crate::entry::EntryFlags::IS_DIR,
-                    kind: FileKind::Folder,
-                    type_label: "Folder".into(),
-                })
-                .to_vec(),
-        );
-        assert_eq!(pane.primary_selected_entry().unwrap().name, "beta");
+        for mode in [ViewMode::Columns, ViewMode::Details, ViewMode::Grid] {
+            let mut pane = PaneModel::new(Location::local(parent.join("beta")), mode, false);
+            assert_eq!(pane.go_up(), Some(Location::local(&parent)));
+            pane.set_presorted_entries(
+                ["Beta", "beta"]
+                    .map(|name| FileEntry {
+                        name: name.into(),
+                        extension: String::new(),
+                        location: Location::local(parent.join(name)),
+                        size: None,
+                        modified_secs: 0,
+                        created_secs: 0,
+                        flags: crate::entry::EntryFlags::IS_DIR,
+                        kind: FileKind::Folder,
+                        type_label: "Folder".into(),
+                    })
+                    .to_vec(),
+            );
+            assert_eq!(
+                pane.primary_selected_entry().unwrap().name,
+                "beta",
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
