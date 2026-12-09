@@ -227,7 +227,7 @@ fn find_volume_at<'a>(volumes: &'a [VolumeInfo], mount_point: &str) -> Option<&'
     volumes.iter().find(|v| v.root_path == mount_point)
 }
 
-/// Resolves real OS disk capacity `(used_bytes, total_bytes)` for `This PC` and mounted drive
+/// Resolves real OS disk capacity `(used_bytes, total_bytes)` for All Drives and mounted drive
 /// rows so top-level drive bars show real capacity usage (not a misleading `100.0%` warning),
 /// while subdirectories and files return `None` to keep showing `% of Parent`.
 pub(super) fn resolve_node_capacity(
@@ -438,7 +438,7 @@ fn render_tree_rows(
                             .text_color(solid(p.text_secondary))
                             .child(alloc_label),
                     )
-                    // Free Space & Capacity (shown when scanning This PC or a mounted volume)
+                    // Free Space & Capacity (shown when scanning All Drives or a mounted volume)
                     .when(show_volume_cols, |el| {
                         el.child(
                             div()

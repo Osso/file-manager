@@ -163,7 +163,7 @@ impl ExtInterner {
 pub struct DiskTree {
     pub nodes: Vec<FileNode>,
     pub root: NodeId,
-    /// Base filesystem path corresponding to `root`. Empty for multi-drive virtual roots (`This PC`).
+    /// Base filesystem path corresponding to `root`. Empty for multi-drive virtual roots (All Drives).
     pub root_path: PathBuf,
     pub is_virtual_multi_root: bool,
     pub total_files: u64,

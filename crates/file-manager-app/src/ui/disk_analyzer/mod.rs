@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn resolve_node_capacity_multi_root_sums_scanned_drives_and_skips_subfolders() {
-        let mut tree = DiskTree::new_root("This PC", PathBuf::new(), true);
+        let mut tree = DiskTree::new_root("All Drives", PathBuf::new(), true);
         let c_id = tree.add_node(tree.root, "/", 0, 0, 0, NodeFlags::DIR);
         let e_id = tree.add_node(tree.root, "/mnt/data", 0, 0, 0, NodeFlags::DIR);
         let users_id = tree.add_node(c_id, "home", 0, 0, 0, NodeFlags::DIR);
@@ -315,18 +315,25 @@ mod tests {
         let volumes = vec![
             sample_volume("/", 1000, 600),          // 400 GB used / 1000 GB total
             sample_volume("/mnt/data", 2000, 1200), // 800 GB used / 2000 GB total
-            sample_volume("/mnt/usb", 500, 100),    // not in tree — must not inflate This PC total
+            sample_volume("/mnt/usb", 500, 100), // not in tree — must not inflate All Drives total
         ];
         let target = DiskScanTarget::AllFixedDrives;
 
-        // `This PC` sums only the scanned drives in the tree (/ + /mnt/data = 1200 / 3000 GB).
+        // All Drives sums only the scanned drives in the tree (/ + /mnt/data = 1200 / 3000 GB).
         assert!(tree_has_volume_capacity_columns(
             Some(&target),
             &tree,
             &volumes,
         ));
         assert_eq!(
-            resolve_node_capacity(Some(&target), &tree, &volumes, tree.root, "This PC", None,),
+            resolve_node_capacity(
+                Some(&target),
+                &tree,
+                &volumes,
+                tree.root,
+                "All Drives",
+                None,
+            ),
             Some((1_200_000_000_000, 3_000_000_000_000))
         );
 

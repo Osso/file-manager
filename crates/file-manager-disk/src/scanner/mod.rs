@@ -18,7 +18,7 @@ use walk::scan_directory_parallel;
 /// Target chosen by the user for Disk Space Analyzer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiskScanTarget {
-    /// Scan all fixed local drives into a unified "This PC" root.
+    /// Scan all fixed local drives into a unified "All Drives" root.
     AllFixedDrives,
     /// Scan one mounted storage volume (`/`, `/mnt/data`, ...).
     Volume(VolumeInfo),
@@ -29,7 +29,7 @@ pub enum DiskScanTarget {
 impl DiskScanTarget {
     pub fn label(&self) -> String {
         match self {
-            Self::AllFixedDrives => "All Drives (This PC)".to_string(),
+            Self::AllFixedDrives => "All Drives".to_string(),
             Self::Volume(v) => v.display_name(),
             Self::Folder(p) => p.to_string_lossy().into_owned(),
         }

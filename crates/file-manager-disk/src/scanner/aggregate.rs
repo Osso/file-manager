@@ -67,7 +67,7 @@ where
         return Err("Scan cancelled.".to_string());
     }
 
-    let mut combined = DiskTree::new_root("This PC", PathBuf::new(), true);
+    let mut combined = DiskTree::new_root("All Drives", PathBuf::new(), true);
 
     for (drive_label, sub_tree) in scanned_results {
         let combined_root = combined.root;
