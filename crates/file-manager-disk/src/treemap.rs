@@ -154,7 +154,7 @@ impl TreemapLayout {
                 if n.removed || n.logical_size == 0 {
                     return None;
                 }
-                if !show_hidden && n.is_hidden_or_system() {
+                if !show_hidden && n.is_hidden() {
                     return None;
                 }
                 Some((cid, n.logical_size))
@@ -194,7 +194,7 @@ impl TreemapLayout {
                 && rh >= MIN_SPLIT_SIDE
                 && tree.children(cid).any(|gc| {
                     let g = &tree.nodes[gc as usize];
-                    !g.removed && g.logical_size > 0 && (show_hidden || !g.is_hidden_or_system())
+                    !g.removed && g.logical_size > 0 && (show_hidden || !g.is_hidden())
                 })
             {
                 let pad = if child_depth == 1 { 2.0 } else { 1.0 };

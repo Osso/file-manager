@@ -14,7 +14,6 @@ fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
 }
 
 pub(super) struct WalkContext<'a, F> {
-    pub(super) cluster_size: u64,
     pub(super) stay_on_dev: Option<u64>,
     pub(super) cancel: &'a Arc<AtomicBool>,
     pub(super) counters: &'a Arc<WalkCounters>,
@@ -118,7 +117,7 @@ fn collect_directory_entries<F>(
             }
         } else {
             let sz = meta.len();
-            let allocated_size = allocated_file_size(&meta, context.cluster_size, &mut flags);
+            let allocated_size = allocated_file_size(&meta, flags);
 
             context.counters.files.fetch_add(1, Ordering::Relaxed);
             context.counters.bytes.fetch_add(sz, Ordering::Relaxed);
@@ -163,16 +162,11 @@ fn entry_flags(name: &str, metadata: &std::fs::Metadata) -> NodeFlags {
     flags
 }
 
-fn allocated_file_size(meta: &std::fs::Metadata, cluster_size: u64, flags: &mut NodeFlags) -> u64 {
+/// Bytes the file occupies on disk (`st_blocks` × 512); symlinks count as zero.
+fn allocated_file_size(meta: &std::fs::Metadata, flags: NodeFlags) -> u64 {
     use std::os::unix::fs::MetadataExt;
-    let _ = cluster_size;
     if flags.contains(NodeFlags::SYMLINK) {
         return 0;
     }
-    let physical_size = meta.blocks().saturating_mul(512);
-    let logical_size = meta.len();
-    if physical_size < logical_size && logical_size > 0 {
-        *flags |= NodeFlags::SPARSE;
-    }
-    physical_size
+    meta.blocks().saturating_mul(512)
 }

@@ -10,4 +10,3 @@ description = "Arena-backed disk space tree, squarified GPU treemap layout, and 
 bitflags.workspace = true
 rayon.workspace = true
 file-manager-core = { path = "../file-manager-core" }
-libc.workspace = true

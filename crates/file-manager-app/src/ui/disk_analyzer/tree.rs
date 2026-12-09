@@ -547,7 +547,7 @@ fn render_tree_name_cell(
     let is_denied = node.is_access_denied();
     let is_symlink = node.is_symlink();
     let is_dir = node.is_dir();
-    let is_hidden = node.is_hidden_or_system();
+    let is_hidden = node.is_hidden();
     let is_multi_root = tree.is_virtual_multi_root;
     let root_id = tree.root;
     let is_single_vol_root = !is_multi_root && node_id == root_id && has_capacity;

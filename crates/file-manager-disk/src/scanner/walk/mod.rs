@@ -5,9 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::{
-    DiskScanEvent, DiskScanProgress, cluster_size_for_path, folder_display_name, scan_io_pool,
-};
+use super::{DiskScanEvent, DiskScanProgress, folder_display_name, scan_io_pool};
 use crate::tree::{DiskTree, NodeFlags, NodeId};
 
 mod unix;
@@ -89,7 +87,6 @@ pub(super) fn scan_directory_parallel<F>(
 where
     F: Fn(DiskScanEvent) + Send + Sync + 'static,
 {
-    let cluster_size = cluster_size_for_path(root_path);
     let counters = Arc::new(WalkCounters::new(root_path.to_string_lossy().into_owned()));
 
     on_event(DiskScanEvent::Progress(DiskScanProgress {
@@ -111,7 +108,6 @@ where
             }
         };
         let context = WalkContext {
-            cluster_size,
             stay_on_dev,
             cancel,
             counters: &counters,

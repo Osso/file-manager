@@ -8,16 +8,11 @@ use crate::location::Location;
 
 bitflags! {
     /// Compact metadata flags for filesystem entries.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-    pub struct EntryFlags: u16 {
-        const IS_DIR        = 1 << 0;
-        const IS_HIDDEN     = 1 << 1;
-        const IS_SYSTEM     = 1 << 2;
-        const IS_READONLY   = 1 << 3;
-        const IS_SYMLINK    = 1 << 4;
-        const IS_ARCHIVE    = 1 << 5;
-        const IS_COMPRESSED = 1 << 6;
-        const IS_CLOUD_ONLY = 1 << 7;
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+    pub struct EntryFlags: u8 {
+        const IS_DIR     = 1 << 0;
+        const IS_HIDDEN  = 1 << 1;
+        const IS_SYMLINK = 1 << 2;
     }
 }
 
@@ -59,7 +54,7 @@ impl FileEntry {
 
     #[inline]
     pub fn is_hidden(&self) -> bool {
-        self.flags.contains(EntryFlags::IS_HIDDEN) || self.flags.contains(EntryFlags::IS_SYSTEM)
+        self.flags.contains(EntryFlags::IS_HIDDEN)
     }
 
     #[inline]

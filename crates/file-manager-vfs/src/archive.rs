@@ -216,7 +216,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
             size: None,
             modified_secs: mtime,
             created_secs: mtime,
-            flags: EntryFlags::IS_DIR | EntryFlags::IS_ARCHIVE,
+            flags: EntryFlags::IS_DIR,
             kind,
             type_label,
         });
@@ -235,7 +235,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
             size: Some(raw.size),
             modified_secs: raw.modified_secs,
             created_secs: raw.modified_secs,
-            flags: EntryFlags::IS_ARCHIVE | EntryFlags::IS_READONLY,
+            flags: EntryFlags::empty(),
             kind,
             type_label,
         });

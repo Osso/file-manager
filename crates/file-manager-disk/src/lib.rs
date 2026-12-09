@@ -7,9 +7,7 @@ pub mod scanner;
 pub mod tree;
 pub mod treemap;
 
-pub use scanner::{
-    DiskScanEvent, DiskScanProgress, DiskScanTarget, cluster_size_for_path, spawn_disk_scan,
-};
+pub use scanner::{DiskScanEvent, DiskScanProgress, DiskScanTarget, spawn_disk_scan};
 pub use tree::{
     DiskSortColumn, DiskSortSpec, DiskTree, ExtInterner, ExtensionStat, FileNode, NodeFlags,
     NodeId, VisibleRow,

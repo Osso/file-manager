@@ -9,15 +9,11 @@ pub type NodeId = u32;
 
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub struct NodeFlags: u16 {
+    pub struct NodeFlags: u8 {
         const DIR           = 1 << 0;
         const HIDDEN        = 1 << 1;
-        const SYSTEM        = 1 << 2;
-        const SYMLINK       = 1 << 3;
-        const REPARSE       = 1 << 4;
-        const ACCESS_DENIED = 1 << 5;
-        const COMPRESSED    = 1 << 6;
-        const SPARSE        = 1 << 7;
+        const SYMLINK       = 1 << 2;
+        const ACCESS_DENIED = 1 << 3;
     }
 }
 
@@ -52,8 +48,8 @@ impl FileNode {
     }
 
     #[inline]
-    pub fn is_hidden_or_system(&self) -> bool {
-        self.flags.intersects(NodeFlags::HIDDEN | NodeFlags::SYSTEM)
+    pub fn is_hidden(&self) -> bool {
+        self.flags.contains(NodeFlags::HIDDEN)
     }
 
     #[inline]
@@ -63,8 +59,7 @@ impl FileNode {
 
     #[inline]
     pub fn is_symlink(&self) -> bool {
-        self.flags
-            .intersects(NodeFlags::SYMLINK | NodeFlags::REPARSE)
+        self.flags.contains(NodeFlags::SYMLINK)
     }
 
     #[inline]
@@ -444,14 +439,14 @@ impl DiskTree {
             if node.removed {
                 continue;
             }
-            if id != self.root && !show_hidden && node.is_hidden_or_system() {
+            if id != self.root && !show_hidden && node.is_hidden() {
                 continue;
             }
 
             let has_children = node.is_dir()
                 && self
                     .children(id)
-                    .any(|cid| show_hidden || !self.nodes[cid as usize].is_hidden_or_system());
+                    .any(|cid| show_hidden || !self.nodes[cid as usize].is_hidden());
             let is_expanded = has_children && expanded.contains(&id);
 
             rows.push(VisibleRow {
@@ -465,7 +460,7 @@ impl DiskTree {
             if is_expanded {
                 let mut kids: Vec<NodeId> = self
                     .children(id)
-                    .filter(|&cid| show_hidden || !self.nodes[cid as usize].is_hidden_or_system())
+                    .filter(|&cid| show_hidden || !self.nodes[cid as usize].is_hidden())
                     .collect();
                 self.sort_ids(&mut kids, sort);
                 for &cid in kids.iter().rev() {
@@ -494,7 +489,7 @@ impl DiskTree {
             if node.removed {
                 continue;
             }
-            if id != self.root && !show_hidden && node.is_hidden_or_system() {
+            if id != self.root && !show_hidden && node.is_hidden() {
                 continue;
             }
 
@@ -554,7 +549,7 @@ impl DiskTree {
             if node.removed {
                 continue;
             }
-            if id != self.root && !show_hidden && node.is_hidden_or_system() {
+            if id != self.root && !show_hidden && node.is_hidden() {
                 continue;
             }
 
@@ -624,7 +619,7 @@ impl DiskTree {
             if node.removed {
                 continue;
             }
-            if id != self.root && !show_hidden && node.is_hidden_or_system() {
+            if id != self.root && !show_hidden && node.is_hidden() {
                 continue;
             }
             if node.is_dir() {
