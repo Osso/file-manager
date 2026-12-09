@@ -84,10 +84,6 @@ impl Render for Workspace {
             .when(has_transfers, |el| {
                 el.child(render_transfer_drawer(self, cx))
             })
-            // Subtle bottom-right toast banner (lifted above transfer drawer when visible)
-            .when_some(self.toast.clone(), |el, toast| {
-                el.child(render_toast(toast, has_transfers, p, cx))
-            })
             // Floating context menu overlay
             .when_some(self.context_menu.clone(), |el, menu| {
                 el.child(render_context_menu(self, &menu, window, cx))
@@ -115,6 +111,11 @@ impl Render for Workspace {
             // Highest-priority Conflict Resolution modal
             .when_some(self.conflict_queue.front(), |el, prompt| {
                 el.child(render_conflict_modal(self, prompt, cx))
+            })
+            // Bottom-right toast, above every overlay so errors raised inside a modal are seen
+            // (lifted above the transfer drawer when it is visible)
+            .when_some(self.toast.clone(), |el, toast| {
+                el.child(render_toast(toast, has_transfers, p, cx))
             })
     }
 }
