@@ -573,16 +573,20 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
     Ok(())
 }
 
+/// Removes the source of a move once its copy is complete. On failure the destination holds
+/// the full copy and the source may be partly removed; the message says so.
 fn remove_source_after_move(src: &Path) -> Result<(), WorkerStop> {
-    if src.is_dir() {
-        fs::remove_dir_all(src).map_err(|e| {
-            WorkerStop::Failed(format!("Failed cleaning source \"{}\": {e}", src.display()))
-        })
+    let removed = if src.is_dir() {
+        fs::remove_dir_all(src)
     } else {
-        fs::remove_file(src).map_err(|e| {
-            WorkerStop::Failed(format!("Failed cleaning source \"{}\": {e}", src.display()))
-        })
-    }
+        fs::remove_file(src)
+    };
+    removed.map_err(|e| {
+        WorkerStop::Failed(format!(
+            "Copied \"{}\" to the destination, but removing the original failed (it may be partly removed): {e}",
+            src.display()
+        ))
+    })
 }
 
 fn estimate_totals(paths: &[PathBuf]) -> (u64, u64) {
