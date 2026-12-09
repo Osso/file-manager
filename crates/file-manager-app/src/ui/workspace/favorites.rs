@@ -46,10 +46,19 @@ impl Workspace {
         self.focus_handle.focus(window, cx);
     }
 
-    pub(super) fn focus_filter(&self, side: PaneSide, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.active_tab() {
-            let input = tab.pane_ui(side).filter_input.clone();
+    /// Shows the filter box and focuses it.
+    pub(super) fn focus_filter(
+        &mut self,
+        side: PaneSide,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(tab) = self.active_tab_mut() {
+            let ui = tab.pane_ui_mut(side);
+            ui.filter_open = true;
+            let input = ui.filter_input.clone();
             input.update(cx, |s, cx| s.focus(window, cx));
+            cx.notify();
         }
     }
 }

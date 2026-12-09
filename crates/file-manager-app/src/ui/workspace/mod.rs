@@ -406,6 +406,8 @@ pub struct PaneUiState {
     pub crumb_last_path: RefCell<String>,
     pub address_input: Entity<InputState>,
     pub filter_input: Entity<InputState>,
+    /// The filter box is shown after `/` until it loses focus while empty.
+    pub filter_open: bool,
     pub editing_address: bool,
     /// Directory names offered by the last ambiguous Tab completion in the address bar.
     pub address_candidates: Vec<String>,

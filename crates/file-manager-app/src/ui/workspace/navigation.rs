@@ -38,11 +38,15 @@ impl Workspace {
         let sub_filter = cx.subscribe_in(
             &filter_input,
             window,
-            move |this, state, event: &InputEvent, _window, cx| {
-                if matches!(event, InputEvent::Change) {
+            move |this, state, event: &InputEvent, _window, cx| match event {
+                InputEvent::Change => {
                     let val = state.read(cx).value().to_string();
                     this.update_pane_filter(tab_id, side, val, cx);
                 }
+                InputEvent::Blur if state.read(cx).value().is_empty() => {
+                    this.close_pane_filter(tab_id, side, cx);
+                }
+                _ => {}
             },
         );
 
@@ -54,6 +58,7 @@ impl Workspace {
             crumb_last_path: RefCell::new(String::new()),
             address_input,
             filter_input,
+            filter_open: false,
             editing_address: false,
             address_candidates: Vec::new(),
             address_suggestion: None,
@@ -461,6 +466,7 @@ impl Workspace {
             s.focus(window, cx);
             s.select_all(window, cx);
         });
+        scroll_to_path_end(input, window, cx);
         cx.notify();
     }
 
@@ -579,6 +585,7 @@ impl Workspace {
         let tab_id = tab.model.id;
         let input = tab.pane_ui(side).address_input.clone();
         input.update(cx, |s, cx| s.set_value(text, window, cx));
+        scroll_to_path_end(input, window, cx);
         window.dispatch_action(Box::new(MoveToEnd), cx);
         // `set_value` emits no Change event, so refresh the suggestion here.
         self.refresh_address_suggestion(tab_id, side, cx);
@@ -642,10 +649,18 @@ impl Workspace {
         };
         tab.model.pane_mut(side).quick_filter.clear();
         tab.model.pane_mut(side).rebuild_filter();
-        tab.pane_ui_mut(side)
-            .filter_input
+        let ui = tab.pane_ui_mut(side);
+        ui.filter_open = false;
+        ui.filter_input
             .update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
+    }
+
+    fn close_pane_filter(&mut self, tab_id: Uuid, side: PaneSide, cx: &mut Context<Self>) {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
+            tab.pane_ui_mut(side).filter_open = false;
+            cx.notify();
+        }
     }
 
     pub fn set_pane_view_mode(&mut self, side: PaneSide, mode: ViewMode, cx: &mut Context<Self>) {
@@ -781,4 +796,16 @@ pub(super) fn compute_breadcrumb_scroll_offset(curr_x: f32, max_x: f32, dx: f32)
     }
     let next_x = (curr_x + dx).clamp(-max_x, 0.0);
     (next_x, next_x <= -max_x + 0.5)
+}
+
+/// `set_value` scrolls a long value back to its start, and a select-all does not follow the
+/// caret. In a narrow address bar this hides the last folders, which matter most, so scroll the
+/// view to the end. The input clamps the offset to the text width it measured in its last
+/// layout, which is the old text's width on this frame, so the scroll is repeated on the next.
+fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut gpui_kit::App) {
+    let end = gpui_kit::point(px(-1_000_000.), px(0.));
+    input.update(cx, |s, cx| s.set_scroll_offset(end, cx));
+    window.on_next_frame(move |_, cx| {
+        input.update(cx, |s, cx| s.set_scroll_offset(end, cx));
+    });
 }

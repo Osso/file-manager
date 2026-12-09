@@ -361,66 +361,72 @@ pub fn render_pane(
                 // Breadcrumbs / Editable Address Input
                 .child(address_bar)
                 // Inline quick filter input (borderless inside single outer container)
-                .when(!is_special_view, |el| {
-                    el.child(
-                        h_flex()
-                            .w(px(186.))
-                            .h(px(ADDRESS_BAR_HEIGHT))
-                            .px_2()
-                            .gap_1()
-                            .flex_shrink_0()
-                            .items_center()
-                            .rounded(px(RADIUS_ROW))
-                            .bg(p.input_bg())
-                            .border_1()
-                            .border_color(if filter_non_empty {
-                                solid(p.accent_primary)
-                            } else {
-                                p.border_cut()
-                            })
-                            .child(
-                                Icon::new(LucideIcon::Search)
-                                    .xsmall()
-                                    .text_color(solid(p.text_muted)),
-                            )
-                            .child(
-                                full_hit_input(
-                                    (side_tag, 103usize),
-                                    &pane_ui.filter_input,
-                                    Input::new(&pane_ui.filter_input)
-                                        .with_size(Size::XSmall)
-                                        .appearance(false),
+                // Hidden until `/` (always shown in the Open/Save picker) so the path bar
+                // keeps its width in narrow and split panes.
+                .when(
+                    !is_special_view
+                        && (pane_ui.filter_open || filter_non_empty || ws.file_picker.is_some()),
+                    |el| {
+                        el.child(
+                            h_flex()
+                                .w(px(186.))
+                                .h(px(ADDRESS_BAR_HEIGHT))
+                                .px_2()
+                                .gap_1()
+                                .flex_shrink_0()
+                                .items_center()
+                                .rounded(px(RADIUS_ROW))
+                                .bg(p.input_bg())
+                                .border_1()
+                                .border_color(if filter_non_empty {
+                                    solid(p.accent_primary)
+                                } else {
+                                    p.border_cut()
+                                })
+                                .child(
+                                    Icon::new(LucideIcon::Search)
+                                        .xsmall()
+                                        .text_color(solid(p.text_muted)),
                                 )
-                                .flex_1()
-                                .min_w_0(),
-                            )
-                            .when(filter_non_empty, |inner| {
-                                inner.child(
-                                    div()
-                                        .id((side_tag, 104usize))
-                                        .w(px(16.))
-                                        .h(px(16.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(px(3.))
-                                        .cursor_pointer()
-                                        .text_color(solid(p.text_muted))
-                                        .hover(move |s| {
-                                            s.bg(solid(p.bg_hover))
-                                                .text_color(solid(p.text_primary))
-                                        })
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, _, window, cx| {
-                                                this.clear_pane_filter(side, window, cx);
-                                            }),
-                                        )
-                                        .child(Icon::new(LucideIcon::X).xsmall()),
+                                .child(
+                                    full_hit_input(
+                                        (side_tag, 103usize),
+                                        &pane_ui.filter_input,
+                                        Input::new(&pane_ui.filter_input)
+                                            .with_size(Size::XSmall)
+                                            .appearance(false),
+                                    )
+                                    .flex_1()
+                                    .min_w_0(),
                                 )
-                            }),
-                    )
-                })
+                                .when(filter_non_empty, |inner| {
+                                    inner.child(
+                                        div()
+                                            .id((side_tag, 104usize))
+                                            .w(px(16.))
+                                            .h(px(16.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(3.))
+                                            .cursor_pointer()
+                                            .text_color(solid(p.text_muted))
+                                            .hover(move |s| {
+                                                s.bg(solid(p.bg_hover))
+                                                    .text_color(solid(p.text_primary))
+                                            })
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(move |this, _, window, cx| {
+                                                    this.clear_pane_filter(side, window, cx);
+                                                }),
+                                            )
+                                            .child(Icon::new(LucideIcon::X).xsmall()),
+                                    )
+                                }),
+                        )
+                    },
+                )
                 // View mode segmented buttons & Hidden files toggle
                 .when(!is_special_view, |el| {
                     el.child(

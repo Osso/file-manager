@@ -46,7 +46,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Right` / `Enter` | Enter the selected directory or open the selected file |
 | `Left` / `Backspace` | Go to the parent directory and select the previous directory |
 | Type a prefix | Jump to a matching name |
-| `/` | Focus the folder filter |
+| `/` | Show and focus the folder filter. The filter box stays hidden until then, so the path bar keeps its width; it hides again when it loses focus while empty, or on Escape. The Open/Save picker always shows it. |
 | `Space` | Toggle QuickLook |
 
 Other workspace shortcuts:
