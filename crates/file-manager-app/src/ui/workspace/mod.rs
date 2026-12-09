@@ -45,9 +45,10 @@ use std::time::{Duration, Instant};
 
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
-    DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, InterfaceSize, KnownFolder,
-    KnownFolderKind, Location, SavedPaneState, SearchScope, SidebarSection, SizeUnit, SortColumn,
-    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry, sort_entries,
+    DetailsDisplayRow, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle, InterfaceSize,
+    KnownFolder, KnownFolderKind, Location, SavedPaneState, SearchScope, SidebarSection, SizeUnit,
+    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry,
+    sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -77,9 +78,10 @@ use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::{
     Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Global,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection,
-    Pixels, Point, RenderImage, ScrollEvent, ScrollHandle, ScrollStrategy, SharedString,
-    Subscription, UniformListScrollHandle, Window, WindowBounds,
+    KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, RenderImage, ScrollEvent,
+    ScrollHandle, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
+    WindowBounds,
     component::{
         Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -340,6 +342,10 @@ pub struct TransferJobState {
 /// UI-bound state for a single explorer pane.
 pub struct PaneUiState {
     pub scroll_handle: UniformListScrollHandle,
+    /// Virtual list of the grouped Grid (group headers are shorter than tile rows, so it cannot
+    /// be a uniform list) and the rows it was last laid out with.
+    pub grouped_grid: ListState,
+    pub grouped_grid_rows: RefCell<Rc<Vec<GridDisplayRow>>>,
     columns: columns::ColumnsState,
     pub crumb_scroll: ScrollHandle,
     pub crumb_pin_end: Cell<bool>,

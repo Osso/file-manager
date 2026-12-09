@@ -52,6 +52,8 @@ impl Workspace {
 
         PaneUiState {
             scroll_handle: UniformListScrollHandle::new(),
+            grouped_grid: ListState::new(0, ListAlignment::Top, px(400.)),
+            grouped_grid_rows: RefCell::default(),
             columns: columns::ColumnsState::default(),
             crumb_scroll: ScrollHandle::new(),
             crumb_pin_end: Cell::new(true),

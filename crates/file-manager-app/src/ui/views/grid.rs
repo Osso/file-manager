@@ -1,7 +1,11 @@
 //! Virtualized thumbnail grid and tiles.
 
+use std::rc::Rc;
+
 use super::*;
+use crate::ui::workspace::PaneUiState;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{ListOffset, list};
 
 /// Renders a virtualized Grid of flat tiles with freedesktop thumbnails.
 pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -20,11 +24,6 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         .map(|path| path.to_path_buf());
     let cols = ws.grid_view_columns();
     let group_by = model.group_by;
-    let grouped_rows = if group_by != GroupBy::None {
-        Some(model.build_grid_display_rows(cols))
-    } else {
-        None
-    };
     let row_count = total.div_ceil(cols);
     let list_id = "grid-list";
 
@@ -51,65 +50,8 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         .child(if total == 0 {
             render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
                 .into_any_element()
-        } else if let Some(grouped) = grouped_rows {
-            let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
-            let row_h = ws.grid_row_height();
-            let icon_dimensions = grid_icon_dimensions(tile_size);
-
-            v_flex()
-                .id((list_id, 99usize))
-                .size_full()
-                .overflow_y_scroll()
-                .py_1()
-                .children(grouped.into_iter().take(240).enumerate().map(
-                    |(g_idx, grow)| match grow {
-                        GridDisplayRow::GroupHeader { label, count } => {
-                            let header_text: SharedString =
-                                format!("{} ({})", label.to_uppercase(), count).into();
-                            h_flex()
-                                .id((list_id, 10_000 + g_idx))
-                                .w_full()
-                                .h(px(28.))
-                                .px_3()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_size(px(11.))
-                                        .font_semibold()
-                                        .text_color(solid(p.accent_primary))
-                                        .child(header_text),
-                                )
-                                .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
-                                .into_any_element()
-                        }
-                        GridDisplayRow::Entries(vis_indices) => {
-                            let pad_count = cols.saturating_sub(vis_indices.len());
-                            h_flex()
-                                .w_full()
-                                .h(px(row_h))
-                                .px_3()
-                                .py_1p5()
-                                .gap_2()
-                                .items_center()
-                                .children(vis_indices.into_iter().filter_map(|vis_idx| {
-                                    let entry = model.visible_entry(vis_idx)?.clone();
-                                    let selected_val = model.selection.contains(vis_idx);
-                                    Some(render_grouped_grid_tile(
-                                        ws,
-                                        vis_idx,
-                                        &entry,
-                                        selected_val,
-                                        icon_dimensions,
-                                        cx,
-                                    ))
-                                }))
-                                .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
-                                .into_any_element()
-                        }
-                    },
-                ))
+        } else if group_by != GroupBy::None {
+            render_grouped_grid(ws, pane_ui, model.build_grid_display_rows(cols), cx)
                 .into_any_element()
         } else {
             div()
@@ -140,6 +82,100 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
                 .into_any_element()
         })
         .into_any_element()
+}
+
+/// Grouped Grid: group header rows and tile rows in a virtual list.
+fn render_grouped_grid(
+    ws: &Workspace,
+    pane_ui: &PaneUiState,
+    rows: Vec<GridDisplayRow>,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let row_h = ws.grid_row_height();
+    let state = pane_ui.grouped_grid.clone();
+    let rows = Rc::new(rows);
+    if **pane_ui.grouped_grid_rows.borrow() != *rows {
+        // New rows need measuring; keep the scroll position, as the uniform lists do.
+        let top = state.logical_scroll_top();
+        state.reset_with_uniform_height(rows.len(), px(row_h));
+        state.scroll_to(ListOffset {
+            item_ix: top.item_ix.min(rows.len().saturating_sub(1)),
+            offset_in_item: top.offset_in_item,
+        });
+        *pane_ui.grouped_grid_rows.borrow_mut() = rows.clone();
+    }
+    let cols = ws.grid_view_columns();
+    let icon_dimensions =
+        grid_icon_dimensions(f32::from(ws.settings.grid_item_size.clamp(80, 180)));
+    list(
+        state,
+        cx.processor(move |this, ix: usize, _window, cx| {
+            render_grouped_grid_row(this, &rows[ix], ix, cols, row_h, icon_dimensions, cx)
+        }),
+    )
+    .size_full()
+    .py_1()
+}
+
+fn render_grouped_grid_row(
+    ws: &Workspace,
+    row: &GridDisplayRow,
+    ix: usize,
+    cols: usize,
+    row_h: f32,
+    icon_dimensions: GridIconDimensions,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    let p = ws.palette();
+    match row {
+        GridDisplayRow::GroupHeader { label, count } => {
+            let header_text: SharedString = format!("{} ({count})", label.to_uppercase()).into();
+            h_flex()
+                .id(("grid-group-header", ix))
+                .w_full()
+                .h(px(28.))
+                .px_3()
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(11.))
+                        .font_semibold()
+                        .text_color(solid(p.accent_primary))
+                        .child(header_text),
+                )
+                .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
+                .into_any_element()
+        }
+        GridDisplayRow::Entries(vis_indices) => {
+            let Some(model) = ws.active_tab().map(|t| &t.model.pane) else {
+                return div().into_any_element();
+            };
+            let pad_count = cols.saturating_sub(vis_indices.len());
+            h_flex()
+                .w_full()
+                .h(px(row_h))
+                .px_3()
+                .py_1p5()
+                .gap_2()
+                .items_center()
+                .children(vis_indices.iter().filter_map(|&vis_idx| {
+                    let entry = model.visible_entry(vis_idx)?.clone();
+                    let selected = model.selection.contains(vis_idx);
+                    Some(render_grouped_grid_tile(
+                        ws,
+                        vis_idx,
+                        &entry,
+                        selected,
+                        icon_dimensions,
+                        cx,
+                    ))
+                }))
+                .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
+                .into_any_element()
+        }
+    }
 }
 
 fn render_grid_rows(

@@ -111,6 +111,23 @@ impl TabUiState {
         let pane = &self.model.pane;
         let view_mode = pane.view_mode.for_location(&pane.location);
         let row = pane.list_row_of(view_mode, idx, grid_cols);
-        self.ui.scroll_handle.scroll_to_item(row, strategy);
+        if view_mode == ViewMode::Grid && pane.group_by != GroupBy::None {
+            reveal_list_row(&self.ui.grouped_grid, row);
+        } else {
+            self.ui.scroll_handle.scroll_to_item(row, strategy);
+        }
+    }
+}
+
+/// Scrolls `row` into view: minimally when it was laid out recently, otherwise to the top
+/// (the heights of never-measured rows are unknown).
+fn reveal_list_row(list: &ListState, row: usize) {
+    if list.bounds_for_item(row).is_some() {
+        list.scroll_to_reveal_item(row);
+    } else {
+        list.scroll_to(ListOffset {
+            item_ix: row,
+            offset_in_item: px(0.),
+        });
     }
 }
