@@ -375,9 +375,9 @@ mod tests {
     #[test]
     fn reorders_pinned_folders() {
         let mut s = AppSettings::default();
-        let a = PathBuf::from(r"C:\Alpha");
-        let b = PathBuf::from(r"C:\Beta");
-        let c = PathBuf::from(r"C:\Gamma");
+        let a = PathBuf::from("/data/Alpha");
+        let b = PathBuf::from("/data/Beta");
+        let c = PathBuf::from("/data/Gamma");
         s.pin_folder(a.clone());
         s.pin_folder(b.clone());
         s.pin_folder(c.clone());

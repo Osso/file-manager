@@ -691,11 +691,14 @@ mod tests {
     fn pane_history_works() {
         let mut tab = TabModel::new(Location::Trash, ViewMode::Details, false);
 
-        assert!(tab.pane.navigate_to(Location::local(r"X:\Projects")));
+        assert!(tab.pane.navigate_to(Location::local("/data/Projects")));
         assert!(tab.pane.can_go_back());
         assert_eq!(tab.pane.go_back(), Some(Location::Trash));
         assert!(tab.pane.can_go_forward());
-        assert_eq!(tab.pane.go_forward(), Some(Location::local(r"X:\Projects")));
+        assert_eq!(
+            tab.pane.go_forward(),
+            Some(Location::local("/data/Projects"))
+        );
     }
 
     #[test]
@@ -770,13 +773,13 @@ mod tests {
     fn handles_100k_entries_sort_filter_and_select_all_fast() {
         use crate::entry::{EntryFlags, FileKind, SortColumn};
 
-        let mut pane = PaneModel::new(Location::local(r"X:\BigDir"), ViewMode::Details, true);
+        let mut pane = PaneModel::new(Location::local("/data/BigDir"), ViewMode::Details, true);
         let entries: Vec<FileEntry> = (0..100_000usize)
             .map(|i| FileEntry {
                 name: format!("asset_{:06}.png", 99_999 - i),
                 extension: "png".to_string(),
                 location: Location::Local(std::path::PathBuf::from(format!(
-                    r"X:\BigDir\asset_{:06}.png",
+                    "/data/BigDir/asset_{:06}.png",
                     99_999 - i
                 ))),
                 size: Some((i as u64 + 1) * 64),
