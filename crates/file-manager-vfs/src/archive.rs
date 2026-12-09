@@ -164,33 +164,22 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
     let mut files: Vec<(String, ArchiveRawEntry)> = Vec::new();
 
     for entry in &all {
-        let rel = if prefix.is_empty() {
-            entry.inner_path.as_str()
-        } else if let Some(rest) = entry.inner_path.strip_prefix(&prefix) {
-            match rest.strip_prefix('/') {
-                Some(r) if !r.is_empty() => r,
-                _ => continue,
-            }
-        } else {
+        let Some(rel) = child_relative_path(&entry.inner_path, &prefix) else {
             continue;
         };
-
-        if let Some((dir_name, _rest)) = rel.split_once('/') {
-            if !dir_name.is_empty() {
-                let slot = folders.entry(dir_name.to_string()).or_insert(0);
-                if entry.modified_secs > *slot {
-                    *slot = entry.modified_secs;
-                }
+        // An entry below a subfolder only marks that subfolder; folders take the newest mtime.
+        let folder = match rel.split_once('/') {
+            Some((dir_name, _)) => Some(dir_name),
+            None if entry.is_dir => Some(rel),
+            None => None,
+        };
+        match folder {
+            Some(name) if !name.is_empty() => {
+                let slot = folders.entry(name.to_string()).or_insert(0);
+                *slot = (*slot).max(entry.modified_secs);
             }
-        } else if entry.is_dir {
-            if !rel.is_empty() {
-                let slot = folders.entry(rel.to_string()).or_insert(0);
-                if entry.modified_secs > *slot {
-                    *slot = entry.modified_secs;
-                }
-            }
-        } else if !rel.is_empty() {
-            files.push((rel.to_string(), entry.clone()));
+            Some(_) => {}
+            None => files.push((rel.to_string(), entry.clone())),
         }
     }
 
@@ -237,6 +226,17 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
     Ok(out)
 }
 
+/// `inner` relative to the archive folder `prefix` ("" for the root); `None` when `inner` is not
+/// strictly below `prefix`.
+fn child_relative_path<'a>(inner: &'a str, prefix: &str) -> Option<&'a str> {
+    let rel = if prefix.is_empty() {
+        inner
+    } else {
+        inner.strip_prefix(prefix)?.strip_prefix('/')?
+    };
+    (!rel.is_empty()).then_some(rel)
+}
+
 /// Reads up to `max_bytes` from a single file inside an archive for instant Columns/QuickLook previews.
 pub fn read_archive_entry_bytes(
     archive_path: &Path,
@@ -257,20 +257,16 @@ pub fn read_archive_entry_bytes(
             let mut zip = zip::ZipArchive::new(file)
                 .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
             let pw = cached_archive_password(archive_path);
-            let mut target_idx = None;
-            for i in 0..zip.len() {
-                if let Ok(raw) = zip.by_index_raw(i)
-                    && normalize_archive_inner(raw.name()) == target
-                {
-                    if raw.is_dir() {
-                        return Err("Selected archive entry is a directory.".to_string());
-                    }
-                    target_idx = Some(i);
-                    break;
+            let found = (0..zip.len()).find_map(|i| {
+                let raw = zip.by_index_raw(i).ok()?;
+                (normalize_archive_inner(raw.name()) == target).then(|| (i, raw.is_dir()))
+            });
+            let i = match found {
+                Some((_, true)) => {
+                    return Err("Selected archive entry is a directory.".to_string());
                 }
-            }
-            let Some(i) = target_idx else {
-                return Err(format!("Entry \"{target}\" not found in ZIP archive."));
+                Some((i, false)) => i,
+                None => return Err(format!("Entry \"{target}\" not found in ZIP archive.")),
             };
             let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
             read_bounded(&mut entry, max_bytes)
