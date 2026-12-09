@@ -180,10 +180,13 @@ impl AppEventContext {
                 .is_none_or(|(p, _)| p != parent);
             if needs_new {
                 let ext_tx = self.tx.clone();
-                if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+                match DirectoryWatcher::start(parent.to_path_buf(), move |_| {
                     let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
                 }) {
-                    *self.extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
+                    Ok(w) => {
+                        *self.extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
+                    }
+                    Err(err) => eprintln!("{err}"),
                 }
             }
         }

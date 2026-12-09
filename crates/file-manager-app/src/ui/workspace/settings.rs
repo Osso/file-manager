@@ -169,7 +169,14 @@ impl Workspace {
 
     pub fn open_config_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dir = AppSettings::config_dir();
-        let _ = std::fs::create_dir_all(&dir);
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            self.show_toast(
+                format!("Failed to create {}: {err}", dir.display()),
+                ToastKind::Error,
+                cx,
+            );
+            return;
+        }
         self.close_modal(cx);
         self.open_new_tab(Location::local(dir), window, cx);
     }

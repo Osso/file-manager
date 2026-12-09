@@ -205,24 +205,30 @@ fn start_config_watchers(
     // so editing `config.toml` or running pywal/matugen updates every open window live.
     let mut config_watchers: Vec<DirectoryWatcher> = Vec::new();
     let config_dir = AppSettings::config_dir();
-    let _ = std::fs::create_dir_all(&config_dir);
+    if let Err(err) = std::fs::create_dir_all(&config_dir) {
+        eprintln!("Failed to create {}: {err}", config_dir.display());
+    }
     let cfg_tx = app_ev_tx.clone();
-    if let Ok(w) = DirectoryWatcher::start(config_dir.clone(), move |_| {
+    match DirectoryWatcher::start(config_dir.clone(), move |_| {
         if !is_recent_self_save(CONFIG_SELF_SAVE_WINDOW_MS) {
             let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
         }
     }) {
-        config_watchers.push(w);
+        Ok(w) => config_watchers.push(w),
+        Err(err) => eprintln!("{err}"),
     }
     let themes_dir = AppSettings::themes_dir();
     let mut themes_dir_watched = false;
     if themes_dir.is_dir() {
         let theme_tx = app_ev_tx.clone();
-        if let Ok(w) = DirectoryWatcher::start(themes_dir.clone(), move |_| {
+        match DirectoryWatcher::start(themes_dir.clone(), move |_| {
             let _ = theme_tx.unbounded_send(AppEvent::ConfigFileChanged);
         }) {
-            config_watchers.push(w);
-            themes_dir_watched = true;
+            Ok(w) => {
+                config_watchers.push(w);
+                themes_dir_watched = true;
+            }
+            Err(err) => eprintln!("{err}"),
         }
     }
     let extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>> =
@@ -234,10 +240,11 @@ fn start_config_watchers(
         && parent.is_dir()
     {
         let ext_tx = app_ev_tx.clone();
-        if let Ok(w) = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+        match DirectoryWatcher::start(parent.to_path_buf(), move |_| {
             let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
         }) {
-            *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
+            Ok(w) => *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w)),
+            Err(err) => eprintln!("{err}"),
         }
     }
     let last_config_stamps: Rc<RefCell<ConfigFileStamps>> = Rc::new(RefCell::new((

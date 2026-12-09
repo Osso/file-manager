@@ -135,15 +135,17 @@ impl Workspace {
         let Some(dir) = dir_opt else {
             return;
         };
-        if dir.is_dir()
-            && let Ok(watcher) = DirectoryWatcher::start(dir, move |ev| {
-                let _ = tx.unbounded_send(BgEvent::DirectoryChanged {
-                    tab_id,
-                    directory: ev.directory,
-                });
-            })
-        {
-            ui.watcher = Some(watcher);
+        if !dir.is_dir() {
+            return;
+        }
+        match DirectoryWatcher::start(dir, move |ev| {
+            let _ = tx.unbounded_send(BgEvent::DirectoryChanged {
+                tab_id,
+                directory: ev.directory,
+            });
+        }) {
+            Ok(watcher) => ui.watcher = Some(watcher),
+            Err(err) => eprintln!("{err}"),
         }
     }
 }
