@@ -156,7 +156,7 @@ pub(super) fn render_pdf_preview_body(
                             div()
                                 .min_w(px(110.))
                                 .text_center()
-                                .font_family("Consolas")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .text_size(px(12.5))
                                 .text_color(solid(if loading_page.is_some() {
                                     p.accent_primary
@@ -206,7 +206,7 @@ pub(super) fn render_pdf_preview_body(
                             div()
                                 .w(px(44.))
                                 .text_center()
-                                .font_family("Consolas")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .text_size(px(12.))
                                 .text_color(solid(p.text_secondary))
                                 .child(zoom_label),

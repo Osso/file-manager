@@ -202,7 +202,7 @@ pub(super) fn render_preview_body(
                 .overflow_y_scrollbar()
                 .p_3()
                 .bg(solid(p.bg_base))
-                .font_family("Consolas")
+                .font_family(cx.theme().mono_font_family.clone())
                 .children(lines.iter().map(|line| {
                     let ln: SharedString = format!("{:>4}", line.line_number).into();
                     let styled =

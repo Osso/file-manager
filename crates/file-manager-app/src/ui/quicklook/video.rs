@@ -125,7 +125,7 @@ pub(super) fn render_video_player_body(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .font_family("Consolas")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_size(px(12.5))
                         .text_color(solid(p.text_secondary))
                         .child(pos_label),
@@ -188,7 +188,7 @@ pub(super) fn render_video_player_body(
                 .child(
                     div()
                         .flex_shrink_0()
-                        .font_family("Consolas")
+                        .font_family(cx.theme().mono_font_family.clone())
                         .text_size(px(12.5))
                         .text_color(solid(p.text_muted))
                         .child(dur_label),
@@ -284,7 +284,7 @@ pub(super) fn render_video_player_body(
                             div()
                                 .w(px(30.))
                                 .text_right()
-                                .font_family("Consolas")
+                                .font_family(cx.theme().mono_font_family.clone())
                                 .text_size(px(11.5))
                                 .text_color(solid(p.text_muted))
                                 .child(vol_label),

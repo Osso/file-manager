@@ -116,7 +116,7 @@ pub(super) fn render_inline_preview(
             .bg(solid(p.bg_surface))
             .border_1()
             .border_color(solid(p.border_subtle))
-            .font_family("Consolas")
+            .font_family(cx.theme().mono_font_family.clone())
             .children(lines.iter().take(9).map(|line| {
                 div()
                     .w_full()
