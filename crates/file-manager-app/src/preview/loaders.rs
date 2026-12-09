@@ -142,15 +142,18 @@ pub fn load_archive_entry_preview_blocking(
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
 
-    if is_raster_extension(&ext)
-        && let Some(payload) = load_archive_image(&archive_path, &inner_path, &ext)
-    {
-        return payload;
+    if is_raster_extension(&ext) {
+        return match read_archive_document(&archive_path, &inner_path) {
+            Ok(bytes) => decode_archive_image(&bytes, &ext),
+            Err(payload) => payload,
+        };
     }
-    if ext == "pdf"
-        && let Some(payload) = load_archive_pdf(&archive_path, &inner_path)
-    {
-        return payload;
+    if ext == "pdf" {
+        return match read_archive_document(&archive_path, &inner_path) {
+            Ok(bytes) => decode_pdf_page_from_bytes(&bytes, 0)
+                .unwrap_or_else(|reason| PreviewPayload::Unsupported { reason }),
+            Err(payload) => payload,
+        };
     }
     if let Some(payload) = load_archive_text(&archive_path, &inner_path, &ext, palette) {
         return payload;
@@ -178,17 +181,22 @@ fn load_archive_folder_summary(archive_path: &Path, inner_path: &str) -> Preview
     }
 }
 
-fn load_archive_image(archive_path: &Path, inner_path: &str, ext: &str) -> Option<PreviewPayload> {
+/// Reads a whole image or PDF entry: a read error (including a password request) or an entry
+/// over `ARCHIVE_DOCUMENT_MAX_BYTES` is the preview's reason.
+fn read_archive_document(archive_path: &Path, inner_path: &str) -> Result<Vec<u8>, PreviewPayload> {
     match file_manager_vfs::archive::read_archive_entry_bytes(
         archive_path,
         inner_path,
         ARCHIVE_DOCUMENT_MAX_BYTES,
     ) {
-        Ok((bytes, false)) => Some(decode_archive_image(&bytes, ext)),
-        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
-            Some(PreviewPayload::Unsupported { reason: err })
-        }
-        _ => None,
+        Ok((bytes, false)) => Ok(bytes),
+        Ok((_, true)) => Err(PreviewPayload::Unsupported {
+            reason: format!(
+                "Larger than {} MB — extract to preview.",
+                ARCHIVE_DOCUMENT_MAX_BYTES / (1024 * 1024)
+            ),
+        }),
+        Err(reason) => Err(PreviewPayload::Unsupported { reason }),
     }
 }
 
@@ -217,23 +225,6 @@ fn decode_archive_image(bytes: &[u8], ext: &str) -> PreviewPayload {
     }
 }
 
-fn load_archive_pdf(archive_path: &Path, inner_path: &str) -> Option<PreviewPayload> {
-    match file_manager_vfs::archive::read_archive_entry_bytes(
-        archive_path,
-        inner_path,
-        ARCHIVE_DOCUMENT_MAX_BYTES,
-    ) {
-        Ok((bytes, false)) => Some(match decode_pdf_page_from_bytes(&bytes, 0) {
-            Ok(payload) => payload,
-            Err(reason) => PreviewPayload::Unsupported { reason },
-        }),
-        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
-            Some(PreviewPayload::Unsupported { reason: err })
-        }
-        _ => None,
-    }
-}
-
 fn load_archive_text(
     archive_path: &Path,
     inner_path: &str,
@@ -246,10 +237,7 @@ fn load_archive_text(
         TEXT_PREVIEW_MAX_BYTES,
     ) {
         Ok(result) => result,
-        Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
-            return Some(PreviewPayload::Unsupported { reason: err });
-        }
-        Err(_) => return None,
+        Err(reason) => return Some(PreviewPayload::Unsupported { reason }),
     };
     if bytes.contains(&0) {
         return None;

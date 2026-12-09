@@ -178,6 +178,38 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_archive_entry_previews_as_its_read_error() {
+        let root = std::env::temp_dir().join(format!("fm_bad_entry_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let notes = root.join("notes.txt");
+        std::fs::write(&notes, "hello archive ".repeat(40)).unwrap();
+        let zip = root.join("notes.zip");
+        file_manager_vfs::archive::compress_to_zip(std::slice::from_ref(&notes), &zip).unwrap();
+        let mut bytes = std::fs::read(&zip).unwrap();
+        // The entry data follows its name in the local header.
+        let data = bytes.windows(9).position(|w| w == b"notes.txt").unwrap() + 9;
+        bytes[data + 2] ^= 0xff;
+        std::fs::write(&zip, &bytes).unwrap();
+        let palette =
+            crate::theme::resolve_palette(ThemePreset::FilesDark, AccentPreset::FilesBlue, true);
+
+        let payload = load_archive_entry_preview_blocking(
+            zip,
+            "notes.txt".to_string(),
+            FileKind::Document,
+            palette,
+        );
+        let PreviewPayload::Unsupported { reason } = payload else {
+            panic!("the damaged entry was not reported");
+        };
+        assert!(
+            reason.starts_with("Failed reading archive entry"),
+            "{reason}"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn decodes_multi_frame_gif_with_preserved_animation_frames() {
         let mut encoded = Vec::new();
         {
