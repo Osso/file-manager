@@ -5,8 +5,8 @@ use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::selection::{MarqueeRect, compute_marquee_hits};
-use super::transfers::filter_effective_transfer_sources;
 use super::transfers::path_lines;
+use super::transfers::{drop_kind, filter_effective_transfer_sources};
 use super::*;
 
 #[test]
@@ -99,11 +99,14 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
 
 #[test]
 fn ignores_dropping_items_back_into_same_directory_or_self() {
-    let desktop = PathBuf::from("/home/demo/Desktop");
+    let desktop = std::env::temp_dir().join(format!("fm-drop-test-{}", std::process::id()));
     let file = desktop.join("notes.txt");
     let folder = desktop.join("Projects");
     let subfolder = folder.join("Sub");
     let sibling_prefix = desktop.join("Projects2");
+    std::fs::create_dir_all(&subfolder).unwrap();
+    std::fs::create_dir_all(&sibling_prefix).unwrap();
+    std::fs::write(&file, b"n").unwrap();
 
     // Same-folder drop is a no-op.
     assert!(!is_valid_internal_drop_target(
@@ -137,8 +140,15 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
     // Copy (Ctrl+C -> Ctrl+V) inside the same folder still duplicates.
     assert_eq!(
         filter_effective_transfer_sources(TransferKind::Copy, vec![file.clone()], &desktop, false,),
-        vec![file]
+        vec![file.clone()]
     );
+    // Within one filesystem a drop moves; onto another (here /proc) it copies.
+    assert_eq!(drop_kind(&file, &folder).unwrap(), TransferKind::Move);
+    assert_eq!(
+        drop_kind(&file, Path::new("/proc/self")).unwrap(),
+        TransferKind::Copy
+    );
+    std::fs::remove_dir_all(&desktop).unwrap();
 }
 
 #[test]

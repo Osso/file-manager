@@ -63,10 +63,20 @@ impl Workspace {
         if sources.is_empty() || !dest_dir.is_dir() {
             return;
         }
-        let kind = if force_copy || !same_volume(&sources[0], &dest_dir) {
+        let kind = if force_copy {
             TransferKind::Copy
         } else {
-            TransferKind::Move
+            match drop_kind(&sources[0], &dest_dir) {
+                Ok(kind) => kind,
+                Err(err) => {
+                    self.show_toast(
+                        format!("Cannot read \"{}\": {err}", sources[0].display()),
+                        ToastKind::Error,
+                        cx,
+                    );
+                    return;
+                }
+            }
         };
         let effective = filter_effective_transfer_sources(kind, sources, &dest_dir, true);
         if effective.is_empty() {
@@ -319,15 +329,16 @@ impl Workspace {
     }
 }
 
-fn same_volume(a: &Path, b: &Path) -> bool {
-    use std::path::Component;
-    match (a.components().next(), b.components().next()) {
-        (Some(Component::Prefix(pa)), Some(Component::Prefix(pb))) => pa
-            .as_os_str()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&pb.as_os_str().to_string_lossy()),
-        _ => true,
-    }
+/// What dropping `src` into `dest_dir` does: a move within one filesystem, a copy onto another
+/// (a USB stick, another partition), like Nautilus.
+pub(super) fn drop_kind(src: &Path, dest_dir: &Path) -> std::io::Result<TransferKind> {
+    use std::os::unix::fs::MetadataExt;
+    let same_fs = src.symlink_metadata()?.dev() == dest_dir.metadata()?.dev();
+    Ok(if same_fs {
+        TransferKind::Move
+    } else {
+        TransferKind::Copy
+    })
 }
 
 pub(super) fn filter_effective_transfer_sources(
@@ -359,10 +370,9 @@ pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bo
     if sources.is_empty() {
         return false;
     }
-    let kind = if !same_volume(&sources[0], dest_dir) {
-        TransferKind::Copy
-    } else {
-        TransferKind::Move
+    // An unreadable source or target gets no highlight; dropping it reports the error.
+    let Ok(kind) = drop_kind(&sources[0], dest_dir) else {
+        return false;
     };
     !filter_effective_transfer_sources(kind, sources.to_vec(), dest_dir, true).is_empty()
 }
