@@ -216,7 +216,7 @@ pub fn resolve_palette(theme: ThemePreset, accent: AccentPreset, system_is_dark:
     let accent_active = accent.active_hex_for(is_dark);
     let accent_fg = accent.text_on_accent_hex_for(is_dark);
 
-    let mut palette = match (theme, is_dark) {
+    match (theme, is_dark) {
         // Obsidian Dark (Neutral Carbon Black) flat surface palette
         (ThemePreset::ObsidianDark, _) => Palette {
             is_dark: true,
@@ -350,9 +350,7 @@ pub fn resolve_palette(theme: ThemePreset, accent: AccentPreset, system_is_dark:
             danger_active: 0x8d1d12,
             danger_fg: 0xffffff,
         },
-    };
-    let _ = &mut palette;
-    palette
+    }
 }
 
 /// Resolves the active `Palette` from `AppSettings`, an optional external `theme_file` mode
