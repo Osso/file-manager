@@ -64,16 +64,21 @@ pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
     if target == old_path {
         return Ok(target);
     }
-    if target.exists()
-        && !old_path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(trimmed))
-    {
+    if target.symlink_metadata().is_ok() && !is_same_file(old_path, &target) {
         return Err(format!("An item named \"{trimmed}\" already exists."));
     }
     std::fs::rename(old_path, &target)
         .map_err(|e| format!("Failed to rename to \"{trimmed}\": {e}"))?;
     Ok(target)
+}
+
+/// True when both paths name the same inode, as a case-only rename does on vfat or exfat.
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.symlink_metadata(), b.symlink_metadata()) {
+        (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+        _ => false,
+    }
 }
 
 /// Validates a filename: no path separator and no control characters.
@@ -91,6 +96,25 @@ pub fn validate_entry_name(name: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_refuses_to_overwrite_a_case_variant() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_vfs_case_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), b"lower").unwrap();
+        std::fs::write(root.join("A.txt"), b"upper").unwrap();
+
+        let err = rename_item(&root.join("a.txt"), "A.txt").unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read(root.join("A.txt")).unwrap(), b"upper");
+        assert_eq!(std::fs::read(root.join("a.txt")).unwrap(), b"lower");
+
+        let renamed = rename_item(&root.join("a.txt"), "b.txt").unwrap();
+        assert_eq!(std::fs::read(renamed).unwrap(), b"lower");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn creates_renames_and_lists_local_entries() {
