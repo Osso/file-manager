@@ -18,7 +18,7 @@ use gpui_kit::{
     px, uniform_list,
 };
 
-use crate::theme::{Palette, full_hit_input, soft_tint, solid};
+use crate::theme::{Palette, count_noun, full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -139,7 +139,7 @@ fn render_header(total: usize, p: Palette, cx: &mut Context<Workspace>) -> impl 
                         .text_sm()
                         .font_semibold()
                         .text_color(solid(p.text_primary))
-                        .child(format!("Bulk Rename ({total} items)")),
+                        .child(format!("Bulk Rename ({})", count_noun(total, "item"))),
                 ),
         )
         .child(

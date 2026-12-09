@@ -752,6 +752,15 @@ pub fn format_size(bytes: u64, unit: SizeUnit) -> String {
     }
 }
 
+/// `"1 item"`, `"3 items"`: a count followed by the singular or plural noun.
+pub fn count_noun(count: usize, noun: &str) -> String {
+    if count == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{count} {noun}s")
+    }
+}
+
 static LOCAL_UTC_OFFSET_SECS: LazyLock<i64> =
     LazyLock::new(|| i64::from(chrono::Local::now().offset().local_minus_utc()));
 
@@ -782,4 +791,16 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = y + i64::from(m <= 2);
     (year, m as u32, d as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::count_noun;
+
+    #[test]
+    fn count_noun_uses_singular_only_for_one() {
+        assert_eq!(count_noun(0, "item"), "0 items");
+        assert_eq!(count_noun(1, "item"), "1 item");
+        assert_eq!(count_noun(2, "folder"), "2 folders");
+    }
 }

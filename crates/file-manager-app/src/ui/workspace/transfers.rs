@@ -1,6 +1,7 @@
 //! Clipboard, transfer operations, conflicts, and undo history.
 
 use super::*;
+use crate::theme::count_noun;
 
 impl Workspace {
     pub fn is_path_cut(&self, path: &Path) -> bool {
@@ -24,11 +25,7 @@ impl Workspace {
                     self.cut_paths.extend(paths.iter().cloned());
                 }
                 let verb = if is_cut { "Cut" } else { "Copied" };
-                let msg = if paths.len() == 1 {
-                    format!("{verb} 1 item to clipboard")
-                } else {
-                    format!("{verb} {} items to clipboard", paths.len())
-                };
+                let msg = format!("{verb} {} to clipboard", count_noun(paths.len(), "item"));
                 self.show_toast(msg, ToastKind::Success, window, cx);
             }
             Err(err) => self.show_toast(err, ToastKind::Error, window, cx),

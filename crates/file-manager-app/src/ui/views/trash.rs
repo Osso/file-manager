@@ -1,5 +1,6 @@
 //! Trash view.
 
+use crate::theme::count_noun;
 use file_manager_platform::EmptyTrashProgress;
 
 use super::*;
@@ -18,10 +19,8 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         "Loading trashed items...".into()
     } else if count == 0 {
         format!("{title} is empty").into()
-    } else if count == 1 {
-        "1 item in Trash".into()
     } else {
-        format!("{count} items in Trash").into()
+        format!("{} in Trash", count_noun(count, "item")).into()
     };
 
     v_flex()

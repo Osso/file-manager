@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{Palette, format_size, soft_tint, solid};
+use crate::theme::{Palette, count_noun, format_size, soft_tint, solid};
 use gpui_kit::component::ActiveTheme as _;
 
 #[allow(clippy::too_many_arguments)]
@@ -158,7 +158,10 @@ pub(super) fn render_inline_preview(
                     .text_size(px(13.))
                     .text_color(solid(p.text_secondary))
                     .child(format!(
-                        "{total_items} items ({folders} dirs, {files} files • {})",
+                        "{} ({}, {} • {})",
+                        count_noun(*total_items, "item"),
+                        count_noun(*folders, "dir"),
+                        count_noun(*files, "file"),
                         format_size(*immediate_bytes, unit)
                     )),
             )

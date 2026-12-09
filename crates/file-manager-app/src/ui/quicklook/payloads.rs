@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::preview::HighlightedLine;
+use crate::theme::count_noun;
 use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn preview_badge(
@@ -77,7 +78,13 @@ pub(super) fn preview_badge(
                 folders,
                 files,
                 ..
-            } => format!("{total_items} items ({folders} folders, {files} files)").into(),
+            } => format!(
+                "{} ({}, {})",
+                count_noun(*total_items, "item"),
+                count_noun(*folders, "folder"),
+                count_noun(*files, "file")
+            )
+            .into(),
             PreviewPayload::ShellThumbnail { subtitle, .. } => subtitle.clone().into(),
             _ => entry.type_label.clone().into(),
         }
@@ -321,14 +328,16 @@ fn render_folder_summary(
                 .text_sm()
                 .font_semibold()
                 .text_color(solid(p.text_primary))
-                .child(format!("{total_items} immediate items")),
+                .child(format!("Contains {}", count_noun(total_items, "item"))),
         )
         .child(
             div()
                 .text_xs()
                 .text_color(solid(p.text_secondary))
                 .child(format!(
-                    "{folders} folders  •  {files} files ({})",
+                    "{}  •  {} ({})",
+                    count_noun(folders, "folder"),
+                    count_noun(files, "file"),
                     format_size(immediate_bytes, unit)
                 )),
         )

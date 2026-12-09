@@ -11,7 +11,9 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{Palette, format_size, full_hit_input, path_tooltip, soft_tint, solid};
+use crate::theme::{
+    Palette, count_noun, format_size, full_hit_input, path_tooltip, soft_tint, solid,
+};
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,
@@ -76,15 +78,20 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
             } else if selected_count > 0 {
                 if selected_bytes > 0 {
                     format!(
-                        "{total_visible} items  •  {selected_count} selected ({})",
+                        "{}  •  {selected_count} selected ({})",
+                        count_noun(total_visible, "item"),
                         format_size(selected_bytes, unit)
                     )
                     .into()
                 } else {
-                    format!("{total_visible} items  •  {selected_count} selected").into()
+                    format!(
+                        "{}  •  {selected_count} selected",
+                        count_noun(total_visible, "item")
+                    )
+                    .into()
                 }
             } else {
-                format!("{total_visible} items").into()
+                count_noun(total_visible, "item").into()
             };
 
             let has_err = model.error.is_some();
