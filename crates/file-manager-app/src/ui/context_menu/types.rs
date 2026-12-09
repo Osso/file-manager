@@ -47,6 +47,52 @@ pub(super) enum MenuIcon {
     Kit(IconName),
 }
 
+impl From<LucideIcon> for MenuIcon {
+    fn from(icon: LucideIcon) -> Self {
+        Self::Lucide(icon)
+    }
+}
+
+impl From<IconName> for MenuIcon {
+    fn from(icon: IconName) -> Self {
+        Self::Kit(icon)
+    }
+}
+
+impl MenuRow {
+    /// A plain item with no shortcut hint; chain `shortcut` or `danger` to change that.
+    pub(super) fn item(
+        id: &'static str,
+        label: impl Into<SharedString>,
+        icon: impl Into<MenuIcon>,
+        action: MenuAction,
+    ) -> Self {
+        Self::Item {
+            id,
+            label: label.into(),
+            shortcut: None,
+            icon: icon.into(),
+            danger: false,
+            action,
+        }
+    }
+
+    pub(super) fn shortcut(mut self, keys: &'static str) -> Self {
+        if let Self::Item { shortcut, .. } = &mut self {
+            *shortcut = Some(keys);
+        }
+        self
+    }
+
+    /// Renders the item in the error color, for destructive actions.
+    pub(super) fn danger(mut self) -> Self {
+        if let Self::Item { danger, .. } = &mut self {
+            *danger = true;
+        }
+        self
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum MenuAction {
     OpenEntry(Location, bool),

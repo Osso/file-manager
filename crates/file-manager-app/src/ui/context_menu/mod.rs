@@ -42,14 +42,12 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
         ContextMenuTarget::KnownFolder(folder) => build_known_folder_rows(ws, folder),
         ContextMenuTarget::Volume(vol) => build_volume_rows(ws, vol),
         ContextMenuTarget::SidebarSection(section) => build_sidebar_section_rows(ws, section),
-        ContextMenuTarget::SidebarBackground => vec![MenuRow::Item {
-            id: "ctx-sb-bg-customize",
-            label: "Customize Sidebar...".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::OpenSidebarSettings,
-        }],
+        ContextMenuTarget::SidebarBackground => vec![MenuRow::item(
+            "ctx-sb-bg-customize",
+            "Customize Sidebar...",
+            LucideIcon::Settings,
+            MenuAction::OpenSidebarSettings,
+        )],
         ContextMenuTarget::DiskNode {
             node_id,
             path,
@@ -60,77 +58,63 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
         } => {
             let mut rows = Vec::new();
             if path.is_some() {
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-reveal",
-                    label: "Open in File Manager".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::FolderOpen),
-                    danger: false,
-                    action: MenuAction::DiskRevealInFileManager(*node_id),
-                });
+                rows.push(MenuRow::item(
+                    "ctx-da-reveal",
+                    "Open in File Manager",
+                    LucideIcon::FolderOpen,
+                    MenuAction::DiskRevealInFileManager(*node_id),
+                ));
                 if !*is_dir {
-                    rows.push(MenuRow::Item {
-                        id: "ctx-da-open",
-                        label: "Open File".into(),
-                        shortcut: None,
-                        icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
-                        danger: false,
-                        action: MenuAction::DiskOpenItem(*node_id),
-                    });
+                    rows.push(MenuRow::item(
+                        "ctx-da-open",
+                        "Open File",
+                        LucideIcon::ExternalLink,
+                        MenuAction::DiskOpenItem(*node_id),
+                    ));
                     if let Some(local_path) = path {
-                        rows.push(MenuRow::Item {
-                            id: "ctx-da-open-with",
-                            label: "Open With...".into(),
-                            shortcut: None,
-                            icon: MenuIcon::Lucide(LucideIcon::LayoutGrid),
-                            danger: false,
-                            action: MenuAction::OpenWith(local_path.clone()),
-                        });
+                        rows.push(MenuRow::item(
+                            "ctx-da-open-with",
+                            "Open With...",
+                            LucideIcon::LayoutGrid,
+                            MenuAction::OpenWith(local_path.clone()),
+                        ));
                     }
                 }
             }
             if *can_zoom_in {
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-zoom-in",
-                    label: "Zoom In Treemap".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::LayoutGrid),
-                    danger: false,
-                    action: MenuAction::DiskZoomIn(*node_id),
-                });
+                rows.push(MenuRow::item(
+                    "ctx-da-zoom-in",
+                    "Zoom In Treemap",
+                    LucideIcon::LayoutGrid,
+                    MenuAction::DiskZoomIn(*node_id),
+                ));
             }
             if *can_zoom_out {
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-zoom-out",
-                    label: "Zoom Out Treemap".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::ArrowUp),
-                    danger: false,
-                    action: MenuAction::DiskZoomOut,
-                });
+                rows.push(MenuRow::item(
+                    "ctx-da-zoom-out",
+                    "Zoom Out Treemap",
+                    LucideIcon::ArrowUp,
+                    MenuAction::DiskZoomOut,
+                ));
             }
             if *is_dir && let Some(dir_path) = path {
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-scan-folder",
-                    label: "Scan This Folder Only".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::HardDrive),
-                    danger: false,
-                    action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(dir_path.clone())),
-                });
+                rows.push(MenuRow::item(
+                    "ctx-da-scan-folder",
+                    "Scan This Folder Only",
+                    LucideIcon::HardDrive,
+                    MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(dir_path.clone())),
+                ));
             }
             if let Some(local_path) = path {
                 if !rows.is_empty() {
                     rows.push(MenuRow::Separator);
                 }
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-copy-path",
-                    label: "Copy Path".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Copy),
-                    danger: false,
-                    action: MenuAction::CopyPath(local_path.display().to_string()),
-                });
+                rows.push(MenuRow::item(
+                    "ctx-da-copy-path",
+                    "Copy Path",
+                    LucideIcon::Copy,
+                    MenuAction::CopyPath(local_path.display().to_string()),
+                ));
                 let term_dir = if *is_dir {
                     local_path.clone()
                 } else {
@@ -139,43 +123,43 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                         .map(std::path::Path::to_path_buf)
                         .unwrap_or_else(|| local_path.clone())
                 };
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-terminal",
-                    label: "Open Terminal Here".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Terminal),
-                    danger: false,
-                    action: MenuAction::OpenTerminal(term_dir),
-                });
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-reveal",
-                    label: "Reveal in File Manager".into(),
-                    shortcut: None,
-                    icon: MenuIcon::Lucide(LucideIcon::Folder),
-                    danger: false,
-                    action: MenuAction::RevealInFileManager(local_path.clone()),
-                });
+                rows.push(MenuRow::item(
+                    "ctx-da-terminal",
+                    "Open Terminal Here",
+                    LucideIcon::Terminal,
+                    MenuAction::OpenTerminal(term_dir),
+                ));
+                rows.push(MenuRow::item(
+                    "ctx-da-reveal",
+                    "Reveal in File Manager",
+                    LucideIcon::Folder,
+                    MenuAction::RevealInFileManager(local_path.clone()),
+                ));
             }
             if *can_delete {
                 if !rows.is_empty() {
                     rows.push(MenuRow::Separator);
                 }
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-trash",
-                    label: "Move to Trash".into(),
-                    shortcut: Some("Del"),
-                    icon: MenuIcon::Kit(IconName::Delete),
-                    danger: true,
-                    action: MenuAction::DiskPromptTrash(*node_id),
-                });
-                rows.push(MenuRow::Item {
-                    id: "ctx-da-perm-delete",
-                    label: "Delete Permanently...".into(),
-                    shortcut: Some("Shift+Del"),
-                    icon: MenuIcon::Lucide(LucideIcon::TriangleAlert),
-                    danger: true,
-                    action: MenuAction::DiskPromptPermanentDelete(*node_id),
-                });
+                rows.push(
+                    MenuRow::item(
+                        "ctx-da-trash",
+                        "Move to Trash",
+                        IconName::Delete,
+                        MenuAction::DiskPromptTrash(*node_id),
+                    )
+                    .shortcut("Del")
+                    .danger(),
+                );
+                rows.push(
+                    MenuRow::item(
+                        "ctx-da-perm-delete",
+                        "Delete Permanently...",
+                        LucideIcon::TriangleAlert,
+                        MenuAction::DiskPromptPermanentDelete(*node_id),
+                    )
+                    .shortcut("Shift+Del")
+                    .danger(),
+                );
             }
             rows
         }

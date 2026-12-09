@@ -4,120 +4,97 @@ use super::*;
 
 pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> Vec<MenuRow> {
     let loc = Location::local(&folder.path);
-    let mut rows = vec![MenuRow::Item {
-        id: "ctx-qa-open",
-        label: "Open".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::FolderOpen),
-        danger: false,
-        action: MenuAction::OpenEntry(loc.clone(), true),
-    }];
+    let mut rows = vec![MenuRow::item(
+        "ctx-qa-open",
+        "Open",
+        LucideIcon::FolderOpen,
+        MenuAction::OpenEntry(loc.clone(), true),
+    )];
     if ws.settings.show_tabs {
-        rows.push(MenuRow::Item {
-            id: "ctx-qa-tab",
-            label: "Open in New Tab".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Plus),
-            danger: false,
-            action: MenuAction::OpenNewTab(loc.clone()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-qa-tab",
+            "Open in New Tab",
+            LucideIcon::Plus,
+            MenuAction::OpenNewTab(loc.clone()),
+        ));
     }
     rows.extend([
         MenuRow::Separator,
-        MenuRow::Item {
-            id: "ctx-qa-analyze",
-            label: "Analyze Folder Space".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::HardDrive),
-            danger: false,
-            action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(folder.path.clone())),
-        },
-        MenuRow::Item {
-            id: "ctx-qa-copy-path",
-            label: "Copy Path".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Copy),
-            danger: false,
-            action: MenuAction::CopyPath(folder.path.display().to_string()),
-        },
-        MenuRow::Item {
-            id: "ctx-qa-terminal",
-            label: "Open Terminal Here".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Terminal),
-            danger: false,
-            action: MenuAction::OpenTerminal(folder.path.clone()),
-        },
+        MenuRow::item(
+            "ctx-qa-analyze",
+            "Analyze Folder Space",
+            LucideIcon::HardDrive,
+            MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(folder.path.clone())),
+        ),
+        MenuRow::item(
+            "ctx-qa-copy-path",
+            "Copy Path",
+            LucideIcon::Copy,
+            MenuAction::CopyPath(folder.path.display().to_string()),
+        ),
+        MenuRow::item(
+            "ctx-qa-terminal",
+            "Open Terminal Here",
+            LucideIcon::Terminal,
+            MenuAction::OpenTerminal(folder.path.clone()),
+        ),
         MenuRow::Separator,
-        MenuRow::Item {
-            id: "ctx-qa-hide",
-            label: "Remove from Quick Access".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::EyeOff),
-            danger: true,
-            action: MenuAction::HideQuickAccess(folder.kind),
-        },
-        MenuRow::Item {
-            id: "ctx-qa-customize",
-            label: "Customize Sidebar...".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::OpenSidebarSettings,
-        },
+        MenuRow::item(
+            "ctx-qa-hide",
+            "Remove from Quick Access",
+            LucideIcon::EyeOff,
+            MenuAction::HideQuickAccess(folder.kind),
+        )
+        .danger(),
+        MenuRow::item(
+            "ctx-qa-customize",
+            "Customize Sidebar...",
+            LucideIcon::Settings,
+            MenuAction::OpenSidebarSettings,
+        ),
     ]);
     rows
 }
 
 pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow> {
     let loc = Location::local(&vol.root_path);
-    let mut rows = vec![MenuRow::Item {
-        id: "ctx-vol-open",
-        label: "Open Drive".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::HardDrive),
-        danger: false,
-        action: MenuAction::OpenEntry(loc.clone(), true),
-    }];
+    let mut rows = vec![MenuRow::item(
+        "ctx-vol-open",
+        "Open Drive",
+        LucideIcon::HardDrive,
+        MenuAction::OpenEntry(loc.clone(), true),
+    )];
     if ws.settings.show_tabs {
-        rows.push(MenuRow::Item {
-            id: "ctx-vol-tab",
-            label: "Open in New Tab".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Plus),
-            danger: false,
-            action: MenuAction::OpenNewTab(loc.clone()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-vol-tab",
+            "Open in New Tab",
+            LucideIcon::Plus,
+            MenuAction::OpenNewTab(loc.clone()),
+        ));
     }
     rows.extend([
         MenuRow::Separator,
-        MenuRow::Item {
-            id: "ctx-vol-analyze",
-            label: "Analyze Disk Space".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::HardDrive),
-            danger: false,
-            action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Volume(vol.clone())),
-        },
-        MenuRow::Item {
-            id: "ctx-vol-terminal",
-            label: "Open Terminal Here".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Terminal),
-            danger: false,
-            action: MenuAction::OpenTerminal(vol.root_path.clone()),
-        },
+        MenuRow::item(
+            "ctx-vol-analyze",
+            "Analyze Disk Space",
+            LucideIcon::HardDrive,
+            MenuAction::AnalyzeDiskTarget(DiskScanTarget::Volume(vol.clone())),
+        ),
+        MenuRow::item(
+            "ctx-vol-terminal",
+            "Open Terminal Here",
+            LucideIcon::Terminal,
+            MenuAction::OpenTerminal(vol.root_path.clone()),
+        ),
     ]);
     rows.extend([
         MenuRow::Separator,
-        MenuRow::Item {
-            id: "ctx-vol-customize",
-            label: "Customize Sidebar...".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::OpenSidebarSettings,
-        },
+        MenuRow::item(
+            "ctx-vol-customize",
+            "Customize Sidebar...",
+            LucideIcon::Settings,
+            MenuAction::OpenSidebarSettings,
+        ),
     ]);
     rows
 }
@@ -125,38 +102,32 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
 pub(super) fn build_sidebar_section_rows(ws: &Workspace, section: &SidebarSection) -> Vec<MenuRow> {
     let collapsed = ws.settings.is_sidebar_section_collapsed(*section);
     vec![
-        MenuRow::Item {
-            id: "ctx-sb-toggle-collapse",
-            label: if collapsed {
-                format!("Expand {}", section.label()).into()
+        MenuRow::item(
+            "ctx-sb-toggle-collapse",
+            if collapsed {
+                format!("Expand {}", section.label())
             } else {
-                format!("Collapse {}", section.label()).into()
+                format!("Collapse {}", section.label())
             },
-            shortcut: None,
-            icon: MenuIcon::Lucide(if collapsed {
+            if collapsed {
                 LucideIcon::ChevronDown
             } else {
                 LucideIcon::ChevronRight
-            }),
-            danger: false,
-            action: MenuAction::ToggleSidebarSectionCollapsed(*section),
-        },
-        MenuRow::Item {
-            id: "ctx-sb-hide-sec",
-            label: format!("Hide {}", section.label()).into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::EyeOff),
-            danger: false,
-            action: MenuAction::HideSidebarSection(*section),
-        },
+            },
+            MenuAction::ToggleSidebarSectionCollapsed(*section),
+        ),
+        MenuRow::item(
+            "ctx-sb-hide-sec",
+            format!("Hide {}", section.label()),
+            LucideIcon::EyeOff,
+            MenuAction::HideSidebarSection(*section),
+        ),
         MenuRow::Separator,
-        MenuRow::Item {
-            id: "ctx-sb-customize",
-            label: "Customize Sidebar...".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::OpenSidebarSettings,
-        },
+        MenuRow::item(
+            "ctx-sb-customize",
+            "Customize Sidebar...",
+            LucideIcon::Settings,
+            MenuAction::OpenSidebarSettings,
+        ),
     ]
 }

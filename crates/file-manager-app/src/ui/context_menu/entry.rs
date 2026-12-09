@@ -10,42 +10,42 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
             .location
             .as_local_path()
             .is_some_and(file_manager_vfs::archive::is_supported_archive);
-    rows.push(MenuRow::Item {
-        id: "ctx-open",
-        label: if is_archive_file {
-            "Browse Archive".into()
-        } else {
-            "Open".into()
-        },
-        shortcut: Some("Enter"),
-        icon: MenuIcon::Lucide(if is_archive_file {
-            LucideIcon::FileArchive
-        } else if is_dir {
-            LucideIcon::FolderOpen
-        } else {
-            LucideIcon::ExternalLink
-        }),
-        danger: false,
-        action: MenuAction::OpenEntry(entry.location.clone(), is_dir),
-    });
+    rows.push(
+        MenuRow::item(
+            "ctx-open",
+            if is_archive_file {
+                "Browse Archive"
+            } else {
+                "Open"
+            },
+            if is_archive_file {
+                LucideIcon::FileArchive
+            } else if is_dir {
+                LucideIcon::FolderOpen
+            } else {
+                LucideIcon::ExternalLink
+            },
+            MenuAction::OpenEntry(entry.location.clone(), is_dir),
+        )
+        .shortcut("Enter"),
+    );
     if !is_dir && let Some(local_path) = entry.location.as_local_path() {
-        rows.push(MenuRow::Item {
-            id: "ctx-open-with",
-            label: "Open With...".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::LayoutGrid),
-            danger: false,
-            action: MenuAction::OpenWith(local_path.to_path_buf()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-open-with",
+            "Open With...",
+            LucideIcon::LayoutGrid,
+            MenuAction::OpenWith(local_path.to_path_buf()),
+        ));
     }
-    rows.push(MenuRow::Item {
-        id: "ctx-quicklook",
-        label: "QuickLook Preview".into(),
-        shortcut: Some("Space"),
-        icon: MenuIcon::Lucide(LucideIcon::Eye),
-        danger: false,
-        action: MenuAction::QuickLook,
-    });
+    rows.push(
+        MenuRow::item(
+            "ctx-quicklook",
+            "QuickLook Preview",
+            LucideIcon::Eye,
+            MenuAction::QuickLook,
+        )
+        .shortcut("Space"),
+    );
 
     if is_dir || is_archive_file {
         let nav_target = if is_archive_file && let Some(path) = entry.location.as_local_path() {
@@ -54,14 +54,12 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
             entry.location.clone()
         };
         if ws.settings.show_tabs {
-            rows.push(MenuRow::Item {
-                id: "ctx-open-tab",
-                label: "Open in New Tab".into(),
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Plus),
-                danger: false,
-                action: MenuAction::OpenNewTab(nav_target.clone()),
-            });
+            rows.push(MenuRow::item(
+                "ctx-open-tab",
+                "Open in New Tab",
+                LucideIcon::Plus,
+                MenuAction::OpenNewTab(nav_target.clone()),
+            ));
         }
     }
 
@@ -73,22 +71,18 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
     } = &entry.location
     {
         rows.push(MenuRow::Separator);
-        rows.push(MenuRow::Item {
-            id: "ctx-arch-extract",
-            label: "Extract Item(s)".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Download),
-            danger: false,
-            action: MenuAction::ExtractArchiveSelection(archive_path.clone(), inner_path.clone()),
-        });
-        rows.push(MenuRow::Item {
-            id: "ctx-arch-copy-path",
-            label: "Copy Path".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Link),
-            danger: false,
-            action: MenuAction::CopyPath(entry.location.display_path()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-arch-extract",
+            "Extract Item(s)",
+            LucideIcon::Download,
+            MenuAction::ExtractArchiveSelection(archive_path.clone(), inner_path.clone()),
+        ));
+        rows.push(MenuRow::item(
+            "ctx-arch-copy-path",
+            "Copy Path",
+            LucideIcon::Link,
+            MenuAction::CopyPath(entry.location.display_path()),
+        ));
     }
     rows
 }
@@ -128,89 +122,81 @@ fn append_custom_script_rows(
         rows.push(MenuRow::Separator);
         for script in matching_scripts {
             let label: SharedString = format!("Script: {}", script.name).into();
-            rows.push(MenuRow::Item {
-                id: "ctx-custom-script",
+            rows.push(MenuRow::item(
+                "ctx-custom-script",
                 label,
-                shortcut: None,
-                icon: MenuIcon::Lucide(LucideIcon::Terminal),
-                danger: false,
-                action: MenuAction::RunCustomScript(
+                LucideIcon::Terminal,
+                MenuAction::RunCustomScript(
                     Box::new(script),
                     script_cwd.clone(),
                     selected_paths.to_vec(),
                 ),
-            });
+            ));
         }
     }
 }
 
 fn append_reveal_row(rows: &mut Vec<MenuRow>, path_buf: PathBuf) {
     rows.push(MenuRow::Separator);
-    rows.push(MenuRow::Item {
-        id: "ctx-reveal",
-        label: "Reveal in File Manager".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::Folder),
-        danger: false,
-        action: MenuAction::RevealInFileManager(path_buf),
-    });
+    rows.push(MenuRow::item(
+        "ctx-reveal",
+        "Reveal in File Manager",
+        LucideIcon::Folder,
+        MenuAction::RevealInFileManager(path_buf),
+    ));
 }
 
 fn append_delete_rows(rows: &mut Vec<MenuRow>) {
     rows.push(MenuRow::Separator);
-    rows.push(MenuRow::Item {
-        id: "ctx-trash",
-        label: "Move to Trash".into(),
-        shortcut: Some("Del"),
-        icon: MenuIcon::Kit(IconName::Delete),
-        danger: true,
-        action: MenuAction::TrashSelected,
-    });
-    rows.push(MenuRow::Item {
-        id: "ctx-perm-del",
-        label: "Delete Permanently...".into(),
-        shortcut: Some("Shift+Del"),
-        icon: MenuIcon::Kit(IconName::Delete),
-        danger: true,
-        action: MenuAction::PermanentDeleteSelected,
-    });
+    rows.push(
+        MenuRow::item(
+            "ctx-trash",
+            "Move to Trash",
+            IconName::Delete,
+            MenuAction::TrashSelected,
+        )
+        .shortcut("Del")
+        .danger(),
+    );
+    rows.push(
+        MenuRow::item(
+            "ctx-perm-del",
+            "Delete Permanently...",
+            IconName::Delete,
+            MenuAction::PermanentDeleteSelected,
+        )
+        .shortcut("Shift+Del")
+        .danger(),
+    );
 }
 
 fn append_file_tool_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is_dir: bool) {
     rows.push(MenuRow::Separator);
-    rows.push(MenuRow::Item {
-        id: "ctx-terminal",
-        label: "Open Terminal Here".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::Terminal),
-        danger: false,
-        action: MenuAction::OpenTerminal(path_buf.to_path_buf()),
-    });
-    rows.push(MenuRow::Item {
-        id: "ctx-editor",
-        label: "Open in Editor".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::Code),
-        danger: false,
-        action: MenuAction::OpenEditor(path_buf.to_path_buf()),
-    });
+    rows.push(MenuRow::item(
+        "ctx-terminal",
+        "Open Terminal Here",
+        LucideIcon::Terminal,
+        MenuAction::OpenTerminal(path_buf.to_path_buf()),
+    ));
+    rows.push(MenuRow::item(
+        "ctx-editor",
+        "Open in Editor",
+        LucideIcon::Code,
+        MenuAction::OpenEditor(path_buf.to_path_buf()),
+    ));
     if is_dir {
-        rows.push(MenuRow::Item {
-            id: "ctx-analyze-folder",
-            label: "Analyze Folder Space".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::HardDrive),
-            danger: false,
-            action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(path_buf.to_path_buf())),
-        });
-        rows.push(MenuRow::Item {
-            id: "ctx-pin",
-            label: "Pin to Sidebar".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Pin),
-            danger: false,
-            action: MenuAction::PinFolder(path_buf.to_path_buf()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-analyze-folder",
+            "Analyze Folder Space",
+            LucideIcon::HardDrive,
+            MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(path_buf.to_path_buf())),
+        ));
+        rows.push(MenuRow::item(
+            "ctx-pin",
+            "Pin to Sidebar",
+            LucideIcon::Pin,
+            MenuAction::PinFolder(path_buf.to_path_buf()),
+        ));
     }
 }
 
@@ -229,59 +215,59 @@ fn append_local_entry_rows(
     }
 
     if is_archive_file {
-        rows.push(MenuRow::Item {
-            id: "ctx-extract-here",
-            label: "Extract Archive Here".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Download),
-            danger: false,
-            action: MenuAction::ExtractArchiveHere(path_buf.clone()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-extract-here",
+            "Extract Archive Here",
+            LucideIcon::Download,
+            MenuAction::ExtractArchiveHere(path_buf.clone()),
+        ));
     }
 
     rows.push(MenuRow::Separator);
-    rows.push(MenuRow::Item {
-        id: "ctx-cut",
-        label: "Cut".into(),
-        shortcut: Some("Ctrl+X"),
-        icon: MenuIcon::Lucide(LucideIcon::Scissors),
-        danger: false,
-        action: MenuAction::CutSelected,
-    });
-    rows.push(MenuRow::Item {
-        id: "ctx-copy",
-        label: "Copy".into(),
-        shortcut: Some("Ctrl+C"),
-        icon: MenuIcon::Lucide(LucideIcon::Copy),
-        danger: false,
-        action: MenuAction::CopySelected,
-    });
+    rows.push(
+        MenuRow::item(
+            "ctx-cut",
+            "Cut",
+            LucideIcon::Scissors,
+            MenuAction::CutSelected,
+        )
+        .shortcut("Ctrl+X"),
+    );
+    rows.push(
+        MenuRow::item(
+            "ctx-copy",
+            "Copy",
+            LucideIcon::Copy,
+            MenuAction::CopySelected,
+        )
+        .shortcut("Ctrl+C"),
+    );
     if is_dir {
-        rows.push(MenuRow::Item {
-            id: "ctx-paste-into",
-            label: "Paste Into Folder".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Clipboard),
-            danger: false,
-            action: MenuAction::PasteInto(path_buf.clone()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-paste-into",
+            "Paste Into Folder",
+            LucideIcon::Clipboard,
+            MenuAction::PasteInto(path_buf.clone()),
+        ));
     }
-    rows.push(MenuRow::Item {
-        id: "ctx-rename",
-        label: "Rename".into(),
-        shortcut: Some("F2"),
-        icon: MenuIcon::Lucide(LucideIcon::Pencil),
-        danger: false,
-        action: MenuAction::RenameEntry(path_buf.clone(), entry.name.clone()),
-    });
-    rows.push(MenuRow::Item {
-        id: "ctx-bulk-rename",
-        label: "Bulk Rename...".into(),
-        shortcut: Some("Ctrl+Shift+R"),
-        icon: MenuIcon::Lucide(LucideIcon::Pencil),
-        danger: false,
-        action: MenuAction::BulkRename,
-    });
+    rows.push(
+        MenuRow::item(
+            "ctx-rename",
+            "Rename",
+            LucideIcon::Pencil,
+            MenuAction::RenameEntry(path_buf.clone(), entry.name.clone()),
+        )
+        .shortcut("F2"),
+    );
+    rows.push(
+        MenuRow::item(
+            "ctx-bulk-rename",
+            "Bulk Rename...",
+            LucideIcon::Pencil,
+            MenuAction::BulkRename,
+        )
+        .shortcut("Ctrl+Shift+R"),
+    );
     let common_parent = selected_paths
         .first()
         .and_then(|p| p.parent())
@@ -292,56 +278,49 @@ fn append_local_entry_rows(
         })
         .map(std::path::Path::to_path_buf);
     if let Some(parent_dir) = common_parent {
-        rows.push(MenuRow::Item {
-            id: "ctx-group-new-folder",
-            label: if selected_paths.len() > 1 {
-                format!("New Folder with Selection ({})", selected_paths.len()).into()
+        rows.push(MenuRow::item(
+            "ctx-group-new-folder",
+            if selected_paths.len() > 1 {
+                SharedString::from(format!(
+                    "New Folder with Selection ({})",
+                    selected_paths.len()
+                ))
             } else {
-                "New Folder with Selection".into()
+                SharedString::from("New Folder with Selection")
             },
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
-            danger: false,
-            action: MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.clone()),
-        });
+            LucideIcon::FolderPlus,
+            MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.clone()),
+        ));
     }
-    rows.push(MenuRow::Item {
-        id: "ctx-compress-zip",
-        label: "Compress to ZIP".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::FileArchive),
-        danger: false,
-        action: MenuAction::CompressToZip,
-    });
-    rows.push(MenuRow::Item {
-        id: "ctx-copy-path",
-        label: if selected_paths.len() > 1 {
-            format!("Copy Paths ({})", selected_paths.len()).into()
+    rows.push(MenuRow::item(
+        "ctx-compress-zip",
+        "Compress to ZIP",
+        LucideIcon::FileArchive,
+        MenuAction::CompressToZip,
+    ));
+    rows.push(MenuRow::item(
+        "ctx-copy-path",
+        if selected_paths.len() > 1 {
+            SharedString::from(format!("Copy Paths ({})", selected_paths.len()))
         } else {
-            "Copy Path".into()
+            SharedString::from("Copy Path")
         },
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::Link),
-        danger: false,
-        action: MenuAction::CopyPaths(selected_paths.clone()),
-    });
-    rows.push(MenuRow::Item {
-        id: "ctx-create-symlink",
-        label: "Create Symlink Here".into(),
-        shortcut: None,
-        icon: MenuIcon::Lucide(LucideIcon::Link),
-        danger: false,
-        action: MenuAction::CreateSymlinkHere(path_buf.clone()),
-    });
+        LucideIcon::Link,
+        MenuAction::CopyPaths(selected_paths.clone()),
+    ));
+    rows.push(MenuRow::item(
+        "ctx-create-symlink",
+        "Create Symlink Here",
+        LucideIcon::Link,
+        MenuAction::CreateSymlinkHere(path_buf.clone()),
+    ));
     if !is_dir {
-        rows.push(MenuRow::Item {
-            id: "ctx-create-hardlink",
-            label: "Create Hardlink Here".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Link),
-            danger: false,
-            action: MenuAction::CreateHardlinkHere(path_buf.clone()),
-        });
+        rows.push(MenuRow::item(
+            "ctx-create-hardlink",
+            "Create Hardlink Here",
+            LucideIcon::Link,
+            MenuAction::CreateHardlinkHere(path_buf.clone()),
+        ));
     }
 
     append_file_tool_rows(rows, &path_buf, is_dir);
