@@ -1,6 +1,7 @@
 use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
 use file_manager_core::{AccentPreset, GroupBy, Location, ThemePreset, ViewMode};
+use file_manager_disk::DiskSortColumn;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -45,6 +46,10 @@ pub enum PaletteCommand {
     NewFile,
     RestoreAllTrash,
     EmptyTrash,
+    DiskSort(DiskSortColumn),
+    DiskToggleTreemap,
+    DiskToggleDeniedOnly,
+    DiskClearFilters,
     PauseResumeTransfers,
     CancelTransfers,
     ClearFinishedTransfers,
@@ -149,6 +154,78 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             shortcut: None,
             icon: LucideIcon::Trash,
             cmd: PaletteCommand::EmptyTrash,
+        },
+        PaletteItem {
+            id: "cp-disk-sort-name",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Sort by Name",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::DiskSort(DiskSortColumn::Name),
+        },
+        PaletteItem {
+            id: "cp-disk-sort-size",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Sort by Total Size",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::DiskSort(DiskSortColumn::LogicalSize),
+        },
+        PaletteItem {
+            id: "cp-disk-sort-alloc",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Sort by Allocated",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::DiskSort(DiskSortColumn::AllocatedSize),
+        },
+        PaletteItem {
+            id: "cp-disk-sort-pct",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Sort by % of Parent",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::DiskSort(DiskSortColumn::PercentOfParent),
+        },
+        PaletteItem {
+            id: "cp-disk-sort-items",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Sort by Items",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::DiskSort(DiskSortColumn::ItemCount),
+        },
+        PaletteItem {
+            id: "cp-disk-sort-modified",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Sort by Modified",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::DiskSort(DiskSortColumn::Modified),
+        },
+        PaletteItem {
+            id: "cp-disk-treemap",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Show / Hide Treemap",
+            shortcut: None,
+            icon: LucideIcon::LayoutDashboard,
+            cmd: PaletteCommand::DiskToggleTreemap,
+        },
+        PaletteItem {
+            id: "cp-disk-denied",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Only Access-Denied Folders On / Off",
+            shortcut: None,
+            icon: LucideIcon::ShieldAlert,
+            cmd: PaletteCommand::DiskToggleDeniedOnly,
+        },
+        PaletteItem {
+            id: "cp-disk-clear-filters",
+            category: "Disk Analyzer",
+            title: "Disk Analyzer: Clear Filters",
+            shortcut: None,
+            icon: LucideIcon::FunnelX,
+            cmd: PaletteCommand::DiskClearFilters,
         },
         PaletteItem {
             id: "cp-xfer-pause",
@@ -451,6 +528,13 @@ pub fn execute_palette_command(
         }
         PaletteCommand::RestoreAllTrash => ws.restore_all_trash_action(cx),
         PaletteCommand::EmptyTrash => ws.empty_trash_action(cx),
+        PaletteCommand::DiskSort(column) => ws.set_disk_sort_column(column, cx),
+        PaletteCommand::DiskToggleTreemap => ws.toggle_disk_treemap(cx),
+        PaletteCommand::DiskToggleDeniedOnly => ws.toggle_disk_denied_only(cx),
+        PaletteCommand::DiskClearFilters => {
+            ws.clear_disk_filter(window, cx);
+            ws.set_disk_ext_filter(None, false, cx);
+        }
         PaletteCommand::PauseResumeTransfers => ws.toggle_pause_all_transfers(cx),
         PaletteCommand::CancelTransfers => ws.cancel_all_transfers(cx),
         PaletteCommand::ClearFinishedTransfers => ws.clear_finished_transfers(cx),

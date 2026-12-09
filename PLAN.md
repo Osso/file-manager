@@ -7,14 +7,14 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Copy Path copies plain paths, one per line (d486c3e)
 - [x] Drag onto a folder: copy when the target is on another filesystem (st_dev), move otherwise
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
-- [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path untested until the analyzer has keyboard selection)
+- [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
 - [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)
 - [x] Delete the legacy settings.json migration
 - [x] Keyboard: Trash view (↑/↓/Home/End highlight, Enter restore, Delete/Shift+Delete delete permanently; palette: Trash: Restore All / Empty Trash)
 - [x] Keyboard: transfer drawer (palette: Transfers: Pause / Resume All, Cancel All, Clear Finished)
 - [x] Keyboard: disk analyzer navigation (arrows, →/← expand, Enter, Backspace zoom out, Ctrl+PageUp/Down tabs, / filter; F5 rescans)
-- [ ] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
+- [x] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
 - [ ] QuickLook video: audio playback (mute button, volume slider, M key)
 
 - [x] Ctrl+1–9 jumps to window tab N
