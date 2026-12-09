@@ -252,19 +252,6 @@ fn local_breadcrumbs(path: &Path, home: Option<&Path>) -> Vec<BreadcrumbSegment>
     };
     for comp in rest.components() {
         match comp {
-            Component::Prefix(prefix) => {
-                acc.push(prefix.as_os_str());
-                let mut target = acc.clone();
-                target.push(std::path::MAIN_SEPARATOR_STR);
-                out.push(BreadcrumbSegment {
-                    label: prefix
-                        .as_os_str()
-                        .to_string_lossy()
-                        .trim_end_matches(['\\', '/'])
-                        .to_string(),
-                    target: Location::local(target),
-                });
-            }
             Component::RootDir => {
                 acc.push(comp.as_os_str());
                 if out.is_empty() {
@@ -281,7 +268,7 @@ fn local_breadcrumbs(path: &Path, home: Option<&Path>) -> Vec<BreadcrumbSegment>
                     target: Location::local(&acc),
                 });
             }
-            Component::CurDir | Component::ParentDir => {}
+            Component::Prefix(_) | Component::CurDir | Component::ParentDir => {}
         }
     }
     out

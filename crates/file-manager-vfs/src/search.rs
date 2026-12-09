@@ -49,11 +49,7 @@ fn parallel_search(
     let roots = resolve_fallback_roots(scope);
     let scope_lower = match scope {
         SearchScope::Global => None,
-        SearchScope::Folder(dir) => Some(
-            dir.to_string_lossy()
-                .replace('/', "\\")
-                .to_ascii_lowercase(),
-        ),
+        SearchScope::Folder(dir) => Some(dir.to_string_lossy().to_ascii_lowercase()),
     };
 
     let collect_cap = (limit * 2).min(4_000);
@@ -89,7 +85,7 @@ fn parallel_search(
                     collect_cap,
                     &hit_cap_reached,
                 );
-                if meta.is_dir() && !is_reparse_or_symlink(&meta) {
+                if meta.is_dir() && !meta.file_type().is_symlink() {
                     seed_dirs.push(path);
                 }
             }
@@ -179,7 +175,7 @@ fn walk_dir_iterative(
                 collect_cap,
                 hit_cap_reached,
             );
-            if meta.is_dir() && !is_reparse_or_symlink(&meta) {
+            if meta.is_dir() && !meta.file_type().is_symlink() {
                 stack.push((path, depth + 1));
             }
         }
@@ -214,10 +210,7 @@ fn check_and_record(
     }
 
     if scope_lower.is_some() || !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
-        let full_lower = path
-            .to_string_lossy()
-            .replace('/', "\\")
-            .to_ascii_lowercase();
+        let full_lower = path.to_string_lossy().to_ascii_lowercase();
         if !query.matches_full_path(&full_lower, scope_lower) {
             return;
         }
@@ -229,7 +222,7 @@ fn check_and_record(
         return;
     }
 
-    let is_symlink = is_reparse_or_symlink(meta);
+    let is_symlink = meta.file_type().is_symlink();
     let mut flags = EntryFlags::empty();
     if is_dir {
         flags |= EntryFlags::IS_DIR;
@@ -290,10 +283,6 @@ fn resolve_fallback_roots(scope: &SearchScope) -> Vec<PathBuf> {
 
 fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
     matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
-}
-
-fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    meta.file_type().is_symlink()
 }
 
 #[cfg(test)]

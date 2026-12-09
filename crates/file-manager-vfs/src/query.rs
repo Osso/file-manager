@@ -6,7 +6,7 @@
 //! - Extension filters: `ext:rs` or `ext:rs;toml;md`
 //! - Entry type filters: `dir:` / `folder:` (folders only), `file:` (files only)
 //! - Size comparisons: `size:>50mb`, `size:<10kb`, `size:>=1gib`, `size:0`
-//! - Path filter: `path:X:\File Manager` or `in:C:\Users`
+//! - Path filter: `path:src/ui` or `in:downloads`
 //! - Case-insensitive regular expressions: `/^cargo.*\.toml$/`
 
 use regex::{Regex, RegexBuilder};
@@ -163,7 +163,7 @@ impl ParsedQuery {
 
 /// Checks if `full_path_lower` equals or is nested inside `scope_lower`.
 pub fn path_within_scope(full_path_lower: &str, scope_lower: &str) -> bool {
-    let clean_scope = scope_lower.trim_end_matches(['\\', '/']);
+    let clean_scope = scope_lower.trim_end_matches('/');
     if clean_scope.is_empty() {
         return true;
     }
@@ -171,7 +171,7 @@ pub fn path_within_scope(full_path_lower: &str, scope_lower: &str) -> bool {
         return true;
     }
     if let Some(rest) = full_path_lower.strip_prefix(clean_scope) {
-        return rest.starts_with('\\') || rest.starts_with('/');
+        return rest.starts_with('/');
     }
     false
 }
@@ -257,14 +257,14 @@ pub fn parse_query(raw: &str) -> ParsedQuery {
             continue;
         }
 
-        // Path filter (`path:X:\File Manager` or `in:downloads`)
+        // Path filter (`path:src/ui` or `in:downloads`)
         if let Some(p_raw) = lower
             .strip_prefix("path:")
             .or_else(|| lower.strip_prefix("in:"))
         {
-            let norm = p_raw.trim().replace('/', "\\");
+            let norm = p_raw.trim();
             if !norm.is_empty() {
-                q.path_filters.push(norm);
+                q.path_filters.push(norm.to_string());
                 continue;
             }
         }
@@ -348,6 +348,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scope_matches_the_folder_and_its_descendants_only() {
+        assert!(path_within_scope("/home/demo", "/home/demo/"));
+        assert!(path_within_scope("/home/demo/a/b.txt", "/home/demo"));
+        assert!(!path_within_scope("/home/demox/b.txt", "/home/demo"));
+        assert!(path_within_scope("/etc/hosts", "/"));
+    }
+
+    #[test]
+    fn path_filter_matches_slash_separated_fragments() {
+        let q = parse_query("mod path:src/ui");
+        assert!(q.matches_full_path("/repo/src/ui/mod.rs", None));
+        assert!(!q.matches_full_path("/repo/src/core/mod.rs", None));
+    }
+
+    #[test]
     fn parses_and_matches_everything_syntax() {
         let q = parse_query("invoice ext:pdf;docx size:>1mb !draft path:finance");
         assert_eq!(q.include_terms, vec!["invoice"]);
@@ -372,8 +387,8 @@ mod tests {
             is_dir: false,
             size: 512,
         }));
-        assert!(q.matches_full_path(r"d:\docs\finance\invoice_2026.pdf", Some(r"d:\docs")));
-        assert!(!q.matches_full_path(r"d:\docs\personal\invoice_2026.pdf", Some(r"d:\docs")));
+        assert!(q.matches_full_path("/docs/finance/invoice_2026.pdf", Some("/docs")));
+        assert!(!q.matches_full_path("/docs/personal/invoice_2026.pdf", Some("/docs")));
     }
 
     #[test]

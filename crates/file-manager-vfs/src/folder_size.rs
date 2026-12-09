@@ -43,7 +43,7 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
             let Ok(meta) = std::fs::symlink_metadata(&path) else {
                 continue;
             };
-            if is_reparse_or_symlink(&meta) {
+            if meta.file_type().is_symlink() {
                 continue;
             }
             if meta.is_dir() {
@@ -54,10 +54,6 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
         }
     }
     Some(total)
-}
-
-fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    meta.file_type().is_symlink()
 }
 
 #[cfg(test)]
