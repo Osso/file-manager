@@ -221,21 +221,10 @@ fn tree_header_cell(
     })
 }
 
-fn normalize_drive_key(raw: &str) -> String {
-    raw.trim()
-        .trim_end_matches(['\\', '/'])
-        .to_ascii_lowercase()
-}
-
-fn find_volume_by_label<'a>(volumes: &'a [VolumeInfo], name: &str) -> Option<&'a VolumeInfo> {
-    let key = normalize_drive_key(name);
-    if key.is_empty() {
-        return None;
-    }
-    volumes.iter().find(|v| {
-        normalize_drive_key(&v.root_path.to_string_lossy()) == key
-            || normalize_drive_key(&v.short_name) == key
-    })
+/// Finds the volume mounted at `mount_point` (a drive row name or a scan root path).
+fn find_volume_at<'a>(volumes: &'a [VolumeInfo], mount_point: &str) -> Option<&'a VolumeInfo> {
+    let mount_point = std::path::Path::new(mount_point.trim());
+    volumes.iter().find(|v| v.root_path == mount_point)
 }
 
 /// Resolves real OS disk capacity `(used_bytes, total_bytes)` for `This PC` and mounted drive
@@ -256,7 +245,7 @@ pub(super) fn resolve_node_capacity(
             let mut total_cap = 0u64;
             for child_id in tree.children(root_id) {
                 if let Some(child) = tree.get(child_id)
-                    && let Some(vol) = find_volume_by_label(volumes, &child.name)
+                    && let Some(vol) = find_volume_at(volumes, &child.name)
                     && vol.total_bytes > 0
                 {
                     total_used = total_used.saturating_add(vol.used_bytes());
@@ -266,7 +255,7 @@ pub(super) fn resolve_node_capacity(
             return (total_cap > 0).then_some((total_used, total_cap));
         }
         if node_parent == Some(root_id) {
-            let vol = find_volume_by_label(volumes, node_name)?;
+            let vol = find_volume_at(volumes, node_name)?;
             return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
         }
         return None;
@@ -274,11 +263,11 @@ pub(super) fn resolve_node_capacity(
 
     if node_id == root_id {
         if let Some(DiskScanTarget::Volume(target_vol)) = target {
-            let vol = find_volume_by_label(volumes, &target_vol.root_path.to_string_lossy())
+            let vol = find_volume_at(volumes, &target_vol.root_path.to_string_lossy())
                 .unwrap_or(target_vol);
             return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
         }
-        if let Some(vol) = find_volume_by_label(volumes, &tree.root_path.to_string_lossy()) {
+        if let Some(vol) = find_volume_at(volumes, &tree.root_path.to_string_lossy()) {
             return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
         }
     }

@@ -270,34 +270,20 @@ fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
 }
 
 fn format_parent_prefix(parent: &str) -> String {
-    let sep = '/';
-    let trimmed = parent.trim_end_matches(['\\', '/']);
-    let with_sep = if trimmed.is_empty() {
-        sep.to_string()
-    } else {
-        format!("{trimmed}{sep}")
-    };
-
+    let trimmed = parent.trim_end_matches('/');
+    let with_sep = format!("{trimmed}/");
     if with_sep.chars().count() <= 54 {
         return with_sep;
     }
-
-    let parts: Vec<&str> = trimmed
-        .split(['\\', '/'])
-        .filter(|s| !s.is_empty())
-        .collect();
+    let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
     if parts.len() <= 4 {
         return with_sep;
     }
-
-    let head = if parent.starts_with('/') {
-        format!("/{}/{}/", parts[0], parts[1])
-    } else {
-        format!("{}{sep}{}{sep}", parts[0], parts[1])
+    let root = if parent.starts_with('/') { "/" } else { "" };
+    let [first, second, .., tail_a, tail_b] = parts[..] else {
+        return with_sep;
     };
-    let tail_a = parts[parts.len() - 2];
-    let tail_b = parts[parts.len() - 1];
-    format!("{head}…{sep}{tail_a}{sep}{tail_b}{sep}")
+    format!("{root}{first}/{second}/…/{tail_a}/{tail_b}/")
 }
 
 #[cfg(test)]
@@ -306,13 +292,13 @@ mod tests {
     use file_manager_core::DriveKind;
     use file_manager_disk::NodeFlags;
 
-    fn sample_volume(letter: &str, total_gb: u64, free_gb: u64) -> VolumeInfo {
+    fn sample_volume(root: &str, total_gb: u64, free_gb: u64) -> VolumeInfo {
         let gb = 1_000_000_000u64;
         VolumeInfo {
-            root_path: PathBuf::from(format!("{letter}:\\")),
-            short_name: format!("{letter}:"),
-            label: format!("Disk {letter}"),
-            file_system: "NTFS".to_string(),
+            root_path: PathBuf::from(root),
+            short_name: root.to_string(),
+            label: format!("Disk {root}"),
+            file_system: "ext4".to_string(),
             kind: DriveKind::Fixed,
             total_bytes: total_gb * gb,
             free_bytes: free_gb * gb,
@@ -322,18 +308,18 @@ mod tests {
     #[test]
     fn resolve_node_capacity_multi_root_sums_scanned_drives_and_skips_subfolders() {
         let mut tree = DiskTree::new_root("This PC", PathBuf::new(), true);
-        let c_id = tree.add_node(tree.root, "C:\\", 0, 0, 0, NodeFlags::DIR);
-        let e_id = tree.add_node(tree.root, "E:\\", 0, 0, 0, NodeFlags::DIR);
-        let users_id = tree.add_node(c_id, "Users", 0, 0, 0, NodeFlags::DIR);
+        let c_id = tree.add_node(tree.root, "/", 0, 0, 0, NodeFlags::DIR);
+        let e_id = tree.add_node(tree.root, "/mnt/data", 0, 0, 0, NodeFlags::DIR);
+        let users_id = tree.add_node(c_id, "home", 0, 0, 0, NodeFlags::DIR);
 
         let volumes = vec![
-            sample_volume("C", 1000, 600),  // 400 GB used / 1000 GB total
-            sample_volume("E", 2000, 1200), // 800 GB used / 2000 GB total
-            sample_volume("Z", 500, 100),   // not in tree — must not inflate This PC total
+            sample_volume("/", 1000, 600),          // 400 GB used / 1000 GB total
+            sample_volume("/mnt/data", 2000, 1200), // 800 GB used / 2000 GB total
+            sample_volume("/mnt/usb", 500, 100),    // not in tree — must not inflate This PC total
         ];
         let target = DiskScanTarget::AllFixedDrives;
 
-        // `This PC` sums only the scanned drives in the tree (C + E = 1200 / 3000 GB).
+        // `This PC` sums only the scanned drives in the tree (/ + /mnt/data = 1200 / 3000 GB).
         assert!(tree_has_volume_capacity_columns(
             Some(&target),
             &tree,
@@ -346,14 +332,7 @@ mod tests {
 
         // Drive rows match their OS volume capacity.
         assert_eq!(
-            resolve_node_capacity(
-                Some(&target),
-                &tree,
-                &volumes,
-                c_id,
-                "C:\\",
-                Some(tree.root),
-            ),
+            resolve_node_capacity(Some(&target), &tree, &volumes, c_id, "/", Some(tree.root),),
             Some((400_000_000_000, 1_000_000_000_000))
         );
         assert_eq!(
@@ -362,33 +341,34 @@ mod tests {
                 &tree,
                 &volumes,
                 e_id,
-                "E:\\",
+                "/mnt/data",
                 Some(tree.root),
             ),
             Some((800_000_000_000, 2_000_000_000_000))
         );
 
+        // Paths of nodes under a drive row start at that drive's mount point.
+        let docs_id = tree.add_node(e_id, "docs", 0, 0, 0, NodeFlags::DIR);
+        assert_eq!(tree.full_path(users_id), Some(PathBuf::from("/home")));
+        assert_eq!(
+            tree.full_path(docs_id),
+            Some(PathBuf::from("/mnt/data/docs"))
+        );
+
         // Subfolders return None so they continue showing `% of Parent`.
         assert_eq!(
-            resolve_node_capacity(
-                Some(&target),
-                &tree,
-                &volumes,
-                users_id,
-                "Users",
-                Some(c_id),
-            ),
+            resolve_node_capacity(Some(&target), &tree, &volumes, users_id, "home", Some(c_id),),
             None
         );
     }
 
     #[test]
     fn resolve_node_capacity_single_volume_root_uses_live_volume_and_skips_folders() {
-        let stale_c = sample_volume("C", 1000, 500);
-        let live_c = sample_volume("C", 1000, 620); // 380 GB used / 1000 GB total
+        let stale_c = sample_volume("/", 1000, 500);
+        let live_c = sample_volume("/", 1000, 620); // 380 GB used / 1000 GB total
         let volumes = vec![live_c.clone()];
 
-        let mut vol_tree = DiskTree::new_root("C:\\", PathBuf::from("C:\\"), false);
+        let mut vol_tree = DiskTree::new_root("/", PathBuf::from("/"), false);
         let games_id = vol_tree.add_node(vol_tree.root, "Games", 0, 0, 0, NodeFlags::DIR);
         let vol_target = DiskScanTarget::Volume(stale_c);
 
@@ -399,7 +379,7 @@ mod tests {
                 &vol_tree,
                 &volumes,
                 vol_tree.root,
-                "C:\\",
+                "/",
                 None,
             ),
             Some((380_000_000_000, 1_000_000_000_000))
@@ -417,12 +397,9 @@ mod tests {
         );
 
         // Arbitrary subfolder scan has no drive capacity override.
-        let folder_tree = DiskTree::new_root(
-            "Projects",
-            PathBuf::from("C:\\Users\\demo\\Projects"),
-            false,
-        );
-        let folder_target = DiskScanTarget::Folder(PathBuf::from("C:\\Users\\demo\\Projects"));
+        let folder_tree =
+            DiskTree::new_root("Projects", PathBuf::from("/home/demo/Projects"), false);
+        let folder_target = DiskScanTarget::Folder(PathBuf::from("/home/demo/Projects"));
         assert!(!tree_has_volume_capacity_columns(
             Some(&folder_target),
             &folder_tree,
@@ -438,6 +415,16 @@ mod tests {
                 None,
             ),
             None
+        );
+    }
+
+    #[test]
+    fn parent_prefix_keeps_short_paths_and_elides_the_middle_of_long_ones() {
+        assert_eq!(format_parent_prefix("/"), "/");
+        assert_eq!(format_parent_prefix("/home/demo/"), "/home/demo/");
+        assert_eq!(
+            format_parent_prefix("/home/demo/Projects/apps/file-manager/crates/disk-analyzer"),
+            "/home/demo/…/crates/disk-analyzer/"
         );
     }
 
