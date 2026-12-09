@@ -546,7 +546,7 @@ impl Workspace {
                 self.invalidate_folder_sizes_under(&dest_item);
             }
             if let Some(src_parent) = src.parent()
-                && !dirs_to_refresh.iter().any(|d| paths_same(d, src_parent))
+                && !dirs_to_refresh.iter().any(|d| d == src_parent)
             {
                 dirs_to_refresh.push(src_parent.to_path_buf());
             }

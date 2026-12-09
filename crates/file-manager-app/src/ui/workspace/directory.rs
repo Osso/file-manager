@@ -11,7 +11,7 @@ impl Workspace {
                 .pane
                 .location
                 .as_local_path()
-                .is_some_and(|p| paths_same(p, dir))
+                .is_some_and(|p| p == dir)
             {
                 to_reload.push(tab.model.id);
             }
@@ -84,8 +84,8 @@ impl Workspace {
     pub(super) fn is_path_under_active_transfer(&self, path: &Path) -> bool {
         self.transfers.iter().any(|job| {
             !job.snapshot.status.is_terminal()
-                && (is_same_or_descendant_path(path, &job.snapshot.target_dir)
-                    || is_same_or_descendant_path(&job.snapshot.target_dir, path))
+                && (path.starts_with(&job.snapshot.target_dir)
+                    || job.snapshot.target_dir.starts_with(path))
         })
     }
 
@@ -118,9 +118,8 @@ impl Workspace {
     }
 
     pub(super) fn invalidate_folder_sizes_under(&mut self, dir: &Path) {
-        self.folder_size_cache.retain(|k, _| {
-            !is_same_or_descendant_path(k, dir) && !is_same_or_descendant_path(dir, k)
-        });
+        self.folder_size_cache
+            .retain(|k, _| !k.starts_with(dir) && !dir.starts_with(k));
     }
 
     pub(super) fn rebind_watcher(&mut self, tab_id: Uuid) {

@@ -125,6 +125,11 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
         std::slice::from_ref(&folder),
         &subfolder
     ));
+    // A trailing slash on the target does not hide that it is the folder itself.
+    assert!(!is_valid_internal_drop_target(
+        std::slice::from_ref(&folder),
+        &PathBuf::from(format!("{}/", folder.display()))
+    ));
     // Dropping a folder onto a sibling with shared prefix is valid.
     assert!(is_valid_internal_drop_target(
         std::slice::from_ref(&folder),

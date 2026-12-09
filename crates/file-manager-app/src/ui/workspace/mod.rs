@@ -28,9 +28,7 @@ mod thumbnails;
 mod transfer_drop_tests;
 mod transfers;
 
-use transfers::is_same_or_descendant_path;
 pub use transfers::is_valid_internal_drop_target;
-use transfers::paths_same;
 
 #[path = "../columns.rs"]
 pub(crate) mod columns;

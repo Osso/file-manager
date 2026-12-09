@@ -331,34 +331,6 @@ fn same_volume(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn normalize_path_key(path: &Path) -> String {
-    let s = path.to_string_lossy();
-    if s.len() > 1 {
-        s.trim_end_matches('/').to_string()
-    } else {
-        s.into_owned()
-    }
-}
-
-pub(super) fn paths_same(a: &Path, b: &Path) -> bool {
-    normalize_path_key(a) == normalize_path_key(b)
-}
-
-pub(super) fn is_same_or_descendant_path(candidate: &Path, ancestor: &Path) -> bool {
-    let c = normalize_path_key(candidate);
-    let a = normalize_path_key(ancestor);
-    if c == a {
-        return true;
-    }
-    let sep = '/';
-
-    if a.ends_with(sep) {
-        c.starts_with(&a)
-    } else {
-        c.starts_with(&format!("{a}{sep}"))
-    }
-}
-
 pub(super) fn filter_effective_transfer_sources(
     kind: TransferKind,
     sources: Vec<PathBuf>,
@@ -371,10 +343,10 @@ pub(super) fn filter_effective_transfer_sources(
             let Some(name) = src.file_name() else {
                 return false;
             };
-            if kind == TransferKind::Move && paths_same(src, &dest_dir.join(name)) {
+            if kind == TransferKind::Move && *src == dest_dir.join(name) {
                 return false;
             }
-            if ignore_self_nesting && is_same_or_descendant_path(dest_dir, src) {
+            if ignore_self_nesting && dest_dir.starts_with(src) {
                 return false;
             }
             true

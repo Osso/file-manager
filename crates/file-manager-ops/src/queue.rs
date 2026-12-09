@@ -431,7 +431,7 @@ fn resolve_transfer_target(
     let initial_dest = dest_dir.join(name);
 
     // Guard against copying or moving a directory inside itself.
-    if src.is_dir() && is_same_or_descendant(dest_dir, src) {
+    if src.is_dir() && dest_dir.starts_with(src) {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself.",
             if kind == TransferKind::Copy {
@@ -608,10 +608,6 @@ fn estimate_totals(paths: &[PathBuf]) -> (u64, u64) {
         }
     }
     (files, bytes)
-}
-
-fn is_same_or_descendant(candidate: &Path, ancestor: &Path) -> bool {
-    candidate == ancestor || candidate.starts_with(ancestor)
 }
 
 #[cfg(test)]
