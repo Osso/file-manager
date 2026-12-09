@@ -1,8 +1,9 @@
 //! Directory traversal and Linux filesystem accounting.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::{DiskScanEvent, TempNode, WalkCounters};
@@ -19,6 +20,9 @@ pub(super) struct WalkContext<'a, F> {
     pub(super) counters: &'a Arc<WalkCounters>,
     pub(super) started: Instant,
     pub(super) on_event: &'a Arc<F>,
+    /// `(dev, ino)` of every multiply-linked file already counted, so a hard link adds its
+    /// size once (on the first path the walk reaches), like `du`.
+    pub(super) counted_hard_links: Mutex<HashSet<(u64, u64)>>,
 }
 
 pub(super) fn walk_dir_recursive<F>(
@@ -116,8 +120,11 @@ fn collect_directory_entries<F>(
                 subdirs.push((name, child_path, modified_ts, flags));
             }
         } else {
-            let sz = meta.len();
-            let allocated_size = allocated_file_size(&meta, flags);
+            let (sz, allocated_size) = if is_counted_hard_link(&meta, context) {
+                (0, 0)
+            } else {
+                (meta.len(), allocated_file_size(&meta, flags))
+            };
 
             context.counters.files.fetch_add(1, Ordering::Relaxed);
             context.counters.bytes.fetch_add(sz, Ordering::Relaxed);
@@ -149,6 +156,19 @@ fn read_scannable_metadata<F>(
         return None;
     }
     Some(metadata)
+}
+
+/// True for a further path to a hard-linked file whose size an earlier path already counted.
+fn is_counted_hard_link<F>(meta: &std::fs::Metadata, context: &WalkContext<'_, F>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if meta.nlink() < 2 {
+        return false;
+    }
+    let mut counted = context
+        .counted_hard_links
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    !counted.insert((meta.dev(), meta.ino()))
 }
 
 fn entry_flags(name: &str, metadata: &std::fs::Metadata) -> NodeFlags {

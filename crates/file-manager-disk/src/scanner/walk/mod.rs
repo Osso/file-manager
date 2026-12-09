@@ -116,6 +116,7 @@ where
             counters: &counters,
             started,
             on_event,
+            counted_hard_links: Default::default(),
         };
         walk_dir_recursive(root_path, &context, 0)
     });

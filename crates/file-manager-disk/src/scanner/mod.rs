@@ -187,4 +187,33 @@ mod tests {
         assert!(names(false).iter().any(|n| n == "shm"));
         assert!(!names(true).iter().any(|n| n == "shm"));
     }
+
+    #[test]
+    fn a_hard_linked_file_counts_its_size_on_one_path_only() {
+        let root = std::env::temp_dir().join(format!("fm_disk_hardlink_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("b")).unwrap();
+        std::fs::write(root.join("a/data.bin"), vec![1u8; 10_000]).unwrap();
+        std::fs::hard_link(root.join("a/data.bin"), root.join("b/data.bin")).unwrap();
+        std::fs::write(root.join("b/own.bin"), vec![2u8; 300]).unwrap();
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let tree =
+            walk::scan_directory_parallel(&root, false, &cancel, Instant::now(), &Arc::new(|_| {}))
+                .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        let root_node = tree.get(tree.root).unwrap();
+        assert_eq!(root_node.logical_size, 10_300);
+        let sizes: Vec<u64> = tree
+            .children(tree.root)
+            .flat_map(|dir| tree.children(dir).collect::<Vec<_>>())
+            .filter(|&id| tree.get(id).unwrap().name.as_ref() == "data.bin")
+            .map(|id| tree.get(id).unwrap().logical_size)
+            .collect();
+        let mut sorted = sizes.clone();
+        sorted.sort();
+        assert_eq!(sorted, vec![0, 10_000]);
+    }
 }
