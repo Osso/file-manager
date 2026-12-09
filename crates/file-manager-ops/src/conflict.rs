@@ -19,10 +19,8 @@ pub struct ConflictDecision {
     pub apply_to_all: bool,
 }
 
-/// Interactive conflict prompt emitted by a running transfer job.
+/// Interactive conflict prompt: an incoming item would land on an existing destination.
 pub struct ConflictPrompt {
-    pub job_id: Uuid,
-    pub source_path: PathBuf,
     pub dest_path: PathBuf,
     pub source_size: u64,
     pub dest_size: u64,
@@ -36,22 +34,26 @@ impl ConflictPrompt {
     /// Prompt for copying `source` onto the existing `dest`, with both sides' size and mtime
     /// (0 when unreadable).
     pub fn new(
-        job_id: Uuid,
         source: &Path,
         dest: &Path,
         is_dir: bool,
         responder: oneshot::Sender<ConflictDecision>,
     ) -> Self {
-        let size_and_mtime = |path: &Path| {
-            std::fs::symlink_metadata(path)
-                .map(|m| (m.len(), mtime_secs(&m)))
-                .unwrap_or((0, 0))
-        };
         let (source_size, source_modified_secs) = size_and_mtime(source);
+        Self::incoming(dest, source_size, source_modified_secs, is_dir, responder)
+    }
+
+    /// Prompt for writing an item of `source_size` bytes modified at `source_modified_secs`
+    /// (such as an archive entry) onto the existing `dest`.
+    pub fn incoming(
+        dest: &Path,
+        source_size: u64,
+        source_modified_secs: i64,
+        is_dir: bool,
+        responder: oneshot::Sender<ConflictDecision>,
+    ) -> Self {
         let (dest_size, dest_modified_secs) = size_and_mtime(dest);
         Self {
-            job_id,
-            source_path: source.to_path_buf(),
             dest_path: dest.to_path_buf(),
             source_size,
             dest_size,
@@ -68,6 +70,13 @@ impl ConflictPrompt {
             let _ = tx.send(decision);
         }
     }
+}
+
+/// Size and modification time of `path`, 0 when unreadable.
+fn size_and_mtime(path: &Path) -> (u64, i64) {
+    std::fs::symlink_metadata(path)
+        .map(|m| (m.len(), mtime_secs(&m)))
+        .unwrap_or((0, 0))
 }
 
 /// Modification time in Unix seconds, 0 when unavailable.

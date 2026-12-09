@@ -254,7 +254,7 @@ impl WorkerState {
             return Ok(sticky);
         }
         let (resp_tx, resp_rx) = oneshot::channel::<ConflictDecision>();
-        let prompt = ConflictPrompt::new(self.job_id, src, dst, is_dir, resp_tx);
+        let prompt = ConflictPrompt::new(src, dst, is_dir, resp_tx);
         self.ema_speed = 0.0;
         self.emit_progress(TransferStatus::WaitingConflict, true);
         let _ = self.tx.unbounded_send(TransferEvent::Conflict(prompt));

@@ -19,7 +19,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Ctrl+1–9 jumps to window tab N
 - [x] Settings categories: Ctrl+PageUp / Ctrl+PageDown
 - [x] Command palette: Group By: None / Type / Date Modified
-- [ ] Archive drag into a folder: show the copy conflict prompt on a name clash
+- [x] Archive drag into a folder: show the copy conflict prompt on a name clash (Overwrite / Skip / Keep both / Cancel, Apply to all)
 
 - [x] PDF zoom in QuickLook: + / − / 0 (Fit)
 - [x] One terminal resolver (Settings, $TERMINAL, xdg-terminal-exec; error when none) for Open Terminal, terminal scripts, Open With

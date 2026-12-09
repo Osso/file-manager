@@ -67,7 +67,7 @@ use file_manager_platform::{
     unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
-    compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
+    ExtractClash, compress_to_zip, extract_archive_entries, is_archive_password_error,
     is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
 use file_manager_vfs::folder_size::resolve_folder_sizes;

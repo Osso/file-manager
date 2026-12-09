@@ -37,6 +37,18 @@ struct ArchiveRawEntry {
 
 type ArchiveCacheMap = HashMap<(PathBuf, i64), Vec<ArchiveRawEntry>>;
 
+/// An extracted file whose target path already exists.
+pub struct ExtractClash<'a> {
+    pub target: &'a Path,
+    /// Size and modification time of the incoming archive entry.
+    pub size: u64,
+    pub modified_secs: i64,
+}
+
+/// Decides where a clashing file goes: `Some(path)` writes it there (the target itself
+/// overwrites), `None` skips it; an error stops the extraction.
+pub type ResolveClash<'r> = dyn FnMut(&ExtractClash<'_>) -> Result<Option<PathBuf>, String> + 'r;
+
 /// Sentinel prefix returned in archive error strings when a `.zip` or `.7z` archive requires a password.
 pub const ARCHIVE_PASSWORD_REQUIRED_PREFIX: &str = "ARCHIVE_PASSWORD_REQUIRED:";
 
@@ -303,17 +315,14 @@ pub fn read_archive_entry_bytes(
     }
 }
 
-/// Extracts an entire archive safely into `dest_dir` with Zip-Slip path sanitization.
-pub fn extract_archive_all(archive_path: &Path, dest_dir: &Path) -> Result<usize, String> {
-    extract_archive_entries(archive_path, &[], dest_dir)
-}
-
 /// Extracts either all entries (when `inner_paths` is empty) or only matching files/subfolders
-/// from `archive_path` into `dest_dir`.
+/// from `archive_path` into `dest_dir`, Zip-Slip safe. `resolve` decides about each file whose
+/// target already exists. Returns the number of files written.
 pub fn extract_archive_entries(
     archive_path: &Path,
     inner_paths: &[String],
     dest_dir: &Path,
+    resolve: &mut ResolveClash<'_>,
 ) -> Result<usize, String> {
     let format = detect_archive_format(archive_path)
         .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
@@ -325,6 +334,11 @@ pub fn extract_archive_entries(
         .map(|s| normalize_archive_inner(s))
         .filter(|s| !s.is_empty())
         .collect();
+    let mut extraction = Extraction {
+        dest_dir,
+        resolve,
+        files_written: 0,
+    };
 
     match format {
         ArchiveFormat::Zip => {
@@ -333,53 +347,45 @@ pub fn extract_archive_entries(
             let mut zip = zip::ZipArchive::new(file)
                 .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
             let pw = cached_archive_password(archive_path);
-            let mut extracted = 0usize;
             for i in 0..zip.len() {
-                let norm = match zip.by_index_raw(i) {
-                    Ok(raw) => normalize_archive_inner(raw.name()),
-                    Err(_) => continue,
-                };
+                let norm = zip
+                    .by_index_raw(i)
+                    .map(|raw| normalize_archive_inner(raw.name()))
+                    .map_err(|e| format_zip_error(archive_path, e))?;
                 let Some(rel_out) = match_extract_relative(&norm, &filters) else {
                     continue;
                 };
                 let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
-                let is_dir = entry.is_dir();
-                if write_extracted_entry(dest_dir, &rel_out, is_dir, &mut entry)? {
-                    extracted += 1;
-                }
+                let raw = zip_raw_entry(&entry);
+                extraction.write(&raw, &rel_out, &mut entry)?;
             }
-            Ok(extracted)
         }
         ArchiveFormat::Tar => {
             let file =
                 File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
-            extract_tar_stream(file, &filters, dest_dir)
+            extract_tar_stream(file, &filters, &mut extraction)?;
         }
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
-            extract_tar_stream(GzDecoder::new(file), &filters, dest_dir)
+            extract_tar_stream(GzDecoder::new(file), &filters, &mut extraction)?;
         }
         ArchiveFormat::SevenZ => {
             let mut reader = open_sevenz(archive_path)?;
-            let mut extracted = 0usize;
             reader
                 .for_each_entries(|entry, r| {
-                    let norm = normalize_archive_inner(entry.name());
-                    let Some(rel_out) = match_extract_relative(&norm, &filters) else {
-                        return Ok(true);
-                    };
-                    if write_extracted_entry(dest_dir, &rel_out, entry.is_directory(), r)
-                        .map_err(sevenz_rust::Error::other)?
-                    {
-                        extracted += 1;
+                    let raw = sevenz_raw_entry(entry);
+                    if let Some(rel_out) = match_extract_relative(&raw.inner_path, &filters) {
+                        extraction
+                            .write(&raw, &rel_out, r)
+                            .map_err(sevenz_rust::Error::other)?;
                     }
                     Ok(true)
                 })
                 .map_err(|e| format_sevenz_error(archive_path, e))?;
-            Ok(extracted)
         }
     }
+    Ok(extraction.files_written)
 }
 
 /// Compresses one or more local files/folders into a Deflate `.zip` archive at `output_zip`.
@@ -514,22 +520,24 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
         let Ok(entry) = zip.by_index_raw(i) else {
             continue;
         };
-        let norm = normalize_archive_inner(entry.name());
-        if norm.is_empty() {
-            continue;
+        let raw = zip_raw_entry(&entry);
+        if !raw.inner_path.is_empty() {
+            out.push(raw);
         }
-        let modified_secs = entry
-            .last_modified()
-            .and_then(zip_datetime_to_unix)
-            .unwrap_or(0);
-        out.push(ArchiveRawEntry {
-            inner_path: norm,
-            is_dir: entry.is_dir(),
-            size: entry.size(),
-            modified_secs,
-        });
     }
     Ok(out)
+}
+
+fn zip_raw_entry<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> ArchiveRawEntry {
+    ArchiveRawEntry {
+        inner_path: normalize_archive_inner(entry.name()),
+        is_dir: entry.is_dir(),
+        size: entry.size(),
+        modified_secs: entry
+            .last_modified()
+            .and_then(zip_datetime_to_unix)
+            .unwrap_or(0),
+    }
 }
 
 /// ZIP (DOS) timestamps are local wall-clock time with no zone.
@@ -549,49 +557,55 @@ fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> 
         .map_err(|e| format!("Failed parsing TAR archive: {e}"))?;
     let mut out = Vec::new();
     for item in entries.flatten() {
-        let Ok(raw_path) = item.path() else {
+        let Ok(raw) = tar_raw_entry(&item) else {
             continue;
         };
-        let norm = normalize_archive_inner(&raw_path.to_string_lossy());
-        if norm.is_empty() {
-            continue;
+        if !raw.inner_path.is_empty() {
+            out.push(raw);
         }
-        let header = item.header();
-        let is_dir = header.entry_type().is_dir();
-        let size = header.size().unwrap_or(0);
-        let modified_secs = header.mtime().unwrap_or(0) as i64;
-        out.push(ArchiveRawEntry {
-            inner_path: norm,
-            is_dir,
-            size,
-            modified_secs,
-        });
     }
     Ok(out)
+}
+
+fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, String> {
+    let raw_path = entry
+        .path()
+        .map_err(|e| format!("Invalid TAR entry path: {e}"))?;
+    let header = entry.header();
+    Ok(ArchiveRawEntry {
+        inner_path: normalize_archive_inner(&raw_path.to_string_lossy()),
+        is_dir: header.entry_type().is_dir(),
+        size: header.size().unwrap_or(0),
+        modified_secs: header.mtime().unwrap_or(0) as i64,
+    })
 }
 
 fn index_sevenz(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let reader = open_sevenz(path)?;
     let mut out = Vec::with_capacity(reader.archive().files.len());
     for entry in &reader.archive().files {
-        let norm = normalize_archive_inner(entry.name());
-        if norm.is_empty() {
-            continue;
+        let raw = sevenz_raw_entry(entry);
+        if !raw.inner_path.is_empty() {
+            out.push(raw);
         }
-        let modified_secs = if entry.has_last_modified_date {
-            let ticks = entry.last_modified_date().to_raw();
-            ((ticks / 10_000_000) as i64).saturating_sub(11_644_473_600)
-        } else {
-            0
-        };
-        out.push(ArchiveRawEntry {
-            inner_path: norm,
-            is_dir: entry.is_directory(),
-            size: entry.size(),
-            modified_secs,
-        });
     }
     Ok(out)
+}
+
+fn sevenz_raw_entry(entry: &sevenz_rust::SevenZArchiveEntry) -> ArchiveRawEntry {
+    let modified_secs = if entry.has_last_modified_date {
+        // Windows FILETIME: 100 ns ticks since 1601-01-01.
+        let ticks = entry.last_modified_date().to_raw();
+        ((ticks / 10_000_000) as i64).saturating_sub(11_644_473_600)
+    } else {
+        0
+    };
+    ArchiveRawEntry {
+        inner_path: normalize_archive_inner(entry.name()),
+        is_dir: entry.is_directory(),
+        size: entry.size(),
+        modified_secs,
+    }
 }
 
 fn read_tar_entry_bytes<R: Read>(
@@ -621,52 +635,67 @@ fn read_tar_entry_bytes<R: Read>(
 fn extract_tar_stream<R: Read>(
     reader: R,
     filters: &[String],
-    dest_dir: &Path,
-) -> Result<usize, String> {
+    extraction: &mut Extraction<'_, '_>,
+) -> Result<(), String> {
     let mut tar = tar::Archive::new(reader);
     let entries = tar
         .entries()
         .map_err(|e| format!("Failed reading TAR archive: {e}"))?;
-    let mut extracted = 0usize;
     for item in entries {
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
-        let raw_path = entry
-            .path()
-            .map_err(|e| format!("Invalid TAR entry path: {e}"))?;
-        let norm = normalize_archive_inner(&raw_path.to_string_lossy());
-        let Some(rel_out) = match_extract_relative(&norm, filters) else {
-            continue;
-        };
-        let is_dir = entry.header().entry_type().is_dir();
-        if write_extracted_entry(dest_dir, &rel_out, is_dir, &mut entry)? {
-            extracted += 1;
+        let raw = tar_raw_entry(&entry)?;
+        if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
+            extraction.write(&raw, &rel_out, &mut entry)?;
         }
     }
-    Ok(extracted)
+    Ok(())
 }
 
-/// Writes one archive entry below `dest_dir` (Zip-Slip safe): a folder, or a file with its parent
-/// folders. Returns whether a file was written.
-fn write_extracted_entry(
-    dest_dir: &Path,
-    rel_out: &str,
-    is_dir: bool,
-    reader: &mut dyn Read,
-) -> Result<bool, String> {
-    let target_path = safe_join(dest_dir, rel_out)?;
-    if is_dir {
-        std::fs::create_dir_all(&target_path)
-            .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"))?;
-        return Ok(false);
+/// Writes archive entries below `dest_dir`, counting the files written.
+struct Extraction<'a, 'r> {
+    dest_dir: &'a Path,
+    resolve: &'a mut ResolveClash<'r>,
+    files_written: usize,
+}
+
+impl Extraction<'_, '_> {
+    /// Writes `entry` at `rel_out` (Zip-Slip safe): a folder, or a file with its parent folders.
+    /// A file whose target exists goes where `resolve` says, or is skipped.
+    fn write(
+        &mut self,
+        entry: &ArchiveRawEntry,
+        rel_out: &str,
+        reader: &mut dyn Read,
+    ) -> Result<(), String> {
+        let target = safe_join(self.dest_dir, rel_out)?;
+        if entry.is_dir {
+            return std::fs::create_dir_all(&target)
+                .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"));
+        }
+        let target = if target.exists() {
+            let clash = ExtractClash {
+                target: &target,
+                size: entry.size,
+                modified_secs: entry.modified_secs,
+            };
+            match (self.resolve)(&clash)? {
+                Some(path) => path,
+                None => return Ok(()),
+            }
+        } else {
+            target
+        };
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed creating parent folder of \"{rel_out}\": {e}"))?;
+        }
+        let mut out_file = File::create(&target)
+            .map_err(|e| format!("Failed creating extracted file \"{rel_out}\": {e}"))?;
+        io::copy(reader, &mut out_file)
+            .map_err(|e| format!("Failed extracting \"{rel_out}\": {e}"))?;
+        self.files_written += 1;
+        Ok(())
     }
-    if let Some(parent) = target_path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed creating parent folder of \"{rel_out}\": {e}"))?;
-    }
-    let mut out_file = File::create(&target_path)
-        .map_err(|e| format!("Failed creating extracted file \"{rel_out}\": {e}"))?;
-    io::copy(reader, &mut out_file).map_err(|e| format!("Failed extracting \"{rel_out}\": {e}"))?;
-    Ok(true)
 }
 
 /// Opens a 7z archive with the cached password for it, if any.
@@ -736,6 +765,64 @@ fn safe_join(dest_dir: &Path, rel_posix: &str) -> Result<PathBuf, String> {
 mod tests {
     use super::*;
 
+    fn no_clash(clash: &ExtractClash<'_>) -> Result<Option<PathBuf>, String> {
+        Err(format!("unexpected clash at {}", clash.target.display()))
+    }
+
+    #[test]
+    fn clashing_files_go_where_the_resolver_says() {
+        let root = std::env::temp_dir().join(format!("file_manager_clash_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.txt"), b"new a").unwrap();
+        std::fs::write(src.join("b.txt"), b"new b").unwrap();
+        std::fs::write(src.join("c.txt"), b"new c").unwrap();
+        let zip_path = root.join("bundle.zip");
+        compress_to_zip(
+            &[src.join("a.txt"), src.join("b.txt"), src.join("c.txt")],
+            &zip_path,
+        )
+        .unwrap();
+
+        let dest = root.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(dest.join(name), b"old").unwrap();
+        }
+        let mut asked = Vec::new();
+        let written = extract_archive_entries(&zip_path, &[], &dest, &mut |clash| {
+            let name = clash
+                .target
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert_eq!(clash.size, 5, "{name}");
+            asked.push(name.clone());
+            Ok(match name.as_str() {
+                "a.txt" => None,
+                "b.txt" => Some(clash.target.to_path_buf()),
+                _ => Some(dest.join("c (2).txt")),
+            })
+        })
+        .unwrap();
+
+        assert_eq!(written, 2);
+        assert_eq!(asked, ["a.txt", "b.txt", "c.txt"]);
+        assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"old");
+        assert_eq!(std::fs::read(dest.join("b.txt")).unwrap(), b"new b");
+        assert_eq!(std::fs::read(dest.join("c.txt")).unwrap(), b"old");
+        assert_eq!(std::fs::read(dest.join("c (2).txt")).unwrap(), b"new c");
+
+        let err = extract_archive_entries(&zip_path, &[], &dest, &mut |_| {
+            Err("Extraction cancelled.".to_string())
+        })
+        .unwrap_err();
+        assert_eq!(err, "Extraction cancelled.");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn zip_times_are_read_as_local_time() {
         // SAFETY: the only test in this crate that reads or writes TZ.
@@ -776,9 +863,13 @@ mod tests {
         assert_eq!(bytes, b"fn ok() {}");
 
         let extract_dir = root.join("extracted");
-        let extracted =
-            extract_archive_entries(&zip_path, &["src_data/nested".to_string()], &extract_dir)
-                .unwrap();
+        let extracted = extract_archive_entries(
+            &zip_path,
+            &["src_data/nested".to_string()],
+            &extract_dir,
+            &mut no_clash,
+        )
+        .unwrap();
         assert_eq!(extracted, 1);
         assert_eq!(
             std::fs::read_to_string(extract_dir.join("nested").join("code.rs")).unwrap(),
@@ -811,7 +902,10 @@ mod tests {
         }
 
         let all = root.join("all");
-        assert_eq!(extract_archive_all(&archive, &all).unwrap(), 2);
+        assert_eq!(
+            extract_archive_entries(&archive, &[], &all, &mut no_clash).unwrap(),
+            2
+        );
         assert_eq!(
             std::fs::read(all.join("docs/readme.txt")).unwrap(),
             b"read me"
@@ -819,7 +913,8 @@ mod tests {
         assert_eq!(std::fs::read(all.join("top.txt")).unwrap(), b"top");
 
         let some = root.join("some");
-        let extracted = extract_archive_entries(&archive, &["docs".to_string()], &some).unwrap();
+        let extracted =
+            extract_archive_entries(&archive, &["docs".to_string()], &some, &mut no_clash).unwrap();
         assert_eq!(extracted, 1);
         assert_eq!(
             std::fs::read(some.join("docs/readme.txt")).unwrap(),
@@ -880,7 +975,8 @@ mod tests {
         assert_eq!(bytes, b"top secret payload");
 
         let extract_dir = root.join("out");
-        let extracted = extract_archive_all(&zip_path, &extract_dir).unwrap();
+        let extracted =
+            extract_archive_entries(&zip_path, &[], &extract_dir, &mut no_clash).unwrap();
         assert_eq!(extracted, 1);
         assert_eq!(
             std::fs::read_to_string(extract_dir.join("notes").join("secret.txt")).unwrap(),

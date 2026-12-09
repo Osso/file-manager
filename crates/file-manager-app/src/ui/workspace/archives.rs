@@ -138,12 +138,10 @@ impl Workspace {
         let retry_inner = inner_paths.clone();
         let retry_dest = dest_dir.clone();
         tokio_runtime().spawn(async move {
+            let mut resolve = ask_conflict_dialog(tx.clone());
             let result = tokio::task::spawn_blocking(move || {
-                let count = if inner_paths.is_empty() {
-                    extract_archive_all(&archive_path, &dest_dir)?
-                } else {
-                    extract_archive_entries(&archive_path, &inner_paths, &dest_dir)?
-                };
+                let count =
+                    extract_archive_entries(&archive_path, &inner_paths, &dest_dir, &mut resolve)?;
                 Ok((
                     format!("Extracted {count} file(s) into \"{dest_label}\""),
                     dest_dir,
@@ -156,6 +154,45 @@ impl Workspace {
                 retry_extract: Some((retry_archive, retry_inner, retry_dest)),
             });
         });
+    }
+}
+
+/// Resolves each clashing extracted file with the copy conflict dialog, blocking the extraction
+/// thread until the user answers; "Apply to all" answers the remaining clashes.
+fn ask_conflict_dialog(
+    bg_tx: UnboundedSender<BgEvent>,
+) -> impl FnMut(&ExtractClash<'_>) -> Result<Option<PathBuf>, String> {
+    let mut apply_to_all: Option<ConflictResolution> = None;
+    move |clash| {
+        let resolution = match apply_to_all {
+            Some(resolution) => resolution,
+            None => {
+                let (answer_tx, answer_rx) = futures_channel::oneshot::channel();
+                let prompt = ConflictPrompt::incoming(
+                    clash.target,
+                    clash.size,
+                    clash.modified_secs,
+                    false,
+                    answer_tx,
+                );
+                bg_tx
+                    .unbounded_send(BgEvent::Transfer(TransferEvent::Conflict(prompt)))
+                    .map_err(|_| "Extraction stopped: the window closed.".to_string())?;
+                let decision = tokio::runtime::Handle::current()
+                    .block_on(answer_rx)
+                    .map_err(|_| "Extraction cancelled.".to_string())?;
+                if decision.apply_to_all {
+                    apply_to_all = Some(decision.resolution);
+                }
+                decision.resolution
+            }
+        };
+        match resolution {
+            ConflictResolution::Overwrite => Ok(Some(clash.target.to_path_buf())),
+            ConflictResolution::Skip => Ok(None),
+            ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(clash.target))),
+            ConflictResolution::Cancel => Err("Extraction cancelled.".to_string()),
+        }
     }
 }
 
