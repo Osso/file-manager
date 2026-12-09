@@ -73,7 +73,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                         .child(
                             Button::new("trash-refresh")
                                 .with_size(Size::XSmall)
-                                .ghost()
+                                .secondary()
                                 .label("Refresh")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.refresh_trash_items(cx);
@@ -202,7 +202,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                                 .child(
                                     Button::new(("trash-restore", i))
                                         .with_size(Size::XSmall)
-                                        .ghost()
+                                        .secondary()
                                         .label("Restore")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.restore_trash_item(

@@ -117,7 +117,7 @@ fn render_config_controls(
                 .child(
                     Button::new("settings-reload-config-toml")
                         .with_size(Size::XSmall)
-                        .ghost()
+                        .secondary()
                         .label("Reload")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.request_config_reload(window, cx);
@@ -126,7 +126,7 @@ fn render_config_controls(
                 .child(
                     Button::new("settings-open-config-dir")
                         .with_size(Size::XSmall)
-                        .ghost()
+                        .secondary()
                         .label("Open Config Folder")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_config_folder(window, cx);
@@ -138,7 +138,7 @@ fn render_config_controls(
                         el.child(
                             Button::new("settings-clear-custom-colors")
                                 .with_size(Size::XSmall)
-                                .ghost()
+                                .secondary()
                                 .label("Reset Custom Colors")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.clear_custom_color_overrides(window, cx);

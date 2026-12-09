@@ -183,7 +183,7 @@ pub(super) fn render_pdf_preview_body(
                         .child(
                             Button::new("ql-pdf-zoom-fit")
                                 .with_size(Size::XSmall)
-                                .ghost()
+                                .secondary()
                                 .label("Fit")
                                 .disabled(is_fit)
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -193,7 +193,7 @@ pub(super) fn render_pdf_preview_body(
                         .child(
                             Button::new("ql-pdf-zoom-out")
                                 .with_size(Size::XSmall)
-                                .ghost()
+                                .secondary()
                                 .label("−")
                                 .disabled(zoom <= 1.0)
                                 .tooltip("Zoom Out")
@@ -213,7 +213,7 @@ pub(super) fn render_pdf_preview_body(
                         .child(
                             Button::new("ql-pdf-zoom-in")
                                 .with_size(Size::XSmall)
-                                .ghost()
+                                .secondary()
                                 .label("+")
                                 .disabled(zoom >= 2.0)
                                 .tooltip("Zoom In")

@@ -759,9 +759,13 @@ pub fn apply_theme(p: Palette, settings: &AppSettings, cx: &mut App) {
         c.primary_active = primary_active;
         c.primary_foreground = primary_fg;
 
-        c.secondary = bg_elevated;
-        c.secondary_hover = bg_hover;
-        c.secondary_active = bg_hover;
+        // Secondary (text) buttons: filled with the strong border color so they read as
+        // buttons on every surface, including the elevated header bars.
+        let button_fill = solid(p.border);
+        let button_fill_hover = solid(p.resize_hover);
+        c.secondary = button_fill;
+        c.secondary_hover = button_fill_hover;
+        c.secondary_active = button_fill_hover;
         c.secondary_foreground = fg;
 
         c.button = bg_elevated;
@@ -774,9 +778,9 @@ pub fn apply_theme(p: Palette, settings: &AppSettings, cx: &mut App) {
         c.button_primary_active = primary_active;
         c.button_primary_foreground = primary_fg;
 
-        c.button_secondary = bg_elevated;
-        c.button_secondary_hover = bg_hover;
-        c.button_secondary_active = bg_hover;
+        c.button_secondary = button_fill;
+        c.button_secondary_hover = button_fill_hover;
+        c.button_secondary_active = button_fill_hover;
         c.button_secondary_foreground = fg;
 
         c.danger = danger;

@@ -246,7 +246,7 @@ pub(super) fn render_open_with_card(
                 .child(
                     Button::new("open-with-default")
                         .with_size(Size::Small)
-                        .ghost()
+                        .secondary()
                         .label("System Default")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.close_modal(cx);

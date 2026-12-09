@@ -391,7 +391,7 @@ pub fn render_conflict_modal(
                                 .child(
                                     Button::new("cfl-cancel")
                                         .with_size(Size::Small)
-                                        .ghost()
+                                        .secondary()
                                         .label("Cancel")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.resolve_active_conflict(

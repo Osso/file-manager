@@ -162,7 +162,7 @@ fn render_sidebar_categories(
                     el.child(
                         Button::new("sb-sec-reset")
                             .with_size(Size::XSmall)
-                            .ghost()
+                            .secondary()
                             .label("Reset")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.reset_sidebar_sections(cx);
@@ -307,7 +307,7 @@ fn render_quick_access_folders(
                         el.child(
                             Button::new("qa-reset")
                                 .with_size(Size::XSmall)
-                                .ghost()
+                                .secondary()
                                 .label("Reset")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.reset_quick_access(cx);
