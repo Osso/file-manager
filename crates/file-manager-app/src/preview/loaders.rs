@@ -267,10 +267,13 @@ fn is_raster_extension(ext: &str) -> bool {
 }
 
 fn load_folder_summary(path: &Path) -> PreviewPayload {
-    let Ok(rd) = std::fs::read_dir(path) else {
-        return PreviewPayload::Unsupported {
-            reason: "Unable to read folder contents.".to_string(),
-        };
+    let rd = match std::fs::read_dir(path) {
+        Ok(rd) => rd,
+        Err(e) => {
+            return PreviewPayload::Unsupported {
+                reason: format!("Cannot read folder: {e}"),
+            };
+        }
     };
     let mut files = 0usize;
     let mut folders = 0usize;
