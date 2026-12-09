@@ -657,6 +657,9 @@ impl Workspace {
             ws.open_tab_with_selection(Location::home(), None, window, cx);
         }
 
+        if let Some(err) = ws.config_error.clone() {
+            ws.show_toast(err, ToastKind::Error, cx);
+        }
         ws.focus_initial_target(window, cx);
         ws
     }
