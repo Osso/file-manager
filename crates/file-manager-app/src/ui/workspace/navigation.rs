@@ -368,7 +368,6 @@ impl Workspace {
                     self.show_toast(
                         format!("Path not found: {}", local.display()),
                         ToastKind::Error,
-                        window,
                         cx,
                     );
                     cx.notify();
@@ -580,7 +579,7 @@ impl Workspace {
             if let Some(ref picker) = self.file_picker {
                 if !picker.options.directory && !picker.options.save {
                     // Confirms the whole selection, so multi-select pickers return every file.
-                    self.confirm_file_picker(window, cx);
+                    self.confirm_file_picker(cx);
                     return;
                 }
                 if picker.options.save

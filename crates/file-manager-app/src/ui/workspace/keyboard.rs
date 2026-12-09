@@ -40,7 +40,7 @@ impl Workspace {
             return;
         }
         if key == "enter" && mods.control && self.file_picker.is_some() {
-            self.confirm_file_picker(window, cx);
+            self.confirm_file_picker(cx);
             return;
         }
         if mods.control || mods.alt || mods.platform {

@@ -27,7 +27,6 @@ impl Workspace {
             self.show_toast(
                 "Select local files or folders to bulk rename.",
                 ToastKind::Info,
-                window,
                 cx,
             );
             return;
@@ -177,12 +176,11 @@ impl Workspace {
                 self.show_toast(
                     format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
                     ToastKind::Success,
-                    window,
                     cx,
                 );
             }
             Err(err) => {
-                self.show_toast(err, ToastKind::Error, window, cx);
+                self.show_toast(err, ToastKind::Error, cx);
             }
         }
     }

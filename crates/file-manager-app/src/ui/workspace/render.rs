@@ -162,13 +162,13 @@ impl Render for Workspace {
                     cx.notify();
                 }
             }))
-            .on_action(unblocked::<CopySelected>(cx, |this, window, cx| {
-                this.copy_or_cut_selected(false, window, cx)
+            .on_action(unblocked::<CopySelected>(cx, |this, _, cx| {
+                this.copy_or_cut_selected(false, cx)
             }))
-            .on_action(unblocked::<CutSelected>(cx, |this, window, cx| {
-                this.copy_or_cut_selected(true, window, cx)
+            .on_action(unblocked::<CutSelected>(cx, |this, _, cx| {
+                this.copy_or_cut_selected(true, cx)
             }))
-            .on_action(unblocked::<PasteItems>(cx, |this, window, cx| {
+            .on_action(unblocked::<PasteItems>(cx, |this, _, cx| {
                 let dir = this.active_tab().and_then(|t| {
                     t.model
                         .pane
@@ -177,11 +177,15 @@ impl Render for Workspace {
                         .map(|p| p.to_path_buf())
                 });
                 if let Some(dest) = dir {
-                    this.paste_clipboard_into(dest, window, cx);
+                    this.paste_clipboard_into(dest, cx);
                 }
             }))
-            .on_action(unblocked::<UndoActionCmd>(cx, Self::undo_last_action))
-            .on_action(unblocked::<RedoActionCmd>(cx, Self::redo_last_action))
+            .on_action(unblocked::<UndoActionCmd>(cx, |this, _, cx| {
+                this.undo_last_action(cx)
+            }))
+            .on_action(unblocked::<RedoActionCmd>(cx, |this, _, cx| {
+                this.redo_last_action(cx)
+            }))
             .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
                 let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
                 if let Some(Location::Local(dir)) = loc_info {
@@ -417,8 +421,8 @@ fn render_file_picker_bar(
                         .with_size(Size::Small)
                         .primary()
                         .label(confirm_label)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.confirm_file_picker(window, cx);
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm_file_picker(cx);
                         })),
                 ),
         )

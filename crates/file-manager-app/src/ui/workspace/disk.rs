@@ -354,7 +354,7 @@ impl Workspace {
         if is_dir {
             self.reveal_disk_node_in_explorer(id, window, cx);
         } else if let Err(err) = open_item(&path) {
-            self.show_toast(err, ToastKind::Error, window, cx);
+            self.show_toast(err, ToastKind::Error, cx);
         }
     }
 

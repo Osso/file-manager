@@ -162,7 +162,7 @@ impl Workspace {
                 retry,
             } => {
                 if value.is_empty() {
-                    self.show_toast("Password cannot be empty.", ToastKind::Error, window, cx);
+                    self.show_toast("Password cannot be empty.", ToastKind::Error, cx);
                     return;
                 }
                 set_archive_password(&archive_path, value);
@@ -176,13 +176,7 @@ impl Workspace {
                         inner_paths,
                         dest_dir,
                     } => {
-                        self.extract_archive_entries_into(
-                            archive_path,
-                            inner_paths,
-                            dest_dir,
-                            window,
-                            cx,
-                        );
+                        self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
                     }
                     ArchivePasswordRetry::Preview => {
                         self.preview_location = None;
@@ -194,16 +188,11 @@ impl Workspace {
             }
             TextPromptKind::LuksUnlock { device, label } => {
                 if value.is_empty() {
-                    self.show_toast("Passphrase cannot be empty.", ToastKind::Error, window, cx);
+                    self.show_toast("Passphrase cannot be empty.", ToastKind::Error, cx);
                     return;
                 }
                 self.close_modal(cx);
-                self.show_toast(
-                    format!("Unlocking \"{label}\"..."),
-                    ToastKind::Info,
-                    window,
-                    cx,
-                );
+                self.show_toast(format!("Unlocking \"{label}\"..."), ToastKind::Info, cx);
                 let tx = self.bg_tx.clone();
                 let dev_for_ev = device.clone();
                 tokio_runtime().spawn(async move {
@@ -271,12 +260,12 @@ impl Workspace {
                 self.close_modal(cx);
                 self.refresh_pane(window, cx);
                 if let Some(msg) = success_toast {
-                    self.show_toast(msg, ToastKind::Success, window, cx);
+                    self.show_toast(msg, ToastKind::Success, cx);
                 }
                 self.focus_handle.focus(window, cx);
             }
             Err(err) => {
-                self.show_toast(err, ToastKind::Error, window, cx);
+                self.show_toast(err, ToastKind::Error, cx);
             }
         }
     }

@@ -13,9 +13,9 @@ pub(super) fn execute_action(
         MenuAction::OpenWith(path) => ws.open_with_for(&path, cx),
         MenuAction::QuickLook => ws.toggle_quicklook(cx),
         MenuAction::OpenNewTab(loc) => ws.open_new_tab(loc, window, cx),
-        MenuAction::CutSelected => ws.copy_or_cut_selected(true, window, cx),
-        MenuAction::CopySelected => ws.copy_or_cut_selected(false, window, cx),
-        MenuAction::PasteInto(dir) => ws.paste_clipboard_into(dir, window, cx),
+        MenuAction::CutSelected => ws.copy_or_cut_selected(true, cx),
+        MenuAction::CopySelected => ws.copy_or_cut_selected(false, cx),
+        MenuAction::PasteInto(dir) => ws.paste_clipboard_into(dir, cx),
         MenuAction::PasteAsSymlink(dir) => {
             ws.paste_clipboard_as_links(dir, false, window, cx);
         }
@@ -33,16 +33,16 @@ pub(super) fn execute_action(
             ws.open_rename_prompt(path, current, window, cx);
         }
         MenuAction::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
-        MenuAction::CompressToZip => ws.compress_selected_to_zip(window, cx),
+        MenuAction::CompressToZip => ws.compress_selected_to_zip(cx),
         MenuAction::ExtractArchiveHere(archive_path) => {
-            ws.extract_archive_here(archive_path, window, cx);
+            ws.extract_archive_here(archive_path, cx);
         }
         MenuAction::ExtractArchiveSelection(archive_path, inner_path) => {
             let mut inner_paths = ws.selected_archive_inner_paths(&archive_path);
             if !inner_paths.iter().any(|p| p == &inner_path) {
                 inner_paths = vec![inner_path];
             }
-            ws.extract_archive_item_to_target(archive_path, inner_paths, window, cx);
+            ws.extract_archive_item_to_target(archive_path, inner_paths, cx);
         }
         MenuAction::NewFolder(dir) => ws.open_new_folder_prompt(dir, window, cx),
         MenuAction::GroupIntoNewFolder(parent, sources) => {

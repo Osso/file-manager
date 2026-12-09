@@ -6,7 +6,7 @@ impl Workspace {
     pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.settings.pin_folder(path) {
             let _ = self.settings.save();
-            self.set_toast_simple("Pinned folder to sidebar", ToastKind::Success, cx);
+            self.show_toast("Pinned folder to sidebar", ToastKind::Success, cx);
         }
     }
 
@@ -143,7 +143,7 @@ impl Workspace {
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         self.request_config_reload(window, cx);
-        self.set_toast_simple("Cleared custom [colors] / theme_file", ToastKind::Info, cx);
+        self.show_toast("Cleared custom [colors] / theme_file", ToastKind::Info, cx);
         cx.notify();
     }
 
@@ -154,7 +154,7 @@ impl Workspace {
                 if open_in_editor(&path, &editor).is_err()
                     && let Err(err) = open_item(&path)
                 {
-                    self.set_toast_simple(
+                    self.show_toast(
                         format!("Failed to open config.toml: {err}"),
                         ToastKind::Error,
                         cx,
@@ -162,7 +162,7 @@ impl Workspace {
                 }
             }
             Err(err) => {
-                self.set_toast_simple(err, ToastKind::Error, cx);
+                self.show_toast(err, ToastKind::Error, cx);
             }
         }
     }
@@ -195,7 +195,7 @@ impl Workspace {
             && err.starts_with("config.toml:")
         {
             self.config_error = Some(err.clone());
-            self.set_toast_simple(
+            self.show_toast(
                 format!("Config syntax error (previous settings kept): {err}"),
                 ToastKind::Error,
                 cx,
@@ -232,9 +232,9 @@ impl Workspace {
             self.sync_preview_for_selection(cx);
         }
         if let Some(err) = loaded.error {
-            self.set_toast_simple(err, ToastKind::Error, cx);
+            self.show_toast(err, ToastKind::Error, cx);
         } else {
-            self.set_toast_simple("Reloaded config.toml", ToastKind::Info, cx);
+            self.show_toast("Reloaded config.toml", ToastKind::Info, cx);
         }
         cx.notify();
     }
@@ -269,7 +269,7 @@ impl Workspace {
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
         if self.settings.hide_quick_access(kind) {
             let _ = self.settings.save();
-            self.set_toast_simple(
+            self.show_toast(
                 "Removed from Quick Access (restore anytime in Settings)",
                 ToastKind::Info,
                 cx,

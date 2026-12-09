@@ -272,7 +272,6 @@ enum BgEvent {
         result: Result<Option<String>, String>,
         refresh: bool,
     },
-    DismissToast(u64),
     FolderSizesReady {
         tab_id: Uuid,
         generation: u64,
@@ -690,9 +689,9 @@ impl Workspace {
             picker._subs.push(cx.subscribe_in(
                 &input,
                 window,
-                |this, _, ev: &InputEvent, window, cx| {
+                |this, _, ev: &InputEvent, _, cx| {
                     if matches!(ev, InputEvent::PressEnter { .. }) {
-                        this.confirm_file_picker(window, cx);
+                        this.confirm_file_picker(cx);
                     }
                 },
             ));

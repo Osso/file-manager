@@ -8,12 +8,7 @@ impl Workspace {
         self.cut_paths.contains(path)
     }
 
-    pub fn copy_or_cut_selected(
-        &mut self,
-        is_cut: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn copy_or_cut_selected(&mut self, is_cut: bool, cx: &mut Context<Self>) {
         let paths = self.selected_local_paths();
         if paths.is_empty() {
             return;
@@ -26,18 +21,13 @@ impl Workspace {
                 }
                 let verb = if is_cut { "Cut" } else { "Copied" };
                 let msg = format!("{verb} {} to clipboard", count_noun(paths.len(), "item"));
-                self.show_toast(msg, ToastKind::Success, window, cx);
+                self.show_toast(msg, ToastKind::Success, cx);
             }
-            Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
+            Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
     }
 
-    pub fn paste_clipboard_into(
-        &mut self,
-        dest_dir: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn paste_clipboard_into(&mut self, dest_dir: PathBuf, cx: &mut Context<Self>) {
         match get_clipboard_files() {
             Ok(Some(clip)) => {
                 let kind = if clip.is_cut {
@@ -57,14 +47,9 @@ impl Workspace {
                 self.enqueue_transfer(kind, effective, dest_dir, cx);
             }
             Ok(None) => {
-                self.show_toast(
-                    "Clipboard does not contain files.",
-                    ToastKind::Info,
-                    window,
-                    cx,
-                );
+                self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);
             }
-            Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
+            Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
     }
 
@@ -208,29 +193,29 @@ impl Workspace {
         }
     }
 
-    pub fn undo_last_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn undo_last_action(&mut self, cx: &mut Context<Self>) {
         match self.undo_history.undo() {
             Ok(msg) => {
                 self.refresh_visible_panes(cx);
-                self.show_toast(msg, ToastKind::Info, window, cx);
+                self.show_toast(msg, ToastKind::Info, cx);
             }
-            Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
+            Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
     }
 
-    pub fn redo_last_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
         match self.undo_history.redo() {
             Ok(msg) => {
                 self.refresh_visible_panes(cx);
-                self.show_toast(msg, ToastKind::Info, window, cx);
+                self.show_toast(msg, ToastKind::Info, cx);
             }
-            Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
+            Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
     }
 
     pub fn copy_text_to_clipboard(&mut self, text: &str, notice: &str, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-        self.set_toast_simple(notice, ToastKind::Success, cx);
+        self.show_toast(notice, ToastKind::Success, cx);
     }
 
     /// Copies a single path wrapped in double quotes (`"/path/file.ext"`).
@@ -282,7 +267,7 @@ impl Workspace {
         match res {
             Ok(()) => {
                 let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
-                self.set_toast_simple(
+                self.show_toast(
                     format!(
                         "Created {kind_label} \"{}\"",
                         dest.file_name().unwrap_or_default().to_string_lossy()
@@ -293,7 +278,7 @@ impl Workspace {
                 self.refresh_pane(window, cx);
             }
             Err(err) => {
-                self.set_toast_simple(err, ToastKind::Error, cx);
+                self.show_toast(err, ToastKind::Error, cx);
             }
         }
     }
@@ -306,7 +291,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Ok(Some(clip)) = get_clipboard_files() else {
-            self.set_toast_simple(
+            self.show_toast(
                 "Clipboard does not contain local files.",
                 ToastKind::Error,
                 cx,
@@ -336,10 +321,10 @@ impl Workspace {
         }
         if created > 0 {
             let label = if hardlink { "hardlink" } else { "symlink" };
-            self.set_toast_simple(format!("Created {created} {label}(s)"), ToastKind::Info, cx);
+            self.show_toast(format!("Created {created} {label}(s)"), ToastKind::Info, cx);
             self.refresh_pane(window, cx);
         } else if let Some(err) = first_err {
-            self.set_toast_simple(err, ToastKind::Error, cx);
+            self.show_toast(err, ToastKind::Error, cx);
         }
     }
 }

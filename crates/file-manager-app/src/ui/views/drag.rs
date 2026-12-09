@@ -118,13 +118,12 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
         this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), false, window, cx);
     }))
     .on_drop(
-        cx.listener(move |this, drag: &DraggedArchiveEntries, window, cx| {
+        cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
             cx.stop_propagation();
             this.extract_archive_entries_into(
                 drag.archive_path.clone(),
                 drag.inner_paths.clone(),
                 archive_dest.clone(),
-                window,
                 cx,
             );
         }),

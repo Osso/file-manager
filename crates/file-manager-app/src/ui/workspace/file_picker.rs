@@ -3,7 +3,7 @@
 use super::*;
 
 impl Workspace {
-    pub fn confirm_file_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn confirm_file_picker(&mut self, cx: &mut Context<Self>) {
         let Some(ref picker) = self.file_picker else {
             return;
         };
@@ -32,12 +32,7 @@ impl Workspace {
 
         if opts.save {
             let Some(dir) = active_dir else {
-                self.show_toast(
-                    "Navigate to a local folder to save.",
-                    ToastKind::Error,
-                    window,
-                    cx,
-                );
+                self.show_toast("Navigate to a local folder to save.", ToastKind::Error, cx);
                 return;
             };
             let raw_name = picker
@@ -47,7 +42,7 @@ impl Workspace {
                 .unwrap_or_default();
             let trimmed = raw_name.trim();
             if trimmed.is_empty() {
-                self.show_toast("Enter a file name to save.", ToastKind::Error, window, cx);
+                self.show_toast("Enter a file name to save.", ToastKind::Error, cx);
                 return;
             }
             self.emit_file_picker_result(vec![dir.join(trimmed)]);
@@ -70,7 +65,7 @@ impl Workspace {
             } else if let Some(dir) = active_dir {
                 self.emit_file_picker_result(vec![dir]);
             } else {
-                self.show_toast("Select a local folder.", ToastKind::Error, window, cx);
+                self.show_toast("Select a local folder.", ToastKind::Error, cx);
             }
             return;
         }
@@ -81,7 +76,7 @@ impl Workspace {
             .map(|(p, _)| p)
             .collect();
         if files.is_empty() {
-            self.show_toast("Select one or more files.", ToastKind::Error, window, cx);
+            self.show_toast("Select one or more files.", ToastKind::Error, cx);
             return;
         }
         let chosen = if opts.multiple {

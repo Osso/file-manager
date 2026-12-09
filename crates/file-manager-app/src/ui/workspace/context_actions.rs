@@ -182,14 +182,14 @@ impl Workspace {
         let term = self.settings.terminal_command.clone();
         match run_custom_script(&script, &working_dir, &selected_paths, &term) {
             Ok(()) => {
-                self.set_toast_simple(
+                self.show_toast(
                     format!("Launched script \"{}\"", script.name),
                     ToastKind::Info,
                     cx,
                 );
             }
             Err(err) => {
-                self.set_toast_simple(err, ToastKind::Error, cx);
+                self.show_toast(err, ToastKind::Error, cx);
             }
         }
     }

@@ -70,16 +70,10 @@ impl Workspace {
             BgEvent::TrashActionDone { result } => {
                 self.trash_emptying = None;
                 match result {
-                    Ok(msg) => self.set_toast_simple(msg, ToastKind::Info, cx),
-                    Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),
+                    Ok(msg) => self.show_toast(msg, ToastKind::Info, cx),
+                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
                 }
                 self.refresh_trash_items(cx);
-            }
-            BgEvent::DismissToast(id) => {
-                if self.toast.as_ref().is_some_and(|t| t.id == id) {
-                    self.toast = None;
-                    cx.notify();
-                }
             }
             BgEvent::ThumbnailReady {
                 generation,
@@ -121,7 +115,7 @@ impl Workspace {
                 location,
                 page_index,
                 result,
-            } => self.apply_pdf_page_result(generation, location, page_index, result, window, cx),
+            } => self.apply_pdf_page_result(generation, location, page_index, result, cx),
             BgEvent::VideoNotify { generation, notify } => {
                 self.apply_video_notification(generation, notify, window, cx)
             }
@@ -135,9 +129,9 @@ impl Workspace {
                     self.refresh_pane(window, cx);
                 }
                 match result {
-                    Ok(Some(msg)) => self.show_toast(msg, ToastKind::Success, window, cx),
+                    Ok(Some(msg)) => self.show_toast(msg, ToastKind::Success, cx),
                     Ok(None) => {}
-                    Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
+                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
                 }
             }
             BgEvent::FolderSizesReady {
@@ -148,9 +142,9 @@ impl Workspace {
             BgEvent::GlobalSearchReady {
                 generation,
                 outcome,
-            } => self.apply_global_search_result(generation, outcome, window, cx),
+            } => self.apply_global_search_result(generation, outcome, cx),
             BgEvent::DiskScan { generation, event } => {
-                self.apply_disk_scan_event(generation, event, window, cx)
+                self.apply_disk_scan_event(generation, event, cx)
             }
             BgEvent::DiskPickedFolder(res) => match res {
                 Ok(Some(folder)) => {
@@ -158,7 +152,7 @@ impl Workspace {
                 }
                 Ok(None) => {}
                 Err(err) => {
-                    self.show_toast(err, ToastKind::Error, window, cx);
+                    self.show_toast(err, ToastKind::Error, cx);
                 }
             },
             BgEvent::DiskTrashFinished {
@@ -167,7 +161,7 @@ impl Workspace {
                 name,
                 permanent,
                 result,
-            } => self.apply_disk_trash_result(node_id, (path, name), permanent, result, window, cx),
+            } => self.apply_disk_trash_result(node_id, (path, name), permanent, result, cx),
         }
     }
 
@@ -272,16 +266,15 @@ impl Workspace {
                     self.show_toast(
                         format!("Unlocked and mounted {}", path.display()),
                         ToastKind::Success,
-                        window,
                         cx,
                     );
                     self.navigate_pane(Location::local(path), window, cx);
                 } else {
-                    self.show_toast(format!("Unlocked {device}"), ToastKind::Success, window, cx);
+                    self.show_toast(format!("Unlocked {device}"), ToastKind::Success, cx);
                 }
             }
             Err(err) => {
-                self.show_toast(err, ToastKind::Error, window, cx);
+                self.show_toast(err, ToastKind::Error, cx);
             }
         }
     }
@@ -338,7 +331,6 @@ impl Workspace {
         location: Location,
         page_index: u32,
         result: Result<PreviewPayload, String>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if generation == self.preview_generation
@@ -377,7 +369,7 @@ impl Workspace {
                     {
                         *loading_page = None;
                     }
-                    self.show_toast(err, ToastKind::Error, window, cx);
+                    self.show_toast(err, ToastKind::Error, cx);
                 }
             }
             cx.notify();
@@ -455,14 +447,14 @@ impl Workspace {
                     self.invalidate_folder_sizes_under(parent);
                     self.refresh_panes_showing(parent, cx);
                 }
-                self.show_toast(msg, ToastKind::Success, window, cx);
+                self.show_toast(msg, ToastKind::Success, cx);
             }
             Err(err) => {
                 if is_archive_password_error(&err)
                     && let Some((archive_path, inner_paths, dest_dir)) = retry_extract
                 {
                     let clean = strip_archive_password_prefix(&err).to_string();
-                    self.show_toast(clean, ToastKind::Info, window, cx);
+                    self.show_toast(clean, ToastKind::Info, cx);
                     self.open_archive_password_prompt(
                         archive_path.clone(),
                         ArchivePasswordRetry::Extract {
@@ -477,7 +469,6 @@ impl Workspace {
                     self.show_toast(
                         strip_archive_password_prefix(&err).to_string(),
                         ToastKind::Error,
-                        window,
                         cx,
                     );
                 }
@@ -564,7 +555,7 @@ impl Workspace {
             self.refresh_panes_showing(dir, cx);
         }
         if let TransferStatus::Failed(err) = status {
-            self.show_toast(err, ToastKind::Error, window, cx);
+            self.show_toast(err, ToastKind::Error, cx);
         }
         if auto_dismiss {
             cx.spawn_in(window, async move |weak, cx| {
@@ -628,7 +619,6 @@ impl Workspace {
         &mut self,
         generation: u64,
         outcome: Result<SearchOutcome, String>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(gs) = self.global_search.as_mut()
@@ -646,7 +636,7 @@ impl Workspace {
                 Err(err) => {
                     gs.results.clear();
                     gs.total_matches = 0;
-                    self.show_toast(err, ToastKind::Error, window, cx);
+                    self.show_toast(err, ToastKind::Error, cx);
                 }
             }
             cx.notify();
@@ -657,7 +647,6 @@ impl Workspace {
         &mut self,
         generation: u64,
         event: DiskScanEvent,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if generation != self.disk_analyzer.scan_generation {
@@ -696,7 +685,7 @@ impl Workspace {
                 self.disk_analyzer.scanning = false;
                 self.disk_analyzer.progress = None;
                 self.disk_analyzer.error = Some(err.clone());
-                self.show_toast(err, ToastKind::Error, window, cx);
+                self.show_toast(err, ToastKind::Error, cx);
                 cx.notify();
             }
         }
@@ -708,7 +697,6 @@ impl Workspace {
         (path, name): (PathBuf, String),
         permanent: bool,
         result: Result<(), String>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.disk_analyzer.trashing = false;
@@ -741,7 +729,7 @@ impl Workspace {
                 } else {
                     format!("Moved \"{name}\" to {trash_dest}")
                 };
-                self.show_toast(msg, ToastKind::Success, window, cx);
+                self.show_toast(msg, ToastKind::Success, cx);
             }
             Err(err) => {
                 let msg = if permanent {
@@ -749,7 +737,7 @@ impl Workspace {
                 } else {
                     format!("Failed moving \"{name}\" to {trash_dest}: {err}")
                 };
-                self.show_toast(msg, ToastKind::Error, window, cx);
+                self.show_toast(msg, ToastKind::Error, cx);
             }
         }
         cx.notify();

@@ -21,13 +21,12 @@ impl Workspace {
             .collect()
     }
 
-    pub fn compress_selected_to_zip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn compress_selected_to_zip(&mut self, cx: &mut Context<Self>) {
         let sources = self.selected_local_paths();
         if sources.is_empty() {
             self.show_toast(
                 "Select local files or folders to compress.",
                 ToastKind::Info,
-                window,
                 cx,
             );
             return;
@@ -54,7 +53,6 @@ impl Workspace {
         self.show_toast(
             format!("Compressing to \"{zip_label}\"..."),
             ToastKind::Info,
-            window,
             cx,
         );
 
@@ -76,7 +74,7 @@ impl Workspace {
         });
     }
 
-    pub fn extract_selected_archive_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn extract_selected_archive_here(&mut self, cx: &mut Context<Self>) {
         let archive_opt = self.active_tab().and_then(|t| {
             let pane = &t.model.pane;
             if let Some(entry) = pane.primary_selected_entry()
@@ -92,35 +90,28 @@ impl Workspace {
             None
         });
         if let Some(archive_path) = archive_opt {
-            self.extract_archive_here(archive_path, window, cx);
+            self.extract_archive_here(archive_path, cx);
         } else {
             self.show_toast(
                 "Select a .zip, .7z, .tar, or .tar.gz archive to extract.",
                 ToastKind::Info,
-                window,
                 cx,
             );
         }
     }
 
-    pub fn extract_archive_here(
-        &mut self,
-        archive_path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn extract_archive_here(&mut self, archive_path: PathBuf, cx: &mut Context<Self>) {
         let Some(parent) = archive_path.parent() else {
             return;
         };
         let dest_dir = parent.join(archive_stem_name(&archive_path));
-        self.extract_archive_entries_into(archive_path, Vec::new(), dest_dir, window, cx);
+        self.extract_archive_entries_into(archive_path, Vec::new(), dest_dir, cx);
     }
 
     pub fn extract_archive_item_to_target(
         &mut self,
         archive_path: PathBuf,
         inner_paths: Vec<String>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         // Extract into a clean sibling folder next to the archive.
@@ -129,7 +120,7 @@ impl Workspace {
             .unwrap_or_else(|| Path::new("."))
             .join(archive_stem_name(&archive_path));
 
-        self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, window, cx);
+        self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
     }
 
     pub fn extract_archive_entries_into(
@@ -137,7 +128,6 @@ impl Workspace {
         archive_path: PathBuf,
         inner_paths: Vec<String>,
         dest_dir: PathBuf,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let dest_label = dest_dir
@@ -147,7 +137,6 @@ impl Workspace {
         self.show_toast(
             format!("Extracting to \"{dest_label}\"..."),
             ToastKind::Info,
-            window,
             cx,
         );
 

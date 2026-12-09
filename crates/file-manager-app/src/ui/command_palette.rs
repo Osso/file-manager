@@ -347,8 +347,8 @@ pub fn execute_palette_command(
         PaletteCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
         PaletteCommand::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
         PaletteCommand::QuickLook => ws.toggle_quicklook(cx),
-        PaletteCommand::CompressZip => ws.compress_selected_to_zip(window, cx),
-        PaletteCommand::ExtractArchive => ws.extract_selected_archive_here(window, cx),
+        PaletteCommand::CompressZip => ws.compress_selected_to_zip(cx),
+        PaletteCommand::ExtractArchive => ws.extract_selected_archive_here(cx),
         PaletteCommand::NewTab => ws.open_new_tab(Location::home(), window, cx),
         PaletteCommand::CloseTab => {
             let idx = ws.active_tab_index;
@@ -378,8 +378,8 @@ pub fn execute_palette_command(
                 ws.open_new_file_prompt(dir, window, cx);
             }
         }
-        PaletteCommand::Undo => ws.undo_last_action(window, cx),
-        PaletteCommand::Redo => ws.redo_last_action(window, cx),
+        PaletteCommand::Undo => ws.undo_last_action(cx),
+        PaletteCommand::Redo => ws.redo_last_action(cx),
         PaletteCommand::OpenTerminal => {
             if let Some(dir) = ws
                 .active_tab()
