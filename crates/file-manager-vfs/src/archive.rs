@@ -288,7 +288,7 @@ pub fn read_archive_entry_bytes(
                 let raw = zip
                     .by_index_raw(i)
                     .map_err(|e| format_zip_error(archive_path, e))?;
-                if normalize_archive_inner(raw.name()) == target {
+                if zip_entry_name(&raw, archive_path)? == target {
                     if raw.is_dir() {
                         return Err("Selected archive entry is a directory.".to_string());
                     }
@@ -364,15 +364,16 @@ pub fn extract_archive_entries(
                 .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
             let pw = cached_archive_password(archive_path);
             for i in 0..zip.len() {
-                let norm = zip
+                let raw = zip
                     .by_index_raw(i)
-                    .map(|raw| normalize_archive_inner(raw.name()))
                     .map_err(|e| format_zip_error(archive_path, e))?;
+                let norm = zip_entry_name(&raw, archive_path)?;
+                drop(raw);
                 let Some(rel_out) = match_extract_relative(&norm, &filters) else {
                     continue;
                 };
                 let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
-                let raw = zip_raw_entry(&entry);
+                let raw = zip_raw_entry(&entry, archive_path)?;
                 extraction.write(&raw, &rel_out, &mut entry)?;
             }
         }
@@ -534,7 +535,7 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let mut out = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
         let entry = zip.by_index_raw(i).map_err(|e| format_zip_error(path, e))?;
-        let raw = zip_raw_entry(&entry);
+        let raw = zip_raw_entry(&entry, path)?;
         if !raw.inner_path.is_empty() {
             out.push(raw);
         }
@@ -542,9 +543,23 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     Ok(out)
 }
 
-fn zip_raw_entry<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> ArchiveRawEntry {
-    ArchiveRawEntry {
-        inner_path: normalize_archive_inner(entry.name()),
+/// The entry's archive path, normalized; a name the zip crate cannot decode is an error.
+fn zip_entry_name<R: Read>(
+    entry: &zip::read::ZipFile<'_, R>,
+    archive_path: &Path,
+) -> Result<String, String> {
+    let name = entry
+        .name()
+        .map_err(|e| format_zip_error(archive_path, e))?;
+    Ok(normalize_archive_inner(&name))
+}
+
+fn zip_raw_entry<R: Read>(
+    entry: &zip::read::ZipFile<'_, R>,
+    archive_path: &Path,
+) -> Result<ArchiveRawEntry, String> {
+    Ok(ArchiveRawEntry {
+        inner_path: zip_entry_name(entry, archive_path)?,
         kind: if entry.is_dir() {
             EntryKind::Dir
         } else if entry.is_symlink() {
@@ -557,7 +572,7 @@ fn zip_raw_entry<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> ArchiveRawEntry 
             .last_modified()
             .and_then(zip_datetime_to_unix)
             .unwrap_or(0),
-    }
+    })
 }
 
 /// ZIP (DOS) timestamps are local wall-clock time with no zone.
@@ -1198,6 +1213,34 @@ mod tests {
         assert!(!some.join("top.txt").exists());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// RUSTSEC-2026-0545: zip before 9.0 returned AES entries without checking their
+    /// authentication code, so changed encrypted data was shown as the file's contents.
+    #[test]
+    fn a_changed_aes_entry_is_an_error_not_wrong_contents() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_aes_mac_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let zip_path = root.join("signed.zip");
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .with_aes_encryption(zip::AesMode::Aes256, "hunter2");
+        writer.start_file("t.txt", options).unwrap();
+        writer.write_all(b"pay 100 to alice").unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        // The entry ends with its 10-byte authentication code, just before the central directory.
+        let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        bytes[central - 10 - 5] ^= 0x01;
+        std::fs::write(&zip_path, &bytes).unwrap();
+
+        set_archive_password(&zip_path, "hunter2".to_string());
+        let result = read_archive_entry_bytes(&zip_path, "t.txt", 1024);
+        let err = result.unwrap_err();
+        assert!(err.contains("authentication code"), "{err}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
