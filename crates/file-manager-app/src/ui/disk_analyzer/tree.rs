@@ -2,6 +2,7 @@
 
 use super::*;
 use file_manager_disk::FileNode;
+use gpui_kit::Div;
 
 // ================================================================================================
 // Virtualized Tree-Table View
@@ -355,119 +356,77 @@ fn render_tree_rows(
                         p,
                         cx,
                     ))
-                    // Usage / % horizontal bar
-                    .child(
-                        h_flex()
-                            .w(px(120.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .gap_1p5()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .h(px(6.))
-                                    .rounded(px(2.))
-                                    .bg(solid(p.bg_elevated))
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative((pct / 100.0).clamp(0.0, 1.0)))
-                                            .bg(solid(bar_hex)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w(px(46.))
-                                    .flex_shrink_0()
-                                    .whitespace_nowrap()
-                                    .text_right()
-                                    .text_size(px(11.5))
-                                    .text_color(solid(p.text_secondary))
-                                    .child(pct_label),
-                            ),
-                    )
-                    // Total Size
-                    .child(
-                        div()
-                            .w(px(92.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(solid(p.text_primary))
-                            .child(size_label),
-                    )
-                    // Allocated Size
-                    .child(
-                        div()
-                            .w(px(92.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(alloc_label),
-                    )
+                    .child(render_usage_cell(pct, bar_hex, pct_label, p))
+                    .child(num_cell(92., p.text_primary, size_label).font_medium())
+                    .child(num_cell(92., p.text_secondary, alloc_label))
                     // Free Space & Capacity (shown when scanning All Drives or a mounted volume)
                     .when(show_volume_cols, |el| {
+                        let (free_color, capacity_color) = if has_capacity {
+                            (p.text_primary, p.text_secondary)
+                        } else {
+                            (p.text_muted, p.text_muted)
+                        };
                         el.child(
-                            div()
-                                .w(px(92.))
-                                .flex_shrink_0()
-                                .px_1p5()
-                                .text_right()
-                                .text_xs()
-                                .when(has_capacity, |d| d.font_medium())
-                                .text_color(if has_capacity {
-                                    solid(p.text_primary)
-                                } else {
-                                    solid(p.text_muted)
-                                })
-                                .child(free_label),
+                            num_cell(92., free_color, free_label)
+                                .when(has_capacity, |d| d.font_medium()),
                         )
-                        .child(
-                            div()
-                                .w(px(92.))
-                                .flex_shrink_0()
-                                .px_1p5()
-                                .text_right()
-                                .text_xs()
-                                .text_color(if has_capacity {
-                                    solid(p.text_secondary)
-                                } else {
-                                    solid(p.text_muted)
-                                })
-                                .child(capacity_label),
-                        )
+                        .child(num_cell(
+                            92.,
+                            capacity_color,
+                            capacity_label,
+                        ))
                     })
-                    // Items
-                    .child(
-                        div()
-                            .w(px(84.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(items_label),
-                    )
-                    // Modified
-                    .child(
-                        div()
-                            .w(px(124.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(mod_label),
-                    ),
+                    .child(num_cell(84., p.text_muted, items_label))
+                    .child(num_cell(124., p.text_muted, mod_label)),
             )
         })
         .collect()
+}
+
+/// Fixed-width, right-aligned value cell of a tree row.
+fn num_cell(width: f32, color: u32, text: SharedString) -> Div {
+    div()
+        .w(px(width))
+        .flex_shrink_0()
+        .px_1p5()
+        .text_right()
+        .text_xs()
+        .text_color(solid(color))
+        .child(text)
+}
+
+/// Usage bar plus its percentage label.
+fn render_usage_cell(pct: f32, bar_hex: u32, pct_label: SharedString, p: Palette) -> Div {
+    h_flex()
+        .w(px(120.))
+        .flex_shrink_0()
+        .px_1p5()
+        .gap_1p5()
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .h(px(6.))
+                .rounded(px(2.))
+                .bg(solid(p.bg_elevated))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative((pct / 100.0).clamp(0.0, 1.0)))
+                        .bg(solid(bar_hex)),
+                ),
+        )
+        .child(
+            div()
+                .w(px(46.))
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .text_right()
+                .text_size(px(11.5))
+                .text_color(solid(p.text_secondary))
+                .child(pct_label),
+        )
 }
 
 const LARGE_PORTION_WARNING_PERCENT: f32 = 60.0;
