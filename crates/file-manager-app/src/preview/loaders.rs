@@ -290,21 +290,31 @@ fn load_folder_summary(path: &Path) -> PreviewPayload {
     }
 }
 
+/// The first `max_bytes` of `path` as text and whether the file is longer, or `None` for a
+/// binary (NUL byte) or non-UTF-8 file.
 fn read_utf8_preview(path: &Path, max_bytes: usize) -> Option<(String, bool)> {
-    let mut file = File::open(path).ok()?;
-    let meta_len = file.metadata().ok().map(|m| m.len()).unwrap_or(0);
-    let mut buf = vec![0u8; max_bytes.min(meta_len as usize).max(1)];
-    let read = file.read(&mut buf).ok()?;
-    buf.truncate(read);
-
-    // Reject binary files containing NUL bytes in the sampled prefix.
+    let mut buf = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(max_bytes as u64 + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    let truncated = buf.len() > max_bytes;
+    buf.truncate(max_bytes);
     if buf.contains(&0) {
         return None;
     }
-
-    let text = String::from_utf8(buf).ok()?;
-    let truncated = (meta_len as usize) > read;
-    Some((text, truncated))
+    match String::from_utf8(buf) {
+        Ok(text) => Some((text, truncated)),
+        // The cut at `max_bytes` can split the last character; keep the text before it.
+        Err(err) if truncated && err.utf8_error().error_len().is_none() => {
+            let valid = err.utf8_error().valid_up_to();
+            let mut bytes = err.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).ok().map(|text| (text, true))
+        }
+        Err(_) => None,
+    }
 }
 
 fn is_text_or_code_extension(ext: &str) -> bool {
@@ -391,5 +401,26 @@ fn language_label(ext: &str) -> &'static str {
         "csv" => "CSV",
         "log" => "Log",
         _ => "Plain Text",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf8_preview_keeps_text_when_the_limit_splits_a_character() {
+        let path = std::env::temp_dir().join(format!("fm-utf8-cut-{}.txt", std::process::id()));
+        // 'é' is two bytes; the 10-byte limit falls between them.
+        std::fs::write(&path, "aaaaaaaaaé and more").unwrap();
+        let cut = read_utf8_preview(&path, 10);
+        let whole = read_utf8_preview(&path, 100);
+        std::fs::write(&path, b"ab\0cd").unwrap();
+        let binary = read_utf8_preview(&path, 100);
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(cut, Some(("aaaaaaaaa".to_string(), true)));
+        assert_eq!(whole, Some(("aaaaaaaaaé and more".to_string(), false)));
+        assert_eq!(binary, None);
     }
 }
