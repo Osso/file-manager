@@ -6,8 +6,7 @@ use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::selection::{MarqueeRect, compute_marquee_hits};
 use super::transfers::filter_effective_transfer_sources;
-use super::transfers::format_quoted_paths_for_clipboard;
-use super::transfers::quote_path_for_clipboard;
+use super::transfers::path_lines;
 use super::*;
 
 #[test]
@@ -140,23 +139,6 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
         filter_effective_transfer_sources(TransferKind::Copy, vec![file.clone()], &desktop, false,),
         vec![file]
     );
-}
-
-#[test]
-fn quotes_single_and_multiple_paths_for_copy_as_path() {
-    assert_eq!(
-        quote_path_for_clipboard("/opt/File Manager/file-manager"),
-        "\"/opt/File Manager/file-manager\""
-    );
-    assert_eq!(
-        quote_path_for_clipboard("\"/already/quoted\""),
-        "\"/already/quoted\""
-    );
-    let multi = format_quoted_paths_for_clipboard(&[
-        PathBuf::from("/dir/a.txt"),
-        PathBuf::from("/dir/b c.txt"),
-    ]);
-    assert_eq!(multi, "\"/dir/a.txt\"\n\"/dir/b c.txt\"");
 }
 
 #[test]
@@ -351,4 +333,10 @@ fn breadcrumb_wheel_scroll_unpins_left_and_repins_at_right_end() {
         compute_breadcrumb_scroll_offset(0.0, 0.0, 40.0),
         (0.0, true)
     );
+}
+
+#[test]
+fn copy_path_text_is_plain_paths_one_per_line() {
+    let paths = [PathBuf::from("/dir/a.txt"), PathBuf::from("/dir/b c.txt")];
+    assert_eq!(path_lines(&paths), "/dir/a.txt\n/dir/b c.txt");
 }

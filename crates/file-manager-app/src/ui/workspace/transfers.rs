@@ -216,18 +216,17 @@ impl Workspace {
         self.show_toast(notice, ToastKind::Success, cx);
     }
 
-    /// Copies a single path wrapped in double quotes (`"/path/file.ext"`).
-    pub fn copy_path_to_clipboard(&mut self, raw_path: &str, cx: &mut Context<Self>) {
-        let quoted = quote_path_for_clipboard(raw_path);
-        self.copy_text_to_clipboard(&quoted, "Path copied", cx);
+    /// Copies one path as plain text.
+    pub fn copy_path_to_clipboard(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.copy_text_to_clipboard(path, "Path copied", cx);
     }
 
-    /// Copies one or more local paths wrapped in double quotes (newline-separated for multi-select).
+    /// Copies one or more local paths as plain text, one per line.
     pub fn copy_paths_to_clipboard(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         if paths.is_empty() {
             return;
         }
-        let joined = format_quoted_paths_for_clipboard(paths);
+        let joined = path_lines(paths);
         let notice = if paths.len() > 1 {
             format!("{} paths copied", paths.len())
         } else {
@@ -368,20 +367,11 @@ pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bo
     !filter_effective_transfer_sources(kind, sources.to_vec(), dest_dir, true).is_empty()
 }
 
-/// Wraps a path string in double quotes (`"..."`).
-pub(super) fn quote_path_for_clipboard(raw: &str) -> String {
-    if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
-        raw.to_string()
-    } else {
-        format!("\"{raw}\"")
-    }
-}
-
-/// Formats one or more local paths wrapped in double quotes, one per line.
-pub(super) fn format_quoted_paths_for_clipboard(paths: &[PathBuf]) -> String {
+/// `paths` as plain text, one per line: the Copy Path clipboard text.
+pub(super) fn path_lines(paths: &[PathBuf]) -> String {
     paths
         .iter()
-        .map(|p| quote_path_for_clipboard(&p.display().to_string()))
+        .map(|p| p.display().to_string())
         .collect::<Vec<_>>()
         .join("\n")
 }
