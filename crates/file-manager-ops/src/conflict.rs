@@ -88,8 +88,13 @@ fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
-/// Generates a non-colliding sibling path using the `"name (2).ext"` convention.
+/// `dest` when nothing is there (not even a dangling link), otherwise the first free sibling
+/// named with the `"name (2).ext"` convention.
 pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
+    let taken = |path: &Path| std::fs::symlink_metadata(path).is_ok();
+    if !taken(dest) {
+        return dest.to_path_buf();
+    }
     let Some(parent) = dest.parent() else {
         return dest.to_path_buf();
     };
@@ -115,7 +120,7 @@ pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
             format!("{stem} ({counter}).{ext}")
         };
         let candidate = parent.join(candidate_name);
-        if !candidate.exists() {
+        if !taken(&candidate) {
             return candidate;
         }
     }
@@ -135,6 +140,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
 
         let p1 = root.join("report.pdf");
+        assert_eq!(unique_keep_both_path(&p1), p1);
         std::fs::write(&p1, b"a").unwrap();
         let p2 = unique_keep_both_path(&p1);
         assert_eq!(p2.file_name().unwrap(), "report (2).pdf");
