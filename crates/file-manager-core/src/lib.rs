@@ -14,7 +14,7 @@ pub use config_toml::{
 };
 pub use entry::{
     DriveKind, EntryFlags, FileEntry, FileKind, KnownFolder, KnownFolderKind, SortColumn, SortSpec,
-    ViewMode, VolumeInfo, classify_extension, sort_entries,
+    ViewMode, VolumeInfo, classify_extension, cmp_names, sort_entries,
 };
 pub use location::{BreadcrumbSegment, Location, SearchScope};
 pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};

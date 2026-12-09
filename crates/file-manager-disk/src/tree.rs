@@ -737,10 +737,7 @@ impl DiskTree {
             let nb = &self.nodes[b as usize];
 
             let ord = match sort.column {
-                DiskSortColumn::Name => na
-                    .name
-                    .to_ascii_lowercase()
-                    .cmp(&nb.name.to_ascii_lowercase()),
+                DiskSortColumn::Name => file_manager_core::cmp_names(&na.name, &nb.name),
                 DiskSortColumn::LogicalSize | DiskSortColumn::PercentOfParent => {
                     na.logical_size.cmp(&nb.logical_size)
                 }
@@ -751,11 +748,7 @@ impl DiskTree {
 
             let ord = if sort.descending { ord.reverse() } else { ord };
             ord.then_with(|| nb.logical_size.cmp(&na.logical_size))
-                .then_with(|| {
-                    na.name
-                        .to_ascii_lowercase()
-                        .cmp(&nb.name.to_ascii_lowercase())
-                })
+                .then_with(|| file_manager_core::cmp_names(&na.name, &nb.name))
         });
     }
 }
@@ -855,5 +848,21 @@ mod tests {
             .map(|r| tree.get(r.id).unwrap().name.to_string())
             .collect();
         assert!(rows.iter().any(|n| n == "Été.jpg") && !rows.iter().any(|n| n == "winter.jpg"));
+    }
+
+    #[test]
+    fn name_sort_is_natural_and_puts_accented_names_with_their_base_letter() {
+        let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+        let mut ids: Vec<NodeId> = ["zeta", "file10", "Été", "file2", "alpha"]
+            .into_iter()
+            .map(|name| tree.add_node(tree.root, name, 1, 4_096, 0, NodeFlags::empty()))
+            .collect();
+        let by_name = DiskSortSpec {
+            column: DiskSortColumn::Name,
+            descending: false,
+        };
+        tree.sort_ids(&mut ids, by_name);
+        let names: Vec<&str> = ids.iter().map(|&id| &*tree.get(id).unwrap().name).collect();
+        assert_eq!(names, ["alpha", "Été", "file2", "file10", "zeta"]);
     }
 }

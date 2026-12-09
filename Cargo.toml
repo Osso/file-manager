@@ -37,6 +37,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Reports config.toml keys serde would otherwise ignore (unknown keys are an error).
 serde_ignored = "0.1"
+# NFD decomposition, so name sorting can drop accents (é sorts as e).
+unicode-normalization = "0.1"
 sevenz-rust = { version = "0.6", features = ["aes256"] }
 smallvec = "1.15"
 tar = "0.4"

@@ -297,6 +297,29 @@ pub fn classify_extension(ext: &str, is_dir: bool, is_symlink: bool) -> (FileKin
     )
 }
 
+/// The name as sorting sees it: accents removed and letters lowercased (`Été` → `ete`), so
+/// accented names sort with their base letter. ASCII names stay as they are, without
+/// allocating; the natural comparison already ignores ASCII case.
+fn name_sort_key(name: &str) -> std::borrow::Cow<'_, str> {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    if name.is_ascii() {
+        return std::borrow::Cow::Borrowed(name);
+    }
+    name.nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .collect::<String>()
+        .into()
+}
+
+/// Name order: natural (`file2` < `file10`), case- and accent-insensitive; names equal after
+/// folding (`Été`, `ete`) are ordered by their exact text, so the order is stable.
+pub fn cmp_names(a: &str, b: &str) -> Ordering {
+    natural_cmp_ignore_ascii_case(&name_sort_key(a), &name_sort_key(b))
+        .then_with(|| natural_cmp_ignore_ascii_case(a, b))
+        .then_with(|| a.cmp(b))
+}
+
 /// Natural case-insensitive comparison (`file2.txt` < `file10.txt`).
 pub fn natural_cmp_ignore_ascii_case(a: &str, b: &str) -> Ordering {
     let ab = a.as_bytes();
@@ -382,7 +405,7 @@ pub fn sort_entries(entries: &mut [FileEntry], spec: SortSpec) {
         }
 
         let primary = match spec.column {
-            SortColumn::Name => natural_cmp_ignore_ascii_case(&a.name, &b.name),
+            SortColumn::Name => cmp_names(&a.name, &b.name),
             SortColumn::Modified => a.modified_secs.cmp(&b.modified_secs),
             SortColumn::Type => cmp_ignore_ascii_case(&a.type_label, &b.type_label),
             SortColumn::Size => a.size.unwrap_or(0).cmp(&b.size.unwrap_or(0)),
@@ -394,7 +417,7 @@ pub fn sort_entries(entries: &mut [FileEntry], spec: SortSpec) {
             primary
         };
 
-        ordered.then_with(|| natural_cmp_ignore_ascii_case(&a.name, &b.name))
+        ordered.then_with(|| cmp_names(&a.name, &b.name))
     });
 }
 
@@ -495,6 +518,19 @@ mod tests {
                 "mid_folder",
                 "newest_file.zip"
             ]
+        );
+    }
+
+    #[test]
+    fn accented_names_sort_with_their_base_letter() {
+        let mut items = ["zeta", "étude", "alpha", "Été", "ete", "file10", "file2"]
+            .map(|name| dummy_entry(name, false, Some(1), 0))
+            .to_vec();
+        sort_entries(&mut items, SortSpec::default());
+        let names: Vec<&str> = items.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["alpha", "ete", "Été", "étude", "file2", "file10", "zeta"]
         );
     }
 }

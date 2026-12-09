@@ -28,7 +28,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Palette: Sort by Name / Date Modified / Type / Size (again: reverse); Copy Path of Selection; Open Selected Folder in New Tab; Pin Selected Folder to Sidebar
 - [x] PDF preview: poppler only, piped; real errors instead of a 1-page guess (mutool fallback removed; Supervisor answer under the No Fallbacks rule)
 - [x] Search: `!` on size:, path:/in: and /regex/ (exclude instead of an error)
-- [ ] Name sort: accented letters sort with their base letter (é as e), numbers stay natural
+- [x] Name sort: accented letters sort with their base letter (é as e), numbers stay natural — folder views and disk analyzer (`cmp_names`)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
