@@ -65,7 +65,14 @@ pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
                     uniform_list(
                         list_id,
                         row_count,
-                        cx.processor(move |this, range: Range<usize>, _window, cx| {
+                        cx.processor(move |this, range: Range<usize>, window, cx| {
+                            // The header was laid out from last frame's list width; the list
+                            // bounds are fresh here, so redraw once if the width moved (e.g.
+                            // right after switching from another view). `cx.notify()` is
+                            // dropped mid-draw, hence the next-frame request.
+                            if this.measured_pane_width() != pane_w {
+                                window.request_animation_frame();
+                            }
                             render_details_rows(this, range, cx)
                         }),
                     )
