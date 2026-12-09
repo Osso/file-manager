@@ -3,18 +3,19 @@ use gpui_kit::{
     Context, Decorations, InteractiveElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     SharedString, StatefulInteractiveElement, Window, WindowControlArea,
     assets::IconName as LucideIcon,
-    component::{Icon, IconName, Sizable as _, StyledExt as _, h_flex},
+    component::{IconName, StyledExt as _, h_flex},
     div,
     prelude::*,
     px,
 };
 
-use crate::theme::{Palette, path_tooltip, solid};
+use crate::theme::{path_tooltip, solid};
 use crate::ui::pane::{chrome_icon, icon_button};
 use crate::ui::workspace::Workspace;
 
 /// Renders the integrated frameless title bar: sidebar toggle, optional scrollable tabs,
-/// a `WindowControlArea::Drag` spacer, the settings button and native window controls.
+/// a `WindowControlArea::Drag` spacer and the settings button. No minimize/maximize/close
+/// buttons: the window manager (niri) handles those.
 pub fn render_header(
     ws: &Workspace,
     window: &Window,
@@ -23,12 +24,8 @@ pub fn render_header(
     let p = ws.palette();
     let active_tab = ws.active_tab_index;
     let show_tabs = ws.settings.show_tabs;
-    let show_window_controls = should_show_window_controls_for_platform(
-        cfg!(target_os = "linux"),
-        cfg!(target_os = "macos"),
-        window.window_decorations(),
-    );
-    let linux_client_decorated = cfg!(target_os = "linux") && show_window_controls;
+    let linux_client_decorated = cfg!(target_os = "linux")
+        && matches!(window.window_decorations(), Decorations::Client { .. });
 
     h_flex()
         .id("app-header-bar")
@@ -176,39 +173,15 @@ pub fn render_header(
             cx,
         ))
         // Right utility controls (outside Drag area)
-        .child(
-            div()
-                .flex_shrink_0()
-                .when(!show_window_controls, |el| el.pr(ws.ui_px(8.)))
-                .child(icon_button(
-                    ws,
-                    "hdr-open-settings",
-                    IconName::Settings,
-                    "Settings (Ctrl+,)",
-                    true,
-                    |this, window, cx| this.open_settings_modal(window, cx),
-                    cx,
-                )),
-        )
-        // Native window controls flush at the right edge (hidden on Linux when the WM renders
-        // server-side decorations so minimize/maximize/close buttons are never duplicated).
-        .when(show_window_controls, |el| {
-            el.child(render_window_controls(window, p, cx))
-        })
-}
-
-fn should_show_window_controls_for_platform(
-    is_linux: bool,
-    is_macos: bool,
-    decorations: Decorations,
-) -> bool {
-    if is_macos {
-        false
-    } else if is_linux {
-        matches!(decorations, Decorations::Client { .. })
-    } else {
-        true
-    }
+        .child(div().flex_shrink_0().pr(ws.ui_px(8.)).child(icon_button(
+            ws,
+            "hdr-open-settings",
+            IconName::Settings,
+            "Settings (Ctrl+,)",
+            true,
+            |this, window, cx| this.open_settings_modal(window, cx),
+            cx,
+        )))
 }
 
 fn attach_titlebar_drag<E>(el: E, linux_client_decorated: bool, cx: &mut Context<Workspace>) -> E
@@ -253,135 +226,4 @@ where
             window.start_window_move();
         }
     }))
-}
-
-fn render_window_controls(
-    window: &Window,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let is_linux = cfg!(target_os = "linux");
-    let supported = window.window_controls();
-    let max_icon = if window.is_maximized() {
-        IconName::WindowRestore
-    } else {
-        IconName::WindowMaximize
-    };
-
-    h_flex()
-        .h_full()
-        .flex_shrink_0()
-        .items_center()
-        .when(!is_linux || supported.minimize, |el| {
-            el.child(window_control_btn(
-                "win-min",
-                IconName::WindowMinimize,
-                WindowControlArea::Min,
-                false,
-                p,
-                cx,
-            ))
-        })
-        .when(!is_linux || supported.maximize, |el| {
-            el.child(window_control_btn(
-                "win-max",
-                max_icon,
-                WindowControlArea::Max,
-                false,
-                p,
-                cx,
-            ))
-        })
-        .child(window_control_btn(
-            "win-close",
-            IconName::WindowClose,
-            WindowControlArea::Close,
-            true,
-            p,
-            cx,
-        ))
-}
-
-fn window_control_btn(
-    id: &'static str,
-    icon: IconName,
-    area: WindowControlArea,
-    is_close: bool,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let is_linux = cfg!(target_os = "linux");
-    div()
-        .id(id)
-        .w(px(36.))
-        .h_full()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .text_color(solid(p.text_muted))
-        .hover(move |s| {
-            if is_close {
-                s.bg(solid(p.status_error)).text_color(solid(p.danger_fg))
-            } else {
-                s.bg(p.hover_bg()).text_color(solid(p.text_primary))
-            }
-        })
-        .when(!is_linux, |el| el.window_control_area(area))
-        .when(is_linux, |el| {
-            el.on_mouse_down(MouseButton::Left, |_, window, cx| {
-                window.prevent_default();
-                cx.stop_propagation();
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                match area {
-                    WindowControlArea::Min => window.minimize_window(),
-                    WindowControlArea::Max => window.zoom_window(),
-                    WindowControlArea::Close => {
-                        this.save_session(Some(window));
-                        if cx.windows().len() <= 1 {
-                            this.request_app_quit(Some(window), cx);
-                        } else {
-                            window.remove_window();
-                        }
-                    }
-                    WindowControlArea::Drag => {}
-                }
-            }))
-        })
-        .child(Icon::new(icon).small())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::should_show_window_controls_for_platform;
-    use gpui_kit::{Decorations, Tiling};
-
-    #[test]
-    fn hides_custom_window_controls_on_linux_server_decorations() {
-        assert!(!should_show_window_controls_for_platform(
-            true,
-            false,
-            Decorations::Server
-        ));
-        assert!(should_show_window_controls_for_platform(
-            true,
-            false,
-            Decorations::Client {
-                tiling: Tiling::default(),
-            }
-        ));
-        assert!(should_show_window_controls_for_platform(
-            false,
-            false,
-            Decorations::Server
-        ));
-        assert!(!should_show_window_controls_for_platform(
-            false,
-            true,
-            Decorations::Server
-        ));
-    }
 }
