@@ -23,6 +23,14 @@ pub fn load_preview_blocking(
     if path.is_dir() || kind == FileKind::Folder {
         return load_folder_summary(&path);
     }
+    let head = match read_head(&path, TEXT_PREVIEW_MAX_BYTES) {
+        Ok(head) => head,
+        Err(err) => {
+            return PreviewPayload::Unsupported {
+                reason: format!("Cannot read file: {err}"),
+            };
+        }
+    };
 
     let ext = path
         .extension()
@@ -53,7 +61,7 @@ pub fn load_preview_blocking(
 
     // 2. Markdown documents rendered via GPUI `TextView::markdown`.
     if matches!(ext.as_str(), "md" | "markdown")
-        && let Some((text, truncated)) = read_utf8_preview(&path, TEXT_PREVIEW_MAX_BYTES)
+        && let Some((text, truncated)) = utf8_prefix(&head, TEXT_PREVIEW_MAX_BYTES)
     {
         return PreviewPayload::Markdown {
             source: text,
@@ -63,7 +71,7 @@ pub fn load_preview_blocking(
 
     // 3. Text & source code with lightweight, zero-latency syntax highlighting.
     if is_text_or_code_extension(&ext)
-        && let Some((text, truncated)) = read_utf8_preview(&path, TEXT_PREVIEW_MAX_BYTES)
+        && let Some((text, truncated)) = utf8_prefix(&head, TEXT_PREVIEW_MAX_BYTES)
     {
         let language = language_label(&ext);
         let lines = highlight_code_lines(&text, &ext, CODE_PREVIEW_MAX_LINES, palette);
@@ -80,7 +88,7 @@ pub fn load_preview_blocking(
     }
 
     // 5. Fallback heuristic: attempt UTF-8 text preview for extensionless small text files (e.g. LICENSE, Dockerfile).
-    if let Some((text, truncated)) = read_utf8_preview(&path, PLAIN_TEXT_MAX_BYTES) {
+    if let Some((text, truncated)) = utf8_prefix(&head, PLAIN_TEXT_MAX_BYTES) {
         let lines = highlight_code_lines(&text, "", PLAIN_TEXT_MAX_LINES, palette);
         return PreviewPayload::Code {
             language: "Plain Text",
@@ -290,21 +298,24 @@ fn load_folder_summary(path: &Path) -> PreviewPayload {
     }
 }
 
-/// The first `max_bytes` of `path` as text and whether the file is longer, or `None` for a
-/// binary (NUL byte) or non-UTF-8 file.
-fn read_utf8_preview(path: &Path, max_bytes: usize) -> Option<(String, bool)> {
-    let mut buf = Vec::new();
-    File::open(path)
-        .ok()?
+/// The first `max_bytes + 1` bytes of `path` (one extra byte shows whether the file is longer).
+fn read_head(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::new();
+    File::open(path)?
         .take(max_bytes as u64 + 1)
-        .read_to_end(&mut buf)
-        .ok()?;
-    let truncated = buf.len() > max_bytes;
-    buf.truncate(max_bytes);
-    if buf.contains(&0) {
+        .read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// The first `max_bytes` of `head` as text and whether the file is longer, or `None` for binary
+/// (NUL byte) or non-UTF-8 content.
+fn utf8_prefix(head: &[u8], max_bytes: usize) -> Option<(String, bool)> {
+    let truncated = head.len() > max_bytes;
+    let bytes = &head[..head.len().min(max_bytes)];
+    if bytes.contains(&0) {
         return None;
     }
-    match String::from_utf8(buf) {
+    match String::from_utf8(bytes.to_vec()) {
         Ok(text) => Some((text, truncated)),
         // The cut at `max_bytes` can split the last character; keep the text before it.
         Err(err) if truncated && err.utf8_error().error_len().is_none() => {
@@ -409,18 +420,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn utf8_preview_keeps_text_when_the_limit_splits_a_character() {
-        let path = std::env::temp_dir().join(format!("fm-utf8-cut-{}.txt", std::process::id()));
+    fn utf8_prefix_keeps_text_when_the_limit_splits_a_character() {
         // 'é' is two bytes; the 10-byte limit falls between them.
-        std::fs::write(&path, "aaaaaaaaaé and more").unwrap();
-        let cut = read_utf8_preview(&path, 10);
-        let whole = read_utf8_preview(&path, 100);
-        std::fs::write(&path, b"ab\0cd").unwrap();
-        let binary = read_utf8_preview(&path, 100);
-        std::fs::remove_file(&path).unwrap();
+        let text = "aaaaaaaaaé and more".as_bytes();
+        assert_eq!(utf8_prefix(text, 10), Some(("aaaaaaaaa".to_string(), true)));
+        assert_eq!(
+            utf8_prefix(text, 100),
+            Some(("aaaaaaaaaé and more".to_string(), false))
+        );
+        assert_eq!(utf8_prefix(b"ab\0cd", 100), None);
+    }
 
-        assert_eq!(cut, Some(("aaaaaaaaa".to_string(), true)));
-        assert_eq!(whole, Some(("aaaaaaaaaé and more".to_string(), false)));
-        assert_eq!(binary, None);
+    #[test]
+    fn an_unreadable_file_reports_why_instead_of_binary() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("fm-unreadable-{}.txt", std::process::id()));
+        std::fs::write(&path, "secret").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let err = read_head(&path, 100).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
     }
 }
