@@ -74,9 +74,19 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
                 picker_mode = true;
                 picker_opts.directory = true;
             }
-            "--output-file" => picker_opts.output_file = iter.next().map(PathBuf::from),
-            "--initial-name" => picker_opts.initial_name = iter.next().cloned(),
-            "--title" => picker_opts.title = iter.next().cloned(),
+            // A value flag without a value keeps any earlier value.
+            "--output-file" => {
+                let earlier = picker_opts.output_file.take();
+                picker_opts.output_file = iter.next().map(PathBuf::from).or(earlier);
+            }
+            "--initial-name" => {
+                let earlier = picker_opts.initial_name.take();
+                picker_opts.initial_name = iter.next().cloned().or(earlier);
+            }
+            "--title" => {
+                let earlier = picker_opts.title.take();
+                picker_opts.title = iter.next().cloned().or(earlier);
+            }
             "--new-window" | "-n" => force_new_window = true,
             "--select" => {
                 select_mode = true;
@@ -260,6 +270,12 @@ mod tests {
     #[test]
     fn parses_open_select_new_window_and_picker_args() {
         assert_eq!(parse_cli_args(&[]), (LaunchIntent::OpenDefault, false));
+        let (LaunchIntent::FilePicker(opts), _) =
+            parse_cli_args(&args(&["--file-picker", "--title", "First", "--title"]))
+        else {
+            panic!("expected a picker intent");
+        };
+        assert_eq!(opts.title.as_deref(), Some("First"));
         assert_eq!(
             LaunchIntent::OpenLocation(PathBuf::from("/srv/data")).into_new_window(),
             LaunchIntent::OpenNewWindow {
