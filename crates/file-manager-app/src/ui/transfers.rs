@@ -395,51 +395,29 @@ pub fn render_conflict_modal(
                                         .child("O / S / K  •  A all  •  Esc"),
                                 )
                                 .gap_2()
-                                .child(
-                                    Button::new("cfl-cancel")
-                                        .with_size(Size::Small)
-                                        .secondary()
-                                        .label("Cancel")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.resolve_active_conflict(
-                                                ConflictResolution::Cancel,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                                .child(
-                                    Button::new("cfl-skip")
-                                        .with_size(Size::Small)
-                                        .label("Skip")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.resolve_active_conflict(
-                                                ConflictResolution::Skip,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                                .child(
-                                    Button::new("cfl-keep")
-                                        .with_size(Size::Small)
-                                        .label("Keep Both")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.resolve_active_conflict(
-                                                ConflictResolution::KeepBoth,
-                                                cx,
-                                            );
-                                        })),
-                                )
-                                .child(
-                                    Button::new("cfl-overwrite")
-                                        .with_size(Size::Small)
-                                        .primary()
-                                        .label("Overwrite")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.resolve_active_conflict(
-                                                ConflictResolution::Overwrite,
-                                                cx,
-                                            );
-                                        })),
+                                .children(
+                                    [
+                                        ("cfl-cancel", "Cancel", ConflictResolution::Cancel),
+                                        ("cfl-skip", "Skip", ConflictResolution::Skip),
+                                        ("cfl-keep", "Keep Both", ConflictResolution::KeepBoth),
+                                        (
+                                            "cfl-overwrite",
+                                            "Overwrite",
+                                            ConflictResolution::Overwrite,
+                                        ),
+                                    ]
+                                    .map(|(id, label, resolution)| {
+                                        let button =
+                                            Button::new(id).with_size(Size::Small).label(label);
+                                        match resolution {
+                                            ConflictResolution::Cancel => button.secondary(),
+                                            ConflictResolution::Overwrite => button.primary(),
+                                            _ => button,
+                                        }
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.resolve_active_conflict(resolution, cx);
+                                        }))
+                                    }),
                                 ),
                         ),
                 ),
