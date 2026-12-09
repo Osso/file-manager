@@ -72,7 +72,7 @@ restore_tabs_on_startup = true
 sync_gtk_bookmarks = true
 
 [tools]
-terminal_command = ""
+terminal_command = ""  # empty: $TERMINAL, then xdg-terminal-exec; commands run as `<terminal> -e <cmd>`
 editor_command = "code"
 quicklook_video_muted = true
 quicklook_video_volume = 70

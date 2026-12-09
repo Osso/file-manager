@@ -134,60 +134,42 @@ pub fn run_custom_script(
         .collect::<Vec<_>>()
         .join("\n");
 
-    let mut cmd = build_os_script_command(cmd_str, &args, script.terminal, terminal_command);
-    cmd.current_dir(&resolved_dir)
-        .env("FILE_MANAGER_DIR", &resolved_dir)
-        .env("FILE_MANAGER_COUNT", selected_paths.len().to_string())
-        .env("FILE_MANAGER_SELECTED", selected_env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-
+    let argv = script_argv(cmd_str, &args);
+    let configure = |cmd: &mut Command| {
+        cmd.current_dir(&resolved_dir)
+            .env("FILE_MANAGER_DIR", &resolved_dir)
+            .env("FILE_MANAGER_COUNT", selected_paths.len().to_string())
+            .env("FILE_MANAGER_SELECTED", &selected_env)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+    };
+    if script.terminal {
+        return crate::launch::spawn_in_terminal(terminal_command, &argv, configure);
+    }
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]);
+    configure(&mut cmd);
     crate::launch::spawn_detached(&mut cmd)
         .map_err(|e| format!("Failed launching script \"{}\": {e}", script.name))
 }
 
-fn build_os_script_command(
-    command: &str,
-    args: &[String],
-    in_terminal: bool,
-    terminal_command: &str,
-) -> Command {
+/// The argv for a script: `.sh` runs under `sh`, `.py` under `python3`, anything else directly.
+fn script_argv(command: &str, args: &[String]) -> Vec<String> {
     let lower = command.to_ascii_lowercase();
-
-    if in_terminal {
-        let term = terminal_command.trim();
-        let chosen = if !term.is_empty() {
-            term
-        } else {
-            "x-terminal-emulator"
-        };
-        let mut c = Command::new(chosen);
-        c.arg("-e");
-        if lower.ends_with(".sh") {
-            c.args(["sh", command]);
-        } else if lower.ends_with(".py") {
-            c.args(["python3", command]);
-        } else {
-            c.arg(command);
-        }
-        c.args(args);
-        return c;
-    }
-
-    let mut c = if lower.ends_with(".sh") {
-        let mut sh = Command::new("sh");
-        sh.arg(command);
-        sh
+    let interpreter = if lower.ends_with(".sh") {
+        Some("sh")
     } else if lower.ends_with(".py") {
-        let mut py = Command::new("python3");
-        py.arg(command);
-        py
+        Some("python3")
     } else {
-        Command::new(command)
+        None
     };
-    c.args(args);
-    c
+    interpreter
+        .into_iter()
+        .map(String::from)
+        .chain(std::iter::once(command.to_string()))
+        .chain(args.iter().cloned())
+        .collect()
 }
 
 #[cfg(test)]

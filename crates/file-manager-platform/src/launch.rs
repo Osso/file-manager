@@ -31,62 +31,65 @@ fn terminal_dir(path: &Path) -> &Path {
     }
 }
 
-/// Opens a native terminal in `path` (or its parent directory if `path` is a file).
-pub fn open_terminal_here(path: &Path, preferred_cmd: &str) -> Result<(), String> {
-    let dir = terminal_dir(path);
+/// Terminals to try, in order: Settings `terminal_command`, `$TERMINAL`, `xdg-terminal-exec`.
+fn terminal_candidates(configured: &str, env_terminal: &str) -> Vec<String> {
+    [configured, env_terminal, XDG_TERMINAL_EXEC]
+        .into_iter()
+        .map(str::trim)
+        .filter(|term| !term.is_empty())
+        .map(String::from)
+        .collect()
+}
 
-    let preferred = preferred_cmd.trim();
-    let env_term = std::env::var("TERMINAL").ok();
-    let mut candidates: Vec<String> = Vec::new();
-    if !preferred.is_empty() {
-        candidates.push(preferred.to_string());
-    }
-    if let Some(term) = env_term.filter(|s| !s.trim().is_empty()) {
-        candidates.push(term.trim().to_string());
-    }
-    for fallback in [
-        "xdg-terminal-exec",
-        "ghostty",
-        "kitty",
-        "alacritty",
-        "wezterm",
-        "konsole",
-        "gnome-terminal",
-        "xfce4-terminal",
-        "foot",
-        "tilix",
-        "x-terminal-emulator",
-        "xterm",
-    ] {
-        candidates.push(fallback.to_string());
-    }
+const XDG_TERMINAL_EXEC: &str = "xdg-terminal-exec";
 
-    for bin in candidates {
-        let mut cmd = Command::new(&bin);
-        match bin.as_str() {
-            "wezterm" => {
-                cmd.arg("start").arg("--cwd").arg(dir);
-            }
-            "konsole" => {
-                cmd.arg("--workdir").arg(dir);
-            }
-            "alacritty" | "kitty" | "ghostty" | "foot" | "gnome-terminal" | "xfce4-terminal"
-            | "tilix" => {
-                cmd.arg("--working-directory").arg(dir);
-            }
-            _ => {
-                cmd.current_dir(dir);
-            }
+/// The argv that starts `terminal` running `command` (a shell when `command` is empty).
+/// `xdg-terminal-exec` takes the command directly; other terminals take it after `-e`.
+fn terminal_argv(terminal: &str, command: &[String]) -> Vec<String> {
+    let mut argv = vec![terminal.to_string()];
+    if !command.is_empty() {
+        if Path::new(terminal).file_name() != Some(XDG_TERMINAL_EXEC.as_ref()) {
+            argv.push("-e".to_string());
         }
+        argv.extend_from_slice(command);
+    }
+    argv
+}
+
+/// Starts `command` (a shell when empty) in the first terminal that launches. `configure` sets
+/// the working directory, environment and stdio of the terminal process.
+pub fn spawn_in_terminal(
+    configured: &str,
+    command: &[String],
+    configure: impl Fn(&mut Command),
+) -> Result<(), String> {
+    let env_terminal = std::env::var("TERMINAL").unwrap_or_default();
+    let mut failures = Vec::new();
+    for terminal in terminal_candidates(configured, &env_terminal) {
+        let argv = terminal_argv(&terminal, command);
+        let mut cmd = Command::new(&argv[0]);
+        cmd.args(&argv[1..]);
+        configure(&mut cmd);
+        match spawn_detached(&mut cmd) {
+            Ok(()) => return Ok(()),
+            Err(err) => failures.push(format!("{terminal}: {err}")),
+        }
+    }
+    Err(format!(
+        "No terminal could start ({}). Set terminal_command in Settings or $TERMINAL.",
+        failures.join("; ")
+    ))
+}
+
+/// Opens a terminal in `path` (or its parent directory if `path` is a file).
+pub fn open_terminal_here(path: &Path, configured: &str) -> Result<(), String> {
+    let dir = terminal_dir(path);
+    spawn_in_terminal(configured, &[], |cmd| {
         cmd.current_dir(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if spawn_detached(&mut cmd).is_ok() {
-            return Ok(());
-        }
-    }
-    Err("No supported Linux terminal emulator found in PATH (set $TERMINAL or configure one in Settings).".to_string())
+    })
 }
 
 /// Opens `path` in the configured external code editor (e.g. `code`).
@@ -192,5 +195,60 @@ mod tests {
         assert!(create_hardlink(&dir, &dir.join("bad")).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn terminal_order_is_settings_then_env_then_xdg_terminal_exec() {
+        assert_eq!(
+            terminal_candidates(" foot ", "kitty"),
+            ["foot", "kitty", "xdg-terminal-exec"]
+        );
+        assert_eq!(terminal_candidates("", "  "), ["xdg-terminal-exec"]);
+    }
+
+    #[test]
+    fn command_follows_dash_e_except_for_xdg_terminal_exec() {
+        let vim = ["vim".to_string(), "a b.txt".to_string()];
+        assert_eq!(
+            terminal_argv("foot", &vim),
+            ["foot", "-e", "vim", "a b.txt"]
+        );
+        assert_eq!(
+            terminal_argv("/usr/bin/xdg-terminal-exec", &vim),
+            ["/usr/bin/xdg-terminal-exec", "vim", "a b.txt"]
+        );
+        assert_eq!(terminal_argv("foot", &[]), ["foot"]);
+    }
+
+    #[test]
+    fn spawns_the_configured_terminal_with_the_command_in_the_directory() {
+        let dir = std::env::temp_dir().join(format!("fm-term-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake_terminal = dir.join("fake-term");
+        let log = dir.join("argv.txt");
+        std::fs::write(
+            &fake_terminal,
+            format!(
+                "#!/bin/sh\n{{ pwd; printf '%s\\n' \"$@\"; }} > '{0}.tmp' && mv '{0}.tmp' '{0}'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let command = ["vim".to_string(), "notes.txt".to_string()];
+        spawn_in_terminal(fake_terminal.to_str().unwrap(), &command, |cmd| {
+            cmd.current_dir(&dir);
+        })
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !log.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let logged = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(logged, format!("{}\n-e\nvim\nnotes.txt\n", dir.display()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

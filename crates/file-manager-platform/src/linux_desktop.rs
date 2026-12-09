@@ -824,52 +824,33 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     apps
 }
 
-/// Launches `path` using a selected Freedesktop `DesktopAppEntry`.
-pub fn launch_with_desktop_app(app: &DesktopAppEntry, path: &Path) -> Result<(), String> {
+/// Launches `path` using a selected Freedesktop `DesktopAppEntry`; a `Terminal=true` app runs in
+/// the terminal chosen by `launch::spawn_in_terminal`.
+pub fn launch_with_desktop_app(
+    app: &DesktopAppEntry,
+    path: &Path,
+    terminal_command: &str,
+) -> Result<(), String> {
     let args = expand_desktop_exec(&app.exec, path);
-    let Some((prog, rest)) = args.split_first() else {
+    if args.is_empty() {
         return Err(format!(
             "Application \"{}\" has an empty Exec command.",
             app.name
         ));
-    };
-
-    if app.terminal {
-        let shell_cmd = args
-            .iter()
-            .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
-            .collect::<Vec<_>>()
-            .join(" ");
-        for (term, flag) in [
-            ("kitty", "-e"),
-            ("alacritty", "-e"),
-            ("wezterm", "start"),
-            ("foot", "-e"),
-            ("ghostty", "-e"),
-            ("konsole", "-e"),
-            ("gnome-terminal", "--"),
-            ("xterm", "-e"),
-        ] {
-            let mut cmd = std::process::Command::new(term);
-            cmd.arg(flag).args(["sh", "-lc", &shell_cmd]);
-            if let Some(parent) = path.parent()
-                && parent.is_dir()
-            {
-                cmd.current_dir(parent);
-            }
-            if crate::launch::spawn_detached(&mut cmd).is_ok() {
-                return Ok(());
-            }
+    }
+    let configure = |cmd: &mut std::process::Command| {
+        if let Some(parent) = path.parent()
+            && parent.is_dir()
+        {
+            cmd.current_dir(parent);
         }
+    };
+    if app.terminal {
+        return crate::launch::spawn_in_terminal(terminal_command, &args, configure);
     }
-
-    let mut cmd = std::process::Command::new(prog);
-    cmd.args(rest);
-    if let Some(parent) = path.parent()
-        && parent.is_dir()
-    {
-        cmd.current_dir(parent);
-    }
+    let mut cmd = std::process::Command::new(&args[0]);
+    cmd.args(&args[1..]);
+    configure(&mut cmd);
     crate::launch::spawn_detached(&mut cmd)
         .map_err(|e| format!("Failed launching \"{}\": {e}", app.name))
 }

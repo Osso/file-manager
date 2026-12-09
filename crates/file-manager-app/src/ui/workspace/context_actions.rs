@@ -128,10 +128,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.close_modal(cx);
+        let terminal_command = self.settings.terminal_command.clone();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                launch_with_desktop_app(&app, &path).map(|()| None)
+                launch_with_desktop_app(&app, &path, &terminal_command).map(|()| None)
             })
             .await
             .unwrap_or_else(|e| Err(format!("Failed launching app: {e}")));

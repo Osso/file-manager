@@ -110,7 +110,7 @@ default_view_mode = "columns" # columns | details | grid | compact
 show_sidebar = true
 
 [tools]
-terminal_command = "kitty"
+terminal_command = "kitty"  # else $TERMINAL, else xdg-terminal-exec; commands run as `<terminal> -e <cmd>`
 editor_command = "nvim"
 ```
 
