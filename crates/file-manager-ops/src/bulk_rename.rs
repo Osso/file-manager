@@ -335,9 +335,7 @@ fn replace_ascii_case_insensitive(haystack: &str, needle: &str, replacement: &st
     }
     let hay_lower = haystack.to_ascii_lowercase();
     let needle_lower = needle.to_ascii_lowercase();
-    if hay_lower.len() != haystack.len() {
-        return haystack.replace(needle, replacement);
-    }
+    // ASCII lowercasing keeps every byte offset, so matches index `haystack` directly.
     let mut out = String::with_capacity(haystack.len());
     let mut pos = 0usize;
     while let Some(rel) = hay_lower[pos..].find(&needle_lower) {
