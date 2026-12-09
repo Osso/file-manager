@@ -146,6 +146,21 @@ impl DiskAnalyzerState {
             self.denied_only,
         );
         self.ext_stats = tree.extension_stats(show_hidden);
+        self.drop_hidden_selection();
+    }
+
+    /// Clears the selection (and a pending delete of it) when the active list no longer shows
+    /// it, so the toolbar and Delete never act on a row a filter has hidden.
+    pub fn drop_hidden_selection(&mut self) {
+        let shown = self.selected_node.is_none_or(|id| match self.active_tab {
+            DiskAnalyzerTab::Tree => self.visible_rows.iter().any(|row| row.id == id),
+            DiskAnalyzerTab::TopFiles => self.top_files.contains(&id),
+            DiskAnalyzerTab::Extensions => true,
+        });
+        if !shown {
+            self.selected_node = None;
+            self.confirm_trash = None;
+        }
     }
 
     /// Expands all ancestors of `node_id` so it becomes visible in the Tree-Table.

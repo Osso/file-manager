@@ -106,6 +106,7 @@ impl Workspace {
     pub fn set_disk_analyzer_tab(&mut self, tab: DiskAnalyzerTab, cx: &mut Context<Self>) {
         if self.disk_analyzer.active_tab != tab {
             self.disk_analyzer.active_tab = tab;
+            self.disk_analyzer.drop_hidden_selection();
             cx.notify();
         }
     }
