@@ -493,7 +493,7 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .into_any_element()
 }
 
-/// Back, forward, up and refresh buttons.
+/// Back, forward and up buttons.
 fn render_history_buttons(
     ws: &Workspace,
     side: PaneSide,
@@ -531,15 +531,6 @@ fn render_history_buttons(
             "Up (Alt+Up)",
             can_up,
             move |this, window, cx| this.go_up(side, window, cx),
-            cx,
-        ))
-        .child(icon_button(
-            ws,
-            (tag, 4usize),
-            LucideIcon::RefreshCw,
-            "Refresh (F5)",
-            true,
-            move |this, window, cx| this.refresh_pane(side, window, cx),
             cx,
         ))
 }
