@@ -36,6 +36,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] QuickLook video: + / - change volume by 5% (shown in the hint bar)
 - [x] 7z: read PPMd, BZip2 and Deflate archives (sevenz-rust2 features, pure Rust)
 - [x] Compress to ZIP: store symlinks as links (inside folders and selected at the top level); targets kept as written
+- [x] Compress to ZIP: sockets, FIFOs and devices are left out and counted in the result toast
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 

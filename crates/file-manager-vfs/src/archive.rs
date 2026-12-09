@@ -405,8 +405,17 @@ pub fn extract_archive_entries(
     Ok(extraction.files_written)
 }
 
+/// What [`compress_to_zip`] stored and what it could not.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ZipSummary {
+    /// Files and links stored (folders not counted).
+    pub stored: usize,
+    /// Sockets, FIFOs and device files left out: zip cannot store them.
+    pub special_left_out: usize,
+}
+
 /// Compresses one or more local files/folders into a Deflate `.zip` archive at `output_zip`.
-pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<usize, String> {
+pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSummary, String> {
     if sources.is_empty() {
         return Err("No items selected to compress.".to_string());
     }
@@ -414,21 +423,21 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<usize, 
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
     let mut writer = zip::ZipWriter::new(out_file);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let mut file_count = 0usize;
+    let mut summary = ZipSummary::default();
 
     for src in sources {
         let base_name = src
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "item".to_string());
-        add_item_to_zip(&mut writer, src, &base_name, options, &mut file_count)?;
+        add_item_to_zip(&mut writer, src, &base_name, options, &mut summary)?;
     }
 
     writer
         .finish()
         .map_err(|e| format!("Failed finalizing ZIP archive: {e}"))?;
     invalidate_archive_cache(output_zip);
-    Ok(file_count)
+    Ok(summary)
 }
 
 pub fn invalidate_archive_cache(archive_path: &Path) {
@@ -437,13 +446,14 @@ pub fn invalidate_archive_cache(archive_path: &Path) {
     }
 }
 
-/// Adds a file, a folder (recursively) or a symlink (stored as a link, not followed).
+/// Adds a file, a folder (recursively) or a symlink (stored as a link, not followed); counts
+/// any other kind (socket, FIFO, device) as left out.
 fn add_item_to_zip<W: Write + io::Seek>(
     writer: &mut zip::ZipWriter<W>,
     path: &Path,
     key: &str,
     options: SimpleFileOptions,
-    count: &mut usize,
+    summary: &mut ZipSummary,
 ) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
@@ -457,12 +467,14 @@ fn add_item_to_zip<W: Write + io::Seek>(
         writer
             .add_symlink(key, target, entry_options(options, &meta))
             .map_err(|e| format!("Failed adding link \"{key}\" to ZIP: {e}"))?;
-        *count += 1;
+        summary.stored += 1;
     } else if meta.is_dir() {
-        add_dir_to_zip(writer, path, key, &meta, options, count)?;
+        add_dir_to_zip(writer, path, key, &meta, options, summary)?;
     } else if meta.is_file() {
         add_file_to_zip(writer, path, key, entry_options(options, &meta))?;
-        *count += 1;
+        summary.stored += 1;
+    } else {
+        summary.special_left_out += 1;
     }
     Ok(())
 }
@@ -473,7 +485,7 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     prefix: &str,
     dir_meta: &std::fs::Metadata,
     options: SimpleFileOptions,
-    count: &mut usize,
+    summary: &mut ZipSummary,
 ) -> Result<(), String> {
     let dir_key = format!("{}/", prefix.trim_end_matches('/'));
     writer
@@ -489,7 +501,7 @@ fn add_dir_to_zip<W: Write + io::Seek>(
             &item.path(),
             &format!("{prefix}/{child_name}"),
             options,
-            count,
+            summary,
         )?;
     }
     Ok(())
@@ -1180,6 +1192,34 @@ mod tests {
     }
 
     #[test]
+    fn compressing_counts_the_sockets_it_leaves_out() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_zip_special_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("run");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("kept.txt"), b"kept").unwrap();
+        let bind = |name: &str| std::os::unix::net::UnixListener::bind(dir.join(name)).unwrap();
+        let _sockets = (bind("agent.sock"), bind("other.sock"));
+
+        let zip = root.join("run.zip");
+        assert_eq!(
+            compress_to_zip(std::slice::from_ref(&dir), &zip).unwrap(),
+            ZipSummary {
+                stored: 1,
+                special_left_out: 2
+            }
+        );
+        let names: Vec<String> = list_archive_dir(&zip, "run")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["kept.txt"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn compressing_stores_symlinks_as_links_inside_folders_and_at_the_top() {
         use std::os::unix::fs::symlink;
         let root =
@@ -1195,7 +1235,7 @@ mod tests {
 
         let zip = root.join("out.zip");
         let sources = [docs.clone(), root.join("src/docs-link")];
-        assert_eq!(compress_to_zip(&sources, &zip).unwrap(), 5);
+        assert_eq!(compress_to_zip(&sources, &zip).unwrap().stored, 5);
 
         let out = root.join("out");
         extract_archive_entries(&zip, &[], &out, &mut no_clash).unwrap();
@@ -1362,8 +1402,8 @@ mod tests {
         std::fs::write(src_dir.join("nested").join("code.rs"), b"fn ok() {}").unwrap();
 
         let zip_path = root.join("bundle.zip");
-        let count = compress_to_zip(std::slice::from_ref(&src_dir), &zip_path).unwrap();
-        assert_eq!(count, 2);
+        let summary = compress_to_zip(std::slice::from_ref(&src_dir), &zip_path).unwrap();
+        assert_eq!(summary.stored, 2);
         assert!(is_supported_archive(&zip_path));
 
         let top = list_archive_dir(&zip_path, "").unwrap();

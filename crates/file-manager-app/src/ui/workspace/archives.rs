@@ -59,11 +59,15 @@ impl Workspace {
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                let count = compress_to_zip(&sources, &output_zip)?;
-                Ok((
-                    format!("Created \"{zip_label}\" ({count} file(s))"),
-                    dest_dir,
-                ))
+                let summary = compress_to_zip(&sources, &output_zip)?;
+                let mut message = format!("Created \"{zip_label}\" ({} file(s))", summary.stored);
+                if summary.special_left_out > 0 {
+                    message.push_str(&format!(
+                        "; {} special file(s) (sockets, FIFOs, devices) left out",
+                        summary.special_left_out
+                    ));
+                }
+                Ok((message, dest_dir))
             })
             .await
             .unwrap_or_else(|e| Err(format!("Compression task failed: {e}")));
