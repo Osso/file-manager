@@ -76,7 +76,7 @@ impl UndoAction {
                     .iter()
                     .map(|(from, to)| (to.clone(), from.clone()))
                     .collect();
-                two_phase_rename_pairs(&reversed)?;
+                rename_pairs_two_phase(&reversed)?;
                 Ok(Some(Self::BulkRename {
                     pairs: pairs.clone(),
                 }))
@@ -142,7 +142,7 @@ impl UndoAction {
                 Ok(self.clone())
             }
             Self::BulkRename { pairs } => {
-                two_phase_rename_pairs(pairs)?;
+                rename_pairs_two_phase(pairs)?;
                 Ok(self.clone())
             }
             Self::Move { pairs } => {
@@ -232,20 +232,12 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Renames the `(src, dst)` pairs whose source still exists.
-fn two_phase_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
-    let present: Vec<(PathBuf, PathBuf)> = pairs
-        .iter()
-        .filter(|(src, _)| src.exists())
-        .cloned()
-        .collect();
-    rename_pairs_two_phase(&present)
-}
-
 /// Renames every `(src, dst)` pair through unique temporary siblings, so swapped or chained
-/// names (`a -> b`, `b -> a`) never collide. On failure the renames already made are undone;
-/// an item that cannot be put back is named in the error.
+/// names (`a -> b`, `b -> a`) never collide. Nothing is renamed when a source is gone or a
+/// target is taken by an item outside the batch. On failure the renames already made are
+/// undone; an item that cannot be put back is named in the error.
 pub fn rename_pairs_two_phase(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    check_rename_pairs(pairs)?;
     let mut staged: Vec<PathBuf> = Vec::with_capacity(pairs.len());
     for (src, _) in pairs {
         let parent = src.parent().unwrap_or_else(|| Path::new(""));
@@ -267,6 +259,25 @@ pub fn rename_pairs_two_phase(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String
                 .chain(pending.map(|(tmp, (src, _))| (tmp.as_path(), src.as_path())));
             let error = format!("Failed to rename to \"{}\": {err}", dst.display());
             return Err(with_rollback(error, restore));
+        }
+    }
+    Ok(())
+}
+
+/// Every source exists, and every target is free, renamed away in the same batch, or the source
+/// itself (a case-only rename on vfat / exfat).
+fn check_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    use std::collections::HashSet;
+    use std::os::unix::fs::MetadataExt;
+    let sources: HashSet<&Path> = pairs.iter().map(|(src, _)| src.as_path()).collect();
+    for (src, dst) in pairs {
+        let src_meta = std::fs::symlink_metadata(src)
+            .map_err(|_| format!("\"{}\" no longer exists.", src.display()))?;
+        if let Ok(dst_meta) = std::fs::symlink_metadata(dst)
+            && !sources.contains(dst.as_path())
+            && (dst_meta.dev(), dst_meta.ino()) != (src_meta.dev(), src_meta.ino())
+        {
+            return Err(format!("\"{}\" already exists.", dst.display()));
         }
     }
     Ok(())
@@ -408,6 +419,35 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "B");
         assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "A");
         assert_eq!(names_in(&dir), ["a", "b"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn bulk_undo_and_redo_rename_nothing_when_an_item_is_gone_or_a_name_is_taken() {
+        let dir = scratch_dir("bulk-undo");
+        std::fs::write(dir.join("a"), "A").unwrap();
+        std::fs::write(dir.join("b"), "B").unwrap();
+        let pairs = vec![
+            (dir.join("a"), dir.join("x")),
+            (dir.join("b"), dir.join("y")),
+        ];
+        rename_pairs_two_phase(&pairs).unwrap();
+        let mut history = UndoHistory::default();
+        history.push(UndoAction::BulkRename { pairs });
+
+        // A new "a" was made after the rename: undo must not replace it.
+        std::fs::write(dir.join("a"), "new A").unwrap();
+        let err = history.undo().unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(names_in(&dir), ["a", "x", "y"]);
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "new A");
+
+        // "x" is gone: undo must not restore only "y".
+        std::fs::remove_file(dir.join("a")).unwrap();
+        std::fs::remove_file(dir.join("x")).unwrap();
+        let err = history.undo().unwrap_err();
+        assert!(err.contains("no longer exists"), "{err}");
+        assert_eq!(names_in(&dir), ["y"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
