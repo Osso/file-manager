@@ -160,10 +160,6 @@ fn render_body(ws: &mut Workspace, cx: &mut Context<Workspace>) -> gpui_kit::Any
 /// Workspace-wide keyboard actions (tabs, navigation, clipboard, file operations, overlays).
 fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
     el.on_action(unblocked::<NewTab>(cx, |this, window, cx| {
-        if !this.settings.show_tabs {
-            this.settings.show_tabs = true;
-            this.save_settings(cx);
-        }
         this.open_new_tab(Location::home(), window, cx);
     }))
     .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {

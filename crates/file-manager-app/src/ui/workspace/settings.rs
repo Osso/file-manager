@@ -178,7 +178,7 @@ impl Workspace {
             return;
         }
         self.close_modal(cx);
-        self.open_new_tab(Location::local(dir), window, cx);
+        self.show_location(Location::local(dir), None, window, cx);
     }
 
     pub fn request_config_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -70,12 +70,18 @@ impl Workspace {
         }
     }
 
+    /// Opens `location` in a new tab, showing the tab bar first if it is hidden (an explicit
+    /// new tab must be visible).
     pub fn open_new_tab(
         &mut self,
         location: Location,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.settings.show_tabs {
+            self.settings.show_tabs = true;
+            self.save_settings(cx);
+        }
         self.open_tab_with_selection(location, None, window, cx);
     }
 
