@@ -29,6 +29,7 @@ impl Workspace {
                     if let Some(cp) = this.command_palette.as_mut() {
                         cp.query = q;
                         cp.selected_idx = 0;
+                        cp.scroll.scroll_to_item(0);
                         cx.notify();
                     }
                 }
@@ -44,6 +45,7 @@ impl Workspace {
             input,
             query: String::new(),
             selected_idx: 0,
+            scroll: ScrollHandle::new(),
         });
         cx.notify();
     }
@@ -70,6 +72,7 @@ impl Workspace {
             .min(total.saturating_sub(1));
         if next != cp.selected_idx {
             cp.selected_idx = next;
+            cp.scroll.scroll_to_item(next);
             cx.notify();
         }
     }

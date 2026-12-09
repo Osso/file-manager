@@ -1,5 +1,6 @@
 use crate::ui::modals::modal_backdrop;
 use file_manager_core::{AccentPreset, Location, ThemePreset, ViewMode};
+use gpui_kit::ScrollHandle;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -64,6 +65,8 @@ pub struct CommandPaletteState {
     pub input: Entity<InputState>,
     pub query: String,
     pub selected_idx: usize,
+    /// Scroll of the result list, kept on the selected row as it moves.
+    pub scroll: ScrollHandle,
 }
 
 pub fn all_palette_items() -> Vec<PaletteItem> {
@@ -494,9 +497,12 @@ pub fn render_command_palette_modal(
                 .child(
                     v_flex()
                         .id("cmd-palette-list")
+                        .track_scroll(&state.scroll)
                         .flex_1()
                         .min_h_0()
-                        .overflow_y_scrollbar()
+                        // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+                        // would ignore `state.scroll` and its scroll_to_item.
+                        .overflow_y_scroll()
                         .p_1p5()
                         .gap_0p5()
                         .bg(solid(p.bg_base))
@@ -520,6 +526,7 @@ pub fn render_command_palette_modal(
                                 .id(item.id)
                                 .w_full()
                                 .h(px(36.))
+                                .flex_shrink_0()
                                 .px_2p5()
                                 .gap_2()
                                 .items_center()
@@ -588,7 +595,8 @@ pub fn render_command_palette_modal(
                                             .child(sc),
                                     )
                                 })
-                        })),
+                        }))
+                        .vertical_scrollbar(&state.scroll),
                 ),
         )
 }
