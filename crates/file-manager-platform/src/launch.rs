@@ -167,11 +167,6 @@ pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
     trash::delete_all(paths).map_err(|err| format!("Failed to move items to Trash: {err}"))
 }
 
-/// Permanently removes a single file, symlink, or directory iteratively without following symlinks.
-pub fn delete_permanently(path: &Path) -> Result<(), String> {
-    delete_permanently_batch(std::slice::from_ref(&path.to_path_buf()))
-}
-
 /// Permanently removes a batch of local paths, continuing past failures and returning the first
 /// error.
 pub fn delete_permanently_batch(paths: &[PathBuf]) -> Result<(), String> {

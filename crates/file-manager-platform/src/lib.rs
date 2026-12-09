@@ -17,16 +17,14 @@ pub mod watcher;
 pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
 pub use dialogs::pick_folder_dialog;
 pub use launch::{
-    create_hardlink, create_symlink, delete_permanently, delete_permanently_batch, move_to_trash,
-    open_in_editor, open_item, open_terminal_here, reveal_in_file_manager,
+    create_hardlink, create_symlink, delete_permanently_batch, move_to_trash, open_in_editor,
+    open_item, open_terminal_here, reveal_in_file_manager,
 };
 pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
     set_linux_icon_theme,
 };
-pub use pdf_render::{
-    RenderedPdfPage, fit_pdf_dimensions, render_pdf_page_from_bytes, render_pdf_page_from_path,
-};
+pub use pdf_render::{RenderedPdfPage, render_pdf_page_from_bytes, render_pdf_page_from_path};
 pub use scripts::{discover_directory_scripts, run_custom_script};
 pub use shell_worker::{RawBgraImage, ShellWorker, SystemIconRequest};
 pub use single_instance::{
@@ -40,7 +38,7 @@ pub use trash_bin::{
 };
 pub use video_player::{
     VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle, VideoStartOptions,
-    fit_video_dimensions, spawn_video_player,
+    spawn_video_player,
 };
 pub use volumes::{
     LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes,

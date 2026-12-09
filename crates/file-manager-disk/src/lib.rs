@@ -14,5 +14,4 @@ pub use tree::{
 };
 pub use treemap::{
     TREEMAP_LEGEND_ITEMS, TreemapHeader, TreemapLayout, TreemapRect, color_for_extension,
-    color_for_node,
 };

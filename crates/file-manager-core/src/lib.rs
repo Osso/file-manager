@@ -9,10 +9,8 @@ pub mod settings;
 pub mod workspace_model;
 
 pub use config_toml::{
-    ColorOverrides, ConfigLoadResult, CustomScript, GroupBy, ScriptTarget, ThemeFile, expand_tilde,
-    format_hex_color, is_recent_self_save, note_self_save, parse_config_toml, parse_hex_color,
-    render_settings_preserving_comments, render_starter_config_toml, resolve_effective_colors,
-    resolve_theme_file_path,
+    ColorOverrides, ConfigLoadResult, CustomScript, GroupBy, ScriptTarget, ThemeFile,
+    is_recent_self_save,
 };
 pub use entry::{
     DriveKind, EntryFlags, FileEntry, FileKind, KnownFolder, KnownFolderKind, SortColumn, SortSpec,
@@ -26,6 +24,4 @@ pub use session::{
 pub use settings::{
     AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
 };
-pub use workspace_model::{
-    DetailsDisplayRow, GridDisplayRow, PaneModel, SelectionSet, TabModel, entry_group_bucket,
-};
+pub use workspace_model::{DetailsDisplayRow, GridDisplayRow, PaneModel, SelectionSet, TabModel};

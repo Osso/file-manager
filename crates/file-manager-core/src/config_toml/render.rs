@@ -247,7 +247,8 @@ fn render_script_table(script: &super::CustomScript) -> Table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccentPreset, InterfaceSize, ViewMode, parse_config_toml};
+    use crate::config_toml::parse_config_toml;
+    use crate::{AccentPreset, InterfaceSize, ViewMode};
 
     #[test]
     fn columns_config_round_trip() {
