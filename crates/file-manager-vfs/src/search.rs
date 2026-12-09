@@ -47,10 +47,6 @@ fn parallel_search(
 ) -> Result<SearchOutcome, String> {
     let started = Instant::now();
     let roots = resolve_fallback_roots(scope);
-    let scope_lower = match scope {
-        SearchScope::Global => None,
-        SearchScope::Folder(dir) => Some(dir.to_string_lossy().to_ascii_lowercase()),
-    };
 
     let collect_cap = (limit * 2).min(4_000);
     let matches: Mutex<Vec<(u8, FileEntry)>> = Mutex::new(Vec::with_capacity(limit.min(256)));
@@ -79,7 +75,6 @@ fn parallel_search(
                     &path,
                     &meta,
                     query,
-                    scope_lower.as_deref(),
                     &matches,
                     &total_found,
                     collect_cap,
@@ -99,7 +94,6 @@ fn parallel_search(
         walk_dir_iterative(
             seed,
             query,
-            scope_lower.as_deref(),
             &matches,
             &total_found,
             collect_cap,
@@ -136,7 +130,6 @@ fn parallel_search(
 fn walk_dir_iterative(
     start: &Path,
     query: &ParsedQuery,
-    scope_lower: Option<&str>,
     matches: &Mutex<Vec<(u8, FileEntry)>>,
     total_found: &AtomicUsize,
     collect_cap: usize,
@@ -169,7 +162,6 @@ fn walk_dir_iterative(
                 &path,
                 &meta,
                 query,
-                scope_lower,
                 matches,
                 total_found,
                 collect_cap,
@@ -187,7 +179,6 @@ fn check_and_record(
     path: &Path,
     meta: &std::fs::Metadata,
     query: &ParsedQuery,
-    scope_lower: Option<&str>,
     matches: &Mutex<Vec<(u8, FileEntry)>>,
     total_found: &AtomicUsize,
     collect_cap: usize,
@@ -209,9 +200,9 @@ fn check_and_record(
         return;
     }
 
-    if scope_lower.is_some() || !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
+    if !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
         let full_lower = path.to_string_lossy().to_ascii_lowercase();
-        if !query.matches_full_path(&full_lower, scope_lower) {
+        if !query.matches_full_path(&full_lower) {
             return;
         }
     }

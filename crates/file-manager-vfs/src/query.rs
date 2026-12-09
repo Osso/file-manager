@@ -127,12 +127,7 @@ impl ParsedQuery {
     }
 
     /// Evaluates path-level predicates (`path:`, `in:`, plus `!term` against full path segments).
-    pub fn matches_full_path(&self, full_path_lower: &str, scope_lower: Option<&str>) -> bool {
-        if let Some(scope) = scope_lower
-            && !path_within_scope(full_path_lower, scope)
-        {
-            return false;
-        }
+    pub fn matches_full_path(&self, full_path_lower: &str) -> bool {
         for pf in &self.path_filters {
             if !full_path_lower.contains(pf.as_str()) {
                 return false;
@@ -159,21 +154,6 @@ impl ParsedQuery {
         }
         if is_dir { 3 } else { 4 }
     }
-}
-
-/// Checks if `full_path_lower` equals or is nested inside `scope_lower`.
-pub fn path_within_scope(full_path_lower: &str, scope_lower: &str) -> bool {
-    let clean_scope = scope_lower.trim_end_matches('/');
-    if clean_scope.is_empty() {
-        return true;
-    }
-    if full_path_lower == clean_scope {
-        return true;
-    }
-    if let Some(rest) = full_path_lower.strip_prefix(clean_scope) {
-        return rest.starts_with('/');
-    }
-    false
 }
 
 /// Parses an Everything-style query string into structured predicates.
@@ -348,18 +328,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scope_matches_the_folder_and_its_descendants_only() {
-        assert!(path_within_scope("/home/demo", "/home/demo/"));
-        assert!(path_within_scope("/home/demo/a/b.txt", "/home/demo"));
-        assert!(!path_within_scope("/home/demox/b.txt", "/home/demo"));
-        assert!(path_within_scope("/etc/hosts", "/"));
-    }
-
-    #[test]
     fn path_filter_matches_slash_separated_fragments() {
         let q = parse_query("mod path:src/ui");
-        assert!(q.matches_full_path("/repo/src/ui/mod.rs", None));
-        assert!(!q.matches_full_path("/repo/src/core/mod.rs", None));
+        assert!(q.matches_full_path("/repo/src/ui/mod.rs"));
+        assert!(!q.matches_full_path("/repo/src/core/mod.rs"));
     }
 
     #[test]
@@ -387,8 +359,9 @@ mod tests {
             is_dir: false,
             size: 512,
         }));
-        assert!(q.matches_full_path("/docs/finance/invoice_2026.pdf", Some("/docs")));
-        assert!(!q.matches_full_path("/docs/personal/invoice_2026.pdf", Some("/docs")));
+        assert!(q.matches_full_path("/docs/finance/invoice_2026.pdf"));
+        assert!(!q.matches_full_path("/docs/personal/invoice_2026.pdf"));
+        assert!(!q.matches_full_path("/docs/finance/draft/invoice_2026.pdf"));
     }
 
     #[test]
