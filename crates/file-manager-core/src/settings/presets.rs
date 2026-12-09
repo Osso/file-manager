@@ -1,5 +1,6 @@
 //! Appearance presets and configuration enums.
 
+use pi_theme::colors as pi;
 use serde::{Deserialize, Serialize};
 
 /// Base surface theme preset. Files palettes appear first, followed by Obsidian Dark.
@@ -151,7 +152,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x7c3aed,
             (Self::Monochrome, true) => 0xe4e4e7,
             (Self::Monochrome, false) => 0x27272a,
-            (Self::PiBlue, _) => 0x366ffb,
+            (Self::PiBlue, _) => pi::PRIMARY,
         }
     }
 
@@ -169,7 +170,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x6d28d9,
             (Self::Monochrome, true) => 0xf4f4f5,
             (Self::Monochrome, false) => 0x18181b,
-            (Self::PiBlue, _) => 0x4a7dfb,
+            (Self::PiBlue, _) => pi::PRIMARY_HOVER,
         }
     }
 
@@ -187,7 +188,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x5b21b6,
             (Self::Monochrome, true) => 0xd4d4d8,
             (Self::Monochrome, false) => 0x09090b,
-            (Self::PiBlue, _) => 0x2f62e0,
+            (Self::PiBlue, _) => pi::PRIMARY_ACTIVE,
         }
     }
 

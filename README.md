@@ -13,7 +13,7 @@ Build this fork from source on Linux. Windows code remains in the workspace, but
 - Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash.
-- Customize themes, scripts, and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; its DM Sans font is bundled (SIL OFL, `assets/fonts/OFL.txt`).
+- Customize themes, scripts, and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](../../lib/pi-theme) crate, which also bundles DM Sans (SIL OFL).
 
 ## Building from source
 

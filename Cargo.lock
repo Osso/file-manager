@@ -1693,6 +1693,7 @@ dependencies = [
  "futures-util",
  "gpui-kit",
  "image",
+ "pi-theme",
  "raw-window-handle",
  "smallvec",
  "tauri-winres",
@@ -1706,6 +1707,7 @@ version = "1.0.0"
 dependencies = [
  "bitflags 2.13.2",
  "dirs 6.0.0",
+ "pi-theme",
  "serde",
  "serde_json",
  "toml 0.8.23",
@@ -5389,6 +5391,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "pi-theme"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-kit",
 ]
 
 [[package]]

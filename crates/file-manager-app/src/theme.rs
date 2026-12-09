@@ -20,26 +20,14 @@ use gpui_kit::{
     prelude::*,
     px, rgb, transparent_black,
 };
+use pi_theme::colors as pi;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-/// DM Sans, pi-desktop's UI font (SIL OFL, `assets/fonts/OFL.txt`). Bundled so
-/// `font_family = "DM Sans"` works without a system install.
-const BUNDLED_FONTS: [&[u8]; 5] = [
-    include_bytes!("../../../assets/fonts/DMSans-Regular.ttf"),
-    include_bytes!("../../../assets/fonts/DMSans-Medium.ttf"),
-    include_bytes!("../../../assets/fonts/DMSans-SemiBold.ttf"),
-    include_bytes!("../../../assets/fonts/DMSans-Bold.ttf"),
-    include_bytes!("../../../assets/fonts/DMSans-Italic.ttf"),
-];
-
-/// Registers the bundled fonts with the text system.
+/// Registers pi-desktop's DM Sans (bundled in pi-theme) so `font_family = "DM Sans"`
+/// works without a system install.
 pub fn register_bundled_fonts(cx: &mut App) {
-    let fonts = BUNDLED_FONTS
-        .iter()
-        .map(|font| std::borrow::Cow::Borrowed(*font))
-        .collect();
-    if let Err(err) = cx.text_system().add_fonts(fonts) {
-        eprintln!("Failed to load the bundled DM Sans fonts: {err:#}");
+    if let Err(err) = pi_theme::register_fonts(cx) {
+        eprintln!("{err:#}");
     }
 }
 
@@ -423,39 +411,39 @@ pub fn resolve_palette(
             danger_active: 0xdc2626,
             danger_fg: 0x09090b,
         },
-        // pi-desktop's "pi Dark" (`pi-desktop/assets/theme.json`): #262626 content, #2e2e2e
-        // sidebar and panels, #1f1f1f bars; translucent white borders flattened onto #262626.
+        // pi-desktop's "pi Dark" (the shared pi-theme crate); its translucent white
+        // borders and hovers are flattened onto the background.
         (ThemePreset::PiDark, _) => Palette {
             is_dark: true,
             backdrop,
             backdrop_opacity,
-            bg_base: 0x262626,
-            bg_surface: 0x2e2e2e,
+            bg_base: pi::BACKGROUND,
+            bg_surface: pi::SURFACE,
             bg_elevated: 0x333333,
-            bg_hover: 0x2f2f2f,
-            border_subtle: 0x3a3a3a,
+            bg_hover: pi::over(pi::HOVER_RGBA, pi::BACKGROUND),
+            border_subtle: pi::over(pi::BORDER_RGBA, pi::BACKGROUND),
             border: 0x404040,
             resize_hover: 0x4d4d4d,
-            text_primary: 0xf5f5f5,
-            text_secondary: 0xe6e6e6,
-            text_muted: 0x9a9a9a,
+            text_primary: pi::FOREGROUND,
+            text_secondary: pi::SECONDARY_TEXT,
+            text_muted: pi::MUTED_TEXT,
             accent_primary,
             accent_hover,
             accent_active,
             accent_fg,
-            status_success: 0x00d492,
-            status_warning: 0xffb900,
-            status_error: 0xff6467,
-            status_info: 0x51a2ff,
+            status_success: pi::SUCCESS,
+            status_warning: pi::WARNING,
+            status_error: pi::DANGER,
+            status_info: pi::INFO,
             status_violet: 0xa78bfa,
             media_video: 0xf472b6,
             media_audio: 0x38bdf8,
             syntax_keyword: 0xa78bfa,
-            syntax_string: 0x00d492,
-            syntax_comment: 0x9a9a9a,
-            syntax_type: 0x51a2ff,
-            syntax_number: 0xffb900,
-            danger_hover: 0xfb414a,
+            syntax_string: pi::SUCCESS,
+            syntax_comment: pi::MUTED_TEXT,
+            syntax_type: pi::INFO,
+            syntax_number: pi::WARNING,
+            danger_hover: pi::DANGER_BACKGROUND,
             danger_active: 0xe0353e,
             danger_fg: 0xffffff,
         },
