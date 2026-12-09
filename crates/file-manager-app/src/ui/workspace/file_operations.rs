@@ -156,62 +156,14 @@ impl Workspace {
             return;
         };
         let value = input.read(cx).value().to_string();
-        match kind {
+        let outcome = match kind {
             TextPromptKind::ArchivePassword {
                 archive_path,
                 retry,
-            } => {
-                if value.is_empty() {
-                    self.show_toast("Password cannot be empty.", ToastKind::Error, cx);
-                    return;
-                }
-                set_archive_password(&archive_path, value);
-                self.close_modal(cx);
-                match retry {
-                    ArchivePasswordRetry::BrowsePane => {
-                        self.refresh_pane(cx);
-                    }
-                    ArchivePasswordRetry::Extract {
-                        archive_path,
-                        inner_paths,
-                        dest_dir,
-                    } => {
-                        self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
-                    }
-                    ArchivePasswordRetry::Preview => {
-                        self.preview_location = None;
-                        self.sync_preview_for_selection(cx);
-                    }
-                }
-                self.focus_handle.focus(window, cx);
-                return;
-            }
+            } => return self.submit_archive_password(&archive_path, retry, value, window, cx),
             TextPromptKind::LuksUnlock { device, label } => {
-                if value.is_empty() {
-                    self.show_toast("Passphrase cannot be empty.", ToastKind::Error, cx);
-                    return;
-                }
-                self.close_modal(cx);
-                self.show_toast(format!("Unlocking \"{label}\"..."), ToastKind::Info, cx);
-                let tx = self.bg_tx.clone();
-                let dev_for_ev = device.clone();
-                tokio_runtime().spawn(async move {
-                    let result =
-                        tokio::task::spawn_blocking(move || unlock_and_mount_luks(&device, &value))
-                            .await
-                            .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
-                    let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished {
-                        device: dev_for_ev,
-                        result,
-                    });
-                });
-                self.focus_handle.focus(window, cx);
-                return;
+                return self.submit_luks_unlock(device, label, value, window, cx);
             }
-            _ => {}
-        }
-
-        let outcome = match kind {
             TextPromptKind::NewFolder { parent } => {
                 file_manager_vfs::create_folder(&parent, &value)
                     .map(|p| (p.clone(), UndoAction::CreateDir { path: p }, None))
@@ -243,9 +195,6 @@ impl Workspace {
                         None,
                     )
                 }),
-            TextPromptKind::ArchivePassword { .. } | TextPromptKind::LuksUnlock { .. } => {
-                unreachable!()
-            }
         };
 
         match outcome {
@@ -268,6 +217,68 @@ impl Workspace {
                 self.show_toast(err, ToastKind::Error, cx);
             }
         }
+    }
+
+    fn submit_archive_password(
+        &mut self,
+        archive_path: &Path,
+        retry: ArchivePasswordRetry,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if value.is_empty() {
+            self.show_toast("Password cannot be empty.", ToastKind::Error, cx);
+            return;
+        }
+        set_archive_password(archive_path, value);
+        self.close_modal(cx);
+        match retry {
+            ArchivePasswordRetry::BrowsePane => {
+                self.refresh_pane(cx);
+            }
+            ArchivePasswordRetry::Extract {
+                archive_path,
+                inner_paths,
+                dest_dir,
+            } => {
+                self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
+            }
+            ArchivePasswordRetry::Preview => {
+                self.preview_location = None;
+                self.sync_preview_for_selection(cx);
+            }
+        }
+        self.focus_handle.focus(window, cx);
+    }
+
+    fn submit_luks_unlock(
+        &mut self,
+        device: String,
+        label: String,
+        value: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if value.is_empty() {
+            self.show_toast("Passphrase cannot be empty.", ToastKind::Error, cx);
+            return;
+        }
+        self.close_modal(cx);
+        self.show_toast(format!("Unlocking \"{label}\"..."), ToastKind::Info, cx);
+        let tx = self.bg_tx.clone();
+        let dev_for_ev = device.clone();
+        tokio_runtime().spawn(async move {
+            let result =
+                tokio::task::spawn_blocking(move || unlock_and_mount_luks(&device, &value))
+                    .await
+                    .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
+            let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished {
+                device: dev_for_ev,
+                result,
+            });
+        });
+        self.focus_handle.focus(window, cx);
     }
 
     pub fn trash_selected(&mut self) {
