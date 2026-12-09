@@ -311,7 +311,11 @@ impl Workspace {
         let Some(ch) = ev.keystroke.key_char.as_deref() else {
             return;
         };
-        if ch.len() != 1 || ch.chars().all(|c| c.is_control()) {
+        let mut chars = ch.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+            return; // One character, which may take several bytes (é).
+        };
+        if c.is_control() {
             return;
         }
         const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(750);

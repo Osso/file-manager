@@ -443,8 +443,7 @@ impl PaneModel {
 
     /// Rebuilds `filtered_indices` and `details_rows` using `show_hidden`, `quick_filter`, and `group_by`.
     pub fn rebuild_filter(&mut self) {
-        let needle = self.quick_filter.trim().to_ascii_lowercase();
-        let needle_bytes = needle.as_bytes();
+        let needle = self.quick_filter.trim().to_lowercase();
         self.filtered_indices.clear();
         self.filtered_indices.reserve(self.entries.len());
 
@@ -452,9 +451,7 @@ impl PaneModel {
             if !self.show_hidden && entry.is_hidden() {
                 continue;
             }
-            if !needle_bytes.is_empty()
-                && !contains_ascii_case_insensitive(entry.name.as_bytes(), needle_bytes)
-            {
+            if !needle.is_empty() && !entry.name.to_lowercase().contains(&needle) {
                 continue;
             }
             self.filtered_indices.push(idx);
@@ -590,11 +587,10 @@ impl PaneModel {
             .and_then(|&idx| self.visible_entry(idx))
     }
 
-    /// Type-ahead search: finds the next visible item starting with `prefix` (zero heap allocations).
+    /// Type-ahead search: finds the next visible item whose name starts with `prefix`, in any case.
     pub fn find_type_ahead(&self, prefix: &str) -> Option<usize> {
-        let needle = prefix.to_ascii_lowercase();
-        let needle_bytes = needle.as_bytes();
-        if needle_bytes.is_empty() || self.filtered_indices.is_empty() {
+        let needle = prefix.to_lowercase();
+        if needle.is_empty() || self.filtered_indices.is_empty() {
             return None;
         }
         let start = self
@@ -606,45 +602,13 @@ impl PaneModel {
         for offset in 0..self.filtered_indices.len() {
             let vis_idx = (start + offset) % self.filtered_indices.len();
             if let Some(entry) = self.visible_entry(vis_idx)
-                && starts_with_ascii_case_insensitive(entry.name.as_bytes(), needle_bytes)
+                && entry.name.to_lowercase().starts_with(&needle)
             {
                 return Some(vis_idx);
             }
         }
         None
     }
-}
-
-#[inline]
-fn starts_with_ascii_case_insensitive(haystack: &[u8], needle_lower: &[u8]) -> bool {
-    haystack.len() >= needle_lower.len()
-        && haystack[..needle_lower.len()]
-            .iter()
-            .zip(needle_lower)
-            .all(|(&h, &n)| h.to_ascii_lowercase() == n)
-}
-
-#[inline]
-fn contains_ascii_case_insensitive(haystack: &[u8], needle_lower: &[u8]) -> bool {
-    if needle_lower.is_empty() {
-        return true;
-    }
-    if haystack.len() < needle_lower.len() {
-        return false;
-    }
-    let first = needle_lower[0];
-    let last_start = haystack.len() - needle_lower.len();
-    for start in 0..=last_start {
-        if haystack[start].to_ascii_lowercase() == first
-            && haystack[start + 1..start + needle_lower.len()]
-                .iter()
-                .zip(&needle_lower[1..])
-                .all(|(&h, &n)| h.to_ascii_lowercase() == n)
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// A top-level browser tab: one explorer pane.
@@ -751,6 +715,38 @@ mod tests {
             tab.pane.go_forward(),
             Some(Location::local("/data/Projects"))
         );
+    }
+
+    #[test]
+    fn accented_letters_match_in_either_case_in_type_ahead_and_filter() {
+        use crate::entry::EntryFlags;
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_entries(
+            ["Zoo", "Étés", "été"]
+                .map(|name| FileEntry {
+                    name: name.into(),
+                    extension: String::new(),
+                    location: Location::local(format!("/data/{name}")),
+                    size: None,
+                    modified_secs: 0,
+                    created_secs: 0,
+                    flags: EntryFlags::IS_DIR,
+                    kind: FileKind::Folder,
+                    type_label: "Folder".into(),
+                })
+                .to_vec(),
+        );
+        let hit = pane.find_type_ahead("éT").unwrap();
+        assert!(
+            pane.visible_entry(hit)
+                .unwrap()
+                .name
+                .to_lowercase()
+                .starts_with("ét")
+        );
+        pane.quick_filter = "ÉTÉ".into();
+        pane.rebuild_filter();
+        assert_eq!(pane.filtered_indices.len(), 2);
     }
 
     #[test]
@@ -894,7 +890,7 @@ mod tests {
         pane.resort();
         assert_eq!(pane.visible_entry(0).unwrap().name, "asset_000000.png");
 
-        // Zero-allocation quick filter and type-ahead.
+        // Quick filter and type-ahead over 100k names.
         pane.quick_filter = "054321".to_string();
         pane.rebuild_filter();
         assert_eq!(pane.filtered_indices.len(), 1);
