@@ -1,5 +1,6 @@
 use std::rc::Rc;
-use std::sync::LazyLock;
+
+use chrono::TimeZone as _;
 
 use file_manager_core::{
     AccentPreset, AppSettings, ColorOverrides, DriveKind, FileKind, KnownFolderKind, SizeUnit,
@@ -771,41 +772,32 @@ pub fn format_count(n: u64) -> String {
     out
 }
 
-static LOCAL_UTC_OFFSET_SECS: LazyLock<i64> =
-    LazyLock::new(|| i64::from(chrono::Local::now().offset().local_minus_utc()));
-
-/// Fast, syscall-free timestamp formatter (`YYYY-MM-DD HH:MM`) safe inside virtualized frames.
+/// `YYYY-MM-DD HH:MM` in local time, using the zone offset in effect at `unix_secs`
+/// (so DST is respected). chrono caches the zone per thread, re-checking at most once a second.
 pub fn format_timestamp(unix_secs: i64) -> String {
     if unix_secs <= 0 {
         return "—".to_string();
     }
-    let local_secs = unix_secs.saturating_add(*LOCAL_UTC_OFFSET_SECS);
-    let days = local_secs.div_euclid(86_400);
-    let secs_of_day = local_secs.rem_euclid(86_400);
-    let hour = secs_of_day / 3_600;
-    let minute = (secs_of_day % 3_600) / 60;
-    let (year, month, day) = civil_from_days(days);
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}")
-}
-
-/// Howard Hinnant's civil-from-days algorithm converting days since 1970-01-01 to `(Y, M, D)`.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    (year, m as u32, d as u32)
+    match chrono::Local.timestamp_opt(unix_secs, 0).single() {
+        Some(time) => time.format("%Y-%m-%d %H:%M").to_string(),
+        None => "—".to_string(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::count_noun;
+    use super::{count_noun, format_timestamp};
+
+    #[test]
+    fn format_timestamp_uses_the_offset_in_effect_at_that_time() {
+        // SAFETY: the only test that touches TZ; chrono reads it through std::env, which
+        // serializes with this write.
+        unsafe { std::env::set_var("TZ", "America/Chicago") };
+        // 2025-05-05 10:05 UTC is CDT (-5); 2026-01-01 16:00 UTC is CST (-6).
+        assert_eq!(format_timestamp(1_746_439_500), "2025-05-05 05:05");
+        assert_eq!(format_timestamp(1_767_283_200), "2026-01-01 10:00");
+        assert_eq!(format_timestamp(0), "—");
+    }
 
     #[test]
     fn count_noun_uses_singular_only_for_one() {
