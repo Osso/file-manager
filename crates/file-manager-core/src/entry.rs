@@ -419,7 +419,7 @@ mod tests {
         FileEntry {
             name: name.to_string(),
             extension: ext,
-            location: Location::local(format!("X:\\{name}")),
+            location: Location::local(format!("/data/{name}")),
             size,
             modified_secs: mtime,
             created_secs: mtime,

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bitflags::bitflags;
@@ -737,71 +737,6 @@ impl DiskTree {
         true
     }
 
-    /// Resolves a filesystem path to its `NodeId` inside this tree.
-    pub fn find_node_by_path(&self, target: &Path) -> Option<NodeId> {
-        let mut rel_segments: Vec<String> = Vec::new();
-        if self.is_virtual_multi_root {
-            let raw = target.to_string_lossy();
-            let trimmed = raw.trim_end_matches(['\\', '/']);
-            if trimmed.is_empty() {
-                return Some(self.root);
-            }
-            let parts: Vec<&str> = trimmed
-                .split(['\\', '/'])
-                .filter(|s| !s.is_empty())
-                .collect();
-            if parts.is_empty() {
-                return Some(self.root);
-            }
-            let drive_part = parts[0];
-            let mut drive_child = None;
-            for cid in self.children(self.root) {
-                let name = self.nodes[cid as usize].name.trim_end_matches(['\\', '/']);
-                if name.eq_ignore_ascii_case(drive_part) {
-                    drive_child = Some(cid);
-                    break;
-                }
-            }
-            let mut cur = drive_child?;
-            for seg in parts.iter().skip(1) {
-                let next = self.find_child_by_name(cur, seg)?;
-                cur = next;
-            }
-            return Some(cur);
-        }
-
-        let root_str = self
-            .root_path
-            .to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .to_string();
-        let target_str = target
-            .to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .to_string();
-
-        if root_str == target_str {
-            return Some(self.root);
-        }
-
-        let prefix = format!("{root_str}/");
-        let suffix = strip_path_prefix(&target_str, &prefix)?;
-        for seg in suffix.split(['\\', '/']).filter(|s| !s.is_empty()) {
-            rel_segments.push(seg.to_string());
-        }
-
-        let mut cur = self.root;
-        for seg in &rel_segments {
-            cur = self.find_child_by_name(cur, seg)?;
-        }
-        Some(cur)
-    }
-
-    fn find_child_by_name(&self, parent_id: NodeId, seg: &str) -> Option<NodeId> {
-        self.children(parent_id)
-            .find(|&cid| &*self.nodes[cid as usize].name == seg)
-    }
-
     pub fn sort_ids(&self, ids: &mut [NodeId], sort: DiskSortSpec) {
         ids.sort_unstable_by(|&a, &b| {
             let na = &self.nodes[a as usize];
@@ -872,27 +807,16 @@ fn normalize_drive_segment(seg: &str) -> String {
     }
 }
 
-fn strip_path_prefix<'a>(target: &'a str, prefix: &str) -> Option<&'a str> {
-    if target.len() < prefix.len() {
-        return None;
-    }
-    if !target.is_char_boundary(prefix.len()) {
-        return None;
-    }
-    let (head, tail) = target.split_at(prefix.len());
-    if head == prefix { Some(tail) } else { None }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn rolls_up_sizes_counts_and_soft_deletes() {
-        let mut tree = DiskTree::new_root("C:\\", PathBuf::from("C:\\"), false);
-        let dir_a = tree.add_node(tree.root, "Windows", 0, 0, 100, NodeFlags::DIR);
+        let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+        let dir_a = tree.add_node(tree.root, "usr", 0, 0, 100, NodeFlags::DIR);
         let dir_b = tree.add_node(tree.root, "Games", 0, 0, 200, NodeFlags::DIR);
-        let file1 = tree.add_node(dir_a, "kernel.dll", 1_000, 4_096, 150, NodeFlags::empty());
+        let file1 = tree.add_node(dir_a, "libc.so", 1_000, 4_096, 150, NodeFlags::empty());
         let file2 = tree.add_node(dir_b, "movie.mp4", 9_000, 12_288, 250, NodeFlags::empty());
 
         tree.finalize_rollups();
@@ -903,7 +827,7 @@ mod tests {
         assert_eq!(tree.total_dirs, 2);
         assert_eq!(
             tree.full_path(file1).unwrap(),
-            PathBuf::from("C:\\").join("Windows").join("kernel.dll")
+            PathBuf::from("/usr/libc.so")
         );
         assert_eq!(tree.ext_str(file2), "mp4");
 
@@ -914,6 +838,6 @@ mod tests {
 
         let exts = tree.extension_stats(true);
         assert_eq!(exts.len(), 1);
-        assert_eq!(exts[0].ext, ".dll");
+        assert_eq!(exts[0].ext, ".so");
     }
 }

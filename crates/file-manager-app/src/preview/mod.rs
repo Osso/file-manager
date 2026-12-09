@@ -264,13 +264,13 @@ mod tests {
 
         let mut thumb_cache = ThumbnailCache::new(16);
         let photo_key = ThumbnailKey {
-            path: PathBuf::from(r"C:\Photos\cat.png"),
+            path: PathBuf::from("/home/demo/cat.png"),
             modified_secs: 1,
             size_px: 128,
             icon_fallback: false,
         };
         let doc_key = ThumbnailKey {
-            path: PathBuf::from(r"C:\Docs\notes.txt"),
+            path: PathBuf::from("/home/demo/notes.txt"),
             modified_secs: 1,
             size_px: 128,
             icon_fallback: true,
