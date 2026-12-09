@@ -60,111 +60,68 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
     let mut picker_opts = FilePickerOptions::default();
     let mut positional: Option<String> = None;
 
-    let mut i = 0usize;
-    while i < args.len() {
-        let arg = args[i].trim();
-        if arg.eq_ignore_ascii_case("--file-picker") {
-            picker_mode = true;
-            i += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--save-picker") {
-            picker_mode = true;
-            picker_opts.save = true;
-            i += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--multiple") {
-            picker_opts.multiple = true;
-            i += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--directory") || arg.eq_ignore_ascii_case("--dir-picker") {
-            picker_mode = true;
-            picker_opts.directory = true;
-            i += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--output-file")
-            && let Some(next) = args.get(i + 1)
-        {
-            picker_opts.output_file = Some(PathBuf::from(next));
-            i += 2;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--initial-name")
-            && let Some(next) = args.get(i + 1)
-        {
-            picker_opts.initial_name = Some(next.clone());
-            i += 2;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--title")
-            && let Some(next) = args.get(i + 1)
-        {
-            picker_opts.title = Some(next.clone());
-            i += 2;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--new-window") || arg.eq_ignore_ascii_case("-n") {
-            force_new_window = true;
-            i += 1;
-            continue;
-        }
-        if arg.eq_ignore_ascii_case("--select") {
-            select_mode = true;
-            if let Some(next) = args.get(i + 1) {
-                positional = Some(next.clone());
-                i += 2;
-                continue;
+    let mut iter = args.iter();
+    while let Some(raw) = iter.next() {
+        let arg = raw.trim();
+        match arg.to_ascii_lowercase().as_str() {
+            "--file-picker" => picker_mode = true,
+            "--save-picker" => {
+                picker_mode = true;
+                picker_opts.save = true;
             }
-            i += 1;
-            continue;
-        }
-        if !arg.starts_with('-') && positional.is_none() {
-            positional = Some(arg.to_string());
-        }
-        i += 1;
-    }
-
-    if picker_mode {
-        if let Some(raw) = positional {
-            let cleaned = raw.trim().trim_matches('"');
-            if !cleaned.is_empty() {
-                let p = PathBuf::from(cleaned);
-                if p.is_file() {
-                    if picker_opts.initial_name.is_none() {
-                        picker_opts.initial_name =
-                            p.file_name().map(|n| n.to_string_lossy().into_owned());
-                    }
-                    picker_opts.initial_dir = p.parent().map(Path::to_path_buf);
-                } else {
-                    picker_opts.initial_dir = Some(p);
+            "--multiple" => picker_opts.multiple = true,
+            "--directory" | "--dir-picker" => {
+                picker_mode = true;
+                picker_opts.directory = true;
+            }
+            "--output-file" => picker_opts.output_file = iter.next().map(PathBuf::from),
+            "--initial-name" => picker_opts.initial_name = iter.next().cloned(),
+            "--title" => picker_opts.title = iter.next().cloned(),
+            "--new-window" | "-n" => force_new_window = true,
+            "--select" => {
+                select_mode = true;
+                if let Some(next) = iter.next() {
+                    positional = Some(next.clone());
                 }
             }
+            _ if !arg.starts_with('-') && positional.is_none() => {
+                positional = Some(arg.to_string());
+            }
+            _ => {}
+        }
+    }
+
+    let path = positional.as_deref().and_then(clean_path_arg);
+    if picker_mode {
+        if let Some(path) = path {
+            set_picker_start(&mut picker_opts, path);
         }
         return (LaunchIntent::FilePicker(picker_opts), true);
     }
-
-    let Some(raw) = positional else {
-        return (LaunchIntent::OpenDefault, force_new_window);
+    let intent = match path {
+        None => LaunchIntent::OpenDefault,
+        Some(path) if select_mode || path.is_file() => LaunchIntent::SelectFile(path),
+        Some(path) => LaunchIntent::OpenLocation(path),
     };
-
-    let cleaned = raw.trim().trim_matches('"');
-    if cleaned.is_empty() {
-        return (LaunchIntent::OpenDefault, force_new_window);
-    }
-
-    let path = PathBuf::from(cleaned);
-    if select_mode || is_existing_file(&path) {
-        (LaunchIntent::SelectFile(path), force_new_window)
-    } else {
-        (LaunchIntent::OpenLocation(path), force_new_window)
-    }
+    (intent, force_new_window)
 }
 
-fn is_existing_file(path: &Path) -> bool {
-    path.is_file()
+/// A path argument without surrounding whitespace or quotes; `None` when nothing is left.
+fn clean_path_arg(raw: &str) -> Option<PathBuf> {
+    let cleaned = raw.trim().trim_matches('"');
+    (!cleaned.is_empty()).then(|| PathBuf::from(cleaned))
+}
+
+/// Starts the picker in `path`, or in its folder with its name prefilled when it is a file.
+fn set_picker_start(opts: &mut FilePickerOptions, path: PathBuf) {
+    if !path.is_file() {
+        opts.initial_dir = Some(path);
+        return;
+    }
+    if opts.initial_name.is_none() {
+        opts.initial_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    }
+    opts.initial_dir = path.parent().map(Path::to_path_buf);
 }
 
 fn socket_path() -> PathBuf {
