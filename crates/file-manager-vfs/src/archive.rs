@@ -30,9 +30,21 @@ pub enum ArchiveFormat {
 #[derive(Debug, Clone)]
 struct ArchiveRawEntry {
     inner_path: String,
-    is_dir: bool,
+    kind: EntryKind,
     size: u64,
     modified_secs: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum EntryKind {
+    File,
+    Dir,
+    /// The link target, or `None` when the entry's data holds it (zip, 7z).
+    Symlink(Option<PathBuf>),
+    /// The archive path of the earlier entry this one is a hard link to (tar).
+    HardLink(PathBuf),
+    /// A device, FIFO or other entry type that is not extracted.
+    Special,
 }
 
 type ArchiveCacheMap = HashMap<(PathBuf, i64), Vec<ArchiveRawEntry>>;
@@ -184,7 +196,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
         // An entry below a subfolder only marks that subfolder; folders take the newest mtime.
         let folder = match rel.split_once('/') {
             Some((dir_name, _)) => Some(dir_name),
-            None if entry.is_dir => Some(rel),
+            None if entry.kind == EntryKind::Dir => Some(rel),
             None => None,
         };
         match folder {
@@ -339,6 +351,7 @@ pub fn extract_archive_entries(
         .collect();
     let mut extraction = Extraction {
         dest_dir,
+        filters: &filters,
         resolve,
         files_written: 0,
     };
@@ -532,7 +545,13 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
 fn zip_raw_entry<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> ArchiveRawEntry {
     ArchiveRawEntry {
         inner_path: normalize_archive_inner(entry.name()),
-        is_dir: entry.is_dir(),
+        kind: if entry.is_dir() {
+            EntryKind::Dir
+        } else if entry.is_symlink() {
+            EntryKind::Symlink(None)
+        } else {
+            EntryKind::File
+        },
         size: entry.size(),
         modified_secs: entry
             .last_modified()
@@ -572,9 +591,28 @@ fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, 
         .path()
         .map_err(|e| format!("Invalid TAR entry path: {e}"))?;
     let header = entry.header();
+    let entry_type = header.entry_type();
+    let link_target = || {
+        entry
+            .link_name()
+            .map_err(|e| format!("Invalid TAR link target: {e}"))?
+            .map(|name| name.into_owned())
+            .ok_or_else(|| format!("TAR link {} has no target", raw_path.display()))
+    };
+    let kind = if entry_type.is_dir() {
+        EntryKind::Dir
+    } else if entry_type.is_symlink() {
+        EntryKind::Symlink(Some(link_target()?))
+    } else if entry_type.is_hard_link() {
+        EntryKind::HardLink(link_target()?)
+    } else if entry_type.is_file() || entry_type.is_contiguous() || entry_type.is_gnu_sparse() {
+        EntryKind::File
+    } else {
+        EntryKind::Special
+    };
     Ok(ArchiveRawEntry {
         inner_path: normalize_archive_inner(&raw_path.to_string_lossy()),
-        is_dir: header.entry_type().is_dir(),
+        kind,
         size: header.size().unwrap_or(0),
         modified_secs: header.mtime().unwrap_or(0) as i64,
     })
@@ -600,9 +638,19 @@ fn sevenz_raw_entry(entry: &sevenz_rust::SevenZArchiveEntry) -> ArchiveRawEntry 
     } else {
         0
     };
+    // With the 0x8000 flag, the high 16 bits of the attributes are the Unix mode.
+    let unix_mode = (entry.has_windows_attributes && entry.windows_attributes & 0x8000 != 0)
+        .then_some(entry.windows_attributes >> 16);
+    let kind = if entry.is_directory() {
+        EntryKind::Dir
+    } else if unix_mode.is_some_and(|mode| mode & 0o170000 == 0o120000) {
+        EntryKind::Symlink(None)
+    } else {
+        EntryKind::File
+    };
     ArchiveRawEntry {
         inner_path: normalize_archive_inner(entry.name()),
-        is_dir: entry.is_directory(),
+        kind,
         size: entry.size(),
         modified_secs,
     }
@@ -651,16 +699,20 @@ fn extract_tar_stream<R: Read>(
     Ok(())
 }
 
-/// Writes archive entries below `dest_dir`, counting the files written.
+/// Writes archive entries below `dest_dir`, counting the files and links written.
 struct Extraction<'a, 'r> {
     dest_dir: &'a Path,
+    /// The extracted archive paths (empty: everything), to place hard-link targets.
+    filters: &'a [String],
     resolve: &'a mut ResolveClash<'r>,
     files_written: usize,
 }
 
 impl Extraction<'_, '_> {
-    /// Writes `entry` at `rel_out` (Zip-Slip safe): a folder, or a file with its parent folders.
-    /// A file whose target exists goes where `resolve` says, or is skipped.
+    /// Writes `entry` at `rel_out` (Zip-Slip safe): a folder, a file or a link, with its parent
+    /// folders. Nothing is written through a link: a path whose folders include a link is an
+    /// error, and an existing file or link at the target is replaced, not written into.
+    /// An entry whose target exists goes where `resolve` says, or is skipped.
     fn write(
         &mut self,
         entry: &ArchiveRawEntry,
@@ -668,11 +720,20 @@ impl Extraction<'_, '_> {
         reader: &mut dyn Read,
     ) -> Result<(), String> {
         let target = safe_join(self.dest_dir, rel_out)?;
-        if entry.is_dir {
-            return std::fs::create_dir_all(&target)
-                .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"));
+        self.refuse_linked_folders(&target, rel_out)?;
+        match &entry.kind {
+            EntryKind::Dir => {
+                return std::fs::create_dir_all(&target)
+                    .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"));
+            }
+            EntryKind::Special => {
+                return Err(format!(
+                    "\"{rel_out}\" is a device or pipe; extraction does not create those."
+                ));
+            }
+            EntryKind::File | EntryKind::Symlink(_) | EntryKind::HardLink(_) => {}
         }
-        let target = if target.exists() {
+        let target = if std::fs::symlink_metadata(&target).is_ok() {
             let clash = ExtractClash {
                 target: &target,
                 size: entry.size,
@@ -689,12 +750,64 @@ impl Extraction<'_, '_> {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed creating parent folder of \"{rel_out}\": {e}"))?;
         }
-        let mut out_file = File::create(&target)
-            .map_err(|e| format!("Failed creating extracted file \"{rel_out}\": {e}"))?;
-        io::copy(reader, &mut out_file)
-            .map_err(|e| format!("Failed extracting \"{rel_out}\": {e}"))?;
+        if std::fs::symlink_metadata(&target).is_ok() {
+            std::fs::remove_file(&target)
+                .map_err(|e| format!("Failed replacing \"{rel_out}\": {e}"))?;
+        }
+        match &entry.kind {
+            EntryKind::Symlink(stored) => {
+                let link_to = match stored {
+                    Some(path) => path.clone(),
+                    None => {
+                        let mut text = String::new();
+                        reader
+                            .read_to_string(&mut text)
+                            .map_err(|e| format!("Failed reading link \"{rel_out}\": {e}"))?;
+                        PathBuf::from(text)
+                    }
+                };
+                std::os::unix::fs::symlink(&link_to, &target)
+                    .map_err(|e| format!("Failed creating link \"{rel_out}\": {e}"))?;
+            }
+            EntryKind::HardLink(original) => {
+                let original = normalize_archive_inner(&original.to_string_lossy());
+                let original_rel =
+                    match_extract_relative(&original, self.filters).ok_or_else(|| {
+                        format!("\"{rel_out}\" links to \"{original}\", which is not extracted.")
+                    })?;
+                let original_path = safe_join(self.dest_dir, &original_rel)?;
+                self.refuse_linked_folders(&original_path, &original_rel)?;
+                std::fs::hard_link(&original_path, &target)
+                    .map_err(|e| format!("Failed linking \"{rel_out}\" to \"{original}\": {e}"))?;
+            }
+            _ => {
+                let mut out_file = File::create(&target)
+                    .map_err(|e| format!("Failed creating extracted file \"{rel_out}\": {e}"))?;
+                io::copy(reader, &mut out_file)
+                    .map_err(|e| format!("Failed extracting \"{rel_out}\": {e}"))?;
+            }
+        }
         self.files_written += 1;
         Ok(())
+    }
+
+    /// Errors when a folder between `dest_dir` and `target` is a link, so an archive cannot
+    /// first store `dir -> /elsewhere` and then write `dir/file` outside the destination.
+    fn refuse_linked_folders(&self, target: &Path, rel_out: &str) -> Result<(), String> {
+        let linked = target
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| *folder != self.dest_dir)
+            .find(|folder| {
+                std::fs::symlink_metadata(folder).is_ok_and(|m| m.file_type().is_symlink())
+            });
+        match linked {
+            Some(folder) => Err(format!(
+                "Refusing to extract \"{rel_out}\" through the link \"{}\".",
+                folder.display()
+            )),
+            None => Ok(()),
+        }
     }
 }
 
@@ -843,6 +956,123 @@ mod tests {
 
         let err = list_archive_dir(&archive, "").unwrap_err();
         assert!(err.contains("checksum"), "{err}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn tar_link(builder: &mut tar::Builder<Vec<u8>>, kind: tar::EntryType, name: &str, to: &str) {
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(kind);
+        header.set_size(0);
+        builder.append_link(&mut header, name, to).unwrap();
+    }
+
+    #[test]
+    fn tar_and_zip_links_are_extracted_as_links() {
+        let root = std::env::temp_dir().join(format!("file_manager_links_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(4);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "pkg/real.txt", &b"real"[..])
+            .unwrap();
+        tar_link(
+            &mut builder,
+            tar::EntryType::Symlink,
+            "pkg/soft.txt",
+            "real.txt",
+        );
+        tar_link(
+            &mut builder,
+            tar::EntryType::Link,
+            "pkg/hard.txt",
+            "pkg/real.txt",
+        );
+        let tar_path = root.join("links.tar");
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+
+        let out = root.join("out");
+        assert_eq!(
+            extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap(),
+            3
+        );
+        assert_eq!(
+            std::fs::read_link(out.join("pkg/soft.txt")).unwrap(),
+            PathBuf::from("real.txt")
+        );
+        assert_eq!(std::fs::read(out.join("pkg/soft.txt")).unwrap(), b"real");
+        use std::os::unix::fs::MetadataExt;
+        let ino = |name: &str| std::fs::metadata(out.join(name)).unwrap().ino();
+        assert_eq!(ino("pkg/hard.txt"), ino("pkg/real.txt"));
+
+        // Extracting only the pkg folder places the hard link's original below it too.
+        let sub = root.join("sub");
+        extract_archive_entries(&tar_path, &["pkg".to_string()], &sub, &mut no_clash).unwrap();
+        assert_eq!(std::fs::read(sub.join("pkg/hard.txt")).unwrap(), b"real");
+
+        let zip_path = root.join("links.zip");
+        {
+            let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+            zip.add_symlink("latest", "v2/app", SimpleFileOptions::default())
+                .unwrap();
+            zip.finish().unwrap();
+        }
+        let zout = root.join("zout");
+        extract_archive_entries(&zip_path, &[], &zout, &mut no_clash).unwrap();
+        assert_eq!(
+            std::fs::read_link(zout.join("latest")).unwrap(),
+            PathBuf::from("v2/app")
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_written_through_a_link() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_link_esc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        tar_link(
+            &mut builder,
+            tar::EntryType::Symlink,
+            "escape",
+            outside.to_str().unwrap(),
+        );
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "escape/pwn.txt", &b"pwn"[..])
+            .unwrap();
+        let tar_path = root.join("evil.tar");
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+
+        let out = root.join("out");
+        let err = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap_err();
+        assert!(err.contains("through the link"), "{err}");
+        assert!(!outside.join("pwn.txt").exists());
+
+        // A file replacing an existing link replaces the link, not the file it points to.
+        let victim = outside.join("victim.txt");
+        std::fs::write(&victim, b"keep").unwrap();
+        let dest = root.join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::os::unix::fs::symlink(&victim, dest.join("a.txt")).unwrap();
+        let src = root.join("a.txt");
+        std::fs::write(&src, b"new").unwrap();
+        let zip_path = root.join("a.zip");
+        compress_to_zip(std::slice::from_ref(&src), &zip_path).unwrap();
+        extract_archive_entries(&zip_path, &[], &dest, &mut |c| {
+            Ok(Some(c.target.to_path_buf()))
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"new");
+        assert!(!dest.join("a.txt").is_symlink());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
