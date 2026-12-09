@@ -24,10 +24,16 @@ impl Workspace {
         width.max(260.0)
     }
 
-    /// Active UI scale multiplier derived from `settings.ui_scale_pct` (`0.75..=1.50`).
+    /// Multiplier of the chosen interface size (`0.85..=1.3`).
     #[inline]
     pub fn ui_scale_factor(&self) -> f32 {
-        f32::from(self.settings.ui_scale_pct.clamp(75, 150)) / 100.0
+        self.settings.interface_size.scale()
+    }
+
+    /// A fixed control dimension, in logical pixels, scaled by the interface size.
+    #[inline]
+    pub fn ui_px(&self, base: f32) -> Pixels {
+        px((base * self.ui_scale_factor()).round())
     }
 
     /// Scaled Details row height in logical pixels (matches `views.rs` & marquee hit-testing).

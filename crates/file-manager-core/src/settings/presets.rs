@@ -281,6 +281,59 @@ impl WindowBackdrop {
     }
 }
 
+/// Overall interface size: scales text, controls, rows and icons together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InterfaceSize {
+    Smallest,
+    Small,
+    #[default]
+    Normal,
+    Big,
+    Biggest,
+}
+
+impl InterfaceSize {
+    pub const ALL: [Self; 5] = [
+        Self::Smallest,
+        Self::Small,
+        Self::Normal,
+        Self::Big,
+        Self::Biggest,
+    ];
+
+    /// Multiplier applied to the base font size and to fixed control sizes.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Smallest => 0.85,
+            Self::Small => 0.92,
+            Self::Normal => 1.0,
+            Self::Big => 1.15,
+            Self::Biggest => 1.3,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Smallest => "Smallest",
+            Self::Small => "Small",
+            Self::Normal => "Normal",
+            Self::Big => "Big",
+            Self::Biggest => "Biggest",
+        }
+    }
+
+    pub fn as_toml_str(self) -> &'static str {
+        match self {
+            Self::Smallest => "smallest",
+            Self::Small => "small",
+            Self::Normal => "normal",
+            Self::Big => "big",
+            Self::Biggest => "biggest",
+        }
+    }
+}
+
 /// Byte size formatting standard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SizeUnit {

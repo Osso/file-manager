@@ -159,23 +159,22 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn set_ui_scale_pct(
+    pub fn set_interface_size(
         &mut self,
-        scale_pct: u16,
+        size: InterfaceSize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let clamped = scale_pct.clamp(75, 150);
-        if self.settings.ui_scale_pct == clamped {
+        if self.settings.interface_size == size {
             return;
         }
-        self.settings.ui_scale_pct = clamped;
+        self.settings.interface_size = size;
         let _ = self.settings.save();
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            let _ = bus.tx.unbounded_send(AppCommand::SyncUiScale(clamped));
+            let _ = bus.tx.unbounded_send(AppCommand::SyncInterfaceSize(size));
         }
         cx.notify();
     }

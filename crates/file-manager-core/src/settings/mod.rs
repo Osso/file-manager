@@ -10,7 +10,9 @@ mod persistence;
 mod presets;
 mod sidebar;
 
-pub use presets::{AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop};
+pub use presets::{
+    AccentPreset, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
+};
 
 /// Persistent user configuration for File Manager.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,7 +30,7 @@ pub struct AppSettings {
     pub mono_font_family: Option<String>,
     pub font_size_px: u8,
     pub mono_font_size_px: u8,
-    pub ui_scale_pct: u16,
+    pub interface_size: InterfaceSize,
     pub grid_item_size: u16,
     pub radius: u8,
     pub row_radius: u8,
@@ -85,7 +87,7 @@ impl Default for AppSettings {
             mono_font_family: None,
             font_size_px: 15,
             mono_font_size_px: 13,
-            ui_scale_pct: 100,
+            interface_size: InterfaceSize::Normal,
             grid_item_size: 116,
             radius: 4,
             row_radius: 6,
@@ -138,7 +140,6 @@ impl AppSettings {
         self.backdrop_opacity = WindowBackdrop::clamp_opacity(self.backdrop_opacity);
         self.font_size_px = self.font_size_px.clamp(11, 24);
         self.mono_font_size_px = self.mono_font_size_px.clamp(10, 22);
-        self.ui_scale_pct = self.ui_scale_pct.clamp(75, 150);
         self.grid_item_size = self.grid_item_size.clamp(80, 180);
         self.radius = self.radius.min(16);
         self.row_radius = self.row_radius.min(20);

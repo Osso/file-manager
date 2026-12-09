@@ -47,10 +47,10 @@ use std::time::{Duration, Instant};
 
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
-    DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, KnownFolder, KnownFolderKind,
-    Location, PaneSide, SavedPaneState, SavedTabState, SearchScope, SidebarSection, SizeUnit,
-    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop,
-    WindowGeometry, sort_entries,
+    DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, InterfaceSize, KnownFolder,
+    KnownFolderKind, Location, PaneSide, SavedPaneState, SavedTabState, SearchScope,
+    SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo,
+    WindowBackdrop, WindowGeometry, sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_mft::{
@@ -206,8 +206,8 @@ pub enum AppCommand {
         backdrop: WindowBackdrop,
         backdrop_opacity: u8,
     },
-    /// Synchronizes UI scale percentage across all open windows.
-    SyncUiScale(u16),
+    /// Synchronizes the interface size across all open windows.
+    SyncInterfaceSize(InterfaceSize),
     /// Synchronizes Grid tile size across all open windows.
     SyncGridItemSize(u16),
     /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.

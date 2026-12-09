@@ -67,7 +67,7 @@ pub(super) fn render_appearance_section(
                     custom_color_count,
                 ))
                 // UI Scale & Grid Tile Size (configurable here and in config.toml)
-                .child(render_ui_scale(ws, p, cx))
+                .child(render_interface_size(ws, p, cx))
                 .child(render_grid_tile_size(ws, p, cx))
                 // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
                 .child(render_theme_palette(ws, p, cx, theme_subtitle))
@@ -149,7 +149,7 @@ fn render_config_controls(
         )
 }
 
-fn render_ui_scale(
+fn render_interface_size(
     ws: &Workspace,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -160,45 +160,26 @@ fn render_ui_scale(
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(setting_label(
-            "UI Scale",
-            "Scales typography and spacing across all windows (also ui_scale_pct in config.toml).",
+            "Interface Size",
+            "Scales text, toolbar, buttons, rows and icons in all windows (also interface_size in config.toml).",
             p,
         ))
         .child(
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
-                .children(
-                    [
-                        (85u16, "85%"),
-                        (90, "90%"),
-                        (100, "100%"),
-                        (110, "110%"),
-                        (125, "125%"),
-                        (140, "140%"),
-                    ]
-                    .into_iter()
-                    .map(|(pct, label)| {
-                        let id: SharedString = format!("ui-scale-{pct}").into();
-                        choice_pill(
-                            id,
-                            label,
-                            ws.settings.ui_scale_pct == pct,
-                            p,
-                            cx.listener(move |this, _, window, cx| {
-                                this.set_ui_scale_pct(pct, window, cx);
-                            }),
-                        )
-                    }),
-                )
-                .when(
-                    !matches!(ws.settings.ui_scale_pct, 85 | 90 | 100 | 110 | 125 | 140),
-                    |el| {
-                        let custom_lbl: SharedString =
-                            format!("Custom ({}%)", ws.settings.ui_scale_pct).into();
-                        el.child(custom_value_pill(custom_lbl, p))
-                    },
-                ),
+                .children(file_manager_core::InterfaceSize::ALL.into_iter().map(|size| {
+                    let id: SharedString = format!("interface-size-{}", size.as_toml_str()).into();
+                    choice_pill(
+                        id,
+                        size.label(),
+                        ws.settings.interface_size == size,
+                        p,
+                        cx.listener(move |this, _, window, cx| {
+                            this.set_interface_size(size, window, cx);
+                        }),
+                    )
+                })),
         )
 }
 

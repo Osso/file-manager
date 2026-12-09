@@ -30,8 +30,9 @@ icon_theme = "auto"
 # mono_font_family = "JetBrainsMono Nerd Font"
 font_size_px = 15
 mono_font_size_px = 13
-# UI scale percentage (75..=150, default 100)
-ui_scale_pct = 100
+# Interface size: "smallest" | "small" | "normal" | "big" | "biggest"
+# Scales text, toolbar and buttons, rows and icons together.
+interface_size = "normal"
 # Grid tile size in pixels (80..=180, default 116)
 grid_item_size = 116
 # Corner radius in pixels

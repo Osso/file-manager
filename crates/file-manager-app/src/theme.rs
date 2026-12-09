@@ -26,23 +26,21 @@ pub const RADIUS_ROW: f32 = 6.;
 pub const RADIUS_CONTROL: f32 = 4.;
 
 /// Computes the effective GPUI root `rem` / UI font size from `settings.font_size_px`
-/// scaled by `settings.ui_scale_pct` (`75..=150`).
+/// scaled by `settings.interface_size`.
 ///
 /// `gpui-component`'s `Root::render` calls `window.set_rem_size(cx.theme().font_size)` every frame,
 /// so both `Theme::font_size` and `window.set_rem_size` must use this exact value.
 #[inline]
 pub fn effective_rem_size(settings: &AppSettings) -> f32 {
     let base = f32::from(settings.font_size_px.clamp(10, 28)) + 0.5;
-    let scale = f32::from(settings.ui_scale_pct.clamp(75, 150)) / 100.0;
-    (base * scale).clamp(10.0, 32.0)
+    (base * settings.interface_size.scale()).clamp(10.0, 32.0)
 }
 
-/// Computes the effective monospace font size scaled by `settings.ui_scale_pct`.
+/// Computes the effective monospace font size scaled by `settings.interface_size`.
 #[inline]
 pub fn effective_mono_font_size(settings: &AppSettings) -> f32 {
     let base = f32::from(settings.mono_font_size_px.clamp(9, 26)) + 0.5;
-    let scale = f32::from(settings.ui_scale_pct.clamp(75, 150)) / 100.0;
-    (base * scale).clamp(9.0, 28.0)
+    (base * settings.interface_size.scale()).clamp(9.0, 28.0)
 }
 
 /// Adjusts the brightness of a `0x00RRGGBB` color by `delta` (`-1.0..=1.0`) for auto-derived

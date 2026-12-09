@@ -3,7 +3,8 @@
 use super::{ColorOverrides, CustomScript, GroupBy};
 use crate::entry::{KnownFolderKind, ViewMode};
 use crate::settings::{
-    AccentPreset, AppSettings, IconStyle, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
+    AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
+    WindowBackdrop,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -31,7 +32,7 @@ struct TomlConfigDocument {
     mono_font_family: Option<String>,
     font_size_px: Option<u8>,
     mono_font_size_px: Option<u8>,
-    ui_scale_pct: Option<u16>,
+    interface_size: Option<InterfaceSize>,
     grid_item_size: Option<u16>,
     radius: Option<u8>,
     row_radius: Option<u8>,
@@ -87,8 +88,7 @@ struct TomlAppearance {
     font_size_px: Option<u8>,
     #[serde(alias = "mono_font_size")]
     mono_font_size_px: Option<u8>,
-    #[serde(alias = "ui_scale")]
-    ui_scale_pct: Option<u16>,
+    interface_size: Option<InterfaceSize>,
     grid_item_size: Option<u16>,
     radius: Option<u8>,
     row_radius: Option<u8>,
@@ -198,10 +198,10 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .mono_font_size_px
             .or(doc.mono_font_size_px)
             .unwrap_or(defaults.mono_font_size_px),
-        ui_scale_pct: appearance
-            .ui_scale_pct
-            .or(doc.ui_scale_pct)
-            .unwrap_or(defaults.ui_scale_pct),
+        interface_size: appearance
+            .interface_size
+            .or(doc.interface_size)
+            .unwrap_or(defaults.interface_size),
         grid_item_size: appearance
             .grid_item_size
             .or(doc.grid_item_size)
@@ -421,7 +421,7 @@ icon_theme = "Papirus-Dark"
 font_family = "Inter"
 mono_font_family = "JetBrainsMono Nerd Font"
 font_size_px = 16
-ui_scale_pct = 110
+interface_size = "big"
 grid_item_size = 140
 radius = 8
 row_radius = 10
@@ -459,7 +459,7 @@ terminal = true
             Some("JetBrainsMono Nerd Font")
         );
         assert_eq!(s.font_size_px, 16);
-        assert_eq!(s.ui_scale_pct, 110);
+        assert_eq!(s.interface_size, InterfaceSize::Big);
         assert_eq!(s.grid_item_size, 140);
         assert_eq!(s.radius, 8);
         assert_eq!(s.row_radius, 10);

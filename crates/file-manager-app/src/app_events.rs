@@ -87,12 +87,12 @@ impl AppEventContext {
                     cx,
                 );
             }
-            AppEvent::Command(AppCommand::SyncUiScale(scale_pct)) => {
+            AppEvent::Command(AppCommand::SyncInterfaceSize(size)) => {
                 let targets = self.window_workspaces();
                 for (handle, ws) in targets {
                     let _ = handle.update(cx, |_, window, cx| {
                         ws.update(cx, |ws, cx| {
-                            ws.settings.ui_scale_pct = scale_pct;
+                            ws.settings.interface_size = size;
                             let p = ws.palette();
                             theme::apply_theme(p, &ws.settings, cx);
                             window.set_rem_size(px(theme::effective_rem_size(&ws.settings)));

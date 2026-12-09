@@ -88,7 +88,7 @@ fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
     set_opt_str(table, "mono_font_family", &settings.mono_font_family);
     table["font_size_px"] = toml_edit::value(i64::from(settings.font_size_px));
     table["mono_font_size_px"] = toml_edit::value(i64::from(settings.mono_font_size_px));
-    table["ui_scale_pct"] = toml_edit::value(i64::from(settings.ui_scale_pct));
+    table["interface_size"] = toml_edit::value(settings.interface_size.as_toml_str());
     table["grid_item_size"] = toml_edit::value(i64::from(settings.grid_item_size));
     table["radius"] = toml_edit::value(i64::from(settings.radius));
     table["row_radius"] = toml_edit::value(i64::from(settings.row_radius));
@@ -258,7 +258,7 @@ fn render_script_table(script: &super::CustomScript) -> Table {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccentPreset, ViewMode, parse_config_toml};
+    use crate::{AccentPreset, InterfaceSize, ViewMode, parse_config_toml};
 
     #[test]
     fn columns_config_round_trip() {
@@ -291,7 +291,7 @@ bg_base = "#1e1e2e"
 "##;
         let mut settings = parse_config_toml(initial).unwrap();
         settings.accent = AccentPreset::Emerald;
-        settings.ui_scale_pct = 115;
+        settings.interface_size = InterfaceSize::Biggest;
 
         let updated = render_settings_preserving_comments(Some(initial), &settings);
         assert!(updated.contains("# My custom Hyprland dotfile comment"));
@@ -299,7 +299,7 @@ bg_base = "#1e1e2e"
         assert!(updated.contains("# Catppuccin base"));
         let reparsed = parse_config_toml(&updated).unwrap();
         assert_eq!(reparsed.accent, AccentPreset::Emerald);
-        assert_eq!(reparsed.ui_scale_pct, 115);
+        assert_eq!(reparsed.interface_size, InterfaceSize::Biggest);
         assert_eq!(reparsed.colors.bg_base, Some(0x1e1e2e));
     }
 
