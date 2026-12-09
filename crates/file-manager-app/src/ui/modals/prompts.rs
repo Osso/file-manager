@@ -78,7 +78,6 @@ pub(super) fn render_open_with_card(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())
         .into();
-    let fallback_path = path.to_path_buf();
 
     modal_card("open-with-modal-card", 440., p, cx)
         .max_h(px(520.))
@@ -114,85 +113,106 @@ pub(super) fn render_open_with_card(
                             .child("No installed .desktop applications found."),
                     )
                 })
-                .children(apps.iter().enumerate().map(|(i, app)| {
-                    let app_clone = app.clone();
-                    let target_path = path.to_path_buf();
-                    let name: SharedString = app.name.clone().into();
-                    let id_str: SharedString = app.desktop_id.clone().into();
-                    h_flex()
-                        .id(("open-with-app", i))
-                        .w_full()
-                        .h(px(36.))
-                        .px_2p5()
-                        .gap_2()
-                        .items_center()
-                        .justify_between()
-                        .rounded(cx.theme().radius)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(solid(p.bg_hover)))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.launch_open_with_app(app_clone.clone(), target_path.clone(), cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Icon::new(if app.terminal {
-                                        LucideIcon::Terminal
-                                    } else {
-                                        LucideIcon::ExternalLink
-                                    })
-                                    .xsmall()
-                                    .text_color(solid(p.accent_primary)),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(solid(p.text_primary))
-                                        .child(name),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(solid(p.text_muted))
-                                .child(id_str),
-                        )
+                .children(
+                    apps.iter()
+                        .enumerate()
+                        .map(|(i, app)| render_open_with_app_row(i, app, path, p, cx)),
+                ),
+        )
+        .child(render_open_with_footer(path, p, cx))
+}
+
+/// One installed application; clicking it opens `path` with that app.
+fn render_open_with_app_row(
+    i: usize,
+    app: &DesktopAppEntry,
+    path: &std::path::Path,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let app_clone = app.clone();
+    let target_path = path.to_path_buf();
+    let name: SharedString = app.name.clone().into();
+    let id_str: SharedString = app.desktop_id.clone().into();
+    h_flex()
+        .id(("open-with-app", i))
+        .w_full()
+        .h(px(36.))
+        .px_2p5()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .hover(move |s| s.bg(solid(p.bg_hover)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.launch_open_with_app(app_clone.clone(), target_path.clone(), cx);
+        }))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .items_center()
+                .child(
+                    Icon::new(if app.terminal {
+                        LucideIcon::Terminal
+                    } else {
+                        LucideIcon::ExternalLink
+                    })
+                    .xsmall()
+                    .text_color(solid(p.accent_primary)),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(solid(p.text_primary))
+                        .child(name),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_muted))
+                .child(id_str),
+        )
+}
+
+/// "System Default" (the desktop's default app for `path`) and Cancel.
+fn render_open_with_footer(
+    path: &std::path::Path,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let path = path.to_path_buf();
+    h_flex()
+        .w_full()
+        .px_3p5()
+        .py_2p5()
+        .justify_between()
+        .items_center()
+        .border_t_1()
+        .border_color(solid(p.border_subtle))
+        .bg(solid(p.bg_elevated))
+        .child(
+            Button::new("open-with-default")
+                .with_size(Size::Small)
+                .secondary()
+                .label("System Default")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.close_modal(cx);
+                    this.open_item_local(path.clone());
                 })),
         )
         .child(
-            h_flex()
-                .w_full()
-                .px_3p5()
-                .py_2p5()
-                .justify_between()
-                .items_center()
-                .border_t_1()
-                .border_color(solid(p.border_subtle))
-                .bg(solid(p.bg_elevated))
-                .child(
-                    Button::new("open-with-default")
-                        .with_size(Size::Small)
-                        .secondary()
-                        .label("System Default")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.close_modal(cx);
-                            this.open_item_local(fallback_path.clone());
-                        })),
-                )
-                .child(
-                    Button::new("open-with-cancel")
-                        .with_size(Size::Small)
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_modal(cx);
-                        })),
-                ),
+            Button::new("open-with-cancel")
+                .with_size(Size::Small)
+                .label("Cancel")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_modal(cx);
+                })),
         )
 }
 
