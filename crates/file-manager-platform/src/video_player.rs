@@ -484,7 +484,13 @@ impl Playback {
             return None;
         }
         self.audio_failed = true;
-        Some(format!("No sound: ffmpeg {status}: {}", stderr.trim()))
+        // The first line names the cause; the rest is ffmpeg's teardown noise.
+        let cause = stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map_or_else(|| format!("ffmpeg {status}"), String::from);
+        Some(format!("No sound: {cause}"))
     }
 
     /// Applies one command. Returns `Ok(false)` on `Stop`; sets `needs_seek_frame` when a
