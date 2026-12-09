@@ -1,24 +1,23 @@
 //! Trash view.
 
 use crate::theme::count_noun;
-use file_manager_platform::EmptyTrashProgress;
+use file_manager_platform::{EmptyTrashProgress, TrashEntry};
 
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::{Div, Stateful};
 
 /// Renders the Trash view with item restore and permanent purge controls.
 pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
-    use gpui_kit::component::button::{Button, ButtonVariants as _};
-
     let p = ws.palette();
-    let title = "Trash";
     let count = ws.trash_items.len();
     let loading = ws.trash_loading;
     let error = ws.trash_error.clone();
     let summary: SharedString = if loading {
         "Loading trashed items...".into()
     } else if count == 0 {
-        format!("{title} is empty").into()
+        "Trash is empty".into()
     } else {
         format!("{} in Trash", count_noun(count, "item")).into()
     };
@@ -54,7 +53,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                                         .text_sm()
                                         .font_semibold()
                                         .text_color(solid(p.text_primary))
-                                        .child(title),
+                                        .child("Trash"),
                                 )
                                 .child(
                                     div()
@@ -67,39 +66,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                 .child(if let Some(progress) = ws.trash_emptying {
                     render_empty_progress(progress, p).into_any_element()
                 } else {
-                    h_flex()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            Button::new("trash-refresh")
-                                .with_size(Size::XSmall)
-                                .secondary()
-                                .label("Refresh")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.refresh_trash_items(cx);
-                                })),
-                        )
-                        .when(count > 0, |el| {
-                            el.child(
-                                Button::new("trash-restore-all")
-                                    .with_size(Size::XSmall)
-                                    .primary()
-                                    .label("Restore All")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.restore_all_trash_action(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("trash-empty-all")
-                                    .with_size(Size::XSmall)
-                                    .danger()
-                                    .label("Empty Trash")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.empty_trash_action(cx);
-                                    })),
-                            )
-                        })
-                        .into_any_element()
+                    render_trash_actions(count, cx).into_any_element()
                 }),
         )
         .child(if let Some(err) = error {
@@ -126,7 +93,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                                 .text_sm()
                                 .font_medium()
                                 .text_color(solid(p.text_secondary))
-                                .child(format!("{title} is empty")),
+                                .child("Trash is empty"),
                         ),
                 )
                 .into_any_element()
@@ -139,93 +106,133 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                 .overflow_y_scrollbar()
                 .p_2()
                 .gap_1()
-                .children(ws.trash_items.iter().enumerate().map(|(i, item)| {
-                    let name: SharedString = item.name.clone().into();
-                    let orig_dir: SharedString =
-                        item.original_parent.to_string_lossy().into_owned().into();
-                    let deleted: SharedString = format_timestamp(item.deleted_secs).into();
-                    let restore_id = item.id.clone();
-                    let restore_name = item.name.clone();
-                    let purge_id = item.id.clone();
-                    let purge_name = item.name.clone();
-
-                    h_flex()
-                        .id(("trash-row", i))
-                        .w_full()
-                        .px_3()
-                        .py_2()
-                        .gap_3()
-                        .items_center()
-                        .rounded(cx.theme().radius)
-                        .bg(if i % 2 == 1 {
-                            p.row_odd_bg()
-                        } else {
-                            p.row_even_bg()
-                        })
-                        .hover(move |s| s.bg(p.hover_bg()))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(solid(p.text_primary))
-                                        .child(name),
-                                )
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_size(px(11.))
-                                        .text_color(solid(p.text_muted))
-                                        .child(orig_dir),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .w(px(140.))
-                                .flex_shrink_0()
-                                .text_right()
-                                .text_xs()
-                                .text_color(solid(p.text_secondary))
-                                .child(deleted),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .gap_1()
-                                .child(
-                                    Button::new(("trash-restore", i))
-                                        .with_size(Size::XSmall)
-                                        .secondary()
-                                        .label("Restore")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.restore_trash_item(
-                                                restore_id.clone(),
-                                                restore_name.clone(),
-                                                cx,
-                                            );
-                                        })),
-                                )
-                                .child(
-                                    Button::new(("trash-purge", i))
-                                        .with_size(Size::XSmall)
-                                        .danger()
-                                        .label("Delete")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.purge_trash_item(
-                                                purge_id.clone(),
-                                                purge_name.clone(),
-                                                cx,
-                                            );
-                                        })),
-                                ),
-                        )
-                }))
+                .children(
+                    ws.trash_items
+                        .iter()
+                        .enumerate()
+                        .map(|(i, item)| render_trash_row(i, item, p, cx)),
+                )
                 .into_any_element()
         })
+}
+
+/// Refresh, plus Restore All / Empty Trash when the Trash has items.
+fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoElement {
+    h_flex()
+        .items_center()
+        .gap_1p5()
+        .child(
+            Button::new("trash-refresh")
+                .with_size(Size::XSmall)
+                .secondary()
+                .label("Refresh")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.refresh_trash_items(cx);
+                })),
+        )
+        .when(count > 0, |el| {
+            el.child(
+                Button::new("trash-restore-all")
+                    .with_size(Size::XSmall)
+                    .primary()
+                    .label("Restore All")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.restore_all_trash_action(cx);
+                    })),
+            )
+            .child(
+                Button::new("trash-empty-all")
+                    .with_size(Size::XSmall)
+                    .danger()
+                    .label("Empty Trash")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.empty_trash_action(cx);
+                    })),
+            )
+        })
+}
+
+/// One trashed item: name, original folder, deletion time, Restore and Delete buttons.
+fn render_trash_row(
+    i: usize,
+    item: &TrashEntry,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let name: SharedString = item.name.clone().into();
+    let orig_dir: SharedString = item.original_parent.to_string_lossy().into_owned().into();
+    let deleted: SharedString = format_timestamp(item.deleted_secs).into();
+    let restore_id = item.id.clone();
+    let restore_name = item.name.clone();
+    let purge_id = item.id.clone();
+    let purge_name = item.name.clone();
+
+    h_flex()
+        .id(("trash-row", i))
+        .w_full()
+        .px_3()
+        .py_2()
+        .gap_3()
+        .items_center()
+        .rounded(cx.theme().radius)
+        .bg(if i % 2 == 1 {
+            p.row_odd_bg()
+        } else {
+            p.row_even_bg()
+        })
+        .hover(move |s| s.bg(p.hover_bg()))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(solid(p.text_primary))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(solid(p.text_muted))
+                        .child(orig_dir),
+                ),
+        )
+        .child(
+            div()
+                .w(px(140.))
+                .flex_shrink_0()
+                .text_right()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(deleted),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .gap_1()
+                .child(
+                    Button::new(("trash-restore", i))
+                        .with_size(Size::XSmall)
+                        .secondary()
+                        .label("Restore")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.restore_trash_item(restore_id.clone(), restore_name.clone(), cx);
+                        })),
+                )
+                .child(
+                    Button::new(("trash-purge", i))
+                        .with_size(Size::XSmall)
+                        .danger()
+                        .label("Delete")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.purge_trash_item(purge_id.clone(), purge_name.clone(), cx);
+                        })),
+                ),
+        )
 }
 
 /// "Deleting 1,234 of 5,678" with a bar, shown in place of the Trash buttons while emptying.
