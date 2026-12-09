@@ -104,7 +104,9 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .overflow_y_scrollbar()
+                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+                // would ignore the tracked one and its scroll_to_item.
+                .overflow_y_scroll()
                 .p_2()
                 .gap_1()
                 .children(
@@ -113,6 +115,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                         .enumerate()
                         .map(|(i, item)| render_trash_row(i, item, i == ws.trash_cursor, p, cx)),
                 )
+                .vertical_scrollbar(&ws.trash_scroll)
                 .into_any_element()
         })
 }
