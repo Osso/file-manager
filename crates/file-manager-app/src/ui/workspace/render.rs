@@ -13,23 +13,7 @@ impl Render for Workspace {
         self.sync_window_title(window);
         self.sync_columns();
         let p = self.palette();
-        let main_pane = render_pane(self, cx).into_any_element();
-
-        let body = if self.settings.show_sidebar {
-            h_resizable("sidebar-main-split")
-                .with_handle_appearance(crisp_resize_handle_appearance(p))
-                .child(
-                    resizable_panel()
-                        .size(px(256.))
-                        .size_range(px(200.)..px(380.))
-                        .fixed()
-                        .child(render_sidebar(self, cx)),
-                )
-                .child(resizable_panel().child(main_pane))
-                .into_any_element()
-        } else {
-            main_pane
-        };
+        let body = render_body(self, cx);
 
         let quicklook_entry = if self.quicklook_open {
             self.active_tab()
@@ -69,23 +53,13 @@ impl Render for Workspace {
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    if !window.default_prevented()
-                        && !this.is_modal_blocking()
-                        && this.active_tab().is_some()
-                    {
-                        this.go_back(window, cx);
-                    }
+                    this.mouse_navigate(NavigationDirection::Back, window, cx);
                 }),
             )
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    if !window.default_prevented()
-                        && !this.is_modal_blocking()
-                        && this.active_tab().is_some()
-                    {
-                        this.go_forward(window, cx);
-                    }
+                    this.mouse_navigate(NavigationDirection::Forward, window, cx);
                 }),
             )
             .map(|el| bind_workspace_actions(el, cx))
@@ -143,6 +117,43 @@ impl Render for Workspace {
                 el.child(render_conflict_modal(self, prompt, cx))
             })
     }
+}
+
+impl Workspace {
+    /// Mouse Back / Forward side buttons walk the active tab's history unless a modal is open.
+    fn mouse_navigate(
+        &mut self,
+        direction: NavigationDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.default_prevented() || self.is_modal_blocking() || self.active_tab().is_none() {
+            return;
+        }
+        match direction {
+            NavigationDirection::Back => self.go_back(window, cx),
+            NavigationDirection::Forward => self.go_forward(window, cx),
+        }
+    }
+}
+
+/// The pane, with the resizable sidebar to its left when it is shown.
+fn render_body(ws: &mut Workspace, cx: &mut Context<Workspace>) -> gpui_kit::AnyElement {
+    let main_pane = render_pane(ws, cx).into_any_element();
+    if !ws.settings.show_sidebar {
+        return main_pane;
+    }
+    h_resizable("sidebar-main-split")
+        .with_handle_appearance(crisp_resize_handle_appearance(ws.palette()))
+        .child(
+            resizable_panel()
+                .size(px(256.))
+                .size_range(px(200.)..px(380.))
+                .fixed()
+                .child(render_sidebar(ws, cx)),
+        )
+        .child(resizable_panel().child(main_pane))
+        .into_any_element()
 }
 
 /// Workspace-wide keyboard actions (tabs, navigation, clipboard, file operations, overlays).
