@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use file_manager_core::{KnownFolderKind, Location, SidebarSection};
+use file_manager_core::{KnownFolderKind, Location, SidebarSection, VolumeInfo};
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -601,15 +601,13 @@ fn render_drives_section(
             cx,
         ))
         .when(!collapsed, |el| {
+            let active_root = current_loc
+                .as_local_path()
+                .and_then(|path| containing_volume(&ws.volumes, path))
+                .map(|vol| vol.root_path.clone());
             el.children(ws.volumes.iter().enumerate().map(|(i, vol)| {
                 let target = Location::local(&vol.root_path);
-                let active = match current_loc {
-                    Location::Local(path) => path
-                        .to_string_lossy()
-                        .to_ascii_uppercase()
-                        .starts_with(&vol.short_name.to_ascii_uppercase()),
-                    _ => false,
-                };
+                let active = active_root.as_ref() == Some(&vol.root_path);
                 let frac = vol.used_fraction();
                 let bar_hex = usage_bar_color(frac, p);
                 let title: SharedString = vol.display_name().into();
@@ -640,12 +638,7 @@ fn render_drives_section(
                     .on_mouse_down(
                         MouseButton::Middle,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            let loc = Location::local(&vol_mid);
-                            if this.settings.show_tabs {
-                                this.open_new_tab(loc, window, cx);
-                            } else {
-                                this.navigate_pane(loc, window, cx);
-                            }
+                            this.show_location(Location::local(&vol_mid), None, window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -813,4 +806,43 @@ fn collapsible_section_header(
                 .font_semibold()
                 .child(section.header_label()),
         )
+}
+
+/// The volume mounted deepest above `path`: `/mnt/data` for `/mnt/data/x`, `/` for `/home`.
+fn containing_volume<'a>(volumes: &'a [VolumeInfo], path: &Path) -> Option<&'a VolumeInfo> {
+    volumes
+        .iter()
+        .filter(|vol| path.starts_with(&vol.root_path))
+        .max_by_key(|vol| vol.root_path.components().count())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_manager_core::DriveKind;
+
+    fn volume(root: &str) -> VolumeInfo {
+        VolumeInfo {
+            root_path: PathBuf::from(root),
+            short_name: root.to_string(),
+            label: String::new(),
+            file_system: "EXT4".to_string(),
+            kind: DriveKind::Fixed,
+            total_bytes: 0,
+            free_bytes: 0,
+        }
+    }
+
+    #[test]
+    fn containing_volume_picks_the_deepest_mount_by_path_component() {
+        let volumes = [volume("/"), volume("/mnt/data"), volume("/mnt/data2")];
+        let root_of = |p: &str| {
+            containing_volume(&volumes, Path::new(p)).map(|v| v.root_path.to_str().unwrap())
+        };
+        assert_eq!(root_of("/home/u"), Some("/"));
+        assert_eq!(root_of("/mnt/data/photos"), Some("/mnt/data"));
+        assert_eq!(root_of("/mnt/data2/x"), Some("/mnt/data2"));
+        assert_eq!(root_of("/mnt/data"), Some("/mnt/data"));
+        assert_eq!(root_of("/MNT/data"), Some("/"));
+    }
 }
