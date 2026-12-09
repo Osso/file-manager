@@ -31,7 +31,6 @@ pub fn render_header(
         .map(|t| t.model.split_enabled)
         .unwrap_or(false);
     let show_tabs = ws.settings.show_tabs;
-    let show_brand = ws.settings.show_brand_title;
     let show_window_controls = should_show_window_controls_for_platform(
         cfg!(target_os = "linux"),
         cfg!(target_os = "macos"),
@@ -48,54 +47,18 @@ pub fn render_header(
         .bg(p.header_bg())
         .border_b_1()
         .border_color(p.border_cut())
-        // Minimal text-only brand area without emblem icon (toggleable in Settings)
-        .when(show_brand, |el| {
-            let brand = attach_titlebar_drag(
-                h_flex()
-                    .id("hdr-brand-drag")
-                    .h_full()
-                    .pl_3()
-                    .pr_2()
-                    .items_center()
-                    .flex_shrink_0(),
-                linux_client_decorated,
-                cx,
-            );
-            el.child(
-                brand.child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child(if cfg!(debug_assertions) {
-                            "File Manager (Dev)"
-                        } else {
-                            "File Manager"
-                        }),
-                ),
-            )
-        })
         // Sidebar toggle (sibling outside Drag area so clicks always register)
         .child(
-            div()
-                .flex_shrink_0()
-                .map(|d| {
-                    if show_brand {
-                        d.pr_1p5()
-                    } else {
-                        d.pl_2().pr_1p5()
-                    }
-                })
-                .child(
-                    Button::new("hdr-toggle-sidebar")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(IconName::PanelLeft)
-                        .tooltip("Toggle Sidebar (Ctrl+B)")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_sidebar(cx);
-                        })),
-                ),
+            div().flex_shrink_0().pl_2().pr_1p5().child(
+                Button::new("hdr-toggle-sidebar")
+                    .with_size(Size::XSmall)
+                    .ghost()
+                    .icon(IconName::PanelLeft)
+                    .tooltip("Toggle Sidebar (Ctrl+B)")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_sidebar(cx);
+                    })),
+            ),
         )
         // Optional scrollable tab strip + new tab button
         .when(show_tabs, |el| {

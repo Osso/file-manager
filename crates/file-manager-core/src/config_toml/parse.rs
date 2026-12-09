@@ -40,7 +40,6 @@ struct TomlConfigDocument {
     default_view_mode: Option<ViewMode>,
     default_group_by: Option<GroupBy>,
     show_tabs: Option<bool>,
-    show_brand_title: Option<bool>,
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
@@ -103,7 +102,6 @@ struct TomlLayout {
     #[serde(alias = "group_by")]
     default_group_by: Option<GroupBy>,
     show_tabs: Option<bool>,
-    show_brand_title: Option<bool>,
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
@@ -227,10 +225,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .show_tabs
             .or(doc.show_tabs)
             .unwrap_or(defaults.show_tabs),
-        show_brand_title: layout
-            .show_brand_title
-            .or(doc.show_brand_title)
-            .unwrap_or(defaults.show_brand_title),
         show_hidden_files: layout
             .show_hidden_files
             .or(doc.show_hidden_files)

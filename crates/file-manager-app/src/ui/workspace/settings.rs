@@ -439,12 +439,6 @@ impl Workspace {
         }
     }
 
-    pub fn toggle_show_brand_title(&mut self, cx: &mut Context<Self>) {
-        self.settings.show_brand_title = !self.settings.show_brand_title;
-        let _ = self.settings.save();
-        cx.notify();
-    }
-
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
         if self.settings.hide_quick_access(kind) {
             let _ = self.settings.save();
