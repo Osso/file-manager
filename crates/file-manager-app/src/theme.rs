@@ -752,13 +752,23 @@ pub fn format_size(bytes: u64, unit: SizeUnit) -> String {
     }
 }
 
-/// `"1 item"`, `"3 items"`: a count followed by the singular or plural noun.
+/// `"1 item"`, `"1,234 items"`: a grouped count followed by the singular or plural noun.
 pub fn count_noun(count: usize, noun: &str) -> String {
-    if count == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{count} {noun}s")
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{} {noun}{plural}", format_count(count as u64))
+}
+
+pub fn format_count(n: u64) -> String {
+    let s = n.to_string();
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, &b) in bytes.iter().enumerate() {
+        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(b as char);
     }
+    out
 }
 
 static LOCAL_UTC_OFFSET_SECS: LazyLock<i64> =
@@ -802,5 +812,6 @@ mod tests {
         assert_eq!(count_noun(0, "item"), "0 items");
         assert_eq!(count_noun(1, "item"), "1 item");
         assert_eq!(count_noun(2, "folder"), "2 folders");
+        assert_eq!(count_noun(1234, "file"), "1,234 files");
     }
 }

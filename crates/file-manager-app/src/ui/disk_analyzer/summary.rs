@@ -47,9 +47,9 @@ pub(super) fn render_summary_footer(
         )
     };
     let summary: SharedString = format!(
-        "{size_summary}  •  {} files, {} folders  •  {:.2}s",
-        format_count(tree.total_files),
-        format_count(tree.total_dirs),
+        "{size_summary}  •  {}, {}  •  {:.2}s",
+        count_noun(tree.total_files as usize, "file"),
+        count_noun(tree.total_dirs as usize, "folder"),
         da.elapsed_ms as f64 / 1000.0,
     )
     .into();
@@ -95,17 +95,4 @@ pub(super) fn render_summary_footer(
             )
         })
         .into_any_element()
-}
-
-pub(super) fn format_count(n: u64) -> String {
-    let s = n.to_string();
-    let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, &b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(b as char);
-    }
-    out
 }

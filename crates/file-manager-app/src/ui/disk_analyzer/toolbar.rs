@@ -181,9 +181,9 @@ pub(super) fn render_scan_progress_bar(
     let prog = ws.disk_analyzer.progress.as_ref();
     let stats_line: SharedString = if let Some(pr) = prog {
         format!(
-            "{} files  •  {} folders  •  {}  •  {:.1}s",
-            format_count(pr.files_scanned),
-            format_count(pr.dirs_scanned),
+            "{}  •  {}  •  {}  •  {:.1}s",
+            count_noun(pr.files_scanned as usize, "file"),
+            count_noun(pr.dirs_scanned as usize, "folder"),
             format_size(pr.bytes_scanned, unit),
             pr.elapsed_ms as f64 / 1000.0
         )

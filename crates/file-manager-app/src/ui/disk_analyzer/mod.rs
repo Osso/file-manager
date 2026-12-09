@@ -33,8 +33,8 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    Palette, crisp_resize_handle_appearance, format_size, format_timestamp, full_hit_input,
-    soft_tint, solid, usage_bar_color,
+    Palette, count_noun, crisp_resize_handle_appearance, format_count, format_size,
+    format_timestamp, full_hit_input, soft_tint, solid, usage_bar_color,
 };
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
@@ -60,7 +60,7 @@ use top_files::render_top_files_view;
 mod extensions;
 use extensions::{col_hdr_static, render_extensions_view};
 mod summary;
-use summary::{format_count, render_summary_footer};
+use summary::render_summary_footer;
 
 pub struct ShapedFolderHeader {
     pub x: f32,
