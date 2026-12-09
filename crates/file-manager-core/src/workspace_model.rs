@@ -593,10 +593,13 @@ impl PaneModel {
         if needle.is_empty() || self.filtered_indices.is_empty() {
             return None;
         }
+        // A first letter moves on from the current item; a longer prefix keeps it while it
+        // still matches.
+        let skip_current = usize::from(needle.chars().count() == 1);
         let start = self
             .selection
             .cursor
-            .map(|c| (c + 1) % self.filtered_indices.len())
+            .map(|c| (c + skip_current) % self.filtered_indices.len())
             .unwrap_or(0);
 
         for offset in 0..self.filtered_indices.len() {
@@ -981,5 +984,33 @@ mod tests {
                 count: 1
             }
         ));
+    }
+
+    #[test]
+    fn a_longer_type_ahead_prefix_keeps_the_item_that_still_matches() {
+        use crate::entry::EntryFlags;
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_entries(
+            ["apple", "apricot", "avocado"]
+                .map(|name| FileEntry {
+                    name: name.into(),
+                    extension: String::new(),
+                    location: Location::local(format!("/data/{name}")),
+                    size: Some(1),
+                    modified_secs: 0,
+                    created_secs: 0,
+                    flags: EntryFlags::empty(),
+                    kind: FileKind::Other,
+                    type_label: "File".into(),
+                })
+                .to_vec(),
+        );
+        pane.selection.select_only(0);
+        // A first letter moves on to the next match; each further letter stays while it matches.
+        let hit = pane.find_type_ahead("a").unwrap();
+        assert_eq!(hit, 1);
+        pane.selection.select_only(hit);
+        assert_eq!(pane.find_type_ahead("ap"), Some(1));
+        assert_eq!(pane.find_type_ahead("app"), Some(0));
     }
 }
