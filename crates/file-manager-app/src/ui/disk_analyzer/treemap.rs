@@ -255,73 +255,10 @@ fn render_treemap_header(
                 .when(!has_hover_info, |r| r.flex_shrink_0())
                 .items_center()
                 .gap_2()
-                .child(
-                    if let Some((parent_prefix, item_name, size_pct)) = hover_info {
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .justify_end()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .justify_end()
-                                    .items_center()
-                                    .overflow_hidden()
-                                    .when_some(parent_prefix, |row, prefix| {
-                                        row.child(
-                                            div()
-                                                .min_w_0()
-                                                .flex_shrink(1.0)
-                                                .truncate()
-                                                .text_xs()
-                                                .text_color(solid(p.text_muted))
-                                                .child(prefix),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .max_w(px(320.))
-                                            .truncate()
-                                            .text_xs()
-                                            .font_medium()
-                                            .text_color(solid(p.text_primary))
-                                            .child(item_name),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(solid(p.accent_primary))
-                                    .child(size_pct),
-                            )
-                            .into_any_element()
-                    } else {
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .children(TREEMAP_LEGEND_ITEMS.into_iter().map(|(label, color)| {
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div().w(px(7.)).h(px(7.)).rounded(px(2.)).bg(solid(color)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(solid(p.text_muted))
-                                            .child(label),
-                                    )
-                            }))
-                            .into_any_element()
-                    },
-                )
+                .child(match hover_info {
+                    Some(info) => render_hover_info(info, p).into_any_element(),
+                    None => render_treemap_legend(p).into_any_element(),
+                })
                 .child(
                     Button::new("da-tm-hide-btn")
                         .with_size(Size::XSmall)
@@ -333,6 +270,67 @@ fn render_treemap_header(
                         })),
                 ),
         )
+}
+
+/// Hovered block: muted parent path, item name and its share of the shown root.
+fn render_hover_info((parent_prefix, item_name, size_pct): HoverInfo, p: Palette) -> Div {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .justify_end()
+        .items_center()
+        .gap_2()
+        .child(
+            h_flex()
+                .min_w_0()
+                .flex_1()
+                .justify_end()
+                .items_center()
+                .overflow_hidden()
+                .when_some(parent_prefix, |row, prefix| {
+                    row.child(
+                        div()
+                            .min_w_0()
+                            .flex_shrink(1.0)
+                            .truncate()
+                            .text_xs()
+                            .text_color(solid(p.text_muted))
+                            .child(prefix),
+                    )
+                })
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .max_w(px(320.))
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(solid(p.text_primary))
+                        .child(item_name),
+                ),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .font_semibold()
+                .text_color(solid(p.accent_primary))
+                .child(size_pct),
+        )
+}
+
+/// File-type color key shown while nothing is hovered.
+fn render_treemap_legend(p: Palette) -> Div {
+    h_flex()
+        .items_center()
+        .gap_2()
+        .children(TREEMAP_LEGEND_ITEMS.into_iter().map(|(label, color)| {
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(div().w(px(7.)).h(px(7.)).rounded(px(2.)).bg(solid(color)))
+                .child(div().text_xs().text_color(solid(p.text_muted)).child(label))
+        }))
 }
 
 const LAYOUT_RESIZE_THRESHOLD: f32 = 1.5;

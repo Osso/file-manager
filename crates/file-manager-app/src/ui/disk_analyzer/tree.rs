@@ -2,7 +2,6 @@
 
 use super::*;
 use file_manager_disk::FileNode;
-use gpui_kit::Div;
 
 // ================================================================================================
 // Virtualized Tree-Table View

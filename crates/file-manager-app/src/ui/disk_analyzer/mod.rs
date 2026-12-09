@@ -14,9 +14,9 @@ use file_manager_disk::{
     NodeId, TREEMAP_LEGEND_ITEMS, TreemapLayout, VisibleRow, color_for_extension,
 };
 use gpui_kit::{
-    BorderStyle, Bounds, ContentMask, Context, Entity, FontWeight, MouseButton, MouseDownEvent,
-    MouseMoveEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Size as GpuiSize,
-    Subscription, TextAlign, TextRun, UniformListScrollHandle, Window,
+    BorderStyle, Bounds, ContentMask, Context, Div, Entity, FontWeight, MouseButton,
+    MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString,
+    Size as GpuiSize, Subscription, TextAlign, TextRun, UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
     canvas,
     component::{
