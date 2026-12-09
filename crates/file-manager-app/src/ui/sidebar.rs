@@ -19,21 +19,21 @@ use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
 /// Drag payload for reordering sidebar categories (in both the sidebar and Settings).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct DraggedSidebarSection {
     pub section: SidebarSection,
     pub label: SharedString,
 }
 
 /// Drag payload for reordering Quick Access folders (in both the sidebar and Settings).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct DraggedQuickAccessItem {
     pub kind: KnownFolderKind,
     pub label: SharedString,
 }
 
 /// Drag payload for reordering Pinned folders (in both the sidebar and Settings).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct DraggedPinnedFolder {
     pub path: PathBuf,
     pub label: SharedString,
