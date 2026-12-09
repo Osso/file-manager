@@ -330,6 +330,14 @@ mod linux {
                     is_cut: true
                 })
             );
+            let (files, _) = read_from(&[(URI_LIST, "file:///tmp/a"), (KDE_CUT, "0")]);
+            assert_eq!(
+                files,
+                Some(ClipboardFiles {
+                    paths: a(),
+                    is_cut: false
+                })
+            );
             let (files, _) = read_from(&[(URI_LIST, "file:///tmp/a")]);
             assert_eq!(
                 files,
