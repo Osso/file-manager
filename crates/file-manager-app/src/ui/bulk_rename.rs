@@ -18,7 +18,7 @@ use gpui_kit::{
     px, uniform_list,
 };
 
-use crate::theme::{full_hit_input, soft_tint, solid};
+use crate::theme::{Palette, full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -42,30 +42,6 @@ pub fn render_bulk_rename_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let total = state.preview_rows.len();
-    let changed_count = state.preview_rows.iter().filter(|r| r.changed).count();
-    let conflict_count = state
-        .preview_rows
-        .iter()
-        .filter(|r| r.conflict.is_some())
-        .count();
-    let can_apply = state.regex_error.is_none() && conflict_count == 0 && changed_count > 0;
-    let use_regex = state.spec.use_regex;
-    let case_sensitive = state.spec.case_sensitive;
-    let active_casing = state.spec.casing;
-    let regex_err = state.regex_error.clone();
-
-    let status_text: SharedString = if let Some(err) = &regex_err {
-        err.clone().into()
-    } else if conflict_count > 0 {
-        format!("{conflict_count} conflict(s) detected — resolve before applying").into()
-    } else if changed_count == 0 {
-        format!("{total} item(s) selected — enter a rule above to preview new names").into()
-    } else {
-        format!("Ready: {changed_count} of {total} item(s) will be renamed (undoable with Ctrl+Z)")
-            .into()
-    };
-
     div()
         .id("bulk-rename-overlay")
         .absolute()
@@ -113,217 +89,9 @@ pub fn render_bulk_rename_modal(
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
-                // Header
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(42.))
-                        .px_4()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_between()
-                        .bg(solid(p.bg_elevated))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Icon::new(LucideIcon::Pencil)
-                                        .small()
-                                        .text_color(solid(p.accent_primary)),
-                                )
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .text_color(solid(p.text_primary))
-                                        .child(format!("Bulk Rename ({total} items)")),
-                                ),
-                        )
-                        .child(
-                            Button::new("br-close")
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(LucideIcon::X)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.close_bulk_rename(window, cx);
-                                })),
-                        ),
-                )
-                // Rule controls panel
-                .child(
-                    v_flex()
-                        .w_full()
-                        .flex_shrink_0()
-                        .p_3p5()
-                        .gap_2p5()
-                        .bg(solid(p.bg_surface))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        // Row 1: Find + Replace + Regex / Case toggles
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap_2()
-                                .items_center()
-                                .child(labeled_input(
-                                    "Find",
-                                    "br-find-hit",
-                                    &state.find_input,
-                                    p,
-                                    cx,
-                                ))
-                                .child(labeled_input(
-                                    "Replace",
-                                    "br-replace-hit",
-                                    &state.replace_input,
-                                    p,
-                                    cx,
-                                ))
-                                .child(
-                                    v_flex()
-                                        .flex_shrink_0()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(solid(p.text_muted))
-                                                .child("Options"),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .gap_1()
-                                                .child(toggle_chip(
-                                                    "br-toggle-regex",
-                                                    "Regex",
-                                                    use_regex,
-                                                    p,
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.toggle_bulk_rename_regex(cx);
-                                                    }),
-                                                    cx,
-                                                ))
-                                                .child(toggle_chip(
-                                                    "br-toggle-case",
-                                                    "Aa",
-                                                    case_sensitive,
-                                                    p,
-                                                    cx.listener(|this, _, _, cx| {
-                                                        this.toggle_bulk_rename_case(cx);
-                                                    }),
-                                                    cx,
-                                                )),
-                                        ),
-                                ),
-                        )
-                        // Row 2: Template + Extension override
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap_2()
-                                .items_center()
-                                .child(labeled_input(
-                                    "Template ({name}, {ext}, {n:03}, {date})",
-                                    "br-template-hit",
-                                    &state.template_input,
-                                    p,
-                                    cx,
-                                ))
-                                .child(
-                                    v_flex()
-                                        .w(px(156.))
-                                        .flex_shrink_0()
-                                        .gap_1()
-                                        .child(
-                                            div()
-                                                .text_size(px(12.))
-                                                .text_color(solid(p.text_muted))
-                                                .child("Extension"),
-                                        )
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .h(px(34.))
-                                                .px_2()
-                                                .rounded(cx.theme().radius)
-                                                .bg(solid(p.bg_base))
-                                                .border_1()
-                                                .border_color(solid(p.border_subtle))
-                                                .child(full_hit_input(
-                                                    "br-ext-hit",
-                                                    &state.ext_input,
-                                                    Input::new(&state.ext_input)
-                                                        .with_size(Size::XSmall)
-                                                        .appearance(false),
-                                                )),
-                                        ),
-                                ),
-                        )
-                        // Row 3: Casing pills
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .font_medium()
-                                        .text_color(solid(p.text_secondary))
-                                        .child("Casing:"),
-                                )
-                                .child(h_flex().flex_wrap().gap_1().children(
-                                    RenameCasing::ALL.into_iter().map(|casing| {
-                                        let active = active_casing == casing;
-                                        toggle_chip(
-                                            casing.label(),
-                                            casing.label(),
-                                            active,
-                                            p,
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.set_bulk_rename_casing(casing, cx);
-                                            }),
-                                            cx,
-                                        )
-                                    }),
-                                )),
-                        ),
-                )
-                // Preview column header
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(32.))
-                        .px_3p5()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_3()
-                        .bg(solid(p.bg_elevated))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13.))
-                                .font_semibold()
-                                .text_color(solid(p.text_secondary))
-                                .child("Original Name"),
-                        )
-                        .child(div().w(px(18.)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13.))
-                                .font_semibold()
-                                .text_color(solid(p.text_secondary))
-                                .child("New Name Preview"),
-                        ),
-                )
-                // Virtualized preview rows
+                .child(render_header(state.preview_rows.len(), p, cx))
+                .child(render_rule_controls(state, p, cx))
+                .child(render_preview_header(p))
                 .child(
                     div()
                         .flex_1()
@@ -333,7 +101,7 @@ pub fn render_bulk_rename_modal(
                         .child(
                             uniform_list(
                                 "bulk-rename-preview-list",
-                                total,
+                                state.preview_rows.len(),
                                 cx.processor(|this, range: Range<usize>, _window, _cx| {
                                     render_preview_rows(this, range)
                                 }),
@@ -342,57 +110,249 @@ pub fn render_bulk_rename_modal(
                             .size_full(),
                         ),
                 )
-                // Footer status + Cancel / Apply buttons
+                .child(render_footer(state, p, cx)),
+        )
+}
+
+fn render_header(total: usize, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .h(px(42.))
+        .px_4()
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            h_flex()
+                .gap_2()
+                .items_center()
                 .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(46.))
-                        .px_4()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .bg(solid(p.bg_elevated))
-                        .border_t_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(if regex_err.is_some() || conflict_count > 0 {
-                                    solid(p.status_error)
-                                } else if changed_count > 0 {
-                                    solid(p.status_success)
-                                } else {
-                                    solid(p.text_muted)
-                                })
-                                .child(status_text),
-                        )
-                        .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .gap_2()
-                                .child(
-                                    Button::new("br-cancel")
-                                        .with_size(Size::Small)
-                                        .label("Cancel")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.close_bulk_rename(window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("br-apply")
-                                        .with_size(Size::Small)
-                                        .primary()
-                                        .disabled(!can_apply)
-                                        .label(format!("Rename ({changed_count})"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.apply_bulk_rename(window, cx);
-                                        })),
-                                ),
-                        ),
+                    Icon::new(LucideIcon::Pencil)
+                        .small()
+                        .text_color(solid(p.accent_primary)),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(solid(p.text_primary))
+                        .child(format!("Bulk Rename ({total} items)")),
+                ),
+        )
+        .child(
+            Button::new("br-close")
+                .with_size(Size::XSmall)
+                .ghost()
+                .icon(LucideIcon::X)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_bulk_rename(window, cx);
+                })),
+        )
+}
+
+/// Find/Replace with Regex and case toggles, Template with Extension override, and casing pills.
+fn render_rule_controls(
+    state: &BulkRenameState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let options = v_flex()
+        .flex_shrink_0()
+        .gap_1()
+        .child(field_label("Options", p))
+        .child(
+            h_flex()
+                .gap_1()
+                .child(toggle_chip(
+                    "br-toggle-regex",
+                    "Regex",
+                    state.spec.use_regex,
+                    p,
+                    cx.listener(|this, _, _, cx| this.toggle_bulk_rename_regex(cx)),
+                    cx,
+                ))
+                .child(toggle_chip(
+                    "br-toggle-case",
+                    "Aa",
+                    state.spec.case_sensitive,
+                    p,
+                    cx.listener(|this, _, _, cx| this.toggle_bulk_rename_case(cx)),
+                    cx,
+                )),
+        );
+    let casing_pills = RenameCasing::ALL.into_iter().map(|casing| {
+        toggle_chip(
+            casing.label(),
+            casing.label(),
+            state.spec.casing == casing,
+            p,
+            cx.listener(move |this, _, _, cx| this.set_bulk_rename_casing(casing, cx)),
+            cx,
+        )
+    });
+
+    v_flex()
+        .w_full()
+        .flex_shrink_0()
+        .p_3p5()
+        .gap_2p5()
+        .bg(solid(p.bg_surface))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            h_flex()
+                .w_full()
+                .gap_2()
+                .items_center()
+                .child(labeled_input("Find", "br-find-hit", &state.find_input, p, cx).flex_1())
+                .child(
+                    labeled_input("Replace", "br-replace-hit", &state.replace_input, p, cx)
+                        .flex_1(),
+                )
+                .child(options),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .gap_2()
+                .items_center()
+                .child(
+                    labeled_input(
+                        "Template ({name}, {ext}, {n:03}, {date})",
+                        "br-template-hit",
+                        &state.template_input,
+                        p,
+                        cx,
+                    )
+                    .flex_1(),
+                )
+                .child(
+                    labeled_input("Extension", "br-ext-hit", &state.ext_input, p, cx)
+                        .w(px(156.))
+                        .flex_shrink_0(),
+                ),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_medium()
+                        .text_color(solid(p.text_secondary))
+                        .child("Casing:"),
+                )
+                .child(h_flex().flex_wrap().gap_1().children(casing_pills)),
+        )
+}
+
+fn render_preview_header(p: Palette) -> impl IntoElement {
+    let title = |text: &'static str| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(13.))
+            .font_semibold()
+            .text_color(solid(p.text_secondary))
+            .child(text)
+    };
+    h_flex()
+        .w_full()
+        .h(px(32.))
+        .px_3p5()
+        .flex_shrink_0()
+        .items_center()
+        .gap_3()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(title("Original Name"))
+        .child(div().w(px(18.)))
+        .child(title("New Name Preview"))
+}
+
+/// Status line (error, conflicts, or rename count) with Cancel and Apply buttons.
+fn render_footer(
+    state: &BulkRenameState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let total = state.preview_rows.len();
+    let changed_count = state.preview_rows.iter().filter(|r| r.changed).count();
+    let conflict_count = state
+        .preview_rows
+        .iter()
+        .filter(|r| r.conflict.is_some())
+        .count();
+    let can_apply = state.regex_error.is_none() && conflict_count == 0 && changed_count > 0;
+    let (status_text, status_color): (SharedString, _) = if let Some(err) = &state.regex_error {
+        (err.clone().into(), p.status_error)
+    } else if conflict_count > 0 {
+        (
+            format!("{conflict_count} conflict(s) detected — resolve before applying").into(),
+            p.status_error,
+        )
+    } else if changed_count == 0 {
+        (
+            format!("{total} item(s) selected — enter a rule above to preview new names").into(),
+            p.text_muted,
+        )
+    } else {
+        (
+            format!(
+                "Ready: {changed_count} of {total} item(s) will be renamed (undoable with Ctrl+Z)"
+            )
+            .into(),
+            p.status_success,
+        )
+    };
+
+    h_flex()
+        .w_full()
+        .h(px(46.))
+        .px_4()
+        .flex_shrink_0()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .bg(solid(p.bg_elevated))
+        .border_t_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(solid(status_color))
+                .child(status_text),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .gap_2()
+                .child(
+                    Button::new("br-cancel")
+                        .with_size(Size::Small)
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_bulk_rename(window, cx);
+                        })),
+                )
+                .child(
+                    Button::new("br-apply")
+                        .with_size(Size::Small)
+                        .primary()
+                        .disabled(!can_apply)
+                        .label(format!("Rename ({changed_count})"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.apply_bulk_rename(window, cx);
+                        })),
                 ),
         )
 }
@@ -487,23 +447,25 @@ fn render_preview_rows(ws: &Workspace, range: Range<usize>) -> Vec<gpui_kit::Any
         .collect()
 }
 
+fn field_label(text: &'static str, p: Palette) -> impl IntoElement {
+    div()
+        .text_size(px(12.))
+        .text_color(solid(p.text_muted))
+        .child(text)
+}
+
+/// A caption above a bordered single-line input; the caller sets the width.
 fn labeled_input(
     label: &'static str,
     hit_id: &'static str,
     input: &Entity<InputState>,
-    p: crate::theme::Palette,
+    p: Palette,
     cx: &gpui_kit::App,
-) -> impl IntoElement {
+) -> gpui_kit::Div {
     v_flex()
-        .flex_1()
         .min_w_0()
         .gap_1()
-        .child(
-            div()
-                .text_size(px(12.))
-                .text_color(solid(p.text_muted))
-                .child(label),
-        )
+        .child(field_label(label, p))
         .child(
             div()
                 .w_full()
@@ -525,7 +487,7 @@ fn toggle_chip(
     id: &'static str,
     label: &'static str,
     active: bool,
-    p: crate::theme::Palette,
+    p: Palette,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
