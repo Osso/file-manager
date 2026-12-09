@@ -92,25 +92,12 @@ fn render_compact_rows(
         pane.view_mode.for_location(&pane.location) == ViewMode::Columns
     });
 
-    let mut visible_items = Vec::with_capacity(range.len());
-    if let Some(tab) = ws.active_tab() {
-        let model = &tab.model.pane;
-        for vis_idx in range {
-            if let Some(entry) = model.visible_entry(vis_idx) {
-                visible_items.push((vis_idx, entry.clone(), model.selection.contains(vis_idx)));
-            }
-        }
-    }
-
-    let mut sys_icons = Vec::with_capacity(visible_items.len());
-    for (_, entry, _) in &visible_items {
-        sys_icons.push(ws.get_or_request_entry_icon(entry, 32));
-    }
-
-    visible_items
-        .into_iter()
-        .zip(sys_icons)
-        .map(|((vis_idx, entry, selected), sys_icon)| {
+    range
+        .filter_map(|vis_idx| {
+            let model = &ws.active_tab()?.model.pane;
+            let entry = model.visible_entry(vis_idx)?.clone();
+            let selected = model.selection.contains(vis_idx);
+            let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
             let size: SharedString = entry
                 .size
                 .map(|b| format_size(b, unit))
@@ -156,14 +143,16 @@ fn render_compact_rows(
                     )
                 });
 
-            div()
-                .w_full()
-                .h(px(compact_row_h))
-                .pl(px(6.))
-                .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
-                .bg(p.row_outer_bg())
-                .child(row)
-                .into_any_element()
+            Some(
+                div()
+                    .w_full()
+                    .h(px(compact_row_h))
+                    .pl(px(6.))
+                    .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
+                    .bg(p.row_outer_bg())
+                    .child(row)
+                    .into_any_element(),
+            )
         })
         .collect()
 }
