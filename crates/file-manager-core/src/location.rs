@@ -104,21 +104,16 @@ impl Location {
 
     /// Returns a concise label suitable for a browser tab title.
     pub fn tab_title(&self) -> String {
+        self.tab_title_with_home(dirs::home_dir().as_deref())
+    }
+
+    /// The tab title: a local folder's last breadcrumb, so the home folder reads "Home" as in
+    /// the path bar.
+    fn tab_title_with_home(&self, home: Option<&Path>) -> String {
         match self {
-            Self::Local(path) => {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str())
-                    && !name.is_empty()
-                {
-                    return name.to_string();
-                }
-                let raw = path.to_string_lossy();
-                let trimmed = raw.trim_end_matches(['\\', '/']);
-                if trimmed.is_empty() {
-                    raw.into_owned()
-                } else {
-                    trimmed.to_string()
-                }
-            }
+            Self::Local(path) => local_breadcrumbs(path, home)
+                .pop()
+                .map_or_else(|| path.to_string_lossy().into_owned(), |crumb| crumb.label),
             Self::Archive {
                 archive_path,
                 inner_path,
@@ -451,6 +446,13 @@ mod tests {
         {
             let loc = Location::local("/home/demo/Projects/File Manager");
             assert_eq!(loc.tab_title(), "File Manager");
+            let home = Some(Path::new("/home/demo"));
+            assert_eq!(
+                Location::local("/home/demo").tab_title_with_home(home),
+                "Home"
+            );
+            assert_eq!(loc.tab_title_with_home(home), "File Manager");
+            assert_eq!(Location::local("/").tab_title_with_home(home), "/");
 
             assert_eq!(loc.parent(), Some(Location::local("/home/demo/Projects")));
             assert_eq!(Location::local("/").parent(), None);
