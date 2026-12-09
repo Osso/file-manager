@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{Div, Stateful};
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -87,149 +88,7 @@ impl Render for Workspace {
                     }
                 }),
             )
-            .on_action(unblocked::<NewTab>(cx, |this, window, cx| {
-                if !this.settings.show_tabs {
-                    this.settings.show_tabs = true;
-                    let _ = this.settings.save();
-                }
-                this.open_new_tab(Location::home(), window, cx);
-            }))
-            .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {
-                this.close_tab_at(this.active_tab_index, window, cx);
-            }))
-            .on_action(unblocked::<NextTab>(cx, |this, window, cx| {
-                if !this.tabs.is_empty() {
-                    let next = (this.active_tab_index + 1) % this.tabs.len();
-                    this.select_tab(next, window, cx);
-                }
-            }))
-            .on_action(unblocked::<PrevTab>(cx, |this, window, cx| {
-                if !this.tabs.is_empty() {
-                    let len = this.tabs.len();
-                    this.select_tab((this.active_tab_index + len - 1) % len, window, cx);
-                }
-            }))
-            .on_action(unblocked::<FocusAddressBar>(cx, Self::begin_edit_address))
-            .on_action(unblocked::<GoBack>(cx, Self::go_back))
-            .on_action(unblocked::<GoForward>(cx, Self::go_forward))
-            .on_action(unblocked::<GoUp>(cx, Self::go_up))
-            .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
-                this.refresh_pane(cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
-                this.open_favorites(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &OpenGlobalSearch, window, cx| {
-                if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
-                    return;
-                }
-                if this.global_search.is_some() {
-                    this.close_global_search(window, cx);
-                } else {
-                    this.open_global_search(window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
-                if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
-                    return;
-                }
-                if this.command_palette.is_some() {
-                    this.close_command_palette(window, cx);
-                } else {
-                    this.open_command_palette(window, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OpenBulkRename, window, cx| {
-                if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
-                    return;
-                }
-                if this.bulk_rename.is_some() {
-                    this.close_bulk_rename(window, cx);
-                } else {
-                    this.open_bulk_rename_for_pane(window, cx);
-                }
-            }))
-            .on_action(unblocked::<ToggleSidebar>(cx, |this, _, cx| {
-                this.toggle_sidebar(cx)
-            }))
-            .on_action(unblocked::<ToggleHiddenFiles>(cx, |this, _, cx| {
-                this.toggle_hidden_for_pane(cx)
-            }))
-            .on_action(unblocked::<SelectAllItems>(cx, |this, _, cx| {
-                if let Some(tab) = this.active_tab_mut() {
-                    let pane = &mut tab.model.pane;
-                    let total = pane.filtered_indices.len();
-                    pane.selection.select_all(total);
-                    pane.recompute_selection_bytes();
-                    cx.notify();
-                }
-            }))
-            .on_action(unblocked::<CopySelected>(cx, |this, _, cx| {
-                this.copy_or_cut_selected(false, cx)
-            }))
-            .on_action(unblocked::<CutSelected>(cx, |this, _, cx| {
-                this.copy_or_cut_selected(true, cx)
-            }))
-            .on_action(unblocked::<PasteItems>(cx, |this, _, cx| {
-                let dir = this.active_tab().and_then(|t| {
-                    t.model
-                        .pane
-                        .location
-                        .as_local_path()
-                        .map(|p| p.to_path_buf())
-                });
-                if let Some(dest) = dir {
-                    this.paste_clipboard_into(dest, cx);
-                }
-            }))
-            .on_action(unblocked::<UndoActionCmd>(cx, |this, _, cx| {
-                this.undo_last_action(cx)
-            }))
-            .on_action(unblocked::<RedoActionCmd>(cx, |this, _, cx| {
-                this.redo_last_action(cx)
-            }))
-            .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
-                let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
-                if let Some(Location::Local(dir)) = loc_info {
-                    this.open_new_folder_prompt(dir, window, cx);
-                }
-            }))
-            .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
-                let info = this.active_tab().and_then(|t| {
-                    let entry = t.model.pane.primary_selected_entry()?;
-                    Some((entry.location.clone(), entry.name.clone()))
-                });
-                if let Some((Location::Local(path), name)) = info {
-                    this.open_rename_prompt(path, name, window, cx);
-                }
-            }))
-            .on_action(unblocked::<DeleteToTrash>(cx, |this, _, cx| {
-                if this.is_disk_analyzer_active() {
-                    if let Some(nid) = this.disk_analyzer.selected_node {
-                        this.prompt_trash_disk_node(nid, cx);
-                    }
-                } else {
-                    this.trash_selected();
-                }
-            }))
-            .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {
-                if this.is_disk_analyzer_active() {
-                    if let Some(nid) = this.disk_analyzer.selected_node {
-                        this.prompt_permanent_delete_disk_node(nid, cx);
-                    }
-                } else {
-                    this.prompt_permanent_delete(cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-                this.open_settings_modal(cx);
-            }))
-            .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
-                this.cancel_or_dismiss(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Quit, window, cx| {
-                this.request_app_quit(Some(window), cx);
-            }))
+            .map(|el| bind_workspace_actions(el, cx))
             // Top 40px frameless header
             .child(render_header(self, window, cx))
             // Navigation toolbar, full width above the sidebar
@@ -284,6 +143,156 @@ impl Render for Workspace {
                 el.child(render_conflict_modal(self, prompt, cx))
             })
     }
+}
+
+/// Workspace-wide keyboard actions (tabs, navigation, clipboard, file operations, overlays).
+fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    el.on_action(unblocked::<NewTab>(cx, |this, window, cx| {
+        if !this.settings.show_tabs {
+            this.settings.show_tabs = true;
+            let _ = this.settings.save();
+        }
+        this.open_new_tab(Location::home(), window, cx);
+    }))
+    .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {
+        this.close_tab_at(this.active_tab_index, window, cx);
+    }))
+    .on_action(unblocked::<NextTab>(cx, |this, window, cx| {
+        if !this.tabs.is_empty() {
+            let next = (this.active_tab_index + 1) % this.tabs.len();
+            this.select_tab(next, window, cx);
+        }
+    }))
+    .on_action(unblocked::<PrevTab>(cx, |this, window, cx| {
+        if !this.tabs.is_empty() {
+            let len = this.tabs.len();
+            this.select_tab((this.active_tab_index + len - 1) % len, window, cx);
+        }
+    }))
+    .on_action(unblocked::<FocusAddressBar>(
+        cx,
+        Workspace::begin_edit_address,
+    ))
+    .on_action(unblocked::<GoBack>(cx, Workspace::go_back))
+    .on_action(unblocked::<GoForward>(cx, Workspace::go_forward))
+    .on_action(unblocked::<GoUp>(cx, Workspace::go_up))
+    .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
+        this.refresh_pane(cx)
+    }))
+    .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
+        this.open_favorites(window, cx);
+    }))
+    .on_action(cx.listener(|this, _: &OpenGlobalSearch, window, cx| {
+        if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
+            return;
+        }
+        if this.global_search.is_some() {
+            this.close_global_search(window, cx);
+        } else {
+            this.open_global_search(window, cx);
+        }
+    }))
+    .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
+        if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
+            return;
+        }
+        if this.command_palette.is_some() {
+            this.close_command_palette(window, cx);
+        } else {
+            this.open_command_palette(window, cx);
+        }
+    }))
+    .on_action(cx.listener(|this, _: &OpenBulkRename, window, cx| {
+        if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
+            return;
+        }
+        if this.bulk_rename.is_some() {
+            this.close_bulk_rename(window, cx);
+        } else {
+            this.open_bulk_rename_for_pane(window, cx);
+        }
+    }))
+    .on_action(unblocked::<ToggleSidebar>(cx, |this, _, cx| {
+        this.toggle_sidebar(cx)
+    }))
+    .on_action(unblocked::<ToggleHiddenFiles>(cx, |this, _, cx| {
+        this.toggle_hidden_for_pane(cx)
+    }))
+    .on_action(unblocked::<SelectAllItems>(cx, |this, _, cx| {
+        if let Some(tab) = this.active_tab_mut() {
+            let pane = &mut tab.model.pane;
+            let total = pane.filtered_indices.len();
+            pane.selection.select_all(total);
+            pane.recompute_selection_bytes();
+            cx.notify();
+        }
+    }))
+    .on_action(unblocked::<CopySelected>(cx, |this, _, cx| {
+        this.copy_or_cut_selected(false, cx)
+    }))
+    .on_action(unblocked::<CutSelected>(cx, |this, _, cx| {
+        this.copy_or_cut_selected(true, cx)
+    }))
+    .on_action(unblocked::<PasteItems>(cx, |this, _, cx| {
+        let dir = this.active_tab().and_then(|t| {
+            t.model
+                .pane
+                .location
+                .as_local_path()
+                .map(|p| p.to_path_buf())
+        });
+        if let Some(dest) = dir {
+            this.paste_clipboard_into(dest, cx);
+        }
+    }))
+    .on_action(unblocked::<UndoActionCmd>(cx, |this, _, cx| {
+        this.undo_last_action(cx)
+    }))
+    .on_action(unblocked::<RedoActionCmd>(cx, |this, _, cx| {
+        this.redo_last_action(cx)
+    }))
+    .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
+        let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
+        if let Some(Location::Local(dir)) = loc_info {
+            this.open_new_folder_prompt(dir, window, cx);
+        }
+    }))
+    .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
+        let info = this.active_tab().and_then(|t| {
+            let entry = t.model.pane.primary_selected_entry()?;
+            Some((entry.location.clone(), entry.name.clone()))
+        });
+        if let Some((Location::Local(path), name)) = info {
+            this.open_rename_prompt(path, name, window, cx);
+        }
+    }))
+    .on_action(unblocked::<DeleteToTrash>(cx, |this, _, cx| {
+        if this.is_disk_analyzer_active() {
+            if let Some(nid) = this.disk_analyzer.selected_node {
+                this.prompt_trash_disk_node(nid, cx);
+            }
+        } else {
+            this.trash_selected();
+        }
+    }))
+    .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {
+        if this.is_disk_analyzer_active() {
+            if let Some(nid) = this.disk_analyzer.selected_node {
+                this.prompt_permanent_delete_disk_node(nid, cx);
+            }
+        } else {
+            this.prompt_permanent_delete(cx);
+        }
+    }))
+    .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+        this.open_settings_modal(cx);
+    }))
+    .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
+        this.cancel_or_dismiss(window, cx);
+    }))
+    .on_action(cx.listener(|this, _: &Quit, window, cx| {
+        this.request_app_quit(Some(window), cx);
+    }))
 }
 
 /// Listener for action `A` that runs `handler` unless a modal currently blocks the workspace.
