@@ -1,7 +1,9 @@
 //! Inline file preview for the Columns view preview column.
 
+use std::sync::Arc;
+
 use gpui_kit::{
-    ObjectFit, StyledText,
+    ObjectFit, RenderImage, StyledText,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, v_flex},
     div, img,
@@ -30,70 +32,32 @@ pub(super) fn render_inline_preview(
             orig_width,
             orig_height,
             frame_count,
-        } => v_flex()
-            .w_full()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .w_full()
-                    .h(px(164.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .overflow_hidden()
-                    .child(
-                        img(image.clone())
-                            .id(("insp-preview-img", preview_gen))
-                            .max_w_full()
-                            .max_h_full()
-                            .object_fit(ObjectFit::Contain),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(solid(p.text_muted))
-                    .child(if *frame_count > 1 {
-                        format!("{orig_width} × {orig_height}  •  Animated")
-                    } else {
-                        format!("{orig_width} × {orig_height}")
-                    }),
-            )
-            .into_any_element(),
+        } => render_captioned_image(
+            image,
+            ("insp-preview-img", preview_gen),
+            164.,
+            if *frame_count > 1 {
+                format!("{orig_width} × {orig_height}  •  Animated")
+            } else {
+                format!("{orig_width} × {orig_height}")
+            },
+            p,
+        )
+        .into_any_element(),
         PreviewPayload::Pdf {
             image, page_count, ..
-        } => v_flex()
-            .w_full()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .w_full()
-                    .h(px(172.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .overflow_hidden()
-                    .child(
-                        img(image.clone())
-                            .id(("insp-preview-pdf", preview_gen))
-                            .max_w_full()
-                            .max_h_full()
-                            .object_fit(ObjectFit::Contain),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(solid(p.text_muted))
-                    .child(if *page_count == 1 {
-                        "PDF Document  •  1 page".to_string()
-                    } else {
-                        format!("PDF Document  •  {page_count} pages")
-                    }),
-            )
-            .into_any_element(),
+        } => render_captioned_image(
+            image,
+            ("insp-preview-pdf", preview_gen),
+            172.,
+            if *page_count == 1 {
+                "PDF Document  •  1 page".to_string()
+            } else {
+                format!("PDF Document  •  {page_count} pages")
+            },
+            p,
+        )
+        .into_any_element(),
         PreviewPayload::ShellThumbnail { image, .. } => div()
             .w_full()
             .h(px(148.))
@@ -107,15 +71,7 @@ pub(super) fn render_inline_preview(
                     .object_fit(ObjectFit::Contain),
             )
             .into_any_element(),
-        PreviewPayload::Code { lines, .. } => v_flex()
-            .w_full()
-            .h(px(148.))
-            .p_2()
-            .overflow_hidden()
-            .rounded(cx.theme().radius)
-            .bg(solid(p.bg_surface))
-            .border_1()
-            .border_color(solid(p.border_subtle))
+        PreviewPayload::Code { lines, .. } => render_text_panel(148., p, cx)
             .font_family(cx.theme().mono_font_family.clone())
             .children(lines.iter().take(9).map(|line| {
                 div()
@@ -126,15 +82,7 @@ pub(super) fn render_inline_preview(
                     .child(StyledText::new(line.text.clone()).with_highlights(line.spans.clone()))
             }))
             .into_any_element(),
-        PreviewPayload::Markdown { source, .. } => v_flex()
-            .w_full()
-            .h(px(140.))
-            .p_2()
-            .overflow_hidden()
-            .rounded(cx.theme().radius)
-            .bg(solid(p.bg_surface))
-            .border_1()
-            .border_color(solid(p.border_subtle))
+        PreviewPayload::Markdown { source, .. } => render_text_panel(140., p, cx)
             .children(source.lines().take(8).map(|l| {
                 div()
                     .w_full()
@@ -168,6 +116,55 @@ pub(super) fn render_inline_preview(
             .into_any_element(),
         _ => render_icon_box(icon, icon_hex, cx).into_any_element(),
     }
+}
+
+/// An image scaled to fit a `height`-px box, with a muted caption line under it.
+fn render_captioned_image(
+    image: &Arc<RenderImage>,
+    id: (&'static str, u64),
+    height: f32,
+    caption: String,
+    p: Palette,
+) -> impl IntoElement {
+    v_flex()
+        .w_full()
+        .items_center()
+        .gap_1()
+        .child(
+            div()
+                .w_full()
+                .h(px(height))
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .child(
+                    img(image.clone())
+                        .id(id)
+                        .max_w_full()
+                        .max_h_full()
+                        .object_fit(ObjectFit::Contain),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(solid(p.text_muted))
+                .child(caption),
+        )
+}
+
+/// The bordered surface box that holds the first lines of a text file.
+fn render_text_panel(height: f32, p: Palette, cx: &gpui_kit::App) -> gpui_kit::Div {
+    v_flex()
+        .w_full()
+        .h(px(height))
+        .p_2()
+        .overflow_hidden()
+        .rounded(cx.theme().radius)
+        .bg(solid(p.bg_surface))
+        .border_1()
+        .border_color(solid(p.border_subtle))
 }
 
 fn render_icon_box(icon: LucideIcon, icon_hex: u32, cx: &gpui_kit::App) -> impl IntoElement {
