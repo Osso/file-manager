@@ -58,7 +58,6 @@ impl Workspace {
         sources: Vec<PathBuf>,
         dest_dir: PathBuf,
         force_copy: bool,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if sources.is_empty() || !dest_dir.is_dir() {
@@ -74,7 +73,6 @@ impl Workspace {
             return;
         }
         self.enqueue_transfer(kind, effective, dest_dir, cx);
-        let _ = window;
     }
 
     fn enqueue_transfer(

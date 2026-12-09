@@ -139,8 +139,8 @@ mod tests {
                 .any(|e| e.name == "main.rs" && !e.is_dir() && e.size == Some(12))
         );
 
+        assert_eq!(dir, root.join("Alpha"));
         let _ = std::fs::remove_dir_all(&root);
-        let _ = dir;
     }
 
     #[test]

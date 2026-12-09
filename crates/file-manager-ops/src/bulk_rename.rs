@@ -117,7 +117,7 @@ pub fn preview_bulk_rename(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let is_dir = src.is_dir();
-        let (orig_stem, orig_ext) = split_name_ext(&old_name, is_dir);
+        let (_, orig_ext) = split_name_ext(&old_name, is_dir);
         let counter_val = spec
             .counter_start
             .saturating_add(idx.saturating_mul(spec.counter_step.max(1)));
@@ -159,7 +159,6 @@ pub fn preview_bulk_rename(
         } else if !is_dir && spec.template.trim().is_empty() && spec.find.is_empty() {
             ext = orig_ext;
         }
-        let _ = orig_stem;
 
         let new_name = if !is_dir && !ext.is_empty() {
             format!("{stem}.{ext}")

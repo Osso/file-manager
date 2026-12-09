@@ -510,6 +510,12 @@ mod tests {
             Some(big)
         );
         assert!(layout.highlight_rect_for_node(&tree, dir).is_some());
-        let _ = (med, sml);
+        let area = |id| {
+            let r = layout.leaves.iter().find(|r| r.node_id == id).unwrap();
+            r.w * r.h
+        };
+        // Sibling tiles get area in proportion to size (300 : 100).
+        let ratio = area(med) / area(sml);
+        assert!((ratio - 3.0).abs() < 0.05, "med/sml area ratio {ratio}");
     }
 }

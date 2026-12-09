@@ -134,13 +134,7 @@ pub fn run_custom_script(
         .collect::<Vec<_>>()
         .join("\n");
 
-    let mut cmd = build_os_script_command(
-        cmd_str,
-        &args,
-        &resolved_dir,
-        script.terminal,
-        terminal_command,
-    );
+    let mut cmd = build_os_script_command(cmd_str, &args, script.terminal, terminal_command);
     cmd.current_dir(&resolved_dir)
         .env("FILE_MANAGER_DIR", &resolved_dir)
         .env("FILE_MANAGER_COUNT", selected_paths.len().to_string())
@@ -157,13 +151,11 @@ pub fn run_custom_script(
 fn build_os_script_command(
     command: &str,
     args: &[String],
-    working_dir: &Path,
     in_terminal: bool,
     terminal_command: &str,
 ) -> Command {
     let lower = command.to_ascii_lowercase();
 
-    let _ = working_dir;
     if in_terminal {
         let term = terminal_command.trim();
         let chosen = if !term.is_empty() {

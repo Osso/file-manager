@@ -113,9 +113,9 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     })
     .drag_over::<DraggedArchiveEntries>(move |style, _, _, _| highlight(style))
     .drag_over::<ExternalPaths>(move |style, _, _, _| highlight(style))
-    .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
+    .on_drop(cx.listener(move |this, drag: &DraggedEntries, _, cx| {
         cx.stop_propagation();
-        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), false, window, cx);
+        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), false, cx);
     }))
     .on_drop(
         cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
@@ -128,9 +128,9 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
             );
         }),
     )
-    .on_drop(cx.listener(move |this, ext: &ExternalPaths, window, cx| {
+    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
-        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, window, cx);
+        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, cx);
     }))
 }
 
