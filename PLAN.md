@@ -7,7 +7,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Copy Path copies plain paths, one per line (d486c3e)
 - [x] Drag onto a folder: copy when the target is on another filesystem (st_dev), move otherwise
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
-- [ ] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation
+- [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path untested until the analyzer has keyboard selection)
 - [ ] Config reload toast only for external edits, not the app's own saves
 - [ ] config.toml: drop flat top-level keys; unknown keys are an error
 - [ ] Delete the legacy settings.json migration
@@ -21,12 +21,13 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [ ] Command palette: Group By: None / Type / Date Modified
 - [ ] Archive drag into a folder: show the copy conflict prompt on a name clash
 
+- [ ] PDF zoom in QuickLook: + / − / 0 (Fit)
+- [ ] One terminal resolver (Settings, $TERMINAL, xdg-terminal-exec; error when none) for Open Terminal, terminal scripts, Open With
+
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
 
 ## Waiting on user
 
-- PDF zoom keys in QuickLook
-- Terminal resolution for Open Terminal, terminal scripts, Open With
 - Open With keyboard path
 
 ## Blocked

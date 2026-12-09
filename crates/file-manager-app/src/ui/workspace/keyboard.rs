@@ -20,6 +20,12 @@ impl Workspace {
             self.handle_conflict_key(ev, cx);
             return;
         }
+        if ev.keystroke.key == "enter"
+            && !ev.keystroke.modifiers.modified()
+            && self.confirm_pending_delete(cx)
+        {
+            return;
+        }
         if self.is_modal_blocking() {
             return;
         }
@@ -70,6 +76,23 @@ impl Workspace {
             }
             _ if self.quicklook_open => self.dispatch_quicklook_key(key, cx),
             _ => self.dispatch_pane_key(ev, window, cx),
+        }
+    }
+
+    /// Enter in a delete confirmation: runs the permanent delete, or the disk analyzer's trash or
+    /// delete. Returns whether one was pending.
+    fn confirm_pending_delete(&mut self, cx: &mut Context<Self>) -> bool {
+        if matches!(
+            self.active_modal,
+            Some(ActiveModal::ConfirmPermanentDelete { .. })
+        ) {
+            self.confirm_permanent_delete(cx);
+            true
+        } else if self.disk_analyzer.confirm_trash.is_some() {
+            self.confirm_trash_disk_node(cx);
+            true
+        } else {
+            false
         }
     }
 
