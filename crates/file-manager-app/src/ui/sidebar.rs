@@ -5,11 +5,7 @@ use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
     component::{
-        Icon, IconName, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        scroll::ScrollableElement as _,
-        v_flex,
+        Icon, Sizable as _, StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex,
     },
     div,
     prelude::*,
@@ -265,7 +261,6 @@ fn render_quick_access_section(
             SidebarSection::QuickAccess,
             collapsed,
             p,
-            None,
             cx,
         ))
         .when(!collapsed, |el| {
@@ -385,7 +380,6 @@ fn render_pinned_section(
             SidebarSection::Pinned,
             collapsed,
             p,
-            None,
             cx,
         ))
         .when(!collapsed, |el| {
@@ -612,16 +606,6 @@ fn render_drives_section(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let refresh_btn = Button::new("sb-refresh-drives")
-        .with_size(Size::XSmall)
-        .ghost()
-        .icon(IconName::RefreshCw)
-        .tooltip("Refresh Drives")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.refresh_volumes(cx);
-        }))
-        .into_any_element();
-
     v_flex()
         .gap_0p5()
         .child(collapsible_section_header(
@@ -629,7 +613,6 @@ fn render_drives_section(
             SidebarSection::Drives,
             collapsed,
             p,
-            Some(refresh_btn),
             cx,
         ))
         .when(!collapsed, |el| {
@@ -788,7 +771,6 @@ fn render_wsl_section(
             SidebarSection::LinuxWsl,
             collapsed,
             p,
-            None,
             cx,
         ))
         .when(!collapsed, |el| {
@@ -861,7 +843,6 @@ fn collapsible_section_header(
     section: SidebarSection,
     collapsed: bool,
     p: Palette,
-    trailing: Option<AnyElement>,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let chevron = if collapsed {
@@ -940,5 +921,4 @@ fn collapsible_section_header(
                         .child(section.header_label()),
                 ),
         )
-        .when_some(trailing, |el, action| el.child(action))
 }
