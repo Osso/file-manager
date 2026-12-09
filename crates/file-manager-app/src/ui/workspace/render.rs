@@ -333,7 +333,7 @@ impl Workspace {
             .is_some_and(|t| t.model.pane.location == Location::Trash)
     }
 
-    fn is_disk_analyzer_active(&self) -> bool {
+    pub(super) fn is_disk_analyzer_active(&self) -> bool {
         self.active_tab()
             .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
     }

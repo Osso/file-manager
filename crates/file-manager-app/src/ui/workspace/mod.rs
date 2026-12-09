@@ -7,6 +7,7 @@ mod command_palette;
 mod context_actions;
 mod directory;
 mod disk;
+mod disk_keys;
 mod favorites;
 mod file_operations;
 mod file_picker;

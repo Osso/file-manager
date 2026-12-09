@@ -10,6 +10,10 @@ pub enum DiskAnalyzerTab {
     Extensions,
 }
 
+impl DiskAnalyzerTab {
+    pub const ALL: &'static [Self] = &[Self::Tree, Self::TopFiles, Self::Extensions];
+}
+
 #[derive(Debug, Clone)]
 pub struct DiskTrashConfirm {
     pub node_id: NodeId,
@@ -56,6 +60,8 @@ pub struct DiskAnalyzerState {
     pub tree_scroll: UniformListScrollHandle,
     pub files_scroll: UniformListScrollHandle,
     pub ext_scroll: UniformListScrollHandle,
+    /// Keyboard-highlighted row of the Extensions tab.
+    pub ext_cursor: usize,
     pub confirm_trash: Option<DiskTrashConfirm>,
     pub trashing: bool,
     _filter_sub: Subscription,
@@ -110,6 +116,7 @@ impl DiskAnalyzerState {
             tree_scroll: UniformListScrollHandle::new(),
             files_scroll: UniformListScrollHandle::new(),
             ext_scroll: UniformListScrollHandle::new(),
+            ext_cursor: 0,
             confirm_trash: None,
             trashing: false,
             _filter_sub: filter_sub,

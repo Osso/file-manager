@@ -1,0 +1,180 @@
+//! Disk analyzer keyboard navigation.
+
+use super::*;
+use crate::ui::{step_wrapping, stepped_row};
+use file_manager_disk::VisibleRow;
+
+impl Workspace {
+    /// ↑ / ↓ / Home / End move through the active tab's list; in the tree → expands or steps
+    /// into a folder and ← collapses or steps out; Enter acts like a double-click (Extensions:
+    /// filter by that extension); Backspace zooms the treemap out; Ctrl+PageUp / Ctrl+PageDown
+    /// switch tabs; `/` focuses the filter.
+    pub(super) fn handle_disk_analyzer_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mods = ev.keystroke.modifiers;
+        let key = ev.keystroke.key.as_str();
+        if mods.alt || mods.platform || mods.shift {
+            return;
+        }
+        if mods.control {
+            let delta = match key {
+                "pageup" => -1,
+                "pagedown" => 1,
+                _ => return,
+            };
+            let tab = step_wrapping(DiskAnalyzerTab::ALL, self.disk_analyzer.active_tab, delta);
+            self.set_disk_analyzer_tab(tab, cx);
+            return;
+        }
+        let tab = self.disk_analyzer.active_tab;
+        match key {
+            "/" => {
+                let input = self.disk_analyzer.filter_input.clone();
+                input.update(cx, |s, cx| s.focus(window, cx));
+            }
+            "backspace" => self.disk_treemap_zoom_up(cx),
+            "up" | "down" | "home" | "end" if tab == DiskAnalyzerTab::Extensions => {
+                self.step_disk_ext_cursor(key, cx);
+            }
+            "up" | "down" | "home" | "end" => self.step_disk_selection(key, cx),
+            "right" if tab == DiskAnalyzerTab::Tree => self.expand_or_enter_disk_node(cx),
+            "left" if tab == DiskAnalyzerTab::Tree => self.collapse_or_leave_disk_node(cx),
+            "enter" if tab == DiskAnalyzerTab::Extensions => {
+                let ext = self
+                    .disk_analyzer
+                    .ext_stats
+                    .get(self.disk_analyzer.ext_cursor)
+                    .filter(|stat| stat.ext != "(no extension)")
+                    .map(|stat| stat.ext.trim_start_matches('.').to_string());
+                if ext.is_some() {
+                    self.set_disk_ext_filter(ext, true, cx);
+                }
+            }
+            "enter" => {
+                if let Some(id) = self.disk_analyzer.selected_node {
+                    self.activate_disk_node(id, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Double-click / Enter: a folder with children expands (or collapses) and becomes the
+    /// treemap root; anything else is shown in a file pane.
+    pub fn activate_disk_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
+        let expandable = self.disk_analyzer.active_tab == DiskAnalyzerTab::Tree
+            && self
+                .disk_analyzer
+                .visible_rows
+                .iter()
+                .any(|row| row.id == id && row.has_children);
+        if expandable {
+            self.toggle_disk_node_expand(id, cx);
+            self.set_disk_treemap_root(id, cx);
+        } else {
+            self.show_disk_node_in_pane(id, window, cx);
+        }
+    }
+
+    /// The node ids of the active list (tree rows or Top Files) in display order.
+    fn disk_list_ids(&self) -> Vec<NodeId> {
+        match self.disk_analyzer.active_tab {
+            DiskAnalyzerTab::Tree => self
+                .disk_analyzer
+                .visible_rows
+                .iter()
+                .map(|r| r.id)
+                .collect(),
+            DiskAnalyzerTab::TopFiles => self.disk_analyzer.top_files.clone(),
+            DiskAnalyzerTab::Extensions => Vec::new(),
+        }
+    }
+
+    fn step_disk_selection(&mut self, key: &str, cx: &mut Context<Self>) {
+        let ids = self.disk_list_ids();
+        let current = self
+            .disk_analyzer
+            .selected_node
+            .and_then(|id| ids.iter().position(|row| *row == id));
+        if let Some(index) = stepped_row(current, ids.len(), key) {
+            self.select_disk_row(ids[index], index, cx);
+        }
+    }
+
+    /// Selects the node shown at `index` of the active list and scrolls it into view.
+    fn select_disk_row(&mut self, id: NodeId, index: usize, cx: &mut Context<Self>) {
+        self.select_disk_node(id, false, cx);
+        let scroll = match self.disk_analyzer.active_tab {
+            DiskAnalyzerTab::TopFiles => &self.disk_analyzer.files_scroll,
+            _ => &self.disk_analyzer.tree_scroll,
+        };
+        scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+    }
+
+    fn step_disk_ext_cursor(&mut self, key: &str, cx: &mut Context<Self>) {
+        let da = &mut self.disk_analyzer;
+        let current =
+            (!da.ext_stats.is_empty()).then_some(da.ext_cursor.min(da.ext_stats.len() - 1));
+        if let Some(index) = stepped_row(current, da.ext_stats.len(), key) {
+            da.ext_cursor = index;
+            da.ext_scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+    }
+
+    /// → on a collapsed folder expands it; on an expanded one selects its first child.
+    fn expand_or_enter_disk_node(&mut self, cx: &mut Context<Self>) {
+        let Some((index, row)) = self.selected_disk_row() else {
+            return;
+        };
+        if !row.has_children {
+            return;
+        }
+        if !row.is_expanded {
+            self.toggle_disk_node_expand(row.id, cx);
+        } else if let Some(child) = self.disk_analyzer.visible_rows.get(index + 1).copied() {
+            self.select_disk_row(child.id, index + 1, cx);
+        }
+    }
+
+    /// ← on an expanded folder collapses it; otherwise selects the parent row.
+    fn collapse_or_leave_disk_node(&mut self, cx: &mut Context<Self>) {
+        let Some((_, row)) = self.selected_disk_row() else {
+            return;
+        };
+        if row.is_expanded {
+            self.toggle_disk_node_expand(row.id, cx);
+            return;
+        }
+        let parent = self
+            .disk_analyzer
+            .tree
+            .as_ref()
+            .and_then(|tree| tree.get(row.id))
+            .and_then(|node| node.parent);
+        let parent_row = parent.and_then(|parent| {
+            self.disk_analyzer
+                .visible_rows
+                .iter()
+                .position(|r| r.id == parent)
+                .map(|index| (parent, index))
+        });
+        if let Some((parent, index)) = parent_row {
+            self.select_disk_row(parent, index, cx);
+        }
+    }
+
+    fn selected_disk_row(&self) -> Option<(usize, VisibleRow)> {
+        let id = self.disk_analyzer.selected_node?;
+        self.disk_analyzer
+            .visible_rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.id == id)
+            .map(|(index, row)| (index, *row))
+    }
+}

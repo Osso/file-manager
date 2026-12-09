@@ -53,6 +53,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | Trash view: `↑` `↓` `Home` `End` / `Enter` / `Delete` | Highlight an item / restore it / delete it permanently (Restore All and Empty Trash are in the command palette) |
 | Command palette `Transfers: …` | Pause / resume all, cancel all, clear finished transfers |
+| Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Backspace` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move / expand or collapse a folder / open (Extensions: filter) / zoom the treemap out / switch tab / filter |
 
 Other workspace shortcuts:
 

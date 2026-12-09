@@ -102,6 +102,12 @@ fn render_extension_rows(
                     .border_b_1()
                     .border_color(solid(p.border_subtle))
                     .cursor_pointer()
+                    .when(ix == da.ext_cursor, |el| {
+                        el.bg(soft_tint(
+                            p.accent_primary,
+                            if p.is_dark { 0.16 } else { 0.12 },
+                        ))
+                    })
                     .hover(move |s| s.bg(solid(p.bg_elevated)))
                     .on_mouse_down(
                         MouseButton::Left,

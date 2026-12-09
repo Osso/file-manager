@@ -16,12 +16,7 @@ impl SettingsCategory {
 
     /// The category `delta` places away in `ALL`, wrapping around.
     pub fn stepped(self, delta: isize) -> Self {
-        let index = Self::ALL
-            .iter()
-            .position(|c| *c == self)
-            .expect("category in ALL");
-        let next = (index as isize + delta).rem_euclid(Self::ALL.len() as isize);
-        Self::ALL[next as usize]
+        crate::ui::step_wrapping(Self::ALL, self, delta)
     }
 
     pub fn id(self) -> &'static str {
@@ -109,18 +104,5 @@ pub enum TextPromptKind {
 impl TextPromptKind {
     pub fn is_masked(&self) -> bool {
         matches!(self, Self::ArchivePassword { .. } | Self::LuksUnlock { .. })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::SettingsCategory::*;
-
-    #[test]
-    fn settings_categories_step_and_wrap() {
-        assert_eq!(Appearance.stepped(1), Interface);
-        assert_eq!(Interface.stepped(1), Search);
-        assert_eq!(Search.stepped(1), Appearance);
-        assert_eq!(Appearance.stepped(-1), Search);
     }
 }

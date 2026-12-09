@@ -67,6 +67,10 @@ impl Workspace {
         if self.active_tab().is_none() {
             return;
         }
+        if self.is_disk_analyzer_active() {
+            self.handle_disk_analyzer_key(ev, window, cx);
+            return;
+        }
         if self.is_trash_active() {
             if !(mods.control || mods.alt || mods.platform) {
                 self.handle_trash_key(key, cx);

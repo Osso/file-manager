@@ -12,3 +12,51 @@ pub mod sidebar;
 pub mod transfers;
 pub mod views;
 pub mod workspace;
+
+/// The item `delta` places from `current` in `all`, wrapping around.
+pub fn step_wrapping<T: Copy + PartialEq>(all: &[T], current: T, delta: isize) -> T {
+    let index = all
+        .iter()
+        .position(|c| *c == current)
+        .expect("current is in all");
+    let next = (index as isize + delta).rem_euclid(all.len() as isize);
+    all[next as usize]
+}
+
+/// The list row ↑ / ↓ / Home / End moves to from `current` in a list of `len` rows, or `None`
+/// for an empty list or another key. With no current row every key lands on the first row.
+pub fn stepped_row(current: Option<usize>, len: usize, key: &str) -> Option<usize> {
+    let last = len.checked_sub(1)?;
+    let Some(current) = current else {
+        return matches!(key, "up" | "down" | "home" | "end").then_some(0);
+    };
+    match key {
+        "up" => Some(current.saturating_sub(1)),
+        "down" => Some((current + 1).min(last)),
+        "home" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stepped_row_moves_within_bounds() {
+        assert_eq!(stepped_row(Some(0), 3, "up"), Some(0));
+        assert_eq!(stepped_row(Some(1), 3, "down"), Some(2));
+        assert_eq!(stepped_row(Some(2), 3, "down"), Some(2));
+        assert_eq!(stepped_row(Some(1), 3, "end"), Some(2));
+        assert_eq!(stepped_row(None, 3, "end"), Some(0));
+        assert_eq!(stepped_row(Some(0), 0, "down"), None);
+        assert_eq!(stepped_row(Some(0), 3, "x"), None);
+    }
+
+    #[test]
+    fn step_wrapping_wraps_both_ways() {
+        assert_eq!(step_wrapping(&[1, 2, 3], 3, 1), 1);
+        assert_eq!(step_wrapping(&[1, 2, 3], 1, -1), 3);
+    }
+}

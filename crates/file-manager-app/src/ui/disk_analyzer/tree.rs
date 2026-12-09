@@ -328,12 +328,7 @@ fn render_tree_rows(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             if this.register_disk_node_click(node_id, event.click_count) {
-                                if is_dir && row.has_children {
-                                    this.toggle_disk_node_expand(node_id, cx);
-                                    this.set_disk_treemap_root(node_id, cx);
-                                } else {
-                                    this.show_disk_node_in_pane(node_id, window, cx);
-                                }
+                                this.activate_disk_node(node_id, window, cx);
                             } else {
                                 this.select_disk_node(node_id, false, cx);
                             }

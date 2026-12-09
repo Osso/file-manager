@@ -13,7 +13,8 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Delete the legacy settings.json migration
 - [x] Keyboard: Trash view (↑/↓/Home/End highlight, Enter restore, Delete/Shift+Delete delete permanently; palette: Trash: Restore All / Empty Trash)
 - [x] Keyboard: transfer drawer (palette: Transfers: Pause / Resume All, Cancel All, Clear Finished)
-- [ ] Keyboard: disk analyzer (tree expand, treemap zoom, sort, filters, rescan)
+- [x] Keyboard: disk analyzer navigation (arrows, →/← expand, Enter, Backspace zoom out, Ctrl+PageUp/Down tabs, / filter; F5 rescans)
+- [ ] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
 - [ ] QuickLook video: audio playback (mute button, volume slider, M key)
 
 - [x] Ctrl+1–9 jumps to window tab N
