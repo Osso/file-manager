@@ -1,24 +1,17 @@
 use file_manager_core::{GroupBy, Location, PaneSide, ViewMode};
 use gpui_kit::{
-    AnyElement, Context, MouseButton, MouseDownEvent, NavigationDirection, Pixels, Point,
-    ScrollEvent, SharedString,
+    AnyElement, Context, Div, ElementId, MouseButton, MouseDownEvent, NavigationDirection, Point,
+    ScrollEvent, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
-        Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::Input,
-        v_flex,
+        Icon, Sizable as _, Size, StyledExt as _, h_flex, input::Input, tooltip::Tooltip, v_flex,
     },
     div,
     prelude::*,
     px,
 };
 
-use crate::theme::{
-    Palette, RADIUS_CONTROL, RADIUS_ROW, format_size, full_hit_input, path_tooltip, soft_tint,
-    solid,
-};
+use crate::theme::{Palette, format_size, full_hit_input, path_tooltip, soft_tint, solid};
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_home_view, render_trash_view,
@@ -106,10 +99,9 @@ pub fn render_pane(
         )
         .when(is_split, |el| {
             el.child(render_split_pane_header(
+                ws,
                 model.location.display_path(),
                 is_active,
-                ws.ui_px(26.),
-                p,
             ))
         })
         // Main scrollable / virtualized body
@@ -146,7 +138,8 @@ pub fn render_pane(
                 h_flex()
                     .w_full()
                     .h(ws.ui_px(28.))
-                    .px_3()
+                    .px(ws.ui_px(8.))
+                    .gap(ws.ui_px(8.))
                     .flex_shrink_0()
                     .items_center()
                     .justify_between()
@@ -167,8 +160,8 @@ pub fn render_pane(
                     .when(filter_non_empty, |inner| {
                         inner.child(
                             div()
-                                .px_1p5()
-                                .rounded(px(3.))
+                                .px(ws.ui_px(4.))
+                                .rounded(ws.radius())
                                 .bg(solid(p.bg_elevated))
                                 .border_1()
                                 .border_color(solid(p.border))
@@ -183,12 +176,8 @@ pub fn render_pane(
 }
 
 /// Slim header of a split pane: its path, with an accent line on the active pane.
-fn render_split_pane_header(
-    path: String,
-    is_active: bool,
-    height: Pixels,
-    p: Palette,
-) -> impl IntoElement {
+fn render_split_pane_header(ws: &Workspace, path: String, is_active: bool) -> impl IntoElement {
+    let p = ws.palette();
     v_flex()
         .w_full()
         .flex_shrink_0()
@@ -200,8 +189,8 @@ fn render_split_pane_header(
         .child(
             div()
                 .w_full()
-                .h(height)
-                .px_3()
+                .h(ws.ui_px(28.))
+                .px(ws.ui_px(8.))
                 .flex()
                 .items_center()
                 .overflow_hidden()
@@ -259,7 +248,7 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let is_special_view = is_special_location(&model.location);
     let filter_non_empty = !model.quick_filter.trim().is_empty();
     let editing_address = pane_ui.editing_address;
-    let bar_h = ws.ui_px(ADDRESS_BAR_HEIGHT);
+    let control_h = ws.ui_px(CONTROL_HEIGHT);
     let side_tag = side_tag(side);
 
     let full_path_str = model.location.display_path();
@@ -293,10 +282,10 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
             )
             .flex_1()
             .min_w(px(140.))
-            .h(bar_h)
+            .h(control_h)
             .px_2p5()
             .items_center()
-            .rounded(px(RADIUS_ROW))
+            .rounded(ws.radius())
             .bg(p.input_bg())
             .border_1()
             .border_color(solid(p.accent_primary))
@@ -331,11 +320,11 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
             .id((side_tag, 102usize))
             .flex_1()
             .min_w(px(140.))
-            .h(bar_h)
-            .px_1p5()
+            .h(control_h)
+            .px(ws.ui_px(2.))
             .items_center()
             .overflow_hidden()
-            .rounded(px(RADIUS_ROW))
+            .rounded(ws.radius())
             .bg(p.input_bg())
             .border_1()
             .border_color(solid(p.border))
@@ -364,7 +353,6 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                     .overflow_x_scroll()
                     .track_scroll(&pane_ui.crumb_scroll)
                     .items_center()
-                    .gap_0p5()
                     .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
                         this.unpin_pane_breadcrumbs(side);
                         cx.stop_propagation();
@@ -377,11 +365,9 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                         h_flex()
                             .flex_shrink_0()
                             .items_center()
-                            .gap_0p5()
                             .when(i > 0, |el| {
                                 el.child(
-                                    Icon::new(LucideIcon::ChevronRight)
-                                        .small()
+                                    chrome_icon(ws, LucideIcon::ChevronRight, 12.)
                                         .text_color(solid(p.text_muted)),
                                 )
                             })
@@ -394,9 +380,11 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
                                         },
                                         i,
                                     ))
-                                    .px_1p5()
-                                    .py_0p5()
-                                    .rounded(px(RADIUS_CONTROL))
+                                    .h(ws.ui_px(CONTROL_HEIGHT - 6.))
+                                    .px(ws.ui_px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(ws.radius())
                                     .cursor_pointer()
                                     .text_sm()
                                     .when(is_last, |el| el.font_semibold())
@@ -435,286 +423,236 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
             .into_any_element()
     };
 
+    let show_filter =
+        !is_special_view && (pane_ui.filter_open || filter_non_empty || ws.file_picker.is_some());
+
     v_flex()
         .w_full()
         .flex_shrink_0()
         .child(
             h_flex()
                 .w_full()
-                .h(ws.ui_px(ADDRESS_BAR_HEIGHT + 12.))
-                .px_2()
-                .gap_1p5()
+                .h(ws.ui_px(CONTROL_HEIGHT + 12.))
+                .px(ws.ui_px(8.))
+                .gap(ws.ui_px(8.))
                 .flex_shrink_0()
                 .items_center()
                 .bg(p.chrome_bg())
                 .border_b_1()
                 .border_color(p.border_cut())
-                // History & Up navigation buttons
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .gap_0p5()
-                        .child(
-                            Button::new((side_tag, 1usize))
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .disabled(!can_back)
-                                .icon(LucideIcon::ArrowLeft)
-                                .tooltip("Back (Alt+Left)")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.go_back(side, window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new((side_tag, 2usize))
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .disabled(!can_forward)
-                                .icon(LucideIcon::ArrowRight)
-                                .tooltip("Forward (Alt+Right)")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.go_forward(side, window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new((side_tag, 3usize))
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .disabled(!can_up)
-                                .icon(LucideIcon::ArrowUp)
-                                .tooltip("Up (Alt+Up)")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.go_up(side, window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new((side_tag, 4usize))
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(LucideIcon::RefreshCw)
-                                .tooltip("Refresh (F5)")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.refresh_pane(side, window, cx);
-                                })),
-                        ),
-                )
-                // Breadcrumbs / Editable Address Input
+                .child(render_history_buttons(
+                    ws,
+                    side,
+                    [can_back, can_forward, can_up],
+                    cx,
+                ))
                 .child(address_bar)
-                // Inline quick filter input (borderless inside single outer container)
                 // Hidden until `/` (always shown in the Open/Save picker) so the path bar
                 // keeps its width in narrow and split panes.
-                .when(
-                    !is_special_view
-                        && (pane_ui.filter_open || filter_non_empty || ws.file_picker.is_some()),
-                    |el| {
-                        el.child(
-                            h_flex()
-                                .w(ws.ui_px(186.))
-                                .h(bar_h)
-                                .px_2()
-                                .gap_1()
-                                .flex_shrink_0()
-                                .items_center()
-                                .rounded(px(RADIUS_ROW))
-                                .bg(p.input_bg())
-                                .border_1()
-                                .border_color(if filter_non_empty {
-                                    solid(p.accent_primary)
-                                } else {
-                                    p.border_cut()
-                                })
-                                .child(
-                                    Icon::new(LucideIcon::Search)
-                                        .xsmall()
-                                        .text_color(solid(p.text_muted)),
-                                )
-                                .child(
-                                    full_hit_input(
-                                        (side_tag, 103usize),
-                                        &pane_ui.filter_input,
-                                        Input::new(&pane_ui.filter_input)
-                                            .with_size(Size::XSmall)
-                                            .appearance(false),
-                                    )
-                                    .flex_1()
-                                    .min_w_0(),
-                                )
-                                .when(filter_non_empty, |inner| {
-                                    inner.child(
-                                        div()
-                                            .id((side_tag, 104usize))
-                                            .w(px(16.))
-                                            .h(px(16.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded(px(3.))
-                                            .cursor_pointer()
-                                            .text_color(solid(p.text_muted))
-                                            .hover(move |s| {
-                                                s.bg(solid(p.bg_hover))
-                                                    .text_color(solid(p.text_primary))
-                                            })
-                                            .on_mouse_down(
-                                                MouseButton::Left,
-                                                cx.listener(move |this, _, window, cx| {
-                                                    this.clear_pane_filter(side, window, cx);
-                                                }),
-                                            )
-                                            .child(Icon::new(LucideIcon::X).xsmall()),
-                                    )
+                .when(show_filter, |el| {
+                    el.child(render_filter_box(ws, side, filter_non_empty, cx))
+                })
+                .when(!is_special_view, |el| {
+                    let local = matches!(model.location, Location::Local(_));
+                    el.child(render_view_mode_group(ws, side, view_mode, local, cx))
+                        .child(
+                            toggle_control(ws, (side_tag, 106usize), group_by != GroupBy::None)
+                                .px(ws.ui_px(8.))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.cycle_pane_group_by(side, cx);
+                                }))
+                                .child(match group_by {
+                                    GroupBy::None => "Group",
+                                    GroupBy::Type => "Type",
+                                    GroupBy::DateModified => "Date",
                                 }),
                         )
-                    },
-                )
-                // View mode segmented buttons & Hidden files toggle
-                .when(!is_special_view, |el| {
-                    el.child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .gap_0p5()
-                            .p_0p5()
-                            .rounded(px(RADIUS_CONTROL))
-                            .bg(p.input_bg())
-                            .border_1()
-                            .border_color(p.border_cut())
-                            .when(matches!(model.location, Location::Local(_)), |el| {
-                                el.child(view_mode_btn(
-                                    side,
-                                    ViewMode::Columns,
-                                    view_mode == ViewMode::Columns,
-                                    LucideIcon::Columns2,
-                                    ws.ui_px(24.),
-                                    p,
-                                    cx,
-                                ))
-                            })
-                            .child(view_mode_btn(
-                                side,
-                                ViewMode::Details,
-                                view_mode == ViewMode::Details,
-                                LucideIcon::LayoutList,
-                                ws.ui_px(24.),
-                                p,
-                                cx,
-                            ))
-                            .child(view_mode_btn(
-                                side,
-                                ViewMode::Grid,
-                                view_mode == ViewMode::Grid,
-                                LucideIcon::LayoutGrid,
-                                ws.ui_px(24.),
-                                p,
-                                cx,
-                            ))
-                            .child(view_mode_btn(
-                                side,
-                                ViewMode::Compact,
-                                view_mode == ViewMode::Compact,
-                                LucideIcon::List,
-                                ws.ui_px(24.),
-                                p,
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .id((side_tag, 106usize))
-                            .h(ws.ui_px(26.))
-                            .px_2()
-                            .flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(RADIUS_CONTROL))
-                            .cursor_pointer()
-                            .bg(if group_by != GroupBy::None {
-                                soft_tint(p.accent_primary, 0.14)
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .border_1()
-                            .border_color(if group_by != GroupBy::None {
-                                solid(p.accent_primary)
-                            } else {
-                                p.border_cut()
-                            })
-                            .text_xs()
-                            .font_medium()
-                            .text_color(if group_by != GroupBy::None {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            })
-                            .hover(move |s| {
-                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.cycle_pane_group_by(side, cx);
-                            }))
-                            .child(match group_by {
-                                GroupBy::None => "Group",
-                                GroupBy::Type => "Type",
-                                GroupBy::DateModified => "Date",
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id((side_tag, 105usize))
-                            .w(ws.ui_px(26.))
-                            .h(ws.ui_px(26.))
-                            .flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(RADIUS_CONTROL))
-                            .cursor_pointer()
-                            .bg(if show_hidden {
-                                soft_tint(p.accent_primary, 0.14)
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .text_color(if show_hidden {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_muted)
-                            })
-                            .hover(move |s| {
-                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_hidden_for_pane(side, cx);
-                            }))
-                            .child(
-                                Icon::new(if show_hidden {
-                                    LucideIcon::Eye
-                                } else {
-                                    LucideIcon::EyeOff
-                                })
-                                .xsmall(),
-                            ),
-                    )
+                        .child(
+                            toggle_control(ws, (side_tag, 107usize), show_hidden)
+                                .w(control_h)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_hidden_for_pane(side, cx);
+                                }))
+                                .child(chrome_icon(
+                                    ws,
+                                    if show_hidden {
+                                        LucideIcon::Eye
+                                    } else {
+                                        LucideIcon::EyeOff
+                                    },
+                                    ICON_SIZE,
+                                )),
+                        )
                 }),
         )
         // Candidates of an ambiguous Tab completion in the address bar
         .when(
             editing_address && !pane_ui.address_candidates.is_empty(),
-            |el| el.child(render_address_candidates(&pane_ui.address_candidates, p)),
+            |el| el.child(render_address_candidates(ws, &pane_ui.address_candidates)),
         )
         .into_any_element()
 }
 
+/// Back, forward, up and refresh buttons.
+fn render_history_buttons(
+    ws: &Workspace,
+    side: PaneSide,
+    enabled: [bool; 3],
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let tag = side_tag(side);
+    let [can_back, can_forward, can_up] = enabled;
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(ws.ui_px(2.))
+        .child(icon_button(
+            ws,
+            (tag, 1usize),
+            LucideIcon::ArrowLeft,
+            "Back (Alt+Left)",
+            can_back,
+            move |this, window, cx| this.go_back(side, window, cx),
+            cx,
+        ))
+        .child(icon_button(
+            ws,
+            (tag, 2usize),
+            LucideIcon::ArrowRight,
+            "Forward (Alt+Right)",
+            can_forward,
+            move |this, window, cx| this.go_forward(side, window, cx),
+            cx,
+        ))
+        .child(icon_button(
+            ws,
+            (tag, 3usize),
+            LucideIcon::ArrowUp,
+            "Up (Alt+Up)",
+            can_up,
+            move |this, window, cx| this.go_up(side, window, cx),
+            cx,
+        ))
+        .child(icon_button(
+            ws,
+            (tag, 4usize),
+            LucideIcon::RefreshCw,
+            "Refresh (F5)",
+            true,
+            move |this, window, cx| this.refresh_pane(side, window, cx),
+            cx,
+        ))
+}
+
+/// Quick filter box: search icon, input and a clear button while it holds text.
+fn render_filter_box(
+    ws: &Workspace,
+    side: PaneSide,
+    filter_non_empty: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let tag = side_tag(side);
+    let Some(tab) = ws.active_tab() else {
+        return div().into_any_element();
+    };
+    let pane_ui = tab.pane_ui(side);
+    h_flex()
+        .w(ws.ui_px(186.))
+        .h(ws.ui_px(CONTROL_HEIGHT))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(4.))
+        .flex_shrink_0()
+        .items_center()
+        .rounded(ws.radius())
+        .bg(p.input_bg())
+        .border_1()
+        .border_color(if filter_non_empty {
+            solid(p.accent_primary)
+        } else {
+            p.border_cut()
+        })
+        .child(chrome_icon(ws, LucideIcon::Search, ICON_SIZE).text_color(solid(p.text_muted)))
+        .child(
+            full_hit_input(
+                (tag, 103usize),
+                &pane_ui.filter_input,
+                Input::new(&pane_ui.filter_input)
+                    .with_size(Size::XSmall)
+                    .appearance(false),
+            )
+            .flex_1()
+            .min_w_0(),
+        )
+        .when(filter_non_empty, |inner| {
+            inner.child(
+                div()
+                    .id((tag, 104usize))
+                    .size(ws.ui_px(CONTROL_HEIGHT - 16.))
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .rounded(ws.radius())
+                    .cursor_pointer()
+                    .text_color(solid(p.text_muted))
+                    .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.clear_pane_filter(side, window, cx);
+                        }),
+                    )
+                    .child(chrome_icon(ws, LucideIcon::X, 12.)),
+            )
+        })
+        .into_any_element()
+}
+
+/// Outlined segmented group of the view mode buttons; Columns only for local folders.
+fn render_view_mode_group(
+    ws: &Workspace,
+    side: PaneSide,
+    current: ViewMode,
+    local: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let modes = [
+        (ViewMode::Columns, LucideIcon::Columns2),
+        (ViewMode::Details, LucideIcon::LayoutList),
+        (ViewMode::Grid, LucideIcon::LayoutGrid),
+        (ViewMode::Compact, LucideIcon::List),
+    ];
+    h_flex()
+        .flex_shrink_0()
+        .h(ws.ui_px(CONTROL_HEIGHT))
+        .p(ws.ui_px(2.))
+        .gap(ws.ui_px(2.))
+        .items_center()
+        .rounded(ws.radius())
+        .border_1()
+        .border_color(p.border_cut())
+        .children(
+            modes
+                .into_iter()
+                .filter(|(mode, _)| local || *mode != ViewMode::Columns)
+                .map(|(mode, icon)| {
+                    view_mode_btn(ws, side, mode, mode == current, icon, cx).into_any_element()
+                })
+                .collect::<Vec<_>>(),
+        )
+}
+
 fn view_mode_btn(
+    ws: &Workspace,
     side: PaneSide,
     mode: ViewMode,
     active: bool,
     icon: LucideIcon,
-    size: Pixels,
-    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let p = ws.palette();
     let id = match (side, mode) {
         (PaneSide::Left, ViewMode::Columns) => "vm-l-columns",
         (PaneSide::Right, ViewMode::Columns) => "vm-r-columns",
@@ -725,52 +663,112 @@ fn view_mode_btn(
         (PaneSide::Right, ViewMode::Grid) => "vm-r-grid",
         (PaneSide::Right, ViewMode::Compact) => "vm-r-compact",
     };
+    // Fills the group's height inside its inset and border; square.
+    let size = ws.ui_px(CONTROL_HEIGHT - 6.);
 
     div()
         .id(id)
-        .w(size)
-        .h(size - px(2.))
+        .size(size)
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.))
+        .rounded(ws.radius())
         .cursor_pointer()
-        .bg(if active {
-            soft_tint(p.accent_primary, 0.16)
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .text_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.text_muted)
-        })
-        .hover(move |s| {
+        .map(|el| {
             if active {
-                s
+                el.bg(soft_tint(p.accent_primary, 0.16))
+                    .text_color(solid(p.accent_primary))
             } else {
-                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                el.text_color(solid(p.text_secondary))
+                    .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
             }
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.set_pane_view_mode(side, mode, cx);
         }))
-        .child(Icon::new(icon).xsmall())
+        .child(chrome_icon(ws, icon, ICON_SIZE))
 }
 
-/// Height of the address bar and the filter box; the navigation strip adds 12 px.
-const ADDRESS_BAR_HEIGHT: f32 = 36.;
+/// Height of every toolbar and title bar control; the bars add 12 px.
+pub(crate) const CONTROL_HEIGHT: f32 = 30.;
+/// Size of the toolbar and title bar icons.
+pub(crate) const ICON_SIZE: f32 = 16.;
+
+pub(crate) fn chrome_icon(ws: &Workspace, icon: impl Into<Icon>, base: f32) -> Icon {
+    Icon::new(icon).with_size(Size::Size(ws.ui_px(base)))
+}
+
+/// Square borderless icon button; a disabled one is dimmed and ignores clicks.
+pub(crate) fn icon_button(
+    ws: &Workspace,
+    id: impl Into<ElementId>,
+    icon: impl Into<Icon>,
+    tooltip: &'static str,
+    enabled: bool,
+    on_click: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let p = ws.palette();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .size(ws.ui_px(CONTROL_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(ws.radius())
+        .text_color(solid(p.text_secondary))
+        .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+        .map(|el| {
+            if !enabled {
+                return el.opacity(0.4);
+            }
+            el.cursor_pointer()
+                .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
+                .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
+        })
+        .child(chrome_icon(ws, icon, ICON_SIZE))
+}
+
+/// Outlined toggle, accent-tinted while `active`; the caller sets width, content and click.
+fn toggle_control(ws: &Workspace, id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
+    let p = ws.palette();
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .h(ws.ui_px(CONTROL_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .border_1()
+        .text_xs()
+        .font_medium()
+        .map(|el| {
+            if active {
+                return el
+                    .bg(soft_tint(p.accent_primary, 0.14))
+                    .border_color(solid(p.accent_primary))
+                    .text_color(solid(p.accent_primary));
+            }
+            el.border_color(p.border_cut())
+                .text_color(solid(p.text_secondary))
+                .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
+        })
+}
 
 /// Shell-style candidate list shown after Tab when several directories match.
-fn render_address_candidates(candidates: &[String], p: Palette) -> impl IntoElement + use<> {
+fn render_address_candidates(ws: &Workspace, candidates: &[String]) -> impl IntoElement + use<> {
+    let p = ws.palette();
     h_flex()
         .w_full()
         .flex_wrap()
         .flex_shrink_0()
-        .px_3()
-        .py_1p5()
-        .gap_x_4()
-        .gap_y_1()
+        .px(ws.ui_px(8.))
+        .py(ws.ui_px(4.))
+        .gap_x(ws.ui_px(16.))
+        .gap_y(ws.ui_px(2.))
         .bg(p.chrome_bg())
         .border_b_1()
         .border_color(p.border_cut())

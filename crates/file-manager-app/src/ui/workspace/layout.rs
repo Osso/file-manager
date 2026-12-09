@@ -36,6 +36,19 @@ impl Workspace {
         px((base * self.ui_scale_factor()).round())
     }
 
+    /// Corner radius of controls and rows: the theme `radius`, scaled by the interface size.
+    #[inline]
+    pub fn radius(&self) -> Pixels {
+        self.ui_px(f32::from(self.settings.radius))
+    }
+
+    /// Corner radius of panels, popovers, cards and modals: the theme `row_radius`, scaled by
+    /// the interface size.
+    #[inline]
+    pub fn radius_lg(&self) -> Pixels {
+        self.ui_px(f32::from(self.settings.row_radius))
+    }
+
     /// Scaled Details row height in logical pixels (matches `views.rs` & marquee hit-testing).
     #[inline]
     pub fn details_row_height(&self) -> f32 {
