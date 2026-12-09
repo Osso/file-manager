@@ -4,10 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use file_manager_core::{FileEntry, SearchScope};
+use file_manager_core::{FileEntry, SearchScope, SizeUnit};
 use gpui_kit::{
-    Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, SharedString,
-    UniformListScrollHandle,
+    Context, Div, Entity, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, RenderImage,
+    SharedString, Stateful, UniformListScrollHandle,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _,
@@ -385,149 +385,163 @@ fn render_search_result_rows(
         .into_iter()
         .zip(sys_icons)
         .map(|((idx, entry, selected), sys_icon)| {
-            let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-            let name: SharedString = entry.name.clone().into();
-            let parent_dir: SharedString = entry
-                .location
-                .as_local_path()
-                .and_then(|path| path.parent())
-                .map(|par| par.display().to_string())
-                .unwrap_or_default()
-                .into();
-            let size_label: SharedString = match entry.size {
-                Some(bytes) => format_size(bytes, unit).into(),
-                None => "Folder".into(),
-            };
-            let mod_label: SharedString = format_timestamp(entry.modified_secs).into();
-            let loc_open = entry.location.clone();
-            let is_dir = entry.is_dir();
-            let reveal_path = entry
-                .location
-                .as_local_path()
-                .map(|path| path.to_path_buf());
-            let row_icon = if let Some(render_img) = sys_icon {
-                div()
+            render_search_result_row(idx, &entry, selected, sys_icon, unit, p, cx)
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// One hit: icon, name over parent folder, size over date, and a reveal-in-pane button.
+/// Double-click opens it.
+fn render_search_result_row(
+    idx: usize,
+    entry: &FileEntry,
+    selected: bool,
+    sys_icon: Option<Arc<RenderImage>>,
+    unit: SizeUnit,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+    let name: SharedString = entry.name.clone().into();
+    let parent_dir: SharedString = entry
+        .location
+        .as_local_path()
+        .and_then(|path| path.parent())
+        .map(|par| par.display().to_string())
+        .unwrap_or_default()
+        .into();
+    let size_label: SharedString = match entry.size {
+        Some(bytes) => format_size(bytes, unit).into(),
+        None => "Folder".into(),
+    };
+    let mod_label: SharedString = format_timestamp(entry.modified_secs).into();
+    let loc_open = entry.location.clone();
+    let is_dir = entry.is_dir();
+    let reveal_path = entry
+        .location
+        .as_local_path()
+        .map(|path| path.to_path_buf());
+    let row_icon = if let Some(render_img) = sys_icon {
+        div()
+            .w(px(16.))
+            .h(px(16.))
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .child(
+                img(render_img)
                     .w(px(16.))
                     .h(px(16.))
+                    .object_fit(ObjectFit::Contain),
+            )
+            .into_any_element()
+    } else {
+        Icon::new(icon)
+            .small()
+            .text_color(solid(icon_hex))
+            .into_any_element()
+    };
+
+    h_flex()
+        .id(("gs-row", idx))
+        .w_full()
+        .h(px(50.))
+        .px_3()
+        .gap_2p5()
+        .items_center()
+        .cursor_pointer()
+        .bg(if selected {
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+        } else {
+            solid(p.bg_base)
+        })
+        .border_b_1()
+        .border_color(if selected {
+            solid(p.accent_primary)
+        } else {
+            solid(p.border_subtle)
+        })
+        .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                if let Some(gs) = this.global_search.as_mut() {
+                    gs.selected_idx = idx;
+                }
+                if ev.click_count >= 2 && !ev.modifiers.shift && !ev.modifiers.control {
+                    this.close_global_search(window, cx);
+                    this.open_location_or_file(loc_open.clone(), is_dir, window, cx);
+                } else {
+                    cx.notify();
+                }
+            }),
+        )
+        .child(row_icon)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(solid(p.text_primary))
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(solid(p.text_muted))
+                        .child(parent_dir),
+                ),
+        )
+        .child(
+            v_flex()
+                .flex_shrink_0()
+                .items_end()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(solid(p.text_secondary))
+                        .child(size_label),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(solid(p.text_muted))
+                        .child(mod_label),
+                ),
+        )
+        .when_some(reveal_path, |el, path| {
+            el.child(
+                div()
+                    .id(("gs-reveal", idx))
+                    .w(px(24.))
+                    .h(px(24.))
                     .flex()
                     .flex_shrink_0()
                     .items_center()
                     .justify_center()
-                    .child(
-                        img(render_img)
-                            .w(px(16.))
-                            .h(px(16.))
-                            .object_fit(ObjectFit::Contain),
+                    .rounded(cx.theme().radius)
+                    .text_color(solid(p.text_muted))
+                    .hover(move |s| {
+                        s.bg(solid(p.bg_elevated))
+                            .text_color(solid(p.accent_primary))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                            window.prevent_default();
+                            this.reveal_search_hit_in_pane(&path, window, cx);
+                        }),
                     )
-                    .into_any_element()
-            } else {
-                Icon::new(icon)
-                    .small()
-                    .text_color(solid(icon_hex))
-                    .into_any_element()
-            };
-
-            h_flex()
-                .id(("gs-row", idx))
-                .w_full()
-                .h(px(50.))
-                .px_3()
-                .gap_2p5()
-                .items_center()
-                .cursor_pointer()
-                .bg(if selected {
-                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-                } else {
-                    solid(p.bg_base)
-                })
-                .border_b_1()
-                .border_color(if selected {
-                    solid(p.accent_primary)
-                } else {
-                    solid(p.border_subtle)
-                })
-                .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        if let Some(gs) = this.global_search.as_mut() {
-                            gs.selected_idx = idx;
-                        }
-                        if ev.click_count >= 2 && !ev.modifiers.shift && !ev.modifiers.control {
-                            this.close_global_search(window, cx);
-                            this.open_location_or_file(loc_open.clone(), is_dir, window, cx);
-                        } else {
-                            cx.notify();
-                        }
-                    }),
-                )
-                .child(row_icon)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child(name),
-                        )
-                        .child(
-                            div()
-                                .truncate()
-                                .text_size(px(12.))
-                                .text_color(solid(p.text_muted))
-                                .child(parent_dir),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .flex_shrink_0()
-                        .items_end()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_size(px(13.))
-                                .text_color(solid(p.text_secondary))
-                                .child(size_label),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(solid(p.text_muted))
-                                .child(mod_label),
-                        ),
-                )
-                .when_some(reveal_path, |el, path| {
-                    el.child(
-                        div()
-                            .id(("gs-reveal", idx))
-                            .w(px(24.))
-                            .h(px(24.))
-                            .flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .justify_center()
-                            .rounded(cx.theme().radius)
-                            .text_color(solid(p.text_muted))
-                            .hover(move |s| {
-                                s.bg(solid(p.bg_elevated))
-                                    .text_color(solid(p.accent_primary))
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    window.prevent_default();
-                                    this.reveal_search_hit_in_pane(&path, window, cx);
-                                }),
-                            )
-                            .child(Icon::new(LucideIcon::FolderOpen).xsmall()),
-                    )
-                })
-                .into_any_element()
+                    .child(Icon::new(LucideIcon::FolderOpen).xsmall()),
+            )
         })
-        .collect()
 }
