@@ -39,15 +39,15 @@ pub fn load_preview_blocking(
         .unwrap_or_default();
 
     // 1. Direct local raster image decoding for crisp full-resolution preview (and animated GIF/WebP).
-    if is_raster_extension(&ext)
-        && let Some((image, orig_width, orig_height, frame_count)) =
-            decode_local_image(&path, RASTER_PREVIEW_MAX_DIM)
-    {
-        return PreviewPayload::Image {
-            image,
-            orig_width,
-            orig_height,
-            frame_count,
+    if is_raster_extension(&ext) {
+        return match decode_local_image(&path, RASTER_PREVIEW_MAX_DIM) {
+            Ok((image, orig_width, orig_height, frame_count)) => PreviewPayload::Image {
+                image,
+                orig_width,
+                orig_height,
+                frame_count,
+            },
+            Err(reason) => PreviewPayload::Unsupported { reason },
         };
     }
 
@@ -184,7 +184,7 @@ fn load_archive_image(archive_path: &Path, inner_path: &str, ext: &str) -> Optio
         inner_path,
         ARCHIVE_DOCUMENT_MAX_BYTES,
     ) {
-        Ok((bytes, false)) => decode_archive_image(&bytes, ext),
+        Ok((bytes, false)) => Some(decode_archive_image(&bytes, ext)),
         Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
             Some(PreviewPayload::Unsupported { reason: err })
         }
@@ -192,7 +192,7 @@ fn load_archive_image(archive_path: &Path, inner_path: &str, ext: &str) -> Optio
     }
 }
 
-fn decode_archive_image(bytes: &[u8], ext: &str) -> Option<PreviewPayload> {
+fn decode_archive_image(bytes: &[u8], ext: &str) -> PreviewPayload {
     let animated = match ext {
         "gif" => decode_animated_gif_bytes(bytes, MAX_ANIMATED_DIM),
         "webp" => decode_animated_webp_bytes(bytes, MAX_ANIMATED_DIM),
@@ -200,14 +200,21 @@ fn decode_archive_image(bytes: &[u8], ext: &str) -> Option<PreviewPayload> {
     };
     let (image, orig_width, orig_height, frame_count) = match animated {
         Some(result) => result,
-        None => render_static_image(image::load_from_memory(bytes).ok()?, RASTER_PREVIEW_MAX_DIM),
+        None => match image::load_from_memory(bytes) {
+            Ok(image) => render_static_image(image, RASTER_PREVIEW_MAX_DIM),
+            Err(e) => {
+                return PreviewPayload::Unsupported {
+                    reason: format!("Cannot decode image: {e}"),
+                };
+            }
+        },
     };
-    Some(PreviewPayload::Image {
+    PreviewPayload::Image {
         image,
         orig_width,
         orig_height,
         frame_count,
-    })
+    }
 }
 
 fn load_archive_pdf(archive_path: &Path, inner_path: &str) -> Option<PreviewPayload> {

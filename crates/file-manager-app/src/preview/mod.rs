@@ -147,6 +147,37 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_png_previews_as_its_decode_error() {
+        let root = std::env::temp_dir().join(format!("fm_bad_png_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(RgbaImage::new(8, 8))
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        png.truncate(png.len() / 2);
+        let path = root.join("photo.png");
+        std::fs::write(&path, &png).unwrap();
+        let zip = root.join("photos.zip");
+        file_manager_vfs::archive::compress_to_zip(std::slice::from_ref(&path), &zip).unwrap();
+        let palette =
+            crate::theme::resolve_palette(ThemePreset::FilesDark, AccentPreset::FilesBlue, true);
+
+        let err = decode_local_image(&path, 64).err().unwrap();
+        assert!(err.starts_with("Cannot decode image: "), "{err}");
+        let payload = load_archive_entry_preview_blocking(
+            zip,
+            "photo.png".to_string(),
+            FileKind::Image,
+            palette,
+        );
+        let PreviewPayload::Unsupported { reason } = payload else {
+            panic!("the damaged archive image was not reported");
+        };
+        assert!(reason.starts_with("Cannot decode image: "), "{reason}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn decodes_multi_frame_gif_with_preserved_animation_frames() {
         let mut encoded = Vec::new();
         {

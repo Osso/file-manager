@@ -104,11 +104,10 @@ fn decode_animation_frames(
 pub fn decode_local_image(
     path: &Path,
     max_dim: u32,
-) -> Option<(Arc<RenderImage>, u32, u32, usize)> {
+) -> Result<(Arc<RenderImage>, u32, u32, usize), String> {
     let reader = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| format!("Cannot read image: {e}"))?;
     let format = reader.format();
 
     // Decode animated GIF / WebP with all frames preserved so GPUI animates them natively.
@@ -125,11 +124,14 @@ pub fn decode_local_image(
             _ => None,
         };
         if let Some(result) = animated {
-            return Some(result);
+            return Ok(result);
         }
     }
 
-    Some(render_static_image(reader.decode().ok()?, max_dim))
+    let image = reader
+        .decode()
+        .map_err(|e| format!("Cannot decode image: {e}"))?;
+    Ok(render_static_image(image, max_dim))
 }
 
 pub(super) fn render_static_image(
