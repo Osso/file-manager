@@ -173,6 +173,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Conflict dialog keys: O overwrite, S skip, K keep both, A toggle "apply to all".
+    /// Escape cancels through `CancelOrDismiss`; Enter is deliberately unbound so no single
+    /// stray key overwrites a file.
+    pub(super) fn handle_conflict_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let mods = ev.keystroke.modifiers;
+        if mods.control || mods.alt || mods.platform {
+            return;
+        }
+        let resolution = match ev.keystroke.key.as_str() {
+            "o" => ConflictResolution::Overwrite,
+            "s" => ConflictResolution::Skip,
+            "k" => ConflictResolution::KeepBoth,
+            "a" => return self.toggle_conflict_apply_all(cx),
+            _ => return,
+        };
+        self.resolve_active_conflict(resolution, cx);
+    }
+
     pub fn toggle_conflict_apply_all(&mut self, cx: &mut Context<Self>) {
         self.conflict_apply_to_all = !self.conflict_apply_to_all;
         cx.notify();

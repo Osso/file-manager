@@ -385,7 +385,15 @@ pub fn render_conflict_modal(
                         .child(
                             h_flex()
                                 .pt_1()
+                                .items_center()
                                 .justify_end()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_size(px(12.))
+                                        .text_color(solid(p.text_muted))
+                                        .child("O / S / K  •  A all  •  Esc"),
+                                )
                                 .gap_2()
                                 .child(
                                     Button::new("cfl-cancel")

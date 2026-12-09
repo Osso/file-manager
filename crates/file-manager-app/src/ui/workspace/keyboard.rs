@@ -16,6 +16,10 @@ impl Workspace {
             self.handle_favorites_key(ev, window, cx);
             return;
         }
+        if !self.conflict_queue.is_empty() {
+            self.handle_conflict_key(ev, cx);
+            return;
+        }
         if self.is_modal_blocking() {
             return;
         }

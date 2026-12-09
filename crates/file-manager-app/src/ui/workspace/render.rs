@@ -221,6 +221,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
                 if this.context_menu.is_some() {
                     this.dismiss_context_menu(cx);
+                } else if !this.conflict_queue.is_empty() {
+                    this.resolve_active_conflict(ConflictResolution::Cancel, cx);
                 } else if this.disk_analyzer.confirm_trash.is_some() {
                     this.cancel_trash_disk_node(cx);
                 } else if this.command_palette.is_some() {
