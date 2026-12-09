@@ -44,13 +44,7 @@ impl Workspace {
         let sort = pane.sort;
 
         if matches!(location, Location::DiskAnalyzer | Location::Trash) {
-            pane.entries.clear();
-            pane.filtered_indices.clear();
-            pane.details_rows.clear();
-            pane.selection.clear();
-            pane.selected_bytes = 0;
-            pane.loading = false;
-            pane.error = None;
+            pane.clear_listing(None);
             if location == Location::Trash {
                 self.refresh_trash_items(cx);
             } else {

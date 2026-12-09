@@ -249,6 +249,18 @@ impl PaneModel {
         }
     }
 
+    /// Empties the listing and selection and stops loading, e.g. after a load error or for a
+    /// view without entries.
+    pub fn clear_listing(&mut self, error: Option<String>) {
+        self.entries.clear();
+        self.filtered_indices.clear();
+        self.details_rows.clear();
+        self.selection.clear();
+        self.selected_bytes = 0;
+        self.loading = false;
+        self.error = error;
+    }
+
     fn clear_entries_if_search_target(&mut self) {
         if matches!(self.location, Location::Search { .. }) {
             self.entries.clear();
@@ -740,6 +752,34 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
+    #[test]
+    fn clear_listing_drops_details_rows_and_selection() {
+        let dir = std::env::temp_dir().join("clear-listing");
+        let mut pane = PaneModel::new(Location::local(&dir), ViewMode::Details, false);
+        pane.set_presorted_entries(vec![FileEntry {
+            name: "a.txt".into(),
+            extension: "txt".into(),
+            location: Location::local(dir.join("a.txt")),
+            size: Some(5),
+            modified_secs: 0,
+            created_secs: 0,
+            flags: crate::entry::EntryFlags::empty(),
+            kind: FileKind::Document,
+            type_label: "Text".into(),
+        }]);
+        pane.selection.select_only(0);
+        pane.recompute_selection_bytes();
+        assert!(!pane.details_rows.is_empty());
+
+        pane.clear_listing(Some("Permission denied".into()));
+
+        assert!(pane.details_rows.is_empty());
+        assert!(pane.filtered_indices.is_empty());
+        assert!(pane.primary_selected_entry().is_none());
+        assert_eq!(pane.selected_bytes, 0);
+        assert_eq!(pane.error.as_deref(), Some("Permission denied"));
+    }
+
     #[test]
     fn go_up_selects_the_exact_case_child_in_every_view() {
         let parent = std::env::temp_dir().join("columns-navigation");

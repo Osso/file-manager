@@ -180,7 +180,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut uncached_folders: Vec<PathBuf> = Vec::new();
+        let mut uncached_folders = Vec::new();
         let mut archive_password_needed: Option<PathBuf> = None;
         let calc_folders = self.settings.calculate_folder_sizes;
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
@@ -193,19 +193,8 @@ impl Workspace {
                 Ok(mut entries) => {
                     let mut patched_cached_sizes = false;
                     if calc_folders && is_local_dir {
-                        for entry in &mut entries {
-                            if entry.is_dir()
-                                && entry.size.is_none()
-                                && let Some(local) = entry.location.as_local_path()
-                            {
-                                if let Some(&cached) = self.folder_size_cache.get(local) {
-                                    entry.size = Some(cached);
-                                    patched_cached_sizes = true;
-                                } else {
-                                    uncached_folders.push(local.to_path_buf());
-                                }
-                            }
-                        }
+                        (patched_cached_sizes, uncached_folders) =
+                            apply_cached_folder_sizes(&mut entries, &self.folder_size_cache);
                     }
                     let had_pending = pane.pending_select_name.is_some();
                     if pane.sort == sort
@@ -223,19 +212,15 @@ impl Workspace {
                     }
                 }
                 Err(err) => {
-                    pane.loading = false;
-                    pane.entries.clear();
-                    pane.filtered_indices.clear();
-                    pane.selection.clear();
-                    pane.selected_bytes = 0;
-                    if is_archive_password_error(&err)
+                    let message = if is_archive_password_error(&err)
                         && let Location::Archive { archive_path, .. } = &pane.location
                     {
                         archive_password_needed = Some(archive_path.clone());
-                        pane.error = Some(strip_archive_password_prefix(&err).to_string());
+                        strip_archive_password_prefix(&err).to_string()
                     } else {
-                        pane.error = Some(err);
-                    }
+                        err
+                    };
+                    pane.clear_listing(Some(message));
                 }
             }
             self.sync_preview_for_selection(cx);
@@ -769,4 +754,30 @@ impl Workspace {
         }
         cx.notify();
     }
+}
+
+/// Fills unknown local folder sizes from `cache`. Returns whether any size was filled and the
+/// folders that still need measuring.
+fn apply_cached_folder_sizes(
+    entries: &mut [FileEntry],
+    cache: &HashMap<PathBuf, u64>,
+) -> (bool, Vec<PathBuf>) {
+    let mut patched = false;
+    let mut uncached = Vec::new();
+    for entry in entries
+        .iter_mut()
+        .filter(|e| e.is_dir() && e.size.is_none())
+    {
+        let Some(local) = entry.location.as_local_path() else {
+            continue;
+        };
+        match cache.get(local) {
+            Some(&cached) => {
+                entry.size = Some(cached);
+                patched = true;
+            }
+            None => uncached.push(local.to_path_buf()),
+        }
+    }
+    (patched, uncached)
 }
