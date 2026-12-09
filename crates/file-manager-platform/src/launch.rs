@@ -3,65 +3,6 @@ use std::process::{Command, Stdio};
 
 /// Opens a file or folder with the OS default handler (safe to invoke from background threads).
 pub fn open_item(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::Win32::System::Com::{
-            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
-        };
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        let com_inited = unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok()
-        };
-        struct ComGuard(bool);
-        impl Drop for ComGuard {
-            fn drop(&mut self) {
-                if self.0 {
-                    unsafe {
-                        CoUninitialize();
-                    }
-                }
-            }
-        }
-        let _com_guard = ComGuard(com_inited);
-
-        let verb: Vec<u16> = "open\0".encode_utf16().collect();
-        let file: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let working_dir: Option<Vec<u16>> = path.parent().map(|p| {
-            p.as_os_str()
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect()
-        });
-
-        let rc = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                working_dir
-                    .as_ref()
-                    .map_or(std::ptr::null(), |v| v.as_ptr()),
-                SW_SHOWNORMAL,
-            )
-        } as isize;
-
-        if rc <= 32 {
-            Err(format!(
-                "Failed to open \"{}\" (ShellExecute code {rc}).",
-                path.display()
-            ))
-        } else {
-            Ok(())
-        }
-    }
     #[cfg(target_os = "macos")]
     {
         Command::new("open")
@@ -162,105 +103,8 @@ pub fn format_wt_dir_args(dir: &Path) -> String {
 /// processes run under the normal non-elevated desktop user token and user environment even when
 /// File Manager itself was launched elevated.
 pub fn spawn_as_desktop_user(file: &str, args: &str, working_dir: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use windows::Win32::System::Com::{
-            CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-            CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch, IServiceProvider,
-        };
-        use windows::Win32::UI::Shell::{
-            CSIDL_DESKTOP, IShellBrowser, IShellDispatch2, IShellFolderViewDual, IShellView,
-            IShellWindows, SID_STopLevelBrowser, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH,
-            ShellWindows,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        use windows_core::{BSTR, Interface, VARIANT};
-
-        let com_inited = unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok()
-        };
-        struct ComGuard(bool);
-        impl Drop for ComGuard {
-            fn drop(&mut self) {
-                if self.0 {
-                    unsafe {
-                        CoUninitialize();
-                    }
-                }
-            }
-        }
-        let _com_guard = ComGuard(com_inited);
-
-        let shell_windows: IShellWindows =
-            unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) }
-                .map_err(|e| format!("Failed connecting to Windows Shell desktop: {e}"))?;
-        let loc = VARIANT::from(CSIDL_DESKTOP as i32);
-        let empty = VARIANT::default();
-        let mut hwnd = 0i32;
-        let desktop_disp: IDispatch = unsafe {
-            shell_windows.FindWindowSW(&loc, &empty, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)
-        }
-        .map_err(|e| format!("Failed locating desktop shell window: {e}"))?;
-
-        let service_provider: IServiceProvider = desktop_disp
-            .cast()
-            .map_err(|e| format!("Failed querying IServiceProvider: {e}"))?;
-        let browser: IShellBrowser =
-            unsafe { service_provider.QueryService(&SID_STopLevelBrowser) }
-                .map_err(|e| format!("Failed querying desktop IShellBrowser: {e}"))?;
-        let view: IShellView = unsafe { browser.QueryActiveShellView() }
-            .map_err(|e| format!("Failed querying active desktop IShellView: {e}"))?;
-        let bg_disp: IDispatch = unsafe { view.GetItemObject(SVGIO_BACKGROUND) }
-            .map_err(|e| format!("Failed obtaining desktop background object: {e}"))?;
-        let folder_view: IShellFolderViewDual = bg_disp
-            .cast()
-            .map_err(|e| format!("Failed querying IShellFolderViewDual: {e}"))?;
-        let app_disp: IDispatch = unsafe { folder_view.Application() }
-            .map_err(|e| format!("Failed obtaining Shell application object: {e}"))?;
-        let dispatch: IShellDispatch2 = app_disp
-            .cast()
-            .map_err(|e| format!("Failed querying IShellDispatch2: {e}"))?;
-
-        let clean_dir = normalize_terminal_dir(working_dir);
-        let dir_str = clean_dir.to_string_lossy().into_owned();
-        unsafe {
-            dispatch.ShellExecute(
-                &BSTR::from(file),
-                &VARIANT::from(BSTR::from(args)),
-                &VARIANT::from(BSTR::from(dir_str)),
-                &VARIANT::from(BSTR::from("open")),
-                &VARIANT::from(SW_SHOWNORMAL.0),
-            )
-        }
-        .map_err(|e| format!("Desktop shell failed launching \"{file}\": {e}"))?;
-        Ok(())
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (file, args, working_dir);
-        Err("Desktop shell launch is only supported on Windows.".to_string())
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn windows_terminal_available() -> bool {
-    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-        let alias = PathBuf::from(local_app_data)
-            .join("Microsoft")
-            .join("WindowsApps")
-            .join("wt.exe");
-        if alias.exists() {
-            return true;
-        }
-    }
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            if dir.join("wt.exe").exists() {
-                return true;
-            }
-        }
-    }
-    false
+    let _ = (file, args, working_dir);
+    Err("Desktop shell launch is only supported on Windows.".to_string())
 }
 
 /// Opens a native terminal in `path` (or its parent directory if `path` is a file).
@@ -268,136 +112,61 @@ fn windows_terminal_available() -> bool {
 pub fn open_terminal_here(path: &Path, preferred_cmd: &str) -> Result<(), String> {
     let dir = normalize_terminal_dir(path);
 
-    #[cfg(target_os = "windows")]
+    let preferred = preferred_cmd.trim();
+    let env_term = std::env::var("TERMINAL").ok();
+    let mut candidates: Vec<String> = Vec::new();
+    if !preferred.is_empty()
+        && !preferred.eq_ignore_ascii_case("wt.exe")
+        && !preferred.eq_ignore_ascii_case("wt")
     {
-        let preferred = preferred_cmd.trim();
-        let wants_wt = preferred.is_empty()
-            || preferred.eq_ignore_ascii_case("wt.exe")
-            || preferred.eq_ignore_ascii_case("wt");
-        let elevated = crate::elevation::is_elevated();
+        candidates.push(preferred.to_string());
+    }
+    if let Some(term) = env_term.filter(|s| !s.trim().is_empty()) {
+        candidates.push(term.trim().to_string());
+    }
+    for fallback in [
+        "xdg-terminal-exec",
+        "ghostty",
+        "kitty",
+        "alacritty",
+        "wezterm",
+        "konsole",
+        "gnome-terminal",
+        "xfce4-terminal",
+        "foot",
+        "tilix",
+        "x-terminal-emulator",
+        "xterm",
+    ] {
+        candidates.push(fallback.to_string());
+    }
 
-        if wants_wt && windows_terminal_available() {
-            if elevated {
-                let wt_args = format_wt_dir_args(&dir);
-                if spawn_as_desktop_user("wt.exe", &wt_args, &dir).is_ok() {
-                    return Ok(());
-                }
+    for bin in candidates {
+        let mut cmd = Command::new(&bin);
+        match bin.as_str() {
+            "wezterm" => {
+                cmd.arg("start").arg("--cwd").arg(&dir);
             }
-            if Command::new("wt.exe")
-                .arg("-d")
-                .arg(&dir)
-                .current_dir(&dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .is_ok()
-            {
-                return Ok(());
+            "konsole" => {
+                cmd.arg("--workdir").arg(&dir);
+            }
+            "alacritty" | "kitty" | "ghostty" | "foot" | "gnome-terminal" | "xfce4-terminal"
+            | "tilix" => {
+                cmd.arg("--working-directory").arg(&dir);
+            }
+            _ => {
+                cmd.current_dir(&dir);
             }
         }
-
-        if !preferred.is_empty() && !wants_wt {
-            if elevated && spawn_as_desktop_user(preferred, "", &dir).is_ok() {
-                return Ok(());
-            }
-            if Command::new(preferred)
-                .current_dir(&dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .is_ok()
-            {
-                return Ok(());
-            }
-        }
-
-        let escaped = dir.to_string_lossy().replace('\'', "''");
-        let ps_args = format!("-NoExit -Command \"Set-Location -LiteralPath '{escaped}'\"");
-        if elevated && spawn_as_desktop_user("powershell.exe", &ps_args, &dir).is_ok() {
-            return Ok(());
-        }
-        Command::new("powershell.exe")
-            .arg("-NoExit")
-            .arg("-Command")
-            .arg(format!("Set-Location -LiteralPath '{escaped}'"))
-            .current_dir(&dir)
+        cmd.current_dir(&dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to launch terminal: {e}"))
+            .stderr(Stdio::null());
+        if cmd.spawn().is_ok() {
+            return Ok(());
+        }
     }
-    #[cfg(target_os = "linux")]
-    {
-        let preferred = preferred_cmd.trim();
-        let env_term = std::env::var("TERMINAL").ok();
-        let mut candidates: Vec<String> = Vec::new();
-        if !preferred.is_empty()
-            && !preferred.eq_ignore_ascii_case("wt.exe")
-            && !preferred.eq_ignore_ascii_case("wt")
-        {
-            candidates.push(preferred.to_string());
-        }
-        if let Some(term) = env_term.filter(|s| !s.trim().is_empty()) {
-            candidates.push(term.trim().to_string());
-        }
-        for fallback in [
-            "xdg-terminal-exec",
-            "ghostty",
-            "kitty",
-            "alacritty",
-            "wezterm",
-            "konsole",
-            "gnome-terminal",
-            "xfce4-terminal",
-            "foot",
-            "tilix",
-            "x-terminal-emulator",
-            "xterm",
-        ] {
-            candidates.push(fallback.to_string());
-        }
-
-        for bin in candidates {
-            let mut cmd = Command::new(&bin);
-            match bin.as_str() {
-                "wezterm" => {
-                    cmd.arg("start").arg("--cwd").arg(&dir);
-                }
-                "konsole" => {
-                    cmd.arg("--workdir").arg(&dir);
-                }
-                "alacritty" | "kitty" | "ghostty" | "foot" | "gnome-terminal"
-                | "xfce4-terminal" | "tilix" => {
-                    cmd.arg("--working-directory").arg(&dir);
-                }
-                _ => {
-                    cmd.current_dir(&dir);
-                }
-            }
-            cmd.current_dir(&dir)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            if cmd.spawn().is_ok() {
-                return Ok(());
-            }
-        }
-        Err("No supported Linux terminal emulator found in PATH (set $TERMINAL or configure one in Settings).".to_string())
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
-    {
-        let _ = preferred_cmd;
-        Command::new("x-terminal-emulator")
-            .arg("--working-directory")
-            .arg(dir)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to launch terminal: {e}"))
-    }
+    Err("No supported Linux terminal emulator found in PATH (set $TERMINAL or configure one in Settings).".to_string())
 }
 
 /// Opens `path` in the configured external code editor (e.g. `code`).
@@ -408,48 +177,11 @@ pub fn open_in_editor(path: &Path, editor_cmd: &str) -> Result<(), String> {
         editor_cmd.trim()
     };
 
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let working_dir = normalize_terminal_dir(path);
-        if crate::elevation::is_elevated() {
-            let quoted_target = format!("\"{}\"", path.to_string_lossy().replace('"', "\\\""));
-            if spawn_as_desktop_user(cmd, &quoted_target, &working_dir).is_ok() {
-                return Ok(());
-            }
-        }
-        if Command::new(cmd)
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .is_ok()
-        {
-            return Ok(());
-        }
-        // Handle `.cmd` shims such as VS Code's `code.cmd` without leaking console output.
-        Command::new("cmd.exe")
-            .args(["/C", cmd])
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        Command::new(cmd)
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
-    }
+    Command::new(cmd)
+        .arg(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
 }
 
 /// Creates a filesystem symbolic link at `link_path` pointing to `target`.
@@ -460,32 +192,8 @@ pub fn create_symlink(target: &Path, link_path: &Path) -> Result<(), String> {
             link_path.display()
         ));
     }
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(target, link_path)
-            .map_err(|e| format!("Failed creating symlink: {e}"))
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let res = if target.is_dir() {
-            std::os::windows::fs::symlink_dir(target, link_path)
-        } else {
-            std::os::windows::fs::symlink_file(target, link_path)
-        };
-        res.map_err(|e| {
-            if e.raw_os_error() == Some(1314) {
-                "Windows requires Developer Mode or Administrator privileges to create symlinks."
-                    .to_string()
-            } else {
-                format!("Failed creating symlink: {e}")
-            }
-        })
-    }
-    #[cfg(not(any(unix, target_os = "windows")))]
-    {
-        let _ = (target, link_path);
-        Err("Symlinks are not supported on this platform.".to_string())
-    }
+    std::os::unix::fs::symlink(target, link_path)
+        .map_err(|e| format!("Failed creating symlink: {e}"))
 }
 
 /// Creates a filesystem hard link at `link_path` pointing to the file `target`.
@@ -688,55 +396,8 @@ pub fn launch_executable_elevated(
     args_line: &str,
     working_dir: Option<&Path>,
 ) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::UI::Shell::ShellExecuteW;
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        let verb: Vec<u16> = "runas\0".encode_utf16().collect();
-        let file: Vec<u16> = exe
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let params: Vec<u16> = args_line.encode_utf16().chain(std::iter::once(0)).collect();
-        let dir_wide: Option<Vec<u16>> = working_dir.map(|d| {
-            d.as_os_str()
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect()
-        });
-
-        let rc = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                verb.as_ptr(),
-                file.as_ptr(),
-                params.as_ptr(),
-                dir_wide.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
-                SW_SHOWNORMAL,
-            )
-        } as isize;
-
-        if rc <= 32 {
-            if rc == 5 {
-                Err("Administrator permission was denied or cancelled.".to_string())
-            } else {
-                Err(format!(
-                    "Failed to launch elevated installer \"{}\" (ShellExecute code {rc}).",
-                    exe.display()
-                ))
-            }
-        } else {
-            Ok(())
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = (exe, args_line, working_dir);
-        Err("Elevated executable launch is only supported on Windows.".to_string())
-    }
+    let _ = (exe, args_line, working_dir);
+    Err("Elevated executable launch is only supported on Windows.".to_string())
 }
 
 #[cfg(test)]

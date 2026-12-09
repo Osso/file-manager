@@ -441,7 +441,6 @@ fn render_listing_row(
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn columns_listing_filters_and_sorts_real_files() {
         let path = std::env::temp_dir().join(format!("file-manager-columns-{}", Uuid::new_v4()));

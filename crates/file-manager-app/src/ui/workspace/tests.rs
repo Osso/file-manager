@@ -151,11 +151,7 @@ fn quotes_single_and_multiple_paths_like_windows_copy_as_path() {
         PathBuf::from(r"C:\Dir\a.txt"),
         PathBuf::from(r"C:\Dir\b c.txt"),
     ]);
-    let expected_sep = if cfg!(target_os = "windows") {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let expected_sep = "\n";
     assert_eq!(
         multi,
         format!("\"C:\\Dir\\a.txt\"{expected_sep}\"C:\\Dir\\b c.txt\"")

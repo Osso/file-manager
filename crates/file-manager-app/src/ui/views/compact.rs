@@ -190,13 +190,9 @@ fn render_compact_rows(
                             cursor_offset,
                         })
                     });
-                    if cfg!(target_os = "linux") {
-                        el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
-                            build_external_drag_payload(drag)
-                        })
-                    } else {
-                        el
-                    }
+                    el.external_drag_payload::<DraggedEntries>(|drag, _, _| {
+                        build_external_drag_payload(drag)
+                    })
                 })
                 .when_some(archive_drag_payload, |el, payload| {
                     el.on_drag(payload, move |drag, cursor_offset, _, cx| {

@@ -160,12 +160,7 @@ fn append_delete_rows(rows: &mut Vec<MenuRow>) {
     rows.push(MenuRow::Separator);
     rows.push(MenuRow::Item {
         id: "ctx-trash",
-        label: if cfg!(target_os = "windows") {
-            "Move to Recycle Bin"
-        } else {
-            "Move to Trash"
-        }
-        .into(),
+        label: "Move to Trash".into(),
         shortcut: Some("Del"),
         icon: MenuIcon::Kit(IconName::Delete),
         danger: true,

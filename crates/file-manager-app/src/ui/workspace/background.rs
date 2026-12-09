@@ -746,11 +746,7 @@ impl Workspace {
     ) {
         self.disk_analyzer.trashing = false;
         self.disk_analyzer.confirm_trash = None;
-        let trash_dest = if cfg!(target_os = "windows") {
-            "Recycle Bin"
-        } else {
-            "Trash"
-        };
+        let trash_dest = "Trash";
         match result {
             Ok(()) => {
                 if let Some(ref mut tree_arc) = self.disk_analyzer.tree {

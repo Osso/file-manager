@@ -15,7 +15,7 @@ pub enum SearchScope {
 /// virtual archive interiors, and search results.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Location {
-    /// Native filesystem path (local drive, UNC share, or WSL path).
+    /// Native filesystem path.
     Local(PathBuf),
     /// Virtual path inside an archive file (`.zip`, `.7z`, `.tar`).
     Archive {
@@ -77,12 +77,6 @@ impl Location {
             } => {
                 if inner_path.is_empty() {
                     archive_path.to_string_lossy().into_owned()
-                } else if cfg!(target_os = "windows") {
-                    format!(
-                        "{}\\{}",
-                        archive_path.display(),
-                        inner_path.replace('/', "\\")
-                    )
                 } else {
                     format!("{}/{}", archive_path.display(), inner_path)
                 }
@@ -92,13 +86,7 @@ impl Location {
                 SearchScope::Folder(dir) => format!("search://{}?in={}", query, dir.display()),
             },
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
-            Self::Trash => {
-                if cfg!(target_os = "windows") {
-                    "Recycle Bin".to_string()
-                } else {
-                    "Trash".to_string()
-                }
-            }
+            Self::Trash => "Trash".to_string(),
         }
     }
 
@@ -137,13 +125,7 @@ impl Location {
                 }
             }
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
-            Self::Trash => {
-                if cfg!(target_os = "windows") {
-                    "Recycle Bin".to_string()
-                } else {
-                    "Trash".to_string()
-                }
-            }
+            Self::Trash => "Trash".to_string(),
         }
     }
 
@@ -217,8 +199,7 @@ impl Location {
     }
 
     /// Parses user-entered text from the editable address bar into a `Location`.
-    /// Supports `Home`, environment variables (`%USERPROFILE%`, `~`),
-    /// bare drive letters (`C:`), and standard local/UNC paths.
+    /// Supports `Home`, `Trash`, `~` and absolute or relative paths.
     pub fn parse_user_input(raw: &str) -> Option<Self> {
         let trimmed = raw.trim().trim_matches('"');
         if trimmed.is_empty() {
@@ -233,67 +214,19 @@ impl Location {
         {
             return Some(Self::Trash);
         }
-        let expanded = expand_path_shortcuts(trimmed);
-        if expanded.len() == 2 && expanded.as_bytes()[1] == b':' {
-            return Some(Self::local(format!("{expanded}\\")));
-        }
-        Some(Self::local(expanded))
+        Some(Self::local(expand_home(trimmed)))
     }
 }
 
-/// Normalizes a filesystem path by removing redundant trailing separators (except drive roots).
+/// Normalizes a filesystem path by removing redundant trailing separators (except the root).
 pub fn normalize_local_path(path: &Path) -> PathBuf {
     let raw = path.to_string_lossy();
-    #[cfg(target_os = "windows")]
-    let raw = raw.replace('/', "\\");
-
-    // Preserve drive roots such as `C:\` and UNC prefixes.
-    let bytes = raw.as_bytes();
-    if bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
-        let drive = (bytes[0] as char).to_ascii_uppercase();
-        return PathBuf::from(format!("{drive}:\\"));
-    }
-    if bytes.len() == 3 && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
-        let drive = (bytes[0] as char).to_ascii_uppercase();
-        return PathBuf::from(format!("{drive}:\\"));
-    }
-
-    let trimmed = if raw.starts_with(r"\\") {
-        let rest = raw.trim_end_matches('\\');
-        if rest.len() <= 2 {
-            raw.to_string()
-        } else {
-            rest.to_string()
-        }
-    } else if raw.len() > 1 {
-        let s = raw.trim_end_matches(['\\', '/']).to_string();
-        if s.is_empty() && raw.starts_with('/') {
-            "/".to_string()
-        } else {
-            s
-        }
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.is_empty() && raw.starts_with('/') {
+        PathBuf::from("/")
     } else {
-        raw.to_string()
-    };
-
-    if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
-        let drive = (trimmed.as_bytes()[0] as char).to_ascii_uppercase();
-        return PathBuf::from(format!("{drive}:\\"));
+        PathBuf::from(trimmed)
     }
-
-    // Uppercase Windows drive letter for consistent cache keys and display.
-    let mut chars = trimmed.chars();
-    if let (Some(first), Some(':')) = (chars.next(), chars.next())
-        && first.is_ascii_alphabetic()
-    {
-        let mut normalized = String::with_capacity(trimmed.len());
-        normalized.push(first.to_ascii_uppercase());
-        normalized.push(':');
-        normalized.push_str(chars.as_str());
-        return PathBuf::from(normalized);
-    }
-
-    PathBuf::from(trimmed)
 }
 
 /// Normalizes an archive inner path to use `/` separators with no leading/trailing slash.
@@ -357,13 +290,11 @@ fn local_breadcrumbs(path: &Path, home: Option<&Path>) -> Vec<BreadcrumbSegment>
     out
 }
 
-fn expand_path_shortcuts(input: &str) -> String {
-    if (input == "~" || input.starts_with("~/") || input.starts_with("~\\"))
+fn expand_home(input: &str) -> String {
+    if (input == "~" || input.starts_with("~/"))
         && let Some(home) = dirs::home_dir()
     {
-        let suffix = input
-            .trim_start_matches('~')
-            .trim_start_matches(['/', '\\']);
+        let suffix = input.trim_start_matches('~').trim_start_matches('/');
         return if suffix.is_empty() {
             home.to_string_lossy().into_owned()
         } else {
@@ -371,33 +302,7 @@ fn expand_path_shortcuts(input: &str) -> String {
         };
     }
 
-    // Expand Windows-style %VAR% placeholders when present.
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(start) = rest.find('%') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        if let Some(end) = after.find('%') {
-            let var_name = &after[..end];
-            if !var_name.is_empty()
-                && let Ok(val) = std::env::var(var_name)
-            {
-                out.push_str(&val);
-                rest = &after[end + 1..];
-                continue;
-            }
-            out.push('%');
-            out.push_str(var_name);
-            out.push('%');
-            rest = &after[end + 1..];
-        } else {
-            out.push('%');
-            rest = after;
-            break;
-        }
-    }
-    out.push_str(rest);
-    out
+    input.to_string()
 }
 
 #[cfg(test)]
@@ -405,62 +310,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn normalizes_windows_paths_and_drive_roots() {
-        assert_eq!(normalize_local_path(Path::new("c:")), PathBuf::from("C:\\"));
+    fn normalizes_trailing_separators_and_root() {
         assert_eq!(
-            normalize_local_path(Path::new("x:\\File Manager\\")),
-            PathBuf::from("X:\\File Manager")
+            normalize_local_path(Path::new("/home/demo/Projects/")),
+            PathBuf::from("/home/demo/Projects")
         );
-        #[cfg(target_os = "windows")]
-        assert_eq!(
-            normalize_local_path(Path::new("d:/Projects/Rust/")),
-            PathBuf::from("D:\\Projects\\Rust")
-        );
-        #[cfg(not(target_os = "windows"))]
-        {
-            assert_eq!(
-                normalize_local_path(Path::new("/home/demo/Projects/")),
-                PathBuf::from("/home/demo/Projects")
-            );
-            assert_eq!(normalize_local_path(Path::new("/")), PathBuf::from("/"));
-            assert_eq!(normalize_local_path(Path::new("///")), PathBuf::from("/"));
-        }
+        assert_eq!(normalize_local_path(Path::new("/")), PathBuf::from("/"));
+        assert_eq!(normalize_local_path(Path::new("///")), PathBuf::from("/"));
     }
 
     #[test]
     fn builds_breadcrumbs_and_parents() {
-        #[cfg(target_os = "windows")]
-        {
-            let loc = Location::local(r"X:\Projects\File Manager");
-            assert_eq!(loc.tab_title(), "File Manager");
+        let loc = Location::local("/home/demo/Projects/File Manager");
+        assert_eq!(loc.tab_title(), "File Manager");
+        let home = Some(Path::new("/home/demo"));
+        assert_eq!(
+            Location::local("/home/demo").tab_title_with_home(home),
+            "Home"
+        );
+        assert_eq!(loc.tab_title_with_home(home), "File Manager");
+        assert_eq!(Location::local("/").tab_title_with_home(home), "/");
 
-            let crumbs = loc.breadcrumbs_with_home(None);
-            let labels: Vec<_> = crumbs.iter().map(|c| c.label.as_str()).collect();
-            assert_eq!(labels, ["X:", "Projects", "File Manager"]);
-            assert_eq!(crumbs[0].target, Location::local(r"X:\"));
-
-            assert_eq!(loc.parent(), Some(Location::local(r"X:\Projects")));
-            assert_eq!(Location::local(r"X:\").parent(), None);
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let loc = Location::local("/home/demo/Projects/File Manager");
-            assert_eq!(loc.tab_title(), "File Manager");
-            let home = Some(Path::new("/home/demo"));
-            assert_eq!(
-                Location::local("/home/demo").tab_title_with_home(home),
-                "Home"
-            );
-            assert_eq!(loc.tab_title_with_home(home), "File Manager");
-            assert_eq!(Location::local("/").tab_title_with_home(home), "/");
-
-            assert_eq!(loc.parent(), Some(Location::local("/home/demo/Projects")));
-            assert_eq!(Location::local("/").parent(), None);
-        }
+        assert_eq!(loc.parent(), Some(Location::local("/home/demo/Projects")));
+        assert_eq!(Location::local("/").parent(), None);
         assert_eq!(Location::Trash.parent(), Some(Location::home()));
     }
 
-    #[cfg(not(target_os = "windows"))]
     #[test]
     fn breadcrumbs_start_at_home_inside_the_home_directory() {
         let home = Some(Path::new("/home/osso"));
@@ -514,9 +389,6 @@ mod tests {
 
     #[test]
     fn normalizes_archive_locations_and_parents() {
-        #[cfg(target_os = "windows")]
-        let (archive_file, parent_dir) = (r"X:\bundle.zip", r"X:\");
-        #[cfg(not(target_os = "windows"))]
         let (archive_file, parent_dir) = ("/tmp/bundle.zip", "/tmp");
 
         let arch = Location::archive(archive_file, r"\src\ui\mod.rs\");
@@ -533,8 +405,8 @@ mod tests {
     fn parses_user_address_bar_input() {
         assert_eq!(Location::parse_user_input("Home"), Some(Location::home()));
         assert_eq!(
-            Location::parse_user_input("c:"),
-            Some(Location::local(r"C:\"))
+            Location::parse_user_input("~/Downloads/"),
+            Some(Location::local(dirs::home_dir().unwrap().join("Downloads")))
         );
         assert_eq!(Location::parse_user_input("   "), None);
     }

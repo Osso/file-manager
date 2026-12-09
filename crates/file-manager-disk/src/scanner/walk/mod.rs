@@ -10,14 +10,8 @@ use super::{
 };
 use crate::tree::{DiskTree, NodeFlags, NodeId};
 
-#[cfg(not(target_os = "windows"))]
 mod unix;
-#[cfg(target_os = "windows")]
-mod windows;
-#[cfg(not(target_os = "windows"))]
 use unix::{WalkContext, walk_dir_recursive};
-#[cfg(target_os = "windows")]
-use windows::walk_dir_recursive;
 
 struct WalkCounters {
     files: AtomicU64,
@@ -108,40 +102,23 @@ where
     }));
 
     let (root_children, _) = scan_io_pool().install(|| {
-        #[cfg(target_os = "windows")]
-        {
-            walk_dir_recursive(
-                root_path,
-                cluster_size,
-                cancel,
-                &counters,
-                started,
-                on_event,
-                0,
-            )
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            #[cfg(target_os = "linux")]
-            let stay_on_dev = {
-                use std::os::unix::fs::MetadataExt;
-                if root_path == Path::new("/") {
-                    std::fs::symlink_metadata(root_path).ok().map(|m| m.dev())
-                } else {
-                    None
-                }
-            };
-            let context = WalkContext {
-                cluster_size,
-                #[cfg(target_os = "linux")]
-                stay_on_dev,
-                cancel,
-                counters: &counters,
-                started,
-                on_event,
-            };
-            walk_dir_recursive(root_path, &context, 0)
-        }
+        let stay_on_dev = {
+            use std::os::unix::fs::MetadataExt;
+            if root_path == Path::new("/") {
+                std::fs::symlink_metadata(root_path).ok().map(|m| m.dev())
+            } else {
+                None
+            }
+        };
+        let context = WalkContext {
+            cluster_size,
+            stay_on_dev,
+            cancel,
+            counters: &counters,
+            started,
+            on_event,
+        };
+        walk_dir_recursive(root_path, &context, 0)
     });
 
     if cancel.load(Ordering::Relaxed) {
@@ -182,19 +159,4 @@ fn build_walk_tree(
 
     tree.finalize_rollups();
     tree
-}
-
-#[cfg(not(target_os = "linux"))]
-#[inline]
-fn round_up_cluster(size: u64, cluster: u64) -> u64 {
-    if size == 0 {
-        return 0;
-    }
-    let c = cluster.max(512);
-    let rem = size % c;
-    if rem == 0 {
-        size
-    } else {
-        size.saturating_add(c - rem)
-    }
 }

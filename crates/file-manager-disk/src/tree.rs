@@ -737,7 +737,7 @@ impl DiskTree {
         true
     }
 
-    /// Resolves a filesystem path to its `NodeId` inside this tree (case-insensitive on Windows).
+    /// Resolves a filesystem path to its `NodeId` inside this tree.
     pub fn find_node_by_path(&self, target: &Path) -> Option<NodeId> {
         let mut rel_segments: Vec<String> = Vec::new();
         if self.is_virtual_multi_root {
@@ -780,19 +780,11 @@ impl DiskTree {
             .trim_end_matches(['\\', '/'])
             .to_string();
 
-        if eq_path_str(&root_str, &target_str) {
+        if root_str == target_str {
             return Some(self.root);
         }
 
-        let prefix = format!(
-            "{}{}",
-            root_str,
-            if cfg!(target_os = "windows") {
-                '\\'
-            } else {
-                '/'
-            }
-        );
+        let prefix = format!("{root_str}/");
         let suffix = strip_path_prefix(&target_str, &prefix)?;
         for seg in suffix.split(['\\', '/']).filter(|s| !s.is_empty()) {
             rel_segments.push(seg.to_string());
@@ -807,7 +799,7 @@ impl DiskTree {
 
     fn find_child_by_name(&self, parent_id: NodeId, seg: &str) -> Option<NodeId> {
         self.children(parent_id)
-            .find(|&cid| eq_path_str(&self.nodes[cid as usize].name, seg))
+            .find(|&cid| &*self.nodes[cid as usize].name == seg)
     }
 
     pub fn sort_ids(&self, ids: &mut [NodeId], sort: DiskSortSpec) {
@@ -872,22 +864,11 @@ fn extract_extension(name: &str) -> Option<&str> {
 }
 
 fn normalize_drive_segment(seg: &str) -> String {
-    let trimmed = seg.trim_end_matches(['\\', '/']);
-    if cfg!(target_os = "windows") && trimmed.len() == 2 && trimmed.ends_with(':') {
-        format!("{trimmed}\\")
-    } else if trimmed.is_empty() {
+    let trimmed = seg.trim_end_matches('/');
+    if trimmed.is_empty() {
         "/".to_string()
     } else {
         trimmed.to_string()
-    }
-}
-
-#[inline]
-fn eq_path_str(a: &str, b: &str) -> bool {
-    if cfg!(target_os = "windows") {
-        a.eq_ignore_ascii_case(b)
-    } else {
-        a == b
     }
 }
 
@@ -899,11 +880,7 @@ fn strip_path_prefix<'a>(target: &'a str, prefix: &str) -> Option<&'a str> {
         return None;
     }
     let (head, tail) = target.split_at(prefix.len());
-    if eq_path_str(head, prefix) {
-        Some(tail)
-    } else {
-        None
-    }
+    if head == prefix { Some(tail) } else { None }
 }
 
 #[cfg(test)]

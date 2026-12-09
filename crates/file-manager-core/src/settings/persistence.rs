@@ -13,14 +13,7 @@ impl AppSettings {
     /// - Windows / macOS: `%APPDATA%\File Manager` / `~/Library/Application Support/File Manager`
     pub fn config_dir() -> PathBuf {
         let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-        #[cfg(target_os = "linux")]
-        {
-            base.join("file-manager")
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            base.join("File Manager")
-        }
+        base.join("file-manager")
     }
 
     /// Returns the path to `config.toml`.
@@ -40,18 +33,11 @@ impl AppSettings {
 
     /// Candidate legacy `settings.json` paths (including pre-v1.1 capitalized `~/.config/File Manager` on Linux).
     fn legacy_json_candidates() -> Vec<PathBuf> {
-        #[cfg(target_os = "linux")]
-        {
-            let mut out = vec![Self::config_dir().join("settings.json")];
-            if let Some(base) = dirs::config_dir() {
-                out.push(base.join("File Manager").join("settings.json"));
-            }
-            out
+        let mut out = vec![Self::config_dir().join("settings.json")];
+        if let Some(base) = dirs::config_dir() {
+            out.push(base.join("File Manager").join("settings.json"));
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            vec![Self::config_dir().join("settings.json")]
-        }
+        out
     }
 
     /// Ensures `<config_dir>/config.toml` exists on disk (writing the commented starter template

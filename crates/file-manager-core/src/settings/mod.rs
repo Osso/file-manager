@@ -100,11 +100,7 @@ impl Default for AppSettings {
             details_col_size: 106,
             quicklook_video_muted: true,
             quicklook_video_volume: 70,
-            terminal_command: if cfg!(target_os = "windows") {
-                "wt.exe".to_string()
-            } else {
-                String::new()
-            },
+            terminal_command: String::new(),
             editor_command: "code".to_string(),
         }
     }

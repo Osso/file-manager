@@ -237,23 +237,6 @@ fn check_and_record(
     if is_symlink {
         flags |= EntryFlags::IS_SYMLINK;
     }
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::fs::MetadataExt;
-        let attrs = meta.file_attributes();
-        if attrs & 0x0001 != 0 {
-            flags |= EntryFlags::IS_READONLY;
-        }
-        if attrs & 0x0002 != 0 {
-            flags |= EntryFlags::IS_HIDDEN;
-        }
-        if attrs & 0x0004 != 0 {
-            flags |= EntryFlags::IS_SYSTEM;
-        }
-        if attrs & 0x0800 != 0 {
-            flags |= EntryFlags::IS_COMPRESSED;
-        }
-    }
 
     let extension = if is_dir {
         String::new()
@@ -300,59 +283,17 @@ fn resolve_fallback_roots(scope: &SearchScope) -> Vec<PathBuf> {
     match scope {
         SearchScope::Folder(dir) => vec![dir.clone()],
         SearchScope::Global => {
-            #[cfg(target_os = "windows")]
-            {
-                use windows_sys::Win32::Storage::FileSystem::{
-                    GetDriveTypeW, GetLogicalDriveStringsW,
-                };
-                const DRIVE_FIXED: u32 = 3;
-                let mut buf = vec![0u16; 512];
-                let len =
-                    unsafe { GetLogicalDriveStringsW(buf.len() as u32, buf.as_mut_ptr()) } as usize;
-                let mut roots = Vec::new();
-                if len > 0 && len <= buf.len() {
-                    for chunk in buf[..len].split(|&c| c == 0) {
-                        if chunk.len() < 2 {
-                            continue;
-                        }
-                        let s = String::from_utf16_lossy(chunk);
-                        let wide: Vec<u16> = s.encode_utf16().chain(std::iter::once(0)).collect();
-                        if unsafe { GetDriveTypeW(wide.as_ptr()) } == DRIVE_FIXED {
-                            roots.push(PathBuf::from(s));
-                        }
-                    }
-                }
-                if !roots.is_empty() {
-                    return roots;
-                }
-            }
             vec![PathBuf::from("/")]
         }
     }
 }
 
 fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        false
-    }
+    matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
 }
 
 fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_type().is_symlink() || (meta.file_attributes() & 0x0400) != 0
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        meta.file_type().is_symlink()
-    }
+    meta.file_type().is_symlink()
 }
 
 #[cfg(test)]

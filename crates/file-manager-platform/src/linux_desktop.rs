@@ -157,29 +157,22 @@ pub fn parse_gtk_bookmarks_str(raw: &str) -> Vec<(String, PathBuf)> {
 /// Reads shared Linux GTK3/GTK4 bookmarks (`~/.config/gtk-3.0/bookmarks`, `gtk-4.0/bookmarks`)
 /// returning existing local directories. Returns empty on non-Linux platforms.
 pub fn list_gtk_bookmarks() -> Vec<(String, PathBuf)> {
-    #[cfg(target_os = "linux")]
-    {
-        let Some(cfg) = dirs::config_dir() else {
-            return Vec::new();
-        };
-        let mut results = Vec::new();
-        let mut seen = HashSet::new();
-        for rel in ["gtk-3.0/bookmarks", "gtk-4.0/bookmarks"] {
-            let file = cfg.join(rel);
-            if let Ok(raw) = std::fs::read_to_string(&file) {
-                for (label, path) in parse_gtk_bookmarks_str(&raw) {
-                    if path.is_dir() && seen.insert(path.clone()) {
-                        results.push((label, path));
-                    }
+    let Some(cfg) = dirs::config_dir() else {
+        return Vec::new();
+    };
+    let mut results = Vec::new();
+    let mut seen = HashSet::new();
+    for rel in ["gtk-3.0/bookmarks", "gtk-4.0/bookmarks"] {
+        let file = cfg.join(rel);
+        if let Ok(raw) = std::fs::read_to_string(&file) {
+            for (label, path) in parse_gtk_bookmarks_str(&raw) {
+                if path.is_dir() && seen.insert(path.clone()) {
+                    results.push((label, path));
                 }
             }
         }
-        results
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Vec::new()
-    }
+    results
 }
 
 /// Maps a file extension or folder request to ordered Freedesktop icon names.
@@ -278,7 +271,6 @@ pub fn decode_image_file_to_bgra(path: &Path, max_px: u32) -> Option<RawBgraImag
     })
 }
 
-#[cfg(target_os = "linux")]
 fn detect_system_icon_theme() -> String {
     if let Some(cfg) = dirs::config_dir() {
         for rel in ["gtk-4.0/settings.ini", "gtk-3.0/settings.ini"] {
@@ -308,7 +300,6 @@ fn detect_system_icon_theme() -> String {
     "Adwaita".to_string()
 }
 
-#[cfg(target_os = "linux")]
 fn linux_icon_search_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(home) = dirs::home_dir() {
@@ -329,7 +320,6 @@ fn linux_icon_search_roots() -> Vec<PathBuf> {
     roots
 }
 
-#[cfg(target_os = "linux")]
 fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
     let mut chain = Vec::new();
     let mut queue = std::collections::VecDeque::new();
@@ -362,7 +352,6 @@ fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
     chain
 }
 
-#[cfg(target_os = "linux")]
 fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Option<PathBuf> {
     let sizes: &[&str] = if size_px > 36 {
         &[
@@ -398,7 +387,6 @@ fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Op
     None
 }
 
-#[cfg(target_os = "linux")]
 fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
     let configured = active_theme_lock()
         .lock()
@@ -450,7 +438,6 @@ fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
 }
 
 /// Resolves a Linux Freedesktop icon theme PNG into `RawBgraImage`.
-#[cfg(target_os = "linux")]
 pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBgraImage> {
     let max_px = size_px.clamp(16, 128) as u32;
     for candidate in freedesktop_icon_candidates(target) {
@@ -464,7 +451,6 @@ pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Op
 }
 
 /// Computes the Freedesktop Thumbnail Managing Standard cache path (`~/.cache/thumbnails/{large,normal}/<md5>.png`).
-#[cfg(target_os = "linux")]
 fn freedesktop_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
     use std::fmt::Write as _;
 
@@ -500,7 +486,6 @@ fn freedesktop_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
 }
 
 /// Resolves a Linux file thumbnail (direct image decode, Freedesktop cache, or themed icon fallback).
-#[cfg(target_os = "linux")]
 pub fn extract_linux_thumbnail(
     path: &Path,
     size_px: i32,
@@ -747,7 +732,6 @@ pub fn parse_mimeapps_order(content: &str, mime: &str) -> Vec<String> {
 
 /// Lists Linux `.desktop` applications capable of opening `path`, ordered by `mimeapps.list`
 /// defaults and MIME matches first. Returns an empty list on non-Linux platforms.
-#[cfg(target_os = "linux")]
 pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     let mime = guess_mime_type_for_path(path);
     let mime_prefix = mime.split('/').next().unwrap_or("");
@@ -824,11 +808,6 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     apps
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn list_open_with_apps(_path: &Path) -> Vec<DesktopAppEntry> {
-    Vec::new()
-}
-
 /// Launches `path` using a selected Freedesktop `DesktopAppEntry`.
 pub fn launch_with_desktop_app(app: &DesktopAppEntry, path: &Path) -> Result<(), String> {
     let args = expand_desktop_exec(&app.exec, path);
@@ -839,34 +818,31 @@ pub fn launch_with_desktop_app(app: &DesktopAppEntry, path: &Path) -> Result<(),
         ));
     };
 
-    #[cfg(target_os = "linux")]
-    {
-        if app.terminal {
-            let shell_cmd = args
-                .iter()
-                .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
-                .collect::<Vec<_>>()
-                .join(" ");
-            for (term, flag) in [
-                ("kitty", "-e"),
-                ("alacritty", "-e"),
-                ("wezterm", "start"),
-                ("foot", "-e"),
-                ("ghostty", "-e"),
-                ("konsole", "-e"),
-                ("gnome-terminal", "--"),
-                ("xterm", "-e"),
-            ] {
-                let mut cmd = std::process::Command::new(term);
-                cmd.arg(flag).args(["sh", "-lc", &shell_cmd]);
-                if let Some(parent) = path.parent()
-                    && parent.is_dir()
-                {
-                    cmd.current_dir(parent);
-                }
-                if cmd.spawn().is_ok() {
-                    return Ok(());
-                }
+    if app.terminal {
+        let shell_cmd = args
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', "'\\''")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        for (term, flag) in [
+            ("kitty", "-e"),
+            ("alacritty", "-e"),
+            ("wezterm", "start"),
+            ("foot", "-e"),
+            ("ghostty", "-e"),
+            ("konsole", "-e"),
+            ("gnome-terminal", "--"),
+            ("xterm", "-e"),
+        ] {
+            let mut cmd = std::process::Command::new(term);
+            cmd.arg(flag).args(["sh", "-lc", &shell_cmd]);
+            if let Some(parent) = path.parent()
+                && parent.is_dir()
+            {
+                cmd.current_dir(parent);
+            }
+            if cmd.spawn().is_ok() {
+                return Ok(());
             }
         }
     }

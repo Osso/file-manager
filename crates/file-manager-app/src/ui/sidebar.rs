@@ -232,11 +232,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(solid(p.text_primary))
-                                .child(if cfg!(target_os = "windows") {
-                                    "Recycle Bin"
-                                } else {
-                                    "Trash"
-                                }),
+                                .child("Trash"),
                         ),
                 )
                 .children(ordered_sections),

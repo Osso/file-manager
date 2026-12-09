@@ -341,24 +341,11 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 }
 
 fn normalize_path_key(path: &Path) -> String {
-    #[cfg(target_os = "windows")]
-    {
-        let s = path.to_string_lossy().replace('/', "\\");
-        let trimmed = if s.len() > 3 {
-            s.trim_end_matches('\\')
-        } else {
-            s.as_str()
-        };
-        trimmed.to_ascii_lowercase()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let s = path.to_string_lossy();
-        if s.len() > 1 {
-            s.trim_end_matches('/').to_string()
-        } else {
-            s.into_owned()
-        }
+    let s = path.to_string_lossy();
+    if s.len() > 1 {
+        s.trim_end_matches('/').to_string()
+    } else {
+        s.into_owned()
     }
 }
 
@@ -372,9 +359,6 @@ pub(super) fn is_same_or_descendant_path(candidate: &Path, ancestor: &Path) -> b
     if c == a {
         return true;
     }
-    #[cfg(target_os = "windows")]
-    let sep = '\\';
-    #[cfg(not(target_os = "windows"))]
     let sep = '/';
 
     if a.ends_with(sep) {

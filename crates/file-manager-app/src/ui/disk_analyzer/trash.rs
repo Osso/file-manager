@@ -10,11 +10,7 @@ pub(super) fn render_trash_confirm_bar(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let kind_str = if confirm.is_dir { "folder" } else { "file" };
-    let trash_dest = if cfg!(target_os = "windows") {
-        "Recycle Bin"
-    } else {
-        "Trash"
-    };
+    let trash_dest = "Trash";
     let headline: SharedString = if confirm.permanent {
         format!(
             "Permanently delete {kind_str} \"{}\" ({})? This cannot be undone.",

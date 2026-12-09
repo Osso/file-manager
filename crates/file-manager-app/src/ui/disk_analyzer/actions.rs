@@ -256,11 +256,7 @@ fn render_selected_item_actions(
         })
         .when(selected_is_deletable, |el| {
             let nid = selected_id.unwrap_or(0);
-            let trash_tooltip = if cfg!(target_os = "windows") {
-                "Move to Recycle Bin (Del)"
-            } else {
-                "Move to Trash (Del)"
-            };
+            let trash_tooltip = "Move to Trash (Del)";
             el.child(
                 Button::new("da-act-trash")
                     .with_size(Size::XSmall)
@@ -292,11 +288,8 @@ fn render_selected_item_actions(
                             .border_color(soft_tint(p.status_error, 0.45))
                     })
                     .tooltip(|window, cx| {
-                        let tip: SharedString = if cfg!(target_os = "windows") {
-                            "Delete Permanently without Recycle Bin (Shift+Del)".into()
-                        } else {
-                            "Delete Permanently without Trash (Shift+Del)".into()
-                        };
+                        let tip: SharedString =
+                            "Delete Permanently without Trash (Shift+Del)".into();
                         crate::theme::path_tooltip(tip, window, cx)
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {

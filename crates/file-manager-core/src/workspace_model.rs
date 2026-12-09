@@ -367,8 +367,7 @@ impl PaneModel {
         self.error = None;
         self.rebuild_filter();
 
-        let exact_name = cfg!(target_os = "linux")
-            && self.view_mode.for_location(&self.location) == ViewMode::Columns;
+        let exact_name = self.view_mode.for_location(&self.location) == ViewMode::Columns;
         if let Some(target_name) = self.pending_select_name.take()
             && let Some(visible_idx) = self.filtered_indices.iter().position(|&idx| {
                 let name = &self.entries[idx].name;

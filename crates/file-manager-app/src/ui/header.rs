@@ -24,8 +24,7 @@ pub fn render_header(
     let p = ws.palette();
     let active_tab = ws.active_tab_index;
     let show_tabs = ws.settings.show_tabs;
-    let linux_client_decorated = cfg!(target_os = "linux")
-        && matches!(window.window_decorations(), Decorations::Client { .. });
+    let client_decorated = matches!(window.window_decorations(), Decorations::Client { .. });
 
     h_flex()
         .id("app-header-bar")
@@ -169,7 +168,7 @@ pub fn render_header(
                 .flex_1()
                 .min_w(ws.ui_px(36.))
                 .h_full(),
-            linux_client_decorated,
+            client_decorated,
             cx,
         ))
         // Right utility controls (outside Drag area)
@@ -184,12 +183,12 @@ pub fn render_header(
         )))
 }
 
-fn attach_titlebar_drag<E>(el: E, linux_client_decorated: bool, cx: &mut Context<Workspace>) -> E
+fn attach_titlebar_drag<E>(el: E, client_decorated: bool, cx: &mut Context<Workspace>) -> E
 where
     E: InteractiveElement + StatefulInteractiveElement,
 {
     let el = el.window_control_area(WindowControlArea::Drag);
-    if !linux_client_decorated {
+    if !client_decorated {
         return el;
     }
     el.on_mouse_down(

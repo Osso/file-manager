@@ -17,112 +17,82 @@ pub struct TrashEntry {
 
 /// Lists all items currently in the OS Trash / Recycle Bin, newest first.
 pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    {
-        let items =
-            trash::os_limited::list().map_err(|e| format!("Failed listing Trash items: {e}"))?;
-        let mut out: Vec<TrashEntry> = items
-            .into_iter()
-            .map(|item| {
-                let original_path = item.original_path();
-                TrashEntry {
-                    id: item.id.to_string_lossy().into_owned(),
-                    name: item.name.to_string_lossy().into_owned(),
-                    original_parent: item.original_parent,
-                    original_path,
-                    deleted_secs: item.time_deleted,
-                }
-            })
-            .collect();
-        out.sort_by_key(|a| std::cmp::Reverse(a.deleted_secs));
-        Ok(out)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        Err("Listing Trash items is not supported on this platform.".to_string())
-    }
+    let items =
+        trash::os_limited::list().map_err(|e| format!("Failed listing Trash items: {e}"))?;
+    let mut out: Vec<TrashEntry> = items
+        .into_iter()
+        .map(|item| {
+            let original_path = item.original_path();
+            TrashEntry {
+                id: item.id.to_string_lossy().into_owned(),
+                name: item.name.to_string_lossy().into_owned(),
+                original_parent: item.original_parent,
+                original_path,
+                deleted_secs: item.time_deleted,
+            }
+        })
+        .collect();
+    out.sort_by_key(|a| std::cmp::Reverse(a.deleted_secs));
+    Ok(out)
 }
 
 /// Restores matching Trash entries by their `id` back to their original locations.
 pub fn restore_trash_items(ids: &[String]) -> Result<usize, String> {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    {
-        if ids.is_empty() {
-            return Ok(0);
-        }
-        let items = trash::os_limited::list()
-            .map_err(|e| format!("Failed reading Trash for restore: {e}"))?;
-        let matched: Vec<_> = items
-            .into_iter()
-            .filter(|it| {
-                let id_str = it.id.to_string_lossy();
-                ids.iter().any(|wanted| wanted == id_str.as_ref())
-            })
-            .collect();
-        let count = matched.len();
-        if count == 0 {
-            return Ok(0);
-        }
-        trash::os_limited::restore_all(matched)
-            .map_err(|e| format!("Failed restoring Trash item(s): {e}"))?;
-        Ok(count)
+    if ids.is_empty() {
+        return Ok(0);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = ids;
-        Err("Restoring Trash items is not supported on this platform.".to_string())
+    let items =
+        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?;
+    let matched: Vec<_> = items
+        .into_iter()
+        .filter(|it| {
+            let id_str = it.id.to_string_lossy();
+            ids.iter().any(|wanted| wanted == id_str.as_ref())
+        })
+        .collect();
+    let count = matched.len();
+    if count == 0 {
+        return Ok(0);
     }
+    trash::os_limited::restore_all(matched)
+        .map_err(|e| format!("Failed restoring Trash item(s): {e}"))?;
+    Ok(count)
 }
 
 /// Restores all items currently in the OS Trash / Recycle Bin.
 pub fn restore_all_trash_items() -> Result<usize, String> {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    {
-        let items = trash::os_limited::list()
-            .map_err(|e| format!("Failed reading Trash for restore: {e}"))?;
-        let count = items.len();
-        if count == 0 {
-            return Ok(0);
-        }
-        trash::os_limited::restore_all(items)
-            .map_err(|e| format!("Failed restoring Trash items: {e}"))?;
-        Ok(count)
+    let items =
+        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?;
+    let count = items.len();
+    if count == 0 {
+        return Ok(0);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        Err("Restoring Trash items is not supported on this platform.".to_string())
-    }
+    trash::os_limited::restore_all(items)
+        .map_err(|e| format!("Failed restoring Trash items: {e}"))?;
+    Ok(count)
 }
 
 /// Permanently deletes matching Trash entries by their `id`.
 pub fn purge_trash_items(ids: &[String]) -> Result<usize, String> {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
-    {
-        if ids.is_empty() {
-            return Ok(0);
-        }
-        let items = trash::os_limited::list()
-            .map_err(|e| format!("Failed reading Trash for purge: {e}"))?;
-        let matched: Vec<_> = items
-            .into_iter()
-            .filter(|it| {
-                let id_str = it.id.to_string_lossy();
-                ids.iter().any(|wanted| wanted == id_str.as_ref())
-            })
-            .collect();
-        let count = matched.len();
-        if count == 0 {
-            return Ok(0);
-        }
-        trash::os_limited::purge_all(matched)
-            .map_err(|e| format!("Failed purging Trash item(s): {e}"))?;
-        Ok(count)
+    if ids.is_empty() {
+        return Ok(0);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = ids;
-        Err("Purging Trash items is not supported on this platform.".to_string())
+    let items =
+        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for purge: {e}"))?;
+    let matched: Vec<_> = items
+        .into_iter()
+        .filter(|it| {
+            let id_str = it.id.to_string_lossy();
+            ids.iter().any(|wanted| wanted == id_str.as_ref())
+        })
+        .collect();
+    let count = matched.len();
+    if count == 0 {
+        return Ok(0);
     }
+    trash::os_limited::purge_all(matched)
+        .map_err(|e| format!("Failed purging Trash item(s): {e}"))?;
+    Ok(count)
 }
 
 /// Progress of emptying the Trash: entries (files, links and folders) deleted so far.
@@ -135,49 +105,24 @@ pub struct EmptyTrashProgress {
 /// Permanently empties the Trash, reporting progress after every deleted entry.
 /// Returns the number of trashed items removed.
 pub fn empty_trash(on_progress: impl FnMut(EmptyTrashProgress)) -> Result<usize, String> {
-    #[cfg(target_os = "linux")]
-    {
-        let items = trash::os_limited::list().map_err(|e| format!("Failed reading Trash: {e}"))?;
-        // Freedesktop Trash: the id is `<trash>/info/<name>.trashinfo`, the data is
-        // `<trash>/files/<name>`.
-        let pairs: Vec<(PathBuf, PathBuf)> = items
-            .iter()
-            .filter_map(|item| {
-                let info = PathBuf::from(&item.id);
-                let trash_dir = info.parent()?.parent()?;
-                let data = trash_dir.join("files").join(info.file_stem()?);
-                Some((data, info))
-            })
-            .collect();
-        remove_trees_counted(&pairs, on_progress)
-            .map_err(|e| format!("Failed emptying Trash: {e}"))?;
-        Ok(items.len())
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let mut on_progress = on_progress;
-        let items = trash::os_limited::list().map_err(|e| format!("Failed reading Trash: {e}"))?;
-        let total = items.len() as u64;
-        for (done, item) in items.into_iter().enumerate() {
-            trash::os_limited::purge_all([item])
-                .map_err(|e| format!("Failed emptying Trash: {e}"))?;
-            on_progress(EmptyTrashProgress {
-                done: done as u64 + 1,
-                total,
-            });
-        }
-        Ok(total as usize)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = on_progress;
-        Err("Emptying Trash is not supported on this platform.".to_string())
-    }
+    let items = trash::os_limited::list().map_err(|e| format!("Failed reading Trash: {e}"))?;
+    // Freedesktop Trash: the id is `<trash>/info/<name>.trashinfo`, the data is
+    // `<trash>/files/<name>`.
+    let pairs: Vec<(PathBuf, PathBuf)> = items
+        .iter()
+        .filter_map(|item| {
+            let info = PathBuf::from(&item.id);
+            let trash_dir = info.parent()?.parent()?;
+            let data = trash_dir.join("files").join(info.file_stem()?);
+            Some((data, info))
+        })
+        .collect();
+    remove_trees_counted(&pairs, on_progress).map_err(|e| format!("Failed emptying Trash: {e}"))?;
+    Ok(items.len())
 }
 
 /// Deletes each `(data, info)` pair: the data tree depth-first, then the info file.
 /// `on_progress` runs after every deleted data entry; `total` is counted up front.
-#[cfg(target_os = "linux")]
 fn remove_trees_counted(
     pairs: &[(PathBuf, PathBuf)],
     mut on_progress: impl FnMut(EmptyTrashProgress),
@@ -198,7 +143,6 @@ fn remove_trees_counted(
 }
 
 /// Entries in the tree at `path` (itself included); symlinks are not followed.
-#[cfg(target_os = "linux")]
 fn count_entries(path: &std::path::Path) -> u64 {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return 0;
@@ -215,7 +159,6 @@ fn count_entries(path: &std::path::Path) -> u64 {
 
 /// Removes the tree at `path` depth-first, calling `deleted` after each entry.
 /// A missing path is not an error (the trash data may already be gone).
-#[cfg(target_os = "linux")]
 fn remove_tree(
     path: &std::path::Path,
     deleted: &mut dyn FnMut(&std::path::Path),

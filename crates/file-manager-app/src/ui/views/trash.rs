@@ -10,11 +10,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
     use gpui_kit::component::button::{Button, ButtonVariants as _};
 
     let p = ws.palette();
-    let title = if cfg!(target_os = "windows") {
-        "Recycle Bin"
-    } else {
-        "Trash"
-    };
+    let title = "Trash";
     let count = ws.trash_items.len();
     let loading = ws.trash_loading;
     let error = ws.trash_error.clone();
@@ -98,11 +94,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                                 Button::new("trash-empty-all")
                                     .with_size(Size::XSmall)
                                     .danger()
-                                    .label(if cfg!(target_os = "windows") {
-                                        "Empty Recycle Bin"
-                                    } else {
-                                        "Empty Trash"
-                                    })
+                                    .label("Empty Trash")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.empty_trash_action(cx);
                                     })),

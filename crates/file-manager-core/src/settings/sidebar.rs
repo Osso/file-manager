@@ -282,17 +282,7 @@ impl AppSettings {
 
     /// Reorders pinned sidebar folders by dragging `from` onto `to`.
     pub fn reorder_pinned_folder(&mut self, from: &Path, to: &Path) -> bool {
-        let same = |a: &Path, b: &Path| {
-            #[cfg(target_os = "windows")]
-            {
-                a.to_string_lossy()
-                    .eq_ignore_ascii_case(&b.to_string_lossy())
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                a == b
-            }
-        };
+        let same = |a: &Path, b: &Path| a == b;
         if same(from, to) {
             return false;
         }

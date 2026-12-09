@@ -62,31 +62,23 @@ fn scan_io_pool() -> &'static rayon::ThreadPool {
 
 /// Queries the NTFS/filesystem cluster size (bytes per allocation unit) for `path`, defaulting to 4096.
 pub fn cluster_size_for_path(path: &Path) -> u64 {
-    #[cfg(target_os = "linux")]
-    {
-        use std::ffi::CString;
-        use std::os::unix::ffi::OsStrExt;
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
 
-        if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
-            let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-            if unsafe { libc::statvfs(c_path.as_ptr(), &mut st) } == 0 {
-                let unit = if st.f_frsize > 0 {
-                    st.f_frsize as u64
-                } else {
-                    st.f_bsize as u64
-                };
-                if unit > 0 {
-                    return unit;
-                }
+    if let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) {
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c_path.as_ptr(), &mut st) } == 0 {
+            let unit = if st.f_frsize > 0 {
+                st.f_frsize as u64
+            } else {
+                st.f_bsize as u64
+            };
+            if unit > 0 {
+                return unit;
             }
         }
-        4096
     }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
-    {
-        let _ = path;
-        4096
-    }
+    4096
 }
 
 /// Spawns a background scan thread for `target` and streams `DiskScanEvent` updates via `on_event`.

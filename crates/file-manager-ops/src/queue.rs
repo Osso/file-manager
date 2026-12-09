@@ -716,36 +716,11 @@ fn mtime_secs(meta: &fs::Metadata) -> i64 {
 }
 
 fn paths_equal(a: &Path, b: &Path) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        a.to_string_lossy()
-            .replace('/', "\\")
-            .eq_ignore_ascii_case(&b.to_string_lossy().replace('/', "\\"))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        a == b
-    }
+    a == b
 }
 
 fn is_same_or_descendant(candidate: &Path, ancestor: &Path) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        let c = candidate
-            .to_string_lossy()
-            .replace('/', "\\")
-            .to_ascii_lowercase();
-        let a = ancestor
-            .to_string_lossy()
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase();
-        c == a || c.starts_with(&format!("{a}\\"))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        candidate == ancestor || candidate.starts_with(ancestor)
-    }
+    candidate == ancestor || candidate.starts_with(ancestor)
 }
 
 #[cfg(test)]

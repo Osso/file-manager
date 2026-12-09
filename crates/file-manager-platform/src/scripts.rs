@@ -54,24 +54,13 @@ fn is_runnable_script_file(path: &Path) -> bool {
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
 
-    #[cfg(target_os = "windows")]
+    use std::os::unix::fs::PermissionsExt;
+    if let Ok(meta) = std::fs::metadata(path)
+        && (meta.permissions().mode() & 0o111) != 0
     {
-        matches!(ext.as_str(), "ps1" | "bat" | "cmd" | "exe" | "py")
+        return true;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = std::fs::metadata(path)
-            && (meta.permissions().mode() & 0o111) != 0
-        {
-            return true;
-        }
-        matches!(ext.as_str(), "sh" | "bash" | "zsh" | "py")
-    }
-    #[cfg(not(any(target_os = "windows", unix)))]
-    {
-        matches!(ext.as_str(), "sh" | "py")
-    }
+    matches!(ext.as_str(), "sh" | "bash" | "zsh" | "py")
 }
 
 /// Expands placeholders (`{dir}`, `{first}`, `{files}`) in `script.args`.
@@ -175,97 +164,40 @@ fn build_os_script_command(
 ) -> Command {
     let lower = command.to_ascii_lowercase();
 
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-        if in_terminal {
-            let term = terminal_command.trim();
-            let mut c = if term.eq_ignore_ascii_case("wt.exe")
-                || term.eq_ignore_ascii_case("wt")
-                || term.is_empty()
-            {
-                let mut wt = Command::new("cmd.exe");
-                wt.arg("/K");
-                wt
-            } else {
-                Command::new(term)
-            };
-            if lower.ends_with(".ps1") {
-                c.args([
-                    "powershell.exe",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    command,
-                ]);
-            } else {
-                c.arg(command);
-            }
-            c.args(args);
-            let _ = working_dir;
-            return c;
-        }
-
-        let mut c = if lower.ends_with(".ps1") {
-            let mut ps = Command::new("powershell.exe");
-            ps.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", command]);
-            ps
-        } else if lower.ends_with(".bat") || lower.ends_with(".cmd") {
-            let mut batch = Command::new("cmd.exe");
-            batch.args(["/C", command]);
-            batch
-        } else if lower.ends_with(".py") {
-            let mut py = Command::new("python");
-            py.arg(command);
-            py
+    let _ = working_dir;
+    if in_terminal {
+        let term = terminal_command.trim();
+        let chosen = if !term.is_empty() {
+            term
         } else {
-            Command::new(command)
+            "x-terminal-emulator"
         };
+        let mut c = Command::new(chosen);
+        c.arg("-e");
+        if lower.ends_with(".sh") {
+            c.args(["sh", command]);
+        } else if lower.ends_with(".py") {
+            c.args(["python3", command]);
+        } else {
+            c.arg(command);
+        }
         c.args(args);
-        c.creation_flags(CREATE_NO_WINDOW);
-        c
+        return c;
     }
 
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = working_dir;
-        if in_terminal {
-            let term = terminal_command.trim();
-            let chosen = if !term.is_empty() {
-                term
-            } else {
-                "x-terminal-emulator"
-            };
-            let mut c = Command::new(chosen);
-            c.arg("-e");
-            if lower.ends_with(".sh") {
-                c.args(["sh", command]);
-            } else if lower.ends_with(".py") {
-                c.args(["python3", command]);
-            } else {
-                c.arg(command);
-            }
-            c.args(args);
-            return c;
-        }
-
-        let mut c = if lower.ends_with(".sh") {
-            let mut sh = Command::new("sh");
-            sh.arg(command);
-            sh
-        } else if lower.ends_with(".py") {
-            let mut py = Command::new("python3");
-            py.arg(command);
-            py
-        } else {
-            Command::new(command)
-        };
-        c.args(args);
-        c
-    }
+    let mut c = if lower.ends_with(".sh") {
+        let mut sh = Command::new("sh");
+        sh.arg(command);
+        sh
+    } else if lower.ends_with(".py") {
+        let mut py = Command::new("python3");
+        py.arg(command);
+        py
+    } else {
+        Command::new(command)
+    };
+    c.args(args);
+    c
 }
 
 #[cfg(test)]

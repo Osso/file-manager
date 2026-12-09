@@ -270,11 +270,7 @@ fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
 }
 
 fn format_parent_prefix(parent: &str) -> String {
-    let sep = if cfg!(target_os = "windows") {
-        '\\'
-    } else {
-        '/'
-    };
+    let sep = '/';
     let trimmed = parent.trim_end_matches(['\\', '/']);
     let with_sep = if trimmed.is_empty() {
         sep.to_string()
@@ -451,13 +447,5 @@ mod tests {
         assert!(is_deletable_disk_path(std::path::Path::new(
             "/home/demo/big.iso"
         )));
-        #[cfg(target_os = "windows")]
-        {
-            assert!(!is_deletable_disk_path(std::path::Path::new(r"C:\")));
-            assert!(!is_deletable_disk_path(std::path::Path::new(r"D:\")));
-            assert!(is_deletable_disk_path(std::path::Path::new(
-                r"C:\Games\LargeAsset.pak"
-            )));
-        }
     }
 }

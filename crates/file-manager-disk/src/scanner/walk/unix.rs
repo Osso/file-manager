@@ -5,28 +5,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-#[cfg(not(target_os = "linux"))]
-use super::round_up_cluster;
 use super::{DiskScanEvent, TempNode, WalkCounters};
 use crate::tree::NodeFlags;
 use rayon::prelude::*;
 
-#[cfg(not(target_os = "windows"))]
 fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = path;
-        false
-    }
+    matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
 }
 
 pub(super) struct WalkContext<'a, F> {
     pub(super) cluster_size: u64,
-    #[cfg(target_os = "linux")]
     pub(super) stay_on_dev: Option<u64>,
     pub(super) cancel: &'a Arc<AtomicBool>,
     pub(super) counters: &'a Arc<WalkCounters>,
@@ -34,7 +22,6 @@ pub(super) struct WalkContext<'a, F> {
     pub(super) on_event: &'a Arc<F>,
 }
 
-#[cfg(not(target_os = "windows"))]
 pub(super) fn walk_dir_recursive<F>(
     dir_path: &Path,
     context: &WalkContext<'_, F>,
@@ -156,17 +143,12 @@ fn read_scannable_metadata<F>(
         return None;
     }
     let metadata = std::fs::symlink_metadata(path).ok()?;
-    #[cfg(target_os = "linux")]
+    use std::os::unix::fs::MetadataExt;
+    if let Some(root_dev) = context.stay_on_dev
+        && metadata.dev() != root_dev
     {
-        use std::os::unix::fs::MetadataExt;
-        if let Some(root_dev) = context.stay_on_dev
-            && metadata.dev() != root_dev
-        {
-            return None;
-        }
+        return None;
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = context;
     Some(metadata)
 }
 
@@ -182,23 +164,15 @@ fn entry_flags(name: &str, metadata: &std::fs::Metadata) -> NodeFlags {
 }
 
 fn allocated_file_size(meta: &std::fs::Metadata, cluster_size: u64, flags: &mut NodeFlags) -> u64 {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let _ = cluster_size;
-        if flags.contains(NodeFlags::SYMLINK) {
-            return 0;
-        }
-        let physical_size = meta.blocks().saturating_mul(512);
-        let logical_size = meta.len();
-        if physical_size < logical_size && logical_size > 0 {
-            *flags |= NodeFlags::SPARSE;
-        }
-        physical_size
+    use std::os::unix::fs::MetadataExt;
+    let _ = cluster_size;
+    if flags.contains(NodeFlags::SYMLINK) {
+        return 0;
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = flags;
-        round_up_cluster(meta.len(), cluster_size)
+    let physical_size = meta.blocks().saturating_mul(512);
+    let logical_size = meta.len();
+    if physical_size < logical_size && logical_size > 0 {
+        *flags |= NodeFlags::SPARSE;
     }
+    physical_size
 }
