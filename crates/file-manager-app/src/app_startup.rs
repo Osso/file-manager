@@ -122,7 +122,7 @@ pub(crate) fn run() {
             theme::apply_theme(initial_palette, &initial_config.settings, cx);
 
             let ConfigWatchState {
-                guards: _config_watchers_guard,
+                guards: config_watchers,
                 extra_theme_watcher,
                 last_config_stamps,
                 themes_dir_watched,
@@ -174,6 +174,8 @@ pub(crate) fn run() {
                 themes_dir_watched,
             };
             cx.spawn(async move |cx| {
+                // The watchers stop when dropped: keep them for the app's lifetime.
+                let _config_watchers = config_watchers;
                 while let Some(event) = app_ev_rx.next().await {
                     cx.update(|cx| events.dispatch(event, cx));
                 }
