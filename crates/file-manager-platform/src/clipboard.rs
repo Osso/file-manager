@@ -13,11 +13,9 @@ pub use linux::{get_clipboard_files, set_clipboard_files};
 
 mod linux {
     use super::ClipboardFiles;
-    use percent_encoding::percent_decode_str;
-    use std::ffi::OsString;
     use std::io::{self, Read};
     use std::os::fd::AsRawFd;
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, mpsc};
     use std::time::{Duration, Instant};
@@ -109,38 +107,11 @@ mod linux {
         Ok(crate::linux_desktop::file_uri(path))
     }
 
-    fn decode_uri(uri: &str) -> Option<PathBuf> {
-        let (scheme, rest) = uri.split_once("://")?;
-        if !scheme.eq_ignore_ascii_case("file") {
-            return None;
-        }
-        let (host, path) = rest.split_once('/')?;
-        if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
-            return None;
-        }
-        if path.contains(['?', '#']) || !valid_percent_escapes(path) {
-            return None;
-        }
-        let mut bytes = vec![b'/'];
-        bytes.extend(percent_decode_str(path));
-        if bytes.contains(&0) {
-            return None;
-        }
-        Some(PathBuf::from(OsString::from_vec(bytes)))
-    }
-
-    fn valid_percent_escapes(path: &str) -> bool {
-        path.split('%').skip(1).all(|encoded| {
-            encoded
-                .as_bytes()
-                .get(..2)
-                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
-        })
-    }
-
     fn parse_uri_list(text: &str, is_cut: bool) -> Option<ClipboardFiles> {
         let uris = text.lines().filter(|line| !line.starts_with('#'));
-        let paths: Vec<_> = uris.filter_map(decode_uri).collect();
+        let paths: Vec<_> = uris
+            .filter_map(crate::linux_desktop::file_uri_to_path)
+            .collect();
         if paths.is_empty() {
             return None;
         }
@@ -252,6 +223,8 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
 
         #[test]
         fn encodes_interoperable_formats() {
@@ -330,7 +303,7 @@ mod linux {
             let path = PathBuf::from(OsString::from_vec(b"/tmp/\xff\n".to_vec()));
             let uri = encode_uri(&path).unwrap();
             assert_eq!(uri, "file:///tmp/%FF%0A");
-            assert_eq!(decode_uri(&uri), Some(path));
+            assert_eq!(crate::linux_desktop::file_uri_to_path(&uri), Some(path));
         }
 
         // Run only inside a dedicated headless compositor, never on a desktop session.

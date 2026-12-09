@@ -94,27 +94,6 @@ pub fn parse_kde_icon_theme(raw: &str) -> Option<String> {
     None
 }
 
-/// Percent-decodes a `file://` URI path from GTK bookmarks.
-pub fn percent_decode_uri_path(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3])
-            && let Ok(val) = u8::from_str_radix(hex_str, 16)
-        {
-            out.push(val);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// Parses GTK3/GTK4 bookmarks format (`file:///path/to/dir Optional Label`).
 pub fn parse_gtk_bookmarks_str(raw: &str) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
@@ -128,16 +107,9 @@ pub fn parse_gtk_bookmarks_str(raw: &str) -> Vec<(String, PathBuf)> {
             Some((u, l)) => (u.trim(), Some(l.trim().to_string())),
             None => (trimmed, None),
         };
-        let Some(rest) = uri.strip_prefix("file://") else {
+        let Some(path) = file_uri_to_path(uri) else {
             continue;
         };
-        // Strip optional localhost authority (`file://localhost/home/...`).
-        let path_part = rest.strip_prefix("localhost").unwrap_or(rest);
-        let decoded = percent_decode_uri_path(path_part);
-        if decoded.is_empty() {
-            continue;
-        }
-        let path = PathBuf::from(&decoded);
         if !seen.insert(path.clone()) {
             continue;
         }
@@ -148,7 +120,7 @@ pub fn parse_gtk_bookmarks_str(raw: &str) -> Vec<(String, PathBuf)> {
                     .and_then(|n| n.to_str())
                     .map(ToOwned::to_owned)
             })
-            .unwrap_or_else(|| decoded.clone());
+            .unwrap_or_else(|| path.display().to_string());
         out.push((label, path));
     }
     out
@@ -622,6 +594,39 @@ pub(crate) fn file_uri(path: &Path) -> String {
     format!("file://{encoded}")
 }
 
+/// The local path a `file://` URI names (`file:///…` or `file://localhost/…`), or `None` for
+/// another scheme or host, a query or fragment, a bad `%` escape or a NUL byte. Inverse of
+/// [`file_uri`]; the bytes are kept as they are, so non-UTF-8 names survive.
+pub(crate) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
+    let (scheme, rest) = uri.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("file") {
+        return None;
+    }
+    let (host, path) = rest.split_once('/')?;
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+        return None;
+    }
+    if path.contains(['?', '#']) || !valid_percent_escapes(path) {
+        return None;
+    }
+    let mut bytes = vec![b'/'];
+    bytes.extend(percent_encoding::percent_decode_str(path));
+    if bytes.contains(&0) {
+        return None;
+    }
+    use std::os::unix::ffi::OsStringExt as _;
+    Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+}
+
+fn valid_percent_escapes(path: &str) -> bool {
+    path.split('%').skip(1).all(|encoded| {
+        encoded
+            .as_bytes()
+            .get(..2)
+            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+    })
+}
+
 pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<String> {
     let mut tokens: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -930,6 +935,7 @@ file:///home/arch/Projects/file-manager
 file:///home/arch/My%20Docs Personal Docs
 file://localhost/mnt/data Data Drive
 sftp://user@host/srv IgnoredRemote
+file://otherhost/srv OtherHost
 "#;
         let parsed = parse_gtk_bookmarks_str(raw);
         assert_eq!(parsed.len(), 3);

@@ -26,7 +26,7 @@ pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
 /// falling back to opening the containing folder.
 pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
     if path.is_file() {
-        let uri = format!("file://{}", path.to_string_lossy());
+        let uri = crate::linux_desktop::file_uri(path);
         let dbus_ok = Command::new("dbus-send")
             .args([
                 "--session",
