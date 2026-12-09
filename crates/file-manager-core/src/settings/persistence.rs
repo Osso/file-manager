@@ -51,13 +51,22 @@ impl AppSettings {
         let dir = Self::config_dir();
         let toml_path = Self::config_path();
 
-        if let Ok(raw) = std::fs::read_to_string(&toml_path) {
-            return match parse_config_toml(&raw) {
-                Ok(settings) => load_theme_diagnostics(settings, &dir),
-                Err(err) => {
-                    default_diagnostics(Self::default(), Some(format!("config.toml: {err}")))
-                }
-            };
+        match std::fs::read_to_string(&toml_path) {
+            Ok(raw) => {
+                return match parse_config_toml(&raw) {
+                    Ok(settings) => load_theme_diagnostics(settings, &dir),
+                    Err(err) => {
+                        default_diagnostics(Self::default(), Some(format!("config.toml: {err}")))
+                    }
+                };
+            }
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                return default_diagnostics(
+                    Self::default(),
+                    Some(format!("config.toml: cannot read: {err}")),
+                );
+            }
+            Err(_) => {}
         }
 
         // Fresh install: create starter commented `config.toml` so Linux/Arch users find it right away.
