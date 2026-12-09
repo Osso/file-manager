@@ -62,6 +62,8 @@ pub enum VideoNotify {
     FrameReady,
     StatusChanged(VideoPlaybackStatus),
     Error(String),
+    /// The sound could not play; the video goes on without it.
+    AudioError(String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -227,6 +229,74 @@ fn probe_video(path: &Path) -> Result<(u32, u32, f64), String> {
     Ok((w, h, dur))
 }
 
+/// Whether `path` has an audio stream.
+fn probe_has_audio(path: &Path) -> Result<bool, String> {
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(path)
+        .output()
+        .map_err(|e| cannot_run("ffprobe", &e))?;
+    if !out.status.success() {
+        return Err(format!(
+            "ffprobe could not read the audio streams: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(!out.stdout.trim_ascii().is_empty())
+}
+
+/// The `ffmpeg` arguments that play the audio of `path` from `start_secs` at `volume`
+/// (0.0–1.0) on the default PulseAudio / PipeWire output.
+fn audio_args(path: &Path, start_secs: f64, volume: f64) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = ["-v", "error", "-nostdin", "-ss"]
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    args.push(format!("{:.3}", start_secs.max(0.0)).into());
+    args.push("-i".into());
+    args.push(path.into());
+    args.extend(
+        [
+            "-vn".to_string(),
+            "-af".to_string(),
+            format!("volume={:.3}", volume.clamp(0.0, 1.0)),
+            "-f".to_string(),
+            "pulse".to_string(),
+            "-name".to_string(),
+            "File Manager".to_string(),
+            "default".to_string(),
+        ]
+        .map(Into::into),
+    );
+    args
+}
+
+fn spawn_audio(path: &Path, start_secs: f64, volume: f64) -> Result<Child, String> {
+    Command::new("ffmpeg")
+        .args(audio_args(path, start_secs, volume))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| cannot_run("ffmpeg", &e))
+}
+
+/// Kills and reaps `child`.
+fn end_child(child: &mut Child) {
+    if let Err(err) = child.kill().and_then(|()| child.wait().map(|_| ())) {
+        eprintln!("Failed to stop ffmpeg {}: {err}", child.id());
+    }
+}
+
 fn decode_single_frame(
     path: &Path,
     pos_secs: f64,
@@ -302,6 +372,14 @@ struct Playback {
     volume: f64,
     stream: Option<Child>,
     next_frame_due: Instant,
+    has_audio: bool,
+    audio: Option<Child>,
+    /// Set after the sound failed once; playback then stays silent.
+    audio_failed: bool,
+    /// A start failure not yet reported.
+    audio_failure: Option<String>,
+    /// When to restart the sound after mute / volume changes (coalesces slider drags).
+    audio_restart_due: Option<Instant>,
 }
 
 impl Playback {
@@ -341,28 +419,84 @@ impl Playback {
 
     fn stop_stream(&mut self) {
         if let Some(mut child) = self.stream.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            end_child(&mut child);
+        }
+        self.stop_audio();
+    }
+
+    fn stop_audio(&mut self) {
+        if let Some(mut child) = self.audio.take() {
+            end_child(&mut child);
         }
     }
 
-    /// Restarts the streaming decoder at the current position.
-    fn restart_stream(&mut self) {
+    /// Restarts the streaming decoder and the sound at the current position.
+    fn restart_stream(&mut self) -> Result<(), String> {
         self.stop_stream();
-        self.stream =
-            spawn_stream_decoder(&self.path, self.position_secs, self.out_w, self.out_h).ok();
+        self.stream = Some(spawn_stream_decoder(
+            &self.path,
+            self.position_secs,
+            self.out_w,
+            self.out_h,
+        )?);
         self.next_frame_due = Instant::now();
+        self.restart_audio();
+        Ok(())
     }
 
-    /// Applies one command. Returns `false` on `Stop`; sets `needs_seek_frame` when a paused
-    /// seek must show the frame at the new position.
-    fn apply(&mut self, cmd: VideoCommand, needs_seek_frame: &mut bool) -> bool {
+    /// (Re)starts the sound at the current position when it should be audible.
+    fn restart_audio(&mut self) {
+        self.stop_audio();
+        self.audio_restart_due = None;
+        let audible = self.playing && !self.muted && self.volume > 0.0;
+        if !self.has_audio || self.audio_failed || !audible {
+            return;
+        }
+        match spawn_audio(&self.path, self.position_secs, self.volume) {
+            Ok(child) => self.audio = Some(child),
+            Err(err) => {
+                self.audio_failed = true;
+                self.audio_failure = Some(err);
+            }
+        }
+    }
+
+    /// Why the sound failed, once: a start failure, or a sound process that exited with an
+    /// error. A failure stops further attempts; a clean exit (the sound ended) just clears it.
+    fn take_audio_failure(&mut self) -> Option<String> {
+        if let Some(err) = self.audio_failure.take() {
+            return Some(err);
+        }
+        let child = self.audio.as_mut()?;
+        let status = match child.try_wait() {
+            Ok(Some(status)) => status,
+            Ok(None) => return None,
+            Err(err) => return Some(format!("Cannot check the sound process: {err}")),
+        };
+        let mut stderr = String::new();
+        if let Some(pipe) = child.stderr.as_mut()
+            && let Err(err) = pipe.read_to_string(&mut stderr)
+        {
+            stderr = format!("(stderr unreadable: {err})");
+        }
+        self.audio = None;
+        if status.success() {
+            return None;
+        }
+        self.audio_failed = true;
+        Some(format!("No sound: ffmpeg {status}: {}", stderr.trim()))
+    }
+
+    /// Applies one command. Returns `Ok(false)` on `Stop`; sets `needs_seek_frame` when a
+    /// paused seek must show the frame at the new position.
+    fn apply(&mut self, cmd: VideoCommand, needs_seek_frame: &mut bool) -> Result<bool, String> {
+        const AUDIO_RESTART_DELAY: Duration = Duration::from_millis(150);
         match cmd {
-            VideoCommand::Stop => return false,
+            VideoCommand::Stop => return Ok(false),
             VideoCommand::TogglePlay => {
                 self.playing = !self.playing;
                 if self.playing {
-                    self.restart_stream();
+                    self.restart_stream()?;
                 } else {
                     self.stop_stream();
                 }
@@ -374,16 +508,22 @@ impl Playback {
                     secs.max(0.0)
                 };
                 if self.playing {
-                    self.restart_stream();
+                    self.restart_stream()?;
                 } else {
                     self.stop_stream();
                     *needs_seek_frame = true;
                 }
             }
-            VideoCommand::SetMuted(m) => self.muted = m,
-            VideoCommand::SetVolume(v) => self.volume = v.clamp(0.0, 1.0),
+            VideoCommand::SetMuted(m) => {
+                self.muted = m;
+                self.audio_restart_due = Some(Instant::now() + AUDIO_RESTART_DELAY);
+            }
+            VideoCommand::SetVolume(v) => {
+                self.volume = v.clamp(0.0, 1.0);
+                self.audio_restart_due = Some(Instant::now() + AUDIO_RESTART_DELAY);
+            }
         }
-        true
+        Ok(true)
     }
 
     /// Reads the next streamed frame, advancing the position; `None` at end of stream.
@@ -408,6 +548,7 @@ fn run_video_loop(
     on_notify: &impl Fn(VideoNotify),
 ) -> Result<(), String> {
     let (native_w, native_h, duration_secs) = probe_video(&path)?;
+    let has_audio = probe_has_audio(&path)?;
     let (out_w, out_h) = fit_video_dimensions(native_w, native_h, MAX_W, MAX_H);
     let frame_bytes = (out_w as usize) * (out_h as usize) * 4;
     let mut pb = Playback {
@@ -424,6 +565,11 @@ fn run_video_loop(
         volume: options.initial_volume.clamp(0.0, 1.0),
         stream: None,
         next_frame_due: Instant::now(),
+        has_audio,
+        audio: None,
+        audio_failed: false,
+        audio_failure: None,
+        audio_restart_due: None,
     };
 
     // Single-slot mailbox: signal the UI only when it has consumed the previous frame.
@@ -451,7 +597,10 @@ fn run_video_loop(
         match cmd_rx.recv_timeout(timeout) {
             Ok(cmd) => {
                 for cmd in std::iter::once(cmd).chain(cmd_rx.try_iter()) {
-                    if !pb.apply(cmd, &mut needs_seek_frame) {
+                    let keep_running = pb.apply(cmd, &mut needs_seek_frame).inspect_err(|_| {
+                        pb.stop_stream();
+                    })?;
+                    if !keep_running {
                         pb.stop_stream();
                         return Ok(());
                     }
@@ -465,6 +614,15 @@ fn run_video_loop(
         if needs_seek_frame && let Ok(bgra) = pb.decode_frame_at_position() {
             push_frame(pb.snapshot(bgra));
         }
+        if pb
+            .audio_restart_due
+            .is_some_and(|due| Instant::now() >= due)
+        {
+            pb.restart_audio();
+        }
+        if let Some(err) = pb.take_audio_failure() {
+            on_notify(VideoNotify::AudioError(err));
+        }
 
         if !pb.playing || Instant::now() < pb.next_frame_due {
             continue;
@@ -474,7 +632,7 @@ fn run_video_loop(
             pb.next_frame_due = Instant::now() + frame_interval;
         } else if pb.loop_playback && duration_secs > 0.0 {
             pb.position_secs = 0.0;
-            pb.restart_stream();
+            pb.restart_stream().inspect_err(|_| pb.stop_stream())?;
         } else {
             pb.stop_stream();
             pb.playing = false;
@@ -502,5 +660,62 @@ mod tests {
         assert_eq!(fit_video_dimensions(1080, 1920, 960, 560), (315, 560));
         assert_eq!(fit_video_dimensions(640, 360, 960, 560), (640, 360));
         assert_eq!(fit_video_dimensions(0, 0, 960, 560), (2, 2));
+    }
+
+    #[test]
+    fn audio_plays_from_the_position_at_the_volume_on_pulse() {
+        let args = audio_args(Path::new("/v/clip one.mp4"), 12.3456, 0.5);
+        let args: Vec<&str> = args.iter().map(|a| a.to_str().unwrap()).collect();
+        assert_eq!(
+            args,
+            [
+                "-v",
+                "error",
+                "-nostdin",
+                "-ss",
+                "12.346",
+                "-i",
+                "/v/clip one.mp4",
+                "-vn",
+                "-af",
+                "volume=0.500",
+                "-f",
+                "pulse",
+                "-name",
+                "File Manager",
+                "default",
+            ]
+        );
+    }
+
+    #[test]
+    fn probe_finds_an_audio_track_only_when_there_is_one() {
+        let dir = std::env::temp_dir().join(format!("fm-audio-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let with_audio = dir.join("with.mkv");
+        let silent = dir.join("silent.mkv");
+        let make = |out: &Path, audio: bool| {
+            let mut cmd = Command::new("ffmpeg");
+            cmd.args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=size=32x32:d=1",
+            ]);
+            if audio {
+                cmd.args(["-f", "lavfi", "-i", "sine=d=1"]);
+            }
+            let status = cmd.arg(out).status().expect("ffmpeg runs");
+            assert!(status.success(), "ffmpeg could not write {}", out.display());
+        };
+        make(&with_audio, true);
+        make(&silent, false);
+
+        assert!(probe_has_audio(&with_audio).unwrap());
+        assert!(!probe_has_audio(&silent).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
