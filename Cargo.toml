@@ -69,3 +69,5 @@ debug = 0
 
 [profile.release]
 strip = "symbols"
+# An app-crate rebuild takes ~4 s instead of ~24 s (smoke builds and deploy.sh share it).
+incremental = true
