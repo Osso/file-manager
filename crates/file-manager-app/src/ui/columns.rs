@@ -5,7 +5,7 @@ use file_manager_core::PaneModel;
 use gpui_kit::{AnyElement, relative, uniform_list};
 
 use super::*;
-use crate::theme::{file_kind_visual, soft_tint};
+use crate::theme::soft_tint;
 use crate::ui::inline_preview::render_inline_preview;
 use crate::ui::views::{render_compact_entry_name, render_compact_view};
 use gpui_kit::component::ActiveTheme as _;
@@ -357,7 +357,6 @@ fn render_file_preview(
         return div().into_any_element();
     };
     let p = ws.palette();
-    let (icon, color) = file_kind_visual(entry.kind, p);
     v_flex()
         .size_full()
         .p_2()
@@ -367,9 +366,7 @@ fn render_file_preview(
         .child(render_inline_preview(
             payload,
             generation,
-            None,
-            icon,
-            color,
+            entry.kind,
             ws.settings.size_unit,
             p,
             cx,

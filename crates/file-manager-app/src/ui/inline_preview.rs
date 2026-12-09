@@ -10,20 +10,20 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{Palette, count_noun, format_size, soft_tint, solid};
+use crate::theme::{Palette, count_noun, file_kind_visual, format_size, soft_tint, solid};
+use file_manager_core::FileKind;
 use gpui_kit::component::ActiveTheme as _;
 
-#[allow(clippy::too_many_arguments)]
+/// Small preview of the selected entry; kinds without one show the entry's tinted icon.
 pub(super) fn render_inline_preview(
     payload: &PreviewPayload,
     preview_gen: u64,
-    sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
-    fallback_icon: LucideIcon,
-    fallback_hex: u32,
+    kind: FileKind,
     unit: file_manager_core::SizeUnit,
     p: Palette,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
+    let (icon, icon_hex) = file_kind_visual(kind, p);
     match payload {
         PreviewPayload::Image {
             image,
@@ -152,7 +152,7 @@ pub(super) fn render_inline_preview(
         } => v_flex()
             .items_center()
             .gap_1p5()
-            .child(render_icon_box(sys_icon, fallback_icon, fallback_hex, cx))
+            .child(render_icon_box(icon, icon_hex, cx))
             .child(
                 div()
                     .text_size(px(13.))
@@ -166,40 +166,18 @@ pub(super) fn render_inline_preview(
                     )),
             )
             .into_any_element(),
-        _ => render_icon_box(sys_icon, fallback_icon, fallback_hex, cx).into_any_element(),
+        _ => render_icon_box(icon, icon_hex, cx).into_any_element(),
     }
 }
 
-fn render_icon_box(
-    sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
-    icon: LucideIcon,
-    icon_hex: u32,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    if let Some(render_img) = sys_icon {
-        div()
-            .w(px(52.))
-            .h(px(52.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                img(render_img)
-                    .w(px(44.))
-                    .h(px(44.))
-                    .object_fit(ObjectFit::Contain),
-            )
-            .into_any_element()
-    } else {
-        div()
-            .w(px(52.))
-            .h(px(52.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(cx.theme().radius_lg)
-            .bg(soft_tint(icon_hex, 0.14))
-            .child(Icon::new(icon).large().text_color(solid(icon_hex)))
-            .into_any_element()
-    }
+fn render_icon_box(icon: LucideIcon, icon_hex: u32, cx: &gpui_kit::App) -> impl IntoElement {
+    div()
+        .w(px(52.))
+        .h(px(52.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius_lg)
+        .bg(soft_tint(icon_hex, 0.14))
+        .child(Icon::new(icon).large().text_color(solid(icon_hex)))
 }
