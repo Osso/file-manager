@@ -1,6 +1,7 @@
 //! Tabs, pane navigation, and pane controls.
 
 use super::*;
+use file_manager_core::PaneModel;
 
 impl Workspace {
     fn create_pane_ui(
@@ -214,51 +215,30 @@ impl Workspace {
     }
 
     pub fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab_mut() else {
-            return;
-        };
-        let tab_id = tab.model.id;
-        if let Some(loc) = tab.model.pane.go_back() {
-            let display = loc.display_path();
-            let ui = &mut tab.ui;
-            ui.editing_address = false;
-            ui.address_input
-                .update(cx, |s, cx| s.set_value(display, window, cx));
-            ui.filter_input
-                .update(cx, |s, cx| s.set_value("", window, cx));
-            self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id);
-            self.save_session(Some(window));
-            cx.notify();
-        }
+        self.step_active_pane(PaneModel::go_back, window, cx);
     }
 
     pub fn go_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab_mut() else {
-            return;
-        };
-        let tab_id = tab.model.id;
-        if let Some(loc) = tab.model.pane.go_forward() {
-            let display = loc.display_path();
-            let ui = &mut tab.ui;
-            ui.editing_address = false;
-            ui.address_input
-                .update(cx, |s, cx| s.set_value(display, window, cx));
-            ui.filter_input
-                .update(cx, |s, cx| s.set_value("", window, cx));
-            self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id);
-            self.save_session(Some(window));
-            cx.notify();
-        }
+        self.step_active_pane(PaneModel::go_forward, window, cx);
     }
 
     pub fn go_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_active_pane(PaneModel::go_up, window, cx);
+    }
+
+    /// Moves the active pane with `step` (back, forward or up). When it moved, shows the new
+    /// path in the address bar, clears the filter, and reloads and watches the new folder.
+    fn step_active_pane(
+        &mut self,
+        step: fn(&mut PaneModel) -> Option<Location>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let tab_id = tab.model.id;
-        if let Some(loc) = tab.model.pane.go_up() {
+        if let Some(loc) = step(&mut tab.model.pane) {
             let display = loc.display_path();
             let ui = &mut tab.ui;
             ui.editing_address = false;
