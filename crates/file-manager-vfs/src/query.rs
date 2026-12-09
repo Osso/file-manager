@@ -157,7 +157,7 @@ impl ParsedQuery {
 }
 
 /// Parses an Everything-style query string into structured predicates.
-pub fn parse_query(raw: &str) -> ParsedQuery {
+pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
     let mut q = ParsedQuery {
         include_terms: Vec::new(),
         exclude_terms: Vec::new(),
@@ -188,10 +188,17 @@ pub fn parse_query(raw: &str) -> ParsedQuery {
         // Regex literal `/pattern/`
         if !negated && body.len() >= 3 && body.starts_with('/') && body.ends_with('/') {
             let pattern = &body[1..body.len() - 1];
-            if let Ok(re) = RegexBuilder::new(pattern).case_insensitive(true).build() {
-                q.regexes.push(re);
-                continue;
-            }
+            let re = RegexBuilder::new(pattern)
+                .case_insensitive(true)
+                .build()
+                .map_err(|e| {
+                    // The last line names the cause; the ones above draw a caret under it.
+                    let cause = e.to_string();
+                    let cause = cause.lines().last().unwrap_or_default().trim().to_string();
+                    format!("Invalid regex {body}: {cause}")
+                })?;
+            q.regexes.push(re);
+            continue;
         }
 
         // Type shortcuts (`dir:`, `folder:`, `file:`)
@@ -219,20 +226,21 @@ pub fn parse_query(raw: &str) -> ParsedQuery {
                 .map(|s| s.trim().trim_start_matches('.').to_string())
                 .filter(|s| !s.is_empty())
                 .collect();
-            if !exts.is_empty() {
-                if negated {
-                    q.exclude_exts.extend(exts);
-                } else {
-                    q.include_exts.extend(exts);
-                }
-                continue;
+            if exts.is_empty() {
+                return Err(format!("{body} needs an extension, e.g. ext:pdf;docx"));
             }
+            if negated {
+                q.exclude_exts.extend(exts);
+            } else {
+                q.include_exts.extend(exts);
+            }
+            continue;
         }
 
         // Size filter (`size:>50mb`, `size:<=10kb`, `size:0`)
-        if let Some(size_raw) = lower.strip_prefix("size:")
-            && let Some(cmp) = parse_size_comparison(size_raw)
-        {
+        if let Some(size_raw) = lower.strip_prefix("size:") {
+            let cmp = parse_size_comparison(size_raw)
+                .ok_or_else(|| format!("Invalid size filter {body}, e.g. size:>10mb"))?;
             q.size_filters.push(cmp);
             continue;
         }
@@ -243,10 +251,11 @@ pub fn parse_query(raw: &str) -> ParsedQuery {
             .or_else(|| lower.strip_prefix("in:"))
         {
             let norm = p_raw.trim();
-            if !norm.is_empty() {
-                q.path_filters.push(norm.to_string());
-                continue;
+            if norm.is_empty() {
+                return Err(format!("{body} needs a folder name, e.g. path:src/ui"));
             }
+            q.path_filters.push(norm.to_string());
+            continue;
         }
 
         if negated {
@@ -256,7 +265,7 @@ pub fn parse_query(raw: &str) -> ParsedQuery {
         }
     }
 
-    q
+    Ok(q)
 }
 
 fn tokenize_query(raw: &str) -> Vec<String> {
@@ -329,14 +338,14 @@ mod tests {
 
     #[test]
     fn path_filter_matches_slash_separated_fragments() {
-        let q = parse_query("mod path:src/ui");
+        let q = parse_query("mod path:src/ui").unwrap();
         assert!(q.matches_full_path("/repo/src/ui/mod.rs"));
         assert!(!q.matches_full_path("/repo/src/core/mod.rs"));
     }
 
     #[test]
     fn parses_and_matches_everything_syntax() {
-        let q = parse_query("invoice ext:pdf;docx size:>1mb !draft path:finance");
+        let q = parse_query("invoice ext:pdf;docx size:>1mb !draft path:finance").unwrap();
         assert_eq!(q.include_terms, vec!["invoice"]);
         assert_eq!(q.exclude_terms, vec!["draft"]);
         assert_eq!(q.include_exts, vec!["pdf", "docx"]);
@@ -366,7 +375,7 @@ mod tests {
 
     #[test]
     fn supports_dir_file_and_regex_filters() {
-        let q_dir = parse_query("dir: src");
+        let q_dir = parse_query("dir: src").unwrap();
         assert!(q_dir.matches_fast(QueryCandidate {
             name_lower: "src",
             is_dir: true,
@@ -378,7 +387,7 @@ mod tests {
             size: 100,
         }));
 
-        let q_re = parse_query(r"/^cargo\.(toml|lock)$/");
+        let q_re = parse_query(r"/^cargo\.(toml|lock)$/").unwrap();
         assert!(q_re.matches_fast(QueryCandidate {
             name_lower: "cargo.toml",
             is_dir: false,
@@ -389,5 +398,18 @@ mod tests {
             is_dir: false,
             size: 100,
         }));
+    }
+
+    #[test]
+    fn a_malformed_filter_is_an_error_not_a_name_that_never_matches() {
+        let err = |q: &str| parse_query(q).err().unwrap();
+        assert_eq!(err("/foo(/"), "Invalid regex /foo(/: error: unclosed group");
+        assert_eq!(
+            err("a size:big"),
+            "Invalid size filter size:big, e.g. size:>10mb"
+        );
+        assert_eq!(err("ext:"), "ext: needs an extension, e.g. ext:pdf;docx");
+        assert_eq!(err("!in:"), "in: needs a folder name, e.g. path:src/ui");
+        assert!(parse_query("size:>1mb ext:rs in:src /^a/").is_ok());
     }
 }

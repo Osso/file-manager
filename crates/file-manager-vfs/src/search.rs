@@ -27,7 +27,7 @@ pub fn execute_search(
     limit: usize,
     cancel: &AtomicBool,
 ) -> Result<SearchOutcome, String> {
-    let query = parse_query(raw_query);
+    let query = parse_query(raw_query)?;
     if query.is_empty() {
         return Ok(SearchOutcome {
             entries: Vec::new(),
