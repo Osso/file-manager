@@ -1170,6 +1170,36 @@ mod tests {
     }
 
     #[test]
+    fn sevenz_archives_packed_with_ppmd_bzip2_or_deflate_can_be_read() {
+        use sevenz_rust2::encoder_options::{Bzip2Options, DeflateOptions, PpmdOptions};
+        use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration};
+        let root =
+            std::env::temp_dir().join(format!("file_manager_7z_methods_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let text = b"seven zip text, seven zip text, seven zip text".repeat(20);
+        let methods: [(&str, EncoderConfiguration); 3] = [
+            ("ppmd", PpmdOptions::default().into()),
+            ("bzip2", Bzip2Options::default().into()),
+            ("deflate", DeflateOptions::default().into()),
+        ];
+        for (name, method) in methods {
+            let path = root.join(format!("{name}.7z"));
+            let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+            writer.set_content_methods(vec![method]);
+            writer
+                .push_archive_entry(ArchiveEntry::new_file("notes.txt"), Some(&text[..]))
+                .unwrap();
+            writer.finish().unwrap();
+
+            let (bytes, _) = read_archive_entry_bytes(&path, "notes.txt", 4096)
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
+            assert_eq!(bytes, text, "{name}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn sevenz_archives_list_read_and_extract_files_folders_and_links() {
         use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
         let root = std::env::temp_dir().join(format!("file_manager_7z_{}", std::process::id()));

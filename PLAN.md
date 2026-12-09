@@ -34,6 +34,8 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Palette: Unlock Encrypted Drive: <label> for each locked LUKS drive (opens the passphrase prompt)
 - [ ] Type-ahead: repeating one letter cycles through names starting with it
 - [ ] QuickLook video: + / - change volume by 5%
+- [x] 7z: read PPMd, BZip2 and Deflate archives (sevenz-rust2 features, pure Rust)
+- [ ] Compress to ZIP: store symlinks as links (inside folders and selected at the top level)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
