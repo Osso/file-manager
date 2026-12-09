@@ -421,21 +421,7 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<usize, 
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "item".to_string());
-        let meta = std::fs::metadata(src)
-            .map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
-        if meta.is_dir() {
-            add_dir_to_zip(
-                &mut writer,
-                src,
-                &base_name,
-                &meta,
-                options,
-                &mut file_count,
-            )?;
-        } else if meta.is_file() {
-            add_file_to_zip(&mut writer, src, &base_name, entry_options(options, &meta))?;
-            file_count += 1;
-        }
+        add_item_to_zip(&mut writer, src, &base_name, options, &mut file_count)?;
     }
 
     writer
@@ -449,6 +435,36 @@ pub fn invalidate_archive_cache(archive_path: &Path) {
     if let Ok(mut guard) = ARCHIVE_INDEX_CACHE.lock() {
         guard.retain(|(p, _), _| p != archive_path);
     }
+}
+
+/// Adds a file, a folder (recursively) or a symlink (stored as a link, not followed).
+fn add_item_to_zip<W: Write + io::Seek>(
+    writer: &mut zip::ZipWriter<W>,
+    path: &Path,
+    key: &str,
+    options: SimpleFileOptions,
+    count: &mut usize,
+) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(path)
+            .map_err(|e| format!("Failed reading link \"{}\": {e}", path.display()))?;
+        // As written: `add_symlink_from_path` would normalize away a leading `/` and `..`.
+        let target = target
+            .to_str()
+            .ok_or_else(|| format!("Link target of \"{}\" is not valid UTF-8.", path.display()))?;
+        writer
+            .add_symlink(key, target, entry_options(options, &meta))
+            .map_err(|e| format!("Failed adding link \"{key}\" to ZIP: {e}"))?;
+        *count += 1;
+    } else if meta.is_dir() {
+        add_dir_to_zip(writer, path, key, &meta, options, count)?;
+    } else if meta.is_file() {
+        add_file_to_zip(writer, path, key, entry_options(options, &meta))?;
+        *count += 1;
+    }
+    Ok(())
 }
 
 fn add_dir_to_zip<W: Write + io::Seek>(
@@ -467,20 +483,14 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     let unreadable = |e: io::Error| format!("Failed reading folder \"{}\": {e}", dir.display());
     for item in std::fs::read_dir(dir).map_err(unreadable)? {
         let item = item.map_err(unreadable)?;
-        let path = item.path();
-        let meta = std::fs::symlink_metadata(&path)
-            .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
-        if meta.file_type().is_symlink() {
-            continue;
-        }
         let child_name = item.file_name().to_string_lossy().into_owned();
-        let child_key = format!("{prefix}/{child_name}");
-        if meta.is_dir() {
-            add_dir_to_zip(writer, &path, &child_key, &meta, options, count)?;
-        } else if meta.is_file() {
-            add_file_to_zip(writer, &path, &child_key, entry_options(options, &meta))?;
-            *count += 1;
-        }
+        add_item_to_zip(
+            writer,
+            &item.path(),
+            &format!("{prefix}/{child_name}"),
+            options,
+            count,
+        )?;
     }
     Ok(())
 }
@@ -1166,6 +1176,38 @@ mod tests {
         let entry = zip.by_name("tools/run.sh").unwrap();
         assert_eq!(entry.unix_mode().map(|m| m & 0o777), Some(0o755));
         drop(entry);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn compressing_stores_symlinks_as_links_inside_folders_and_at_the_top() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_zip_links_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let docs = root.join("src/docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("notes.txt"), b"notes").unwrap();
+        symlink("notes.txt", docs.join("latest.txt")).unwrap();
+        symlink("/nowhere/at/all", docs.join("dangling")).unwrap();
+        symlink("docs", root.join("src/docs-link")).unwrap();
+        symlink("../docs/notes.txt", docs.join("up")).unwrap();
+
+        let zip = root.join("out.zip");
+        let sources = [docs.clone(), root.join("src/docs-link")];
+        assert_eq!(compress_to_zip(&sources, &zip).unwrap(), 5);
+
+        let out = root.join("out");
+        extract_archive_entries(&zip, &[], &out, &mut no_clash).unwrap();
+        let link = |rel: &str| std::fs::read_link(out.join(rel)).unwrap();
+        assert_eq!(link("docs/latest.txt"), PathBuf::from("notes.txt"));
+        assert_eq!(link("docs/dangling"), PathBuf::from("/nowhere/at/all"));
+        assert_eq!(link("docs-link"), PathBuf::from("docs"));
+        assert_eq!(link("docs/up"), PathBuf::from("../docs/notes.txt"));
+        assert_eq!(
+            std::fs::read(out.join("docs/latest.txt")).unwrap(),
+            b"notes"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

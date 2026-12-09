@@ -35,7 +35,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [ ] Type-ahead: repeating one letter cycles through names starting with it
 - [ ] QuickLook video: + / - change volume by 5%
 - [x] 7z: read PPMd, BZip2 and Deflate archives (sevenz-rust2 features, pure Rust)
-- [ ] Compress to ZIP: store symlinks as links (inside folders and selected at the top level)
+- [x] Compress to ZIP: store symlinks as links (inside folders and selected at the top level); targets kept as written
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
