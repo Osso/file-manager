@@ -841,7 +841,7 @@ pub fn launch_with_desktop_app(app: &DesktopAppEntry, path: &Path) -> Result<(),
             {
                 cmd.current_dir(parent);
             }
-            if cmd.spawn().is_ok() {
+            if crate::launch::spawn_detached(&mut cmd).is_ok() {
                 return Ok(());
             }
         }
@@ -854,8 +854,7 @@ pub fn launch_with_desktop_app(app: &DesktopAppEntry, path: &Path) -> Result<(),
     {
         cmd.current_dir(parent);
     }
-    cmd.spawn()
-        .map(|_| ())
+    crate::launch::spawn_detached(&mut cmd)
         .map_err(|e| format!("Failed launching \"{}\": {e}", app.name))
 }
 

@@ -3,22 +3,23 @@ use std::process::{Command, Stdio};
 
 /// Opens a file or folder with the OS default handler (safe to invoke from background threads).
 pub fn open_item(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to open item: {e}"))
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("xdg-open")
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to open item: {e}"))
-    }
+    spawn_detached(Command::new("xdg-open").arg(path))
+        .map_err(|e| format!("Failed to open item: {e}"))
+}
+
+/// Starts `cmd` without waiting for it. A thread reaps the child when it exits, so launched
+/// helpers such as `xdg-open` do not stay behind as zombie processes.
+pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    std::thread::Builder::new()
+        .name("file-manager-reap".to_string())
+        .spawn(move || {
+            if let Err(err) = child.wait() {
+                eprintln!("Failed to wait for launched process {}: {err}", child.id());
+            }
+        })
+        .expect("failed to spawn file-manager-reap thread");
+    Ok(())
 }
 
 /// Reveals `path` in the desktop's file manager (`org.freedesktop.FileManager1.ShowItems`),
@@ -111,7 +112,7 @@ pub fn open_terminal_here(path: &Path, preferred_cmd: &str) -> Result<(), String
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        if cmd.spawn().is_ok() {
+        if spawn_detached(&mut cmd).is_ok() {
             return Ok(());
         }
     }
@@ -126,10 +127,7 @@ pub fn open_in_editor(path: &Path, editor_cmd: &str) -> Result<(), String> {
         editor_cmd.trim()
     };
 
-    Command::new(cmd)
-        .arg(path)
-        .spawn()
-        .map(|_| ())
+    spawn_detached(Command::new(cmd).arg(path))
         .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
 }
 

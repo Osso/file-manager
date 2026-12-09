@@ -143,8 +143,7 @@ pub fn run_custom_script(
         .stdout(Stdio::null())
         .stderr(Stdio::null());
 
-    cmd.spawn()
-        .map(|_| ())
+    crate::launch::spawn_detached(&mut cmd)
         .map_err(|e| format!("Failed launching script \"{}\": {e}", script.name))
 }
 
