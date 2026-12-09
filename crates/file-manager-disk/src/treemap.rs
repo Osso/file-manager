@@ -1,4 +1,4 @@
-use crate::tree::{DiskTree, NodeId};
+use crate::tree::{DiskTree, FileNode, NodeId};
 
 /// Compact legend categories displayed alongside the Treemap header bar.
 pub const TREEMAP_LEGEND_ITEMS: [(&str, u32); 7] = [
@@ -153,116 +153,45 @@ impl TreemapLayout {
             .children(dir_id)
             .filter_map(|cid| {
                 let n = tree.get(cid)?;
-                if n.removed || n.logical_size == 0 {
-                    return None;
-                }
-                if !show_hidden && n.is_hidden() {
-                    return None;
-                }
-                Some((cid, n.logical_size))
+                is_laid_out(n, show_hidden).then_some((cid, n.logical_size))
             })
             .collect();
-
         if items.is_empty() {
             return;
         }
-
         items.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
-
         let total_size: u64 = items.iter().map(|(_, s)| *s).sum();
-        if total_size == 0 {
-            return;
-        }
 
         let mut positioned: Vec<(NodeId, Area)> = Vec::with_capacity(items.len());
         squarify_into(&items, total_size, area, &mut positioned);
 
         let child_depth = depth.saturating_add(1);
         for (cid, tile) in positioned {
-            let Area {
-                x: rx,
-                y: ry,
-                w: rw,
-                h: rh,
-            } = tile;
             if self.leaves.len() >= MAX_TILES {
                 break;
             }
-            if rw < MIN_TILE_SIDE || rh < MIN_TILE_SIDE {
+            if tile.w < MIN_TILE_SIDE || tile.h < MIN_TILE_SIDE {
                 continue;
             }
             let Some(node) = tree.get(cid) else {
                 continue;
             };
-
-            if node.is_dir()
+            let nests = node.is_dir()
                 && child_depth < MAX_RENDER_DEPTH
-                && rw >= MIN_SPLIT_SIDE
-                && rh >= MIN_SPLIT_SIDE
-                && tree.children(cid).any(|gc| {
-                    let g = &tree.nodes[gc as usize];
-                    !g.removed && g.logical_size > 0 && (show_hidden || !g.is_hidden())
-                })
-            {
-                let pad = if child_depth == 1 { 2.0 } else { 1.0 };
-                let has_header =
-                    child_depth == 1 && rw >= MIN_HEADER_W && rh >= MIN_HEADER_CONTAINER_H;
-
-                if child_depth <= 2 {
-                    self.frames.push(TreemapRect {
-                        node_id: cid,
-                        x: rx,
-                        y: ry,
-                        w: rw,
-                        h: rh,
-                        color_hex: if child_depth == 1 { 0x131317 } else { 0x19191f },
-                        depth: child_depth,
-                        is_dir: true,
-                    });
-                }
-
-                let inner_x = rx + pad;
-                let inner_w = (rw - pad * 2.0).max(0.0);
-                let (inner_y, inner_h) = if has_header {
-                    self.headers.push(TreemapHeader {
-                        node_id: cid,
-                        x: rx + 1.0,
-                        y: ry + 1.0,
-                        w: (rw - 2.0).max(0.0),
-                        h: HEADER_H,
-                    });
-                    (ry + HEADER_H + 1.0, (rh - HEADER_H - pad - 1.0).max(0.0))
-                } else {
-                    (ry + pad, (rh - pad * 2.0).max(0.0))
-                };
-
-                let before_leaves = self.leaves.len();
-                let inner = Area {
-                    x: inner_x,
-                    y: inner_y,
-                    w: inner_w,
-                    h: inner_h,
-                };
-                self.layout_dir(tree, cid, inner, child_depth, show_hidden);
-                if self.leaves.len() == before_leaves {
-                    self.leaves.push(TreemapRect {
-                        node_id: cid,
-                        x: inner_x,
-                        y: inner_y,
-                        w: inner_w.max(1.0),
-                        h: inner_h.max(1.0),
-                        color_hex: color_for_node(tree, cid),
-                        depth: child_depth,
-                        is_dir: true,
-                    });
-                }
+                && tile.w >= MIN_SPLIT_SIDE
+                && tile.h >= MIN_SPLIT_SIDE
+                && tree
+                    .children(cid)
+                    .any(|gc| is_laid_out(&tree.nodes[gc as usize], show_hidden));
+            if nests {
+                self.layout_subdir(tree, cid, tile, child_depth, show_hidden);
             } else {
                 self.leaves.push(TreemapRect {
                     node_id: cid,
-                    x: rx,
-                    y: ry,
-                    w: rw,
-                    h: rh,
+                    x: tile.x,
+                    y: tile.y,
+                    w: tile.w,
+                    h: tile.h,
                     color_hex: color_for_node(tree, cid),
                     depth: child_depth,
                     is_dir: node.is_dir(),
@@ -270,6 +199,76 @@ impl TreemapLayout {
             }
         }
     }
+
+    /// Lays out folder `dir_id` inside `tile`: a frame (top two levels), a name header (top
+    /// level, when it fits) and its children inset by padding. A folder none of whose children
+    /// can be drawn becomes a single leaf.
+    fn layout_subdir(
+        &mut self,
+        tree: &DiskTree,
+        dir_id: NodeId,
+        tile: Area,
+        depth: u8,
+        show_hidden: bool,
+    ) {
+        let pad = if depth == 1 { 2.0 } else { 1.0 };
+        let has_header = depth == 1 && tile.w >= MIN_HEADER_W && tile.h >= MIN_HEADER_CONTAINER_H;
+
+        if depth <= 2 {
+            self.frames.push(TreemapRect {
+                node_id: dir_id,
+                x: tile.x,
+                y: tile.y,
+                w: tile.w,
+                h: tile.h,
+                color_hex: if depth == 1 { 0x131317 } else { 0x19191f },
+                depth,
+                is_dir: true,
+            });
+        }
+
+        let (inner_y, inner_h) = if has_header {
+            self.headers.push(TreemapHeader {
+                node_id: dir_id,
+                x: tile.x + 1.0,
+                y: tile.y + 1.0,
+                w: (tile.w - 2.0).max(0.0),
+                h: HEADER_H,
+            });
+            (
+                tile.y + HEADER_H + 1.0,
+                (tile.h - HEADER_H - pad - 1.0).max(0.0),
+            )
+        } else {
+            (tile.y + pad, (tile.h - pad * 2.0).max(0.0))
+        };
+        let inner = Area {
+            x: tile.x + pad,
+            y: inner_y,
+            w: (tile.w - pad * 2.0).max(0.0),
+            h: inner_h,
+        };
+
+        let before_leaves = self.leaves.len();
+        self.layout_dir(tree, dir_id, inner, depth, show_hidden);
+        if self.leaves.len() == before_leaves {
+            self.leaves.push(TreemapRect {
+                node_id: dir_id,
+                x: inner.x,
+                y: inner.y,
+                w: inner.w.max(1.0),
+                h: inner.h.max(1.0),
+                color_hex: color_for_node(tree, dir_id),
+                depth,
+                is_dir: true,
+            });
+        }
+    }
+}
+
+/// Whether node `n` gets a tile: present, non-empty, and visible under `show_hidden`.
+fn is_laid_out(n: &FileNode, show_hidden: bool) -> bool {
+    !n.removed && n.logical_size > 0 && (show_hidden || !n.is_hidden())
 }
 
 /// A rectangle in canvas coordinates.
