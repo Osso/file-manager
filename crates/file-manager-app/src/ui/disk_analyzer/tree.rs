@@ -379,8 +379,9 @@ fn render_tree_rows(
                             )
                             .child(
                                 div()
-                                    .w(px(38.))
+                                    .w(px(46.))
                                     .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .text_right()
                                     .text_size(px(11.5))
                                     .text_color(solid(p.text_secondary))
