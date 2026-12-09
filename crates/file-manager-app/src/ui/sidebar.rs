@@ -202,11 +202,7 @@ fn sidebar_shortcut(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.navigate_pane(target.clone(), window, cx);
         }))
-        .child(chrome_icon(ws, icon, ICON_SIZE).text_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.text_secondary)
-        }))
+        .child(sidebar_row_icon(ws, icon, active, p.text_secondary, p))
         .child(
             div()
                 .text_xs()
@@ -283,11 +279,7 @@ fn render_quick_access_section(
                             );
                         }),
                     )
-                    .child(chrome_icon(ws, icon, ICON_SIZE).text_color(if active {
-                        solid(p.accent_primary)
-                    } else {
-                        solid(p.text_secondary)
-                    }))
+                    .child(sidebar_row_icon(ws, icon, active, p.text_secondary, p))
                     .child(sidebar_row_label(label, active, p))
             }))
         })
@@ -316,79 +308,7 @@ fn render_pinned_section(
                     .pinned_folders
                     .iter()
                     .enumerate()
-                    .map(|(i, path)| {
-                        let target = Location::local(path);
-                        let active = *current_loc == target;
-                        let name: SharedString = target.tab_title().into();
-                        let path_mid = path.clone();
-                        let path_unpin = path.clone();
-                        let path_drag_over = path.clone();
-                        let path_drop = path.clone();
-                        let drag_payload = DraggedPinnedFolder {
-                            path: path.clone(),
-                            label: name.clone(),
-                        };
-
-                        sidebar_nav_row(ws, ("sb-pinned", i), path_mid, active, p, cx)
-                            .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
-                                cx.new(|_| SidebarDragGhost {
-                                    label: drag.label.clone(),
-                                    palette: p,
-                                    cursor_offset,
-                                })
-                            })
-                            .drag_over::<DraggedPinnedFolder>(move |style, drag, _, _| {
-                                if drag.path != path_drag_over {
-                                    style
-                                        .bg(soft_tint(p.accent_primary, 0.16))
-                                        .border_t_2()
-                                        .border_color(solid(p.accent_primary))
-                                } else {
-                                    style
-                                }
-                            })
-                            .on_drop(cx.listener(
-                                move |this, drag: &DraggedPinnedFolder, _window, cx| {
-                                    cx.stop_propagation();
-                                    this.reorder_pinned_folder(
-                                        drag.path.clone(),
-                                        path_drop.clone(),
-                                        cx,
-                                    );
-                                },
-                            ))
-                            .child(chrome_icon(ws, LucideIcon::Pin, ICON_SIZE).text_color(
-                                if active {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_muted)
-                                },
-                            ))
-                            .child(sidebar_row_label(name, active, p))
-                            .child(
-                                div()
-                                    .id(("sb-unpin", i))
-                                    .w(ws.ui_px(18.))
-                                    .h(ws.ui_px(18.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(3.))
-                                    .text_color(solid(p.text_muted))
-                                    .hover(move |s| {
-                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                                    })
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                            // Keep the row under it from opening the folder.
-                                            cx.stop_propagation();
-                                            this.unpin_folder(&path_unpin, cx);
-                                        }),
-                                    )
-                                    .child(chrome_icon(ws, LucideIcon::X, 12.)),
-                            )
-                    }),
+                    .map(|(i, path)| render_pinned_row(ws, i, path, current_loc, p, cx)),
             )
             .when(
                 ws.settings.sync_gtk_bookmarks && !ws.gtk_bookmarks.is_empty(),
@@ -404,31 +324,7 @@ fn render_pinned_section(
                             .into_iter()
                             .enumerate()
                             .map(|(gi, (label, path))| {
-                                let target = Location::local(&path);
-                                let active = *current_loc == target;
-                                let name: SharedString = label.into();
-                                let path_mid = path;
-
-                                sidebar_nav_row(ws, ("sb-gtk-bm", gi), path_mid, active, p, cx)
-                                    .child(
-                                        chrome_icon(ws, LucideIcon::Folder, ICON_SIZE).text_color(
-                                            if active {
-                                                solid(p.accent_primary)
-                                            } else {
-                                                solid(p.text_muted)
-                                            },
-                                        ),
-                                    )
-                                    .child(sidebar_row_label(name, active, p))
-                                    .child(
-                                        div()
-                                            .px_1()
-                                            .rounded(px(3.))
-                                            .bg(solid(p.bg_surface))
-                                            .text_size(ws.ui_px(9.))
-                                            .text_color(solid(p.text_muted))
-                                            .child("GTK"),
-                                    )
+                                render_gtk_bookmark_row(ws, gi, label, path, current_loc, p, cx)
                             }),
                     )
                 },
@@ -479,15 +375,13 @@ fn render_drives_section(
                             );
                         }),
                     )
-                    .child(
-                        chrome_icon(ws, drive_kind_icon(vol.kind), ICON_SIZE).text_color(
-                            if active {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            },
-                        ),
-                    )
+                    .child(sidebar_row_icon(
+                        ws,
+                        drive_kind_icon(vol.kind),
+                        active,
+                        p.text_secondary,
+                        p,
+                    ))
                     .child(
                         v_flex()
                             .flex_1()
@@ -673,6 +567,127 @@ fn sidebar_nav_row(
                 this.show_location(Location::local(&path_mid), None, window, cx);
             }),
         )
+}
+
+/// A pinned folder: opens on click, reorders by drag and drop, unpins with its × button.
+fn render_pinned_row(
+    ws: &Workspace,
+    i: usize,
+    path: &PathBuf,
+    current_loc: &Location,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let target = Location::local(path);
+    let active = *current_loc == target;
+    let name: SharedString = target.tab_title().into();
+    let path_drag_over = path.clone();
+    let path_drop = path.clone();
+    let path_unpin = path.clone();
+    let drag_payload = DraggedPinnedFolder {
+        path: path.clone(),
+        label: name.clone(),
+    };
+
+    sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, p, cx)
+        .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
+            cx.new(|_| SidebarDragGhost {
+                label: drag.label.clone(),
+                palette: p,
+                cursor_offset,
+            })
+        })
+        .drag_over::<DraggedPinnedFolder>(move |style, drag, _, _| {
+            if drag.path != path_drag_over {
+                style
+                    .bg(soft_tint(p.accent_primary, 0.16))
+                    .border_t_2()
+                    .border_color(solid(p.accent_primary))
+            } else {
+                style
+            }
+        })
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedPinnedFolder, _window, cx| {
+                cx.stop_propagation();
+                this.reorder_pinned_folder(drag.path.clone(), path_drop.clone(), cx);
+            }),
+        )
+        .child(sidebar_row_icon(
+            ws,
+            LucideIcon::Pin,
+            active,
+            p.text_muted,
+            p,
+        ))
+        .child(sidebar_row_label(name, active, p))
+        .child(
+            div()
+                .id(("sb-unpin", i))
+                .w(ws.ui_px(18.))
+                .h(ws.ui_px(18.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .text_color(solid(p.text_muted))
+                .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        // Keep the row under it from opening the folder.
+                        cx.stop_propagation();
+                        this.unpin_folder(&path_unpin, cx);
+                    }),
+                )
+                .child(chrome_icon(ws, LucideIcon::X, 12.)),
+        )
+}
+
+/// A GTK bookmark that is not also pinned, tagged "GTK".
+fn render_gtk_bookmark_row(
+    ws: &Workspace,
+    gi: usize,
+    label: String,
+    path: PathBuf,
+    current_loc: &Location,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let active = *current_loc == Location::local(&path);
+    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, p, cx)
+        .child(sidebar_row_icon(
+            ws,
+            LucideIcon::Folder,
+            active,
+            p.text_muted,
+            p,
+        ))
+        .child(sidebar_row_label(label.into(), active, p))
+        .child(
+            div()
+                .px_1()
+                .rounded(px(3.))
+                .bg(solid(p.bg_surface))
+                .text_size(ws.ui_px(9.))
+                .text_color(solid(p.text_muted))
+                .child("GTK"),
+        )
+}
+
+/// Row icon: accent colour when the row is the current location, `inactive_hex` otherwise.
+fn sidebar_row_icon(
+    ws: &Workspace,
+    icon: LucideIcon,
+    active: bool,
+    inactive_hex: u32,
+    p: Palette,
+) -> impl IntoElement {
+    chrome_icon(ws, icon, ICON_SIZE).text_color(solid(if active {
+        p.accent_primary
+    } else {
+        inactive_hex
+    }))
 }
 
 fn sidebar_row_label(text: SharedString, active: bool, p: Palette) -> gpui_kit::Div {
