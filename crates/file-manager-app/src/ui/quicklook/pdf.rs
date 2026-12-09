@@ -69,24 +69,14 @@ fn render_pdf_stage(
                     this.pdf_step_page(-1, cx);
                 }
             }))
+            // Directly in the stage, like image previews: max_h_full needs a definite parent
+            // height, which a wrapper would not have (tall pages got center-cropped).
             .child(
-                div()
+                img(image)
+                    .id(img_id)
                     .max_w_full()
                     .max_h_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(solid(p.border))
-                    .overflow_hidden()
-                    .child(
-                        img(image)
-                            .id(img_id)
-                            .max_w_full()
-                            .max_h_full()
-                            .object_fit(ObjectFit::Contain),
-                    ),
+                    .object_fit(ObjectFit::Contain),
             )
             .into_any_element()
     } else {
