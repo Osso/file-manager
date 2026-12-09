@@ -5,7 +5,7 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 ## What it must do
 
 - [ ] Copy and cut the selected local paths with `Ctrl+C` and `Ctrl+X`; `Ctrl+V` adds a copy or move to the transfer queue.
-- [ ] Offer `x-special/gnome-copied-files`, `text/uri-list`, `application/x-kde-cutselection`, `text/plain;charset=utf-8`, and `text/plain` on the system clipboard.
+- [x] Offer `x-special/gnome-copied-files`, `text/uri-list`, `application/x-kde-cutselection`, `text/plain;charset=utf-8`, and `text/plain` on the system clipboard. Test: `private_wayland_round_trip` (round-trip mode).
 - [x] Encode absolute local paths as file URIs for the GNOME and URI-list formats. Include copy or cut intent in the GNOME format and `0` or `1` in the KDE format. Test: `encodes_interoperable_formats`, `preserves_non_utf8_file_names_in_uris`.
 - [x] On paste, prefer the GNOME format when it is available. Only if it is absent, read the URI list and use the KDE cut flag; an absent or non-`1` flag means copy. An invalid GNOME payload does not cause a URI-list retry. Test: `paste_prefers_gnome_then_uri_list_with_kde_flag_and_ignores_plain_text`.
 - [x] Accept local file URIs, including `localhost`, and ignore unsupported or invalid URIs. Test: `parses_only_local_file_uris`, `preserves_non_utf8_file_names_in_uris`.
@@ -31,11 +31,13 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 ## Tests asserting this spec
 
 - `crates/file-manager-platform/src/clipboard.rs` — format encoding and parsing unit tests; ignored private Wayland integration test.
+- Run the ignored Wayland test only in the private smoke session, for example:
+  `scripts/smoke.sh target/release/file-manager /tmp /tmp/claude/cb "rt:@env FILE_MANAGER_CLIPBOARD_SMOKE=round-trip <platform test binary> --ignored --exact clipboard::linux::tests::private_wayland_round_trip"`.
+  Its output goes to `/tmp/claude/cb/01-rt.txt`.
 
 ## Known gaps (current cycle)
 
 - [ ] No test checks the keyboard shortcuts and the resulting clipboard and transfer actions together.
-- [ ] The test for all five MIME offers on the system clipboard requires a private compositor and has not been verified in this audit.
 - [ ] The error test for unavailable Wayland data-control requires a private compositor and has not been verified in this audit.
 - [ ] No test checks the no-files message for an empty or unsupported clipboard.
 - [ ] No test checks the two-second limit on the public read and write operations.
