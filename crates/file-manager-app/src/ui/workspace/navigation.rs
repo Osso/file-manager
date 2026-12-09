@@ -576,19 +576,7 @@ impl Workspace {
             if is_supported_archive(path) {
                 self.navigate_pane(Location::archive(path, ""), window, cx);
             } else {
-                // Launching may block on the desktop's handler lookup; keep it off the UI thread.
-                let path_owned = path.to_path_buf();
-                let tx = self.bg_tx.clone();
-                tokio_runtime().spawn(async move {
-                    let result =
-                        tokio::task::spawn_blocking(move || open_item(&path_owned).map(|()| None))
-                            .await
-                            .unwrap_or_else(|e| Err(format!("Failed opening item: {e}")));
-                    let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                        result,
-                        refresh: false,
-                    });
-                });
+                self.open_item_local(path.to_path_buf());
             }
         } else if let Location::Archive { archive_path, .. } = location {
             self.toggle_quicklook(cx);

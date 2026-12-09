@@ -51,8 +51,8 @@ pub(super) fn execute_action(
         MenuAction::NewFile(dir) => ws.open_new_file_prompt(dir, window, cx),
         MenuAction::CopyPath(text) => ws.copy_path_to_clipboard(&text, cx),
         MenuAction::CopyPaths(paths) => ws.copy_paths_to_clipboard(&paths, cx),
-        MenuAction::OpenTerminal(path) => ws.open_terminal_at(&path, cx),
-        MenuAction::OpenEditor(path) => ws.open_editor_at(&path, cx),
+        MenuAction::OpenTerminal(path) => ws.open_terminal_at(&path),
+        MenuAction::OpenEditor(path) => ws.open_editor_at(&path),
         MenuAction::RunCustomScript(script, cwd, selected) => {
             ws.run_custom_script_action(*script, cwd, selected, cx);
         }

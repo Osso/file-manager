@@ -547,7 +547,7 @@ pub fn execute_palette_command(
                 .and_then(|t| t.model.pane.location.as_local_path())
                 .map(|p| p.to_path_buf())
             {
-                ws.open_terminal_at(&dir, cx);
+                ws.open_terminal_at(&dir);
             }
         }
         PaletteCommand::OpenEditor => {
@@ -556,7 +556,7 @@ pub fn execute_palette_command(
                 .and_then(|t| t.model.pane.location.as_local_path())
                 .map(|p| p.to_path_buf())
             {
-                ws.open_editor_at(&dir, cx);
+                ws.open_editor_at(&dir);
             }
         }
         PaletteCommand::OpenSettings => ws.open_settings_modal(cx),

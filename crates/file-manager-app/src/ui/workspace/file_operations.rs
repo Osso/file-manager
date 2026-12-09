@@ -287,25 +287,14 @@ impl Workspace {
             return;
         }
         let count = paths.len();
-        let tx = self.bg_tx.clone();
-        // Trashing touches the disk, so keep it off the UI thread.
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                move_to_trash(&paths).map(|()| {
-                    let msg = if count == 1 {
-                        "Moved item to Trash".to_string()
-                    } else {
-                        format!("Moved {count} items to Trash")
-                    };
-                    Some(msg)
+        self.spawn_shell_op("Trash worker failed", true, move || {
+            move_to_trash(&paths).map(|()| {
+                Some(if count == 1 {
+                    "Moved item to Trash".to_string()
+                } else {
+                    format!("Moved {count} items to Trash")
                 })
             })
-            .await
-            .unwrap_or_else(|e| Err(format!("Trash worker failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: true,
-            });
         });
     }
 
@@ -324,18 +313,9 @@ impl Workspace {
         };
         cx.notify();
         let total = paths.len();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                delete_permanently_batch(&paths)
-                    .map(|()| Some(format!("Permanently deleted {total} item(s)")))
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Delete worker failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: true,
-            });
+        self.spawn_shell_op("Delete worker failed", true, move || {
+            delete_permanently_batch(&paths)
+                .map(|()| Some(format!("Permanently deleted {total} item(s)")))
         });
     }
 

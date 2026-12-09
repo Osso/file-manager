@@ -57,50 +57,43 @@ impl Workspace {
         }
     }
 
-    pub fn open_terminal_at(&mut self, path: &Path, _cx: &mut Context<Self>) {
-        let path_owned = path.to_path_buf();
-        let cmd = self.settings.terminal_command.clone();
+    /// Runs `job` off the UI thread (launching and file work may block). Its message or error
+    /// becomes a toast; `refresh` reloads the pane afterwards. A panicking job reports
+    /// "`failed`: …".
+    pub(super) fn spawn_shell_op(
+        &self,
+        failed: &'static str,
+        refresh: bool,
+        job: impl FnOnce() -> Result<Option<String>, String> + Send + 'static,
+    ) {
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                open_terminal_here(&path_owned, &cmd).map(|()| None)
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Failed launching terminal: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: false,
-            });
+            let result = tokio::task::spawn_blocking(job)
+                .await
+                .unwrap_or_else(|e| Err(format!("{failed}: {e}")));
+            let _ = tx.unbounded_send(BgEvent::ShellOpFinished { result, refresh });
         });
     }
 
-    pub fn open_editor_at(&mut self, path: &Path, _cx: &mut Context<Self>) {
-        let path_owned = path.to_path_buf();
+    pub fn open_terminal_at(&self, path: &Path) {
+        let path = path.to_path_buf();
+        let cmd = self.settings.terminal_command.clone();
+        self.spawn_shell_op("Failed launching terminal", false, move || {
+            open_terminal_here(&path, &cmd).map(|()| None)
+        });
+    }
+
+    pub fn open_editor_at(&self, path: &Path) {
+        let path = path.to_path_buf();
         let cmd = self.settings.editor_command.clone();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                open_in_editor(&path_owned, &cmd).map(|()| None)
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Failed launching editor: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: false,
-            });
+        self.spawn_shell_op("Failed launching editor", false, move || {
+            open_in_editor(&path, &cmd).map(|()| None)
         });
     }
 
     pub fn open_item_local(&self, path: PathBuf) {
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || open_item(&path).map(|()| None))
-                .await
-                .unwrap_or_else(|e| Err(format!("Failed opening item: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: false,
-            });
+        self.spawn_shell_op("Failed opening item", false, move || {
+            open_item(&path).map(|()| None)
         });
     }
 
@@ -151,17 +144,8 @@ impl Workspace {
     ) {
         self.close_modal(cx);
         let terminal_command = self.settings.terminal_command.clone();
-        let tx = self.bg_tx.clone();
-        tokio_runtime().spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                launch_with_desktop_app(&app, &path, &terminal_command).map(|()| None)
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("Failed launching app: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result,
-                refresh: false,
-            });
+        self.spawn_shell_op("Failed launching app", false, move || {
+            launch_with_desktop_app(&app, &path, &terminal_command).map(|()| None)
         });
     }
 
