@@ -31,7 +31,9 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Extract: symlinks and tar hard links are created as links (user-approved 2026-12-09); nothing is written through a link (a linked folder in the path is an error, an existing link is replaced); devices/FIFOs are an error
 - [x] Name sort: accented letters sort with their base letter (é as e), numbers stay natural — folder views and disk analyzer (`cmp_names`)
 - [x] Disk analyzer: a hard-linked file counts its size once, on the first path the scan reaches (like du); other paths show 0
-- [ ] Palette: Unlock Encrypted Drive: <label> for each locked LUKS drive
+- [x] Palette: Unlock Encrypted Drive: <label> for each locked LUKS drive (opens the passphrase prompt)
+- [ ] Type-ahead: repeating one letter cycles through names starting with it
+- [ ] QuickLook video: + / - change volume by 5%
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 

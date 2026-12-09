@@ -2,6 +2,7 @@ use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
 use file_manager_core::{AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode};
 use file_manager_disk::DiskSortColumn;
+use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -24,7 +25,7 @@ use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
 /// Action dispatched when an entry is chosen from the `Ctrl+Shift+P` Command Palette.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteCommand {
     GlobalSearch,
     OpenDiskAnalyzer,
@@ -64,13 +65,13 @@ pub enum PaletteCommand {
     OpenSettings,
     SetTheme(ThemePreset),
     SetAccent(AccentPreset),
+    UnlockLuks(LockedLuksVolume),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct PaletteItem {
-    pub id: &'static str,
     pub category: &'static str,
-    pub title: &'static str,
+    pub title: SharedString,
     pub shortcut: Option<&'static str>,
     pub icon: LucideIcon,
     pub cmd: PaletteCommand,
@@ -85,396 +86,348 @@ pub struct CommandPaletteState {
     pub scroll: ScrollHandle,
 }
 
-pub fn all_palette_items() -> Vec<PaletteItem> {
+/// Every command, plus one unlock entry per locked encrypted drive in `locked_drives`.
+pub fn all_palette_items(locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem> {
     let mut items = vec![
         PaletteItem {
-            id: "cp-global-search",
             category: "Search",
-            title: "Global File Search",
+            title: "Global File Search".into(),
             shortcut: Some("Ctrl+K"),
             icon: LucideIcon::Search,
             cmd: PaletteCommand::GlobalSearch,
         },
         PaletteItem {
-            id: "cp-disk-analyzer",
             category: "Tools",
-            title: "Open Disk Space Analyzer",
+            title: "Open Disk Space Analyzer".into(),
             shortcut: None,
             icon: LucideIcon::HardDrive,
             cmd: PaletteCommand::OpenDiskAnalyzer,
         },
         PaletteItem {
-            id: "cp-analyze-active-folder",
             category: "Tools",
-            title: "Analyze Active Folder Space",
+            title: "Analyze Active Folder Space".into(),
             shortcut: None,
             icon: LucideIcon::HardDrive,
             cmd: PaletteCommand::AnalyzeActiveFolder,
         },
         PaletteItem {
-            id: "cp-bulk-rename",
             category: "Tools",
-            title: "Bulk Rename Selected Items",
+            title: "Bulk Rename Selected Items".into(),
             shortcut: Some("Ctrl+Shift+R"),
             icon: LucideIcon::Pencil,
             cmd: PaletteCommand::BulkRename,
         },
         PaletteItem {
-            id: "cp-quicklook",
             category: "Preview",
-            title: "Toggle QuickLook Preview",
+            title: "Toggle QuickLook Preview".into(),
             shortcut: Some("Space"),
             icon: LucideIcon::Eye,
             cmd: PaletteCommand::QuickLook,
         },
         PaletteItem {
-            id: "cp-zip",
             category: "Archive",
-            title: "Compress Selected Items to ZIP",
+            title: "Compress Selected Items to ZIP".into(),
             shortcut: None,
             icon: LucideIcon::FileArchive,
             cmd: PaletteCommand::CompressZip,
         },
         PaletteItem {
-            id: "cp-extract",
             category: "Archive",
-            title: "Extract Selected Archive Here",
+            title: "Extract Selected Archive Here".into(),
             shortcut: None,
             icon: LucideIcon::FolderOpen,
             cmd: PaletteCommand::ExtractArchive,
         },
         PaletteItem {
-            id: "cp-trash-restore-all",
             category: "Trash",
-            title: "Trash: Restore All",
+            title: "Trash: Restore All".into(),
             shortcut: None,
             icon: LucideIcon::ArchiveRestore,
             cmd: PaletteCommand::RestoreAllTrash,
         },
         PaletteItem {
-            id: "cp-trash-empty",
             category: "Trash",
-            title: "Trash: Empty Trash",
+            title: "Trash: Empty Trash".into(),
             shortcut: None,
             icon: LucideIcon::Trash,
             cmd: PaletteCommand::EmptyTrash,
         },
         PaletteItem {
-            id: "cp-sort-name",
             category: "View",
-            title: "Sort by Name",
+            title: "Sort by Name".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::Sort(SortColumn::Name),
         },
         PaletteItem {
-            id: "cp-sort-modified",
             category: "View",
-            title: "Sort by Date Modified",
+            title: "Sort by Date Modified".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::Sort(SortColumn::Modified),
         },
         PaletteItem {
-            id: "cp-sort-type",
             category: "View",
-            title: "Sort by Type",
+            title: "Sort by Type".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::Sort(SortColumn::Type),
         },
         PaletteItem {
-            id: "cp-sort-size",
             category: "View",
-            title: "Sort by Size",
+            title: "Sort by Size".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::Sort(SortColumn::Size),
         },
         PaletteItem {
-            id: "cp-disk-sort-name",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Sort by Name",
+            title: "Disk Analyzer: Sort by Name".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::DiskSort(DiskSortColumn::Name),
         },
         PaletteItem {
-            id: "cp-disk-sort-size",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Sort by Total Size",
+            title: "Disk Analyzer: Sort by Total Size".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::DiskSort(DiskSortColumn::LogicalSize),
         },
         PaletteItem {
-            id: "cp-disk-sort-alloc",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Sort by Allocated",
+            title: "Disk Analyzer: Sort by Allocated".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::DiskSort(DiskSortColumn::AllocatedSize),
         },
         PaletteItem {
-            id: "cp-disk-sort-pct",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Sort by % of Parent",
+            title: "Disk Analyzer: Sort by % of Parent".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::DiskSort(DiskSortColumn::PercentOfParent),
         },
         PaletteItem {
-            id: "cp-disk-sort-items",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Sort by Items",
+            title: "Disk Analyzer: Sort by Items".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::DiskSort(DiskSortColumn::ItemCount),
         },
         PaletteItem {
-            id: "cp-disk-sort-modified",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Sort by Modified",
+            title: "Disk Analyzer: Sort by Modified".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
             cmd: PaletteCommand::DiskSort(DiskSortColumn::Modified),
         },
         PaletteItem {
-            id: "cp-disk-treemap",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Show / Hide Treemap",
+            title: "Disk Analyzer: Show / Hide Treemap".into(),
             shortcut: None,
             icon: LucideIcon::LayoutDashboard,
             cmd: PaletteCommand::DiskToggleTreemap,
         },
         PaletteItem {
-            id: "cp-disk-denied",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Only Access-Denied Folders On / Off",
+            title: "Disk Analyzer: Only Access-Denied Folders On / Off".into(),
             shortcut: None,
             icon: LucideIcon::ShieldAlert,
             cmd: PaletteCommand::DiskToggleDeniedOnly,
         },
         PaletteItem {
-            id: "cp-disk-clear-filters",
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Clear Filters",
+            title: "Disk Analyzer: Clear Filters".into(),
             shortcut: None,
             icon: LucideIcon::FunnelX,
             cmd: PaletteCommand::DiskClearFilters,
         },
         PaletteItem {
-            id: "cp-xfer-pause",
             category: "Transfers",
-            title: "Transfers: Pause / Resume All",
+            title: "Transfers: Pause / Resume All".into(),
             shortcut: None,
             icon: LucideIcon::Pause,
             cmd: PaletteCommand::PauseResumeTransfers,
         },
         PaletteItem {
-            id: "cp-xfer-cancel",
             category: "Transfers",
-            title: "Transfers: Cancel All",
+            title: "Transfers: Cancel All".into(),
             shortcut: None,
             icon: LucideIcon::CircleX,
             cmd: PaletteCommand::CancelTransfers,
         },
         PaletteItem {
-            id: "cp-xfer-clear",
             category: "Transfers",
-            title: "Transfers: Clear Finished",
+            title: "Transfers: Clear Finished".into(),
             shortcut: None,
             icon: LucideIcon::ListX,
             cmd: PaletteCommand::ClearFinishedTransfers,
         },
         PaletteItem {
-            id: "cp-new-tab",
             category: "Navigation",
-            title: "Open New Tab",
+            title: "Open New Tab".into(),
             shortcut: Some("Ctrl+T"),
             icon: LucideIcon::Plus,
             cmd: PaletteCommand::NewTab,
         },
         PaletteItem {
-            id: "cp-close-tab",
             category: "Navigation",
-            title: "Close Current Tab",
+            title: "Close Current Tab".into(),
             shortcut: Some("Ctrl+W"),
             icon: LucideIcon::X,
             cmd: PaletteCommand::CloseTab,
         },
         PaletteItem {
-            id: "cp-home",
             category: "Navigation",
-            title: "Go to Home Folder",
+            title: "Go to Home Folder".into(),
             shortcut: None,
             icon: LucideIcon::House,
             cmd: PaletteCommand::GoHome,
         },
         PaletteItem {
-            id: "cp-sidebar",
             category: "Layout",
-            title: "Toggle Left Sidebar",
+            title: "Toggle Left Sidebar".into(),
             shortcut: Some("Ctrl+B"),
             icon: LucideIcon::List,
             cmd: PaletteCommand::ToggleSidebar,
         },
         PaletteItem {
-            id: "cp-hidden",
             category: "View",
-            title: "Toggle Hidden Files",
+            title: "Toggle Hidden Files".into(),
             shortcut: Some("Ctrl+H"),
             icon: LucideIcon::EyeOff,
             cmd: PaletteCommand::ToggleHidden,
         },
         PaletteItem {
-            id: "cp-tabs",
             category: "Layout",
-            title: "Toggle Top Tab Bar",
+            title: "Toggle Top Tab Bar".into(),
             shortcut: None,
             icon: LucideIcon::LayoutList,
             cmd: PaletteCommand::ToggleTabs,
         },
         PaletteItem {
-            id: "cp-restore-session",
             category: "App",
-            title: "Toggle Restore Tabs & Window on Startup",
+            title: "Toggle Restore Tabs & Window on Startup".into(),
             shortcut: None,
             icon: LucideIcon::RefreshCw,
             cmd: PaletteCommand::ToggleRestoreSession,
         },
         PaletteItem {
-            id: "cp-vm-columns",
             category: "View",
-            title: "Switch View: Miller Columns",
+            title: "Switch View: Miller Columns".into(),
             shortcut: None,
             icon: LucideIcon::Columns2,
             cmd: PaletteCommand::ViewMode(ViewMode::Columns),
         },
         PaletteItem {
-            id: "cp-vm-details",
             category: "View",
-            title: "Switch View: Details Table",
+            title: "Switch View: Details Table".into(),
             shortcut: None,
             icon: LucideIcon::LayoutList,
             cmd: PaletteCommand::ViewMode(ViewMode::Details),
         },
         PaletteItem {
-            id: "cp-vm-grid",
             category: "View",
-            title: "Switch View: Thumbnail Grid",
+            title: "Switch View: Thumbnail Grid".into(),
             shortcut: None,
             icon: LucideIcon::LayoutGrid,
             cmd: PaletteCommand::ViewMode(ViewMode::Grid),
         },
         PaletteItem {
-            id: "cp-vm-compact",
             category: "View",
-            title: "Switch View: Compact List",
+            title: "Switch View: Compact List".into(),
             shortcut: None,
             icon: LucideIcon::List,
             cmd: PaletteCommand::ViewMode(ViewMode::Compact),
         },
         PaletteItem {
-            id: "cp-group-none",
             category: "View",
-            title: "Group By: None",
+            title: "Group By: None".into(),
             shortcut: None,
             icon: LucideIcon::Ungroup,
             cmd: PaletteCommand::GroupBy(GroupBy::None),
         },
         PaletteItem {
-            id: "cp-group-type",
             category: "View",
-            title: "Group By: Type",
+            title: "Group By: Type".into(),
             shortcut: None,
             icon: LucideIcon::Shapes,
             cmd: PaletteCommand::GroupBy(GroupBy::Type),
         },
         PaletteItem {
-            id: "cp-group-date",
             category: "View",
-            title: "Group By: Date Modified",
+            title: "Group By: Date Modified".into(),
             shortcut: None,
             icon: LucideIcon::CalendarDays,
             cmd: PaletteCommand::GroupBy(GroupBy::DateModified),
         },
         PaletteItem {
-            id: "cp-copy-path",
             category: "File",
-            title: "Copy Path of Selection",
+            title: "Copy Path of Selection".into(),
             shortcut: None,
             icon: LucideIcon::Link,
             cmd: PaletteCommand::CopySelectedPaths,
         },
         PaletteItem {
-            id: "cp-open-new-tab",
             category: "File",
-            title: "Open Selected Folder in New Tab",
+            title: "Open Selected Folder in New Tab".into(),
             shortcut: None,
             icon: LucideIcon::Plus,
             cmd: PaletteCommand::OpenSelectedInNewTab,
         },
         PaletteItem {
-            id: "cp-pin-folder",
             category: "File",
-            title: "Pin Selected Folder to Sidebar (Favorites)",
+            title: "Pin Selected Folder to Sidebar (Favorites)".into(),
             shortcut: None,
             icon: LucideIcon::Pin,
             cmd: PaletteCommand::PinSelectedFolder,
         },
         PaletteItem {
-            id: "cp-new-folder",
             category: "File",
-            title: "Create New Folder",
+            title: "Create New Folder".into(),
             shortcut: Some("Ctrl+Shift+N"),
             icon: LucideIcon::FolderPlus,
             cmd: PaletteCommand::NewFolder,
         },
         PaletteItem {
-            id: "cp-new-file",
             category: "File",
-            title: "Create New Empty File",
+            title: "Create New Empty File".into(),
             shortcut: None,
             icon: LucideIcon::FilePlus,
             cmd: PaletteCommand::NewFile,
         },
         PaletteItem {
-            id: "cp-undo",
             category: "Edit",
-            title: "Undo Last File Operation",
+            title: "Undo Last File Operation".into(),
             shortcut: Some("Ctrl+Z"),
             icon: LucideIcon::Undo2,
             cmd: PaletteCommand::Undo,
         },
         PaletteItem {
-            id: "cp-redo",
             category: "Edit",
-            title: "Redo Last File Operation",
+            title: "Redo Last File Operation".into(),
             shortcut: Some("Ctrl+Y"),
             icon: LucideIcon::Redo2,
             cmd: PaletteCommand::Redo,
         },
         PaletteItem {
-            id: "cp-terminal",
             category: "Developer",
-            title: "Open Terminal in Active Folder",
+            title: "Open Terminal in Active Folder".into(),
             shortcut: None,
             icon: LucideIcon::Terminal,
             cmd: PaletteCommand::OpenTerminal,
         },
         PaletteItem {
-            id: "cp-editor",
             category: "Developer",
-            title: "Open Active Folder in Code Editor",
+            title: "Open Active Folder in Code Editor".into(),
             shortcut: None,
             icon: LucideIcon::Code,
             cmd: PaletteCommand::OpenEditor,
         },
         PaletteItem {
-            id: "cp-settings",
             category: "App",
-            title: "Open Settings",
+            title: "Open Settings".into(),
             shortcut: Some("Ctrl+,"),
             icon: LucideIcon::Settings,
             cmd: PaletteCommand::OpenSettings,
@@ -482,17 +435,16 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
     ];
 
     for theme in ThemePreset::ALL {
-        let (id, title) = match theme {
-            ThemePreset::FilesSystem => ("cp-th-sys", "Theme: System (Files Auto)"),
-            ThemePreset::FilesDark => ("cp-th-fdark", "Theme: Files Dark"),
-            ThemePreset::FilesLight => ("cp-th-flight", "Theme: Files Light"),
-            ThemePreset::ObsidianDark => ("cp-th-obs", "Theme: Obsidian Dark"),
-            ThemePreset::PiDark => ("cp-th-pi", "Theme: pi Dark"),
+        let title = match theme {
+            ThemePreset::FilesSystem => "Theme: System (Files Auto)",
+            ThemePreset::FilesDark => "Theme: Files Dark",
+            ThemePreset::FilesLight => "Theme: Files Light",
+            ThemePreset::ObsidianDark => "Theme: Obsidian Dark",
+            ThemePreset::PiDark => "Theme: pi Dark",
         };
         items.push(PaletteItem {
-            id,
             category: "Theme",
-            title,
+            title: title.into(),
             shortcut: None,
             icon: LucideIcon::Settings,
             cmd: PaletteCommand::SetTheme(theme),
@@ -500,34 +452,41 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
     }
 
     for accent in AccentPreset::ALL {
-        let (id, title) = match accent {
-            AccentPreset::FilesBlue => ("cp-ac-fblue", "Accent: Files Blue"),
-            AccentPreset::FilesCobalt => ("cp-ac-fcob", "Accent: Files Cobalt"),
-            AccentPreset::FilesTeal => ("cp-ac-fmint", "Accent: Files Mint"),
-            AccentPreset::Emerald => ("cp-ac-emer", "Accent: Obsidian Emerald"),
-            AccentPreset::Violet => ("cp-ac-viol", "Accent: Obsidian Violet"),
-            AccentPreset::Monochrome => ("cp-ac-mono", "Accent: Obsidian Mono"),
-            AccentPreset::PiBlue => ("cp-ac-pi", "Accent: pi Blue"),
+        let title = match accent {
+            AccentPreset::FilesBlue => "Accent: Files Blue",
+            AccentPreset::FilesCobalt => "Accent: Files Cobalt",
+            AccentPreset::FilesTeal => "Accent: Files Mint",
+            AccentPreset::Emerald => "Accent: Obsidian Emerald",
+            AccentPreset::Violet => "Accent: Obsidian Violet",
+            AccentPreset::Monochrome => "Accent: Obsidian Mono",
+            AccentPreset::PiBlue => "Accent: pi Blue",
         };
         items.push(PaletteItem {
-            id,
             category: "Accent",
-            title,
+            title: title.into(),
             shortcut: None,
             icon: LucideIcon::Settings,
             cmd: PaletteCommand::SetAccent(accent),
         });
     }
 
+    items.extend(locked_drives.iter().map(|drive| PaletteItem {
+        category: "Drives",
+        title: format!("Unlock Encrypted Drive: {}", drive.display_title()).into(),
+        shortcut: None,
+        icon: LucideIcon::Lock,
+        cmd: PaletteCommand::UnlockLuks(drive.clone()),
+    }));
+
     items
 }
 
-pub fn filtered_palette_items(query: &str) -> Vec<PaletteItem> {
+pub fn filtered_palette_items(query: &str, locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem> {
     let terms: Vec<String> = query
         .split_whitespace()
         .map(|t| t.to_ascii_lowercase())
         .collect();
-    let all = all_palette_items();
+    let all = all_palette_items(locked_drives);
     if terms.is_empty() {
         return all;
     }
@@ -626,6 +585,7 @@ pub fn execute_palette_command(
         PaletteCommand::OpenSettings => ws.open_settings_modal(cx),
         PaletteCommand::SetTheme(theme) => ws.set_theme(theme, cx),
         PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
+        PaletteCommand::UnlockLuks(drive) => ws.open_luks_unlock_prompt(drive, window, cx),
     }
 }
 
@@ -636,7 +596,7 @@ pub fn render_command_palette_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let items = filtered_palette_items(&state.query);
+    let items = filtered_palette_items(&state.query, &ws.locked_luks_volumes);
     let selected_idx = state.selected_idx.min(items.len().saturating_sub(1));
 
     div()
@@ -735,7 +695,7 @@ pub fn render_command_palette_modal(
                             )
                         })
                         .children(items.into_iter().enumerate().map(|(idx, item)| {
-                            render_palette_row(item, idx == selected_idx, p, cx)
+                            render_palette_row(item, idx, idx == selected_idx, p, cx)
                         }))
                         .vertical_scrollbar(&state.scroll),
                 ),
@@ -745,16 +705,17 @@ pub fn render_command_palette_modal(
 /// One command: icon, category chip, title and optional shortcut; a click runs it.
 fn render_palette_row(
     item: PaletteItem,
+    idx: usize,
     selected: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let cmd = item.cmd;
     let cat: SharedString = item.category.into();
-    let title: SharedString = item.title.into();
+    let title = item.title;
 
     h_flex()
-        .id(item.id)
+        .id(("cp-row", idx))
         .w_full()
         .h(px(36.))
         .flex_shrink_0()
@@ -774,7 +735,7 @@ fn render_palette_row(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                 this.close_command_palette(window, cx);
-                execute_palette_command(this, cmd, window, cx);
+                execute_palette_command(this, cmd.clone(), window, cx);
             }),
         )
         .child(
@@ -824,4 +785,32 @@ fn render_palette_row(
                     .child(sc),
             )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_locked_drive_gets_an_unlock_entry_found_by_its_label() {
+        let vault = LockedLuksVolume {
+            device: "/dev/sdb1".into(),
+            name: "sdb1".into(),
+            label: "Vault".into(),
+            size_bytes: 500_000_000,
+        };
+        let items = filtered_palette_items("unlock vault", std::slice::from_ref(&vault));
+        let found: Vec<_> = items
+            .iter()
+            .map(|i| (i.title.to_string(), i.cmd.clone()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![(
+                "Unlock Encrypted Drive: Vault (sdb1)".to_string(),
+                PaletteCommand::UnlockLuks(vault)
+            )]
+        );
+        assert!(filtered_palette_items("unlock", &[]).is_empty());
+    }
 }
