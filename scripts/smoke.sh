@@ -10,7 +10,8 @@
 #   "name:@shell cmd"   run a command in the private session, e.g. "seed:@wl-copy -t text/uri-list <uri>"
 # A screenshot <out-dir>/NN-name.png follows each step; command output goes to NN-name.txt.
 # Env: SMOKE_STARTUP (seconds before first step, default 20), SMOKE_STEP (seconds after each step, default 2),
-#      SMOKE_WIDTH (window width in px; default: the full 1280 px output).
+#      SMOKE_WIDTH (window width in px; default: the full 1280 px output),
+#      SMOKE_SEED (shell command run before the app starts, with the private XDG_* dirs exported).
 set -euo pipefail
 # Own session/process group, so cleanup also reaps daemons the steps start (wl-copy forks).
 if [ -z "${SMOKE_SESSION:-}" ]; then
@@ -80,6 +81,7 @@ done) || true
 [ -n "$niri_sock" ] || { echo "niri socket missing"; tail -20 "$out/compositor.log"; exit 1; }
 export WAYLAND_DISPLAY=$niri_sock
 
+if [ -n "${SMOKE_SEED:-}" ]; then sh -c "$SMOKE_SEED"; fi
 "$bin" "$start" >"$out/app.log" 2>&1 &
 app_pid=$!
 sleep "${SMOKE_STARTUP:-20}"
