@@ -222,7 +222,6 @@ impl Workspace {
             _ => {}
         }
 
-        let kind_for_elev = kind.clone();
         let outcome = match kind {
             TextPromptKind::NewFolder { parent } => {
                 file_manager_vfs::create_folder(&parent, &value)
@@ -277,118 +276,6 @@ impl Workspace {
                 self.focus_handle.focus(window, cx);
             }
             Err(err) => {
-                if !is_elevated() && is_access_denied_message(&err) {
-                    let trimmed = match file_manager_vfs::validate_entry_name(&value) {
-                        Ok(t) => t.to_string(),
-                        Err(v_err) => {
-                            self.show_toast(v_err, ToastKind::Error, window, cx);
-                            return;
-                        }
-                    };
-                    let tx = self.bg_tx.clone();
-                    match kind_for_elev {
-                        TextPromptKind::NewFolder { parent } => {
-                            self.close_modal(cx);
-                            tokio_runtime().spawn(async move {
-                                let res = tokio::task::spawn_blocking(move || {
-                                    elevated_new_item(&parent, &trimmed, true)
-                                        .map(|p| (p.clone(), UndoAction::CreateDir { path: p }))
-                                        .map_err(|e| e.into_message())
-                                })
-                                .await
-                                .unwrap_or_else(|e| {
-                                    Err(format!("Elevated folder worker failed: {e}"))
-                                });
-                                let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    result: res,
-                                });
-                            });
-                            return;
-                        }
-                        TextPromptKind::GroupIntoNewFolder { parent, sources } => {
-                            self.close_modal(cx);
-                            tokio_runtime().spawn(async move {
-                                let res = tokio::task::spawn_blocking(move || {
-                                    let folder = elevated_new_item(&parent, &trimmed, true)
-                                        .map_err(|e| e.into_message())?;
-                                    let mut pairs = Vec::with_capacity(sources.len());
-                                    for src in &sources {
-                                        if let Some(file_name) = src.file_name() {
-                                            let dest = folder.join(file_name);
-                                            if src != &folder && src != &dest {
-                                                pairs.push((src.clone(), dest));
-                                            }
-                                        }
-                                    }
-                                    if !pairs.is_empty() {
-                                        file_manager_platform::elevated_transfer_paths(
-                                            true, &pairs,
-                                        )
-                                        .map_err(|e| e.into_message())?;
-                                    }
-                                    Ok((
-                                        folder.clone(),
-                                        UndoAction::GroupIntoFolder { folder, pairs },
-                                    ))
-                                })
-                                .await
-                                .unwrap_or_else(|e| {
-                                    Err(format!("Elevated folder grouping worker failed: {e}"))
-                                });
-                                let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    result: res,
-                                });
-                            });
-                            return;
-                        }
-                        TextPromptKind::NewFile { parent } => {
-                            self.close_modal(cx);
-                            tokio_runtime().spawn(async move {
-                                let res = tokio::task::spawn_blocking(move || {
-                                    elevated_new_item(&parent, &trimmed, false)
-                                        .map(|p| (p.clone(), UndoAction::CreateFile { path: p }))
-                                        .map_err(|e| e.into_message())
-                                })
-                                .await
-                                .unwrap_or_else(|e| {
-                                    Err(format!("Elevated file worker failed: {e}"))
-                                });
-                                let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    result: res,
-                                });
-                            });
-                            return;
-                        }
-                        TextPromptKind::Rename { target } => {
-                            self.close_modal(cx);
-                            tokio_runtime().spawn(async move {
-                                let res = tokio::task::spawn_blocking(move || {
-                                    elevated_rename_item(&target, &trimmed)
-                                        .map(|new_p| {
-                                            (
-                                                new_p.clone(),
-                                                UndoAction::Rename {
-                                                    from: target,
-                                                    to: new_p,
-                                                },
-                                            )
-                                        })
-                                        .map_err(|e| e.into_message())
-                                })
-                                .await
-                                .unwrap_or_else(|e| {
-                                    Err(format!("Elevated rename worker failed: {e}"))
-                                });
-                                let _ = tx.unbounded_send(BgEvent::ElevatedTextOpFinished {
-                                    result: res,
-                                });
-                            });
-                            return;
-                        }
-                        TextPromptKind::ArchivePassword { .. }
-                        | TextPromptKind::LuksUnlock { .. } => {}
-                    }
-                }
                 self.show_toast(err, ToastKind::Error, window, cx);
             }
         }

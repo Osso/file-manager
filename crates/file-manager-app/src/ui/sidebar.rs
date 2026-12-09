@@ -68,7 +68,7 @@ impl Render for SidebarDragGhost {
 }
 
 /// Renders the flat left navigation rail containing Home and customizable, collapsible,
-/// drag-reorderable sections (Quick Access, Pinned folders, Drives, and Linux/WSL).
+/// drag-reorderable sections (Quick Access, Pinned folders and Drives).
 pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let current_loc = ws
@@ -121,12 +121,6 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 SidebarSection::Drives => Some(
                     render_drives_section(ws, &current_loc, collapsed, p, cx).into_any_element(),
                 ),
-                SidebarSection::LinuxWsl => {
-                    if ws.wsl_distros.is_empty() {
-                        return None;
-                    }
-                    Some(render_wsl_section(ws, &current_loc, collapsed, p, cx).into_any_element())
-                }
             }
         })
         .collect();
@@ -193,7 +187,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                                 .child("Home"),
                         ),
                 )
-                // Trash / Recycle Bin shortcut
+                // Trash shortcut
                 .child(
                     div()
                         .id("sb-trash")
@@ -747,86 +741,6 @@ fn render_drives_section(
                             .text_color(solid(p.status_warning))
                             .text_size(ws.ui_px(9.))
                             .child("LUKS"),
-                    )
-            }))
-        })
-}
-
-fn render_wsl_section(
-    ws: &Workspace,
-    current_loc: &Location,
-    collapsed: bool,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    v_flex()
-        .gap_0p5()
-        .child(collapsible_section_header(
-            ws,
-            "sb-sec-wsl",
-            SidebarSection::LinuxWsl,
-            collapsed,
-            p,
-            cx,
-        ))
-        .when(!collapsed, |el| {
-            el.children(ws.wsl_distros.iter().enumerate().map(|(i, (name, path))| {
-                let target = Location::local(path);
-                let active = *current_loc == target;
-                let label: SharedString = name.clone().into();
-                let open_loc = target.clone();
-                let mid_loc = target;
-
-                h_flex()
-                    .id(("sb-wsl", i))
-                    .w_full()
-                    .h(ws.ui_px(30.))
-                    .px(ws.ui_px(8.))
-                    .gap(ws.ui_px(8.))
-                    .items_center()
-                    .rounded(ws.radius())
-                    .cursor_pointer()
-                    .bg(if active {
-                        solid(p.bg_elevated)
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .hover(move |s| s.bg(p.hover_bg()))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_pane(open_loc.clone(), window, cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            if this.settings.show_tabs {
-                                this.open_new_tab(mid_loc.clone(), window, cx);
-                            } else {
-                                this.navigate_pane(mid_loc.clone(), window, cx);
-                            }
-                        }),
-                    )
-                    .child(
-                        chrome_icon(ws, LucideIcon::Terminal, ICON_SIZE).text_color(if active {
-                            solid(p.accent_primary)
-                        } else {
-                            solid(p.text_secondary)
-                        }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(if active {
-                                solid(p.text_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            })
-                            .child(label),
                     )
             }))
         })

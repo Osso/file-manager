@@ -344,24 +344,17 @@ pub enum SidebarSection {
     QuickAccess,
     Pinned,
     Drives,
-    LinuxWsl,
 }
 
 impl SidebarSection {
     /// Default vertical order for left sidebar categories.
-    pub const DEFAULT_ORDER: [Self; 4] = [
-        Self::QuickAccess,
-        Self::Pinned,
-        Self::Drives,
-        Self::LinuxWsl,
-    ];
+    pub const DEFAULT_ORDER: [Self; 3] = [Self::QuickAccess, Self::Pinned, Self::Drives];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::QuickAccess => "Quick Access",
             Self::Pinned => "Pinned",
             Self::Drives => "Drives",
-            Self::LinuxWsl => "Linux / WSL",
         }
     }
 
@@ -370,7 +363,6 @@ impl SidebarSection {
             Self::QuickAccess => "QUICK ACCESS",
             Self::Pinned => "PINNED",
             Self::Drives => "DRIVES",
-            Self::LinuxWsl => "LINUX / WSL",
         }
     }
 
@@ -379,7 +371,6 @@ impl SidebarSection {
             Self::QuickAccess => "quick_access",
             Self::Pinned => "pinned",
             Self::Drives => "drives",
-            Self::LinuxWsl => "linux_wsl",
         }
     }
 }

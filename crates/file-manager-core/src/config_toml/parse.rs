@@ -43,8 +43,11 @@ struct TomlConfigDocument {
     calculate_folder_sizes: Option<bool>,
     restore_tabs_on_startup: Option<bool>,
     sync_gtk_bookmarks: Option<bool>,
+    #[serde(deserialize_with = "known_sidebar_sections")]
     sidebar_section_order: Option<Vec<SidebarSection>>,
+    #[serde(deserialize_with = "known_sidebar_sections")]
     hidden_sidebar_sections: Option<Vec<SidebarSection>>,
+    #[serde(deserialize_with = "known_sidebar_sections")]
     collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
     quick_access_order: Option<Vec<KnownFolderKind>>,
     hidden_quick_access: Option<Vec<KnownFolderKind>>,
@@ -91,8 +94,11 @@ struct TomlLayout {
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
+    #[serde(deserialize_with = "known_sidebar_sections")]
     sidebar_section_order: Option<Vec<SidebarSection>>,
+    #[serde(deserialize_with = "known_sidebar_sections")]
     hidden_sidebar_sections: Option<Vec<SidebarSection>>,
+    #[serde(deserialize_with = "known_sidebar_sections")]
     collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
     quick_access_order: Option<Vec<KnownFolderKind>>,
     hidden_quick_access: Option<Vec<KnownFolderKind>>,
@@ -298,6 +304,24 @@ fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, 
         .collect()
 }
 
+/// Parses a sidebar section list, dropping names of sections that no longer exist so a stale
+/// entry does not reject the whole config.
+fn known_sidebar_sections<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<SidebarSection>>, D::Error> {
+    use serde::de::IntoDeserializer;
+    let names = Vec::<String>::deserialize(deserializer)?;
+    let sections = names
+        .iter()
+        .filter_map(|name| {
+            let de: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
+                name.as_str().into_deserializer();
+            SidebarSection::deserialize(de).ok()
+        })
+        .collect();
+    Ok(Some(sections))
+}
+
 fn nonblank_string(value: String) -> Option<String> {
     (!value.trim().is_empty()).then_some(value)
 }
@@ -406,6 +430,18 @@ terminal = true
         assert_eq!(s.scripts.len(), 1);
         assert_eq!(s.scripts[0].name, "Compress Image");
         assert!(s.scripts[0].terminal);
+    }
+
+    #[test]
+    fn unknown_sidebar_sections_are_dropped() {
+        let settings = parse_config_toml(
+            "[layout]\nsidebar_section_order = [\"drives\", \"linux_wsl\", \"pinned\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            settings.sidebar_section_order,
+            [SidebarSection::Drives, SidebarSection::Pinned]
+        );
     }
 
     #[test]

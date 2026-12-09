@@ -712,11 +712,10 @@ pub fn known_folder_icon(kind: KnownFolderKind) -> LucideIcon {
 
 pub fn drive_kind_icon(kind: DriveKind) -> LucideIcon {
     match kind {
-        DriveKind::Fixed | DriveKind::RamDisk | DriveKind::Unknown => LucideIcon::HardDrive,
+        DriveKind::Fixed => LucideIcon::HardDrive,
         DriveKind::Removable => LucideIcon::Usb,
         DriveKind::Network => LucideIcon::Network,
         DriveKind::Optical => LucideIcon::Disc,
-        DriveKind::Wsl => LucideIcon::Terminal,
     }
 }
 

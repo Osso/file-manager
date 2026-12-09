@@ -320,10 +320,6 @@ mod linux_impl {
     }
 }
 
-pub fn list_wsl_distros() -> Vec<(String, PathBuf)> {
-    Vec::new()
-}
-
 /// A locked Linux LUKS encrypted block device that can be unlocked via `udisksctl`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockedLuksVolume {

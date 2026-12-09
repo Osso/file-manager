@@ -2,8 +2,6 @@
 
 pub mod clipboard;
 pub mod dialogs;
-pub mod elevated_fs;
-pub mod elevation;
 pub mod launch;
 pub mod linux_desktop;
 pub mod pdf_render;
@@ -18,15 +16,9 @@ pub mod watcher;
 
 pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
 pub use dialogs::pick_folder_dialog;
-pub use elevated_fs::{
-    ElevatedOpError, elevated_delete_paths, elevated_new_item, elevated_rename_item,
-    elevated_transfer_paths, is_access_denied_message,
-};
-pub use elevation::is_elevated;
 pub use launch::{
-    create_hardlink, create_symlink, delete_permanently, delete_permanently_batch,
-    launch_executable_elevated, move_to_trash, open_in_editor, open_item, open_terminal_here,
-    reveal_in_file_manager, spawn_as_desktop_user,
+    create_hardlink, create_symlink, delete_permanently, delete_permanently_batch, move_to_trash,
+    open_in_editor, open_item, open_terminal_here, reveal_in_file_manager,
 };
 pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
@@ -51,7 +43,7 @@ pub use video_player::{
     fit_video_dimensions, spawn_video_player,
 };
 pub use volumes::{
-    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes, list_wsl_distros,
+    LockedLuksVolume, list_known_folders, list_locked_luks_volumes, list_volumes,
     unlock_and_mount_luks,
 };
 pub use watcher::{DirectoryWatcher, WatchEvent};

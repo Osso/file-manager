@@ -315,7 +315,6 @@ mod tests {
                 SidebarSection::Drives,
                 SidebarSection::QuickAccess,
                 SidebarSection::Pinned,
-                SidebarSection::LinuxWsl,
             ]
         );
         // Boundary checks & swapping.
@@ -325,14 +324,14 @@ mod tests {
         assert_eq!(s.normalized_sidebar_order()[1], SidebarSection::Drives);
 
         // Drag-and-drop reorder inserts `from` at `to`'s position.
-        assert!(s.reorder_sidebar_section(SidebarSection::LinuxWsl, SidebarSection::QuickAccess));
-        assert_eq!(s.normalized_sidebar_order()[0], SidebarSection::LinuxWsl);
+        assert!(s.reorder_sidebar_section(SidebarSection::Pinned, SidebarSection::QuickAccess));
+        assert_eq!(s.normalized_sidebar_order()[0], SidebarSection::Pinned);
         assert_eq!(s.normalized_sidebar_order()[1], SidebarSection::QuickAccess);
 
         // Visibility & collapse toggles.
-        assert!(s.is_sidebar_section_visible(SidebarSection::LinuxWsl));
-        s.toggle_sidebar_section_visible(SidebarSection::LinuxWsl);
-        assert!(!s.is_sidebar_section_visible(SidebarSection::LinuxWsl));
+        assert!(s.is_sidebar_section_visible(SidebarSection::Pinned));
+        s.toggle_sidebar_section_visible(SidebarSection::Pinned);
+        assert!(!s.is_sidebar_section_visible(SidebarSection::Pinned));
 
         assert!(!s.is_sidebar_section_collapsed(SidebarSection::Drives));
         s.toggle_sidebar_section_collapsed(SidebarSection::Drives);
@@ -341,7 +340,7 @@ mod tests {
         assert!(s.has_custom_sidebar_sections());
         s.reset_sidebar_sections();
         assert!(!s.has_custom_sidebar_sections());
-        assert!(s.is_sidebar_section_visible(SidebarSection::LinuxWsl));
+        assert!(s.is_sidebar_section_visible(SidebarSection::Pinned));
         assert!(!s.is_sidebar_section_collapsed(SidebarSection::Drives));
     }
 

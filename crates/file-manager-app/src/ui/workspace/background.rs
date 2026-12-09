@@ -30,12 +30,10 @@ impl Workspace {
             }
             BgEvent::StartupFastDataReady {
                 known_folders,
-                wsl_distros,
                 gtk_bookmarks,
                 discovered_scripts,
             } => {
                 self.known_folders = known_folders;
-                self.wsl_distros = wsl_distros;
                 self.gtk_bookmarks = gtk_bookmarks;
                 self.discovered_scripts = discovered_scripts;
                 cx.notify();
@@ -142,22 +140,6 @@ impl Workspace {
                     Err(err) => self.show_toast(err, ToastKind::Error, window, cx),
                 }
             }
-            BgEvent::ElevatedTextOpFinished { result } => match result {
-                Ok((created_path, undo_action)) => {
-                    self.undo_history.push(undo_action);
-                    let name = created_path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned());
-                    if let Some(tab) = self.active_tab_mut() {
-                        tab.model.pane.pending_select_name = name;
-                    }
-                    self.refresh_pane(window, cx);
-                    self.focus_handle.focus(window, cx);
-                }
-                Err(err) => {
-                    self.show_toast(err, ToastKind::Error, window, cx);
-                }
-            },
             BgEvent::FolderSizesReady {
                 tab_id,
                 generation,

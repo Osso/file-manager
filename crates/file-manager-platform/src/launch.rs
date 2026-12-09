@@ -51,74 +51,23 @@ pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
     open_item(path)
 }
 
-/// Normalizes a filesystem directory path for passing to external Windows terminals (`wt.exe`,
-/// `pwsh.exe`, `powershell.exe`): strips extended `\\?\` prefixes and trims redundant trailing
-/// separators from non-root paths while preserving drive roots (`C:\`).
-pub fn normalize_terminal_dir(path: &Path) -> PathBuf {
-    let base = if path.is_file() {
+/// The directory a terminal opens in: `path` itself, or its parent when `path` is a file.
+fn terminal_dir(path: &Path) -> &Path {
+    if path.is_file() {
         path.parent().unwrap_or(path)
     } else {
         path
-    };
-    let raw = base.to_string_lossy();
-    let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{unc}")
-    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
-        rest.to_string()
-    } else {
-        raw.into_owned()
-    };
-    let bytes = stripped.as_bytes();
-    if bytes.len() == 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || bytes[2] == b'/')
-    {
-        return PathBuf::from(format!("{}:\\", bytes[0] as char));
     }
-    if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return PathBuf::from(format!("{}:\\", bytes[0] as char));
-    }
-    let trimmed = stripped.trim_end_matches(['\\', '/']);
-    if trimmed.is_empty() {
-        base.to_path_buf()
-    } else {
-        PathBuf::from(trimmed)
-    }
-}
-
-/// Formats `-d "<dir>"` for Windows Terminal (`wt.exe`), safely escaping drive roots (`X:\`) so
-/// `CommandLineToArgvW` never treats `\"` as an escaped quote.
-pub fn format_wt_dir_args(dir: &Path) -> String {
-    let raw = dir.to_string_lossy();
-    let escaped = if raw.ends_with('\\') {
-        format!("{raw}\\")
-    } else {
-        raw.into_owned()
-    };
-    format!("-d \"{}\"", escaped.replace('"', "\\\""))
-}
-
-/// Launches `file` via the desktop `explorer.exe` shell (`IShellDispatch2::ShellExecute`) so child
-/// processes run under the normal non-elevated desktop user token and user environment even when
-/// File Manager itself was launched elevated.
-pub fn spawn_as_desktop_user(file: &str, args: &str, working_dir: &Path) -> Result<(), String> {
-    let _ = (file, args, working_dir);
-    Err("Desktop shell launch is only supported on Windows.".to_string())
 }
 
 /// Opens a native terminal in `path` (or its parent directory if `path` is a file).
-/// Always spawns as the normal desktop user even if File Manager is running elevated.
 pub fn open_terminal_here(path: &Path, preferred_cmd: &str) -> Result<(), String> {
-    let dir = normalize_terminal_dir(path);
+    let dir = terminal_dir(path);
 
     let preferred = preferred_cmd.trim();
     let env_term = std::env::var("TERMINAL").ok();
     let mut candidates: Vec<String> = Vec::new();
-    if !preferred.is_empty()
-        && !preferred.eq_ignore_ascii_case("wt.exe")
-        && !preferred.eq_ignore_ascii_case("wt")
-    {
+    if !preferred.is_empty() {
         candidates.push(preferred.to_string());
     }
     if let Some(term) = env_term.filter(|s| !s.trim().is_empty()) {
@@ -210,224 +159,60 @@ pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
     std::fs::hard_link(target, link_path).map_err(|e| format!("Failed creating hardlink: {e}"))
 }
 
-/// Moves one or more files/folders to the OS Recycle Bin / Trash.
-///
-/// On Windows, if the standard non-elevated deletion fails with `Access is denied` (e.g. inside
-/// `C:\Program Files`), automatically retries remaining items via an elevated `IFileOperation`
-/// triggering a single native Windows UAC prompt.
+/// Moves one or more files/folders to the Trash.
 pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
-    match trash::delete_all(paths) {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let err_str = err.to_string();
-            if !crate::is_elevated() && crate::is_access_denied_message(&err_str) {
-                let remaining: Vec<PathBuf> = paths
-                    .iter()
-                    .filter(|p| p.symlink_metadata().is_ok())
-                    .cloned()
-                    .collect();
-                if remaining.is_empty() {
-                    return Ok(());
-                }
-                return crate::elevated_delete_paths(&remaining, true)
-                    .map_err(crate::ElevatedOpError::into_message);
-            }
-            Err(format!("Failed to move items to Recycle Bin: {err_str}"))
-        }
-    }
+    trash::delete_all(paths).map_err(|err| format!("Failed to move items to Trash: {err}"))
 }
 
-enum DeleteRawError {
-    PermissionDenied(String),
-    Other(String),
-}
-
-/// Permanently removes a single file, symlink, or directory iteratively without following symlinks,
-/// falling back to an elevated Windows UAC `IFileOperation` on `Access is denied`.
+/// Permanently removes a single file, symlink, or directory iteratively without following symlinks.
 pub fn delete_permanently(path: &Path) -> Result<(), String> {
     delete_permanently_batch(std::slice::from_ref(&path.to_path_buf()))
 }
 
-/// Permanently removes a batch of local paths, consolidating any `Access is denied` items into a
-/// single elevated Windows UAC `IFileOperation` prompt.
+/// Permanently removes a batch of local paths, continuing past failures and returning the first
+/// error.
 pub fn delete_permanently_batch(paths: &[PathBuf]) -> Result<(), String> {
-    let mut denied_paths: Vec<PathBuf> = Vec::new();
-    let mut first_denied_msg: Option<String> = None;
-    let mut first_other_err: Option<String> = None;
-
+    let mut first_err = None;
     for path in paths {
-        match delete_permanently_local_raw(path) {
-            Ok(()) => {}
-            Err(DeleteRawError::PermissionDenied(msg)) => {
-                if first_denied_msg.is_none() {
-                    first_denied_msg = Some(msg);
-                }
-                denied_paths.push(path.clone());
-            }
-            Err(DeleteRawError::Other(msg)) => {
-                if first_other_err.is_none() {
-                    first_other_err = Some(msg);
-                }
-            }
+        if let Err(err) = delete_permanently_local(path) {
+            first_err.get_or_insert(err);
         }
     }
-
-    if !denied_paths.is_empty() {
-        if !crate::is_elevated() {
-            let remaining: Vec<PathBuf> = denied_paths
-                .into_iter()
-                .filter(|p| p.symlink_metadata().is_ok())
-                .collect();
-            if !remaining.is_empty() {
-                crate::elevated_delete_paths(&remaining, false)
-                    .map_err(crate::ElevatedOpError::into_message)?;
-            }
-        } else if let Some(msg) = first_denied_msg {
-            return Err(msg);
-        }
-    }
-
-    match first_other_err {
-        Some(err) => Err(err),
-        None => Ok(()),
-    }
+    first_err.map_or(Ok(()), Err)
 }
 
-fn delete_permanently_local_raw(path: &Path) -> Result<(), DeleteRawError> {
+fn delete_permanently_local(path: &Path) -> Result<(), String> {
     let mut stack: Vec<(PathBuf, bool)> = vec![(path.to_path_buf(), false)];
     while let Some((cur, ready)) = stack.pop() {
         if ready {
-            remove_dir_readonly(&cur)?;
+            std::fs::remove_dir(&cur)
+                .map_err(|e| format!("Failed to delete folder \"{}\": {e}", cur.display()))?;
             continue;
         }
-        let meta = std::fs::symlink_metadata(&cur).map_err(|e| {
-            classify_io_delete_err(format!("Failed to inspect \"{}\": {e}", cur.display()), &e)
-        })?;
-        let ft = meta.file_type();
-        if ft.is_symlink() {
-            if let Err(file_err) = std::fs::remove_file(&cur)
-                && remove_dir_readonly(&cur).is_err()
-            {
-                return Err(classify_io_delete_err(
-                    format!("Failed to delete \"{}\": {file_err}", cur.display()),
-                    &file_err,
-                ));
-            }
-        } else if ft.is_dir() {
+        let meta = std::fs::symlink_metadata(&cur)
+            .map_err(|e| format!("Failed to inspect \"{}\": {e}", cur.display()))?;
+        if meta.is_dir() {
             stack.push((cur.clone(), true));
-            for entry in std::fs::read_dir(&cur).map_err(|e| {
-                classify_io_delete_err(format!("Failed to read \"{}\": {e}", cur.display()), &e)
-            })? {
-                let entry = entry.map_err(|e| {
-                    classify_io_delete_err(format!("Failed enumerating directory: {e}"), &e)
-                })?;
+            let entries = std::fs::read_dir(&cur)
+                .map_err(|e| format!("Failed to read \"{}\": {e}", cur.display()))?;
+            for entry in entries {
+                let entry = entry.map_err(|e| format!("Failed enumerating directory: {e}"))?;
                 stack.push((entry.path(), false));
             }
         } else {
-            remove_file_readonly(&cur)?;
+            std::fs::remove_file(&cur)
+                .map_err(|e| format!("Failed to delete \"{}\": {e}", cur.display()))?;
         }
     }
     Ok(())
 }
 
-fn classify_io_delete_err(msg: String, err: &std::io::Error) -> DeleteRawError {
-    if err.kind() == std::io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(5) {
-        DeleteRawError::PermissionDenied(msg)
-    } else {
-        DeleteRawError::Other(msg)
-    }
-}
-
-fn clear_readonly(path: &Path) {
-    if let Ok(meta) = std::fs::symlink_metadata(path) {
-        let mut perms = meta.permissions();
-        if perms.readonly() {
-            #[allow(clippy::permissions_set_readonly_false)]
-            perms.set_readonly(false);
-            let _ = std::fs::set_permissions(path, perms);
-        }
-    }
-}
-
-fn remove_file_readonly(path: &Path) -> Result<(), DeleteRawError> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            clear_readonly(path);
-            std::fs::remove_file(path).map_err(|err| {
-                classify_io_delete_err(
-                    format!("Failed to delete \"{}\": {err}", path.display()),
-                    &err,
-                )
-            })
-        }
-        Err(e) => Err(classify_io_delete_err(
-            format!("Failed to delete \"{}\": {e}", path.display()),
-            &e,
-        )),
-    }
-}
-
-fn remove_dir_readonly(path: &Path) -> Result<(), DeleteRawError> {
-    match std::fs::remove_dir(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            clear_readonly(path);
-            std::fs::remove_dir(path).map_err(|err| {
-                classify_io_delete_err(
-                    format!("Failed to delete folder \"{}\": {err}", path.display()),
-                    &err,
-                )
-            })
-        }
-        Err(e) => Err(classify_io_delete_err(
-            format!("Failed to delete folder \"{}\": {e}", path.display()),
-            &e,
-        )),
-    }
-}
-
-/// Launches an executable with Windows UAC elevation via `ShellExecuteW("runas")` (no PowerShell).
-pub fn launch_executable_elevated(
-    exe: &Path,
-    args_line: &str,
-    working_dir: Option<&Path>,
-) -> Result<(), String> {
-    let _ = (exe, args_line, working_dir);
-    Err("Elevated executable launch is only supported on Windows.".to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn normalizes_terminal_dir_and_wt_quotes() {
-        assert_eq!(
-            normalize_terminal_dir(Path::new(r"\\?\Z:\NonExistent\Project\")),
-            PathBuf::from(r"Z:\NonExistent\Project")
-        );
-        assert_eq!(
-            normalize_terminal_dir(Path::new(r"\\?\C:\")),
-            PathBuf::from(r"C:\")
-        );
-        let temp_file =
-            std::env::temp_dir().join(format!("file_manager_term_test_{}.txt", std::process::id()));
-        let _ = std::fs::write(&temp_file, b"ok");
-        assert_eq!(
-            normalize_terminal_dir(&temp_file),
-            normalize_terminal_dir(&std::env::temp_dir())
-        );
-        let _ = std::fs::remove_file(&temp_file);
-        assert_eq!(format_wt_dir_args(Path::new(r"X:\")), r#"-d "X:\\""#);
-        assert_eq!(
-            format_wt_dir_args(Path::new(r"C:\Users\My Folder")),
-            r#"-d "C:\Users\My Folder""#
-        );
-    }
 
     #[test]
     fn creates_hardlink_for_file_and_rejects_folder() {

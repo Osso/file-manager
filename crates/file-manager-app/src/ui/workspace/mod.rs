@@ -59,13 +59,12 @@ use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
     LockedLuksVolume, ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle, VideoStartOptions,
     create_hardlink, create_symlink, delete_permanently_batch, discover_directory_scripts,
-    elevated_new_item, elevated_rename_item, empty_trash, get_clipboard_files,
-    is_access_denied_message, is_elevated, launch_with_desktop_app, list_gtk_bookmarks,
+    empty_trash, get_clipboard_files, launch_with_desktop_app, list_gtk_bookmarks,
     list_known_folders, list_locked_luks_volumes, list_open_with_apps, list_trash_items,
-    list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
-    pick_folder_dialog, purge_trash_items, restore_all_trash_items, restore_trash_items,
-    reveal_in_file_manager, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks,
+    list_volumes, move_to_trash, open_in_editor, open_item, open_terminal_here, pick_folder_dialog,
+    purge_trash_items, restore_all_trash_items, restore_trash_items, reveal_in_file_manager,
+    run_custom_script, set_clipboard_files, set_linux_icon_theme, spawn_video_player,
+    system_prefers_dark_mode, unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
@@ -211,7 +210,6 @@ enum BgEvent {
     },
     StartupFastDataReady {
         known_folders: Vec<KnownFolder>,
-        wsl_distros: Vec<(String, PathBuf)>,
         gtk_bookmarks: Vec<(String, PathBuf)>,
         discovered_scripts: Vec<CustomScript>,
     },
@@ -273,9 +271,6 @@ enum BgEvent {
     ShellOpFinished {
         result: Result<Option<String>, String>,
         refresh: bool,
-    },
-    ElevatedTextOpFinished {
-        result: Result<(PathBuf, UndoAction), String>,
     },
     DismissToast(u64),
     FolderSizesReady {
@@ -467,7 +462,6 @@ pub struct Workspace {
     pub locked_luks_volumes: Vec<LockedLuksVolume>,
     pub file_picker: Option<FilePickerState>,
     pub known_folders: Vec<KnownFolder>,
-    pub wsl_distros: Vec<(String, PathBuf)>,
     pub gtk_bookmarks: Vec<(String, PathBuf)>,
     pub discovered_scripts: Vec<CustomScript>,
     pub trash_items: Vec<TrashEntry>,
@@ -546,19 +540,17 @@ impl Workspace {
         set_linux_icon_theme(&settings.icon_theme);
         let (bg_tx, mut bg_rx) = unbounded::<BgEvent>();
 
-        // Offload all filesystem/registry discovery off the UI thread so the first frame paints
+        // Offload all filesystem discovery off the UI thread so the first frame paints
         // immediately (<1 ms) even when network drives or sleeping HDDs are slow to respond.
         let fast_tx = bg_tx.clone();
         std::thread::Builder::new()
             .name("file-manager-startup-probe".to_string())
             .spawn(move || {
                 let known_folders = list_known_folders();
-                let wsl_distros = list_wsl_distros();
                 let gtk_bookmarks = list_gtk_bookmarks();
                 let discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
                 let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
                     known_folders,
-                    wsl_distros,
                     gtk_bookmarks,
                     discovered_scripts,
                 });
@@ -651,7 +643,6 @@ impl Workspace {
             locked_luks_volumes: Vec::new(),
             file_picker,
             known_folders: Vec::new(),
-            wsl_distros: Vec::new(),
             gtk_bookmarks: Vec::new(),
             discovered_scripts: Vec::new(),
             trash_items: Vec::new(),

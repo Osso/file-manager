@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use file_manager_platform::{
-    ElevatedOpError, elevated_rename_item, elevated_transfer_paths, is_elevated, move_to_trash,
-};
+use file_manager_platform::move_to_trash;
 use uuid::Uuid;
 
 /// Reversible filesystem transaction recorded for `Ctrl+Z` / `Ctrl+Y`.
@@ -85,8 +83,7 @@ impl UndoAction {
                         from.display()
                     ));
                 }
-                rename_with_elevation(to, from)
-                    .map_err(|e| format!("Failed to undo rename: {e}"))?;
+                std::fs::rename(to, from).map_err(|e| format!("Failed to undo rename: {e}"))?;
                 Ok(Some(Self::Rename {
                     from: from.clone(),
                     to: to.clone(),
@@ -119,13 +116,8 @@ impl UndoAction {
                     }
                     match std::fs::rename(dest, orig) {
                         Ok(()) => {}
-                        Err(e)
-                            if (e.kind() == std::io::ErrorKind::PermissionDenied
-                                || e.raw_os_error() == Some(5))
-                                && !is_elevated() =>
-                        {
-                            elevated_transfer_paths(true, &[(dest.clone(), orig.clone())])
-                                .map_err(ElevatedOpError::into_message)?;
+                        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                            return Err(format!("Cannot undo move of \"{}\": {e}", dest.display()));
                         }
                         Err(_) => {
                             copy_recursively_simple(dest, orig)?;
@@ -154,13 +146,8 @@ impl UndoAction {
                     }
                     match std::fs::rename(dest, orig) {
                         Ok(()) => {}
-                        Err(e)
-                            if (e.kind() == std::io::ErrorKind::PermissionDenied
-                                || e.raw_os_error() == Some(5))
-                                && !is_elevated() =>
-                        {
-                            elevated_transfer_paths(true, &[(dest.clone(), orig.clone())])
-                                .map_err(ElevatedOpError::into_message)?;
+                        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                            return Err(format!("Cannot undo move of \"{}\": {e}", dest.display()));
                         }
                         Err(_) => {
                             copy_recursively_simple(dest, orig)?;
@@ -218,8 +205,7 @@ impl UndoAction {
                         to.display()
                     ));
                 }
-                rename_with_elevation(from, to)
-                    .map_err(|e| format!("Failed to redo rename: {e}"))?;
+                std::fs::rename(from, to).map_err(|e| format!("Failed to redo rename: {e}"))?;
                 Ok(self.clone())
             }
             Self::BulkRename { pairs } => {
@@ -341,29 +327,6 @@ fn remove_path_simple(path: &std::path::Path) -> Result<(), String> {
     } else {
         std::fs::remove_file(path)
             .map_err(|e| format!("Failed removing \"{}\": {e}", path.display()))
-    }
-}
-
-fn rename_with_elevation(from: &Path, to: &Path) -> Result<(), String> {
-    match std::fs::rename(from, to) {
-        Ok(()) => Ok(()),
-        Err(e)
-            if (e.kind() == std::io::ErrorKind::PermissionDenied
-                || e.raw_os_error() == Some(5))
-                && !is_elevated() =>
-        {
-            if from.parent() == to.parent()
-                && let Some(new_name) = to.file_name().and_then(|n| n.to_str())
-            {
-                elevated_rename_item(from, new_name)
-                    .map(|_| ())
-                    .map_err(ElevatedOpError::into_message)
-            } else {
-                elevated_transfer_paths(true, &[(from.to_path_buf(), to.to_path_buf())])
-                    .map_err(ElevatedOpError::into_message)
-            }
-        }
-        Err(e) => Err(e.to_string()),
     }
 }
 

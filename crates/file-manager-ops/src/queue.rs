@@ -287,16 +287,7 @@ impl WorkerState {
 
 enum WorkerStop {
     Cancelled,
-    PermissionDenied(String),
     Failed(String),
-}
-
-fn io_stop(msg: String, err: std::io::Error) -> WorkerStop {
-    if err.kind() == std::io::ErrorKind::PermissionDenied || err.raw_os_error() == Some(5) {
-        WorkerStop::PermissionDenied(msg)
-    } else {
-        WorkerStop::Failed(msg)
-    }
 }
 
 fn futures_executor_block_on_oneshot(
@@ -356,8 +347,7 @@ fn run_transfer_worker(
             )));
         }
 
-        for idx in 0..sources.len() {
-            let src = &sources[idx];
+        for src in &sources {
             let Some((final_dest, needs_dir_remove)) =
                 resolve_transfer_target(&mut state, kind, src, &dest_dir)?
             else {
@@ -368,109 +358,51 @@ fn run_transfer_worker(
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
 
-            let item_res: Result<(), WorkerStop> = (|| {
-                if needs_dir_remove {
-                    fs::remove_dir_all(&final_dest).map_err(|e| {
-                        io_stop(
-                            format!("Failed replacing \"{}\": {e}", final_dest.display()),
-                            e,
-                        )
-                    })?;
-                }
+            if needs_dir_remove {
+                fs::remove_dir_all(&final_dest).map_err(|e| {
+                    WorkerStop::Failed(format!(
+                        "Failed replacing \"{}\": {e}",
+                        final_dest.display()
+                    ))
+                })?;
+            }
 
-                match kind {
-                    TransferKind::Move => {
-                        // Fast-path atomic same-volume rename when destination does not yet exist.
-                        let fast_renamed = if !final_dest.exists() {
-                            match fs::rename(src, &final_dest) {
-                                Ok(()) => true,
-                                Err(e)
-                                    if e.kind() == std::io::ErrorKind::PermissionDenied
-                                        || e.raw_os_error() == Some(5) =>
-                                {
-                                    return Err(WorkerStop::PermissionDenied(format!(
-                                        "Failed moving \"{}\": {e}",
-                                        src.display()
-                                    )));
-                                }
-                                Err(_) => false,
+            match kind {
+                TransferKind::Move => {
+                    // Fast-path atomic same-volume rename when destination does not yet exist.
+                    let fast_renamed = if !final_dest.exists() {
+                        match fs::rename(src, &final_dest) {
+                            Ok(()) => true,
+                            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                                return Err(WorkerStop::Failed(format!(
+                                    "Failed moving \"{}\": {e}",
+                                    src.display()
+                                )));
                             }
-                        } else {
-                            false
-                        };
-
-                        if fast_renamed {
-                            let (sub_files, sub_bytes) =
-                                estimate_totals(std::slice::from_ref(&final_dest));
-                            state.files_done = state.files_done.saturating_add(sub_files.max(1));
-                            state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
-                            state.current_item = name.clone();
-                            state.emit_progress(TransferStatus::Running, false);
-                            moved_pairs.push((src.clone(), final_dest.clone()));
-                        } else {
-                            copy_entry(&mut state, src, &final_dest)?;
-                            remove_source_after_move(src)?;
-                            moved_pairs.push((src.clone(), final_dest.clone()));
+                            Err(_) => false,
                         }
-                    }
-                    TransferKind::Copy => {
+                    } else {
+                        false
+                    };
+
+                    if fast_renamed {
+                        let (sub_files, sub_bytes) =
+                            estimate_totals(std::slice::from_ref(&final_dest));
+                        state.files_done = state.files_done.saturating_add(sub_files.max(1));
+                        state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
+                        state.current_item = name.clone();
+                        state.emit_progress(TransferStatus::Running, false);
+                        moved_pairs.push((src.clone(), final_dest.clone()));
+                    } else {
                         copy_entry(&mut state, src, &final_dest)?;
-                        copied_roots.push(final_dest.clone());
+                        remove_source_after_move(src)?;
+                        moved_pairs.push((src.clone(), final_dest.clone()));
                     }
                 }
-                Ok(())
-            })();
-
-            match item_res {
-                Ok(()) => {}
-                Err(WorkerStop::PermissionDenied(orig_err))
-                    if !file_manager_platform::is_elevated() =>
-                {
-                    // Collect the denied item plus all remaining items in this job so Windows
-                    // shows a single native UAC prompt (`IFileOperation`) for the entire batch.
-                    let mut elevated_pairs = vec![(src.clone(), final_dest)];
-                    for rem_src in &sources[(idx + 1)..] {
-                        if let Some((rem_dest, _)) =
-                            resolve_transfer_target(&mut state, kind, rem_src, &dest_dir)?
-                        {
-                            elevated_pairs.push((rem_src.clone(), rem_dest));
-                        }
-                    }
-                    state.current_item = "Waiting for Administrator permission...".to_string();
-                    state.emit_progress(TransferStatus::Running, true);
-
-                    match file_manager_platform::elevated_transfer_paths(
-                        kind == TransferKind::Move,
-                        &elevated_pairs,
-                    ) {
-                        Ok(()) => {
-                            for (e_src, e_dst) in elevated_pairs {
-                                match kind {
-                                    TransferKind::Move => moved_pairs.push((e_src, e_dst)),
-                                    TransferKind::Copy => copied_roots.push(e_dst),
-                                }
-                            }
-                            state.files_done = state.files_total;
-                            state.bytes_done = state.bytes_total;
-                            state.emit_progress(TransferStatus::Running, true);
-                            break;
-                        }
-                        Err(file_manager_platform::ElevatedOpError::Cancelled) => {
-                            return Err(WorkerStop::Cancelled);
-                        }
-                        Err(file_manager_platform::ElevatedOpError::Failed(elev_err)) => {
-                            return Err(WorkerStop::Failed(if elev_err.is_empty() {
-                                orig_err
-                            } else {
-                                elev_err
-                            }));
-                        }
-                    }
+                TransferKind::Copy => {
+                    copy_entry(&mut state, src, &final_dest)?;
+                    copied_roots.push(final_dest.clone());
                 }
-                Err(WorkerStop::PermissionDenied(orig_err)) => {
-                    return Err(WorkerStop::Failed(orig_err));
-                }
-                Err(other) => return Err(other),
             }
         }
         Ok(())
@@ -490,9 +422,7 @@ fn run_transfer_worker(
             (TransferStatus::Completed, undo)
         }
         Err(WorkerStop::Cancelled) => (TransferStatus::Cancelled, None),
-        Err(WorkerStop::PermissionDenied(err) | WorkerStop::Failed(err)) => {
-            (TransferStatus::Failed(err), None)
-        }
+        Err(WorkerStop::Failed(err)) => (TransferStatus::Failed(err), None),
     };
 
     state.ema_speed = 0.0;
@@ -541,7 +471,7 @@ fn resolve_transfer_target(
     };
 
     let src_meta = fs::symlink_metadata(src)
-        .map_err(|e| io_stop(format!("Cannot inspect \"{}\": {e}", src.display()), e))?;
+        .map_err(|e| WorkerStop::Failed(format!("Cannot inspect \"{}\": {e}", src.display())))?;
     let is_dir = src_meta.is_dir();
 
     if target_dest.exists() {
@@ -573,27 +503,21 @@ fn resolve_transfer_target(
 fn copy_entry(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), WorkerStop> {
     state.check_pause_or_cancel()?;
     let meta = fs::symlink_metadata(src)
-        .map_err(|e| io_stop(format!("Failed inspecting \"{}\": {e}", src.display()), e))?;
+        .map_err(|e| WorkerStop::Failed(format!("Failed inspecting \"{}\": {e}", src.display())))?;
 
     if meta.is_dir() {
         fs::create_dir_all(dst).map_err(|e| {
-            io_stop(
-                format!("Failed creating folder \"{}\": {e}", dst.display()),
-                e,
-            )
+            WorkerStop::Failed(format!("Failed creating folder \"{}\": {e}", dst.display()))
         })?;
         let entries = fs::read_dir(src).map_err(|e| {
-            io_stop(
-                format!("Failed listing folder \"{}\": {e}", src.display()),
-                e,
-            )
+            WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
         })?;
         for entry in entries {
             let entry = entry.map_err(|e| {
-                io_stop(
-                    format!("Failed reading entry in \"{}\": {e}", src.display()),
-                    e,
-                )
+                WorkerStop::Failed(format!(
+                    "Failed reading entry in \"{}\": {e}",
+                    src.display()
+                ))
             })?;
             let child_src = entry.path();
             let child_dst = dst.join(entry.file_name());
@@ -636,29 +560,29 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
     state.emit_progress(TransferStatus::Running, false);
 
     let mut reader = File::open(src)
-        .map_err(|e| io_stop(format!("Failed opening \"{}\": {e}", src.display()), e))?;
+        .map_err(|e| WorkerStop::Failed(format!("Failed opening \"{}\": {e}", src.display())))?;
     let mut writer = File::create(dst)
-        .map_err(|e| io_stop(format!("Failed creating \"{}\": {e}", dst.display()), e))?;
+        .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
 
     let mut buf = vec![0u8; CHUNK_SIZE];
     loop {
         state.check_pause_or_cancel()?;
-        let read = reader
-            .read(&mut buf)
-            .map_err(|e| io_stop(format!("Failed reading \"{}\": {e}", src.display()), e))?;
+        let read = reader.read(&mut buf).map_err(|e| {
+            WorkerStop::Failed(format!("Failed reading \"{}\": {e}", src.display()))
+        })?;
         if read == 0 {
             break;
         }
-        writer
-            .write_all(&buf[..read])
-            .map_err(|e| io_stop(format!("Failed writing \"{}\": {e}", dst.display()), e))?;
+        writer.write_all(&buf[..read]).map_err(|e| {
+            WorkerStop::Failed(format!("Failed writing \"{}\": {e}", dst.display()))
+        })?;
         state.bytes_done = state.bytes_done.saturating_add(read as u64);
         state.emit_progress(TransferStatus::Running, false);
     }
 
     writer
         .flush()
-        .map_err(|e| io_stop(format!("Failed flushing \"{}\": {e}", dst.display()), e))?;
+        .map_err(|e| WorkerStop::Failed(format!("Failed flushing \"{}\": {e}", dst.display())))?;
     state.files_done = state.files_done.saturating_add(1);
     state.emit_progress(TransferStatus::Running, false);
     Ok(())
@@ -667,17 +591,11 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
 fn remove_source_after_move(src: &Path) -> Result<(), WorkerStop> {
     if src.is_dir() {
         fs::remove_dir_all(src).map_err(|e| {
-            io_stop(
-                format!("Failed cleaning source \"{}\": {e}", src.display()),
-                e,
-            )
+            WorkerStop::Failed(format!("Failed cleaning source \"{}\": {e}", src.display()))
         })
     } else {
         fs::remove_file(src).map_err(|e| {
-            io_stop(
-                format!("Failed cleaning source \"{}\": {e}", src.display()),
-                e,
-            )
+            WorkerStop::Failed(format!("Failed cleaning source \"{}\": {e}", src.display()))
         })
     }
 }

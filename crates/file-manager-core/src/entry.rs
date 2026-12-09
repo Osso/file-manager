@@ -157,9 +157,6 @@ pub enum DriveKind {
     Removable,
     Network,
     Optical,
-    RamDisk,
-    Wsl,
-    Unknown,
 }
 
 /// Mounted storage volume displayed in the sidebar.

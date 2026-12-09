@@ -132,7 +132,6 @@ fn render_sidebar_categories(
             v_flex().gap_1p5().children(
                 ordered
                     .into_iter()
-                    .filter(|section| *section != SidebarSection::LinuxWsl)
                     .enumerate()
                     .map(|(idx, section)| {
                     let visible = ws.settings.is_sidebar_section_visible(section);
@@ -142,7 +141,6 @@ fn render_sidebar_categories(
                         SidebarSection::QuickAccess => LucideIcon::Folder,
                         SidebarSection::Pinned => LucideIcon::Pin,
                         SidebarSection::Drives => LucideIcon::HardDrive,
-                        SidebarSection::LinuxWsl => LucideIcon::Terminal,
                     };
                     let drag_payload = DraggedSidebarSection {
                         section,
