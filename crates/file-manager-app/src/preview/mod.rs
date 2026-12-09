@@ -49,7 +49,7 @@ pub struct HighlightedLine {
     pub spans: Vec<(Range<usize>, HighlightStyle)>,
 }
 
-/// Rich asynchronous preview payload shared between Inspector and Spacebar QuickLook.
+/// Rich asynchronous preview payload for Spacebar QuickLook.
 #[derive(Clone)]
 pub enum PreviewPayload {
     Loading,

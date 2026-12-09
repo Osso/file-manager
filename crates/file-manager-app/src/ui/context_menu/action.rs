@@ -44,8 +44,6 @@ pub(super) fn execute_action(
             }
             ws.extract_archive_item_to_target(archive_path, inner_paths, window, cx);
         }
-        MenuAction::ComputeChecksums => ws.compute_checksums_for_selection(cx),
-        MenuAction::CheckFileLocks => ws.check_locks_for_selection(cx),
         MenuAction::NewFolder(dir) => ws.open_new_folder_prompt(dir, window, cx),
         MenuAction::GroupIntoNewFolder(parent, sources) => {
             ws.open_group_into_new_folder_prompt(parent, sources, window, cx);

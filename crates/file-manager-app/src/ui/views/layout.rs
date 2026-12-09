@@ -231,7 +231,7 @@ mod tests {
         assert!(mid.show_modified && mid.show_type && mid.show_size);
         assert!(mid.name_w >= DETAILS_MIN_NAME_PX);
 
-        // A narrow pane + Inspector/Sidebar hides Type first so Name stays legible.
+        // A narrow pane + Sidebar hides Type first so Name stays legible.
         let narrow = compute_details_column_layout(420.0, None, 164.0, 144.0, 106.0);
         assert!(narrow.show_modified && !narrow.show_type && narrow.show_size);
         assert!(narrow.name_w >= DETAILS_MIN_NAME_PX);

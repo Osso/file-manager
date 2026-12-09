@@ -43,7 +43,6 @@ struct TomlConfigDocument {
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
-    show_inspector: Option<bool>,
     calculate_folder_sizes: Option<bool>,
     use_mft_service: Option<bool>,
     replace_default_explorer: Option<bool>,
@@ -105,7 +104,6 @@ struct TomlLayout {
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
-    show_inspector: Option<bool>,
     sidebar_section_order: Option<Vec<SidebarSection>>,
     hidden_sidebar_sections: Option<Vec<SidebarSection>>,
     collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
@@ -237,10 +235,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .show_sidebar
             .or(doc.show_sidebar)
             .unwrap_or(defaults.show_sidebar),
-        show_inspector: layout
-            .show_inspector
-            .or(doc.show_inspector)
-            .unwrap_or(defaults.show_inspector),
         sidebar_section_order: layout
             .sidebar_section_order
             .or(doc.sidebar_section_order)

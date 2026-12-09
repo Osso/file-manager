@@ -216,26 +216,6 @@ fn append_delete_rows(rows: &mut Vec<MenuRow>) {
 }
 
 fn append_file_tool_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is_dir: bool) {
-    if !is_dir {
-        rows.push(MenuRow::Separator);
-        rows.push(MenuRow::Item {
-            id: "ctx-checksums",
-            label: "Compute Checksums".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::ShieldCheck),
-            danger: false,
-            action: MenuAction::ComputeChecksums,
-        });
-        rows.push(MenuRow::Item {
-            id: "ctx-file-locks",
-            label: "Check File Locks".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::TriangleAlert),
-            danger: false,
-            action: MenuAction::CheckFileLocks,
-        });
-    }
-
     rows.push(MenuRow::Separator);
     rows.push(MenuRow::Item {
         id: "ctx-terminal",

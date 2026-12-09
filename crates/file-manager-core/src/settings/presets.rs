@@ -381,7 +381,7 @@ impl SizeUnit {
     }
 }
 
-/// File and folder icon rendering mode across file lists, Grid view, Global Search, and Inspector.
+/// File and folder icon rendering mode across file lists, Grid view, and Global Search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum IconStyle {
     /// Native Windows shell icons for files (`.dll`, `.exe`, `.lnk`, `.pdf`, etc.),

@@ -16,7 +16,7 @@ impl Workspace {
 
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Type a command... (search, rename, hash, lock, zip, theme)")
+                .placeholder("Type a command... (search, rename, zip, theme)")
         });
         input.update(cx, |s, cx| s.focus(window, cx));
 

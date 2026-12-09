@@ -9,7 +9,7 @@ Build this fork from source on Linux. Windows code remains in the workspace, but
 - Browse local files with Columns, Details, Grid, or Compact views. Use tabs.
 - One toolbar with the path bar spans the full window width above the sidebar.
 - Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
-- Preview files with QuickLook and the Inspector. Browse ZIP, 7z, TAR, and TAR.GZ archives.
+- Preview files with QuickLook. Browse ZIP, 7z, TAR, and TAR.GZ archives.
 - Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash.
@@ -63,7 +63,7 @@ Other workspace shortcuts:
 | `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory) |
 | `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane (in the Open/Save picker: focus the folder filter) |
 | `Ctrl+K` | Open global search |
-| `Ctrl+B` / `Alt+P` / `Ctrl+H` | Toggle the sidebar / Inspector / hidden files |
+| `Ctrl+B` / `Ctrl+H` | Toggle the sidebar / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
 | `Ctrl+A` | Select all items |
@@ -105,7 +105,6 @@ mono_font_family = "Liberation Mono"
 [layout]
 default_view_mode = "columns" # columns | details | grid | compact
 show_sidebar = true
-show_inspector = true
 
 [tools]
 terminal_command = "kitty"

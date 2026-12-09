@@ -66,8 +66,6 @@ pub(super) enum MenuAction {
     CompressToZip,
     ExtractArchiveHere(PathBuf),
     ExtractArchiveSelection(PathBuf, String),
-    ComputeChecksums,
-    CheckFileLocks,
     NewFolder(PathBuf),
     GroupIntoNewFolder(PathBuf, Vec<PathBuf>),
     NewFile(PathBuf),

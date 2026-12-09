@@ -3,8 +3,8 @@
 use super::*;
 
 impl Workspace {
-    /// Estimates the available inner width (in logical px) of a single explorer pane for
-    /// responsive Home and Grid column counts.
+    /// Estimates the available inner width (in logical px) of the explorer pane for
+    /// responsive Grid column counts.
     pub fn estimated_pane_width(&self) -> f32 {
         let mut width = self
             .last_window_geometry
@@ -14,9 +14,6 @@ impl Workspace {
             .max(640.0);
         if self.settings.show_sidebar {
             width -= 256.0;
-        }
-        if self.settings.show_inspector {
-            width -= 320.0;
         }
         width.max(260.0)
     }

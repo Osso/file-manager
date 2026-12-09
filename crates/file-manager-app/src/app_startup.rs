@@ -5,8 +5,7 @@ use crate::ui::workspace::{
     CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
     GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites,
     OpenGlobalSearch, OpenSettings, PasteItems, PrevTab, Quit, RedoActionCmd, RefreshPane,
-    RenameSelected, SelectAllItems, ToggleHiddenFiles, ToggleInspector, ToggleSidebar,
-    UndoActionCmd,
+    RenameSelected, SelectAllItems, ToggleHiddenFiles, ToggleSidebar, UndoActionCmd,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -209,7 +208,6 @@ fn register_workspace_key_bindings(cx: &mut App) {
         ),
         KeyBinding::new("ctrl-shift-r", OpenBulkRename, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-b", ToggleSidebar, Some("FileManagerWorkspace")),
-        KeyBinding::new("alt-p", ToggleInspector, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-h", ToggleHiddenFiles, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-a", SelectAllItems, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-c", CopySelected, Some("FileManagerWorkspace")),

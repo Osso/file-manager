@@ -197,16 +197,6 @@ pub fn render_header(
                     }
                 })
                 .child(
-                    Button::new("hdr-toggle-inspector")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(IconName::PanelRight)
-                        .tooltip("Toggle Preview & Inspector (Alt+P)")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_inspector(cx);
-                        })),
-                )
-                .child(
                     Button::new("hdr-open-settings")
                         .with_size(Size::XSmall)
                         .ghost()

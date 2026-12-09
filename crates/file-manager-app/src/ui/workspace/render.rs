@@ -11,23 +11,7 @@ impl Render for Workspace {
         self.sync_window_title(window);
         self.sync_columns();
         let p = self.palette();
-        let main_panes = render_pane(self, cx).into_any_element();
-
-        let center_and_inspector = if self.settings.show_inspector {
-            h_resizable("center-inspector-split")
-                .with_handle_appearance(crisp_resize_handle_appearance(p))
-                .child(resizable_panel().child(main_panes))
-                .child(
-                    resizable_panel()
-                        .size(px(328.))
-                        .size_range(px(260.)..px(500.))
-                        .fixed()
-                        .child(render_inspector(self, cx)),
-                )
-                .into_any_element()
-        } else {
-            main_panes
-        };
+        let main_pane = render_pane(self, cx).into_any_element();
 
         let body = if self.settings.show_sidebar {
             h_resizable("sidebar-main-split")
@@ -39,10 +23,10 @@ impl Render for Workspace {
                         .fixed()
                         .child(render_sidebar(self, cx)),
                 )
-                .child(resizable_panel().child(center_and_inspector))
+                .child(resizable_panel().child(main_pane))
                 .into_any_element()
         } else {
-            center_and_inspector
+            main_pane
         };
 
         let quicklook_entry = if self.quicklook_open {
@@ -209,12 +193,6 @@ impl Render for Workspace {
                     return;
                 }
                 this.toggle_sidebar(cx);
-            }))
-            .on_action(cx.listener(|this, _: &ToggleInspector, _, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.toggle_inspector(cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleHiddenFiles, _, cx| {
                 if this.is_modal_blocking() {

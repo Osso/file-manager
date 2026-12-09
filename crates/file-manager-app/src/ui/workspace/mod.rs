@@ -10,7 +10,6 @@ mod disk;
 mod favorites;
 mod file_operations;
 mod file_picker;
-mod inspection;
 mod keyboard;
 mod layout;
 mod lifecycle;
@@ -65,27 +64,26 @@ use file_manager_ops::{
     unique_keep_both_path,
 };
 use file_manager_platform::{
-    DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, FileLockStatus, FilePickerOptions,
-    LaunchIntent, LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry,
-    VideoNotify, VideoPlayerHandle, VideoStartOptions, bring_current_process_window_to_front,
-    create_hardlink, create_symlink, cursor_screen_pos, delete_permanently_batch,
-    discover_directory_scripts, elevated_new_item, elevated_rename_item, empty_trash,
-    enable_default_explorer, get_clipboard_files, inspect_file_lock, install_native_drop_target,
-    is_access_denied_message, is_elevated, is_startup_prewarm_enabled, launch_with_desktop_app,
-    list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
-    list_trash_items, list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item,
-    open_terminal_here, pick_folder_dialog, purge_trash_items, query_default_explorer_status,
-    restore_all_trash_items, restore_trash_items, restore_windows_explorer,
-    reveal_in_windows_explorer, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    set_startup_prewarm, set_win_e_interception, spawn_video_player, start_native_file_drag,
-    system_prefers_dark_mode, unlock_and_mount_luks, watch_file_associations,
+    DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, FilePickerOptions, LaunchIntent,
+    LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry, VideoNotify,
+    VideoPlayerHandle, VideoStartOptions, bring_current_process_window_to_front, create_hardlink,
+    create_symlink, cursor_screen_pos, delete_permanently_batch, discover_directory_scripts,
+    elevated_new_item, elevated_rename_item, empty_trash, enable_default_explorer,
+    get_clipboard_files, install_native_drop_target, is_access_denied_message, is_elevated,
+    is_startup_prewarm_enabled, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
+    list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes,
+    list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
+    pick_folder_dialog, purge_trash_items, query_default_explorer_status, restore_all_trash_items,
+    restore_trash_items, restore_windows_explorer, reveal_in_windows_explorer, run_custom_script,
+    set_clipboard_files, set_linux_icon_theme, set_startup_prewarm, set_win_e_interception,
+    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
+    watch_file_associations,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
     is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
 use file_manager_vfs::folder_size::resolve_folder_sizes;
-use file_manager_vfs::hash::{FileHashes, compute_file_hashes};
 use file_manager_vfs::search::{SearchOutcome, execute_search};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
@@ -130,7 +128,6 @@ use crate::ui::disk_analyzer::{
 };
 use crate::ui::global_search::{GlobalSearchState, render_global_search_modal};
 use crate::ui::header::render_header;
-use crate::ui::inspector::{HashInspectState, render_inspector};
 use crate::ui::modals::{
     ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind, render_active_modal,
 };
@@ -162,7 +159,6 @@ gpui_kit::actions!(
         OpenCommandPalette,
         OpenBulkRename,
         ToggleSidebar,
-        ToggleInspector,
         ToggleHiddenFiles,
         SelectAllItems,
         CopySelected,
@@ -289,16 +285,6 @@ enum BgEvent {
     VideoNotify {
         generation: u64,
         notify: VideoNotify,
-    },
-    HashesReady {
-        generation: u64,
-        path: PathBuf,
-        result: Result<FileHashes, String>,
-    },
-    LockChecked {
-        generation: u64,
-        path: PathBuf,
-        status: FileLockStatus,
     },
     ArchiveOpFinished {
         result: Result<(String, PathBuf), String>,
@@ -553,17 +539,7 @@ pub struct Workspace {
     video_generation: u64,
     stale_gpu_images: Vec<Arc<RenderImage>>,
     external_ole_drag_active: bool,
-    pub hash_target: Option<PathBuf>,
-    pub hash_state: HashInspectState,
-    hash_generation: u64,
-    hash_cancel: Arc<AtomicBool>,
-    pub hash_verify_input: Entity<InputState>,
-    pub hash_verify_text: String,
-    _hash_verify_sub: Subscription,
     _window_bounds_sub: Subscription,
-    pub lock_target: Option<PathBuf>,
-    pub lock_status: FileLockStatus,
-    lock_generation: u64,
     pub transfers: Vec<TransferJobState>,
     pub conflict_queue: VecDeque<ConflictPrompt>,
     pub conflict_apply_to_all: bool,
@@ -705,20 +681,6 @@ impl Workspace {
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
 
-        let hash_verify_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Paste expected SHA-256 or MD5 to verify...")
-        });
-        let hash_verify_sub = cx.subscribe_in(
-            &hash_verify_input,
-            window,
-            |this, state, ev: &InputEvent, _window, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    this.hash_verify_text = state.read(cx).value().to_string();
-                    cx.notify();
-                }
-            },
-        );
-
         let window_bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
             this.capture_window_geometry(window, Some(cx));
         });
@@ -775,17 +737,7 @@ impl Workspace {
             video_generation: 0,
             stale_gpu_images: Vec::new(),
             external_ole_drag_active: false,
-            hash_target: None,
-            hash_state: HashInspectState::Idle,
-            hash_generation: 0,
-            hash_cancel: Arc::new(AtomicBool::new(false)),
-            hash_verify_input,
-            hash_verify_text: String::new(),
-            _hash_verify_sub: hash_verify_sub,
             _window_bounds_sub: window_bounds_sub,
-            lock_target: None,
-            lock_status: FileLockStatus::NotChecked,
-            lock_generation: 0,
             transfers: Vec::new(),
             conflict_queue: VecDeque::new(),
             conflict_apply_to_all: false,

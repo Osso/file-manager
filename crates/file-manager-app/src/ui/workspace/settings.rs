@@ -23,15 +23,6 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
-        self.settings.show_inspector = !self.settings.show_inspector;
-        let _ = self.settings.save();
-        if self.settings.show_inspector {
-            self.sync_preview_for_selection(cx);
-        }
-        cx.notify();
-    }
-
     pub fn set_settings_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         if self.settings_category != category {
             self.settings_category = category;
@@ -118,7 +109,7 @@ impl Workspace {
         apply_theme(p, &self.settings, cx);
         apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         self.broadcast_appearance_sync(cx);
-        if self.settings.show_inspector || self.quicklook_open {
+        if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
         }
@@ -281,7 +272,7 @@ impl Workspace {
         }
         self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
         self.gtk_bookmarks = list_gtk_bookmarks();
-        if self.settings.show_inspector || self.quicklook_open {
+        if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
         }

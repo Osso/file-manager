@@ -192,7 +192,7 @@ impl Palette {
         }
     }
 
-    /// Left sidebar & right inspector glass rail surface.
+    /// Left sidebar glass rail surface.
     #[inline]
     pub fn sidebar_bg(self) -> Hsla {
         if self.is_translucent() {

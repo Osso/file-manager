@@ -3,7 +3,7 @@
 use super::*;
 
 impl Workspace {
-    // --- Phase 4: Bulk Rename, Command Palette, Checksums, File Locks & Transparent Archives ---
+    // --- Bulk Rename, Command Palette & Transparent Archives ---
 
     pub fn open_bulk_rename_for_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut sources = self.selected_local_paths();

@@ -3,12 +3,12 @@
 use super::*;
 
 impl Workspace {
-    /// Triggers an asynchronous preview load whenever Inspector or QuickLook is visible
+    /// Triggers an asynchronous preview load while QuickLook is open
     /// (supporting both local filesystem items and virtual archive entries).
     pub(super) fn sync_preview_for_selection(&mut self, cx: &mut Context<Self>) {
         self.sync_video_playback_for_quicklook();
 
-        if !self.settings.show_inspector && !self.quicklook_open {
+        if !self.quicklook_open {
             return;
         }
         let target = self

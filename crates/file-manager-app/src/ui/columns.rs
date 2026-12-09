@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, relative, uniform_list};
 
 use super::*;
 use crate::theme::{RADIUS_CONTROL, file_kind_visual, soft_tint};
-use crate::ui::inspector::render_inline_preview;
+use crate::ui::inline_preview::render_inline_preview;
 use crate::ui::views::{render_compact_entry_name, render_compact_view};
 
 #[derive(Debug, Clone, Copy)]

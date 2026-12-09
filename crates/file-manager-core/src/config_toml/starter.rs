@@ -69,7 +69,6 @@ show_tabs = true
 show_hidden_files = false
 show_file_extensions = true
 show_sidebar = true
-show_inspector = false
 
 [behavior]
 calculate_folder_sizes = true

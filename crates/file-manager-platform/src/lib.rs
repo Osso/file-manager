@@ -9,7 +9,6 @@ pub mod elevated_fs;
 pub mod elevation;
 pub mod launch;
 pub mod linux_desktop;
-pub mod locks;
 pub mod ole_drag;
 pub mod ole_drop;
 pub mod pdf_render;
@@ -49,7 +48,6 @@ pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
     set_linux_icon_theme,
 };
-pub use locks::{FileLockStatus, LockingProcess, inspect_file_lock};
 pub use ole_drag::{NativeDragOutcome, start_native_file_drag};
 pub use ole_drop::{NativeDropEvent, install_native_drop_target};
 pub use pdf_render::{

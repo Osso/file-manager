@@ -131,29 +131,6 @@ impl Workspace {
             BgEvent::VideoNotify { generation, notify } => {
                 self.apply_video_notification(generation, notify, window, cx)
             }
-            BgEvent::HashesReady {
-                generation,
-                path,
-                result,
-            } => {
-                if generation == self.hash_generation && self.hash_target.as_ref() == Some(&path) {
-                    self.hash_state = match result {
-                        Ok(hashes) => HashInspectState::Ready(hashes),
-                        Err(err) => HashInspectState::Error(err),
-                    };
-                    cx.notify();
-                }
-            }
-            BgEvent::LockChecked {
-                generation,
-                path,
-                status,
-            } => {
-                if generation == self.lock_generation && self.lock_target.as_ref() == Some(&path) {
-                    self.lock_status = status;
-                    cx.notify();
-                }
-            }
             BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract,

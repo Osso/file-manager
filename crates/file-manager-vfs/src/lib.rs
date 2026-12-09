@@ -2,7 +2,6 @@
 
 pub mod archive;
 pub mod folder_size;
-pub mod hash;
 pub mod local;
 pub mod search;
 
