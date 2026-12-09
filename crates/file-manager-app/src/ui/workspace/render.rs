@@ -87,75 +87,33 @@ impl Render for Workspace {
                     }
                 }),
             )
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<NewTab>(cx, |this, window, cx| {
                 if !this.settings.show_tabs {
                     this.settings.show_tabs = true;
                     let _ = this.settings.save();
                 }
                 this.open_new_tab(Location::home(), window, cx);
             }))
-            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                let idx = this.active_tab_index;
-                this.close_tab_at(idx, window, cx);
+            .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {
+                this.close_tab_at(this.active_tab_index, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<NextTab>(cx, |this, window, cx| {
                 if !this.tabs.is_empty() {
                     let next = (this.active_tab_index + 1) % this.tabs.len();
                     this.select_tab(next, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &PrevTab, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<PrevTab>(cx, |this, window, cx| {
                 if !this.tabs.is_empty() {
-                    let prev = if this.active_tab_index == 0 {
-                        this.tabs.len() - 1
-                    } else {
-                        this.active_tab_index - 1
-                    };
-                    this.select_tab(prev, window, cx);
+                    let len = this.tabs.len();
+                    this.select_tab((this.active_tab_index + len - 1) % len, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &FocusAddressBar, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.begin_edit_address(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &GoBack, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.go_back(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &GoForward, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.go_forward(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &GoUp, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.go_up(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &RefreshPane, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.refresh_pane(window, cx);
-            }))
+            .on_action(unblocked::<FocusAddressBar>(cx, Self::begin_edit_address))
+            .on_action(unblocked::<GoBack>(cx, Self::go_back))
+            .on_action(unblocked::<GoForward>(cx, Self::go_forward))
+            .on_action(unblocked::<GoUp>(cx, Self::go_up))
+            .on_action(unblocked::<RefreshPane>(cx, Self::refresh_pane))
             .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
                 this.open_favorites(window, cx);
             }))
@@ -189,22 +147,13 @@ impl Render for Workspace {
                     this.open_bulk_rename_for_pane(window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.toggle_sidebar(cx);
+            .on_action(unblocked::<ToggleSidebar>(cx, |this, _, cx| {
+                this.toggle_sidebar(cx)
             }))
-            .on_action(cx.listener(|this, _: &ToggleHiddenFiles, _, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.toggle_hidden_for_pane(cx);
+            .on_action(unblocked::<ToggleHiddenFiles>(cx, |this, _, cx| {
+                this.toggle_hidden_for_pane(cx)
             }))
-            .on_action(cx.listener(|this, _: &SelectAllItems, _, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<SelectAllItems>(cx, |this, _, cx| {
                 if let Some(tab) = this.active_tab_mut() {
                     let pane = &mut tab.model.pane;
                     let total = pane.filtered_indices.len();
@@ -213,22 +162,13 @@ impl Render for Workspace {
                     cx.notify();
                 }
             }))
-            .on_action(cx.listener(|this, _: &CopySelected, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.copy_or_cut_selected(false, window, cx);
+            .on_action(unblocked::<CopySelected>(cx, |this, window, cx| {
+                this.copy_or_cut_selected(false, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &CutSelected, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.copy_or_cut_selected(true, window, cx);
+            .on_action(unblocked::<CutSelected>(cx, |this, window, cx| {
+                this.copy_or_cut_selected(true, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &PasteItems, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<PasteItems>(cx, |this, window, cx| {
                 let dir = this.active_tab().and_then(|t| {
                     t.model
                         .pane
@@ -240,31 +180,15 @@ impl Render for Workspace {
                     this.paste_clipboard_into(dest, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &UndoActionCmd, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.undo_last_action(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &RedoActionCmd, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                this.redo_last_action(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &CreateNewFolder, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<UndoActionCmd>(cx, Self::undo_last_action))
+            .on_action(unblocked::<RedoActionCmd>(cx, Self::redo_last_action))
+            .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
                 let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
                 if let Some(Location::Local(dir)) = loc_info {
                     this.open_new_folder_prompt(dir, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &RenameSelected, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
+            .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
                 let info = this.active_tab().and_then(|t| {
                     let entry = t.model.pane.primary_selected_entry()?;
                     Some((entry.location.clone(), entry.name.clone()))
@@ -273,35 +197,23 @@ impl Render for Workspace {
                     this.open_rename_prompt(path, name, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &DeleteToTrash, window, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                if this
-                    .active_tab()
-                    .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
-                {
+            .on_action(unblocked::<DeleteToTrash>(cx, |this, window, cx| {
+                if this.is_disk_analyzer_active() {
                     if let Some(nid) = this.disk_analyzer.selected_node {
                         this.prompt_trash_disk_node(nid, cx);
                     }
-                    return;
+                } else {
+                    this.trash_selected(window, cx);
                 }
-                this.trash_selected(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &DeletePermanent, _, cx| {
-                if this.is_modal_blocking() {
-                    return;
-                }
-                if this
-                    .active_tab()
-                    .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
-                {
+            .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {
+                if this.is_disk_analyzer_active() {
                     if let Some(nid) = this.disk_analyzer.selected_node {
                         this.prompt_permanent_delete_disk_node(nid, cx);
                     }
-                    return;
+                } else {
+                    this.prompt_permanent_delete(cx);
                 }
-                this.prompt_permanent_delete(cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.open_settings_modal(cx);
@@ -512,5 +424,24 @@ impl Render for Workspace {
             .when_some(self.conflict_queue.front(), |el, prompt| {
                 el.child(render_conflict_modal(self, prompt, cx))
             })
+    }
+}
+
+/// Listener for action `A` that runs `handler` unless a modal currently blocks the workspace.
+fn unblocked<A: gpui_kit::Action>(
+    cx: &Context<Workspace>,
+    handler: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+    cx.listener(move |this, _: &A, window, cx| {
+        if !this.is_modal_blocking() {
+            handler(this, window, cx);
+        }
+    })
+}
+
+impl Workspace {
+    fn is_disk_analyzer_active(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|t| t.model.pane.location == Location::DiskAnalyzer)
     }
 }
