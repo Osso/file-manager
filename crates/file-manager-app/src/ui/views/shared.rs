@@ -2,16 +2,16 @@
 
 use super::*;
 
-pub(super) struct RowIconAppearance {
-    pub(super) fallback_icon: LucideIcon,
-    pub(super) icon_hex: u32,
-    pub(super) px_size: f32,
-    pub(super) small: bool,
-    pub(super) is_hidden: bool,
-    pub(super) is_cut: bool,
+pub struct RowIconAppearance {
+    pub fallback_icon: LucideIcon,
+    pub icon_hex: u32,
+    pub px_size: f32,
+    pub small: bool,
+    pub is_hidden: bool,
+    pub is_cut: bool,
 }
 
-pub(super) fn render_row_entry_icon(
+pub fn render_row_entry_icon(
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     appearance: RowIconAppearance,
     p: Palette,

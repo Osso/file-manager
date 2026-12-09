@@ -1,4 +1,5 @@
 use crate::ui::modals::{modal_backdrop, modal_card};
+use crate::ui::views::{RowIconAppearance, render_row_entry_icon};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -6,8 +7,8 @@ use std::sync::atomic::AtomicBool;
 
 use file_manager_core::{FileEntry, SearchScope, SizeUnit};
 use gpui_kit::{
-    Context, Div, Entity, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, RenderImage,
-    SharedString, Stateful, UniformListScrollHandle,
+    Context, Div, Entity, KeyDownEvent, MouseButton, MouseDownEvent, RenderImage, SharedString,
+    Stateful, UniformListScrollHandle,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _,
@@ -16,7 +17,7 @@ use gpui_kit::{
         input::{Input, InputState},
         v_flex,
     },
-    div, img,
+    div,
     prelude::*,
     px, uniform_list,
 };
@@ -414,27 +415,18 @@ fn render_search_result_row(
         .location
         .as_local_path()
         .map(|path| path.to_path_buf());
-    let row_icon = if let Some(render_img) = sys_icon {
-        div()
-            .w(px(16.))
-            .h(px(16.))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .child(
-                img(render_img)
-                    .w(px(16.))
-                    .h(px(16.))
-                    .object_fit(ObjectFit::Contain),
-            )
-            .into_any_element()
-    } else {
-        Icon::new(icon)
-            .small()
-            .text_color(solid(icon_hex))
-            .into_any_element()
-    };
+    let row_icon = render_row_entry_icon(
+        sys_icon,
+        RowIconAppearance {
+            fallback_icon: icon,
+            icon_hex,
+            px_size: 16.,
+            small: true,
+            is_hidden: false,
+            is_cut: false,
+        },
+        p,
+    );
 
     h_flex()
         .id(("gs-row", idx))
@@ -511,29 +503,37 @@ fn render_search_result_row(
                 ),
         )
         .when_some(reveal_path, |el, path| {
-            el.child(
-                div()
-                    .id(("gs-reveal", idx))
-                    .w(px(24.))
-                    .h(px(24.))
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .rounded(cx.theme().radius)
-                    .text_color(solid(p.text_muted))
-                    .hover(move |s| {
-                        s.bg(solid(p.bg_elevated))
-                            .text_color(solid(p.accent_primary))
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            window.prevent_default();
-                            this.reveal_search_hit_in_pane(&path, window, cx);
-                        }),
-                    )
-                    .child(Icon::new(LucideIcon::FolderOpen).xsmall()),
-            )
+            el.child(render_reveal_button(idx, path, p, cx))
         })
+}
+
+/// Folder button that closes the search and shows the hit in its folder.
+fn render_reveal_button(
+    idx: usize,
+    path: PathBuf,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    div()
+        .id(("gs-reveal", idx))
+        .w(px(24.))
+        .h(px(24.))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius)
+        .text_color(solid(p.text_muted))
+        .hover(move |s| {
+            s.bg(solid(p.bg_elevated))
+                .text_color(solid(p.accent_primary))
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                this.reveal_search_hit_in_pane(&path, window, cx);
+            }),
+        )
+        .child(Icon::new(LucideIcon::FolderOpen).xsmall())
 }
