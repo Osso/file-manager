@@ -73,6 +73,7 @@ Other workspace shortcuts:
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss / quit |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next Settings category |
 
 ## Favorites
 

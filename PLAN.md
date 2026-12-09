@@ -17,7 +17,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [ ] QuickLook video: audio playback (mute button, volume slider, M key)
 
 - [x] Ctrl+1–9 jumps to window tab N
-- [ ] Settings categories: Ctrl+PageUp / Ctrl+PageDown
+- [x] Settings categories: Ctrl+PageUp / Ctrl+PageDown
 - [ ] Command palette: Group By: None / Type / Date Modified
 - [ ] Archive drag into a folder: show the copy conflict prompt on a name clash
 

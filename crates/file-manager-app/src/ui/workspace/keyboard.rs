@@ -3,6 +3,20 @@
 use super::*;
 
 impl Workspace {
+    /// Ctrl+PageUp / Ctrl+PageDown switch Settings categories.
+    fn handle_settings_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let mods = ev.keystroke.modifiers;
+        if !mods.control || mods.shift || mods.alt || mods.platform {
+            return;
+        }
+        let delta = match ev.keystroke.key.as_str() {
+            "pageup" => -1,
+            "pagedown" => 1,
+            _ => return,
+        };
+        self.set_settings_category(self.settings_category.stepped(delta), cx);
+    }
+
     pub(super) fn handle_key_down(
         &mut self,
         ev: &KeyDownEvent,
@@ -14,6 +28,10 @@ impl Workspace {
         }
         if matches!(self.active_modal, Some(ActiveModal::Favorites)) {
             self.handle_favorites_key(ev, window, cx);
+            return;
+        }
+        if matches!(self.active_modal, Some(ActiveModal::Settings)) {
+            self.handle_settings_key(ev, cx);
             return;
         }
         if !self.conflict_queue.is_empty() {
