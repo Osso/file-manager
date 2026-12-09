@@ -1,3 +1,4 @@
+use crate::ui::modals::modal_backdrop;
 use file_manager_core::{AccentPreset, Location, ThemePreset, ViewMode};
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
@@ -435,27 +436,12 @@ pub fn render_command_palette_modal(
                 _ => {}
             }
         }))
-        .child(
-            div()
-                .id("cmd-palette-backdrop")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
-                .occlude()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        this.close_command_palette(window, cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        this.close_command_palette(window, cx);
-                    }),
-                ),
-        )
+        .child(modal_backdrop(
+            "cmd-palette-backdrop",
+            p,
+            cx,
+            |this, window, cx| this.close_command_palette(window, cx),
+        ))
         .child(
             v_flex()
                 .id("cmd-palette-card")

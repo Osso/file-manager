@@ -1,3 +1,4 @@
+use crate::ui::modals::modal_backdrop;
 use file_manager_ops::{ConflictPrompt, ConflictResolution, TransferStatus};
 use gpui_kit::{
     Context, MouseButton, MouseDownEvent, SharedString,
@@ -258,16 +259,7 @@ pub fn render_conflict_modal(
         .items_center()
         .justify_center()
         .occlude()
-        .child(
-            div()
-                .id("conflict-backdrop")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
-                .occlude()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
-        )
+        .child(modal_backdrop("conflict-backdrop", p, cx, |_, _, _| {}))
         .child(
             v_flex()
                 .id("conflict-card")

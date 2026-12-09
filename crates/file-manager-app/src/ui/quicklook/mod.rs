@@ -1,5 +1,6 @@
 //! QuickLook modal shell and payload dispatch.
 
+use crate::ui::modals::modal_backdrop;
 use file_manager_core::{FileEntry, SizeUnit};
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, ObjectFit, ScrollDelta, ScrollEvent,
@@ -74,27 +75,12 @@ pub fn render_quicklook_modal(
         .items_center()
         .justify_center()
         .occlude()
-        .child(
-            div()
-                .id("quicklook-backdrop")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
-                .occlude()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.close_quicklook(cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.close_quicklook(cx);
-                    }),
-                ),
-        )
+        .child(modal_backdrop(
+            "quicklook-backdrop",
+            p,
+            cx,
+            |this, _, cx| this.close_quicklook(cx),
+        ))
         .child(
             v_flex()
                 .id("quicklook-card")

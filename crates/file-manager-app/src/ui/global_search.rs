@@ -1,3 +1,4 @@
+use crate::ui::modals::modal_backdrop;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,27 +79,7 @@ pub fn render_global_search_modal(
                 _ => {}
             }
         }))
-        .child(
-            div()
-                .id("global-search-backdrop")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
-                .occlude()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        this.close_global_search(window, cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        this.close_global_search(window, cx);
-                    }),
-                ),
-        )
+        .child(modal_backdrop("global-search-backdrop", p, cx, |this, window, cx| this.close_global_search(window, cx)))
         .child(
             v_flex()
                 .id("global-search-card")

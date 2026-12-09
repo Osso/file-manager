@@ -1,10 +1,10 @@
+use crate::ui::modals::modal_backdrop;
 use std::ops::Range;
 use std::path::PathBuf;
 
 use file_manager_ops::{BulkRenamePreviewRow, BulkRenameSpec, RenameCasing};
 use gpui_kit::{
-    Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString,
-    UniformListScrollHandle,
+    Context, Entity, KeyDownEvent, SharedString, UniformListScrollHandle,
     assets::IconName as LucideIcon,
     component::{
         Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
@@ -56,27 +56,12 @@ pub fn render_bulk_rename_modal(
                 cx.stop_propagation();
             }
         }))
-        .child(
-            div()
-                .id("bulk-rename-backdrop")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
-                .occlude()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        this.close_bulk_rename(window, cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                        this.close_bulk_rename(window, cx);
-                    }),
-                ),
-        )
+        .child(modal_backdrop(
+            "bulk-rename-backdrop",
+            p,
+            cx,
+            |this, window, cx| this.close_bulk_rename(window, cx),
+        ))
         .child(
             v_flex()
                 .id("bulk-rename-card")

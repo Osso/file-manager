@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use file_manager_core::{AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode};
 use file_manager_platform::DesktopAppEntry;
 use gpui_kit::{
-    Context, Entity, MouseButton, MouseDownEvent, SharedString,
+    Context, Div, Entity, MouseDownEvent, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _,
@@ -109,34 +109,28 @@ pub fn render_active_modal(
         .items_center()
         .justify_center()
         .occlude()
-        .child(
-            div()
-                .id("modal-backdrop")
-                .absolute()
-                .inset_0()
-                .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
-                .occlude()
-                .on_scroll(|_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.close_modal(cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.close_modal(cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.close_modal(cx);
-                    }),
-                ),
-        )
+        .child(modal_backdrop("modal-backdrop", p, cx, |this, _, cx| {
+            this.close_modal(cx)
+        }))
         .child(div().relative().occlude().child(card))
+}
+
+/// Dimmed full-window layer behind a modal card. It swallows scrolling; any mouse button
+/// pressed on it (outside the card) runs `dismiss`.
+pub fn modal_backdrop(
+    id: &'static str,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+    dismiss: fn(&mut Workspace, &mut Window, &mut Context<Workspace>),
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .absolute()
+        .inset_0()
+        .bg(gpui_kit::hsla(0.0, 0.0, 0.0, p.backdrop_alpha()))
+        .occlude()
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .on_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            dismiss(this, window, cx);
+        }))
 }
