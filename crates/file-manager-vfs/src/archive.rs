@@ -1056,6 +1056,28 @@ mod tests {
         assert!(err.contains("through the link"), "{err}");
         assert!(!outside.join("pwn.txt").exists());
 
+        // A hard link may not reach its original through a linked folder either.
+        std::fs::write(outside.join("secret.txt"), b"secret").unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        tar_link(
+            &mut builder,
+            tar::EntryType::Symlink,
+            "up",
+            outside.to_str().unwrap(),
+        );
+        tar_link(
+            &mut builder,
+            tar::EntryType::Link,
+            "copy.txt",
+            "up/secret.txt",
+        );
+        let tar_path = root.join("hard.tar");
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+        let out = root.join("hard_out");
+        let err = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap_err();
+        assert!(err.contains("through the link"), "{err}");
+        assert!(!out.join("copy.txt").exists());
+
         // A file replacing an existing link replaces the link, not the file it points to.
         let victim = outside.join("victim.txt");
         std::fs::write(&victim, b"keep").unwrap();
