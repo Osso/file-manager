@@ -135,8 +135,8 @@ pub fn modal_backdrop(
         }))
 }
 
-/// Bordered, rounded surface of a centered modal card, `width` pixels wide.
-fn modal_card(id: &'static str, width: f32, p: Palette, cx: &gpui_kit::App) -> Stateful<Div> {
+/// Bordered, rounded surface of a modal card or floating panel, `width` pixels wide.
+pub fn modal_card(id: &'static str, width: f32, p: Palette, cx: &gpui_kit::App) -> Stateful<Div> {
     v_flex()
         .id(id)
         .w(px(width))

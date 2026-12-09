@@ -1,5 +1,5 @@
 use crate::theme::Palette;
-use crate::ui::modals::modal_backdrop;
+use crate::ui::modals::{modal_backdrop, modal_card};
 use file_manager_core::{AccentPreset, Location, ThemePreset, ViewMode};
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
@@ -447,17 +447,9 @@ pub fn render_command_palette_modal(
             |this, window, cx| this.close_command_palette(window, cx),
         ))
         .child(
-            v_flex()
-                .id("cmd-palette-card")
+            modal_card("cmd-palette-card", 620., p, cx)
                 .relative()
-                .w(px(620.))
                 .max_h(px(480.))
-                .bg(solid(p.bg_surface))
-                .border_1()
-                .border_color(solid(p.border))
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .occlude()
                 .child(
                     h_flex()
                         .w_full()

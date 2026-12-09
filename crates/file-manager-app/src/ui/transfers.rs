@@ -1,4 +1,4 @@
-use crate::ui::modals::modal_backdrop;
+use crate::ui::modals::{modal_backdrop, modal_card};
 use file_manager_core::SizeUnit;
 use file_manager_ops::{ConflictPrompt, ConflictResolution, TransferSnapshot, TransferStatus};
 use gpui_kit::{
@@ -24,18 +24,10 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
     let unit = ws.settings.size_unit;
     let has_finished = ws.transfers.iter().any(|t| t.snapshot.status.is_terminal());
 
-    v_flex()
-        .id("transfer-queue-drawer")
+    modal_card("transfer-queue-drawer", 380., p, cx)
         .absolute()
         .right(px(16.))
         .bottom(px(34.))
-        .w(px(380.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .occlude()
         .child(
             h_flex()
                 .w_full()
@@ -273,16 +265,8 @@ pub fn render_conflict_modal(
         .occlude()
         .child(modal_backdrop("conflict-backdrop", p, cx, |_, _, _| {}))
         .child(
-            v_flex()
-                .id("conflict-card")
+            modal_card("conflict-card", 500., p, cx)
                 .relative()
-                .w(px(500.))
-                .bg(solid(p.bg_surface))
-                .border_1()
-                .border_color(solid(p.border))
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .occlude()
                 .child(render_conflict_header(p))
                 .child(
                     v_flex()

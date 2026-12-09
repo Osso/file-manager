@@ -19,16 +19,8 @@ pub(super) fn render_settings_card(
         SettingsCategory::Search => search_section.into_any_element(),
     };
 
-    v_flex()
-        .id("settings-modal-card")
-        .w(px(820.))
+    modal_card("settings-modal-card", 820., p, cx)
         .h(px(560.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .occlude()
         // Header
         .child(
             h_flex()

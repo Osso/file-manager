@@ -1,4 +1,4 @@
-use crate::ui::modals::modal_backdrop;
+use crate::ui::modals::{modal_backdrop, modal_card};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -81,17 +81,9 @@ pub fn render_global_search_modal(
         }))
         .child(modal_backdrop("global-search-backdrop", p, cx, |this, window, cx| this.close_global_search(window, cx)))
         .child(
-            v_flex()
-                .id("global-search-card")
+            modal_card("global-search-card", 760., p, cx)
                 .relative()
-                .w(px(760.))
                 .h(px(540.))
-                .bg(solid(p.bg_surface))
-                .border_1()
-                .border_color(solid(p.border))
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .occlude()
                 .child(render_search_bar(state, p, cx))
                 .child(render_status_strip(state, p, cx))
                 .child(

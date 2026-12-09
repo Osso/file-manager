@@ -1,4 +1,4 @@
-use crate::ui::modals::modal_backdrop;
+use crate::ui::modals::{modal_backdrop, modal_card};
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -63,17 +63,9 @@ pub fn render_bulk_rename_modal(
             |this, window, cx| this.close_bulk_rename(window, cx),
         ))
         .child(
-            v_flex()
-                .id("bulk-rename-card")
+            modal_card("bulk-rename-card", 860., p, cx)
                 .relative()
-                .w(px(860.))
                 .h(px(640.))
-                .bg(solid(p.bg_surface))
-                .border_1()
-                .border_color(solid(p.border))
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .occlude()
                 .child(render_header(state.preview_rows.len(), p, cx))
                 .child(render_rule_controls(state, p, cx))
                 .child(render_preview_header(p))
