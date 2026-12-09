@@ -40,155 +40,96 @@ pub fn compute_details_column_layout(
     let eff_min_name = pref_name
         .map(|w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, DETAILS_MIN_NAME_PX))
         .unwrap_or(DETAILS_MIN_NAME_PX);
+    let finish = |min_name: f32, [mod_w, type_w, size_w]: [f32; 3], min_gutter_w: f32| {
+        details_layout(
+            avail,
+            pref_name,
+            min_name,
+            [mod_w, type_w, size_w],
+            min_gutter_w,
+        )
+    };
 
-    let full_need = eff_min_name + pref_mod + pref_type + pref_size + LIST_MARQUEE_GUTTER_PX;
-    if avail >= full_need {
-        let max_name = (avail - pref_mod - pref_type - pref_size - LIST_MARQUEE_GUTTER_PX)
-            .max(eff_min_name)
-            .floor();
-        let name_w = pref_name
-            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
-            .floor();
-        let total_cols_w = name_w + pref_mod + pref_type + pref_size;
-        let gutter_w = (avail - total_cols_w).max(LIST_MARQUEE_GUTTER_PX);
-        return DetailsColumnLayout {
-            show_modified: true,
-            show_type: true,
-            show_size: true,
-            name_w,
-            mod_w: pref_mod,
-            type_w: pref_type,
-            size_w: pref_size,
-            total_cols_w,
-            avail_w: avail,
-            min_gutter_w: LIST_MARQUEE_GUTTER_PX,
-            gutter_w,
-        };
+    // Step 0: everything at its preferred width.
+    let prefs = [pref_mod, pref_type, pref_size];
+    if avail >= eff_min_name + prefs.iter().sum::<f32>() + LIST_MARQUEE_GUTTER_PX {
+        return finish(eff_min_name, prefs, LIST_MARQUEE_GUTTER_PX);
     }
 
     let min_mod = pref_mod.min(DETAILS_MIN_MODIFIED_PX);
     let min_type = pref_type.min(DETAILS_MIN_TYPE_PX);
     let min_size = pref_size.min(DETAILS_MIN_SIZE_PX);
 
-    // Step 1: Fit all 4 columns by reducing the minimum right gutter and smoothly compressing
-    // secondary columns toward their readable minimums while preserving `eff_min_name` for Name.
+    // Step 1: keep all 4 columns with a smaller gutter, compressing the secondary columns
+    // toward their readable minimums while preserving `eff_min_name` for Name.
     let compact_gutter = 24.0;
-    let min_all_four = eff_min_name + min_mod + min_type + min_size + compact_gutter;
-    if avail >= min_all_four {
-        let budget = (avail - eff_min_name - compact_gutter).max(0.0);
-        let min_sum = min_mod + min_type + min_size;
-        let pref_sum = pref_mod + pref_type + pref_size;
-        let extra = (budget - min_sum).max(0.0);
-        let span = (pref_sum - min_sum).max(1.0);
-        let t = (extra / span).clamp(0.0, 1.0);
-        let mod_w = (min_mod + (pref_mod - min_mod) * t).floor();
-        let type_w = (min_type + (pref_type - min_type) * t).floor();
-        let size_w = (min_size + (pref_size - min_size) * t).floor();
-        let max_name = (avail - mod_w - type_w - size_w - compact_gutter)
-            .max(eff_min_name)
-            .floor();
-        let name_w = pref_name
-            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
-            .floor();
-        let total_cols_w = name_w + mod_w + type_w + size_w;
-        let gutter_w = (avail - total_cols_w).max(compact_gutter);
-        return DetailsColumnLayout {
-            show_modified: true,
-            show_type: true,
-            show_size: true,
-            name_w,
-            mod_w,
-            type_w,
-            size_w,
-            total_cols_w,
-            avail_w: avail,
-            min_gutter_w: compact_gutter,
-            gutter_w,
-        };
+    if avail >= eff_min_name + min_mod + min_type + min_size + compact_gutter {
+        let budget = avail - eff_min_name - compact_gutter;
+        let widths = compress_widths([min_mod, min_type, min_size], prefs, budget);
+        return finish(eff_min_name, widths, compact_gutter);
     }
 
-    // Step 2: Hide `Type` first when a side panel leaves limited width.
+    // Step 2: hide `Type` first when a side panel leaves limited width.
     let mod_size_gutter = 20.0;
-    let min_mod_size = eff_min_name + min_mod + min_size + mod_size_gutter;
-    if avail >= min_mod_size {
-        let budget = (avail - eff_min_name - mod_size_gutter).max(0.0);
-        let min_sum = min_mod + min_size;
-        let pref_sum = pref_mod + pref_size;
-        let extra = (budget - min_sum).max(0.0);
-        let span = (pref_sum - min_sum).max(1.0);
-        let t = (extra / span).clamp(0.0, 1.0);
-        let mod_w = (min_mod + (pref_mod - min_mod) * t).floor();
-        let size_w = (min_size + (pref_size - min_size) * t).floor();
-        let max_name = (avail - mod_w - size_w - mod_size_gutter)
-            .max(eff_min_name)
-            .floor();
-        let name_w = pref_name
-            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
-            .floor();
-        let total_cols_w = name_w + mod_w + size_w;
-        let gutter_w = (avail - total_cols_w).max(mod_size_gutter);
-        return DetailsColumnLayout {
-            show_modified: true,
-            show_type: false,
-            show_size: true,
-            name_w,
-            mod_w,
-            type_w: 0.0,
-            size_w,
-            total_cols_w,
-            avail_w: avail,
-            min_gutter_w: mod_size_gutter,
-            gutter_w,
-        };
+    if avail >= eff_min_name + min_mod + min_size + mod_size_gutter {
+        let budget = avail - eff_min_name - mod_size_gutter;
+        let widths = compress_widths([min_mod, 0.0, min_size], [pref_mod, 0.0, pref_size], budget);
+        return finish(eff_min_name, widths, mod_size_gutter);
     }
 
-    // Step 3: Hide `Date Modified`, keeping `Name` + `Size`.
+    // Step 3: hide `Date Modified`, keeping `Name` + `Size`.
     let size_gutter = 16.0;
-    let min_size_only = eff_min_name + min_size + size_gutter;
-    if avail >= min_size_only {
+    if avail >= eff_min_name + min_size + size_gutter {
         let size_w = pref_size
             .min((avail - eff_min_name - size_gutter).max(min_size))
             .floor();
-        let max_name = (avail - size_w - size_gutter).max(eff_min_name).floor();
-        let name_w = pref_name
-            .map_or(max_name, |w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, max_name))
-            .floor();
-        let total_cols_w = name_w + size_w;
-        let gutter_w = (avail - total_cols_w).max(size_gutter);
-        return DetailsColumnLayout {
-            show_modified: false,
-            show_type: false,
-            show_size: true,
-            name_w,
-            mod_w: 0.0,
-            type_w: 0.0,
-            size_w,
-            total_cols_w,
-            avail_w: avail,
-            min_gutter_w: size_gutter,
-            gutter_w,
-        };
+        return finish(eff_min_name, [0.0, 0.0, size_w], size_gutter);
     }
 
-    // Step 4: Ultra-narrow fallback — `Name` only.
-    let tiny_gutter = 12.0;
-    let max_name = (avail - tiny_gutter).max(60.0).floor();
-    let name_w = pref_name
-        .map_or(max_name, |w| w.clamp(60.0, max_name))
+    // Step 4: ultra-narrow — `Name` only.
+    finish(60.0, [0.0; 3], 12.0)
+}
+
+/// Interpolates each column between its minimum and preferred width by the same fraction, so
+/// together they fit `budget` (clamped to all-minimum / all-preferred).
+fn compress_widths(min: [f32; 3], pref: [f32; 3], budget: f32) -> [f32; 3] {
+    let min_sum: f32 = min.iter().sum();
+    let pref_sum: f32 = pref.iter().sum();
+    let extra = (budget.max(0.0) - min_sum).max(0.0);
+    let t = (extra / (pref_sum - min_sum).max(1.0)).clamp(0.0, 1.0);
+    std::array::from_fn(|i| (min[i] + (pref[i] - min[i]) * t).floor())
+}
+
+/// Gives Name the remaining width (a dragged Name width is honored down to the drag minimum, or
+/// `min_name` when smaller) and shows each secondary column whose width is non-zero.
+fn details_layout(
+    avail: f32,
+    pref_name: Option<f32>,
+    min_name: f32,
+    [mod_w, type_w, size_w]: [f32; 3],
+    min_gutter_w: f32,
+) -> DetailsColumnLayout {
+    let max_name = (avail - mod_w - type_w - size_w - min_gutter_w)
+        .max(min_name)
         .floor();
-    let gutter_w = (avail - name_w).max(tiny_gutter);
+    let name_w = pref_name
+        .map_or(max_name, |w| {
+            w.clamp(DETAILS_DRAG_MIN_NAME_PX.min(min_name), max_name)
+        })
+        .floor();
+    let total_cols_w = name_w + mod_w + type_w + size_w;
     DetailsColumnLayout {
-        show_modified: false,
-        show_type: false,
-        show_size: false,
+        show_modified: mod_w > 0.0,
+        show_type: type_w > 0.0,
+        show_size: size_w > 0.0,
         name_w,
-        mod_w: 0.0,
-        type_w: 0.0,
-        size_w: 0.0,
-        total_cols_w: name_w,
+        mod_w,
+        type_w,
+        size_w,
+        total_cols_w,
         avail_w: avail,
-        min_gutter_w: tiny_gutter,
-        gutter_w,
+        min_gutter_w,
+        gutter_w: (avail - total_cols_w).max(min_gutter_w),
     }
 }
 
