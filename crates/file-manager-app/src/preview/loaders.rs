@@ -44,7 +44,7 @@ pub fn load_preview_blocking(
         };
     }
 
-    // 1b. Native Windows WinRT PDF rendering (multi-page capable in QuickLook).
+    // 1b. PDF page rendering (multi-page capable in QuickLook).
     if ext == "pdf" {
         match decode_pdf_page_from_path(&path, 0, PDF_PREVIEW_MAX_DIM) {
             Ok(payload) => return payload,
@@ -75,7 +75,7 @@ pub fn load_preview_blocking(
         };
     }
 
-    // 4. Native Windows Shell high-resolution thumbnail (videos, PDFs, Office docs, EXEs, SVGs, etc.).
+    // 4. Freedesktop cached thumbnail or themed icon.
     if let Some(payload) = load_shell_thumbnail(path.clone(), &ext, &shell_worker) {
         return payload;
     }
@@ -108,7 +108,7 @@ fn load_shell_thumbnail(
         && let Some(image) = raw_bgra_to_render_image(raw)
     {
         let subtitle = if ext.is_empty() {
-            "Windows Shell Preview".to_string()
+            "Preview".to_string()
         } else {
             format!("{} Preview", ext.to_ascii_uppercase())
         };

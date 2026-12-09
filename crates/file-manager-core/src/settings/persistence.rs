@@ -8,9 +8,7 @@ use crate::config_toml::{
 use std::path::{Path, PathBuf};
 
 impl AppSettings {
-    /// Returns the platform config directory path for File Manager:
-    /// - Linux: `$XDG_CONFIG_HOME/file-manager` (`~/.config/file-manager`)
-    /// - Windows / macOS: `%APPDATA%\File Manager` / `~/Library/Application Support/File Manager`
+    /// Returns `$XDG_CONFIG_HOME/file-manager` (`~/.config/file-manager`).
     pub fn config_dir() -> PathBuf {
         let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         base.join("file-manager")

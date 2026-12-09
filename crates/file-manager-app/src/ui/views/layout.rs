@@ -10,7 +10,7 @@ const DETAILS_ROW_CHROME_PX: f32 = 26.0;
 
 /// Responsive column visibility and pixel widths for Details view.
 ///
-/// Columns lay out sequentially from left to right (like Windows File Explorer), leaving at least
+/// Columns lay out sequentially from left to right, leaving at least
 /// `min_gutter_w` of empty breathing space to the right of the last visible column. Shrinking any
 /// column shifts trailing columns leftward and expands `gutter_w` for marquee selection and folder
 /// background context menus.

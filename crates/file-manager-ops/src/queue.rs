@@ -463,7 +463,7 @@ fn resolve_transfer_target(
         return Ok(None);
     }
 
-    // Copying into the same parent auto-renames to `"name (2).ext"` like Windows Explorer.
+    // Copying into the same parent auto-renames to `"name (2).ext"`.
     let target_dest = if kind == TransferKind::Copy && paths_equal(src, &initial_dest) {
         unique_keep_both_path(&initial_dest)
     } else {

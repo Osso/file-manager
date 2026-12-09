@@ -1,9 +1,8 @@
-//! Cross-platform Trash / Recycle Bin inspection, item restoration, and permanent purging
-//! powered by `trash::os_limited` (Windows Recycle Bin & Linux Freedesktop Trash).
+//! Freedesktop Trash inspection, item restoration, and permanent purging via `trash::os_limited`.
 
 use std::path::PathBuf;
 
-/// Lightweight display entry representing one item currently in the OS Trash / Recycle Bin.
+/// Lightweight display entry representing one item currently in the Trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashEntry {
     /// Platform-specific opaque identifier used to target exact items for restore/purge.
@@ -15,7 +14,7 @@ pub struct TrashEntry {
     pub deleted_secs: i64,
 }
 
-/// Lists all items currently in the OS Trash / Recycle Bin, newest first.
+/// Lists all items currently in the Trash, newest first.
 pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
     let items =
         trash::os_limited::list().map_err(|e| format!("Failed listing Trash items: {e}"))?;
@@ -59,7 +58,7 @@ pub fn restore_trash_items(ids: &[String]) -> Result<usize, String> {
     Ok(count)
 }
 
-/// Restores all items currently in the OS Trash / Recycle Bin.
+/// Restores all items currently in the Trash.
 pub fn restore_all_trash_items() -> Result<usize, String> {
     let items =
         trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?;

@@ -172,7 +172,7 @@ impl UndoAction {
                 if !existing.is_empty() {
                     move_to_trash(&existing)?;
                 }
-                // Copy undo moves copies to Recycle Bin and is not directly redoable.
+                // Copy undo moves copies to Trash and is not directly redoable.
                 Ok(None)
             }
             Self::CreateDir { path } => {

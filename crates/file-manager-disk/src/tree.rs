@@ -41,7 +41,7 @@ pub struct FileNode {
     /// Recursive descendant subdirectory count (0 for files).
     pub dir_count: u32,
     pub flags: NodeFlags,
-    /// Soft-delete tombstone set when the user moves an item to the Recycle Bin.
+    /// Soft-delete tombstone set when the user moves an item to the Trash.
     pub removed: bool,
 }
 

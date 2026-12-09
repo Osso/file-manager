@@ -1,5 +1,3 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 //! File Manager application entry point.
 
 mod app_assets;

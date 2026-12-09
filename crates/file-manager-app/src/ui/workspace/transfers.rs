@@ -218,7 +218,7 @@ impl Workspace {
         self.set_toast_simple(notice, ToastKind::Success, cx);
     }
 
-    /// Copies a single path wrapped in double quotes (`"C:\path\file.ext"`), matching Windows Explorer's "Copy as path".
+    /// Copies a single path wrapped in double quotes (`"/path/file.ext"`).
     pub fn copy_path_to_clipboard(&mut self, raw_path: &str, cx: &mut Context<Self>) {
         let quoted = quote_path_for_clipboard(raw_path);
         self.copy_text_to_clipboard(&quoted, "Path copied", cx);
@@ -405,7 +405,7 @@ pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bo
     !filter_effective_transfer_sources(kind, sources.to_vec(), dest_dir, true).is_empty()
 }
 
-/// Wraps a path string in double quotes (`"..."`) matching Windows Explorer's "Copy as path".
+/// Wraps a path string in double quotes (`"..."`).
 pub(super) fn quote_path_for_clipboard(raw: &str) -> String {
     if raw.len() >= 2 && raw.starts_with('"') && raw.ends_with('"') {
         raw.to_string()

@@ -302,7 +302,7 @@ pub fn classify_extension(ext: &str, is_dir: bool, is_symlink: bool) -> (FileKin
     )
 }
 
-/// Natural case-insensitive comparison (`file2.txt` < `file10.txt`) matching Windows Explorer.
+/// Natural case-insensitive comparison (`file2.txt` < `file10.txt`).
 pub fn natural_cmp_ignore_ascii_case(a: &str, b: &str) -> Ordering {
     let ab = a.as_bytes();
     let bb = b.as_bytes();

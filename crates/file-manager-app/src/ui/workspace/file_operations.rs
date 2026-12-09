@@ -288,20 +288,20 @@ impl Workspace {
         }
         let count = paths.len();
         let tx = self.bg_tx.clone();
-        // Run COM IFileOperation (Recycle Bin) off the GPUI UI thread to prevent Win32 message re-entrancy.
+        // Trashing touches the disk, so keep it off the UI thread.
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
                 move_to_trash(&paths).map(|()| {
                     let msg = if count == 1 {
-                        "Moved item to Recycle Bin".to_string()
+                        "Moved item to Trash".to_string()
                     } else {
-                        format!("Moved {count} items to Recycle Bin")
+                        format!("Moved {count} items to Trash")
                     };
                     Some(msg)
                 })
             })
             .await
-            .unwrap_or_else(|e| Err(format!("Recycle Bin worker failed: {e}")));
+            .unwrap_or_else(|e| Err(format!("Trash worker failed: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
                 refresh: true,

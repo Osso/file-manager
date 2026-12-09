@@ -12,36 +12,14 @@ pub struct ThumbnailKey {
     pub icon_fallback: bool,
 }
 
-/// Cache key uniquely identifying a native Windows system icon.
+/// Cache key identifying a themed system icon.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum SystemIconKey {
-    /// Per-file or special/custom folder icon (`.exe`, `.lnk`, `.ico`, `.url`, `desktop.ini`).
-    Path {
-        path: PathBuf,
-        modified_secs: i64,
-        size_px: i32,
-    },
-    /// Extension-shared Windows file-type icon (e.g. `"dll"`, `"pdf"`, `""`).
+    /// File-type icon shared by all files with this extension (e.g. `"pdf"`, `""`).
     Extension { ext: String, size_px: i32 },
-    /// Standard generic Windows folder icon.
+    /// Generic folder icon.
     GenericFolder { size_px: i32 },
 }
-
-/// Extensions whose Windows Shell icon can differ per file rather than being shared by file type.
-const PER_FILE_ICON_EXTENSIONS: &[&str] = &[
-    "exe",
-    "lnk",
-    "ico",
-    "cur",
-    "ani",
-    "url",
-    "scr",
-    "cpl",
-    "msc",
-    "appref-ms",
-    "pif",
-    "library-ms",
-];
 
 /// Determines the deduplicated cache key and platform lookup request for `entry` under
 /// `icon_style`, or returns `None` when File Manager's built-in Lucide icon should be rendered.
@@ -51,62 +29,26 @@ pub fn resolve_system_icon_target(
     size_px: i32,
 ) -> Option<(SystemIconKey, SystemIconRequest)> {
     if entry.is_dir() {
-        if !icon_style.uses_system_folder_icons() {
-            return None;
-        }
-        // Windows only reads `desktop.ini` custom/special folder icons (Desktop, Downloads,
-        // Pictures, OneDrive, custom folders) on directories marked READONLY or SYSTEM.
-        // All regular folders share a single cached generic Windows folder icon.
-        let may_have_custom_icon = entry
-            .flags
-            .intersects(EntryFlags::IS_READONLY | EntryFlags::IS_SYSTEM | EntryFlags::IS_SYMLINK);
-        if may_have_custom_icon && let Some(local) = entry.location.as_local_path() {
-            let path = local.to_path_buf();
-            return Some((
-                SystemIconKey::Path {
-                    path: path.clone(),
-                    modified_secs: entry.modified_secs,
-                    size_px,
-                },
-                SystemIconRequest::Path(path),
-            ));
-        }
-        return Some((
+        return icon_style.uses_system_folder_icons().then_some((
             SystemIconKey::GenericFolder { size_px },
             SystemIconRequest::GenericFolder,
         ));
     }
-
     if !icon_style.uses_system_file_icons() {
         return None;
     }
-
-    let ext_lower = entry.extension.trim().to_ascii_lowercase();
-    let per_file = PER_FILE_ICON_EXTENSIONS.contains(&ext_lower.as_str())
-        || entry.flags.contains(EntryFlags::IS_SYMLINK);
-    if per_file && let Some(local) = entry.location.as_local_path() {
-        let path = local.to_path_buf();
-        return Some((
-            SystemIconKey::Path {
-                path: path.clone(),
-                modified_secs: entry.modified_secs,
-                size_px,
-            },
-            SystemIconRequest::Path(path),
-        ));
-    }
-
+    let ext = entry.extension.trim().to_ascii_lowercase();
     Some((
         SystemIconKey::Extension {
-            ext: ext_lower.clone(),
+            ext: ext.clone(),
             size_px,
         },
-        SystemIconRequest::Extension(ext_lower),
+        SystemIconRequest::Extension(ext),
     ))
 }
 
-/// Bounded in-memory cache of native Windows system icons (`RenderImage`s) preventing duplicate
-/// COM STA lookups and returning evicted GPU images for clean disposal.
+/// Bounded in-memory cache of themed system icons (`RenderImage`s) preventing duplicate
+/// lookups and returning evicted GPU images for clean disposal.
 pub struct SystemIconCache {
     max_entries: usize,
     entries: HashMap<SystemIconKey, Option<Arc<RenderImage>>>,

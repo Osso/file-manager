@@ -1,9 +1,8 @@
-//! Native Windows PDF page renderer powered by WinRT `Windows.Data.Pdf`.
+//! PDF page renderer using poppler's `pdfinfo`/`pdftoppm` (or `mutool`).
 //!
-//! Uses the built-in Windows 10/11 PDF engine with zero external DLLs or third-party C++ libraries.
-//! Renders any page of a local or archive-extracted PDF into a crisp high-DPI PNG image.
+//! Renders any page of a local or archive-extracted PDF into a high-DPI PNG image.
 
-/// A single rendered PDF page returned by `Windows.Data.Pdf`.
+/// A single rendered PDF page.
 #[derive(Debug, Clone)]
 pub struct RenderedPdfPage {
     /// Zero-based page index that was rendered (clamped to `0..page_count`).

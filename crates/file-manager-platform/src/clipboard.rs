@@ -1,4 +1,4 @@
-//! Native file clipboard interoperability on Windows and Linux.
+//! File clipboard interoperability with Wayland/X11 desktop file managers.
 
 use std::path::PathBuf;
 

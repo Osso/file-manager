@@ -1,4 +1,4 @@
-//! Non-Windows directory traversal and Linux filesystem accounting.
+//! Directory traversal and Linux filesystem accounting.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

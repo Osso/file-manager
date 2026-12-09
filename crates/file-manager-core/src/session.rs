@@ -163,7 +163,7 @@ impl WindowGeometry {
     }
 }
 
-/// Full serialized workspace session stored at `%APPDATA%\File Manager\session.json`.
+/// Full serialized workspace session stored at `<config_dir>/session.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppSession {
     #[serde(default = "default_version")]
@@ -192,7 +192,7 @@ impl Default for AppSession {
 }
 
 impl AppSession {
-    /// Returns `%APPDATA%\File Manager\session.json`.
+    /// Returns `<config_dir>/session.json`.
     pub fn session_path() -> PathBuf {
         AppSettings::config_dir().join("session.json")
     }

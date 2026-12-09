@@ -3,8 +3,7 @@
 pub(super) const STARTER_TEMPLATE: &str = r###"# ==============================================================================
 # File Manager Configuration (Live-Reloaded)
 # ==============================================================================
-# Linux:   ~/.config/file-manager/config.toml  ($XDG_CONFIG_HOME/file-manager/config.toml)
-# Windows: %APPDATA%\File Manager\config.toml
+# ~/.config/file-manager/config.toml  ($XDG_CONFIG_HOME/file-manager/config.toml)
 #
 # Save this file in any editor (Neovim, VS Code, Nano, etc.) to reload colors,
 # typography, layout, and scripts instantly without restarting File Manager.
@@ -73,7 +72,7 @@ restore_tabs_on_startup = true
 sync_gtk_bookmarks = true
 
 [tools]
-terminal_command = "wt.exe"
+terminal_command = ""
 editor_command = "code"
 quicklook_video_muted = true
 quicklook_video_volume = 70

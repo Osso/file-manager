@@ -81,7 +81,7 @@ pub enum AccentPreset {
     #[default]
     #[serde(alias = "files_blue", alias = "blue")]
     FilesBlue,
-    /// Files Windows blue (`#0078D7`).
+    /// Files cobalt blue (`#0078D7`).
     #[serde(alias = "files_cobalt", alias = "cobalt")]
     FilesCobalt,
     /// Files mint/teal (`#00B294`).
@@ -295,13 +295,11 @@ impl SizeUnit {
 /// File and folder icon rendering mode across file lists, Grid view, and Global Search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum IconStyle {
-    /// Native Windows shell icons for files (`.dll`, `.exe`, `.lnk`, `.pdf`, etc.),
-    /// while preserving File Manager's built-in minimalist vector icons for folders.
+    /// Icon-theme icons for files, with File Manager's built-in vector icons for folders.
     #[default]
     #[serde(alias = "system_files")]
     SystemFiles,
-    /// Native Windows shell icons for both files and folders (including custom `desktop.ini`
-    /// and Windows special folders).
+    /// Icon-theme icons for both files and folders.
     #[serde(alias = "system_all")]
     SystemAll,
     /// Built-in minimalist Lucide vector icons for all files and folders.

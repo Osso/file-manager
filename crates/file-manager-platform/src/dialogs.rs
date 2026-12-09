@@ -1,7 +1,6 @@
-//! Native Windows file and folder picker dialogs (`IFileOpenDialog`).
+//! Folder picker dialog via the XDG desktop portal (`rfd`).
 //!
-//! Designed to be called from a background thread (`tokio::task::spawn_blocking`) so the modal
-//! Win32 message loop never re-enters GPUI's main UI thread.
+//! Blocks until the user answers, so call it from a background thread.
 
 use std::path::{Path, PathBuf};
 

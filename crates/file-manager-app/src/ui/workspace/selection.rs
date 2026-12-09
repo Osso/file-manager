@@ -610,8 +610,8 @@ pub(super) fn compute_marquee_hits(
     }
 }
 
-/// Computes updated `(name, modified, type, size)` Details column widths during a Windows
-/// Explorer–style right-edge divider drag.
+/// Computes updated `(name, modified, type, size)` Details column widths during a right-edge
+/// divider drag.
 ///
 /// Shrinking any column narrows only that column (shifting trailing columns leftward and opening
 /// more empty space on the right). Widening a column consumes available extra right-side space

@@ -138,24 +138,20 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
 }
 
 #[test]
-fn quotes_single_and_multiple_paths_like_windows_copy_as_path() {
+fn quotes_single_and_multiple_paths_for_copy_as_path() {
     assert_eq!(
-        quote_path_for_clipboard(r"C:\Program Files\File Manager\file-manager.exe"),
-        "\"C:\\Program Files\\File Manager\\file-manager.exe\""
+        quote_path_for_clipboard("/opt/File Manager/file-manager"),
+        "\"/opt/File Manager/file-manager\""
     );
     assert_eq!(
-        quote_path_for_clipboard("\"C:\\Already\\Quoted\""),
-        "\"C:\\Already\\Quoted\""
+        quote_path_for_clipboard("\"/already/quoted\""),
+        "\"/already/quoted\""
     );
     let multi = format_quoted_paths_for_clipboard(&[
-        PathBuf::from(r"C:\Dir\a.txt"),
-        PathBuf::from(r"C:\Dir\b c.txt"),
+        PathBuf::from("/dir/a.txt"),
+        PathBuf::from("/dir/b c.txt"),
     ]);
-    let expected_sep = "\n";
-    assert_eq!(
-        multi,
-        format!("\"C:\\Dir\\a.txt\"{expected_sep}\"C:\\Dir\\b c.txt\"")
-    );
+    assert_eq!(multi, "\"/dir/a.txt\"\n\"/dir/b c.txt\"");
 }
 
 #[test]
@@ -266,7 +262,7 @@ fn multi_select_mouse_down_preserves_selection_for_drag_and_defers_collapse() {
 }
 
 #[test]
-fn windows_style_column_resize_drag_shifts_columns_and_preserves_right_gutter() {
+fn column_resize_drag_shifts_columns_and_preserves_right_gutter() {
     // 1000px pane -> avail = 974, min_gutter = 44 -> pane_avail_cols = 930.
     // Initial auto-fit: Name=516, Mod=164, Type=144, Size=106 (total = 930).
     let base = ColumnResizeState {

@@ -3,7 +3,7 @@
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 
-/// Renders a virtualized Grid of flat tiles powered by native Windows Shell thumbnails.
+/// Renders a virtualized Grid of flat tiles with freedesktop thumbnails.
 pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {

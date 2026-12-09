@@ -7,8 +7,7 @@ use file_manager_core::{CustomScript, ScriptTarget};
 
 /// Auto-discovers runnable user scripts inside `<config_dir>/scripts/`.
 ///
-/// - On Linux/Unix: any executable file (`mode & 0o111 != 0`) or `.sh`/`.py` file.
-/// - On Windows: any `.ps1`, `.bat`, `.cmd`, `.exe`, or `.py` file.
+/// Any executable file (`mode & 0o111 != 0`) or `.sh`/`.py` file.
 pub fn discover_directory_scripts(scripts_dir: &Path) -> Vec<CustomScript> {
     let Ok(entries) = std::fs::read_dir(scripts_dir) else {
         return Vec::new();

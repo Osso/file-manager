@@ -30,7 +30,3 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 ## Known gaps (current cycle)
 
 - [ ] The contract bullets remain unchecked until their backing tests are verified. The Wayland integration test requires a private compositor.
-
-## Out of scope
-
-- Windows clipboard behavior: this spec covers Linux only.

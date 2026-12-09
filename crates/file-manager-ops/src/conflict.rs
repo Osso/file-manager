@@ -66,7 +66,7 @@ impl ConflictPrompt {
     }
 }
 
-/// Generates a non-colliding sibling path using Windows Explorer's `"name (2).ext"` convention.
+/// Generates a non-colliding sibling path using the `"name (2).ext"` convention.
 pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
     let Some(parent) = dest.parent() else {
         return dest.to_path_buf();

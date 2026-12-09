@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Converts raw top-down BGRA bytes (e.g. from Windows `IShellItemImageFactory`) into a GPUI `RenderImage`.
+/// Converts raw top-down BGRA bytes into a GPUI `RenderImage`.
 pub fn raw_bgra_to_render_image(raw: RawBgraImage) -> Option<Arc<RenderImage>> {
     if raw.width == 0 || raw.height == 0 {
         return None;

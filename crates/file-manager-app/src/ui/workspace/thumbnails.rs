@@ -3,7 +3,7 @@
 use super::*;
 
 impl Workspace {
-    /// Returns a cached native Shell thumbnail or queues a deduplicated COM STA lookup.
+    /// Returns a cached thumbnail or queues a deduplicated lookup on the shell worker.
     pub fn get_or_request_thumbnail(
         &mut self,
         path: &Path,
@@ -37,8 +37,8 @@ impl Workspace {
         None
     }
 
-    /// Returns a cached native Windows system icon for `entry` (respecting `settings.icon_style`)
-    /// or queues a deduplicated COM STA lookup, returning `None` when File Manager's built-in vector
+    /// Returns a cached themed icon for `entry` (respecting `settings.icon_style`)
+    /// or queues a deduplicated lookup, returning `None` when File Manager's built-in vector
     /// icon should be rendered (or while the first lookup is in flight).
     pub fn get_or_request_entry_icon(
         &mut self,

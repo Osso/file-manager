@@ -27,7 +27,7 @@ pub enum Location {
     Search { query: String, scope: SearchScope },
     /// Built-in Disk Space Analyzer tool view (Tree-Table, GPU Treemap, Top Files, Extensions).
     DiskAnalyzer,
-    /// Native OS Trash / Recycle Bin view with item restore and permanent purge.
+    /// Trash view with item restore and permanent purge.
     Trash,
 }
 
@@ -208,10 +208,7 @@ impl Location {
         if trimmed.eq_ignore_ascii_case("home") {
             return Some(Self::home());
         }
-        if trimmed.eq_ignore_ascii_case("trash")
-            || trimmed.eq_ignore_ascii_case("trash://")
-            || trimmed.eq_ignore_ascii_case("recycle bin")
-        {
+        if trimmed.eq_ignore_ascii_case("trash") || trimmed.eq_ignore_ascii_case("trash://") {
             return Some(Self::Trash);
         }
         Some(Self::local(expand_home(trimmed)))

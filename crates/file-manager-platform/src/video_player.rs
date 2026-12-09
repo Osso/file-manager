@@ -1,5 +1,4 @@
-//! Native Windows video playback engine built on Windows Media Foundation (`IMFMediaEngine`)
-//! in frame-server mode with WIC BGRA frame transfer. Zero external DLLs or CLI dependencies.
+//! Inline video playback engine decoding frames with `ffmpeg` (metadata via `ffprobe`).
 
 use std::path::PathBuf;
 use std::sync::{
@@ -62,10 +61,6 @@ pub enum VideoNotify {
     Error(String),
 }
 
-#[cfg_attr(
-    all(not(target_os = "windows"), not(target_os = "linux")),
-    allow(dead_code)
-)]
 #[derive(Debug, Clone, Copy)]
 enum VideoCommand {
     Play,

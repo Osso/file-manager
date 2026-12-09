@@ -1,5 +1,5 @@
 //! Thumbnail cache and asynchronous rich preview decoders (images, syntax-highlighted code,
-//! Markdown, folder summaries, and native Windows Shell thumbnails).
+//! Markdown, folder summaries, and freedesktop thumbnails).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
-use file_manager_core::{EntryFlags, FileEntry, FileKind, IconStyle};
+use file_manager_core::{FileEntry, FileKind, IconStyle};
 use file_manager_platform::{
     RawBgraImage, RenderedPdfPage, ShellWorker, SystemIconRequest, render_pdf_page_from_bytes,
     render_pdf_page_from_path,
@@ -94,7 +94,7 @@ pub enum PreviewPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use file_manager_core::{AccentPreset, ThemePreset};
+    use file_manager_core::{AccentPreset, EntryFlags, ThemePreset};
 
     #[test]
     fn highlights_rust_code_with_non_overlapping_ranges() {
@@ -193,71 +193,41 @@ mod tests {
                 type_label: String::new(),
             };
 
-        let dll = make_entry(
-            "kernel32.dll",
-            "dll",
-            Location::local(r"C:\Windows\System32\kernel32.dll"),
+        let rust_file = make_entry(
+            "main.rs",
+            "rs",
+            Location::local("/home/demo/main.rs"),
             EntryFlags::empty(),
-            FileKind::Other,
+            FileKind::Code,
         );
-        let exe = make_entry(
-            "app.exe",
-            "exe",
-            Location::local(r"C:\Apps\app.exe"),
-            EntryFlags::empty(),
-            FileKind::Executable,
-        );
-        let plain_dir = make_entry(
+        let dir = make_entry(
             "Projects",
             "",
-            Location::local(r"C:\Projects"),
+            Location::local("/home/demo/Projects"),
             EntryFlags::IS_DIR,
-            FileKind::Folder,
-        );
-        let special_dir = make_entry(
-            "Downloads",
-            "",
-            Location::local(r"C:\Users\Demo\Downloads"),
-            EntryFlags::IS_DIR | EntryFlags::IS_READONLY,
             FileKind::Folder,
         );
 
         // Minimal mode: built-in icons everywhere.
-        assert!(resolve_system_icon_target(&dll, IconStyle::Minimal, 32).is_none());
-        assert!(resolve_system_icon_target(&plain_dir, IconStyle::Minimal, 32).is_none());
+        assert!(resolve_system_icon_target(&rust_file, IconStyle::Minimal, 32).is_none());
+        assert!(resolve_system_icon_target(&dir, IconStyle::Minimal, 32).is_none());
 
-        // SystemFiles (default): extension-cached DLL, per-path local EXE,
-        // built-in Lucide icons for all folders.
+        // SystemFiles (default): extension-cached file icons, built-in Lucide icons for folders.
         assert!(matches!(
-            resolve_system_icon_target(&dll, IconStyle::SystemFiles, 32),
+            resolve_system_icon_target(&rust_file, IconStyle::SystemFiles, 32),
             Some((
                 SystemIconKey::Extension { ref ext, size_px: 32 },
                 SystemIconRequest::Extension(ref req_ext)
-            )) if ext == "dll" && req_ext == "dll"
+            )) if ext == "rs" && req_ext == "rs"
         ));
-        assert!(matches!(
-            resolve_system_icon_target(&exe, IconStyle::SystemFiles, 32),
-            Some((
-                SystemIconKey::Path { size_px: 32, .. },
-                SystemIconRequest::Path(_)
-            ))
-        ));
-        assert!(resolve_system_icon_target(&plain_dir, IconStyle::SystemFiles, 32).is_none());
-        assert!(resolve_system_icon_target(&special_dir, IconStyle::SystemFiles, 32).is_none());
+        assert!(resolve_system_icon_target(&dir, IconStyle::SystemFiles, 32).is_none());
 
-        // SystemAll: generic folder icon for standard dirs, per-path icon for READONLY/SYSTEM dirs.
+        // SystemAll: the generic themed folder icon for folders.
         assert!(matches!(
-            resolve_system_icon_target(&plain_dir, IconStyle::SystemAll, 32),
+            resolve_system_icon_target(&dir, IconStyle::SystemAll, 32),
             Some((
                 SystemIconKey::GenericFolder { size_px: 32 },
                 SystemIconRequest::GenericFolder
-            ))
-        ));
-        assert!(matches!(
-            resolve_system_icon_target(&special_dir, IconStyle::SystemAll, 32),
-            Some((
-                SystemIconKey::Path { size_px: 32, .. },
-                SystemIconRequest::Path(_)
             ))
         ));
     }

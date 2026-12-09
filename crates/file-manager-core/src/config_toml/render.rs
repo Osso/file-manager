@@ -4,7 +4,7 @@ use super::{format_hex_color, starter::STARTER_TEMPLATE};
 use crate::settings::AppSettings;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value as TomlValue};
 
-/// Generates a clean, commented starter `config.toml` tailored for dotfiles & Linux/Windows ricing.
+/// Generates a clean, commented starter `config.toml` tailored for dotfiles.
 pub fn render_starter_config_toml(settings: &AppSettings) -> String {
     render_settings_preserving_comments(None, settings)
 }

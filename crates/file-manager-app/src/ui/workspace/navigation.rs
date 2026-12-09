@@ -576,8 +576,7 @@ impl Workspace {
             if is_supported_archive(path) {
                 self.navigate_pane(Location::archive(path, ""), window, cx);
             } else {
-                // Run ShellExecuteW off the GPUI UI thread so Win32 COM never pumps nested
-                // messages while GPUI holds a mutable App borrow.
+                // Launching may block on the desktop's handler lookup; keep it off the UI thread.
                 let path_owned = path.to_path_buf();
                 let tx = self.bg_tx.clone();
                 tokio_runtime().spawn(async move {

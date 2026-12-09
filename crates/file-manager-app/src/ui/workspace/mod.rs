@@ -403,7 +403,7 @@ pub struct MarqueeSelection {
 }
 
 /// Tracks the last single-clicked target so rapid clicks after opening or navigating into a folder
-/// (where GPUI reports `click_count >= 3` at the same screen coordinates within Windows' double-click
+/// (where GPUI reports `click_count >= 3` at the same screen coordinates within the double-click
 /// interval) never activate a newly revealed item on its first click, while still allowing fast
 /// consecutive double-clicks through nested folders without pausing.
 #[derive(Debug, Clone)]
