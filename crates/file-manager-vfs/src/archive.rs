@@ -287,11 +287,7 @@ pub fn read_archive_entry_bytes(
             read_tar_entry_bytes(gz, &target, max_bytes)
         }
         ArchiveFormat::SevenZ => {
-            let pw = cached_archive_password(archive_path)
-                .map(|s| sevenz_rust::Password::from(s.as_str()))
-                .unwrap_or_else(sevenz_rust::Password::empty);
-            let mut reader = sevenz_rust::SevenZReader::open(archive_path, pw)
-                .map_err(|e| format_sevenz_error(archive_path, e))?;
+            let mut reader = open_sevenz(archive_path)?;
             let mut found: Option<(Vec<u8>, bool)> = None;
             reader
                 .for_each_entries(|entry, r| {
@@ -349,19 +345,8 @@ pub fn extract_archive_entries(
                     continue;
                 };
                 let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
-                let target_path = safe_join(dest_dir, &rel_out)?;
-                if entry.is_dir() {
-                    std::fs::create_dir_all(&target_path)
-                        .map_err(|e| format!("Failed creating folder: {e}"))?;
-                } else {
-                    if let Some(parent) = target_path.parent() {
-                        std::fs::create_dir_all(parent)
-                            .map_err(|e| format!("Failed creating parent folder: {e}"))?;
-                    }
-                    let mut out_file = File::create(&target_path)
-                        .map_err(|e| format!("Failed creating extracted file: {e}"))?;
-                    io::copy(&mut entry, &mut out_file)
-                        .map_err(|e| format!("Failed extracting ZIP entry: {e}"))?;
+                let is_dir = entry.is_dir();
+                if write_extracted_entry(dest_dir, &rel_out, is_dir, &mut entry)? {
                     extracted += 1;
                 }
             }
@@ -378,11 +363,7 @@ pub fn extract_archive_entries(
             extract_tar_stream(GzDecoder::new(file), &filters, dest_dir)
         }
         ArchiveFormat::SevenZ => {
-            let pw = cached_archive_password(archive_path)
-                .map(|s| sevenz_rust::Password::from(s.as_str()))
-                .unwrap_or_else(sevenz_rust::Password::empty);
-            let mut reader = sevenz_rust::SevenZReader::open(archive_path, pw)
-                .map_err(|e| format_sevenz_error(archive_path, e))?;
+            let mut reader = open_sevenz(archive_path)?;
             let mut extracted = 0usize;
             reader
                 .for_each_entries(|entry, r| {
@@ -390,20 +371,9 @@ pub fn extract_archive_entries(
                     let Some(rel_out) = match_extract_relative(&norm, &filters) else {
                         return Ok(true);
                     };
-                    let target_path =
-                        safe_join(dest_dir, &rel_out).map_err(sevenz_rust::Error::other)?;
-                    if entry.is_directory() {
-                        std::fs::create_dir_all(&target_path)
-                            .map_err(|e| sevenz_rust::Error::other(e.to_string()))?;
-                    } else {
-                        if let Some(parent) = target_path.parent() {
-                            std::fs::create_dir_all(parent)
-                                .map_err(|e| sevenz_rust::Error::other(e.to_string()))?;
-                        }
-                        let mut out_file = File::create(&target_path)
-                            .map_err(|e| sevenz_rust::Error::other(e.to_string()))?;
-                        io::copy(r, &mut out_file)
-                            .map_err(|e| sevenz_rust::Error::other(e.to_string()))?;
+                    if write_extracted_entry(dest_dir, &rel_out, entry.is_directory(), r)
+                        .map_err(sevenz_rust::Error::other)?
+                    {
                         extracted += 1;
                     }
                     Ok(true)
@@ -615,11 +585,7 @@ fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> 
 }
 
 fn index_sevenz(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
-    let pw = cached_archive_password(path)
-        .map(|s| sevenz_rust::Password::from(s.as_str()))
-        .unwrap_or_else(sevenz_rust::Password::empty);
-    let reader =
-        sevenz_rust::SevenZReader::open(path, pw).map_err(|e| format_sevenz_error(path, e))?;
+    let reader = open_sevenz(path)?;
     let mut out = Vec::with_capacity(reader.archive().files.len());
     for entry in &reader.archive().files {
         let norm = normalize_archive_inner(entry.name());
@@ -685,23 +651,44 @@ fn extract_tar_stream<R: Read>(
         let Some(rel_out) = match_extract_relative(&norm, filters) else {
             continue;
         };
-        let target_path = safe_join(dest_dir, &rel_out)?;
-        if entry.header().entry_type().is_dir() {
-            std::fs::create_dir_all(&target_path)
-                .map_err(|e| format!("Failed creating folder: {e}"))?;
-        } else {
-            if let Some(parent) = target_path.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("Failed creating parent folder: {e}"))?;
-            }
-            let mut out_file = File::create(&target_path)
-                .map_err(|e| format!("Failed creating extracted file: {e}"))?;
-            io::copy(&mut entry, &mut out_file)
-                .map_err(|e| format!("Failed extracting TAR entry: {e}"))?;
+        let is_dir = entry.header().entry_type().is_dir();
+        if write_extracted_entry(dest_dir, &rel_out, is_dir, &mut entry)? {
             extracted += 1;
         }
     }
     Ok(extracted)
+}
+
+/// Writes one archive entry below `dest_dir` (Zip-Slip safe): a folder, or a file with its parent
+/// folders. Returns whether a file was written.
+fn write_extracted_entry(
+    dest_dir: &Path,
+    rel_out: &str,
+    is_dir: bool,
+    reader: &mut dyn Read,
+) -> Result<bool, String> {
+    let target_path = safe_join(dest_dir, rel_out)?;
+    if is_dir {
+        std::fs::create_dir_all(&target_path)
+            .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"))?;
+        return Ok(false);
+    }
+    if let Some(parent) = target_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed creating parent folder of \"{rel_out}\": {e}"))?;
+    }
+    let mut out_file = File::create(&target_path)
+        .map_err(|e| format!("Failed creating extracted file \"{rel_out}\": {e}"))?;
+    io::copy(reader, &mut out_file).map_err(|e| format!("Failed extracting \"{rel_out}\": {e}"))?;
+    Ok(true)
+}
+
+/// Opens a 7z archive with the cached password for it, if any.
+fn open_sevenz(path: &Path) -> Result<sevenz_rust::SevenZReader<File>, String> {
+    let pw = cached_archive_password(path)
+        .map(|s| sevenz_rust::Password::from(s.as_str()))
+        .unwrap_or_else(sevenz_rust::Password::empty);
+    sevenz_rust::SevenZReader::open(path, pw).map_err(|e| format_sevenz_error(path, e))
 }
 
 fn read_bounded<R: Read + ?Sized>(
@@ -802,6 +789,48 @@ mod tests {
             std::fs::read_to_string(extract_dir.join("nested").join("code.rs")).unwrap(),
             "fn ok() {}"
         );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_all_or_filtered_entries_from_tar_gz() {
+        let root = std::env::temp_dir().join(format!("file_manager_tgz_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let archive = root.join("bundle.tar.gz");
+        {
+            let gz = flate2::write::GzEncoder::new(
+                File::create(&archive).unwrap(),
+                flate2::Compression::fast(),
+            );
+            let mut builder = tar::Builder::new(gz);
+            for (name, body) in [("docs/readme.txt", &b"read me"[..]), ("top.txt", b"top")] {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(body.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                builder.append_data(&mut header, name, body).unwrap();
+            }
+            builder.into_inner().unwrap().finish().unwrap();
+        }
+
+        let all = root.join("all");
+        assert_eq!(extract_archive_all(&archive, &all).unwrap(), 2);
+        assert_eq!(
+            std::fs::read(all.join("docs/readme.txt")).unwrap(),
+            b"read me"
+        );
+        assert_eq!(std::fs::read(all.join("top.txt")).unwrap(), b"top");
+
+        let some = root.join("some");
+        let extracted = extract_archive_entries(&archive, &["docs".to_string()], &some).unwrap();
+        assert_eq!(extracted, 1);
+        assert_eq!(
+            std::fs::read(some.join("docs/readme.txt")).unwrap(),
+            b"read me"
+        );
+        assert!(!some.join("top.txt").exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }
