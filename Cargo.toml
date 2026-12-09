@@ -27,7 +27,7 @@ futures-channel = "0.3"
 futures-util = "0.3"
 gpui-kit = "0.13.0"
 # pi-desktop's look shared with enpass: palette constants and bundled DM Sans.
-pi-theme = { path = "../../lib/pi-theme", default-features = false }
+pi-theme = { git = "https://github.com/Osso/pi-theme", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 libc = "0.2"
 md-5 = "0.10"

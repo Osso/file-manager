@@ -13,7 +13,7 @@ Build this fork from source on Linux. Windows code remains in the workspace, but
 - Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash. Empty Trash shows a progress bar (entries deleted of the total).
-- Customize themes, scripts, and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](../../lib/pi-theme) crate, which also bundles DM Sans (SIL OFL).
+- Customize themes, scripts, and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](https://github.com/Osso/pi-theme) crate, which also bundles DM Sans (SIL OFL).
 
 ## Building from source
 
@@ -79,11 +79,11 @@ Favorites are the sidebar's pinned folders. Pinning a folder gives it a one-char
 
 ```toml
 [layout]
-pinned_folders = ["/syncthing/Sync", "/syncthing/Shared"]
+pinned_folders = ["/home/you/Projects", "/home/you/Documents"]
 
 [favorite_keys]
-s = "/syncthing/Sync"
-S = "/syncthing/Shared"
+p = "/home/you/Projects"
+d = "/home/you/Documents"
 ```
 
 Keys are case-sensitive and must be one character.

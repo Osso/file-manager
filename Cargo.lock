@@ -5394,6 +5394,7 @@ dependencies = [
 [[package]]
 name = "pi-theme"
 version = "0.1.0"
+source = "git+https://github.com/Osso/pi-theme#935f783b043dda0ba4f64e25729598b0c6582ddc"
 dependencies = [
  "anyhow",
  "gpui-kit",
