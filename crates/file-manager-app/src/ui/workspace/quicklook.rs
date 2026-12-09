@@ -217,6 +217,9 @@ impl Workspace {
         self.video_set_volume_percent(percent, false, cx);
     }
 
+    /// Volume change in percent for one `+` / `-` key press or one scroll notch.
+    pub const VIDEO_VOLUME_STEP: i16 = 5;
+
     pub fn video_adjust_volume_step(&mut self, delta: i16, cx: &mut Context<Self>) {
         let Some(video) = self.video_playback.as_ref() else {
             return;

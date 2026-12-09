@@ -56,7 +56,7 @@ pub fn render_quicklook_modal(
     let body = render_preview_body(ws, entry, payload, active_video, p, cx);
 
     let footer_hint = if video_playable {
-        "K Play/Pause   •   ← / → Seek 5s   •   M Mute   •   ↑ / ↓ Files   •   Space / Esc Close"
+        "K Play/Pause   •   ← / → Seek 5s   •   M Mute   •   + / − Volume   •   ↑ / ↓ Files   •   Space / Esc Close"
     } else if let PreviewPayload::Pdf { page_count, .. } = payload {
         if *page_count > 1 {
             "← / → or PgUp / PgDn Pages   •   + / − / 0 Zoom   •   ↑ / ↓ Files   •   Enter Open   •   Space / Esc Close"

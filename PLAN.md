@@ -33,7 +33,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Disk analyzer: a hard-linked file counts its size once, on the first path the scan reaches (like du); other paths show 0
 - [x] Palette: Unlock Encrypted Drive: <label> for each locked LUKS drive (opens the passphrase prompt)
 - [ ] Type-ahead: repeating one letter cycles through names starting with it
-- [ ] QuickLook video: + / - change volume by 5%
+- [x] QuickLook video: + / - change volume by 5% (shown in the hint bar)
 - [x] 7z: read PPMd, BZip2 and Deflate archives (sevenz-rust2 features, pure Rust)
 - [x] Compress to ZIP: store symlinks as links (inside folders and selected at the top level); targets kept as written
 

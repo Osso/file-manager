@@ -52,7 +52,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Space` | Toggle QuickLook |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
-| `K` or `P` / `M` / `Left` / `Right` | QuickLook video: play or pause / mute / seek 5 s back / forward |
+| `K` or `P` / `M` / `+` `-` / `Left` / `Right` | QuickLook video: play or pause / mute / volume up or down 5% / seek 5 s back / forward |
 | Trash view: `↑` `↓` `Home` `End` / `Enter` / `Delete` | Highlight an item / restore it / delete it permanently (Restore All and Empty Trash are in the command palette) |
 | Command palette `Sort by …` | Sort the file list by Name, Date Modified, Type or Size (again: reverse) |
 | Command palette `Copy Path of Selection` / `Open Selected Folder in New Tab` / `Pin Selected Folder to Sidebar` | The right-click entries, for the selection |

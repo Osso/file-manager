@@ -196,7 +196,11 @@ fn render_video_volume(
                 ScrollDelta::Pixels(pt) => f32::from(pt.y) / 20.0,
             };
             if dy.abs() > 0.001 {
-                let step = if dy > 0.0 { 5 } else { -5 };
+                let step = if dy > 0.0 {
+                    Workspace::VIDEO_VOLUME_STEP
+                } else {
+                    -Workspace::VIDEO_VOLUME_STEP
+                };
                 this.video_adjust_volume_step(step, cx);
             }
         }))

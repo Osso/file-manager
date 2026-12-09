@@ -243,6 +243,12 @@ impl Workspace {
             "0" if is_pdf => self.pdf_set_zoom(1.0, cx),
             "k" | "p" if self.video_playback.is_some() => self.video_toggle_play(cx),
             "m" if self.video_playback.is_some() => self.video_toggle_mute(cx),
+            "+" | "=" if self.video_playback.is_some() => {
+                self.video_adjust_volume_step(Self::VIDEO_VOLUME_STEP, cx)
+            }
+            "-" if self.video_playback.is_some() => {
+                self.video_adjust_volume_step(-Self::VIDEO_VOLUME_STEP, cx)
+            }
             "left" | "right" => {
                 let delta = if key == "left" { -1 } else { 1 };
                 if self.video_playback.is_some() {
