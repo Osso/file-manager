@@ -18,7 +18,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 
 - [x] Ctrl+1–9 jumps to window tab N
 - [x] Settings categories: Ctrl+PageUp / Ctrl+PageDown
-- [ ] Command palette: Group By: None / Type / Date Modified
+- [x] Command palette: Group By: None / Type / Date Modified
 - [ ] Archive drag into a folder: show the copy conflict prompt on a name clash
 
 - [ ] PDF zoom in QuickLook: + / − / 0 (Fit)

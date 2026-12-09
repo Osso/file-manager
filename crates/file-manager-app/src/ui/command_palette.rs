@@ -1,6 +1,6 @@
 use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
-use file_manager_core::{AccentPreset, Location, ThemePreset, ViewMode};
+use file_manager_core::{AccentPreset, GroupBy, Location, ThemePreset, ViewMode};
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -40,6 +40,7 @@ pub enum PaletteCommand {
     ToggleTabs,
     ToggleRestoreSession,
     ViewMode(ViewMode),
+    GroupBy(GroupBy),
     NewFolder,
     NewFile,
     Undo,
@@ -217,6 +218,30 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             cmd: PaletteCommand::ViewMode(ViewMode::Compact),
         },
         PaletteItem {
+            id: "cp-group-none",
+            category: "View",
+            title: "Group By: None",
+            shortcut: None,
+            icon: LucideIcon::Ungroup,
+            cmd: PaletteCommand::GroupBy(GroupBy::None),
+        },
+        PaletteItem {
+            id: "cp-group-type",
+            category: "View",
+            title: "Group By: Type",
+            shortcut: None,
+            icon: LucideIcon::Shapes,
+            cmd: PaletteCommand::GroupBy(GroupBy::Type),
+        },
+        PaletteItem {
+            id: "cp-group-date",
+            category: "View",
+            title: "Group By: Date Modified",
+            shortcut: None,
+            icon: LucideIcon::CalendarDays,
+            cmd: PaletteCommand::GroupBy(GroupBy::DateModified),
+        },
+        PaletteItem {
             id: "cp-new-folder",
             category: "File",
             title: "Create New Folder",
@@ -360,6 +385,7 @@ pub fn execute_palette_command(
         PaletteCommand::ToggleTabs => ws.toggle_show_tabs(cx),
         PaletteCommand::ToggleRestoreSession => ws.toggle_restore_tabs_on_startup(window, cx),
         PaletteCommand::ViewMode(m) => ws.set_pane_view_mode(m, cx),
+        PaletteCommand::GroupBy(g) => ws.set_pane_group_by(g, cx),
         PaletteCommand::NewFolder => {
             if let Some(dir) = ws
                 .active_tab()
