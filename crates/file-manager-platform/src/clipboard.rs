@@ -140,18 +140,23 @@ mod linux {
             let Ok(_guard) = READ_LOCK.try_lock() else {
                 return Err("A Wayland clipboard read is still in progress".into());
             };
-            read_files(deadline)
+            read_files(|mime| read_mime(mime, deadline))
         })
     }
 
-    fn read_files(deadline: Instant) -> Result<Option<ClipboardFiles>, String> {
-        if let Some(gnome) = read_mime(GNOME_FILES, deadline)? {
+    /// The files on the clipboard, `read` giving the contents of one format: the GNOME format
+    /// when offered (an invalid one is no files, with no URI-list retry), otherwise the URI list
+    /// with the KDE cut flag. Plain text is never a file list.
+    fn read_files(
+        mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+    ) -> Result<Option<ClipboardFiles>, String> {
+        if let Some(gnome) = read(GNOME_FILES)? {
             return Ok(parse_gnome_files(&gnome));
         }
-        let Some(uris) = read_mime(URI_LIST, deadline)? else {
+        let Some(uris) = read(URI_LIST)? else {
             return Ok(None);
         };
-        let kde_cut = read_mime(KDE_CUT, deadline)?;
+        let kde_cut = read(KDE_CUT)?;
         Ok(parse_uri_list(&uris, parse_kde_cut(kde_cut.as_deref())))
     }
 
@@ -276,6 +281,69 @@ mod linux {
             assert!(!parse_kde_cut(Some("0")));
             assert!(!parse_kde_cut(None));
             assert_eq!(parse_uri_list("https://example.org/no", false), None);
+        }
+
+        #[test]
+        fn paste_prefers_gnome_then_uri_list_with_kde_flag_and_ignores_plain_text() {
+            let read_from = |offers: &[(&str, &str)]| {
+                let offers: Vec<(String, String)> = offers
+                    .iter()
+                    .map(|(m, c)| (m.to_string(), c.to_string()))
+                    .collect();
+                let mut asked = Vec::new();
+                let files = read_files(|mime| {
+                    asked.push(mime.to_string());
+                    Ok(offers
+                        .iter()
+                        .find(|(m, _)| m == mime)
+                        .map(|(_, c)| c.clone()))
+                })
+                .unwrap();
+                (files, asked)
+            };
+            let a = || vec![PathBuf::from("/tmp/a")];
+
+            let (files, _) = read_from(&[
+                (GNOME_FILES, "copy\nfile:///tmp/a"),
+                (URI_LIST, "file:///tmp/b"),
+                (KDE_CUT, "1"),
+            ]);
+            assert_eq!(
+                files,
+                Some(ClipboardFiles {
+                    paths: a(),
+                    is_cut: false
+                })
+            );
+
+            let (files, asked) = read_from(&[
+                (GNOME_FILES, "move\nfile:///tmp/a"),
+                (URI_LIST, "file:///tmp/b"),
+            ]);
+            assert_eq!((files, asked), (None, vec![GNOME_FILES.to_string()]));
+
+            let (files, _) = read_from(&[(URI_LIST, "file:///tmp/a"), (KDE_CUT, "1")]);
+            assert_eq!(
+                files,
+                Some(ClipboardFiles {
+                    paths: a(),
+                    is_cut: true
+                })
+            );
+            let (files, _) = read_from(&[(URI_LIST, "file:///tmp/a")]);
+            assert_eq!(
+                files,
+                Some(ClipboardFiles {
+                    paths: a(),
+                    is_cut: false
+                })
+            );
+
+            let (files, _) = read_from(&[
+                ("text/plain", "/tmp/a"),
+                ("text/plain;charset=utf-8", "/tmp/a"),
+            ]);
+            assert_eq!(files, None);
         }
 
         #[test]

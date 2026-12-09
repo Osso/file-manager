@@ -7,9 +7,9 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 - [ ] Copy and cut the selected local paths with `Ctrl+C` and `Ctrl+X`; `Ctrl+V` adds a copy or move to the transfer queue.
 - [ ] Offer `x-special/gnome-copied-files`, `text/uri-list`, `application/x-kde-cutselection`, `text/plain;charset=utf-8`, and `text/plain` on the system clipboard.
 - [x] Encode absolute local paths as file URIs for the GNOME and URI-list formats. Include copy or cut intent in the GNOME format and `0` or `1` in the KDE format. Test: `encodes_interoperable_formats`, `preserves_non_utf8_file_names_in_uris`.
-- [ ] On paste, prefer the GNOME format when it is available. Only if it is absent, read the URI list and use the KDE cut flag; an absent or non-`1` flag means copy. An invalid GNOME payload does not cause a URI-list retry.
+- [x] On paste, prefer the GNOME format when it is available. Only if it is absent, read the URI list and use the KDE cut flag; an absent or non-`1` flag means copy. An invalid GNOME payload does not cause a URI-list retry. Test: `paste_prefers_gnome_then_uri_list_with_kde_flag_and_ignores_plain_text`.
 - [x] Accept local file URIs, including `localhost`, and ignore unsupported or invalid URIs. Test: `parses_only_local_file_uris`, `preserves_non_utf8_file_names_in_uris`.
-- [ ] Do not treat plain text as a file list on paste.
+- [x] Do not treat plain text as a file list on paste. Test: `paste_prefers_gnome_then_uri_list_with_kde_flag_and_ignores_plain_text`.
 - [ ] Report an error if Wayland data-control is unavailable. Report an empty or unsupported file clipboard as containing no files.
 - [x] Report an error when a clipboard worker or a clipboard data read does not finish before its deadline. Test: `clipboard_operation_returns_at_deadline_when_compositor_hangs`, `read_times_out_if_sender_keeps_pipe_open`.
 - [ ] Limit a clipboard read or write to two seconds.
@@ -36,8 +36,6 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 
 - [ ] No test checks the keyboard shortcuts and the resulting clipboard and transfer actions together.
 - [ ] The test for all five MIME offers on the system clipboard requires a private compositor and has not been verified in this audit.
-- [ ] No test checks GNOME format priority, the absence of a URI-list retry after an invalid GNOME payload, or the KDE flag selection during a clipboard read.
-- [ ] No test checks paste from a clipboard that contains only plain text.
 - [ ] The error test for unavailable Wayland data-control requires a private compositor and has not been verified in this audit.
 - [ ] No test checks the no-files message for an empty or unsupported clipboard.
 - [ ] No test checks the two-second limit on the public read and write operations.
