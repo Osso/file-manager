@@ -76,18 +76,14 @@ pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// Validates a filename against illegal path separators and Windows reserved characters.
+/// Validates a filename: no path separator and no control characters.
 pub fn validate_entry_name(name: &str) -> Result<&str, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         return Err("Name cannot be empty or relative.".to_string());
     }
-    const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-    if trimmed
-        .chars()
-        .any(|c| FORBIDDEN.contains(&c) || c.is_control())
-    {
-        return Err("Name contains unsupported characters (< > : \" / \\ | ? *).".to_string());
+    if trimmed.chars().any(|c| c == '/' || c.is_control()) {
+        return Err("Name cannot contain \"/\" or control characters.".to_string());
     }
     Ok(trimmed)
 }
@@ -128,7 +124,8 @@ mod tests {
         assert!(validate_entry_name("").is_err());
         assert!(validate_entry_name("..").is_err());
         assert!(validate_entry_name("bad/name").is_err());
-        assert!(validate_entry_name("file?.txt").is_err());
+        assert!(validate_entry_name("tab\tname").is_err());
+        assert_eq!(validate_entry_name("a: b?*.txt").unwrap(), "a: b?*.txt");
         assert_eq!(validate_entry_name("  Cargo.toml  ").unwrap(), "Cargo.toml");
     }
 }

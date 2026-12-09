@@ -106,13 +106,10 @@ pub fn preview_bulk_rename(
         None
     };
 
-    let source_keys: HashSet<String> = sources
-        .iter()
-        .map(|p| p.to_string_lossy().to_ascii_lowercase())
-        .collect();
+    let source_set: HashSet<&PathBuf> = sources.iter().collect();
 
     let mut rows = Vec::with_capacity(sources.len());
-    let mut target_counts: HashMap<String, usize> = HashMap::with_capacity(sources.len());
+    let mut target_counts: HashMap<PathBuf, usize> = HashMap::with_capacity(sources.len());
 
     for (idx, src) in sources.iter().enumerate() {
         let old_name = src
@@ -173,18 +170,16 @@ pub fn preview_bulk_rename(
         let parent = src.parent().unwrap_or_else(|| Path::new(""));
         let destination = parent.join(&new_name);
         let changed = new_name != old_name;
-        let dest_key = destination.to_string_lossy().to_ascii_lowercase();
-        *target_counts.entry(dest_key).or_insert(0) += 1;
+        *target_counts.entry(destination.clone()).or_insert(0) += 1;
 
         let mut conflict = validate_filename(&new_name).err();
-        if conflict.is_none() && changed {
-            let dest_lower = destination.to_string_lossy().to_ascii_lowercase();
-            let src_lower = src.to_string_lossy().to_ascii_lowercase();
-            // Case-only rename on Windows is valid; collision only if target exists and isn't in batch.
-            if dest_lower != src_lower && destination.exists() && !source_keys.contains(&dest_lower)
-            {
-                conflict = Some("Target already exists on disk".to_string());
-            }
+        // An existing target is only a collision when it is not itself renamed in this batch.
+        if conflict.is_none()
+            && changed
+            && destination.exists()
+            && !source_set.contains(&destination)
+        {
+            conflict = Some("Target already exists on disk".to_string());
         }
 
         rows.push(BulkRenamePreviewRow {
@@ -199,8 +194,7 @@ pub fn preview_bulk_rename(
 
     // Mark duplicate destination names inside the same batch.
     for row in &mut rows {
-        let dest_key = row.destination.to_string_lossy().to_ascii_lowercase();
-        if row.conflict.is_none() && target_counts.get(&dest_key).copied().unwrap_or(0) > 1 {
+        if row.conflict.is_none() && target_counts.get(&row.destination).copied().unwrap_or(0) > 1 {
             row.conflict = Some("Duplicate target name in batch".to_string());
         }
     }
@@ -404,12 +398,8 @@ fn validate_filename(name: &str) -> Result<(), String> {
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
         return Err("Resulting filename is empty".to_string());
     }
-    const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-    if trimmed
-        .chars()
-        .any(|c| FORBIDDEN.contains(&c) || c.is_control())
-    {
-        return Err("Contains illegal filename characters".to_string());
+    if trimmed.chars().any(|c| c == '/' || c.is_control()) {
+        return Err("Contains \"/\" or control characters".to_string());
     }
     Ok(())
 }
@@ -467,6 +457,21 @@ mod tests {
         .unwrap();
         assert!(dup_rows.iter().all(|r| r.conflict.is_some()));
         assert!(execute_bulk_rename(&dup_rows).is_err());
+
+        // Names differing only in case are distinct files, so an existing one is a collision.
+        let upper = root.join("TRIP_001_PHOTO_ONE.jpg");
+        std::fs::write(&upper, b"u").unwrap();
+        let case_spec = BulkRenameSpec {
+            casing: RenameCasing::Uppercase,
+            ..Default::default()
+        };
+        let case_rows =
+            preview_bulk_rename(&[root.join("trip_001_photo_one.jpg")], &case_spec).unwrap();
+        assert_eq!(case_rows[0].new_name, "TRIP_001_PHOTO_ONE.jpg");
+        assert_eq!(
+            case_rows[0].conflict.as_deref(),
+            Some("Target already exists on disk")
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }
