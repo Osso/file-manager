@@ -397,8 +397,9 @@ fn render_pinned_section(
                                     })
                                     .on_mouse_down(
                                         MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            window.prevent_default();
+                                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                            // Keep the row under it from opening the folder.
+                                            cx.stop_propagation();
                                             this.unpin_folder(&path_unpin, cx);
                                         }),
                                     )
