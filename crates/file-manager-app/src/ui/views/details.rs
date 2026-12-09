@@ -192,111 +192,62 @@ fn render_details_rows(
     let layout =
         compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
 
-    let Some(tab) = ws.active_tab() else {
-        return Vec::new();
-    };
-
-    enum ResolvedDetailsRow {
-        Header {
-            label: &'static str,
-            count: usize,
-        },
-        Entry {
-            vis_idx: usize,
-            entry: file_manager_core::FileEntry,
-            selected: bool,
-            is_cursor: bool,
-        },
-    }
-
-    let mut resolved = Vec::with_capacity(range.len());
-    {
-        let model = &tab.model.pane;
-        for display_idx in range {
-            match model.details_rows.get(display_idx).copied() {
-                Some(DetailsDisplayRow::GroupHeader { label, count }) => {
-                    resolved.push(ResolvedDetailsRow::Header { label, count });
-                }
-                Some(DetailsDisplayRow::Entry(vis_idx)) => {
-                    if let Some(entry) = model.visible_entry(vis_idx) {
-                        resolved.push(ResolvedDetailsRow::Entry {
-                            vis_idx,
-                            entry: entry.clone(),
-                            selected: model.selection.contains(vis_idx),
-                            is_cursor: model.selection.cursor == Some(vis_idx),
-                        });
-                    }
-                }
-                None => {}
-            }
-        }
-    }
-
-    let mut sys_icons = Vec::with_capacity(resolved.len());
-    for item in &resolved {
-        match item {
-            ResolvedDetailsRow::Header { .. } => sys_icons.push(None),
-            ResolvedDetailsRow::Entry { entry, .. } => {
-                sys_icons.push(ws.get_or_request_entry_icon(entry, 32));
-            }
-        }
-    }
-
-    let details_row_h = ws.details_row_height();
-    let details_icon_px = (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0);
-
     let style = DetailsRowStyle {
         p,
         unit,
         layout,
-        details_row_h,
-        details_icon_px,
+        details_row_h: ws.details_row_height(),
+        details_icon_px: (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0),
     };
 
-    resolved
-        .into_iter()
-        .zip(sys_icons)
-        .map(|(item, sys_icon)| match item {
-            ResolvedDetailsRow::Header { label, count } => {
-                let header_text: SharedString =
-                    format!("{} ({})", label.to_uppercase(), count).into();
-                h_flex()
-                    .w_full()
-                    .h(px(details_row_h))
-                    .px_3()
-                    .gap_2()
-                    .items_center()
-                    .bg(p.row_outer_bg())
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(ws.ui_px(11.))
-                            .font_semibold()
-                            .text_color(solid(p.accent_primary))
-                            .child(header_text),
-                    )
-                    .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
-                    .into_any_element()
+    range
+        .filter_map(|display_idx| {
+            let model = &ws.active_tab()?.model.pane;
+            match *model.details_rows.get(display_idx)? {
+                DetailsDisplayRow::GroupHeader { label, count } => {
+                    Some(render_details_group_header(ws, label, count, style))
+                }
+                DetailsDisplayRow::Entry(vis_idx) => {
+                    let item = DetailsEntryRow {
+                        vis_idx,
+                        entry: model.visible_entry(vis_idx)?.clone(),
+                        selected: model.selection.contains(vis_idx),
+                        is_cursor: model.selection.cursor == Some(vis_idx),
+                    };
+                    let sys_icon = ws.get_or_request_entry_icon(&item.entry, 32);
+                    Some(render_details_entry_row(ws, item, sys_icon, style, cx))
+                }
             }
-            ResolvedDetailsRow::Entry {
-                vis_idx,
-                entry,
-                selected,
-                is_cursor,
-            } => render_details_entry_row(
-                ws,
-                DetailsEntryRow {
-                    vis_idx,
-                    entry,
-                    selected,
-                    is_cursor,
-                },
-                sys_icon,
-                style,
-                cx,
-            ),
         })
         .collect()
+}
+
+/// A "TYPE (N)" group divider row in grouped Details.
+fn render_details_group_header(
+    ws: &Workspace,
+    label: &str,
+    count: usize,
+    style: DetailsRowStyle,
+) -> gpui_kit::AnyElement {
+    let p = style.p;
+    let header_text: SharedString = format!("{} ({count})", label.to_uppercase()).into();
+    h_flex()
+        .w_full()
+        .h(px(style.details_row_h))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .bg(p.row_outer_bg())
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(ws.ui_px(11.))
+                .font_semibold()
+                .text_color(solid(p.accent_primary))
+                .child(header_text),
+        )
+        .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
+        .into_any_element()
 }
 
 /// Wraps a fixed-width Details header cell with a draggable left-edge column resize handle
