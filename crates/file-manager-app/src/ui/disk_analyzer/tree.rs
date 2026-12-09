@@ -383,16 +383,20 @@ fn render_tree_rows(
         .collect()
 }
 
-/// Fixed-width, right-aligned value cell of a tree row.
-fn num_cell(width: f32, color: u32, text: SharedString) -> Div {
+/// Fixed-width text cell of a table row.
+pub(super) fn cell(width: f32, color: u32, text: SharedString) -> Div {
     div()
         .w(px(width))
         .flex_shrink_0()
         .px_1p5()
-        .text_right()
         .text_xs()
         .text_color(solid(color))
         .child(text)
+}
+
+/// [`cell`], right-aligned: sizes, counts, dates.
+pub(super) fn num_cell(width: f32, color: u32, text: SharedString) -> Div {
+    cell(width, color, text).text_right()
 }
 
 /// Usage bar plus its percentage label.

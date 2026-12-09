@@ -146,15 +146,7 @@ fn render_top_file_rows(
                             this.open_disk_node_context_menu(node_id, event.position, cx);
                         }),
                     )
-                    .child(
-                        div()
-                            .w(px(46.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(rank_ss),
-                    )
+                    .child(cell(46., p.text_muted, rank_ss))
                     .child(
                         h_flex()
                             .flex_1()
@@ -191,47 +183,10 @@ fn render_top_file_rows(
                                     .child(parent_text),
                             ),
                     )
-                    .child(
-                        div()
-                            .w(px(76.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .truncate()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(ext_badge),
-                    )
-                    .child(
-                        div()
-                            .w(px(96.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(solid(p.text_primary))
-                            .child(size_ss),
-                    )
-                    .child(
-                        div()
-                            .w(px(96.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(alloc_ss),
-                    )
-                    .child(
-                        div()
-                            .w(px(128.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(mod_ss),
-                    ),
+                    .child(cell(76., p.text_secondary, ext_badge).truncate())
+                    .child(num_cell(96., p.text_primary, size_ss).font_medium())
+                    .child(num_cell(96., p.text_secondary, alloc_ss))
+                    .child(num_cell(128., p.text_muted, mod_ss)),
             )
         })
         .collect()

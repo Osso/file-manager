@@ -166,37 +166,9 @@ fn render_extension_rows(
                                     .child(pct_ss),
                             ),
                     )
-                    .child(
-                        div()
-                            .w(px(110.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(solid(p.text_primary))
-                            .child(size_ss),
-                    )
-                    .child(
-                        div()
-                            .w(px(110.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(alloc_ss),
-                    )
-                    .child(
-                        div()
-                            .w(px(96.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .text_right()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(count_ss),
-                    ),
+                    .child(num_cell(110., p.text_primary, size_ss).font_medium())
+                    .child(num_cell(110., p.text_secondary, alloc_ss))
+                    .child(num_cell(96., p.text_muted, count_ss)),
             )
         })
         .collect()
