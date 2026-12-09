@@ -143,6 +143,9 @@ pub fn render_header(
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                            // The tab under it would select `idx`, which after
+                                            // the close is a different tab.
+                                            cx.stop_propagation();
                                             window.prevent_default();
                                             this.close_tab_at(idx, window, cx);
                                         }),

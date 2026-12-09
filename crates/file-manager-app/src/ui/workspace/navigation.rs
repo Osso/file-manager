@@ -177,9 +177,8 @@ impl Workspace {
         if index < self.tabs.len() {
             let removed_id = self.tabs.remove(index).model.id;
             self.deferred_panes.remove(&removed_id);
-            if self.active_tab_index >= self.tabs.len() {
-                self.active_tab_index = self.tabs.len() - 1;
-            }
+            self.active_tab_index =
+                active_index_after_close(self.active_tab_index, index, self.tabs.len());
             self.context_menu = None;
             self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
@@ -728,5 +727,37 @@ mod tests {
             launch_target(&LaunchIntent::FilePicker(Default::default())),
             None
         );
+    }
+}
+
+/// Active tab index after closing tab `closed`, with `remaining` tabs left (at least one).
+/// The active tab stays active; closing the active tab activates the one that took its slot,
+/// or the new last tab.
+fn active_index_after_close(active: usize, closed: usize, remaining: usize) -> usize {
+    if closed < active {
+        active - 1
+    } else {
+        active.min(remaining - 1)
+    }
+}
+
+#[cfg(test)]
+mod close_tab_tests {
+    use super::active_index_after_close;
+
+    #[test]
+    fn closing_a_tab_keeps_the_same_tab_active() {
+        // [A, B*, C] close A -> [B*, C]
+        assert_eq!(active_index_after_close(1, 0, 2), 0);
+        // [A, B*, C] close C -> [A, B*]
+        assert_eq!(active_index_after_close(1, 2, 2), 1);
+    }
+
+    #[test]
+    fn closing_the_active_tab_activates_its_neighbour() {
+        // [A, B*, C] close B -> [A, C*]
+        assert_eq!(active_index_after_close(1, 1, 2), 1);
+        // [A, B, C*] close C -> [A, B*]
+        assert_eq!(active_index_after_close(2, 2, 2), 1);
     }
 }
