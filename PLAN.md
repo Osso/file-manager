@@ -12,7 +12,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)
 - [x] Delete the legacy settings.json migration
 - [x] Keyboard: Trash view (↑/↓/Home/End highlight, Enter restore, Delete/Shift+Delete delete permanently; palette: Trash: Restore All / Empty Trash)
-- [ ] Keyboard: transfer drawer (pause, cancel, dismiss)
+- [x] Keyboard: transfer drawer (palette: Transfers: Pause / Resume All, Cancel All, Clear Finished)
 - [ ] Keyboard: disk analyzer (tree expand, treemap zoom, sort, filters, rescan)
 - [ ] QuickLook video: audio playback (mute button, volume slider, M key)
 

@@ -158,6 +158,30 @@ impl Workspace {
         cx.notify();
     }
 
+    fn active_transfers(&self) -> impl Iterator<Item = &TransferJobState> {
+        self.transfers
+            .iter()
+            .filter(|j| !j.snapshot.status.is_terminal())
+    }
+
+    /// Pauses every running transfer, or resumes them all when all are already paused.
+    pub fn toggle_pause_all_transfers(&mut self, cx: &mut Context<Self>) {
+        let pause = self.active_transfers().any(|j| !j.control.is_paused());
+        for job in self.active_transfers() {
+            if job.control.is_paused() != pause {
+                job.control.toggle_pause();
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn cancel_all_transfers(&mut self, cx: &mut Context<Self>) {
+        for job in self.active_transfers() {
+            job.control.cancel();
+        }
+        cx.notify();
+    }
+
     pub fn clear_finished_transfers(&mut self, cx: &mut Context<Self>) {
         self.transfers.retain(|j| !j.snapshot.status.is_terminal());
         cx.notify();
