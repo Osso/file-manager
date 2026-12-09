@@ -88,11 +88,7 @@ fn parallel_search(
     ranked.sort_by(|(ra, a), (rb, b)| {
         ra.cmp(rb)
             .then_with(|| a.name.len().cmp(&b.name.len()))
-            .then_with(|| {
-                a.name
-                    .to_ascii_lowercase()
-                    .cmp(&b.name.to_ascii_lowercase())
-            })
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     ranked.truncate(limit);
 
@@ -162,7 +158,7 @@ impl Walker<'_> {
             return;
         };
         let name = name_os.to_string_lossy();
-        let name_lower = name.to_ascii_lowercase();
+        let name_lower = name.to_lowercase();
         let is_dir = meta.is_dir();
         let size = if is_dir { 0 } else { meta.len() };
 
@@ -175,7 +171,7 @@ impl Walker<'_> {
         }
 
         if !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
-            let full_lower = path.to_string_lossy().to_ascii_lowercase();
+            let full_lower = path.to_string_lossy().to_lowercase();
             if !query.matches_full_path(&full_lower) {
                 return;
             }
@@ -230,6 +226,32 @@ mod tests {
         assert_eq!(res.entries[0].name, "alpha.rs");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn accented_letters_match_in_either_case() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_case_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Étés")).unwrap();
+        std::fs::write(root.join("Étés").join("Résumé.pdf"), b"x").unwrap();
+        std::fs::write(root.join("resume.pdf"), b"x").unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let scope = SearchScope::Folder(root.clone());
+        let names = |q: &str| -> Vec<String> {
+            let mut names: Vec<String> = execute_search(q, &scope, 100, &cancel)
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|e| e.name)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names("RÉSUMÉ"), ["Résumé.pdf"]);
+        assert_eq!(names("ext:pdf in:éTÉs"), ["Résumé.pdf"]);
+        assert_eq!(names("ext:pdf !ÉTÉS"), ["resume.pdf"]);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

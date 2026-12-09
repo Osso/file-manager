@@ -85,7 +85,7 @@ Other workspace shortcuts:
 
 ## Search
 
-`Ctrl+K` searches the active folder or everywhere. Every word must match; letters A–Z match in either case:
+`Ctrl+K` searches the active folder or everywhere. Every word must match, in any case (`résumé` finds `Résumé.pdf`):
 
 | Term | Matches |
 | :--- | :--- |

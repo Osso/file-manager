@@ -183,7 +183,7 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
             continue;
         }
 
-        let lower = body.to_ascii_lowercase();
+        let lower = body.to_lowercase();
         let is_regex = body.len() >= 3 && body.starts_with('/') && body.ends_with('/');
         if negated
             && (is_regex
