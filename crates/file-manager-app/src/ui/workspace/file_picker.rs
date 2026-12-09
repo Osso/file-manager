@@ -98,7 +98,11 @@ impl Workspace {
             .as_ref()
             .and_then(|p| p.options.output_file.clone())
         {
-            let _ = std::fs::write(out_file, format!("{output}\n"));
+            if let Err(err) = std::fs::write(out_file, format!("{output}\n")) {
+                // Status 1 means "cancelled" to the portal bridge; this is a failure.
+                eprintln!("Failed to write {}: {err}", out_file.display());
+                std::process::exit(2);
+            }
         } else {
             println!("{output}");
         }
