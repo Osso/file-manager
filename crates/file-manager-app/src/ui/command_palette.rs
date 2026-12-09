@@ -43,6 +43,8 @@ pub enum PaletteCommand {
     GroupBy(GroupBy),
     NewFolder,
     NewFile,
+    RestoreAllTrash,
+    EmptyTrash,
     Undo,
     Redo,
     OpenTerminal,
@@ -128,6 +130,22 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             shortcut: None,
             icon: LucideIcon::FolderOpen,
             cmd: PaletteCommand::ExtractArchive,
+        },
+        PaletteItem {
+            id: "cp-trash-restore-all",
+            category: "Trash",
+            title: "Trash: Restore All",
+            shortcut: None,
+            icon: LucideIcon::ArchiveRestore,
+            cmd: PaletteCommand::RestoreAllTrash,
+        },
+        PaletteItem {
+            id: "cp-trash-empty",
+            category: "Trash",
+            title: "Trash: Empty Trash",
+            shortcut: None,
+            icon: LucideIcon::Trash,
+            cmd: PaletteCommand::EmptyTrash,
         },
         PaletteItem {
             id: "cp-new-tab",
@@ -404,6 +422,8 @@ pub fn execute_palette_command(
                 ws.open_new_file_prompt(dir, window, cx);
             }
         }
+        PaletteCommand::RestoreAllTrash => ws.restore_all_trash_action(cx),
+        PaletteCommand::EmptyTrash => ws.empty_trash_action(cx),
         PaletteCommand::Undo => ws.undo_last_action(cx),
         PaletteCommand::Redo => ws.redo_last_action(cx),
         PaletteCommand::OpenTerminal => {

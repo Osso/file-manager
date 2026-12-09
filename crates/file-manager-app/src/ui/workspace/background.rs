@@ -54,6 +54,7 @@ impl Workspace {
                 self.trash_loading = false;
                 match res {
                     Ok(items) => {
+                        self.trash_cursor = self.trash_cursor.min(items.len().saturating_sub(1));
                         self.trash_items = items;
                         self.trash_error = None;
                     }

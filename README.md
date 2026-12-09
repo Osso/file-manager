@@ -51,6 +51,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `/` | Show and focus the folder filter. The filter box stays hidden until then, so the path bar keeps its width; it hides again when it loses focus while empty, or on Escape. The Open/Save picker always shows it. |
 | `Space` | Toggle QuickLook |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
+| Trash view: `↑` `↓` `Home` `End` / `Enter` / `Delete` | Highlight an item / restore it / delete it permanently (Restore All and Empty Trash are in the command palette) |
 
 Other workspace shortcuts:
 

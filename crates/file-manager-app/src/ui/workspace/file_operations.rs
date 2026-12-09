@@ -397,6 +397,32 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Moves the Trash view highlight to `index` (clamped) and scrolls it into view.
+    pub fn set_trash_cursor(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(last) = self.trash_items.len().checked_sub(1) else {
+            return;
+        };
+        self.trash_cursor = index.min(last);
+        self.trash_scroll.scroll_to_item(self.trash_cursor);
+        cx.notify();
+    }
+
+    /// Restores the highlighted Trash item.
+    pub fn restore_trash_cursor_item(&mut self, cx: &mut Context<Self>) {
+        if let Some(item) = self.trash_items.get(self.trash_cursor) {
+            let (id, name) = (item.id.clone(), item.name.clone());
+            self.restore_trash_item(id, name, cx);
+        }
+    }
+
+    /// Deletes the highlighted Trash item permanently.
+    pub fn purge_trash_cursor_item(&mut self, cx: &mut Context<Self>) {
+        if let Some(item) = self.trash_items.get(self.trash_cursor) {
+            let (id, name) = (item.id.clone(), item.name.clone());
+            self.purge_trash_item(id, name, cx);
+        }
+    }
+
     pub fn empty_trash_action(&mut self, cx: &mut Context<Self>) {
         if self.trash_emptying.is_some() {
             return;

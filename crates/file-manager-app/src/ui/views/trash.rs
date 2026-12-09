@@ -100,6 +100,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         } else {
             v_flex()
                 .id("trash-items-scroll")
+                .track_scroll(&ws.trash_scroll)
                 .flex_1()
                 .min_h_0()
                 .w_full()
@@ -110,7 +111,7 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                     ws.trash_items
                         .iter()
                         .enumerate()
-                        .map(|(i, item)| render_trash_row(i, item, p, cx)),
+                        .map(|(i, item)| render_trash_row(i, item, i == ws.trash_cursor, p, cx)),
                 )
                 .into_any_element()
         })
@@ -156,6 +157,7 @@ fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoE
 fn render_trash_row(
     i: usize,
     item: &TrashEntry,
+    highlighted: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
@@ -175,12 +177,14 @@ fn render_trash_row(
         .gap_3()
         .items_center()
         .rounded(cx.theme().radius)
-        .bg(if i % 2 == 1 {
+        .bg(if highlighted {
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+        } else if i % 2 == 1 {
             p.row_odd_bg()
         } else {
             p.row_even_bg()
         })
-        .hover(move |s| s.bg(p.hover_bg()))
+        .when(!highlighted, |el| el.hover(move |s| s.bg(p.hover_bg())))
         .child(
             v_flex()
                 .flex_1()

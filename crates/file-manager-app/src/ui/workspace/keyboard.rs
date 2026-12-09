@@ -17,6 +17,20 @@ impl Workspace {
         self.set_settings_category(self.settings_category.stepped(delta), cx);
     }
 
+    /// Trash view: ↑ / ↓ / Home / End move the highlight, Enter restores the highlighted item.
+    /// Delete and Shift+Delete arrive as actions (see `bind_workspace_actions`).
+    fn handle_trash_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        let cursor = self.trash_cursor;
+        match key {
+            "up" => self.set_trash_cursor(cursor.saturating_sub(1), cx),
+            "down" => self.set_trash_cursor(cursor + 1, cx),
+            "home" => self.set_trash_cursor(0, cx),
+            "end" => self.set_trash_cursor(usize::MAX, cx),
+            "enter" => self.restore_trash_cursor_item(cx),
+            _ => {}
+        }
+    }
+
     pub(super) fn handle_key_down(
         &mut self,
         ev: &KeyDownEvent,
@@ -51,6 +65,12 @@ impl Workspace {
         let key = ev.keystroke.key.as_str();
         let mods = ev.keystroke.modifiers;
         if self.active_tab().is_none() {
+            return;
+        }
+        if self.is_trash_active() {
+            if !(mods.control || mods.alt || mods.platform) {
+                self.handle_trash_key(key, cx);
+            }
             return;
         }
         if self.blocks_key_while_columns_load(key) {

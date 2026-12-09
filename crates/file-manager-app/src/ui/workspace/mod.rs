@@ -474,6 +474,9 @@ pub struct Workspace {
     pub discovered_scripts: Vec<CustomScript>,
     pub trash_items: Vec<TrashEntry>,
     pub trash_loading: bool,
+    /// Keyboard-highlighted row in the Trash view.
+    pub trash_cursor: usize,
+    pub trash_scroll: ScrollHandle,
     pub trash_error: Option<String>,
     /// Set while Empty Trash runs.
     pub trash_emptying: Option<EmptyTrashProgress>,
@@ -580,6 +583,8 @@ impl Workspace {
             gtk_bookmarks: Vec::new(),
             discovered_scripts: Vec::new(),
             trash_items: Vec::new(),
+            trash_cursor: 0,
+            trash_scroll: ScrollHandle::new(),
             trash_loading: false,
             trash_error: None,
             trash_emptying: None,

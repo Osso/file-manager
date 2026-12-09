@@ -11,7 +11,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
 - [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)
 - [x] Delete the legacy settings.json migration
-- [ ] Keyboard: Trash view (select, restore, delete, Empty Trash, Restore All)
+- [x] Keyboard: Trash view (↑/↓/Home/End highlight, Enter restore, Delete/Shift+Delete delete permanently; palette: Trash: Restore All / Empty Trash)
 - [ ] Keyboard: transfer drawer (pause, cancel, dismiss)
 - [ ] Keyboard: disk analyzer (tree expand, treemap zoom, sort, filters, rescan)
 - [ ] QuickLook video: audio playback (mute button, volume slider, M key)
