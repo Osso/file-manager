@@ -10,6 +10,10 @@ pub struct WatchEvent {
     pub directory: PathBuf,
 }
 
+/// Quiet period that groups a burst of Linux file events into one change.
+#[cfg(target_os = "linux")]
+const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(120);
+
 /// Live OS directory watcher with automatic debouncing and instant, deadlock-free cancellation.
 pub struct DirectoryWatcher {
     stop_flag: Arc<AtomicBool>,
@@ -174,39 +178,43 @@ impl DirectoryWatcher {
         })
     }
 
+    /// Linux: inotify events are debounced on the trailing edge. A burst (for example a file's
+    /// Create followed by its Modify) emits one change [`DEBOUNCE`] after its first event, so the
+    /// handler sees the burst's final state, not a half-written file.
     #[cfg(target_os = "linux")]
     pub fn start(
         directory: PathBuf,
         on_change: impl Fn(WatchEvent) + Send + 'static,
     ) -> Result<Self, String> {
-        use std::sync::Mutex;
-        use std::time::{Duration, Instant};
+        use std::sync::mpsc;
 
         use notify::{RecursiveMode, Watcher as _};
 
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel::<()>();
         let stop_bg = stop_flag.clone();
         let watch_dir = directory.clone();
-        let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1)));
+        std::thread::Builder::new()
+            .name("file-manager-watch".to_string())
+            .spawn(move || {
+                // Ends when the notify watcher (owner of `tx`) is dropped.
+                while rx.recv().is_ok() {
+                    std::thread::sleep(DEBOUNCE);
+                    while rx.try_recv().is_ok() {}
+                    if stop_bg.load(Ordering::Acquire) {
+                        return;
+                    }
+                    on_change(WatchEvent {
+                        directory: watch_dir.clone(),
+                    });
+                }
+            })
+            .map_err(|e| format!("Failed spawning watcher thread: {e}"))?;
 
         let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if stop_bg.load(Ordering::Acquire) {
-                return;
-            }
-            let Ok(event) = res else {
-                return;
-            };
-            // Ignore pure access-only events to prevent refresh storms when reading thumbnails/previews.
-            if matches!(event.kind, notify::EventKind::Access(_)) {
-                return;
-            }
-            if let Ok(mut guard) = last_emit.lock()
-                && guard.elapsed() >= Duration::from_millis(120)
-            {
-                *guard = Instant::now();
-                on_change(WatchEvent {
-                    directory: watch_dir.clone(),
-                });
+            // Access-only events come from reading thumbnails/previews, not changes.
+            if res.is_ok_and(|event| !matches!(event.kind, notify::EventKind::Access(_))) {
+                let _ = tx.send(());
             }
         })
         .map_err(|e| format!("Failed creating Linux directory watcher: {e}"))?;
@@ -251,5 +259,40 @@ impl Drop for DirectoryWatcher {
             // Dropping the notify watcher cleanly closes inotify FDs and stops its thread.
             self._watcher = None;
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::DirectoryWatcher;
+
+    /// The report: a config file created after startup was reloaded while still empty, and
+    /// the write that followed within the debounce window was dropped.
+    #[test]
+    fn a_create_then_write_burst_is_seen_in_its_final_state() {
+        let dir = std::env::temp_dir().join(format!("fm-watch-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        let (tx, rx) = mpsc::channel();
+        let watched = file.clone();
+        let _watcher = DirectoryWatcher::start(dir.clone(), move |_| {
+            let _ = tx.send(std::fs::read_to_string(&watched).unwrap_or_default());
+        })
+        .unwrap();
+
+        std::fs::File::create(&file).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&file, "theme = \"pi_dark\"\n").unwrap();
+
+        let first = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(first, "theme = \"pi_dark\"\n");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(400)).is_err(),
+            "one burst emits one change"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
