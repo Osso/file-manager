@@ -1,6 +1,7 @@
 //! QuickLook payload badges and preview bodies.
 
 use super::*;
+use crate::preview::HighlightedLine;
 use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn preview_badge(
@@ -195,94 +196,20 @@ pub(super) fn render_preview_body(
                 .into_any_element(),
             PreviewPayload::Code {
                 lines, truncated, ..
-            } => v_flex()
-                .id("quicklook-code-scroll")
-                .flex_1()
-                .size_full()
-                .overflow_y_scrollbar()
-                .p_3()
-                .bg(solid(p.bg_base))
-                .font_family(cx.theme().mono_font_family.clone())
-                .children(lines.iter().map(|line| {
-                    let ln: SharedString = format!("{:>4}", line.line_number).into();
-                    let styled =
-                        StyledText::new(line.text.clone()).with_highlights(line.spans.clone());
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .items_start()
-                        .child(
-                            div()
-                                .w(px(42.))
-                                .flex_shrink_0()
-                                .text_right()
-                                .text_size(px(12.5))
-                                .text_color(solid(p.text_muted))
-                                .child(ln),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(14.))
-                                .text_color(solid(p.text_primary))
-                                .child(styled),
-                        )
-                }))
-                .when(*truncated, |el| {
-                    el.child(
-                        div()
-                            .pt_3()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child("Preview truncated to first 192 KiB."),
-                    )
-                })
-                .into_any_element(),
+            } => render_code_body(lines, *truncated, p, cx).into_any_element(),
             PreviewPayload::FolderSummary {
                 total_items,
                 files,
                 folders,
                 immediate_bytes,
-            } => v_flex()
-                .flex_1()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .bg(solid(p.bg_base))
-                .child(
-                    div()
-                        .w(px(64.))
-                        .h(px(64.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(cx.theme().radius_lg)
-                        .bg(soft_tint(p.accent_primary, 0.14))
-                        .child(
-                            Icon::new(LucideIcon::Folder)
-                                .large()
-                                .text_color(solid(p.accent_primary)),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child(format!("{total_items} immediate items")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(solid(p.text_secondary))
-                        .child(format!(
-                            "{folders} folders  •  {files} files ({})",
-                            format_size(*immediate_bytes, unit)
-                        )),
-                )
-                .into_any_element(),
+            } => render_folder_summary(
+                [*total_items, *files, *folders],
+                *immediate_bytes,
+                unit,
+                p,
+                cx,
+            )
+            .into_any_element(),
             PreviewPayload::Unsupported { reason } => v_flex()
                 .flex_1()
                 .size_full()
@@ -307,4 +234,102 @@ pub(super) fn render_preview_body(
                 .into_any_element(),
         }
     }
+}
+
+/// Syntax-highlighted source lines with a line-number gutter.
+fn render_code_body(
+    lines: &[HighlightedLine],
+    truncated: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    v_flex()
+        .id("quicklook-code-scroll")
+        .flex_1()
+        .size_full()
+        .overflow_y_scrollbar()
+        .p_3()
+        .bg(solid(p.bg_base))
+        .font_family(cx.theme().mono_font_family.clone())
+        .children(lines.iter().map(|line| {
+            let ln: SharedString = format!("{:>4}", line.line_number).into();
+            let styled = StyledText::new(line.text.clone()).with_highlights(line.spans.clone());
+            h_flex()
+                .w_full()
+                .gap_3()
+                .items_start()
+                .child(
+                    div()
+                        .w(px(42.))
+                        .flex_shrink_0()
+                        .text_right()
+                        .text_size(px(12.5))
+                        .text_color(solid(p.text_muted))
+                        .child(ln),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(14.))
+                        .text_color(solid(p.text_primary))
+                        .child(styled),
+                )
+        }))
+        .when(truncated, |el| {
+            el.child(
+                div()
+                    .pt_3()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child("Preview truncated to first 192 KiB."),
+            )
+        })
+}
+
+fn render_folder_summary(
+    [total_items, files, folders]: [usize; 3],
+    immediate_bytes: u64,
+    unit: SizeUnit,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    v_flex()
+        .flex_1()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .bg(solid(p.bg_base))
+        .child(
+            div()
+                .w(px(64.))
+                .h(px(64.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(cx.theme().radius_lg)
+                .bg(soft_tint(p.accent_primary, 0.14))
+                .child(
+                    Icon::new(LucideIcon::Folder)
+                        .large()
+                        .text_color(solid(p.accent_primary)),
+                ),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(format!("{total_items} immediate items")),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(format!(
+                    "{folders} folders  •  {files} files ({})",
+                    format_size(immediate_bytes, unit)
+                )),
+        )
 }
