@@ -256,7 +256,6 @@ fn render_quick_access_section(
                 let target = Location::local(&folder.path);
                 let active = *current_loc == target;
                 let kind = folder.kind;
-                let path_click = folder.path.clone();
                 let path_mid = folder.path.clone();
                 let folder_ctx = folder.clone();
                 let icon = known_folder_icon(kind);
@@ -266,21 +265,7 @@ fn render_quick_access_section(
                     label: label.clone(),
                 };
 
-                h_flex()
-                    .id(("sb-known", i))
-                    .w_full()
-                    .h(ws.ui_px(30.))
-                    .px(ws.ui_px(8.))
-                    .gap(ws.ui_px(8.))
-                    .items_center()
-                    .rounded(ws.radius())
-                    .cursor_pointer()
-                    .bg(if active {
-                        solid(p.bg_elevated)
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .hover(move |s| s.bg(p.hover_bg()))
+                sidebar_nav_row(ws, ("sb-known", i), path_mid, active, p, cx)
                     .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
                         cx.new(|_| SidebarDragGhost {
                             label: drag.label.clone(),
@@ -305,18 +290,6 @@ fn render_quick_access_section(
                         },
                     ))
                     .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_pane(Location::local(&path_click), window, cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.show_location(Location::local(&path_mid), None, window, cx);
-                        }),
-                    )
-                    .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                             window.prevent_default();
@@ -332,19 +305,7 @@ fn render_quick_access_section(
                     } else {
                         solid(p.text_secondary)
                     }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(if active {
-                                solid(p.text_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            })
-                            .child(label),
-                    )
+                    .child(sidebar_row_label(label, active, p))
             }))
         })
 }
@@ -376,7 +337,6 @@ fn render_pinned_section(
                         let target = Location::local(path);
                         let active = *current_loc == target;
                         let name: SharedString = target.tab_title().into();
-                        let path_open = path.clone();
                         let path_mid = path.clone();
                         let path_unpin = path.clone();
                         let path_drag_over = path.clone();
@@ -386,21 +346,7 @@ fn render_pinned_section(
                             label: name.clone(),
                         };
 
-                        h_flex()
-                            .id(("sb-pinned", i))
-                            .w_full()
-                            .h(ws.ui_px(30.))
-                            .px(ws.ui_px(8.))
-                            .gap(ws.ui_px(8.))
-                            .items_center()
-                            .rounded(ws.radius())
-                            .cursor_pointer()
-                            .bg(if active {
-                                solid(p.bg_elevated)
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .hover(move |s| s.bg(p.hover_bg()))
+                        sidebar_nav_row(ws, ("sb-pinned", i), path_mid, active, p, cx)
                             .on_drag(drag_payload, move |drag, cursor_offset, _, cx| {
                                 cx.new(|_| SidebarDragGhost {
                                     label: drag.label.clone(),
@@ -428,23 +374,6 @@ fn render_pinned_section(
                                     );
                                 },
                             ))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.navigate_pane(Location::local(&path_open), window, cx);
-                                }),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Middle,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.show_location(
-                                        Location::local(&path_mid),
-                                        None,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            )
                             .child(chrome_icon(ws, LucideIcon::Pin, ICON_SIZE).text_color(
                                 if active {
                                     solid(p.accent_primary)
@@ -452,19 +381,7 @@ fn render_pinned_section(
                                     solid(p.text_muted)
                                 },
                             ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(if active {
-                                        solid(p.text_primary)
-                                    } else {
-                                        solid(p.text_secondary)
-                                    })
-                                    .child(name),
-                            )
+                            .child(sidebar_row_label(name, active, p))
                             .child(
                                 div()
                                     .id(("sb-unpin", i))
@@ -506,45 +423,9 @@ fn render_pinned_section(
                                 let target = Location::local(&path);
                                 let active = *current_loc == target;
                                 let name: SharedString = label.into();
-                                let path_open = path.clone();
                                 let path_mid = path;
 
-                                h_flex()
-                                    .id(("sb-gtk-bm", gi))
-                                    .w_full()
-                                    .h(ws.ui_px(30.))
-                                    .px(ws.ui_px(8.))
-                                    .gap(ws.ui_px(8.))
-                                    .items_center()
-                                    .rounded(ws.radius())
-                                    .cursor_pointer()
-                                    .bg(if active {
-                                        solid(p.bg_elevated)
-                                    } else {
-                                        gpui_kit::transparent_black()
-                                    })
-                                    .hover(move |s| s.bg(p.hover_bg()))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            this.navigate_pane(
-                                                Location::local(&path_open),
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                    )
-                                    .on_mouse_down(
-                                        MouseButton::Middle,
-                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            this.show_location(
-                                                Location::local(&path_mid),
-                                                None,
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                    )
+                                sidebar_nav_row(ws, ("sb-gtk-bm", gi), path_mid, active, p, cx)
                                     .child(
                                         chrome_icon(ws, LucideIcon::Folder, ICON_SIZE).text_color(
                                             if active {
@@ -554,19 +435,7 @@ fn render_pinned_section(
                                             },
                                         ),
                                     )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .text_color(if active {
-                                                solid(p.text_primary)
-                                            } else {
-                                                solid(p.text_secondary)
-                                            })
-                                            .child(name),
-                                    )
+                                    .child(sidebar_row_label(name, active, p))
                                     .child(
                                         div()
                                             .px_1()
@@ -606,7 +475,6 @@ fn render_drives_section(
                 .and_then(|path| containing_volume(&ws.volumes, path))
                 .map(|vol| vol.root_path.clone());
             el.children(ws.volumes.iter().enumerate().map(|(i, vol)| {
-                let target = Location::local(&vol.root_path);
                 let active = active_root.as_ref() == Some(&vol.root_path);
                 let frac = vol.used_fraction();
                 let bar_hex = usage_bar_color(frac, p);
@@ -614,33 +482,8 @@ fn render_drives_section(
                 let vol_mid = vol.root_path.clone();
                 let vol_ctx = vol.clone();
 
-                h_flex()
-                    .id(("sb-drive", i))
-                    .w_full()
+                sidebar_nav_row(ws, ("sb-drive", i), vol_mid, active, p, cx)
                     .h(ws.ui_px(36.))
-                    .px(ws.ui_px(8.))
-                    .gap(ws.ui_px(8.))
-                    .items_center()
-                    .rounded(ws.radius())
-                    .cursor_pointer()
-                    .bg(if active {
-                        solid(p.bg_elevated)
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .hover(move |s| s.bg(p.hover_bg()))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.navigate_pane(target.clone(), window, cx);
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.show_location(Location::local(&vol_mid), None, window, cx);
-                        }),
-                    )
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -806,6 +649,60 @@ fn collapsible_section_header(
                 .font_semibold()
                 .child(section.header_label()),
         )
+}
+
+/// A sidebar row for a folder: highlighted when `active`; left click opens `path` in the active
+/// pane, middle click opens it in a new tab (or the active pane when tabs are hidden).
+fn sidebar_nav_row(
+    ws: &Workspace,
+    id: impl Into<gpui_kit::ElementId>,
+    path: PathBuf,
+    active: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let path_mid = path.clone();
+    h_flex()
+        .id(id)
+        .w_full()
+        .h(ws.ui_px(30.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
+        .items_center()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .bg(if active {
+            solid(p.bg_elevated)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .hover(move |s| s.bg(p.hover_bg()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.navigate_pane(Location::local(&path), window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.show_location(Location::local(&path_mid), None, window, cx);
+            }),
+        )
+}
+
+fn sidebar_row_label(text: SharedString, active: bool, p: Palette) -> gpui_kit::Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .truncate()
+        .text_xs()
+        .text_color(solid(if active {
+            p.text_primary
+        } else {
+            p.text_secondary
+        }))
+        .child(text)
 }
 
 /// The volume mounted deepest above `path`: `/mnt/data` for `/mnt/data/x`, `/` for `/home`.
