@@ -26,9 +26,8 @@ pub(super) fn preview_badge(
         } else if video.native_width > 0 {
             format!("{}×{}", video.native_width, video.native_height).into()
         } else {
-            entry
-                .size
-                .map(|b| format!("{}  •  {}", entry.type_label, format_size(b, unit)))
+            format_entry_size(entry, unit)
+                .map(|size| format!("{}  •  {size}", entry.type_label))
                 .unwrap_or_else(|| entry.type_label.clone())
                 .into()
         }
@@ -40,7 +39,7 @@ pub(super) fn preview_badge(
                 frame_count,
                 ..
             } => {
-                let size_str = entry.size.map(|b| format_size(b, unit)).unwrap_or_default();
+                let size_str = format_entry_size(entry, unit).unwrap_or_default();
                 if *frame_count > 1 {
                     format!("{orig_width}×{orig_height}  •  Animated  •  {size_str}").into()
                 } else {
@@ -200,10 +199,7 @@ fn render_thumbnail_body(
     unit: SizeUnit,
     p: Palette,
 ) -> impl IntoElement {
-    let size = entry
-        .size
-        .map(|b| format_size(b, unit))
-        .unwrap_or_else(|| entry.type_label.clone());
+    let size = format_entry_size(entry, unit).unwrap_or_else(|| entry.type_label.clone());
     v_flex()
         .flex_1()
         .size_full()

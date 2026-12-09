@@ -108,7 +108,10 @@ impl Workspace {
             let sizes =
                 tokio::task::spawn_blocking(move || resolve_folder_sizes(&folders, &cancel))
                     .await
-                    .unwrap_or_default();
+                    .unwrap_or_else(|err| {
+                        eprintln!("Folder size worker failed: {err}");
+                        Vec::new()
+                    });
             if !sizes.is_empty() {
                 let _ = tx.unbounded_send(BgEvent::FolderSizesReady {
                     tab_id,

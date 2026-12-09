@@ -6,9 +6,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rayon::prelude::*;
 
+/// Recursive size of one folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FolderSize {
+    pub bytes: u64,
+    /// Some subfolders could not be read, so `bytes` is a lower bound.
+    pub partial: bool,
+}
+
 /// Resolves recursive byte sizes for a batch of folder paths, in input order. Folders that
 /// cannot be read, or are not reached before `cancel`, are left out.
-pub fn resolve_folder_sizes(folders: &[PathBuf], cancel: &AtomicBool) -> Vec<(PathBuf, u64)> {
+pub fn resolve_folder_sizes(
+    folders: &[PathBuf],
+    cancel: &AtomicBool,
+) -> Vec<(PathBuf, FolderSize)> {
     folders
         .par_iter()
         .filter_map(|dir| {
@@ -22,9 +33,10 @@ pub fn resolve_folder_sizes(folders: &[PathBuf], cancel: &AtomicBool) -> Vec<(Pa
 
 /// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions.
 /// `None` when `root` itself cannot be read (no size is known, so none is shown).
-pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<u64> {
+pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
     std::fs::read_dir(root).ok()?;
     let mut total = 0u64;
+    let mut partial = false;
     let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
 
     while let Some((dir, depth)) = stack.pop() {
@@ -32,10 +44,17 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
             return None;
         }
         if depth > 64 {
+            partial = true;
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            // Removed since it was listed: nothing was left out.
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                partial = true;
+                continue;
+            }
         };
         for item in rd.flatten() {
             if cancel.load(Ordering::Relaxed) {
@@ -55,7 +74,10 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
             }
         }
     }
-    Some(total)
+    Some(FolderSize {
+        bytes: total,
+        partial,
+    })
 }
 
 #[cfg(test)]
@@ -79,7 +101,11 @@ mod tests {
 
         let cancel = AtomicBool::new(false);
         let sizes = resolve_folder_sizes(&[dir_a.clone(), dir_b.clone()], &cancel);
-        assert_eq!(sizes, vec![(dir_a, 3500), (dir_b, 400)]);
+        let complete = |bytes| FolderSize {
+            bytes,
+            partial: false,
+        };
+        assert_eq!(sizes, vec![(dir_a, complete(3500)), (dir_b, complete(400))]);
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -101,6 +127,33 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
         if !readable_anyway {
             assert_eq!(sizes, vec![]);
+        }
+    }
+
+    #[test]
+    fn a_folder_with_an_unreadable_subfolder_has_a_partial_size() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_fsize_partial_{}", std::process::id()));
+        let locked = root.join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(root.join("seen.bin"), vec![0u8; 300]).unwrap();
+        std::fs::write(locked.join("hidden.bin"), vec![0u8; 100]).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root can read any folder; the case does not exist then.
+        let readable_anyway = std::fs::read_dir(&locked).is_ok();
+
+        let size = compute_folder_size_blocking(&root, &AtomicBool::new(false));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        if !readable_anyway {
+            assert_eq!(
+                size,
+                Some(FolderSize {
+                    bytes: 300,
+                    partial: true
+                })
+            );
         }
     }
 }

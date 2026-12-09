@@ -45,10 +45,10 @@ use std::time::{Duration, Instant};
 
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
-    DetailsDisplayRow, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle, InterfaceSize,
-    KnownFolder, KnownFolderKind, Location, SavedPaneState, SearchScope, SidebarSection, SizeUnit,
-    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry,
-    sort_entries,
+    DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
+    InterfaceSize, KnownFolder, KnownFolderKind, Location, SavedPaneState, SearchScope,
+    SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo,
+    WindowGeometry, sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -72,7 +72,7 @@ use file_manager_vfs::archive::{
     ExtractClash, compress_to_zip, extract_archive_entries, is_archive_password_error,
     is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
-use file_manager_vfs::folder_size::resolve_folder_sizes;
+use file_manager_vfs::folder_size::{FolderSize, resolve_folder_sizes};
 use file_manager_vfs::search::{SearchOutcome, execute_search};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
@@ -284,7 +284,7 @@ enum BgEvent {
     FolderSizesReady {
         tab_id: Uuid,
         generation: u64,
-        sizes: Vec<(PathBuf, u64)>,
+        sizes: Vec<(PathBuf, FolderSize)>,
     },
     GlobalSearchReady {
         generation: u64,
@@ -497,7 +497,7 @@ pub struct Workspace {
     bulk_rename_subs: Vec<Subscription>,
     pub command_palette: Option<CommandPaletteState>,
     command_palette_subs: Vec<Subscription>,
-    folder_size_cache: HashMap<PathBuf, u64>,
+    folder_size_cache: HashMap<PathBuf, FolderSize>,
     folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,

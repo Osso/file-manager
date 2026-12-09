@@ -394,10 +394,9 @@ fn render_details_entry_row(
     let is_dir = entry.is_dir();
     let modified: SharedString = format_timestamp(entry.modified_secs).into();
     let type_label: SharedString = entry.type_label.clone().into();
-    let size_label: SharedString = match entry.size {
-        Some(bytes) => format_size(bytes, unit).into(),
-        None => "—".into(),
-    };
+    let size_label: SharedString = format_entry_size(&entry, unit)
+        .unwrap_or_else(|| "—".to_string())
+        .into();
     let row_bg = if selected {
         soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
     } else if vis_idx % 2 == 1 {

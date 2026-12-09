@@ -586,29 +586,29 @@ impl Workspace {
         &mut self,
         tab_id: Uuid,
         generation: u64,
-        sizes: Vec<(PathBuf, u64)>,
+        sizes: Vec<(PathBuf, FolderSize)>,
         cx: &mut Context<Self>,
     ) {
         if self.folder_size_cache.len() > 20_000 {
             self.folder_size_cache.clear();
         }
-        for (path, bytes) in &sizes {
+        for (path, size) in &sizes {
             if !self.is_path_under_active_transfer(path) {
-                self.folder_size_cache.insert(path.clone(), *bytes);
+                self.folder_size_cache.insert(path.clone(), *size);
             }
         }
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             let pane = &mut tab.model.pane;
             if pane.load_generation == generation {
-                let size_map: HashMap<&Path, u64> =
-                    sizes.iter().map(|(p, b)| (p.as_path(), *b)).collect();
+                let size_map: HashMap<&Path, FolderSize> =
+                    sizes.iter().map(|(p, s)| (p.as_path(), *s)).collect();
                 let mut changed = false;
                 for entry in &mut pane.entries {
                     if entry.is_dir()
                         && let Some(local) = entry.location.as_local_path()
-                        && let Some(&bytes) = size_map.get(local)
+                        && let Some(&size) = size_map.get(local)
                     {
-                        entry.size = Some(bytes);
+                        set_folder_size(entry, size);
                         changed = true;
                     }
                 }
@@ -757,9 +757,14 @@ impl Workspace {
 
 /// Fills unknown local folder sizes from `cache`. Returns whether any size was filled and the
 /// folders that still need measuring.
+fn set_folder_size(entry: &mut FileEntry, size: FolderSize) {
+    entry.size = Some(size.bytes);
+    entry.flags.set(EntryFlags::SIZE_PARTIAL, size.partial);
+}
+
 fn apply_cached_folder_sizes(
     entries: &mut [FileEntry],
-    cache: &HashMap<PathBuf, u64>,
+    cache: &HashMap<PathBuf, FolderSize>,
 ) -> (bool, Vec<PathBuf>) {
     let mut patched = false;
     let mut uncached = Vec::new();
@@ -772,7 +777,7 @@ fn apply_cached_folder_sizes(
         };
         match cache.get(local) {
             Some(&cached) => {
-                entry.size = Some(cached);
+                set_folder_size(entry, cached);
                 patched = true;
             }
             None => uncached.push(local.to_path_buf()),

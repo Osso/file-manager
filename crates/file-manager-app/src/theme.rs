@@ -3,8 +3,8 @@ use std::rc::Rc;
 use chrono::TimeZone as _;
 
 use file_manager_core::{
-    AccentPreset, AppSettings, ColorOverrides, DriveKind, FileKind, KnownFolderKind, SizeUnit,
-    ThemePreset,
+    AccentPreset, AppSettings, ColorOverrides, DriveKind, FileEntry, FileKind, KnownFolderKind,
+    SizeUnit, ThemePreset,
 };
 use gpui_kit::{
     AnyView, App, Axis, ElementId, Entity, Hsla, MouseButton, SharedString, Window,
@@ -670,6 +670,17 @@ pub fn usage_bar_color(fraction: f32, p: Palette) -> u32 {
     } else {
         p.accent_primary
     }
+}
+
+/// The entry's size as shown in lists, "≥ 1.2 GB" for a folder some of which could not be
+/// read; `None` when no size is known.
+pub fn format_entry_size(entry: &FileEntry, unit: SizeUnit) -> Option<String> {
+    let size = format_size(entry.size?, unit);
+    Some(if entry.is_size_partial() {
+        format!("≥ {size}")
+    } else {
+        size
+    })
 }
 
 pub fn format_size(bytes: u64, unit: SizeUnit) -> String {

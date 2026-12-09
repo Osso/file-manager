@@ -13,6 +13,8 @@ bitflags! {
         const IS_DIR     = 1 << 0;
         const IS_HIDDEN  = 1 << 1;
         const IS_SYMLINK = 1 << 2;
+        /// The folder size is a lower bound: some subfolders could not be read.
+        const SIZE_PARTIAL = 1 << 3;
     }
 }
 
@@ -60,6 +62,11 @@ impl FileEntry {
     #[inline]
     pub fn is_symlink(&self) -> bool {
         self.flags.contains(EntryFlags::IS_SYMLINK)
+    }
+
+    #[inline]
+    pub fn is_size_partial(&self) -> bool {
+        self.flags.contains(EntryFlags::SIZE_PARTIAL)
     }
 }
 

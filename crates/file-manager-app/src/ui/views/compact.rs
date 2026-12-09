@@ -98,11 +98,7 @@ fn render_compact_rows(
             let entry = model.visible_entry(vis_idx)?.clone();
             let selected = model.selection.contains(vis_idx);
             let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
-            let size: SharedString = entry
-                .size
-                .map(|b| format_size(b, unit))
-                .unwrap_or_default()
-                .into();
+            let size: SharedString = format_entry_size(&entry, unit).unwrap_or_default().into();
 
             let row = h_flex()
                 .id(("cmp-row", vis_idx))

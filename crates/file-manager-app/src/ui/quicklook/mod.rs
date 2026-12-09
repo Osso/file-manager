@@ -21,7 +21,9 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{Palette, file_kind_visual, format_size, format_timestamp, soft_tint, solid};
+use crate::theme::{
+    Palette, file_kind_visual, format_entry_size, format_size, format_timestamp, soft_tint, solid,
+};
 use crate::ui::workspace::{VideoPlaybackState, Workspace};
 
 mod payloads;
