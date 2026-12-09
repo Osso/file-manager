@@ -262,11 +262,11 @@ pub fn start_single_instance_server(
                 }
             }
         })
-        .ok();
+        .expect("failed to spawn single-instance listener thread");
 
     SingleInstanceGuard {
         stop_flag,
-        thread,
+        thread: Some(thread),
         socket_path: Some(sock_path),
     }
 }

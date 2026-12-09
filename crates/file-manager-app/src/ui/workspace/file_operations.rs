@@ -344,7 +344,7 @@ impl Workspace {
                 let res = list_trash_items();
                 let _ = tx.unbounded_send(BgEvent::TrashLoaded(res));
             })
-            .ok();
+            .expect("failed to spawn file-manager-trash-list thread");
         cx.notify();
     }
 
@@ -356,7 +356,7 @@ impl Workspace {
                 let result = restore_trash_items(&[id]).map(|_| format!("Restored \"{name}\""));
                 let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
             })
-            .ok();
+            .expect("failed to spawn file-manager-trash-restore thread");
         cx.notify();
     }
 
@@ -369,7 +369,7 @@ impl Workspace {
                     restore_all_trash_items().map(|n| format!("Restored {n} item(s) from Trash"));
                 let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
             })
-            .ok();
+            .expect("failed to spawn file-manager-trash-restore-all thread");
         cx.notify();
     }
 
@@ -382,7 +382,7 @@ impl Workspace {
                     purge_trash_items(&[id]).map(|_| format!("Permanently deleted \"{name}\""));
                 let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
             })
-            .ok();
+            .expect("failed to spawn file-manager-trash-purge thread");
         cx.notify();
     }
 
@@ -405,7 +405,7 @@ impl Workspace {
                 .map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
                 let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
             })
-            .ok();
+            .expect("failed to spawn file-manager-trash-empty thread");
         cx.notify();
     }
 }

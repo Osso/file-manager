@@ -782,5 +782,5 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
             let locked_luks = list_locked_luks_volumes();
             let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
         })
-        .ok();
+        .expect("failed to spawn file-manager-startup-probe thread");
 }

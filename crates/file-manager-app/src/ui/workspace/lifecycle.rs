@@ -12,7 +12,7 @@ impl Workspace {
                 let locked_luks = list_locked_luks_volumes();
                 let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
             })
-            .ok();
+            .expect("failed to spawn file-manager-vol-refresh thread");
     }
 
     /// Saves the session and quits the application.

@@ -50,7 +50,7 @@ impl ShellWorker {
     /// Spawns the worker thread.
     pub fn spawn() -> Self {
         let (tx, rx) = channel::<ShellJob>();
-        let _ = thread::Builder::new()
+        thread::Builder::new()
             .name("file-manager-shell-worker".to_string())
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
@@ -74,7 +74,8 @@ impl ShellWorker {
                         )),
                     }
                 }
-            });
+            })
+            .expect("failed to spawn shell worker thread");
 
         Self { tx }
     }
