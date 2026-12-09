@@ -197,10 +197,25 @@ impl AppSession {
         AppSettings::config_dir().join("session.json")
     }
 
-    /// Loads and sanitizes the persisted workspace session if present and valid.
+    /// Loads and sanitizes the persisted workspace session if present and valid. A session file
+    /// that exists but cannot be read or parsed is reported on stderr.
     pub fn load() -> Option<Self> {
-        let raw = std::fs::read_to_string(Self::session_path()).ok()?;
-        let parsed: Self = serde_json::from_str(&raw).ok()?;
+        let path = Self::session_path();
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => {
+                eprintln!("Cannot read {}: {e}", path.display());
+                return None;
+            }
+        };
+        let parsed: Self = match serde_json::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                eprintln!("Ignoring invalid {}: {e}", path.display());
+                return None;
+            }
+        };
         let clean = parsed.sanitize();
         if clean.tabs.is_empty() && clean.window.is_none() {
             None

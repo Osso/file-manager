@@ -271,17 +271,20 @@ pub fn read_archive_entry_bytes(
             let mut zip = zip::ZipArchive::new(file)
                 .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
             let pw = cached_archive_password(archive_path);
-            let found = (0..zip.len()).find_map(|i| {
-                let raw = zip.by_index_raw(i).ok()?;
-                (normalize_archive_inner(raw.name()) == target).then(|| (i, raw.is_dir()))
-            });
-            let i = match found {
-                Some((_, true)) => {
-                    return Err("Selected archive entry is a directory.".to_string());
+            let mut found = None;
+            for i in 0..zip.len() {
+                let raw = zip
+                    .by_index_raw(i)
+                    .map_err(|e| format_zip_error(archive_path, e))?;
+                if normalize_archive_inner(raw.name()) == target {
+                    if raw.is_dir() {
+                        return Err("Selected archive entry is a directory.".to_string());
+                    }
+                    found = Some(i);
+                    break;
                 }
-                Some((i, false)) => i,
-                None => return Err(format!("Entry \"{target}\" not found in ZIP archive.")),
-            };
+            }
+            let i = found.ok_or_else(|| format!("Entry \"{target}\" not found in ZIP archive."))?;
             let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
             read_bounded(&mut entry, max_bytes)
         }
@@ -517,9 +520,7 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
         zip::ZipArchive::new(file).map_err(|e| format!("Failed parsing ZIP archive: {e}"))?;
     let mut out = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
-        let Ok(entry) = zip.by_index_raw(i) else {
-            continue;
-        };
+        let entry = zip.by_index_raw(i).map_err(|e| format_zip_error(path, e))?;
         let raw = zip_raw_entry(&entry);
         if !raw.inner_path.is_empty() {
             out.push(raw);
@@ -556,10 +557,9 @@ fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> 
         .entries()
         .map_err(|e| format!("Failed parsing TAR archive: {e}"))?;
     let mut out = Vec::new();
-    for item in entries.flatten() {
-        let Ok(raw) = tar_raw_entry(&item) else {
-            continue;
-        };
+    for item in entries {
+        let item = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
+        let raw = tar_raw_entry(&item)?;
         if !raw.inner_path.is_empty() {
             out.push(raw);
         }
@@ -820,6 +820,29 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(err, "Extraction cancelled.");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_tar_header_is_an_error_not_a_shorter_listing() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_bad_tar_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        for name in ["a.txt", "b.txt"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(3);
+            header.set_cksum();
+            builder.append_data(&mut header, name, &b"abc"[..]).unwrap();
+        }
+        let mut bytes = builder.into_inner().unwrap();
+        // The second header starts after a.txt's header and its padded data block.
+        bytes[1024] = b'X';
+        let archive = root.join("bad.tar");
+        std::fs::write(&archive, &bytes).unwrap();
+
+        let err = list_archive_dir(&archive, "").unwrap_err();
+        assert!(err.contains("checksum"), "{err}");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
