@@ -177,13 +177,28 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Tracks rubber-band drag motion and Details column resize drag.
+    /// Routes pointer motion to the active drag: video volume or scrub, Details column resize,
+    /// or rubber-band selection.
     pub(super) fn handle_mouse_move(
         &mut self,
         ev: &MouseMoveEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.track_video_drag(ev, cx) {
+            return;
+        }
+        if self.column_resize.is_some() {
+            self.track_column_resize(ev, cx);
+            return;
+        }
+        if self.marquee.is_some() {
+            self.track_marquee(ev, cx);
+        }
+    }
+
+    /// Updates a video volume or scrub drag; returns `false` when neither is in progress.
+    fn track_video_drag(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         if self
             .video_playback
             .as_ref()
@@ -195,10 +210,10 @@ impl Workspace {
                 }
                 let _ = self.settings.save();
                 cx.notify();
-                return;
+                return true;
             }
             self.video_set_volume_from_position(ev.position.x, false, cx);
-            return;
+            return true;
         }
 
         if self.video_playback.as_ref().is_some_and(|v| v.scrubbing) {
@@ -207,37 +222,41 @@ impl Workspace {
                     video.scrubbing = false;
                 }
                 cx.notify();
-                return;
+                return true;
             }
             self.video_seek_to_position(ev.position.x, false, cx);
-            return;
+            return true;
         }
+        false
+    }
 
-        if let Some(resize) = self.column_resize.clone() {
-            if !ev.dragging() {
-                self.finish_column_resize(cx);
-                return;
-            }
-            let curr_x: f32 = ev.position.x.into();
-            let dx = curr_x - resize.start_x;
-            if !resize.moved && dx.abs() < 1.0 {
-                return;
-            }
-            if let Some(state) = self.column_resize.as_mut() {
-                state.moved = true;
-            }
-            let (next_name, next_mod, next_type, next_size) =
-                compute_column_resize_drag(&resize, dx);
-            self.settings.details_col_name = next_name;
-            self.settings.details_col_modified = next_mod;
-            self.settings.details_col_type = next_type;
-            self.settings.details_col_size = next_size;
-            cx.notify();
+    /// Applies a Details column divider drag, finishing it when the button is released.
+    fn track_column_resize(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(resize) = self.column_resize.clone() else {
+            return;
+        };
+        if !ev.dragging() {
+            self.finish_column_resize(cx);
             return;
         }
-        if self.marquee.is_none() {
+        let curr_x: f32 = ev.position.x.into();
+        let dx = curr_x - resize.start_x;
+        if !resize.moved && dx.abs() < 1.0 {
             return;
         }
+        if let Some(state) = self.column_resize.as_mut() {
+            state.moved = true;
+        }
+        let (next_name, next_mod, next_type, next_size) = compute_column_resize_drag(&resize, dx);
+        self.settings.details_col_name = next_name;
+        self.settings.details_col_modified = next_mod;
+        self.settings.details_col_type = next_type;
+        self.settings.details_col_size = next_size;
+        cx.notify();
+    }
+
+    /// Extends the rubber-band selection to the pointer, auto-scrolling past the list edges.
+    fn track_marquee(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
         if !ev.dragging() {
             self.finish_marquee_selection(cx);
             return;
@@ -314,30 +333,21 @@ impl Workspace {
             ViewMode::Compact | ViewMode::Columns => total,
         };
         let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
-        if curr_y < bounds_y && scroll_y < 0.0 {
-            scroll_y = (scroll_y + 18.0).min(0.0);
-            let off = tab.ui.scroll_handle.0.borrow().base_handle.offset();
-            tab.ui
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .set_offset(Point {
-                    x: off.x,
-                    y: px(scroll_y),
-                });
+        let scrolled = if curr_y < bounds_y && scroll_y < 0.0 {
+            Some((scroll_y + 18.0).min(0.0))
         } else if curr_y > bounds_y + bounds_h && -scroll_y < max_scroll {
-            scroll_y = (scroll_y - 18.0).max(-max_scroll);
-            let off = tab.ui.scroll_handle.0.borrow().base_handle.offset();
-            tab.ui
-                .scroll_handle
-                .0
-                .borrow()
-                .base_handle
-                .set_offset(Point {
-                    x: off.x,
-                    y: px(scroll_y),
-                });
+            Some((scroll_y - 18.0).max(-max_scroll))
+        } else {
+            None
+        };
+        if let Some(next) = scrolled {
+            scroll_y = next;
+            let handle = &tab.ui.scroll_handle.0.borrow().base_handle;
+            let off = handle.offset();
+            handle.set_offset(Point {
+                x: off.x,
+                y: px(scroll_y),
+            });
         }
 
         let start_local_x = origin_x - bounds_x;
