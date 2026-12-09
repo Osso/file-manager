@@ -11,7 +11,11 @@ chrono.workspace = true
 flate2.workspace = true
 rayon.workspace = true
 regex.workspace = true
-sevenz-rust.workspace = true
+sevenz-rust2.workspace = true
 tar.workspace = true
 file-manager-core = { path = "../file-manager-core" }
 zip.workspace = true
+
+[dev-dependencies]
+# Writes 7z fixtures in tests.
+sevenz-rust2 = { workspace = true, features = ["compress"] }

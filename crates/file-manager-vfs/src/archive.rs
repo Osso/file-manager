@@ -120,12 +120,12 @@ fn format_zip_error(archive_path: &Path, err: zip::result::ZipError) -> String {
     }
 }
 
-fn format_sevenz_error(archive_path: &Path, err: sevenz_rust::Error) -> String {
+fn format_sevenz_error(archive_path: &Path, err: sevenz_rust2::Error) -> String {
     let text = err.to_string();
     let lower = text.to_ascii_lowercase();
     if matches!(
         err,
-        sevenz_rust::Error::PasswordRequired | sevenz_rust::Error::MaybeBadPassword(_)
+        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_)
     ) || lower.contains("password")
         || lower.contains("encrypted")
         || lower.contains("decrypt")
@@ -317,8 +317,8 @@ pub fn read_archive_entry_bytes(
             reader
                 .for_each_entries(|entry, r| {
                     if !entry.is_directory() && normalize_archive_inner(entry.name()) == target {
-                        let (bytes, trunc) =
-                            read_bounded(r, max_bytes).map_err(sevenz_rust::Error::other)?;
+                        let (bytes, trunc) = read_bounded(r, max_bytes)
+                            .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
                         found = Some((bytes, trunc));
                         return Ok(false);
                     }
@@ -395,7 +395,7 @@ pub fn extract_archive_entries(
                     if let Some(rel_out) = match_extract_relative(&raw.inner_path, &filters) {
                         extraction
                             .write(&raw, &rel_out, r)
-                            .map_err(sevenz_rust::Error::other)?;
+                            .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
                     }
                     Ok(true)
                 })
@@ -681,10 +681,10 @@ fn index_sevenz(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     Ok(out)
 }
 
-fn sevenz_raw_entry(entry: &sevenz_rust::SevenZArchiveEntry) -> ArchiveRawEntry {
+fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
     let modified_secs = if entry.has_last_modified_date {
         // Windows FILETIME: 100 ns ticks since 1601-01-01.
-        let ticks = entry.last_modified_date().to_raw();
+        let ticks = u64::from(entry.last_modified_date());
         ((ticks / 10_000_000) as i64).saturating_sub(11_644_473_600)
     } else {
         0
@@ -863,11 +863,11 @@ impl Extraction<'_, '_> {
 }
 
 /// Opens a 7z archive with the cached password for it, if any.
-fn open_sevenz(path: &Path) -> Result<sevenz_rust::SevenZReader<File>, String> {
+fn open_sevenz(path: &Path) -> Result<sevenz_rust2::ArchiveReader<File>, String> {
     let pw = cached_archive_password(path)
-        .map(|s| sevenz_rust::Password::from(s.as_str()))
-        .unwrap_or_else(sevenz_rust::Password::empty);
-    sevenz_rust::SevenZReader::open(path, pw).map_err(|e| format_sevenz_error(path, e))
+        .map(|s| sevenz_rust2::Password::from(s.as_str()))
+        .unwrap_or_else(sevenz_rust2::Password::empty);
+    sevenz_rust2::ArchiveReader::open(path, pw).map_err(|e| format_sevenz_error(path, e))
 }
 
 fn read_bounded<R: Read + ?Sized>(
@@ -1166,6 +1166,88 @@ mod tests {
         let entry = zip.by_name("tools/run.sh").unwrap();
         assert_eq!(entry.unix_mode().map(|m| m & 0o777), Some(0o755));
         drop(entry);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn sevenz_archives_list_read_and_extract_files_folders_and_links() {
+        use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+        let root = std::env::temp_dir().join(format!("file_manager_7z_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("bundle.7z");
+        let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        writer
+            .push_archive_entry::<&[u8]>(ArchiveEntry::new_directory("docs"), None)
+            .unwrap();
+        writer
+            .push_archive_entry(
+                ArchiveEntry::new_file("docs/notes.txt"),
+                Some(&b"seven zip"[..]),
+            )
+            .unwrap();
+        // p7zip stores a link as its target text with the Unix mode in the high 16 bits.
+        let mut link = ArchiveEntry::new_file("docs/latest.txt");
+        link.has_windows_attributes = true;
+        link.windows_attributes = (0o120_777 << 16) | 0x8000;
+        writer
+            .push_archive_entry(link, Some(&b"notes.txt"[..]))
+            .unwrap();
+        writer.finish().unwrap();
+
+        let top = list_archive_dir(&path, "").unwrap();
+        assert_eq!(
+            (top.len(), top[0].name.as_str(), top[0].is_dir()),
+            (1, "docs", true)
+        );
+        let (bytes, _) = read_archive_entry_bytes(&path, "docs/notes.txt", 1024).unwrap();
+        assert_eq!(bytes, b"seven zip");
+
+        let out = root.join("out");
+        assert_eq!(
+            extract_archive_entries(&path, &[], &out, &mut no_clash).unwrap(),
+            2
+        );
+        assert_eq!(
+            std::fs::read_link(out.join("docs/latest.txt")).unwrap(),
+            PathBuf::from("notes.txt")
+        );
+        assert_eq!(
+            std::fs::read(out.join("docs/latest.txt")).unwrap(),
+            b"seven zip"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
+        use sevenz_rust2::encoder_options::AesEncoderOptions;
+        use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod, Password};
+        let root = std::env::temp_dir().join(format!("file_manager_7z_aes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("secret.7z");
+        let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        writer.set_content_methods(vec![
+            AesEncoderOptions::new(Password::from("hunter2")).into(),
+            EncoderMethod::LZMA2.into(),
+        ]);
+        writer
+            .push_archive_entry(
+                ArchiveEntry::new_file("secret.txt"),
+                Some(&b"top secret"[..]),
+            )
+            .unwrap();
+        writer.finish().unwrap();
+
+        let missing = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap_err();
+        assert!(is_archive_password_error(&missing), "{missing}");
+        set_archive_password(&path, "wrong".to_string());
+        let wrong = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap_err();
+        assert!(is_archive_password_error(&wrong), "{wrong}");
+        set_archive_password(&path, "hunter2".to_string());
+        let (bytes, _) = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap();
+        assert_eq!(bytes, b"top secret");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
