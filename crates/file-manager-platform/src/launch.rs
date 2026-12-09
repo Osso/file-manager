@@ -80,133 +80,34 @@ pub fn open_item(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Opens the native Windows "Open with -> Choose another app" dialog for `path`, enabling both
-/// **Always** (change default app for extension) and **Just once**.
-///
-/// Invokes the canonical `"openas"` Shell context verb via `ShellExecuteExW(SEE_MASK_INVOKEIDLIST)`
-/// — the exact path used by Windows Explorer's *"Choose another app"* — and falls back to
-/// `SHOpenWithDialog(OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC)` if needed.
-pub fn open_with_dialog(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
-        use windows::Win32::UI::Shell::{
-            OAIF_ALLOW_REGISTRATION, OAIF_EXEC, OAIF_REGISTER_EXT, OPENASINFO, SHOpenWithDialog,
-        };
-        use windows_core::{HSTRING, PCWSTR};
-        use windows_sys::Win32::Foundation::GetLastError;
-        use windows_sys::Win32::UI::Shell::{
-            SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW,
-        };
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-        let raw = path.to_string_lossy();
-        let clean = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
-            format!(r"\\{unc}")
-        } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
-            rest.to_string()
-        } else {
-            raw.into_owned()
-        };
-
-        // 1. Primary path: canonical Shell `"openas"` verb (`SEE_MASK_INVOKEIDLIST`), identical to
-        //    Windows Explorer's "Open with -> Choose another app" (shows Always & Just once).
-        let verb: Vec<u16> = "openas\0".encode_utf16().collect();
-        let file: Vec<u16> = std::ffi::OsStr::new(&clean)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-        sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        sei.fMask = SEE_MASK_INVOKEIDLIST;
-        sei.lpVerb = verb.as_ptr();
-        sei.lpFile = file.as_ptr();
-        sei.nShow = SW_SHOWNORMAL;
-
-        if unsafe { ShellExecuteExW(&mut sei) } != 0 {
-            return Ok(());
-        }
-        let err_code = unsafe { GetLastError() };
-        if err_code == ERROR_CANCELLED.0 {
-            return Ok(());
-        }
-
-        // 2. Fallback: direct `SHOpenWithDialog` with `OAIF_REGISTER_EXT` enabled.
-        let wide_path = HSTRING::from(clean);
-        let info = OPENASINFO {
-            pcszFile: PCWSTR(wide_path.as_ptr()),
-            pcszClass: PCWSTR::null(),
-            oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_EXEC,
-        };
-
-        match unsafe { SHOpenWithDialog(HWND::default(), &info) } {
-            Ok(()) => Ok(()),
-            Err(err) if err.code() == ERROR_CANCELLED.to_hresult() => Ok(()),
-            Err(err) => Err(format!(
-                "Failed to show Windows 'Open With' dialog for \"{}\": {err}",
-                path.display()
-            )),
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        open_item(path)
-    }
-}
-
-/// Reveals `path` inside the original Windows Explorer (`explorer.exe`).
-pub fn reveal_in_windows_explorer(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        let path_str = path.to_string_lossy();
-        let arg = if path.is_dir() {
-            format!("\"{path_str}\"")
-        } else {
-            format!("/select,\"{path_str}\"")
-        };
-        Command::new("explorer.exe")
-            .raw_arg(arg)
+/// Reveals `path` in the desktop's file manager (`org.freedesktop.FileManager1.ShowItems`),
+/// falling back to opening the containing folder.
+pub fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    if path.is_file() {
+        let uri = format!("file://{}", path.to_string_lossy());
+        let dbus_ok = Command::new("dbus-send")
+            .args([
+                "--session",
+                "--dest=org.freedesktop.FileManager1",
+                "--type=method_call",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1.ShowItems",
+                &format!("array:string:{uri}"),
+                "string:",
+            ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Failed to launch Windows Explorer: {e}"))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if path.is_file() {
-            let uri = format!("file://{}", path.to_string_lossy());
-            let dbus_ok = Command::new("dbus-send")
-                .args([
-                    "--session",
-                    "--dest=org.freedesktop.FileManager1",
-                    "--type=method_call",
-                    "/org/freedesktop/FileManager1",
-                    "org.freedesktop.FileManager1.ShowItems",
-                    &format!("array:string:{uri}"),
-                    "string:",
-                ])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success());
-            if dbus_ok {
-                return Ok(());
-            }
-            if let Some(parent) = path.parent() {
-                return open_item(parent);
-            }
+            .status()
+            .is_ok_and(|s| s.success());
+        if dbus_ok {
+            return Ok(());
         }
-        open_item(path)
+        if let Some(parent) = path.parent() {
+            return open_item(parent);
+        }
     }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
-    {
-        open_item(path)
-    }
+    open_item(path)
 }
 
 /// Normalizes a filesystem directory path for passing to external Windows terminals (`wt.exe`,
@@ -599,44 +500,6 @@ pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
         ));
     }
     std::fs::hard_link(target, link_path).map_err(|e| format!("Failed creating hardlink: {e}"))
-}
-
-/// Opens the native Windows Properties dialog for `path`.
-pub fn show_properties_dialog(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::UI::Shell::{
-            SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, ShellExecuteExW,
-        };
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW;
-
-        let verb: Vec<u16> = "properties\0".encode_utf16().collect();
-        let file: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-
-        let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-        sei.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        sei.fMask = SEE_MASK_INVOKEIDLIST;
-        sei.lpVerb = verb.as_ptr();
-        sei.lpFile = file.as_ptr();
-        sei.nShow = SW_SHOW;
-
-        let ok = unsafe { ShellExecuteExW(&mut sei) };
-        if ok == 0 {
-            Err("Failed to open Windows Properties dialog.".to_string())
-        } else {
-            Ok(())
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = path;
-        Err("Properties dialog is only supported on Windows.".to_string())
-    }
 }
 
 /// Moves one or more files/folders to the OS Recycle Bin / Trash.

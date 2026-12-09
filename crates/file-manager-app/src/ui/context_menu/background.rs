@@ -138,28 +138,5 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             });
         }
     }
-    if cfg!(target_os = "windows") {
-        rows.push(MenuRow::Separator);
-        rows.push(MenuRow::Item {
-            id: "ctx-bg-win-menu",
-            label: "Show Windows Menu".into(),
-            shortcut: Some(if ws.settings.native_context_menu_default {
-                "Right Click"
-            } else {
-                "Shift+RClick"
-            }),
-            icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
-            danger: false,
-            action: MenuAction::ShowWindowsBgMenu(directory.clone()),
-        });
-        rows.push(MenuRow::Item {
-            id: "ctx-bg-props",
-            label: "Folder Properties".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::ShowProperties(directory.clone()),
-        });
-    }
     rows
 }

@@ -144,50 +144,16 @@ fn append_custom_script_rows(
     }
 }
 
-fn append_native_menu_rows(
-    rows: &mut Vec<MenuRow>,
-    ws: &Workspace,
-    path_buf: PathBuf,
-    selected_paths: Vec<PathBuf>,
-) {
+fn append_reveal_row(rows: &mut Vec<MenuRow>, path_buf: PathBuf) {
     rows.push(MenuRow::Separator);
-    if cfg!(target_os = "windows") {
-        rows.push(MenuRow::Item {
-            id: "ctx-win-shell-menu",
-            label: "Show Windows Menu".into(),
-            shortcut: Some(if ws.settings.native_context_menu_default {
-                "Right Click"
-            } else {
-                "Shift+RClick"
-            }),
-            icon: MenuIcon::Lucide(LucideIcon::ExternalLink),
-            danger: false,
-            action: MenuAction::ShowWindowsMenu(selected_paths),
-        });
-    }
     rows.push(MenuRow::Item {
-        id: "ctx-win-explorer",
-        label: if cfg!(target_os = "windows") {
-            "Reveal in Windows Explorer"
-        } else {
-            "Reveal in File Manager"
-        }
-        .into(),
+        id: "ctx-reveal",
+        label: "Reveal in File Manager".into(),
         shortcut: None,
         icon: MenuIcon::Lucide(LucideIcon::Folder),
         danger: false,
-        action: MenuAction::RevealInWindowsExplorer(path_buf.clone()),
+        action: MenuAction::RevealInFileManager(path_buf),
     });
-    if cfg!(target_os = "windows") {
-        rows.push(MenuRow::Item {
-            id: "ctx-props",
-            label: "Properties".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::ShowProperties(path_buf),
-        });
-    }
 }
 
 fn append_delete_rows(rows: &mut Vec<MenuRow>) {
@@ -385,6 +351,6 @@ fn append_local_entry_rows(
 
     append_file_tool_rows(rows, &path_buf, is_dir);
     append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
-    append_native_menu_rows(rows, ws, path_buf, selected_paths);
+    append_reveal_row(rows, path_buf);
     append_delete_rows(rows);
 }

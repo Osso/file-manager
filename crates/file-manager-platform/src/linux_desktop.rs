@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use crate::com_shell::{RawBgraImage, SystemIconRequest};
+use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 
 type ThemePathCache = HashMap<(String, String, i32), Option<PathBuf>>;
 

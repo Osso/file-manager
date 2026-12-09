@@ -25,16 +25,6 @@ impl Workspace {
 
         self.sync_preview_for_selection(cx);
 
-        // By default Shift + Right Click invokes the native Windows Shell menu directly.
-        // When `native_context_menu_default` is enabled, Right Click and Shift + Right Click swap.
-        if ev.modifiers.shift ^ self.settings.native_context_menu_default {
-            let paths = self.selected_local_paths();
-            if !paths.is_empty() {
-                self.show_native_windows_menu(paths, cx);
-                return;
-            }
-        }
-
         if let Some(entry) = entry_opt {
             self.open_context_menu(ev.position, ContextMenuTarget::Entry { entry }, cx);
         }
@@ -44,11 +34,6 @@ impl Workspace {
         let loc_opt = self.active_tab().map(|t| t.model.pane.location.clone());
         match loc_opt {
             Some(Location::Local(directory)) => {
-                if ev.modifiers.shift ^ self.settings.native_context_menu_default {
-                    self.context_menu = None;
-                    self.show_native_windows_bg_menu(directory, cx);
-                    return;
-                }
                 self.open_context_menu(
                     ev.position,
                     ContextMenuTarget::PaneBackground { directory },
@@ -73,27 +58,6 @@ impl Workspace {
         if self.context_menu.take().is_some() {
             cx.notify();
         }
-    }
-
-    pub fn show_native_windows_menu(&mut self, paths: Vec<PathBuf>, _cx: &mut Context<Self>) {
-        if paths.is_empty() {
-            return;
-        }
-        let (x, y) = cursor_screen_pos();
-        let tx = self.bg_tx.clone();
-        self.shell_worker
-            .show_native_context_menu(paths, x, y, move |res| {
-                let _ = tx.unbounded_send(BgEvent::NativeShellMenuDone(res));
-            });
-    }
-
-    pub fn show_native_windows_bg_menu(&mut self, directory: PathBuf, _cx: &mut Context<Self>) {
-        let (x, y) = cursor_screen_pos();
-        let tx = self.bg_tx.clone();
-        self.shell_worker
-            .show_native_background_context_menu(directory, x, y, move |res| {
-                let _ = tx.unbounded_send(BgEvent::NativeShellMenuDone(res));
-            });
     }
 
     pub fn open_terminal_at(&mut self, path: &Path, _cx: &mut Context<Self>) {
@@ -130,31 +94,20 @@ impl Workspace {
         });
     }
 
-    pub fn reveal_in_windows_explorer(&mut self, path: &Path, _cx: &mut Context<Self>) {
+    pub fn reveal_in_file_manager(&mut self, path: &Path, _cx: &mut Context<Self>) {
         let path_owned = path.to_path_buf();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                reveal_in_windows_explorer(&path_owned).map(|()| None)
+                reveal_in_file_manager(&path_owned).map(|()| None)
             })
             .await
-            .unwrap_or_else(|e| Err(format!("Failed launching Windows Explorer: {e}")));
+            .unwrap_or_else(|e| Err(format!("Failed revealing in the file manager: {e}")));
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result,
                 refresh: false,
             });
         });
-    }
-
-    pub fn show_properties_for(&mut self, path: &Path, _cx: &mut Context<Self>) {
-        let tx = self.bg_tx.clone();
-        self.shell_worker
-            .show_properties(path.to_path_buf(), move |res| {
-                let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                    result: res.map(|()| None),
-                    refresh: false,
-                });
-            });
     }
 
     pub fn open_item_local(&self, path: PathBuf) {
@@ -171,28 +124,18 @@ impl Workspace {
     }
 
     pub fn open_with_for(&mut self, path: &Path, _cx: &mut Context<Self>) {
-        if cfg!(target_os = "linux") {
-            let path_owned = path.to_path_buf();
-            let tx = self.bg_tx.clone();
-            tokio_runtime().spawn(async move {
-                let apps = tokio::task::spawn_blocking({
-                    let p = path_owned.clone();
-                    move || list_open_with_apps(&p)
-                })
-                .await
-                .unwrap_or_default();
-                let _ = tx.unbounded_send(BgEvent::OpenWithAppsLoaded {
-                    path: path_owned,
-                    apps,
-                });
-            });
-            return;
-        }
+        let path_owned = path.to_path_buf();
         let tx = self.bg_tx.clone();
-        self.shell_worker.open_with(path.to_path_buf(), move |res| {
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                result: res.map(|()| None),
-                refresh: false,
+        tokio_runtime().spawn(async move {
+            let apps = tokio::task::spawn_blocking({
+                let p = path_owned.clone();
+                move || list_open_with_apps(&p)
+            })
+            .await
+            .unwrap_or_default();
+            let _ = tx.unbounded_send(BgEvent::OpenWithAppsLoaded {
+                path: path_owned,
+                apps,
             });
         });
     }

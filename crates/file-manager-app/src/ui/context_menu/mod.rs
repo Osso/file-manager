@@ -66,7 +66,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     shortcut: None,
                     icon: MenuIcon::Lucide(LucideIcon::FolderOpen),
                     danger: false,
-                    action: MenuAction::DiskRevealInExplorer(*node_id),
+                    action: MenuAction::DiskRevealInFileManager(*node_id),
                 });
                 if !*is_dir {
                     rows.push(MenuRow::Item {
@@ -148,28 +148,13 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
                     action: MenuAction::OpenTerminal(term_dir),
                 });
                 rows.push(MenuRow::Item {
-                    id: "ctx-da-win-explorer",
-                    label: if cfg!(target_os = "windows") {
-                        "Reveal in Windows Explorer"
-                    } else {
-                        "Reveal in File Manager"
-                    }
-                    .into(),
+                    id: "ctx-da-reveal",
+                    label: "Reveal in File Manager".into(),
                     shortcut: None,
                     icon: MenuIcon::Lucide(LucideIcon::Folder),
                     danger: false,
-                    action: MenuAction::RevealInWindowsExplorer(local_path.clone()),
+                    action: MenuAction::RevealInFileManager(local_path.clone()),
                 });
-                if cfg!(target_os = "windows") {
-                    rows.push(MenuRow::Item {
-                        id: "ctx-da-props",
-                        label: "Properties".into(),
-                        shortcut: None,
-                        icon: MenuIcon::Lucide(LucideIcon::Settings),
-                        danger: false,
-                        action: MenuAction::ShowProperties(local_path.clone()),
-                    });
-                }
             }
             if *can_delete {
                 if !rows.is_empty() {

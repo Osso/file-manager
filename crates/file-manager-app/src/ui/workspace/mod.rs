@@ -60,16 +60,15 @@ use file_manager_ops::{
 use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
     LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry, VideoNotify,
-    VideoPlayerHandle, VideoStartOptions, create_hardlink, create_symlink, cursor_screen_pos,
+    VideoPlayerHandle, VideoStartOptions, create_hardlink, create_symlink,
     delete_permanently_batch, discover_directory_scripts, elevated_new_item, elevated_rename_item,
     empty_trash, get_clipboard_files, install_native_drop_target, is_access_denied_message,
     is_elevated, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
     list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes,
     list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
     pick_folder_dialog, purge_trash_items, restore_all_trash_items, restore_trash_items,
-    reveal_in_windows_explorer, run_custom_script, set_clipboard_files, set_linux_icon_theme,
+    reveal_in_file_manager, run_custom_script, set_clipboard_files, set_linux_icon_theme,
     spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
-    watch_file_associations,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
@@ -255,7 +254,6 @@ enum BgEvent {
         key: SystemIconKey,
         image: Option<Arc<RenderImage>>,
     },
-    FileAssociationsChanged,
     PreviewReady {
         generation: u64,
         location: Location,
@@ -276,7 +274,6 @@ enum BgEvent {
         retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
     },
     Transfer(TransferEvent),
-    NativeShellMenuDone(Result<(), String>),
     ShellOpFinished {
         result: Result<Option<String>, String>,
         refresh: bool,
@@ -758,10 +755,6 @@ impl Workspace {
             });
         }
 
-        let assoc_tx = ws.bg_tx.clone();
-        watch_file_associations(move || {
-            let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
-        });
         ws.focus_initial_target(window, cx);
         ws
     }

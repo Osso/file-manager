@@ -65,16 +65,14 @@ impl Workspace {
         None
     }
 
-    /// Invalidates all cached Windows system icons (and icon-fallback Grid thumbnails) and
-    /// refreshes the process Shell icon list so default-app association changes (e.g.
-    /// "Open With -> Always") appear live without restart.
+    /// Invalidates all cached system icons (and icon-fallback Grid thumbnails) so icon-theme
+    /// changes appear on refresh without restart.
     pub fn invalidate_system_icons(&mut self, cx: &mut Context<Self>) {
         self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
         self.stale_gpu_images
             .extend(self.system_icons.clear_and_drain_images());
         self.stale_gpu_images
             .extend(self.thumbnails.clear_icon_fallbacks_and_drain_images());
-        self.shell_worker.refresh_icon_cache();
         cx.notify();
     }
 }

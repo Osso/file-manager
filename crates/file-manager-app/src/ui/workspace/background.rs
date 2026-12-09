@@ -113,9 +113,6 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            BgEvent::FileAssociationsChanged => {
-                self.invalidate_system_icons(cx);
-            }
             BgEvent::PreviewReady {
                 generation,
                 location,
@@ -135,13 +132,6 @@ impl Workspace {
                 retry_extract,
             } => self.apply_archive_result(result, retry_extract, window, cx),
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
-            BgEvent::NativeShellMenuDone(res) => {
-                if let Err(err) = res {
-                    self.show_toast(err, ToastKind::Error, window, cx);
-                } else {
-                    self.refresh_visible_panes(cx);
-                }
-            }
             BgEvent::ShellOpFinished { result, refresh } => {
                 if refresh {
                     self.refresh_pane(window, cx);

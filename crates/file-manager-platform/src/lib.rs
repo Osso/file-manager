@@ -1,7 +1,6 @@
-//! Platform abstraction and native Windows integration for File Manager.
+//! Linux desktop integration for File Manager.
 
 pub mod clipboard;
-pub mod com_shell;
 pub mod dialogs;
 pub mod elevated_fs;
 pub mod elevation;
@@ -11,6 +10,7 @@ pub mod ole_drag;
 pub mod ole_drop;
 pub mod pdf_render;
 pub mod scripts;
+pub mod shell_worker;
 pub mod single_instance;
 pub mod theme_detect;
 pub mod trash_bin;
@@ -19,9 +19,6 @@ pub mod volumes;
 pub mod watcher;
 
 pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
-pub use com_shell::{
-    RawBgraImage, ShellWorker, SystemIconRequest, cursor_screen_pos, watch_file_associations,
-};
 pub use dialogs::pick_folder_dialog;
 pub use elevated_fs::{
     ElevatedOpError, elevated_delete_paths, elevated_new_item, elevated_rename_item,
@@ -31,7 +28,7 @@ pub use elevation::is_elevated;
 pub use launch::{
     create_hardlink, create_symlink, delete_permanently, delete_permanently_batch,
     launch_executable_elevated, move_to_trash, open_in_editor, open_item, open_terminal_here,
-    open_with_dialog, reveal_in_windows_explorer, show_properties_dialog, spawn_as_desktop_user,
+    reveal_in_file_manager, spawn_as_desktop_user,
 };
 pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
@@ -43,6 +40,7 @@ pub use pdf_render::{
     RenderedPdfPage, fit_pdf_dimensions, render_pdf_page_from_bytes, render_pdf_page_from_path,
 };
 pub use scripts::{discover_directory_scripts, run_custom_script};
+pub use shell_worker::{RawBgraImage, ShellWorker, SystemIconRequest};
 pub use single_instance::{
     FilePickerOptions, LaunchIntent, SingleInstanceGuard, is_app_instance_running, parse_cli_args,
     start_single_instance_server, try_forward_to_running_instance,

@@ -57,10 +57,7 @@ pub(super) fn execute_action(
             ws.run_custom_script_action(*script, cwd, selected, cx);
         }
         MenuAction::PinFolder(path) => ws.pin_folder(path, cx),
-        MenuAction::ShowWindowsMenu(paths) => ws.show_native_windows_menu(paths, cx),
-        MenuAction::ShowWindowsBgMenu(dir) => ws.show_native_windows_bg_menu(dir, cx),
-        MenuAction::RevealInWindowsExplorer(path) => ws.reveal_in_windows_explorer(&path, cx),
-        MenuAction::ShowProperties(path) => ws.show_properties_for(&path, cx),
+        MenuAction::RevealInFileManager(path) => ws.reveal_in_file_manager(&path, cx),
         MenuAction::TrashSelected => ws.trash_selected(window, cx),
         MenuAction::PermanentDeleteSelected => ws.prompt_permanent_delete(cx),
         MenuAction::RefreshPane => ws.refresh_pane(window, cx),
@@ -75,7 +72,7 @@ pub(super) fn execute_action(
         MenuAction::AnalyzeDiskTarget(target) => {
             ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
         }
-        MenuAction::DiskRevealInExplorer(nid) => {
+        MenuAction::DiskRevealInFileManager(nid) => {
             ws.reveal_disk_node_in_explorer(nid, window, cx);
         }
         MenuAction::DiskOpenItem(nid) => {

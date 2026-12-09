@@ -41,7 +41,6 @@ struct TomlConfigDocument {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     calculate_folder_sizes: Option<bool>,
-    native_context_menu_default: Option<bool>,
     restore_tabs_on_startup: Option<bool>,
     sync_gtk_bookmarks: Option<bool>,
     sidebar_section_order: Option<Vec<SidebarSection>>,
@@ -108,7 +107,6 @@ struct TomlLayout {
 #[serde(default)]
 struct TomlBehavior {
     calculate_folder_sizes: Option<bool>,
-    native_context_menu_default: Option<bool>,
     restore_tabs_on_startup: Option<bool>,
     sync_gtk_bookmarks: Option<bool>,
 }
@@ -253,10 +251,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .calculate_folder_sizes
             .or(doc.calculate_folder_sizes)
             .unwrap_or(defaults.calculate_folder_sizes),
-        native_context_menu_default: behavior
-            .native_context_menu_default
-            .or(doc.native_context_menu_default)
-            .unwrap_or(defaults.native_context_menu_default),
         restore_tabs_on_startup: behavior
             .restore_tabs_on_startup
             .or(doc.restore_tabs_on_startup)

@@ -108,16 +108,6 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
             action: MenuAction::OpenTerminal(vol.root_path.clone()),
         },
     ]);
-    if cfg!(target_os = "windows") {
-        rows.push(MenuRow::Item {
-            id: "ctx-vol-props",
-            label: "Drive Properties".into(),
-            shortcut: None,
-            icon: MenuIcon::Lucide(LucideIcon::Settings),
-            danger: false,
-            action: MenuAction::ShowProperties(vol.root_path.clone()),
-        });
-    }
     rows.extend([
         MenuRow::Separator,
         MenuRow::Item {

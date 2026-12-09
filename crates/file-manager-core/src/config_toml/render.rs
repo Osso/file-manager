@@ -188,7 +188,6 @@ fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
 fn update_behavior(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "behavior");
     table["calculate_folder_sizes"] = toml_edit::value(settings.calculate_folder_sizes);
-    table["native_context_menu_default"] = toml_edit::value(settings.native_context_menu_default);
     table["restore_tabs_on_startup"] = toml_edit::value(settings.restore_tabs_on_startup);
     table["sync_gtk_bookmarks"] = toml_edit::value(settings.sync_gtk_bookmarks);
 }

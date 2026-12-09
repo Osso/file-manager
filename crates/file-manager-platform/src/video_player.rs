@@ -8,7 +8,7 @@ use std::sync::{
     mpsc,
 };
 
-use crate::com_shell::RawBgraImage;
+use crate::shell_worker::RawBgraImage;
 
 /// A decoded BGRA video frame bundled with synchronized transport telemetry.
 #[derive(Debug, Clone)]
@@ -235,7 +235,7 @@ mod windows_impl {
         VideoCommand, VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle,
         VideoStartOptions, fit_video_dimensions,
     };
-    use crate::com_shell::RawBgraImage;
+    use crate::shell_worker::RawBgraImage;
 
     const MAX_VIDEO_RENDER_W: u32 = 960;
     const MAX_VIDEO_RENDER_H: u32 = 560;
@@ -804,7 +804,7 @@ mod linux_impl {
     };
     use std::time::{Duration, Instant};
 
-    use crate::com_shell::RawBgraImage;
+    use crate::shell_worker::RawBgraImage;
 
     use super::{
         VideoCommand, VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle,
