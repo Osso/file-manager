@@ -29,7 +29,7 @@ impl Workspace {
                     if let Some(cp) = this.command_palette.as_mut() {
                         cp.query = q;
                         cp.selected_idx = 0;
-                        cp.scroll.scroll_to_item(0);
+                        cp.scroll.set_offset(gpui_kit::Point::default());
                         cx.notify();
                     }
                 }
