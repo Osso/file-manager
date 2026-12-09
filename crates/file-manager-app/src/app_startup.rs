@@ -136,7 +136,7 @@ pub(crate) fn run() {
             let windows: Rc<RefCell<Vec<ManagedWindow>>> = Rc::new(RefCell::new(Vec::new()));
             let tray_guard: Rc<RefCell<Option<TrayIconGuard>>> = Rc::new(RefCell::new(None));
 
-            if (initial_settings.keep_running_in_background || start_hidden)
+            if (keep_in_background.load(std::sync::atomic::Ordering::Acquire) || start_hidden)
                 && !is_dev_or_standalone
             {
                 spawn_tray_if_needed(&tray_guard, &app_ev_tx);
@@ -378,8 +378,12 @@ fn install_command_bus(
 ) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
     let (cmd_tx, mut cmd_rx) = unbounded::<AppCommand>();
     let force_quit = Arc::new(AtomicBool::new(false));
+    // Hide-to-tray on close needs the Win32 window hide; elsewhere hiding is a no-op, so the
+    // close request (e.g. niri's close-window) would be refused and the window would stay.
     let keep_in_background = Arc::new(AtomicBool::new(
-        initial_settings.keep_running_in_background && !is_dev_or_standalone,
+        cfg!(target_os = "windows")
+            && initial_settings.keep_running_in_background
+            && !is_dev_or_standalone,
     ));
     cx.set_global(AppCommandBus {
         tx: cmd_tx,

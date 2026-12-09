@@ -491,7 +491,9 @@ impl Workspace {
         self.settings.keep_running_in_background = next;
         let _ = self.settings.save();
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            bus.keep_in_background.store(next, Ordering::Release);
+            // Windows only: see `install_command_bus`.
+            bus.keep_in_background
+                .store(cfg!(target_os = "windows") && next, Ordering::Release);
             let _ = bus.tx.unbounded_send(AppCommand::SyncTrayEnabled(next));
         }
         cx.notify();
