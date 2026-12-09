@@ -421,10 +421,19 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<usize, 
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "item".to_string());
-        if src.is_dir() {
-            add_dir_to_zip(&mut writer, src, &base_name, options, &mut file_count)?;
-        } else if src.is_file() {
-            add_file_to_zip(&mut writer, src, &base_name, options)?;
+        let meta = std::fs::metadata(src)
+            .map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
+        if meta.is_dir() {
+            add_dir_to_zip(
+                &mut writer,
+                src,
+                &base_name,
+                &meta,
+                options,
+                &mut file_count,
+            )?;
+        } else if meta.is_file() {
+            add_file_to_zip(&mut writer, src, &base_name, entry_options(options, &meta))?;
             file_count += 1;
         }
     }
@@ -446,34 +455,61 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     writer: &mut zip::ZipWriter<W>,
     dir: &Path,
     prefix: &str,
+    dir_meta: &std::fs::Metadata,
     options: SimpleFileOptions,
     count: &mut usize,
 ) -> Result<(), String> {
     let dir_key = format!("{}/", prefix.trim_end_matches('/'));
     writer
-        .add_directory(dir_key, options)
+        .add_directory(dir_key, entry_options(options, dir_meta))
         .map_err(|e| format!("Failed adding directory to ZIP: {e}"))?;
 
-    let rd = std::fs::read_dir(dir)
-        .map_err(|e| format!("Failed reading folder \"{}\": {e}", dir.display()))?;
-    for item in rd.flatten() {
+    let unreadable = |e: io::Error| format!("Failed reading folder \"{}\": {e}", dir.display());
+    for item in std::fs::read_dir(dir).map_err(unreadable)? {
+        let item = item.map_err(unreadable)?;
         let path = item.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
+        let meta = std::fs::symlink_metadata(&path)
+            .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
         if meta.file_type().is_symlink() {
             continue;
         }
         let child_name = item.file_name().to_string_lossy().into_owned();
         let child_key = format!("{prefix}/{child_name}");
         if meta.is_dir() {
-            add_dir_to_zip(writer, &path, &child_key, options, count)?;
+            add_dir_to_zip(writer, &path, &child_key, &meta, options, count)?;
         } else if meta.is_file() {
-            add_file_to_zip(writer, &path, &child_key, options)?;
+            add_file_to_zip(writer, &path, &child_key, entry_options(options, &meta))?;
             *count += 1;
         }
     }
     Ok(())
+}
+
+/// `options` with the item's permission bits and modification time (local time, as zip stores
+/// it). A time outside the zip range (1980–2107) keeps the format's default, 1980-01-01.
+fn entry_options(options: SimpleFileOptions, meta: &std::fs::Metadata) -> SimpleFileOptions {
+    use chrono::{Datelike, Timelike};
+    use std::os::unix::fs::PermissionsExt;
+    let options = options.unix_permissions(meta.permissions().mode() & 0o777);
+    let Ok(modified) = meta.modified() else {
+        return options;
+    };
+    let local = chrono::DateTime::<Local>::from(modified);
+    let zip_time = u16::try_from(local.year()).ok().and_then(|year| {
+        zip::DateTime::from_date_and_time(
+            year,
+            local.month() as u8,
+            local.day() as u8,
+            local.hour() as u8,
+            local.minute() as u8,
+            local.second() as u8,
+        )
+        .ok()
+    });
+    match zip_time {
+        Some(time) => options.last_modified_time(time),
+        None => options,
+    }
 }
 
 fn add_file_to_zip<W: Write + io::Seek>(
@@ -1114,12 +1150,51 @@ mod tests {
     }
 
     #[test]
-    fn zip_times_are_read_as_local_time() {
-        // SAFETY: the only test in this crate that reads or writes TZ.
+    fn compressing_keeps_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_zip_meta_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("tools")).unwrap();
+        let script = root.join("tools/run.sh");
+        std::fs::write(&script, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let zip_path = root.join("tools.zip");
+        compress_to_zip(&[root.join("tools")], &zip_path).unwrap();
+
+        let mut zip = zip::ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+        let entry = zip.by_name("tools/run.sh").unwrap();
+        assert_eq!(entry.unix_mode().map(|m| m & 0o777), Some(0o755));
+        drop(entry);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn zip_times_are_local_time_when_compressing_and_reading() {
+        // SAFETY: the only test in this crate that writes TZ or asserts a local time.
         unsafe { std::env::set_var("TZ", "America/Chicago") };
         let dt = zip::DateTime::from_date_and_time(2026, 12, 9, 14, 0, 0).unwrap();
         // 2026-12-09 14:00 CST.
         assert_eq!(zip_datetime_to_unix(dt), Some(1_796_846_400));
+
+        let root =
+            std::env::temp_dir().join(format!("file_manager_zip_time_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("old.txt");
+        std::fs::write(&file, b"x").unwrap();
+        // An even second: zip times have a two-second resolution.
+        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_765_000_000);
+        File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+        let zip_path = root.join("old.zip");
+        compress_to_zip(std::slice::from_ref(&file), &zip_path).unwrap();
+        let entries = list_archive_dir(&zip_path, "").unwrap();
+        assert_eq!(entries[0].modified_secs, 1_765_000_000);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
