@@ -1,8 +1,11 @@
 //! QuickLook payload badges and preview bodies.
 
+use std::sync::Arc;
+
 use super::*;
 use crate::preview::HighlightedLine;
 use crate::theme::count_noun;
+use gpui_kit::RenderImage;
 use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn preview_badge(
@@ -99,148 +102,165 @@ pub(super) fn render_preview_body(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let unit = ws.settings.size_unit;
-    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
     if let Some(video) = active_video.filter(|v| v.error.is_none()) {
-        render_video_player_body(video, payload, p, cx).into_any_element()
-    } else {
-        let video_err = active_video.and_then(|v| v.error.as_deref());
-        match payload {
-            PreviewPayload::Loading => v_flex()
-                .flex_1()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(solid(p.text_muted))
-                        .child("Loading preview..."),
-                )
-                .into_any_element(),
-            // Static images AND animated GIFs / animated WebPs (pure looping animation, NO video controls).
-            PreviewPayload::Image { image, .. } => div()
-                .flex_1()
-                .size_full()
-                .p_4()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(solid(p.bg_base))
-                .child(
-                    img(image.clone())
-                        .id(("ql-preview-img", ws.preview_generation))
-                        .max_w_full()
-                        .max_h_full()
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element(),
-            PreviewPayload::Pdf {
-                image,
-                page_index,
-                page_count,
-                page_width,
-                page_height,
-                loading_page,
-            } => render_pdf_preview_body(
-                ws,
-                PdfViewData {
-                    image: image.clone(),
-                    page_index: *page_index,
-                    page_count: *page_count,
-                    page_width: *page_width,
-                    page_height: *page_height,
-                    loading_page: *loading_page,
-                },
-                p,
-                cx,
+        return render_video_player_body(video, payload, p, cx).into_any_element();
+    }
+    let unit = ws.settings.size_unit;
+    let video_err = active_video.and_then(|v| v.error.as_deref());
+    match payload {
+        PreviewPayload::Loading => v_flex()
+            .flex_1()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child("Loading preview..."),
             )
             .into_any_element(),
-            PreviewPayload::ShellThumbnail { image, .. } => v_flex()
-                .flex_1()
-                .size_full()
-                .p_6()
-                .gap_4()
-                .items_center()
-                .justify_center()
-                .bg(solid(p.bg_base))
-                .child(
-                    img(image.clone())
-                        .w(px(280.))
-                        .h(px(280.))
-                        .object_fit(ObjectFit::Contain),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(solid(p.text_secondary))
-                        .child(format!(
-                            "{}  •  Modified {}",
-                            entry
-                                .size
-                                .map(|b| format_size(b, unit))
-                                .unwrap_or_else(|| entry.type_label.clone()),
-                            format_timestamp(entry.modified_secs)
-                        )),
-                )
-                .when_some(video_err, |el, err_msg| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(err_msg.to_string()),
-                    )
-                })
-                .into_any_element(),
-            PreviewPayload::Markdown { source, .. } => v_flex()
-                .id("quicklook-markdown-scroll")
-                .flex_1()
-                .size_full()
-                .overflow_y_scrollbar()
-                .p_5()
-                .bg(solid(p.bg_base))
-                .child(TextView::markdown("quicklook-md-view", source.clone()))
-                .into_any_element(),
-            PreviewPayload::Code {
-                lines, truncated, ..
-            } => render_code_body(lines, *truncated, p, cx).into_any_element(),
-            PreviewPayload::FolderSummary {
-                total_items,
-                files,
-                folders,
-                immediate_bytes,
-            } => render_folder_summary(
-                [*total_items, *files, *folders],
-                *immediate_bytes,
-                unit,
-                p,
-                cx,
+        // Static images AND animated GIFs / animated WebPs (pure looping animation, NO video controls).
+        PreviewPayload::Image { image, .. } => div()
+            .flex_1()
+            .size_full()
+            .p_4()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(solid(p.bg_base))
+            .child(
+                img(image.clone())
+                    .id(("ql-preview-img", ws.preview_generation))
+                    .max_w_full()
+                    .max_h_full()
+                    .object_fit(ObjectFit::Contain),
             )
             .into_any_element(),
-            PreviewPayload::Unsupported { reason } => v_flex()
-                .flex_1()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .bg(solid(p.bg_base))
-                .child(Icon::new(icon).large().text_color(solid(icon_hex)))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child(entry.type_label.clone()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(solid(p.text_muted))
-                        .child(video_err.unwrap_or(reason.as_str()).to_string()),
-                )
-                .into_any_element(),
+        PreviewPayload::Pdf {
+            image,
+            page_index,
+            page_count,
+            page_width,
+            page_height,
+            loading_page,
+        } => render_pdf_preview_body(
+            ws,
+            PdfViewData {
+                image: image.clone(),
+                page_index: *page_index,
+                page_count: *page_count,
+                page_width: *page_width,
+                page_height: *page_height,
+                loading_page: *loading_page,
+            },
+            p,
+            cx,
+        )
+        .into_any_element(),
+        PreviewPayload::ShellThumbnail { image, .. } => {
+            render_thumbnail_body(entry, image.clone(), video_err, unit, p).into_any_element()
+        }
+        PreviewPayload::Markdown { source, .. } => v_flex()
+            .id("quicklook-markdown-scroll")
+            .flex_1()
+            .size_full()
+            .overflow_y_scrollbar()
+            .p_5()
+            .bg(solid(p.bg_base))
+            .child(TextView::markdown("quicklook-md-view", source.clone()))
+            .into_any_element(),
+        PreviewPayload::Code {
+            lines, truncated, ..
+        } => render_code_body(lines, *truncated, p, cx).into_any_element(),
+        PreviewPayload::FolderSummary {
+            total_items,
+            files,
+            folders,
+            immediate_bytes,
+        } => render_folder_summary(
+            [*total_items, *files, *folders],
+            *immediate_bytes,
+            unit,
+            p,
+            cx,
+        )
+        .into_any_element(),
+        PreviewPayload::Unsupported { reason } => {
+            render_unsupported_body(entry, video_err.unwrap_or(reason), p).into_any_element()
         }
     }
+}
+
+/// Large system thumbnail with size and mtime (and the video error when playback failed).
+fn render_thumbnail_body(
+    entry: &FileEntry,
+    image: Arc<RenderImage>,
+    video_err: Option<&str>,
+    unit: SizeUnit,
+    p: Palette,
+) -> impl IntoElement {
+    let size = entry
+        .size
+        .map(|b| format_size(b, unit))
+        .unwrap_or_else(|| entry.type_label.clone());
+    v_flex()
+        .flex_1()
+        .size_full()
+        .p_6()
+        .gap_4()
+        .items_center()
+        .justify_center()
+        .bg(solid(p.bg_base))
+        .child(
+            img(image)
+                .w(px(280.))
+                .h(px(280.))
+                .object_fit(ObjectFit::Contain),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(format!(
+                    "{size}  •  Modified {}",
+                    format_timestamp(entry.modified_secs)
+                )),
+        )
+        .when_some(video_err, |el, err_msg| {
+            el.child(
+                div()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child(err_msg.to_string()),
+            )
+        })
+}
+
+/// Kind icon, type label and the reason no preview is available.
+fn render_unsupported_body(entry: &FileEntry, reason: &str, p: Palette) -> impl IntoElement {
+    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+    v_flex()
+        .flex_1()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .bg(solid(p.bg_base))
+        .child(Icon::new(icon).large().text_color(solid(icon_hex)))
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(entry.type_label.clone()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_muted))
+                .child(reason.to_string()),
+        )
 }
 
 /// Syntax-highlighted source lines with a line-number gutter.
