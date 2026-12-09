@@ -1,7 +1,13 @@
 //! Floating context menu layout and row rendering.
 
 use super::*;
+use crate::theme::Palette;
+use gpui_kit::AnyElement;
 use gpui_kit::component::ActiveTheme as _;
+
+const MENU_W: f32 = 286.0;
+const ITEM_H: f32 = 31.0;
+const SEP_H: f32 = 9.0;
 
 /// Renders the flat floating context menu clamped cleanly inside the viewport.
 pub fn render_context_menu(
@@ -16,9 +22,6 @@ pub fn render_context_menu(
         return div().into_any_element();
     }
 
-    const MENU_W: f32 = 286.0;
-    const ITEM_H: f32 = 31.0;
-    const SEP_H: f32 = 9.0;
     let est_h: f32 = 10.0
         + rows
             .iter()
@@ -40,31 +43,23 @@ pub fn render_context_menu(
         .inset_0()
         .occlude()
         .child(
-            div()
-                .id("ctx-menu-backdrop")
-                .absolute()
-                .inset_0()
-                .occlude()
-                .on_scroll(|_, _, cx| {
-                    cx.stop_propagation();
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.dismiss_context_menu(cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.dismiss_context_menu(cx);
-                    }),
-                )
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                        this.dismiss_context_menu(cx);
-                    }),
+            [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+                .into_iter()
+                .fold(
+                    div()
+                        .id("ctx-menu-backdrop")
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_scroll(|_, _, cx| cx.stop_propagation()),
+                    |el, button| {
+                        el.on_mouse_down(
+                            button,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                this.dismiss_context_menu(cx);
+                            }),
+                        )
+                    },
                 ),
         )
         .child(
@@ -80,93 +75,101 @@ pub fn render_context_menu(
                 .border_color(solid(p.border))
                 .rounded(cx.theme().radius_lg)
                 .occlude()
-                .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
-                    match row {
-                        MenuRow::Separator => div()
-                            .w_full()
-                            .h(px(1.))
-                            .my_1()
-                            .bg(solid(p.border_subtle))
-                            .into_any_element(),
-                        MenuRow::Item {
-                            id,
-                            label,
-                            shortcut,
-                            icon,
-                            danger,
-                            action,
-                        } => {
-                            let text_hex = if danger {
-                                p.status_error
-                            } else {
-                                p.text_primary
-                            };
-                            let icon_hex = if danger {
-                                p.status_error
-                            } else {
-                                p.text_secondary
-                            };
-                            let icon_el = match icon {
-                                MenuIcon::Lucide(i) => {
-                                    Icon::new(i).xsmall().text_color(solid(icon_hex))
-                                }
-                                MenuIcon::Kit(i) => {
-                                    Icon::new(i).xsmall().text_color(solid(icon_hex))
-                                }
-                            };
-
-                            h_flex()
-                                .id((id, row_idx))
-                                .w_full()
-                                .h(px(ITEM_H))
-                                .px_2()
-                                .gap_2()
-                                .items_center()
-                                .justify_between()
-                                .rounded(cx.theme().radius)
-                                .cursor_pointer()
-                                .hover(move |s| {
-                                    if danger {
-                                        s.bg(soft_tint(p.status_error, 0.14))
-                                    } else {
-                                        s.bg(solid(p.bg_hover))
-                                    }
-                                })
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                        this.dismiss_context_menu(cx);
-                                        execute_action(this, action.clone(), window, cx);
-                                    }),
-                                )
-                                .child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(icon_el)
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_xs()
-                                                .text_color(solid(text_hex))
-                                                .child(label),
-                                        ),
-                                )
-                                .when_some(shortcut, |el, sc| {
-                                    el.child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .text_size(px(12.))
-                                            .text_color(solid(p.text_muted))
-                                            .child(sc),
-                                    )
-                                })
-                                .into_any_element()
-                        }
-                    }
-                })),
+                .children(
+                    rows.into_iter()
+                        .enumerate()
+                        .map(|(row_idx, row)| render_menu_row(row_idx, row, p, cx)),
+                ),
         )
         .into_any_element()
+}
+
+/// A separator line, or a clickable item: icon, label and optional shortcut (danger items red).
+fn render_menu_row(
+    row_idx: usize,
+    row: MenuRow,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    match row {
+        MenuRow::Separator => div()
+            .w_full()
+            .h(px(1.))
+            .my_1()
+            .bg(solid(p.border_subtle))
+            .into_any_element(),
+        MenuRow::Item {
+            id,
+            label,
+            shortcut,
+            icon,
+            danger,
+            action,
+        } => {
+            let text_hex = if danger {
+                p.status_error
+            } else {
+                p.text_primary
+            };
+            let icon_hex = if danger {
+                p.status_error
+            } else {
+                p.text_secondary
+            };
+            let icon_el = match icon {
+                MenuIcon::Lucide(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
+                MenuIcon::Kit(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
+            };
+
+            h_flex()
+                .id((id, row_idx))
+                .w_full()
+                .h(px(ITEM_H))
+                .px_2()
+                .gap_2()
+                .items_center()
+                .justify_between()
+                .rounded(cx.theme().radius)
+                .cursor_pointer()
+                .hover(move |s| {
+                    if danger {
+                        s.bg(soft_tint(p.status_error, 0.14))
+                    } else {
+                        s.bg(solid(p.bg_hover))
+                    }
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        this.dismiss_context_menu(cx);
+                        execute_action(this, action.clone(), window, cx);
+                    }),
+                )
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .items_center()
+                        .child(icon_el)
+                        .child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(solid(text_hex))
+                                .child(label),
+                        ),
+                )
+                .when_some(shortcut, |el, sc| {
+                    el.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(12.))
+                            .text_color(solid(p.text_muted))
+                            .child(sc),
+                    )
+                })
+                .into_any_element()
+        }
+    }
 }
