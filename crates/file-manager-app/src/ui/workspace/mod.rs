@@ -95,10 +95,9 @@ use gpui_kit::{
 use uuid::Uuid;
 
 use crate::preview::{
-    PDF_PREVIEW_MAX_DIM, PreviewPayload, SystemIconCache, SystemIconKey, ThumbnailCache,
-    ThumbnailKey, decode_pdf_page_from_bytes, decode_pdf_page_from_path,
-    load_archive_entry_preview_blocking, load_preview_blocking, raw_bgra_to_render_image,
-    resolve_system_icon_target,
+    PreviewPayload, SystemIconCache, SystemIconKey, ThumbnailCache, ThumbnailKey,
+    decode_pdf_page_at, load_archive_entry_preview_blocking, load_preview_blocking,
+    raw_bgra_to_render_image, resolve_system_icon_target,
 };
 use crate::theme::{
     Palette, apply_theme, crisp_resize_handle_appearance, effective_rem_size,

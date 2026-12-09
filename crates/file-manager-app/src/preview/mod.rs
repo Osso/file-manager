@@ -21,7 +21,9 @@ use image::{
 };
 use smallvec::{SmallVec, smallvec};
 
-pub const PDF_PREVIEW_MAX_DIM: u32 = 1400;
+const PDF_PREVIEW_MAX_DIM: u32 = 1400;
+/// Largest archived PDF or document read into memory for preview.
+const ARCHIVE_DOCUMENT_MAX_BYTES: usize = 16 * 1024 * 1024;
 
 use crate::theme::{Palette, solid};
 
@@ -35,7 +37,8 @@ pub use images::{
     raw_bgra_to_render_image,
 };
 mod pdf;
-pub use pdf::{decode_pdf_page_from_bytes, decode_pdf_page_from_path};
+pub use pdf::decode_pdf_page_at;
+use pdf::{decode_pdf_page_from_bytes, decode_pdf_page_from_path};
 mod loaders;
 pub use loaders::{load_archive_entry_preview_blocking, load_preview_blocking};
 mod syntax;

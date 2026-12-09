@@ -6,7 +6,6 @@ use super::{
 };
 
 const RASTER_PREVIEW_MAX_DIM: u32 = 1280;
-const ARCHIVE_DOCUMENT_MAX_BYTES: usize = 16 * 1024 * 1024;
 const TEXT_PREVIEW_MAX_BYTES: usize = 192 * 1024;
 const PLAIN_TEXT_MAX_BYTES: usize = 64 * 1024;
 const CODE_PREVIEW_MAX_LINES: usize = 450;
@@ -46,7 +45,7 @@ pub fn load_preview_blocking(
 
     // 1b. PDF page rendering (multi-page capable in QuickLook).
     if ext == "pdf" {
-        match decode_pdf_page_from_path(&path, 0, PDF_PREVIEW_MAX_DIM) {
+        match decode_pdf_page_from_path(&path, 0) {
             Ok(payload) => return payload,
             Err(reason) => return PreviewPayload::Unsupported { reason },
         }
@@ -209,12 +208,10 @@ fn load_archive_pdf(archive_path: &Path, inner_path: &str) -> Option<PreviewPayl
         inner_path,
         ARCHIVE_DOCUMENT_MAX_BYTES,
     ) {
-        Ok((bytes, false)) => Some(
-            match decode_pdf_page_from_bytes(&bytes, 0, PDF_PREVIEW_MAX_DIM) {
-                Ok(payload) => payload,
-                Err(reason) => PreviewPayload::Unsupported { reason },
-            },
-        ),
+        Ok((bytes, false)) => Some(match decode_pdf_page_from_bytes(&bytes, 0) {
+            Ok(payload) => payload,
+            Err(reason) => PreviewPayload::Unsupported { reason },
+        }),
         Err(err) if file_manager_vfs::archive::is_archive_password_error(&err) => {
             Some(PreviewPayload::Unsupported { reason: err })
         }

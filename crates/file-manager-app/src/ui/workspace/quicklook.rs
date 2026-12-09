@@ -343,51 +343,20 @@ impl Workspace {
 
         let generation = self.preview_generation;
         let tx = self.bg_tx.clone();
-        match location.clone() {
-            Location::Local(path) => {
-                tokio_runtime().spawn(async move {
-                    let result = tokio::task::spawn_blocking(move || {
-                        decode_pdf_page_from_path(&path, target_page, PDF_PREVIEW_MAX_DIM)
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(format!("PDF render task failed: {e}")));
-                    let _ = tx.unbounded_send(BgEvent::PdfPageReady {
-                        generation,
-                        location,
-                        page_index: target_page,
-                        result,
-                    });
-                });
-            }
-            Location::Archive {
-                archive_path,
-                inner_path,
-            } => {
-                tokio_runtime().spawn(async move {
-                    let result = tokio::task::spawn_blocking(move || {
-                        let (bytes, truncated) =
-                            file_manager_vfs::archive::read_archive_entry_bytes(
-                                &archive_path,
-                                &inner_path,
-                                16 * 1024 * 1024,
-                            )?;
-                        if truncated {
-                            return Err("Archived PDF exceeds 16 MiB inline limit.".to_string());
-                        }
-                        decode_pdf_page_from_bytes(&bytes, target_page, PDF_PREVIEW_MAX_DIM)
-                    })
-                    .await
-                    .unwrap_or_else(|e| Err(format!("PDF render task failed: {e}")));
-                    let _ = tx.unbounded_send(BgEvent::PdfPageReady {
-                        generation,
-                        location,
-                        page_index: target_page,
-                        result,
-                    });
-                });
-            }
-            _ => {}
-        }
+        tokio_runtime().spawn(async move {
+            let page_location = location.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                decode_pdf_page_at(&page_location, target_page)
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("PDF render task failed: {e}")));
+            let _ = tx.unbounded_send(BgEvent::PdfPageReady {
+                generation,
+                location,
+                page_index: target_page,
+                result,
+            });
+        });
     }
 
     pub fn pdf_set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
