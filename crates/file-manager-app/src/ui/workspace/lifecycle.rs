@@ -33,51 +33,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         window.activate_window();
-        let open_in_tab = self.settings.show_tabs;
-        match intent {
-            LaunchIntent::OpenLocation(path)
-            | LaunchIntent::OpenNewWindow {
-                location: Some(path),
-                ..
-            } => {
-                let target = Location::local(path);
-                if open_in_tab {
-                    self.open_new_tab(target, window, cx);
-                } else {
-                    self.navigate_pane(target, window, cx);
-                }
-            }
-            LaunchIntent::SelectFile(path)
-            | LaunchIntent::OpenNewWindow {
-                select_file: Some(path),
-                ..
-            } => {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path
-                    .parent()
-                    .map(Location::local)
-                    .unwrap_or_else(Location::home);
-                if open_in_tab {
-                    self.open_tab_with_selection(parent, name, window, cx);
-                } else {
-                    if let Some(tab) = self.active_tab_mut() {
-                        tab.model.pane.pending_select_name = name;
-                    }
-                    self.navigate_pane(parent, window, cx);
-                }
-            }
-            LaunchIntent::OpenDefault
-            | LaunchIntent::OpenNewWindow {
-                location: None,
-                select_file: None,
-            } => {
-                if open_in_tab {
-                    self.open_new_tab(Location::home(), window, cx);
-                } else {
-                    self.navigate_pane(Location::home(), window, cx);
-                }
-            }
-            LaunchIntent::FilePicker(_) => {}
+        if matches!(intent, LaunchIntent::FilePicker(_)) {
+            return;
         }
+        let (location, select) = launch_target(&intent).unwrap_or((Location::home(), None));
+        self.show_location(location, select, window, cx);
     }
 }

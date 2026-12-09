@@ -14,6 +14,7 @@ mod keyboard;
 mod layout;
 mod lifecycle;
 mod navigation;
+use navigation::{launch_target, parent_selecting};
 mod notifications;
 mod quicklook;
 mod render;
@@ -540,89 +541,15 @@ impl Workspace {
         set_linux_icon_theme(&settings.icon_theme);
         let (bg_tx, mut bg_rx) = unbounded::<BgEvent>();
 
-        // Offload all filesystem discovery off the UI thread so the first frame paints
-        // immediately (<1 ms) even when network drives or sleeping HDDs are slow to respond.
-        let fast_tx = bg_tx.clone();
-        std::thread::Builder::new()
-            .name("file-manager-startup-probe".to_string())
-            .spawn(move || {
-                let known_folders = list_known_folders();
-                let gtk_bookmarks = list_gtk_bookmarks();
-                let discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
-                let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
-                    known_folders,
-                    gtk_bookmarks,
-                    discovered_scripts,
-                });
-                let volumes = list_volumes();
-                let locked_luks = list_locked_luks_volumes();
-                let _ = fast_tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
-            })
-            .ok();
+        spawn_startup_probe(bg_tx.clone());
 
         let shell_worker = ShellWorker::spawn();
-        let mut file_picker: Option<FilePickerState> = None;
-        let explicit_launch = match initial_intent {
-            LaunchIntent::OpenLocation(path) => Some((Location::local(path), None)),
-            LaunchIntent::SelectFile(path) => {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path
-                    .parent()
-                    .map(Location::local)
-                    .unwrap_or_else(Location::home);
-                Some((parent, name))
-            }
-            LaunchIntent::OpenNewWindow {
-                location: Some(path),
-                ..
-            } => Some((Location::local(path), None)),
-            LaunchIntent::OpenNewWindow {
-                select_file: Some(path),
-                ..
-            } => {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-                let parent = path
-                    .parent()
-                    .map(Location::local)
-                    .unwrap_or_else(Location::home);
-                Some((parent, name))
-            }
+        let (file_picker, explicit_launch) = match initial_intent {
             LaunchIntent::FilePicker(opts) => {
-                let start_dir = opts
-                    .initial_dir
-                    .clone()
-                    .filter(|p| p.is_dir())
-                    .or_else(dirs::home_dir)
-                    .map(Location::local)
-                    .unwrap_or_else(Location::home);
-                let (save_input, subs) = if opts.save {
-                    let initial_name = opts
-                        .initial_name
-                        .clone()
-                        .unwrap_or_else(|| "untitled".to_string());
-                    let input = cx.new(|cx| {
-                        let mut st = InputState::new(window, cx).placeholder("File name...");
-                        st.set_value(initial_name, window, cx);
-                        st
-                    });
-                    let sub =
-                        cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
-                            if matches!(ev, InputEvent::PressEnter { .. }) {
-                                this.confirm_file_picker(window, cx);
-                            }
-                        });
-                    (Some(input), vec![sub])
-                } else {
-                    (None, Vec::new())
-                };
-                file_picker = Some(FilePickerState {
-                    options: opts,
-                    save_input,
-                    _subs: subs,
-                });
-                Some((start_dir, None))
+                let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
+                (Some(picker), Some((start_dir, None)))
             }
-            _ => None,
+            intent => (None, launch_target(&intent)),
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
 
@@ -732,6 +659,49 @@ impl Workspace {
         ws
     }
 
+    /// Picker state for `--file-picker` / `--save-picker` runs and the folder to start in.
+    fn build_file_picker(
+        options: FilePickerOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (FilePickerState, Location) {
+        let start_dir = options
+            .initial_dir
+            .clone()
+            .filter(|p| p.is_dir())
+            .or_else(dirs::home_dir)
+            .map(Location::local)
+            .unwrap_or_else(Location::home);
+        let mut picker = FilePickerState {
+            options,
+            save_input: None,
+            _subs: Vec::new(),
+        };
+        if picker.options.save {
+            let initial_name = picker
+                .options
+                .initial_name
+                .clone()
+                .unwrap_or_else(|| "untitled".to_string());
+            let input = cx.new(|cx| {
+                let mut st = InputState::new(window, cx).placeholder("File name...");
+                st.set_value(initial_name, window, cx);
+                st
+            });
+            picker._subs.push(cx.subscribe_in(
+                &input,
+                window,
+                |this, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.confirm_file_picker(window, cx);
+                    }
+                },
+            ));
+            picker.save_input = Some(input);
+        }
+        (picker, start_dir)
+    }
+
     /// A save picker starts in its name field with the name selected, so typing replaces it.
     fn focus_initial_target(&self, window: &mut Window, cx: &mut Context<Self>) {
         match self
@@ -791,4 +761,22 @@ impl Focusable for Workspace {
     fn focus_handle(&self, _cx: &gpui_kit::App) -> FocusHandle {
         self.focus_handle.clone()
     }
+}
+
+/// Lists folders, bookmarks, scripts and volumes off the UI thread so the first frame paints at
+/// once even when network drives or sleeping disks are slow to answer.
+fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
+    std::thread::Builder::new()
+        .name("file-manager-startup-probe".to_string())
+        .spawn(move || {
+            let _ = tx.unbounded_send(BgEvent::StartupFastDataReady {
+                known_folders: list_known_folders(),
+                gtk_bookmarks: list_gtk_bookmarks(),
+                discovered_scripts: discover_directory_scripts(&AppSettings::scripts_dir()),
+            });
+            let volumes = list_volumes();
+            let locked_luks = list_locked_luks_volumes();
+            let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
+        })
+        .ok();
 }

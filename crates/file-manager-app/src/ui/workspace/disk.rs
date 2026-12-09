@@ -335,30 +335,12 @@ impl Workspace {
         let Some(path) = tree.full_path(id) else {
             return;
         };
-        let is_dir = tree.get(id).is_some_and(|n| n.is_dir());
-
-        if is_dir {
-            let target = Location::local(path);
-            if self.settings.show_tabs {
-                self.open_new_tab(target, window, cx);
-            } else {
-                self.navigate_pane(target, window, cx);
-            }
+        let (location, select) = if tree.get(id).is_some_and(|n| n.is_dir()) {
+            (Location::local(path), None)
         } else {
-            let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            let parent = path
-                .parent()
-                .map(Location::local)
-                .unwrap_or_else(Location::home);
-            if self.settings.show_tabs {
-                self.open_tab_with_selection(parent, file_name, window, cx);
-            } else {
-                if let Some(tab) = self.active_tab_mut() {
-                    tab.model.pane.pending_select_name = file_name;
-                }
-                self.navigate_pane(parent, window, cx);
-            }
-        }
+            parent_selecting(&path)
+        };
+        self.show_location(location, select, window, cx);
     }
 
     pub fn open_disk_node_item(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {

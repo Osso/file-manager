@@ -100,6 +100,25 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Shows `location` with `select` preselected: in a new tab when tabs are shown, otherwise
+    /// in the active pane.
+    pub(super) fn show_location(
+        &mut self,
+        location: Location,
+        select: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.show_tabs {
+            self.open_tab_with_selection(location, select, window, cx);
+            return;
+        }
+        if let Some(tab) = self.active_tab_mut() {
+            tab.model.pane.pending_select_name = select;
+        }
+        self.navigate_pane(location, window, cx);
+    }
+
     pub(super) fn restore_tabs_from_session(
         &mut self,
         session: AppSession,
@@ -648,4 +667,67 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
     window.on_next_frame(move |_, cx| {
         input.update(cx, |s, cx| s.set_scroll_offset(end, cx));
     });
+}
+
+/// The folder containing `path`, with `path`'s name to preselect.
+pub(super) fn parent_selecting(path: &Path) -> (Location, Option<String>) {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let parent = path
+        .parent()
+        .map(Location::local)
+        .unwrap_or_else(Location::home);
+    (parent, name)
+}
+
+/// Folder and preselected entry for a navigation intent; `None` for the default start location
+/// and for the file picker.
+pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<String>)> {
+    match intent {
+        LaunchIntent::OpenLocation(path)
+        | LaunchIntent::OpenNewWindow {
+            location: Some(path),
+            ..
+        } => Some((Location::local(path), None)),
+        LaunchIntent::SelectFile(path)
+        | LaunchIntent::OpenNewWindow {
+            select_file: Some(path),
+            ..
+        } => Some(parent_selecting(path)),
+        LaunchIntent::OpenDefault
+        | LaunchIntent::OpenNewWindow { .. }
+        | LaunchIntent::FilePicker(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_target_opens_folders_and_preselects_files() {
+        let file = PathBuf::from("/data/docs/report.pdf");
+        let folder = PathBuf::from("/data/docs");
+        let in_parent = Some((Location::local(&folder), Some("report.pdf".to_string())));
+
+        assert_eq!(
+            launch_target(&LaunchIntent::OpenLocation(folder.clone())),
+            Some((Location::local(&folder), None))
+        );
+        assert_eq!(
+            launch_target(&LaunchIntent::SelectFile(file.clone())),
+            in_parent
+        );
+        assert_eq!(
+            launch_target(&LaunchIntent::OpenNewWindow {
+                location: None,
+                select_file: Some(file),
+            }),
+            in_parent
+        );
+        assert_eq!(launch_target(&LaunchIntent::OpenDefault), None);
+        assert_eq!(
+            launch_target(&LaunchIntent::FilePicker(Default::default())),
+            None
+        );
+    }
 }
