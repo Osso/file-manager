@@ -248,7 +248,6 @@ pub fn render_conflict_modal(
 ) -> impl IntoElement {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
-    let apply_all = ws.conflict_apply_to_all;
 
     let item_name: SharedString = prompt
         .dest_path
@@ -256,19 +255,13 @@ pub fn render_conflict_modal(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| prompt.dest_path.display().to_string())
         .into();
-
-    let src_size: SharedString = if prompt.is_dir {
-        "Folder".into()
-    } else {
-        format_size(prompt.source_size, unit).into()
+    let size_label = |bytes: u64| -> SharedString {
+        if prompt.is_dir {
+            "Folder".into()
+        } else {
+            format_size(bytes, unit).into()
+        }
     };
-    let dst_size: SharedString = if prompt.is_dir {
-        "Folder".into()
-    } else {
-        format_size(prompt.dest_size, unit).into()
-    };
-    let src_time: SharedString = format_timestamp(prompt.source_modified_secs).into();
-    let dst_time: SharedString = format_timestamp(prompt.dest_modified_secs).into();
 
     div()
         .id("conflict-modal-overlay")
@@ -290,29 +283,7 @@ pub fn render_conflict_modal(
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .occlude()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(42.))
-                        .px_4()
-                        .items_center()
-                        .gap_2()
-                        .bg(solid(p.bg_elevated))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            Icon::new(LucideIcon::TriangleAlert)
-                                .small()
-                                .text_color(solid(p.status_warning)),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child("Replace or Skip Item?"),
-                        ),
-                )
+                .child(render_conflict_header(p))
                 .child(
                     v_flex()
                         .p_4()
@@ -325,113 +296,138 @@ pub fn render_conflict_modal(
                                     "The destination already contains an item named \"{item_name}\"."
                                 )),
                         )
-                        // Source vs Destination comparison cards
                         .child(
                             h_flex()
                                 .gap_2p5()
                                 .child(compare_card(
                                     "Source (Incoming)",
-                                    src_size,
-                                    src_time,
+                                    size_label(prompt.source_size),
+                                    format_timestamp(prompt.source_modified_secs).into(),
                                     p.status_info,
-                                    p, cx,
+                                    p,
+                                    cx,
                                 ))
                                 .child(compare_card(
                                     "Destination (Existing)",
-                                    dst_size,
-                                    dst_time,
+                                    size_label(prompt.dest_size),
+                                    format_timestamp(prompt.dest_modified_secs).into(),
                                     p.status_warning,
-                                    p, cx,
+                                    p,
+                                    cx,
                                 )),
                         )
-                        // Apply to all toggle
-                        .child(
-                            h_flex()
-                                .id("conflict-apply-all")
-                                .py_1()
-                                .gap_2()
-                                .items_center()
-                                .cursor_pointer()
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                        this.toggle_conflict_apply_all(cx);
-                                    }),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(14.))
-                                        .h(px(14.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded(px(3.))
-                                        .bg(if apply_all {
-                                            soft_tint(p.accent_primary, 0.22)
-                                        } else {
-                                            solid(p.bg_base)
-                                        })
-                                        .border_1()
-                                        .border_color(if apply_all {
-                                            solid(p.accent_primary)
-                                        } else {
-                                            solid(p.border)
-                                        })
-                                        .when(apply_all, |el| {
-                                            el.child(
-                                                Icon::new(LucideIcon::Check)
-                                                    .xsmall()
-                                                    .text_color(solid(p.accent_primary)),
-                                            )
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(solid(p.text_secondary))
-                                        .child("Apply this decision to all remaining conflicts"),
-                                ),
-                        )
-                        // Action buttons
-                        .child(
-                            h_flex()
-                                .pt_1()
-                                .items_center()
-                                .justify_end()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(12.))
-                                        .text_color(solid(p.text_muted))
-                                        .child("O / S / K  •  A all  •  Esc"),
-                                )
-                                .gap_2()
-                                .children(
-                                    [
-                                        ("cfl-cancel", "Cancel", ConflictResolution::Cancel),
-                                        ("cfl-skip", "Skip", ConflictResolution::Skip),
-                                        ("cfl-keep", "Keep Both", ConflictResolution::KeepBoth),
-                                        (
-                                            "cfl-overwrite",
-                                            "Overwrite",
-                                            ConflictResolution::Overwrite,
-                                        ),
-                                    ]
-                                    .map(|(id, label, resolution)| {
-                                        let button =
-                                            Button::new(id).with_size(Size::Small).label(label);
-                                        match resolution {
-                                            ConflictResolution::Cancel => button.secondary(),
-                                            ConflictResolution::Overwrite => button.primary(),
-                                            _ => button,
-                                        }
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.resolve_active_conflict(resolution, cx);
-                                        }))
-                                    }),
-                                ),
-                        ),
+                        .child(render_apply_all_toggle(ws.conflict_apply_to_all, p, cx))
+                        .child(render_conflict_actions(p, cx)),
                 ),
+        )
+}
+
+fn render_conflict_header(p: Palette) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .h(px(42.))
+        .px_4()
+        .items_center()
+        .gap_2()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            Icon::new(LucideIcon::TriangleAlert)
+                .small()
+                .text_color(solid(p.status_warning)),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child("Replace or Skip Item?"),
+        )
+}
+
+/// "Apply this decision to all remaining conflicts" checkbox row.
+fn render_apply_all_toggle(
+    apply_all: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let (box_bg, box_border) = if apply_all {
+        (soft_tint(p.accent_primary, 0.22), solid(p.accent_primary))
+    } else {
+        (solid(p.bg_base), solid(p.border))
+    };
+    h_flex()
+        .id("conflict-apply-all")
+        .py_1()
+        .gap_2()
+        .items_center()
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.toggle_conflict_apply_all(cx);
+            }),
+        )
+        .child(
+            div()
+                .w(px(14.))
+                .h(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .bg(box_bg)
+                .border_1()
+                .border_color(box_border)
+                .when(apply_all, |el| {
+                    el.child(
+                        Icon::new(LucideIcon::Check)
+                            .xsmall()
+                            .text_color(solid(p.accent_primary)),
+                    )
+                }),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child("Apply this decision to all remaining conflicts"),
+        )
+}
+
+/// Key hint plus the Cancel / Skip / Keep Both / Overwrite buttons.
+fn render_conflict_actions(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    h_flex()
+        .pt_1()
+        .items_center()
+        .justify_end()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(12.))
+                .text_color(solid(p.text_muted))
+                .child("O / S / K  •  A all  •  Esc"),
+        )
+        .children(
+            [
+                ("cfl-cancel", "Cancel", ConflictResolution::Cancel),
+                ("cfl-skip", "Skip", ConflictResolution::Skip),
+                ("cfl-keep", "Keep Both", ConflictResolution::KeepBoth),
+                ("cfl-overwrite", "Overwrite", ConflictResolution::Overwrite),
+            ]
+            .map(|(id, label, resolution)| {
+                let button = Button::new(id).with_size(Size::Small).label(label);
+                match resolution {
+                    ConflictResolution::Cancel => button.secondary(),
+                    ConflictResolution::Overwrite => button.primary(),
+                    _ => button,
+                }
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.resolve_active_conflict(resolution, cx);
+                }))
+            }),
         )
 }
 
