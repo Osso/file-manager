@@ -59,6 +59,27 @@ impl Render for DragBadgeView {
     }
 }
 
+/// Left click selects / opens the entry at `vis_idx`; right click opens its context menu.
+pub(super) fn entry_click_handlers<E: InteractiveElement>(
+    el: E,
+    vis_idx: usize,
+    cx: &mut Context<Workspace>,
+) -> E {
+    el.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+            this.handle_entry_left_click(vis_idx, ev, window, cx);
+        }),
+    )
+    .on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+            window.prevent_default();
+            this.handle_entry_right_click(vis_idx, ev, cx);
+        }),
+    )
+}
+
 /// Makes `el` draggable as `entry`, or as the whole selection when the entry is selected: local
 /// entries drop into folders and other apps, archive members extract into local folders.
 pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(

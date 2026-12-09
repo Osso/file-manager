@@ -408,19 +408,7 @@ fn render_grid_tile(
                 cx,
             )
         })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                this.handle_entry_left_click(vis_idx, ev, window, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                this.handle_entry_right_click(vis_idx, ev, cx);
-            }),
-        )
+        .map(|el| entry_click_handlers(el, vis_idx, cx))
         .child(visual)
         .child(
             div()
