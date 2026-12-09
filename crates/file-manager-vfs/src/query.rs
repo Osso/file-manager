@@ -44,7 +44,7 @@ impl SizeComparison {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ParsedQuery {
     pub include_terms: Vec<String>,
     pub exclude_terms: Vec<String>,
@@ -170,75 +170,40 @@ impl ParsedQuery {
 
 /// Parses an Everything-style query string into structured predicates.
 pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
-    let mut q = ParsedQuery {
-        include_terms: Vec::new(),
-        exclude_terms: Vec::new(),
-        include_exts: Vec::new(),
-        exclude_exts: Vec::new(),
-        only_dirs: false,
-        only_files: false,
-        size_filters: Vec::new(),
-        path_filters: Vec::new(),
-        exclude_paths: Vec::new(),
-        regexes: Vec::new(),
-        exclude_regexes: Vec::new(),
-    };
-
+    let mut q = ParsedQuery::default();
     for token in tokenize_query(raw) {
-        if token.is_empty() {
-            continue;
-        }
-        let (negated, body) = if let Some(rest) = token.strip_prefix('!') {
-            (true, rest)
-        } else {
-            (false, token.as_str())
+        let (negated, body) = match token.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, token.as_str()),
         };
-        if body.is_empty() {
-            continue;
+        if !body.is_empty() {
+            q.add_term(body, negated)?;
         }
+    }
+    Ok(q)
+}
 
+impl ParsedQuery {
+    /// Adds one query term; `negated` (a leading `!`) turns it into an exclusion.
+    fn add_term(&mut self, body: &str, negated: bool) -> Result<(), String> {
         let lower = body.to_lowercase();
-        let is_regex = body.len() >= 3 && body.starts_with('/') && body.ends_with('/');
-        // Regex literal `/pattern/`
-        if is_regex {
-            let pattern = &body[1..body.len() - 1];
-            let re = RegexBuilder::new(pattern)
-                .case_insensitive(true)
-                .build()
-                .map_err(|e| {
-                    // The last line names the cause; the ones above draw a caret under it.
-                    let cause = e.to_string();
-                    let cause = cause.lines().last().unwrap_or_default().trim().to_string();
-                    format!("Invalid regex {body}: {cause}")
-                })?;
-            if negated {
-                q.exclude_regexes.push(re);
+        if body.len() >= 3 && body.starts_with('/') && body.ends_with('/') {
+            let re = parse_regex_literal(body)?;
+            choose(&mut self.regexes, &mut self.exclude_regexes, negated).push(re);
+        } else if matches!(lower.as_str(), "dir:" | "folder:" | "is:dir" | "is:folder") {
+            *if negated {
+                &mut self.only_files
             } else {
-                q.regexes.push(re);
-            }
-            continue;
-        }
-
-        // Type shortcuts (`dir:`, `folder:`, `file:`)
-        if matches!(lower.as_str(), "dir:" | "folder:" | "is:dir" | "is:folder") {
-            if negated {
-                q.only_files = true;
+                &mut self.only_dirs
+            } = true;
+        } else if matches!(lower.as_str(), "file:" | "is:file") {
+            *if negated {
+                &mut self.only_dirs
             } else {
-                q.only_dirs = true;
-            }
-            continue;
-        }
-        if matches!(lower.as_str(), "file:" | "is:file") {
-            if negated {
-                q.only_dirs = true;
-            } else {
-                q.only_files = true;
-            }
-            continue;
-        }
-
-        // Extension filter (`ext:rs;toml;md`)
-        if let Some(exts_raw) = lower.strip_prefix("ext:") {
+                &mut self.only_files
+            } = true;
+        } else if let Some(exts_raw) = lower.strip_prefix("ext:") {
+            // `ext:rs;toml;md`
             let exts: Vec<String> = exts_raw
                 .split([';', ','])
                 .map(|s| s.trim().trim_start_matches('.').to_string())
@@ -247,25 +212,14 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
             if exts.is_empty() {
                 return Err(format!("{body} needs an extension, e.g. ext:pdf;docx"));
             }
-            if negated {
-                q.exclude_exts.extend(exts);
-            } else {
-                q.include_exts.extend(exts);
-            }
-            continue;
-        }
-
-        // Size filter (`size:>50mb`, `size:<=10kb`, `size:0`)
-        if let Some(size_raw) = lower.strip_prefix("size:") {
+            choose(&mut self.include_exts, &mut self.exclude_exts, negated).extend(exts);
+        } else if let Some(size_raw) = lower.strip_prefix("size:") {
+            // `size:>50mb`, `size:<=10kb`, `size:0`
             let mut cmp = parse_size_comparison(size_raw)
                 .ok_or_else(|| format!("Invalid size filter {body}, e.g. size:>10mb"))?;
             cmp.negated = negated;
-            q.size_filters.push(cmp);
-            continue;
-        }
-
-        // Path filter (`path:src/ui` or `in:downloads`)
-        if let Some(p_raw) = lower
+            self.size_filters.push(cmp);
+        } else if let Some(p_raw) = lower
             .strip_prefix("path:")
             .or_else(|| lower.strip_prefix("in:"))
         {
@@ -273,22 +227,34 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
             if norm.is_empty() {
                 return Err(format!("{body} needs a folder name, e.g. path:src/ui"));
             }
-            if negated {
-                q.exclude_paths.push(norm.to_string());
-            } else {
-                q.path_filters.push(norm.to_string());
-            }
-            continue;
-        }
-
-        if negated {
-            q.exclude_terms.push(lower);
+            choose(&mut self.path_filters, &mut self.exclude_paths, negated).push(norm.to_string());
         } else {
-            q.include_terms.push(lower);
+            choose(&mut self.include_terms, &mut self.exclude_terms, negated).push(lower);
         }
+        Ok(())
     }
+}
 
-    Ok(q)
+/// The exclusion list for a negated term, otherwise the inclusion list.
+fn choose<'a, T>(
+    include: &'a mut Vec<T>,
+    exclude: &'a mut Vec<T>,
+    negated: bool,
+) -> &'a mut Vec<T> {
+    if negated { exclude } else { include }
+}
+
+/// Compiles a `/pattern/` term, case-insensitive.
+fn parse_regex_literal(body: &str) -> Result<Regex, String> {
+    RegexBuilder::new(&body[1..body.len() - 1])
+        .case_insensitive(true)
+        .build()
+        .map_err(|e| {
+            // The last line names the cause; the ones above draw a caret under it.
+            let cause = e.to_string();
+            let cause = cause.lines().last().unwrap_or_default().trim().to_string();
+            format!("Invalid regex {body}: {cause}")
+        })
 }
 
 fn tokenize_query(raw: &str) -> Vec<String> {
