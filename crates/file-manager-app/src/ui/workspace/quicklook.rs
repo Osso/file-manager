@@ -131,9 +131,7 @@ impl Workspace {
                     volume_bar_bounds: Rc::new(Cell::new(None)),
                 });
             }
-            Err(err) => {
-                let _ = err;
-            }
+            Err(err) => eprintln!("{err}"),
         }
     }
 
