@@ -467,7 +467,8 @@ fn resolve_transfer_target(
         .map_err(|e| WorkerStop::Failed(format!("Cannot inspect \"{}\": {e}", src.display())))?;
     let is_dir = src_meta.is_dir();
 
-    if target_dest.exists() {
+    // A link at the target is taken even when it dangles.
+    if fs::symlink_metadata(&target_dest).is_ok() {
         if is_dir && target_dest.is_dir() {
             // Merging folders resolves conflicts per file inside.
             Ok(Some((target_dest, false)))
@@ -507,7 +508,8 @@ fn copy_entry(
         .map_err(|e| WorkerStop::Failed(format!("Failed inspecting \"{}\": {e}", src.display())))?;
 
     if meta.is_dir() {
-        let merging = fs::symlink_metadata(dst).is_ok_and(|m| m.is_dir());
+        // As in `resolve_transfer_target`: a link to a folder is merged into.
+        let merging = dst.is_dir();
         fs::create_dir_all(dst).map_err(|e| {
             WorkerStop::Failed(format!("Failed creating folder \"{}\": {e}", dst.display()))
         })?;
@@ -545,7 +547,7 @@ fn copy_dir_contents(
         })?;
         let child_src = entry.path();
         let child_dst = dst.join(entry.file_name());
-        if child_dst.exists() && !child_src.is_dir() {
+        if fs::symlink_metadata(&child_dst).is_ok() && !child_src.is_dir() {
             match state.resolve_conflict(&child_src, &child_dst, false)? {
                 ConflictResolution::Overwrite => {
                     copy_file_chunked(state, &child_src, &child_dst)?;
@@ -583,6 +585,12 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
 
     let mut reader = File::open(src)
         .map_err(|e| WorkerStop::Failed(format!("Failed opening \"{}\": {e}", src.display())))?;
+    // Replace a link at the target instead of writing through it to wherever it points.
+    if fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_symlink()) {
+        fs::remove_file(dst).map_err(|e| {
+            WorkerStop::Failed(format!("Failed replacing link \"{}\": {e}", dst.display()))
+        })?;
+    }
     let mut writer = File::create(dst)
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
     let copied = stream_file(state, src, dst, &mut reader, &mut writer);
@@ -745,6 +753,72 @@ mod tests {
             }
         }
         panic!("transfer did not finish");
+    }
+
+    #[test]
+    fn copying_onto_a_link_asks_and_replaces_the_link_not_its_target() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_link_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst, outside) = (root.join("src"), root.join("dst"), root.join("outside"));
+        for dir in [&src, &dst, &outside] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(src.join("dangling.txt"), b"one").unwrap();
+        fs::write(src.join("live.txt"), b"two").unwrap();
+        fs::write(outside.join("live-target.txt"), b"keep me").unwrap();
+        symlink(outside.join("nothing.txt"), dst.join("dangling.txt")).unwrap();
+        symlink(outside.join("live-target.txt"), dst.join("live.txt")).unwrap();
+
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(
+            TransferKind::Copy,
+            vec![src.join("dangling.txt"), src.join("live.txt")],
+            dst.clone(),
+            tx,
+        );
+        let mut prompts = 0;
+        let mut status = None;
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            match ev {
+                TransferEvent::Conflict(mut prompt) => {
+                    prompts += 1;
+                    prompt.respond(ConflictDecision {
+                        resolution: ConflictResolution::Overwrite,
+                        apply_to_all: false,
+                    });
+                }
+                TransferEvent::Finished { snapshot, .. } => {
+                    status = Some(snapshot.status);
+                    break;
+                }
+                TransferEvent::Progress(_) => {}
+            }
+        }
+        let is_link = |p: PathBuf| fs::symlink_metadata(p).unwrap().file_type().is_symlink();
+        let result = (
+            prompts,
+            status,
+            is_link(dst.join("dangling.txt")),
+            is_link(dst.join("live.txt")),
+            fs::read(dst.join("live.txt")).unwrap(),
+            fs::read(outside.join("live-target.txt")).unwrap(),
+            outside.join("nothing.txt").exists(),
+        );
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            result,
+            (
+                2,
+                Some(TransferStatus::Completed),
+                false,
+                false,
+                b"two".to_vec(),
+                b"keep me".to_vec(),
+                false
+            )
+        );
     }
 
     #[test]
