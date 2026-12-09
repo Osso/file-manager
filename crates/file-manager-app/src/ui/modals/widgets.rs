@@ -1,7 +1,6 @@
 //! Shared settings row labels, choice pills and drag handles.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn section_heading(text: &'static str, p: Palette) -> impl IntoElement {
     div()

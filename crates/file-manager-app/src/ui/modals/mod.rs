@@ -8,7 +8,7 @@ use gpui_kit::{
     Context, Div, Entity, MouseDownEvent, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
-        Icon, Sizable as _, Size, StyledExt as _,
+        ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputState},
@@ -133,4 +133,46 @@ pub fn modal_backdrop(
         .on_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, window, cx| {
             dismiss(this, window, cx);
         }))
+}
+
+/// Bordered, rounded surface of a centered modal card, `width` pixels wide.
+fn modal_card(id: &'static str, width: f32, p: Palette, cx: &gpui_kit::App) -> Stateful<Div> {
+    v_flex()
+        .id(id)
+        .w(px(width))
+        .bg(solid(p.bg_surface))
+        .border_1()
+        .border_color(solid(p.border))
+        .rounded(cx.theme().radius_lg)
+        .overflow_hidden()
+        .occlude()
+}
+
+/// 40 px title bar of a modal card; callers append right-aligned controls.
+fn modal_title_bar(title: &'static str, title_hex: u32, p: Palette) -> Div {
+    h_flex()
+        .w_full()
+        .h(px(40.))
+        .px_3p5()
+        .items_center()
+        .justify_between()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(solid(title_hex))
+                .child(title),
+        )
+}
+
+/// Ghost "×" button that closes the active modal.
+fn modal_close_button(id: &'static str, cx: &mut Context<Workspace>) -> Button {
+    Button::new(id)
+        .with_size(Size::XSmall)
+        .ghost()
+        .icon(LucideIcon::X)
+        .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))
 }

@@ -1,7 +1,6 @@
 //! Text input, open-with and deletion confirmation cards.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_text_prompt_card(
     title: &'static str,
@@ -16,41 +15,9 @@ pub(super) fn render_text_prompt_card(
     if masked {
         input_el = input_el.mask_toggle();
     }
-    v_flex()
-        .id("prompt-modal-card")
-        .w(px(420.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .occlude()
+    modal_card("prompt-modal-card", 420., p, cx)
         .child(
-            h_flex()
-                .w_full()
-                .h(px(40.))
-                .px_3p5()
-                .items_center()
-                .justify_between()
-                .bg(solid(p.bg_elevated))
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child(title),
-                )
-                .child(
-                    Button::new("prompt-close")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(LucideIcon::X)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_modal(cx);
-                        })),
-                ),
+            modal_title_bar(title, p.text_primary, p).child(modal_close_button("prompt-close", cx)),
         )
         .child(
             v_flex()
@@ -113,42 +80,11 @@ pub(super) fn render_open_with_card(
         .into();
     let fallback_path = path.to_path_buf();
 
-    v_flex()
-        .id("open-with-modal-card")
-        .w(px(440.))
+    modal_card("open-with-modal-card", 440., p, cx)
         .max_h(px(520.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .occlude()
         .child(
-            h_flex()
-                .w_full()
-                .h(px(40.))
-                .px_3p5()
-                .items_center()
-                .justify_between()
-                .bg(solid(p.bg_elevated))
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child("Open With"),
-                )
-                .child(
-                    Button::new("open-with-close")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(LucideIcon::X)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.close_modal(cx);
-                        })),
-                ),
+            modal_title_bar("Open With", p.text_primary, p)
+                .child(modal_close_button("open-with-close", cx)),
         )
         .child(
             div()
@@ -282,33 +218,8 @@ pub(super) fn render_delete_confirm_card(
         .into()
     };
 
-    v_flex()
-        .id("confirm-del-card")
-        .w(px(440.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .occlude()
-        .child(
-            h_flex()
-                .w_full()
-                .h(px(40.))
-                .px_3p5()
-                .items_center()
-                .justify_between()
-                .bg(solid(p.bg_elevated))
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(solid(p.status_error))
-                        .child("Delete Permanently"),
-                ),
-        )
+    modal_card("confirm-del-card", 440., p, cx)
+        .child(modal_title_bar("Delete Permanently", p.status_error, p))
         .child(
             v_flex()
                 .p_4()

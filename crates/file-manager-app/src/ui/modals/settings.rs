@@ -1,7 +1,6 @@
 //! Settings card shell and category navigation.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_settings_card(
     ws: &Workspace,

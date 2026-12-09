@@ -1,7 +1,6 @@
 //! Interface, sidebar and pinned-folder options.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_interface_section(
     ws: &Workspace,

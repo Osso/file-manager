@@ -1,7 +1,6 @@
 //! Search and indexing options.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_search_section(
     ws: &Workspace,

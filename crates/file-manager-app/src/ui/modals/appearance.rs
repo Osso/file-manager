@@ -1,7 +1,6 @@
 //! Appearance, theme and icon options.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_appearance_section(
     ws: &Workspace,

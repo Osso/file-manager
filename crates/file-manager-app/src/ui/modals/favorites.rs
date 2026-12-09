@@ -1,7 +1,6 @@
 //! Favorites modal card: pinned folders and their jump keys.
 
 use super::*;
-use gpui_kit::component::ActiveTheme as _;
 
 pub(super) fn render_favorites_card(
     ws: &Workspace,
@@ -21,39 +20,15 @@ pub(super) fn render_favorites_card(
         .map(|(i, (key, path))| render_favorite_row(i, key, path, p, cx))
         .collect();
 
-    v_flex()
-        .id("favorites-modal-card")
-        .w(px(520.))
+    modal_card("favorites-modal-card", 520., p, cx)
         .max_h(px(520.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .occlude()
         .child(
-            h_flex()
-                .w_full()
-                .h(px(40.))
-                .px_3p5()
-                .items_center()
-                .justify_between()
-                .bg(solid(p.bg_elevated))
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child("Favorites"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(solid(p.text_muted))
-                        .child("Press a key to jump \u{b7} Esc to close"),
-                ),
+            modal_title_bar("Favorites", p.text_primary, p).child(
+                div()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child("Press a key to jump \u{b7} Esc to close"),
+            ),
         )
         .child(
             v_flex()
