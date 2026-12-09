@@ -268,26 +268,11 @@ fn append_local_entry_rows(
         )
         .shortcut("Ctrl+Shift+R"),
     );
-    let common_parent = selected_paths
-        .first()
-        .and_then(|p| p.parent())
-        .filter(|parent| {
-            selected_paths
-                .iter()
-                .all(|p| p.parent().is_some_and(|other| other == *parent))
-        })
-        .map(std::path::Path::to_path_buf);
-    if let Some(parent_dir) = common_parent {
+    let count = selected_paths.len();
+    if let Some(parent_dir) = shared_parent(&selected_paths) {
         rows.push(MenuRow::item(
             "ctx-group-new-folder",
-            if selected_paths.len() > 1 {
-                SharedString::from(format!(
-                    "New Folder with Selection ({})",
-                    selected_paths.len()
-                ))
-            } else {
-                SharedString::from("New Folder with Selection")
-            },
+            label_with_count("New Folder with Selection", count),
             LucideIcon::FolderPlus,
             MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.clone()),
         ));
@@ -300,10 +285,10 @@ fn append_local_entry_rows(
     ));
     rows.push(MenuRow::item(
         "ctx-copy-path",
-        if selected_paths.len() > 1 {
-            SharedString::from(format!("Copy Paths ({})", selected_paths.len()))
+        if count > 1 {
+            label_with_count("Copy Paths", count)
         } else {
-            SharedString::from("Copy Path")
+            "Copy Path".into()
         },
         LucideIcon::Link,
         MenuAction::CopyPaths(selected_paths.clone()),
@@ -327,4 +312,36 @@ fn append_local_entry_rows(
     append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
     append_reveal_row(rows, path_buf);
     append_delete_rows(rows);
+}
+
+/// The folder holding every path, or `None` when they are in different folders.
+fn shared_parent(paths: &[PathBuf]) -> Option<PathBuf> {
+    let parent = paths.first()?.parent()?;
+    paths
+        .iter()
+        .all(|p| p.parent() == Some(parent))
+        .then(|| parent.to_path_buf())
+}
+
+/// `label` with the item count appended when more than one item is selected.
+fn label_with_count(label: &str, count: usize) -> SharedString {
+    if count > 1 {
+        format!("{label} ({count})").into()
+    } else {
+        SharedString::from(label.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_parent_requires_one_folder() {
+        let p = |s: &str| PathBuf::from(s);
+        assert_eq!(shared_parent(&[p("/a/x"), p("/a/y")]), Some(p("/a")));
+        assert_eq!(shared_parent(&[p("/a/x"), p("/b/y")]), None);
+        assert_eq!(shared_parent(&[p("/a/x")]), Some(p("/a")));
+        assert_eq!(shared_parent(&[]), None);
+    }
 }
