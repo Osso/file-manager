@@ -1,6 +1,6 @@
+use crate::theme::Palette;
 use crate::ui::modals::modal_backdrop;
 use file_manager_core::{AccentPreset, Location, ThemePreset, ViewMode};
-use gpui_kit::ScrollHandle;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -16,6 +16,7 @@ use gpui_kit::{
     prelude::*,
     px,
 };
+use gpui_kit::{Div, ScrollHandle, Stateful};
 
 use crate::theme::{full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
@@ -517,86 +518,93 @@ pub fn render_command_palette_modal(
                             )
                         })
                         .children(items.into_iter().enumerate().map(|(idx, item)| {
-                            let selected = idx == selected_idx;
-                            let cmd = item.cmd;
-                            let cat: SharedString = item.category.into();
-                            let title: SharedString = item.title.into();
-
-                            h_flex()
-                                .id(item.id)
-                                .w_full()
-                                .h(px(36.))
-                                .flex_shrink_0()
-                                .px_2p5()
-                                .gap_2()
-                                .items_center()
-                                .justify_between()
-                                .rounded(cx.theme().radius)
-                                .cursor_pointer()
-                                .bg(if selected {
-                                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-                                } else {
-                                    gpui_kit::transparent_black()
-                                })
-                                .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                        this.close_command_palette(window, cx);
-                                        execute_palette_command(this, cmd, window, cx);
-                                    }),
-                                )
-                                .child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(Icon::new(item.icon).xsmall().text_color(solid(
-                                            if selected {
-                                                p.accent_primary
-                                            } else {
-                                                p.text_secondary
-                                            },
-                                        )))
-                                        .child(
-                                            div()
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded(px(3.))
-                                                .bg(solid(p.bg_elevated))
-                                                .text_size(px(12.))
-                                                .text_color(solid(p.text_muted))
-                                                .child(cat),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(solid(p.text_primary))
-                                                .child(title),
-                                        ),
-                                )
-                                .when_some(item.shortcut, |el, sc| {
-                                    el.child(
-                                        div()
-                                            .flex_shrink_0()
-                                            .px_1p5()
-                                            .py_0p5()
-                                            .rounded(px(3.))
-                                            .bg(solid(p.bg_surface))
-                                            .border_1()
-                                            .border_color(solid(p.border_subtle))
-                                            .text_size(px(12.))
-                                            .text_color(solid(p.text_muted))
-                                            .child(sc),
-                                    )
-                                })
+                            render_palette_row(item, idx == selected_idx, p, cx)
                         }))
                         .vertical_scrollbar(&state.scroll),
                 ),
         )
+}
+
+/// One command: icon, category chip, title and optional shortcut; a click runs it.
+fn render_palette_row(
+    item: PaletteItem,
+    selected: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let cmd = item.cmd;
+    let cat: SharedString = item.category.into();
+    let title: SharedString = item.title.into();
+
+    h_flex()
+        .id(item.id)
+        .w_full()
+        .h(px(36.))
+        .flex_shrink_0()
+        .px_2p5()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .bg(if selected {
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.close_command_palette(window, cx);
+                execute_palette_command(this, cmd, window, cx);
+            }),
+        )
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .items_center()
+                .child(Icon::new(item.icon).xsmall().text_color(solid(if selected {
+                    p.accent_primary
+                } else {
+                    p.text_secondary
+                })))
+                .child(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(px(3.))
+                        .bg(solid(p.bg_elevated))
+                        .text_size(px(12.))
+                        .text_color(solid(p.text_muted))
+                        .child(cat),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(solid(p.text_primary))
+                        .child(title),
+                ),
+        )
+        .when_some(item.shortcut, |el, sc| {
+            el.child(
+                div()
+                    .flex_shrink_0()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded(px(3.))
+                    .bg(solid(p.bg_surface))
+                    .border_1()
+                    .border_color(solid(p.border_subtle))
+                    .text_size(px(12.))
+                    .text_color(solid(p.text_muted))
+                    .child(sc),
+            )
+        })
 }
