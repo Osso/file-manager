@@ -85,15 +85,15 @@ Other workspace shortcuts:
 
 ## Search
 
-`Ctrl+K` searches the active folder or everywhere. Every word must match, case-insensitively:
+`Ctrl+K` searches the active folder or everywhere. Every word must match; letters A–Z match in either case:
 
 | Term | Matches |
 | :--- | :--- |
 | `word` | Names that contain `word` |
 | `!word` | Names and paths that do not contain `word` |
 | `"two words"` | One term with a space |
-| `ext:pdf;docx` (`!ext:`) | Files with (without) one of these extensions |
-| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024) |
+| `ext:pdf;docx` / `!ext:pdf` | Files with one of these extensions / everything else, folders included |
+| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024). Folders only with `dir:` |
 | `path:src/ui` / `in:downloads` | Items whose full path contains the text |
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |
