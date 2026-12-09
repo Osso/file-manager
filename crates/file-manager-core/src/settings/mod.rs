@@ -2,7 +2,6 @@
 
 use crate::config_toml::{ColorOverrides, CustomScript, GroupBy};
 use crate::entry::{KnownFolderKind, ViewMode};
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -13,8 +12,7 @@ mod sidebar;
 pub use presets::{AccentPreset, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset};
 
 /// Persistent user configuration for File Manager.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppSettings {
     pub theme: ThemePreset,
     pub accent: AccentPreset,
@@ -126,7 +124,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trips_settings_json() {
+    fn round_trips_settings_through_config_toml() {
         let mut settings = AppSettings {
             theme: ThemePreset::FilesLight,
             accent: AccentPreset::FilesBlue,
@@ -148,8 +146,8 @@ mod tests {
         assert_eq!(settings.details_col_name, 0);
         settings.details_col_name = 280;
 
-        let json = serde_json::to_string(&settings).unwrap();
-        let parsed: AppSettings = serde_json::from_str(&json).unwrap();
+        let toml_text = crate::config_toml::render_settings_preserving_comments(None, &settings);
+        let parsed = crate::config_toml::parse_config_toml(&toml_text).unwrap();
         assert_eq!(parsed, settings);
     }
 }

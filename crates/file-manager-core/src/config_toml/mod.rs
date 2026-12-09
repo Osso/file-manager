@@ -164,5 +164,4 @@ pub struct ConfigLoadResult {
     pub theme_name: Option<String>,
     pub resolved_theme_path: Option<PathBuf>,
     pub error: Option<String>,
-    pub migrated_from_json: bool,
 }
