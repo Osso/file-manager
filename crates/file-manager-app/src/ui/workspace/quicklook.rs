@@ -357,6 +357,9 @@ impl Workspace {
         });
     }
 
+    /// Zoom change per `+` / `−` press or button click.
+    pub const PDF_ZOOM_STEP: f32 = 0.25;
+
     pub fn pdf_set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
         let clamped = zoom.clamp(1.0, 2.0);
         if (self.pdf_zoom - clamped).abs() > 0.001 {

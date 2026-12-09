@@ -179,7 +179,11 @@ impl Workspace {
     }
 
     fn dispatch_quicklook_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        let is_pdf = matches!(self.preview_payload, PreviewPayload::Pdf { .. });
         match key {
+            "+" | "=" if is_pdf => self.pdf_adjust_zoom(Self::PDF_ZOOM_STEP, cx),
+            "-" if is_pdf => self.pdf_adjust_zoom(-Self::PDF_ZOOM_STEP, cx),
+            "0" if is_pdf => self.pdf_set_zoom(1.0, cx),
             "k" | "p" if self.video_playback.is_some() => self.video_toggle_play(cx),
             "m" if self.video_playback.is_some() => self.video_toggle_mute(cx),
             "left" | "right" => {

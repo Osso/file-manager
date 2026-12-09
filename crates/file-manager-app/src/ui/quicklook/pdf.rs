@@ -232,7 +232,7 @@ fn render_pdf_zoom_controls(
                 .disabled(zoom <= 1.0)
                 .tooltip("Zoom Out")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.pdf_adjust_zoom(-0.25, cx);
+                    this.pdf_adjust_zoom(-Workspace::PDF_ZOOM_STEP, cx);
                 })),
         )
         .child(
@@ -252,7 +252,7 @@ fn render_pdf_zoom_controls(
                 .disabled(zoom >= 2.0)
                 .tooltip("Zoom In")
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.pdf_adjust_zoom(0.25, cx);
+                    this.pdf_adjust_zoom(Workspace::PDF_ZOOM_STEP, cx);
                 })),
         )
 }

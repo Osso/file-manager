@@ -50,6 +50,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Type a prefix | Jump to a matching name |
 | `/` | Show and focus the folder filter. The filter box stays hidden until then, so the path bar keeps its width; it hides again when it loses focus while empty, or on Escape. The Open/Save picker always shows it. |
 | `Space` | Toggle QuickLook |
+| `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 
 Other workspace shortcuts:
 

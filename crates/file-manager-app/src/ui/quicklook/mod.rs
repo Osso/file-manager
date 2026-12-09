@@ -55,14 +55,14 @@ pub fn render_quicklook_modal(
     let badge_text = preview_badge(entry, payload, active_video, unit);
     let body = render_preview_body(ws, entry, payload, active_video, p, cx);
 
-    let is_multipage_pdf = matches!(
-        payload,
-        PreviewPayload::Pdf { page_count, .. } if *page_count > 1
-    );
     let footer_hint = if video_playable {
         "K Play/Pause   •   ← / → Seek 5s   •   M Mute   •   ↑ / ↓ Files   •   Space / Esc Close"
-    } else if is_multipage_pdf {
-        "← / → or PgUp / PgDn Pages   •   Scroll Flip pages   •   ↑ / ↓ Files   •   Enter Open   •   Space / Esc Close"
+    } else if let PreviewPayload::Pdf { page_count, .. } = payload {
+        if *page_count > 1 {
+            "← / → or PgUp / PgDn Pages   •   + / − / 0 Zoom   •   ↑ / ↓ Files   •   Enter Open   •   Space / Esc Close"
+        } else {
+            "+ / − / 0 Zoom   •   ↑ / ↓ Files   •   Enter Open   •   Space / Esc Close"
+        }
     } else {
         "↑ / ↓ Navigate files   •   Enter Open   •   Space / Esc Close"
     };
