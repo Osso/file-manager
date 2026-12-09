@@ -1,6 +1,11 @@
-//! PDF page renderer using poppler's `pdfinfo`/`pdftoppm` (or `mutool`).
+//! PDF pages rendered to PNG with poppler's `pdfinfo` and `pdftoppm`.
 //!
-//! Renders any page of a local or archive-extracted PDF into a high-DPI PNG image.
+//! The document goes to both tools as a path, or on stdin (`-`) for an in-memory buffer such as
+//! an archive entry; the page comes back on stdout, so no temporary files are written.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
 
 /// A single rendered PDF page.
 #[derive(Debug, Clone)]
@@ -9,199 +14,115 @@ pub struct RenderedPdfPage {
     pub page_index: u32,
     /// Total number of pages in the PDF document.
     pub page_count: u32,
-    /// Rendered pixel width.
-    pub width: u32,
-    /// Rendered pixel height.
-    pub height: u32,
-    /// Encoded PNG image bytes representing the rendered page on a white background.
+    /// The page as PNG, its longest edge scaled to the requested size.
     pub png_bytes: Vec<u8>,
 }
 
-/// Fits a PDF page's point/DIP dimensions proportionally so its longest edge equals `max_dim`,
-/// keeping crisp readable output on both standard and HiDPI displays.
-pub fn fit_pdf_dimensions(page_w: f32, page_h: f32, max_dim: u32) -> (u32, u32) {
-    let max_d = max_dim.max(64) as f32;
-    if !page_w.is_finite() || !page_h.is_finite() || page_w <= 0.0 || page_h <= 0.0 {
-        return (max_dim.max(64), max_dim.max(64));
-    }
-    let scale = (max_d / page_w).min(max_d / page_h);
-    let w = (page_w * scale).round().max(1.0) as u32;
-    let h = (page_h * scale).round().max(1.0) as u32;
-    (w, h)
+/// Where the PDF comes from.
+#[derive(Clone, Copy)]
+enum PdfSource<'a> {
+    Path(&'a Path),
+    Bytes(&'a [u8]),
 }
 
-/// Parses `Pages: <N>` from `pdfinfo` output.
-pub fn parse_pdfinfo_page_count(output: &str) -> Option<u32> {
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("Pages:")
-            && let Ok(count) = rest.trim().parse::<u32>()
-            && count > 0
-        {
-            return Some(count);
-        }
-    }
-    None
+/// Renders zero-based page `page_index` (clamped to the last page) of the PDF file at `path`,
+/// its longest edge `max_dim` px.
+pub fn render_pdf_page_from_path(
+    path: &Path,
+    page_index: u32,
+    max_dim: u32,
+) -> Result<RenderedPdfPage, String> {
+    render_pdf_page(PdfSource::Path(path), page_index, max_dim)
 }
 
-mod imp {
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
-    use std::sync::atomic::{AtomicU64, Ordering};
+/// Like [`render_pdf_page_from_path`], for a PDF held in memory.
+pub fn render_pdf_page_from_bytes(
+    bytes: &[u8],
+    page_index: u32,
+    max_dim: u32,
+) -> Result<RenderedPdfPage, String> {
+    render_pdf_page(PdfSource::Bytes(bytes), page_index, max_dim)
+}
 
-    use super::{RenderedPdfPage, parse_pdfinfo_page_count};
+fn render_pdf_page(
+    source: PdfSource,
+    page_index: u32,
+    max_dim: u32,
+) -> Result<RenderedPdfPage, String> {
+    let info = run_poppler("pdfinfo", &[], source)?;
+    let page_count = parse_pdfinfo_page_count(&String::from_utf8_lossy(&info))
+        .ok_or("pdfinfo reported no page count")?;
+    let page_index = page_index.min(page_count - 1);
+    let page = (page_index + 1).to_string();
+    let dim = max_dim.clamp(64, 2400).to_string();
+    let png_bytes = run_poppler(
+        "pdftoppm",
+        &[
+            "-png",
+            "-singlefile",
+            "-f",
+            &page,
+            "-l",
+            &page,
+            "-scale-to",
+            &dim,
+        ],
+        source,
+    )?;
+    Ok(RenderedPdfPage {
+        page_index,
+        page_count,
+        png_bytes,
+    })
+}
 
-    static PDF_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
-
-    fn unique_tmp_base(tag: &str) -> PathBuf {
-        let seq = PDF_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!(
-            "file_manager_pdf_{}_{}_{}",
-            std::process::id(),
-            tag,
-            seq
-        ))
-    }
-
-    fn probe_page_count(path: &Path) -> u32 {
-        if let Ok(out) = Command::new("pdfinfo").arg(path).output()
-            && out.status.success()
-        {
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            if let Some(count) = parse_pdfinfo_page_count(&stdout) {
-                return count;
-            }
+/// Runs poppler's `tool` with `args` on `source` and returns its stdout, or the reason it failed.
+fn run_poppler(tool: &str, args: &[&str], source: PdfSource) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new(tool);
+    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    match source {
+        PdfSource::Path(path) => cmd.arg(path).stdin(Stdio::null()),
+        PdfSource::Bytes(_) => cmd.arg("-").stdin(Stdio::piped()),
+    };
+    let mut child = cmd.spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => {
+            "Install poppler (pdfinfo, pdftoppm) to preview PDFs.".to_string()
         }
-        1
-    }
-
-    fn render_with_pdftoppm(
-        path: &Path,
-        page_one_based: u32,
-        max_dim: u32,
-    ) -> Result<Vec<u8>, String> {
-        let out_prefix = unique_tmp_base("ppm");
-        let out_png = PathBuf::from(format!("{}.png", out_prefix.display()));
-        let page_str = page_one_based.to_string();
-        let dim_str = max_dim.clamp(64, 2400).to_string();
-
-        let status = Command::new("pdftoppm")
-            .args([
-                "-png",
-                "-f",
-                &page_str,
-                "-l",
-                &page_str,
-                "-scale-to",
-                &dim_str,
-                "-singlefile",
-            ])
-            .arg(path)
-            .arg(&out_prefix)
-            .output()
-            .map_err(|e| format!("pdftoppm unavailable: {e}"))?;
-
-        if !status.status.success() {
-            let _ = std::fs::remove_file(&out_png);
-            let stderr = String::from_utf8_lossy(&status.stderr);
-            let lower = stderr.to_ascii_lowercase();
-            if lower.contains("password") || lower.contains("incorrect") {
-                return Err(
-                    "Password-protected PDF — click Open to view in your PDF reader.".to_string(),
-                );
+        _ => format!("Cannot run {tool}: {e}"),
+    })?;
+    let (output, written) = std::thread::scope(|s| {
+        // Written on its own thread so a full stdout pipe cannot deadlock the write.
+        let writer = match source {
+            PdfSource::Bytes(bytes) => {
+                let mut stdin = child.stdin.take().expect("stdin is piped");
+                Some(s.spawn(move || stdin.write_all(bytes)))
             }
-            return Err(format!("pdftoppm failed: {}", stderr.trim()));
-        }
-
-        let bytes = std::fs::read(&out_png)
-            .map_err(|e| format!("Failed reading rendered PDF page: {e}"))?;
-        let _ = std::fs::remove_file(&out_png);
-        Ok(bytes)
-    }
-
-    fn render_with_mutool(path: &Path, page_one_based: u32) -> Result<Vec<u8>, String> {
-        let out_png = unique_tmp_base("mutool").with_extension("png");
-        let page_str = page_one_based.to_string();
-
-        let status = Command::new("mutool")
-            .args(["draw", "-F", "png", "-r", "144", "-o"])
-            .arg(&out_png)
-            .arg(path)
-            .arg(&page_str)
-            .output()
-            .map_err(|e| format!("mutool unavailable: {e}"))?;
-
-        if !status.status.success() {
-            let _ = std::fs::remove_file(&out_png);
-            let stderr = String::from_utf8_lossy(&status.stderr);
-            return Err(format!("mutool failed: {}", stderr.trim()));
-        }
-
-        let bytes = std::fs::read(&out_png)
-            .map_err(|e| format!("Failed reading mutool PNG output: {e}"))?;
-        let _ = std::fs::remove_file(&out_png);
-        Ok(bytes)
-    }
-
-    pub fn render_pdf_page_from_path(
-        path: &Path,
-        page_index: u32,
-        max_dim: u32,
-    ) -> Result<RenderedPdfPage, String> {
-        let page_count = probe_page_count(path);
-        let clamped_idx = page_index.min(page_count.saturating_sub(1));
-        let one_based = clamped_idx + 1;
-
-        let png_bytes = match render_with_pdftoppm(path, one_based, max_dim) {
-            Ok(bytes) => bytes,
-            Err(ppm_err) => {
-                if ppm_err.contains("Password-protected") {
-                    return Err(ppm_err);
-                }
-                match render_with_mutool(path, one_based) {
-                    Ok(bytes) => bytes,
-                    Err(_) => {
-                        if ppm_err.contains("unavailable") {
-                            return Err(
-                                "Install poppler-utils (pdftoppm) or mupdf-tools (mutool) to preview PDFs on Linux."
-                                    .to_string(),
-                            );
-                        }
-                        return Err(ppm_err);
-                    }
-                }
-            }
+            PdfSource::Path(_) => None,
         };
-
-        let img = image::load_from_memory(&png_bytes)
-            .map_err(|e| format!("Failed decoding rendered PDF page: {e}"))?;
-        let width = img.width();
-        let height = img.height();
-
-        Ok(RenderedPdfPage {
-            page_index: clamped_idx,
-            page_count: page_count.max(clamped_idx + 1),
-            width,
-            height,
-            png_bytes,
-        })
+        let output = child.wait_with_output();
+        let written = writer.map_or(Ok(()), |w| w.join().expect("stdin writer panicked"));
+        (output, written)
+    });
+    let output = output.map_err(|e| format!("{tool} failed: {e}"))?;
+    if output.status.success() {
+        written.map_err(|e| format!("Cannot send the PDF to {tool}: {e}"))?;
+        return Ok(output.stdout);
     }
-
-    pub fn render_pdf_page_from_bytes(
-        bytes: &[u8],
-        page_index: u32,
-        max_dim: u32,
-    ) -> Result<RenderedPdfPage, String> {
-        let tmp_pdf = unique_tmp_base("mem").with_extension("pdf");
-        std::fs::write(&tmp_pdf, bytes)
-            .map_err(|e| format!("Failed staging PDF buffer for preview: {e}"))?;
-        let result = render_pdf_page_from_path(&tmp_pdf, page_index, max_dim);
-        let _ = std::fs::remove_file(&tmp_pdf);
-        result
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.to_ascii_lowercase().contains("password") {
+        return Err("Password-protected PDF — click Open to view in your PDF reader.".to_string());
     }
+    Err(format!("{tool} failed: {}", stderr.trim()))
 }
 
-pub use imp::{render_pdf_page_from_bytes, render_pdf_page_from_path};
+/// Parses `Pages: <N>` (N > 0) from `pdfinfo` output.
+fn parse_pdfinfo_page_count(output: &str) -> Option<u32> {
+    output
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Pages:"))
+        .and_then(|rest| rest.trim().parse::<u32>().ok())
+        .filter(|&count| count > 0)
+}
 
 #[cfg(test)]
 mod tests {
@@ -214,19 +135,50 @@ mod tests {
         assert_eq!(parse_pdfinfo_page_count("Pages: 0\n"), None);
     }
 
+    /// A two-page PDF whose pages are 200×100 white and gray, made with ImageMagick and
+    /// pdfunite.
+    fn two_page_pdf(dir: &Path) -> std::path::PathBuf {
+        for (name, color) in [("p1.pdf", "white"), ("p2.pdf", "gray")] {
+            let status = Command::new("magick")
+                .args(["-size", "200x100", &format!("xc:{color}")])
+                .arg(dir.join(name))
+                .status()
+                .expect("magick runs");
+            assert!(status.success());
+        }
+        let out = dir.join("two.pdf");
+        let status = Command::new("pdfunite")
+            .arg(dir.join("p1.pdf"))
+            .arg(dir.join("p2.pdf"))
+            .arg(&out)
+            .status()
+            .expect("pdfunite runs");
+        assert!(status.success());
+        out
+    }
+
     #[test]
-    fn fits_pdf_dimensions_preserving_aspect_ratio() {
-        // US Letter (612 x 792) scaled to max_dim 1400
-        let (w, h) = fit_pdf_dimensions(612.0, 792.0, 1400);
-        assert_eq!(h, 1400);
-        assert_eq!(w, 1082);
+    fn renders_the_requested_page_from_a_file_or_memory() {
+        let dir = std::env::temp_dir().join(format!("fm-pdf-render-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pdf = two_page_pdf(&dir);
+        let bytes = std::fs::read(&pdf).unwrap();
 
-        // Landscape A4 (842 x 595)
-        let (lw, lh) = fit_pdf_dimensions(842.0, 595.0, 1200);
-        assert_eq!(lw, 1200);
-        assert_eq!(lh, 848);
+        let from_file = render_pdf_page_from_path(&pdf, 1, 64).unwrap();
+        let from_memory = render_pdf_page_from_bytes(&bytes, 9, 64).unwrap();
+        for page in [&from_file, &from_memory] {
+            assert_eq!((page.page_index, page.page_count), (1, 2));
+            let img = image::load_from_memory(&page.png_bytes).unwrap().to_rgb8();
+            assert_eq!(img.dimensions(), (64, 32));
+            let [r, g, b] = img.get_pixel(5, 5).0;
+            assert!(
+                r == g && g == b && (100..160).contains(&r),
+                "gray page: {r}"
+            );
+        }
 
-        // Guard invalid dimensions
-        assert_eq!(fit_pdf_dimensions(0.0, f32::NAN, 800), (800, 800));
+        let err = render_pdf_page_from_bytes(b"not a pdf", 0, 64).unwrap_err();
+        assert!(err.starts_with("pdfinfo failed:"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
