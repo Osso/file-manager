@@ -78,8 +78,11 @@ struct TempNode {
     children: Vec<TempNode>,
 }
 
+/// Scans `root_path`; with `one_filesystem`, folders on other filesystems mounted below it
+/// are left out (a volume scan; "All Drives" scans each of them as its own volume).
 pub(super) fn scan_directory_parallel<F>(
     root_path: &Path,
+    one_filesystem: bool,
     cancel: &Arc<AtomicBool>,
     started: Instant,
     on_event: &Arc<F>,
@@ -101,7 +104,7 @@ where
     let (root_children, _) = scan_io_pool().install(|| {
         let stay_on_dev = {
             use std::os::unix::fs::MetadataExt;
-            if root_path == Path::new("/") {
+            if one_filesystem {
                 std::fs::symlink_metadata(root_path).ok().map(|m| m.dev())
             } else {
                 None

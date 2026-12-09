@@ -79,10 +79,12 @@ pub fn spawn_disk_scan<F>(
                     scan_all_fixed_drives(&volumes, &cancel, started, &callback)
                 }
                 DiskScanTarget::Volume(vol) => {
-                    scan_directory_parallel(&vol.root_path, &cancel, started, &callback)
+                    scan_directory_parallel(&vol.root_path, true, &cancel, started, &callback)
                 }
                 DiskScanTarget::Folder(path) => {
-                    scan_directory_parallel(&path, &cancel, started, &callback)
+                    // A folder scan of `/` stays on the root filesystem, as a volume scan does.
+                    let one_filesystem = path == Path::new("/");
+                    scan_directory_parallel(&path, one_filesystem, &cancel, started, &callback)
                 }
             };
 
@@ -156,5 +158,33 @@ mod tests {
         assert_eq!(tree.total_dirs, 2);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `/dev/shm` is its own filesystem (tmpfs) mounted inside `/dev` (devtmpfs).
+    #[test]
+    fn a_volume_scan_leaves_out_filesystems_mounted_below_it() {
+        use std::os::unix::fs::MetadataExt;
+        let dev = |path: &str| std::fs::metadata(path).unwrap().dev();
+        assert_ne!(
+            dev("/dev"),
+            dev("/dev/shm"),
+            "test needs /dev/shm as a separate mount"
+        );
+        let names = |one_filesystem: bool| {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let tree = walk::scan_directory_parallel(
+                Path::new("/dev"),
+                one_filesystem,
+                &cancel,
+                Instant::now(),
+                &Arc::new(|_| {}),
+            )
+            .unwrap();
+            tree.children(tree.root)
+                .map(|id| tree.get(id).unwrap().name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert!(names(false).iter().any(|n| n == "shm"));
+        assert!(!names(true).iter().any(|n| n == "shm"));
     }
 }

@@ -55,8 +55,8 @@ where
                 if cancel.load(Ordering::Relaxed) {
                     return None;
                 }
-                let tree =
-                    scan_directory_parallel(&vol.root_path, cancel, started, on_event).ok()?;
+                let tree = scan_directory_parallel(&vol.root_path, true, cancel, started, on_event)
+                    .ok()?;
                 let label = vol.root_path.to_string_lossy().into_owned();
                 Some((label, tree))
             })
