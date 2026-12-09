@@ -143,7 +143,7 @@ pub fn preview_bulk_rename(
         let (mut stem, mut ext) = split_name_ext(&working_name, is_dir);
         if !spec.template.trim().is_empty() {
             let expanded = expand_template(&spec.template, &stem, &ext, counter_val, &date_str);
-            if spec.template.contains("{ext}") || is_dir {
+            if spec.template.to_ascii_lowercase().contains("{ext}") || is_dir {
                 working_name = expanded;
                 let (s, e) = split_name_ext(&working_name, is_dir);
                 stem = s;
@@ -176,6 +176,11 @@ pub fn preview_bulk_rename(
         *target_counts.entry(destination.clone()).or_insert(0) += 1;
 
         let mut conflict = validate_filename(&new_name).err();
+        // The rules see U+FFFD for bytes a name has that are not UTF-8; writing that back
+        // would replace those bytes.
+        if conflict.is_none() && changed && src.file_name().is_some_and(|n| n.to_str().is_none()) {
+            conflict = Some("Name is not valid UTF-8; rename it on its own".to_string());
+        }
         // An existing target is only a collision when it is not itself renamed in this batch.
         if conflict.is_none()
             && changed
@@ -358,6 +363,33 @@ fn validate_filename(name: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::undo::UndoHistory;
+
+    #[test]
+    fn an_uppercase_ext_token_is_the_extension_and_a_non_utf8_name_is_not_renamed() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_bulk_ext_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let archive = root.join("archive.tar.gz");
+        let latin1 = root.join(OsStr::from_bytes(b"caf\xe9.txt"));
+        std::fs::write(&archive, b"a").unwrap();
+        std::fs::write(&latin1, b"b").unwrap();
+
+        let spec = BulkRenameSpec {
+            template: "b.{EXT}".to_string(),
+            ..Default::default()
+        };
+        let rows = preview_bulk_rename(&[archive, latin1], &spec).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(rows[0].new_name, "b.gz");
+        assert_eq!(rows[0].conflict, None);
+        assert_eq!(
+            rows[1].conflict.as_deref(),
+            Some("Name is not valid UTF-8; rename it on its own")
+        );
+    }
 
     #[test]
     fn previews_templates_regex_casing_and_detects_collisions() {

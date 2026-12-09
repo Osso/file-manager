@@ -64,6 +64,19 @@ pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
     if target == old_path {
         return Ok(target);
     }
+    // A name that is not UTF-8 is shown, and offered for editing, with U+FFFD in place of the
+    // bytes it cannot show; keeping those would replace the original bytes.
+    let old_name = old_path.file_name().unwrap_or_default();
+    if old_name.to_str().is_none() {
+        if old_name.to_string_lossy() == trimmed {
+            return Ok(old_path.to_path_buf());
+        }
+        if trimmed.contains(char::REPLACEMENT_CHARACTER) {
+            return Err(
+                "The old name has bytes that cannot be shown; type the whole new name.".to_string(),
+            );
+        }
+    }
     if target.symlink_metadata().is_ok() && !is_same_file(old_path, &target) {
         return Err(format!("An item named \"{trimmed}\" already exists."));
     }
@@ -96,6 +109,36 @@ pub fn validate_entry_name(name: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renaming_a_name_that_is_not_utf8_keeps_or_replaces_its_bytes_never_mangles_them() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("fm_rename_bytes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join(OsStr::from_bytes(b"caf\xe9.txt"));
+        std::fs::write(&old, b"x").unwrap();
+        let shown = old.file_name().unwrap().to_string_lossy().into_owned();
+
+        let unchanged = rename_item(&old, &shown);
+        let kept_replacement = rename_item(&old, &shown.replace(".txt", ".md"));
+        let renamed = rename_item(&old, "cafe.txt");
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(unchanged, Ok(old.clone()));
+        assert!(
+            kept_replacement
+                .unwrap_err()
+                .contains("type the whole new name")
+        );
+        assert_eq!(renamed, Ok(dir.join("cafe.txt")));
+        assert_eq!(names, ["cafe.txt"]);
+    }
 
     #[test]
     fn rename_refuses_to_overwrite_a_case_variant() {
