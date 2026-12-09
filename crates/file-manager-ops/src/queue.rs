@@ -438,8 +438,12 @@ fn resolve_transfer_target(
     };
     let initial_dest = dest_dir.join(name);
 
-    // Guard against copying or moving a directory inside itself.
-    if src.is_dir() && dest_dir.starts_with(src) {
+    let src_meta = fs::symlink_metadata(src)
+        .map_err(|e| WorkerStop::Failed(format!("Cannot inspect \"{}\": {e}", src.display())))?;
+    let is_dir = src_meta.is_dir();
+
+    // Guard against copying or moving a directory inside itself, also through a linked folder.
+    if is_dir && real_path(dest_dir)?.starts_with(real_path(src)?) {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself.",
             if kind == TransferKind::Copy {
@@ -462,10 +466,6 @@ fn resolve_transfer_target(
     } else {
         initial_dest
     };
-
-    let src_meta = fs::symlink_metadata(src)
-        .map_err(|e| WorkerStop::Failed(format!("Cannot inspect \"{}\": {e}", src.display())))?;
-    let is_dir = src_meta.is_dir();
 
     // A link at the target is taken even when it dangles.
     if fs::symlink_metadata(&target_dest).is_ok() {
@@ -497,6 +497,12 @@ fn resolve_transfer_target(
 /// Copies `src` to `dst`, recording each `(source, target)` it wrote in `written`: a folder it
 /// created, or a file. A folder that already existed (a merge) is not recorded, only what was
 /// written into it, so undo never removes files that were there before.
+/// `path` with every link resolved.
+fn real_path(path: &Path) -> Result<PathBuf, WorkerStop> {
+    fs::canonicalize(path)
+        .map_err(|e| WorkerStop::Failed(format!("Cannot resolve \"{}\": {e}", path.display())))
+}
+
 fn copy_entry(
     state: &mut WorkerState,
     src: &Path,
@@ -819,6 +825,30 @@ mod tests {
                 false
             )
         );
+    }
+
+    #[test]
+    fn copying_a_folder_into_itself_through_a_link_is_refused_before_writing() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_self_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("proj/sub")).unwrap();
+        fs::write(root.join("proj/file.txt"), b"x").unwrap();
+        symlink(root.join("proj"), root.join("alias")).unwrap();
+
+        let (snapshot, _) = run_to_finish(
+            TransferKind::Copy,
+            vec![root.join("proj")],
+            root.join("alias/sub"),
+        );
+        let left = fs::read_dir(root.join("proj/sub")).unwrap().count();
+        let _ = fs::remove_dir_all(&root);
+        let TransferStatus::Failed(err) = snapshot.status else {
+            panic!("expected a failure, got {:?}", snapshot.status);
+        };
+        assert!(err.contains("into itself"), "{err}");
+        assert_eq!(left, 0);
     }
 
     #[test]
