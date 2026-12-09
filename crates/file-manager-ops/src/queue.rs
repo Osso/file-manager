@@ -336,91 +336,10 @@ fn run_transfer_worker(
 
     state.emit_progress(TransferStatus::Running, true);
 
-    let mut copied_roots: Vec<PathBuf> = Vec::new();
-    let mut moved_pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
-
-    let result: Result<(), WorkerStop> = (|| {
-        if !dest_dir.is_dir() {
-            return Err(WorkerStop::Failed(format!(
-                "Destination folder \"{}\" does not exist.",
-                dest_dir.display()
-            )));
-        }
-
-        for src in &sources {
-            let Some((final_dest, needs_dir_remove)) =
-                resolve_transfer_target(&mut state, kind, src, &dest_dir)?
-            else {
-                continue;
-            };
-            let name = src
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-
-            if needs_dir_remove {
-                fs::remove_dir_all(&final_dest).map_err(|e| {
-                    WorkerStop::Failed(format!(
-                        "Failed replacing \"{}\": {e}",
-                        final_dest.display()
-                    ))
-                })?;
-            }
-
-            match kind {
-                TransferKind::Move => {
-                    // Fast-path atomic same-volume rename when destination does not yet exist.
-                    let fast_renamed = if !final_dest.exists() {
-                        match fs::rename(src, &final_dest) {
-                            Ok(()) => true,
-                            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                                return Err(WorkerStop::Failed(format!(
-                                    "Failed moving \"{}\": {e}",
-                                    src.display()
-                                )));
-                            }
-                            Err(_) => false,
-                        }
-                    } else {
-                        false
-                    };
-
-                    if fast_renamed {
-                        let (sub_files, sub_bytes) =
-                            estimate_totals(std::slice::from_ref(&final_dest));
-                        state.files_done = state.files_done.saturating_add(sub_files.max(1));
-                        state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
-                        state.current_item = name.clone();
-                        state.emit_progress(TransferStatus::Running, false);
-                        moved_pairs.push((src.clone(), final_dest.clone()));
-                    } else {
-                        copy_entry(&mut state, src, &final_dest)?;
-                        remove_source_after_move(src)?;
-                        moved_pairs.push((src.clone(), final_dest.clone()));
-                    }
-                }
-                TransferKind::Copy => {
-                    copy_entry(&mut state, src, &final_dest)?;
-                    copied_roots.push(final_dest.clone());
-                }
-            }
-        }
-        Ok(())
-    })();
-
+    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let result = transfer_sources(&mut state, &sources, &dest_dir, &mut done);
     let (status, undo_action) = match result {
-        Ok(()) => {
-            let undo = match kind {
-                TransferKind::Copy if !copied_roots.is_empty() => Some(UndoAction::Copy {
-                    created: copied_roots,
-                }),
-                TransferKind::Move if !moved_pairs.is_empty() => {
-                    Some(UndoAction::Move { pairs: moved_pairs })
-                }
-                _ => None,
-            };
-            (TransferStatus::Completed, undo)
-        }
+        Ok(()) => (TransferStatus::Completed, undo_for_transfer(kind, done)),
         Err(WorkerStop::Cancelled) => (TransferStatus::Cancelled, None),
         Err(WorkerStop::Failed(err)) => (TransferStatus::Failed(err), None),
     };
@@ -431,6 +350,84 @@ fn run_transfer_worker(
         snapshot: final_snap,
         undo_action,
     });
+}
+
+/// Copies or moves each source into `dest_dir`, recording finished `(source, target)` pairs.
+fn transfer_sources(
+    state: &mut WorkerState,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    done: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), WorkerStop> {
+    if !dest_dir.is_dir() {
+        return Err(WorkerStop::Failed(format!(
+            "Destination folder \"{}\" does not exist.",
+            dest_dir.display()
+        )));
+    }
+    let kind = state.kind;
+    for src in sources {
+        let Some((final_dest, needs_dir_remove)) =
+            resolve_transfer_target(state, kind, src, dest_dir)?
+        else {
+            continue;
+        };
+        if needs_dir_remove {
+            fs::remove_dir_all(&final_dest).map_err(|e| {
+                WorkerStop::Failed(format!(
+                    "Failed replacing \"{}\": {e}",
+                    final_dest.display()
+                ))
+            })?;
+        }
+        match kind {
+            TransferKind::Move => move_entry(state, src, &final_dest)?,
+            TransferKind::Copy => copy_entry(state, src, &final_dest)?,
+        }
+        done.push((src.clone(), final_dest));
+    }
+    Ok(())
+}
+
+/// Moves `src` to `dest`: an atomic rename when `dest` is free and on the same filesystem,
+/// otherwise copy then delete the source.
+fn move_entry(state: &mut WorkerState, src: &Path, dest: &Path) -> Result<(), WorkerStop> {
+    if !dest.exists() {
+        match fs::rename(src, dest) {
+            Ok(()) => {
+                let (sub_files, sub_bytes) = estimate_totals(&[dest.to_path_buf()]);
+                state.files_done = state.files_done.saturating_add(sub_files.max(1));
+                state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
+                state.current_item = src
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                state.emit_progress(TransferStatus::Running, false);
+                return Ok(());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Err(WorkerStop::Failed(format!(
+                    "Failed moving \"{}\": {e}",
+                    src.display()
+                )));
+            }
+            Err(_) => {}
+        }
+    }
+    copy_entry(state, src, dest)?;
+    remove_source_after_move(src)
+}
+
+fn undo_for_transfer(kind: TransferKind, done: Vec<(PathBuf, PathBuf)>) -> Option<UndoAction> {
+    if done.is_empty() {
+        return None;
+    }
+    Some(match kind {
+        TransferKind::Copy => UndoAction::Copy {
+            created: done.into_iter().map(|(_, dest)| dest).collect(),
+        },
+        TransferKind::Move => UndoAction::Move { pairs: done },
+    })
 }
 
 fn resolve_transfer_target(
@@ -694,6 +691,57 @@ mod tests {
             fs::read(dst_dir.join("sample (2).txt")).unwrap(),
             b"payload-12345"
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn move_renames_into_place_and_records_undo_pairs() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_move_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src_dir = root.join("src");
+        let dst_dir = root.join("dst");
+        fs::create_dir_all(src_dir.join("folder")).unwrap();
+        fs::create_dir_all(&dst_dir).unwrap();
+        fs::write(src_dir.join("folder/inner.txt"), b"inner").unwrap();
+        fs::write(src_dir.join("a.txt"), b"alpha").unwrap();
+
+        let sources = vec![src_dir.join("a.txt"), src_dir.join("folder")];
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(TransferKind::Move, sources.clone(), dst_dir.clone(), tx);
+
+        let mut finished = None;
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            if let TransferEvent::Finished {
+                snapshot,
+                undo_action,
+            } = ev
+            {
+                finished = Some((snapshot, undo_action));
+                break;
+            }
+        }
+        let (snapshot, undo_action) = finished.expect("transfer finished");
+
+        assert!(matches!(snapshot.status, TransferStatus::Completed));
+        assert_eq!(snapshot.files_done, 2);
+        assert!(!sources[0].exists() && !sources[1].exists());
+        assert_eq!(fs::read(dst_dir.join("a.txt")).unwrap(), b"alpha");
+        assert_eq!(
+            fs::read(dst_dir.join("folder/inner.txt")).unwrap(),
+            b"inner"
+        );
+        match undo_action {
+            Some(UndoAction::Move { pairs }) => assert_eq!(
+                pairs,
+                vec![
+                    (sources[0].clone(), dst_dir.join("a.txt")),
+                    (sources[1].clone(), dst_dir.join("folder")),
+                ]
+            ),
+            other => panic!("expected a Move undo action, got {other:?}"),
+        }
 
         let _ = fs::remove_dir_all(&root);
     }
