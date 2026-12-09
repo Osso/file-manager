@@ -98,7 +98,7 @@ Other workspace shortcuts:
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |
 
-`!` negates any term: `!size:>1mb`, `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else. A malformed filter (for example `size:big` or `/foo(/`) shows an error instead of an empty result.
+`!` negates any term: `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else; `!size:>1mb` keeps files of 1 MB or less (folders only with `dir:`, as for `size:`). A malformed filter (for example `size:big` or `/foo(/`) shows an error instead of an empty result.
 
 ## Favorites
 
