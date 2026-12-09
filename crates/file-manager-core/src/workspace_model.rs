@@ -743,7 +743,12 @@ mod tests {
     #[test]
     fn go_up_selects_the_exact_case_child_in_every_view() {
         let parent = std::env::temp_dir().join("columns-navigation");
-        for mode in [ViewMode::Columns, ViewMode::Details, ViewMode::Grid] {
+        for mode in [
+            ViewMode::Columns,
+            ViewMode::Details,
+            ViewMode::Compact,
+            ViewMode::Grid,
+        ] {
             let mut pane = PaneModel::new(Location::local(parent.join("beta")), mode, false);
             assert_eq!(pane.go_up(), Some(Location::local(&parent)));
             pane.set_presorted_entries(
