@@ -2,7 +2,7 @@
 //!
 //! Supported syntax:
 //! - Multiple space-separated terms (logical AND) and `"quoted phrases"`
-//! - Negated terms with `!` (e.g. `!target`, `!ext:pdb`)
+//! - Negation with `!` on any term or filter (e.g. `!target`, `!ext:pdb`, `!size:>1mb`, `!in:tmp`)
 //! - Extension filters: `ext:rs` or `ext:rs;toml;md`
 //! - Entry type filters: `dir:` / `folder:` (folders only), `file:` (files only)
 //! - Size comparisons: `size:>50mb`, `size:<10kb`, `size:>=1gib`, `size:0`
@@ -24,10 +24,16 @@ pub enum SizeOp {
 pub struct SizeComparison {
     pub op: SizeOp,
     pub bytes: u64,
+    /// `!size:…`: keeps the sizes the comparison rejects.
+    pub negated: bool,
 }
 
 impl SizeComparison {
     pub fn matches(self, size: u64) -> bool {
+        self.compare(size) != self.negated
+    }
+
+    fn compare(self, size: u64) -> bool {
         match self.op {
             SizeOp::Greater => size > self.bytes,
             SizeOp::GreaterEq => size >= self.bytes,
@@ -48,7 +54,9 @@ pub struct ParsedQuery {
     pub only_files: bool,
     pub size_filters: Vec<SizeComparison>,
     pub path_filters: Vec<String>,
+    pub exclude_paths: Vec<String>,
     pub regexes: Vec<Regex>,
+    pub exclude_regexes: Vec<Regex>,
 }
 
 /// Lightweight view of an indexed or walked filesystem entry evaluated against a `ParsedQuery`.
@@ -70,7 +78,9 @@ impl ParsedQuery {
             && !self.only_files
             && self.size_filters.is_empty()
             && self.path_filters.is_empty()
+            && self.exclude_paths.is_empty()
             && self.regexes.is_empty()
+            && self.exclude_regexes.is_empty()
     }
 
     /// Fast pre-filter evaluated strictly on name, directory flag, and size before reconstructing full path.
@@ -118,27 +128,29 @@ impl ParsedQuery {
                 return false;
             }
         }
-        for re in &self.regexes {
-            if !re.is_match(cand.name_lower) {
-                return false;
-            }
+        if !self.regexes.iter().all(|re| re.is_match(cand.name_lower)) {
+            return false;
         }
-        true
+        !self
+            .exclude_regexes
+            .iter()
+            .any(|re| re.is_match(cand.name_lower))
     }
 
-    /// Evaluates path-level predicates (`path:`, `in:`, plus `!term` against full path segments).
-    pub fn matches_full_path(&self, full_path_lower: &str) -> bool {
+    /// Evaluates path-level predicates: `path:` / `in:` against the full path; `!term`,
+    /// `!path:` and `!in:` against the path below the searched folder, so the folder's own
+    /// location (say `/tmp/…` with `!tmp`) never excludes everything.
+    pub fn matches_full_path(&self, full_path_lower: &str, below_root_lower: &str) -> bool {
         for pf in &self.path_filters {
             if !full_path_lower.contains(pf.as_str()) {
                 return false;
             }
         }
-        for ex in &self.exclude_terms {
-            if full_path_lower.contains(ex.as_str()) {
-                return false;
-            }
-        }
-        true
+        !self
+            .exclude_terms
+            .iter()
+            .chain(&self.exclude_paths)
+            .any(|ex| below_root_lower.contains(ex.as_str()))
     }
 
     /// Computes a lightweight relevance score (lower is better) for sorting top hits.
@@ -167,7 +179,9 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
         only_files: false,
         size_filters: Vec::new(),
         path_filters: Vec::new(),
+        exclude_paths: Vec::new(),
         regexes: Vec::new(),
+        exclude_regexes: Vec::new(),
     };
 
     for token in tokenize_query(raw) {
@@ -185,17 +199,6 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
 
         let lower = body.to_lowercase();
         let is_regex = body.len() >= 3 && body.starts_with('/') && body.ends_with('/');
-        if negated
-            && (is_regex
-                || ["size:", "path:", "in:"]
-                    .iter()
-                    .any(|p| lower.starts_with(p)))
-        {
-            return Err(format!(
-                "{token}: ! works only with words, ext:, dir: and file:"
-            ));
-        }
-
         // Regex literal `/pattern/`
         if is_regex {
             let pattern = &body[1..body.len() - 1];
@@ -208,7 +211,11 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
                     let cause = cause.lines().last().unwrap_or_default().trim().to_string();
                     format!("Invalid regex {body}: {cause}")
                 })?;
-            q.regexes.push(re);
+            if negated {
+                q.exclude_regexes.push(re);
+            } else {
+                q.regexes.push(re);
+            }
             continue;
         }
 
@@ -250,8 +257,9 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
 
         // Size filter (`size:>50mb`, `size:<=10kb`, `size:0`)
         if let Some(size_raw) = lower.strip_prefix("size:") {
-            let cmp = parse_size_comparison(size_raw)
+            let mut cmp = parse_size_comparison(size_raw)
                 .ok_or_else(|| format!("Invalid size filter {body}, e.g. size:>10mb"))?;
+            cmp.negated = negated;
             q.size_filters.push(cmp);
             continue;
         }
@@ -265,7 +273,11 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
             if norm.is_empty() {
                 return Err(format!("{body} needs a folder name, e.g. path:src/ui"));
             }
-            q.path_filters.push(norm.to_string());
+            if negated {
+                q.exclude_paths.push(norm.to_string());
+            } else {
+                q.path_filters.push(norm.to_string());
+            }
             continue;
         }
 
@@ -320,7 +332,11 @@ fn parse_size_comparison(raw: &str) -> Option<SizeComparison> {
     };
 
     let bytes = parse_byte_literal(rest.trim())?;
-    Some(SizeComparison { op, bytes })
+    Some(SizeComparison {
+        op,
+        bytes,
+        negated: false,
+    })
 }
 
 fn parse_byte_literal(s: &str) -> Option<u64> {
@@ -350,8 +366,8 @@ mod tests {
     #[test]
     fn path_filter_matches_slash_separated_fragments() {
         let q = parse_query("mod path:src/ui").unwrap();
-        assert!(q.matches_full_path("/repo/src/ui/mod.rs"));
-        assert!(!q.matches_full_path("/repo/src/core/mod.rs"));
+        assert!(q.matches_full_path("/repo/src/ui/mod.rs", "/repo/src/ui/mod.rs"));
+        assert!(!q.matches_full_path("/repo/src/core/mod.rs", "/repo/src/core/mod.rs"));
     }
 
     #[test]
@@ -379,9 +395,18 @@ mod tests {
             is_dir: false,
             size: 512,
         }));
-        assert!(q.matches_full_path("/docs/finance/invoice_2026.pdf"));
-        assert!(!q.matches_full_path("/docs/personal/invoice_2026.pdf"));
-        assert!(!q.matches_full_path("/docs/finance/draft/invoice_2026.pdf"));
+        assert!(q.matches_full_path(
+            "/docs/finance/invoice_2026.pdf",
+            "/docs/finance/invoice_2026.pdf"
+        ));
+        assert!(!q.matches_full_path(
+            "/docs/personal/invoice_2026.pdf",
+            "/docs/personal/invoice_2026.pdf"
+        ));
+        assert!(!q.matches_full_path(
+            "/docs/finance/draft/invoice_2026.pdf",
+            "/docs/finance/draft/invoice_2026.pdf"
+        ));
     }
 
     #[test]
@@ -422,10 +447,9 @@ mod tests {
         assert_eq!(err("ext:"), "ext: needs an extension, e.g. ext:pdf;docx");
         assert_eq!(err("in:"), "in: needs a folder name, e.g. path:src/ui");
         assert_eq!(
-            err("!path:src"),
-            "!path:src: ! works only with words, ext:, dir: and file:"
+            err("!size:big"),
+            "Invalid size filter size:big, e.g. size:>10mb"
         );
-        assert!(parse_query("!size:>1mb").is_err() && parse_query("!/^a/").is_err());
         assert!(parse_query("size:>1mb ext:rs in:src /^a/").is_ok());
     }
 }

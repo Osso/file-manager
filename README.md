@@ -90,7 +90,7 @@ Other workspace shortcuts:
 | Term | Matches |
 | :--- | :--- |
 | `word` | Names that contain `word` |
-| `!word` | Names and paths that do not contain `word` |
+| `!word` | Names, and paths below the searched folder, that do not contain `word` |
 | `"two words"` | One term with a space |
 | `ext:pdf;docx` / `!ext:pdf` | Files with one of these extensions / everything else, folders included |
 | `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024). Folders only with `dir:` |
@@ -98,7 +98,7 @@ Other workspace shortcuts:
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |
 
-`!` works with words, `ext:`, `dir:` and `file:`. A malformed filter (for example `size:big`, `/foo(/` or `!path:src`) shows an error instead of an empty or wrong result.
+`!` negates any term: `!size:>1mb`, `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else. A malformed filter (for example `size:big` or `/foo(/`) shows an error instead of an empty result.
 
 ## Favorites
 

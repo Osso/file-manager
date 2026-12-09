@@ -27,6 +27,8 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Open With from the keyboard: Alt+Enter (selected file or disk-analyzer file); ↑/↓/Home/End/Enter in the app list
 - [x] Palette: Sort by Name / Date Modified / Type / Size (again: reverse); Copy Path of Selection; Open Selected Folder in New Tab; Pin Selected Folder to Sidebar
 - [x] PDF preview: poppler only, piped; real errors instead of a 1-page guess (mutool fallback removed; Supervisor answer under the No Fallbacks rule)
+- [x] Search: `!` on size:, path:/in: and /regex/ (exclude instead of an error)
+- [ ] Name sort: accented letters sort with their base letter (é as e), numbers stay natural
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 

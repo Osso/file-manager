@@ -52,6 +52,7 @@ fn parallel_search(
         SearchScope::Global => PathBuf::from("/"),
     };
     let walker = Walker {
+        root: &root,
         query,
         cancel,
         collect_cap: (limit * 2).min(4_000),
@@ -62,20 +63,20 @@ fn parallel_search(
 
     // Collect level-1 seed directories so `rayon` spreads work smoothly across CPU cores.
     let mut seed_dirs: Vec<PathBuf> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&root) {
-        for item in rd.flatten() {
-            if cancel.load(Ordering::Relaxed) {
-                break;
-            }
-            let path = item.path();
-            if is_linux_virtual_pseudo_dir(&path) {
-                continue;
-            }
-            if let Ok(meta) = item.metadata() {
-                walker.record(&path, &meta);
-                if meta.is_dir() && !meta.file_type().is_symlink() {
-                    seed_dirs.push(path);
-                }
+    let rd =
+        std::fs::read_dir(&root).map_err(|e| format!("Cannot search {}: {e}", root.display()))?;
+    for item in rd.flatten() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let path = item.path();
+        if is_linux_virtual_pseudo_dir(&path) {
+            continue;
+        }
+        if let Ok(meta) = item.metadata() {
+            walker.record(&path, &meta);
+            if meta.is_dir() && !meta.file_type().is_symlink() {
+                seed_dirs.push(path);
             }
         }
     }
@@ -105,6 +106,8 @@ fn parallel_search(
 
 /// Shared state of one parallel search walk.
 struct Walker<'a> {
+    /// The searched folder; exclusions look only at the path below it.
+    root: &'a Path,
     query: &'a ParsedQuery,
     cancel: &'a AtomicBool,
     /// Matches kept for ranking; counting continues past it to report the total.
@@ -170,9 +173,14 @@ impl Walker<'_> {
             return;
         }
 
-        if !query.path_filters.is_empty() || !query.exclude_terms.is_empty() {
+        if !query.path_filters.is_empty()
+            || !query.exclude_terms.is_empty()
+            || !query.exclude_paths.is_empty()
+        {
             let full_lower = path.to_string_lossy().to_lowercase();
-            if !query.matches_full_path(&full_lower) {
+            let below = path.strip_prefix(self.root).unwrap_or(path);
+            let below_lower = below.to_string_lossy().to_lowercase();
+            if !query.matches_full_path(&full_lower, &below_lower) {
                 return;
             }
         }
@@ -226,6 +234,38 @@ mod tests {
         assert_eq!(res.entries[0].name, "alpha.rs");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn negated_filters_keep_everything_else() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_not_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("tmp")).unwrap();
+        std::fs::write(root.join("big.bin"), vec![0u8; 4096]).unwrap();
+        std::fs::write(root.join("small.bin"), b"x").unwrap();
+        std::fs::write(root.join("tmp").join("cache.bin"), b"x").unwrap();
+
+        let cancel = AtomicBool::new(false);
+        let scope = SearchScope::Folder(root.clone());
+        let names = |q: &str| -> Vec<String> {
+            let mut names: Vec<String> = execute_search(q, &scope, 100, &cancel)
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|e| e.name)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names("ext:bin !size:>1kb"), ["cache.bin", "small.bin"]);
+        assert_eq!(names("ext:bin !in:tmp"), ["big.bin", "small.bin"]);
+        assert_eq!(names("ext:bin !/^(big|cache)/"), ["small.bin"]);
+        // The searched folder lives under /tmp, yet `!tmp` drops only the tmp/ below it.
+        assert_eq!(names("ext:bin !tmp"), ["big.bin", "small.bin"]);
+        let missing = SearchScope::Folder(root.join("gone"));
+        let err = execute_search("x", &missing, 10, &cancel).unwrap_err();
+        assert!(err.starts_with("Cannot search "), "{err}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
