@@ -113,7 +113,7 @@ pub fn render_details_view(
         .child(
             div()
                 .w_full()
-                .h(px(34.))
+                .h(ws.ui_px(34.))
                 .pl(px(6.))
                 .flex_shrink_0()
                 .bg(p.elevated_bg())
@@ -370,7 +370,7 @@ fn render_details_rows(
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(11.))
+                            .text_size(ws.ui_px(11.))
                             .font_semibold()
                             .text_color(solid(p.accent_primary))
                             .child(header_text),

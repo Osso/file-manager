@@ -134,7 +134,7 @@ use crate::ui::inspector::{HashInspectState, render_inspector};
 use crate::ui::modals::{
     ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind, render_active_modal,
 };
-use crate::ui::pane::render_pane;
+use crate::ui::pane::{render_pane, render_pane_toolbar};
 use crate::ui::quicklook::render_quicklook_modal;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::transfers::{render_conflict_modal, render_transfer_drawer};

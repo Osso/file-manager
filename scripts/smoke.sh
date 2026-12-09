@@ -9,7 +9,8 @@
 #   "name:wtype-args"   send keys, e.g. "down:-k Down", "copy:-M ctrl -k c -m ctrl"
 #   "name:@shell cmd"   run a command in the private session, e.g. "seed:@wl-copy -t text/uri-list <uri>"
 # A screenshot <out-dir>/NN-name.png follows each step; command output goes to NN-name.txt.
-# Env: SMOKE_STARTUP (seconds before first step, default 20), SMOKE_STEP (seconds after each step, default 2).
+# Env: SMOKE_STARTUP (seconds before first step, default 20), SMOKE_STEP (seconds after each step, default 2),
+#      SMOKE_WIDTH (window width in px; default: the full 1280 px output).
 set -euo pipefail
 # Own session/process group, so cleanup also reaps daemons the steps start (wl-copy forks).
 if [ -z "${SMOKE_SESSION:-}" ]; then
@@ -24,14 +25,15 @@ export XDG_RUNTIME_DIR=$rt WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLES
   WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \
   XDG_CONFIG_HOME=$home/config XDG_DATA_HOME=$home/data XDG_CACHE_HOME=$home/cache XDG_STATE_HOME=$home/state
 
-cat >"$home/niri.kdl" <<'EOF'
+if [ -n "${SMOKE_WIDTH:-}" ]; then column_width="fixed ${SMOKE_WIDTH}"; else column_width="proportion 1.0"; fi
+cat >"$home/niri.kdl" <<EOF
 output "winit" {
     mode "1280x720"
     scale 1
 }
 layout {
     gaps 0
-    default-column-width { proportion 1.0; }
+    default-column-width { ${column_width}; }
     border { off; }
     focus-ring { off; }
 }

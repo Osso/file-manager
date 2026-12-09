@@ -1,6 +1,7 @@
 use file_manager_core::{GroupBy, Location, PaneSide, ViewMode};
 use gpui_kit::{
-    Context, MouseButton, MouseDownEvent, NavigationDirection, Point, ScrollEvent, SharedString,
+    AnyElement, Context, MouseButton, MouseDownEvent, NavigationDirection, Pixels, Point,
+    ScrollEvent, SharedString,
     assets::IconName as LucideIcon,
     component::{
         Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
@@ -26,8 +27,8 @@ use crate::ui::workspace::{
     AcceptAddressSuggestion, CompleteAddress, Workspace, columns::render_columns_view,
 };
 
-/// Renders one complete explorer pane (navigation bar, breadcrumbs/address input,
-/// active view mode, and compact inline status footer).
+/// Renders one explorer pane: the active view and its status footer. In split view a slim
+/// header shows the pane's path; the navigation toolbar is drawn by [`render_pane_toolbar`].
 pub fn render_pane(
     ws: &Workspace,
     side: PaneSide,
@@ -38,33 +39,228 @@ pub fn render_pane(
     let Some(tab) = ws.active_tab() else {
         return v_flex().size_full().bg(p.canvas_bg()).into_any_element();
     };
-    let pane_ui = tab.pane_ui(side);
     let model = tab.model.pane(side);
     let is_active = !is_split || tab.model.active_pane == side;
     let unit = ws.settings.size_unit;
 
-    let can_back = model.can_go_back();
-    let can_forward = model.can_go_forward();
-    let can_up = model.can_go_up();
     let view_mode = model.view_mode.for_location(&model.location);
-    let group_by = model.group_by;
-    let show_hidden = model.show_hidden;
     let is_home = model.location == Location::Home;
     let is_disk_analyzer = model.location == Location::DiskAnalyzer;
     let is_trash = model.location == Location::Trash;
-    let is_special_view = is_home || is_disk_analyzer || is_trash;
+    let is_special_view = is_special_location(&model.location);
     let total_visible = model.filtered_indices.len();
     let selected_count = model.selection.len();
     let selected_bytes = model.selected_bytes;
     let pane_error = model.error.clone();
     let is_loading = model.loading;
     let filter_non_empty = !model.quick_filter.trim().is_empty();
-    let editing_address = pane_ui.editing_address;
 
-    let side_tag = match side {
+    let body = if is_home {
+        render_home_view(ws, side, cx).into_any_element()
+    } else if is_disk_analyzer {
+        render_disk_analyzer(ws, side, cx).into_any_element()
+    } else if is_trash {
+        render_trash_view(ws, side, cx).into_any_element()
+    } else {
+        match view_mode {
+            ViewMode::Columns => render_columns_view(ws, side, cx).into_any_element(),
+            ViewMode::Details => render_details_view(ws, side, cx).into_any_element(),
+            ViewMode::Grid => render_grid_view(ws, side, cx).into_any_element(),
+            ViewMode::Compact => render_compact_view(ws, side, cx).into_any_element(),
+        }
+    };
+
+    v_flex()
+        .id(match side {
+            PaneSide::Left => "pane-root-left",
+            PaneSide::Right => "pane-root-right",
+        })
+        .size_full()
+        .bg(p.pane_container_bg())
+        .overflow_hidden()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.set_active_pane(side, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Back),
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                if !this.is_modal_blocking() {
+                    window.prevent_default();
+                    this.set_active_pane(side, cx);
+                    this.go_back(side, window, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Forward),
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                if !this.is_modal_blocking() {
+                    window.prevent_default();
+                    this.set_active_pane(side, cx);
+                    this.go_forward(side, window, cx);
+                }
+            }),
+        )
+        .when(is_split, |el| {
+            el.child(render_split_pane_header(
+                model.location.display_path(),
+                is_active,
+                ws.ui_px(26.),
+                p,
+            ))
+        })
+        // Main scrollable / virtualized body
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_hidden()
+                .child(body),
+        )
+        // Compact inline pane footer (only for directory views or error states)
+        .when(!is_special_view || pane_error.is_some(), |el| {
+            let summary: SharedString = if let Some(err) = pane_error {
+                err.into()
+            } else if is_loading {
+                "Loading directory...".into()
+            } else if selected_count > 0 {
+                if selected_bytes > 0 {
+                    format!(
+                        "{total_visible} items  •  {selected_count} selected ({})",
+                        format_size(selected_bytes, unit)
+                    )
+                    .into()
+                } else {
+                    format!("{total_visible} items  •  {selected_count} selected").into()
+                }
+            } else {
+                format!("{total_visible} items").into()
+            };
+
+            let has_err = model.error.is_some();
+            el.child(
+                h_flex()
+                    .w_full()
+                    .h(ws.ui_px(28.))
+                    .px_3()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
+                    .bg(p.chrome_bg())
+                    .border_t_1()
+                    .border_color(p.border_cut())
+                    .child(
+                        div()
+                            .truncate()
+                            .text_xs()
+                            .text_color(if has_err {
+                                solid(p.status_error)
+                            } else {
+                                solid(p.text_muted)
+                            })
+                            .child(summary),
+                    )
+                    .when(filter_non_empty, |inner| {
+                        inner.child(
+                            div()
+                                .px_1p5()
+                                .rounded(px(3.))
+                                .bg(solid(p.bg_elevated))
+                                .border_1()
+                                .border_color(solid(p.border))
+                                .text_xs()
+                                .text_color(solid(p.text_secondary))
+                                .child("Filtered"),
+                        )
+                    }),
+            )
+        })
+        .into_any_element()
+}
+
+/// Slim header of a split pane: its path, with an accent line on the active pane.
+fn render_split_pane_header(
+    path: String,
+    is_active: bool,
+    height: Pixels,
+    p: Palette,
+) -> impl IntoElement {
+    v_flex()
+        .w_full()
+        .flex_shrink_0()
+        .child(div().w_full().h(px(2.)).bg(if is_active {
+            solid(p.accent_primary)
+        } else {
+            solid(p.border_subtle)
+        }))
+        .child(
+            div()
+                .w_full()
+                .h(height)
+                .px_3()
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .bg(p.chrome_bg())
+                .border_b_1()
+                .border_color(p.border_cut())
+                .text_xs()
+                .text_color(if is_active {
+                    solid(p.text_primary)
+                } else {
+                    solid(p.text_muted)
+                })
+                // Ellipsis at the start: the last folders identify the pane.
+                .child(
+                    div()
+                        .w_full()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis_start()
+                        .child(SharedString::from(path)),
+                ),
+        )
+}
+
+fn is_special_location(location: &Location) -> bool {
+    matches!(
+        location,
+        Location::Home | Location::DiskAnalyzer | Location::Trash
+    )
+}
+
+fn side_tag(side: PaneSide) -> &'static str {
+    match side {
         PaneSide::Left => "left",
         PaneSide::Right => "right",
+    }
+}
+
+/// Navigation toolbar of the active pane: history buttons, path bar, filter and view controls.
+/// Drawn once, full width above the sidebar, so a long path gets the whole window width.
+pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
+    let p = ws.palette();
+    let Some(tab) = ws.active_tab() else {
+        return div().into_any_element();
     };
+    let side = tab.model.active_pane;
+    let pane_ui = tab.pane_ui(side);
+    let model = tab.model.pane(side);
+    let can_back = model.can_go_back();
+    let can_forward = model.can_go_forward();
+    let can_up = model.can_go_up();
+    let view_mode = model.view_mode.for_location(&model.location);
+    let group_by = model.group_by;
+    let show_hidden = model.show_hidden;
+    let is_special_view = is_special_location(&model.location);
+    let filter_non_empty = !model.quick_filter.trim().is_empty();
+    let editing_address = pane_ui.editing_address;
+    let bar_h = ws.ui_px(ADDRESS_BAR_HEIGHT);
+    let side_tag = side_tag(side);
 
     let full_path_str = model.location.display_path();
     {
@@ -97,7 +293,7 @@ pub fn render_pane(
             )
             .flex_1()
             .min_w(px(140.))
-            .h(px(ADDRESS_BAR_HEIGHT))
+            .h(bar_h)
             .px_2p5()
             .items_center()
             .rounded(px(RADIUS_ROW))
@@ -135,7 +331,7 @@ pub fn render_pane(
             .id((side_tag, 102usize))
             .flex_1()
             .min_w(px(140.))
-            .h(px(ADDRESS_BAR_HEIGHT))
+            .h(bar_h)
             .px_1p5()
             .items_center()
             .overflow_hidden()
@@ -239,68 +435,13 @@ pub fn render_pane(
             .into_any_element()
     };
 
-    let body = if is_home {
-        render_home_view(ws, side, cx).into_any_element()
-    } else if is_disk_analyzer {
-        render_disk_analyzer(ws, side, cx).into_any_element()
-    } else if is_trash {
-        render_trash_view(ws, side, cx).into_any_element()
-    } else {
-        match view_mode {
-            ViewMode::Columns => render_columns_view(ws, side, cx).into_any_element(),
-            ViewMode::Details => render_details_view(ws, side, cx).into_any_element(),
-            ViewMode::Grid => render_grid_view(ws, side, cx).into_any_element(),
-            ViewMode::Compact => render_compact_view(ws, side, cx).into_any_element(),
-        }
-    };
-
     v_flex()
-        .id(match side {
-            PaneSide::Left => "pane-root-left",
-            PaneSide::Right => "pane-root-right",
-        })
-        .size_full()
-        .bg(p.pane_container_bg())
-        .overflow_hidden()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.set_active_pane(side, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Navigate(NavigationDirection::Back),
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                if !this.is_modal_blocking() {
-                    window.prevent_default();
-                    this.set_active_pane(side, cx);
-                    this.go_back(side, window, cx);
-                }
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Navigate(NavigationDirection::Forward),
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                if !this.is_modal_blocking() {
-                    window.prevent_default();
-                    this.set_active_pane(side, cx);
-                    this.go_forward(side, window, cx);
-                }
-            }),
-        )
-        // Subtle 2px top accent indicator when Dual-Pane split is active
-        .when(is_split, |el| {
-            el.child(div().w_full().h(px(2.)).bg(if is_active {
-                solid(p.accent_primary)
-            } else {
-                solid(p.border_subtle)
-            }))
-        })
-        // Pane Navigation Bar
+        .w_full()
+        .flex_shrink_0()
         .child(
             h_flex()
                 .w_full()
-                .h(px(ADDRESS_BAR_HEIGHT + 12.))
+                .h(ws.ui_px(ADDRESS_BAR_HEIGHT + 12.))
                 .px_2()
                 .gap_1p5()
                 .flex_shrink_0()
@@ -369,8 +510,8 @@ pub fn render_pane(
                     |el| {
                         el.child(
                             h_flex()
-                                .w(px(186.))
-                                .h(px(ADDRESS_BAR_HEIGHT))
+                                .w(ws.ui_px(186.))
+                                .h(bar_h)
                                 .px_2()
                                 .gap_1()
                                 .flex_shrink_0()
@@ -445,6 +586,7 @@ pub fn render_pane(
                                     ViewMode::Columns,
                                     view_mode == ViewMode::Columns,
                                     LucideIcon::Columns2,
+                                    ws.ui_px(24.),
                                     p,
                                     cx,
                                 ))
@@ -454,6 +596,7 @@ pub fn render_pane(
                                 ViewMode::Details,
                                 view_mode == ViewMode::Details,
                                 LucideIcon::LayoutList,
+                                ws.ui_px(24.),
                                 p,
                                 cx,
                             ))
@@ -462,6 +605,7 @@ pub fn render_pane(
                                 ViewMode::Grid,
                                 view_mode == ViewMode::Grid,
                                 LucideIcon::LayoutGrid,
+                                ws.ui_px(24.),
                                 p,
                                 cx,
                             ))
@@ -470,6 +614,7 @@ pub fn render_pane(
                                 ViewMode::Compact,
                                 view_mode == ViewMode::Compact,
                                 LucideIcon::List,
+                                ws.ui_px(24.),
                                 p,
                                 cx,
                             )),
@@ -477,7 +622,7 @@ pub fn render_pane(
                     .child(
                         div()
                             .id((side_tag, 106usize))
-                            .h(px(26.))
+                            .h(ws.ui_px(26.))
                             .px_2()
                             .flex()
                             .flex_shrink_0()
@@ -496,7 +641,7 @@ pub fn render_pane(
                             } else {
                                 p.border_cut()
                             })
-                            .text_size(px(11.))
+                            .text_xs()
                             .font_medium()
                             .text_color(if group_by != GroupBy::None {
                                 solid(p.accent_primary)
@@ -518,8 +663,8 @@ pub fn render_pane(
                     .child(
                         div()
                             .id((side_tag, 105usize))
-                            .w(px(26.))
-                            .h(px(26.))
+                            .w(ws.ui_px(26.))
+                            .h(ws.ui_px(26.))
                             .flex()
                             .flex_shrink_0()
                             .items_center()
@@ -558,73 +703,6 @@ pub fn render_pane(
             editing_address && !pane_ui.address_candidates.is_empty(),
             |el| el.child(render_address_candidates(&pane_ui.address_candidates, p)),
         )
-        // Main scrollable / virtualized body
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_hidden()
-                .child(body),
-        )
-        // Compact inline pane footer (only for directory views or error states)
-        .when(!is_special_view || pane_error.is_some(), |el| {
-            let summary: SharedString = if let Some(err) = pane_error {
-                err.into()
-            } else if is_loading {
-                "Loading directory...".into()
-            } else if selected_count > 0 {
-                if selected_bytes > 0 {
-                    format!(
-                        "{total_visible} items  •  {selected_count} selected ({})",
-                        format_size(selected_bytes, unit)
-                    )
-                    .into()
-                } else {
-                    format!("{total_visible} items  •  {selected_count} selected").into()
-                }
-            } else {
-                format!("{total_visible} items").into()
-            };
-
-            let has_err = model.error.is_some();
-            el.child(
-                h_flex()
-                    .w_full()
-                    .h(px(28.))
-                    .px_3()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_between()
-                    .bg(p.chrome_bg())
-                    .border_t_1()
-                    .border_color(p.border_cut())
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.))
-                            .text_color(if has_err {
-                                solid(p.status_error)
-                            } else {
-                                solid(p.text_muted)
-                            })
-                            .child(summary),
-                    )
-                    .when(filter_non_empty, |inner| {
-                        inner.child(
-                            div()
-                                .px_1p5()
-                                .rounded(px(3.))
-                                .bg(solid(p.bg_elevated))
-                                .border_1()
-                                .border_color(solid(p.border))
-                                .text_size(px(12.))
-                                .text_color(solid(p.text_secondary))
-                                .child("Filtered"),
-                        )
-                    }),
-            )
-        })
         .into_any_element()
 }
 
@@ -633,6 +711,7 @@ fn view_mode_btn(
     mode: ViewMode,
     active: bool,
     icon: LucideIcon,
+    size: Pixels,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -649,8 +728,8 @@ fn view_mode_btn(
 
     div()
         .id(id)
-        .w(px(24.))
-        .h(px(22.))
+        .w(size)
+        .h(size - px(2.))
         .flex()
         .items_center()
         .justify_center()

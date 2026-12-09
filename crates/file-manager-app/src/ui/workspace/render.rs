@@ -445,6 +445,8 @@ impl Render for Workspace {
             }))
             // Top 40px frameless header
             .child(render_header(self, window, cx))
+            // Navigation toolbar of the active pane, full width above the sidebar
+            .child(render_pane_toolbar(self, cx))
             // Edge-to-edge split body
             .child(
                 div()

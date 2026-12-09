@@ -42,7 +42,7 @@ pub fn render_header(
     h_flex()
         .id("app-header-bar")
         .w_full()
-        .h(px(40.))
+        .h(ws.ui_px(40.))
         .flex_shrink_0()
         .items_center()
         .bg(p.header_bg())
@@ -125,9 +125,9 @@ pub fn render_header(
 
                         h_flex()
                             .id(("tab-item", idx))
-                            .h(px(30.))
-                            .max_w(px(210.))
-                            .min_w(px(104.))
+                            .h(ws.ui_px(30.))
+                            .max_w(ws.ui_px(210.))
+                            .min_w(ws.ui_px(104.))
                             .px_2()
                             .gap_1p5()
                             .items_center()
@@ -189,8 +189,8 @@ pub fn render_header(
                             .child(
                                 div()
                                     .id(("tab-close", idx))
-                                    .w(px(16.))
-                                    .h(px(16.))
+                                    .w(ws.ui_px(16.))
+                                    .h(ws.ui_px(16.))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -228,7 +228,7 @@ pub fn render_header(
             div()
                 .id("hdr-titlebar-drag")
                 .flex_1()
-                .min_w(px(36.))
+                .min_w(ws.ui_px(36.))
                 .h_full(),
             linux_client_decorated,
             cx,
@@ -249,7 +249,7 @@ pub fn render_header(
                 .child(
                     div()
                         .id("hdr-global-search")
-                        .h(px(28.))
+                        .h(ws.ui_px(28.))
                         .px_2()
                         .flex()
                         .items_center()
@@ -272,7 +272,7 @@ pub fn render_header(
                         .child(div().text_xs().font_medium().child("Search"))
                         .child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(ws.ui_px(12.))
                                 .text_color(solid(p.text_muted))
                                 .child("Ctrl+K"),
                         ),
@@ -280,7 +280,7 @@ pub fn render_header(
                 .child(
                     div()
                         .id("hdr-toggle-split")
-                        .h(px(28.))
+                        .h(ws.ui_px(28.))
                         .px_2()
                         .flex()
                         .items_center()

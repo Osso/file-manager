@@ -7,6 +7,8 @@ Build this fork from source on Linux. Windows code remains in the workspace, but
 ## Features
 
 - Browse local files with Columns, Details, Grid, or Compact views. Use tabs and a dual-pane layout.
+- One toolbar with the path bar spans the full window width above the sidebar and controls the active pane. In split view each pane shows its path in a slim header.
+- Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
 - Preview files with QuickLook and the Inspector. Browse ZIP, 7z, TAR, and TAR.GZ archives.
 - Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
@@ -93,6 +95,10 @@ Keys are case-sensitive and must be one character.
 On Linux, settings are stored in `~/.config/file-manager/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Executable scripts can be placed in its `scripts` directory. Settings reload when the file changes.
 
 ```toml
+[appearance]
+interface_size = "normal" # smallest | small | normal | big | biggest
+font_size_px = 15           # base text size; interface_size scales it
+
 [layout]
 default_view_mode = "columns" # columns | details | grid | compact
 show_sidebar = true

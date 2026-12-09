@@ -242,7 +242,7 @@ fn render_compact_rows(
                 .when(!narrow, |el| {
                     el.child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(ws.ui_px(13.))
                             .text_color(solid(p.text_muted))
                             .child(size),
                     )
