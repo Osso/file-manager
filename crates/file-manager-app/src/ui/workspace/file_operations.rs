@@ -166,7 +166,7 @@ impl Workspace {
             }
             TextPromptKind::NewFolder { parent } => {
                 file_manager_vfs::create_folder(&parent, &value)
-                    .map(|p| (p.clone(), UndoAction::CreateDir { path: p }, None))
+                    .map(|p| (p.clone(), Some(UndoAction::CreateDir { path: p }), None))
             }
             TextPromptKind::GroupIntoNewFolder { parent, sources } => {
                 group_paths_into_new_folder(&parent, &value, &sources).map(|(folder, pairs)| {
@@ -177,29 +177,29 @@ impl Workspace {
                         .unwrap_or_else(|| value.trim().to_string());
                     (
                         folder.clone(),
-                        UndoAction::GroupIntoFolder { folder, pairs },
+                        Some(UndoAction::GroupIntoFolder { folder, pairs }),
                         Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
                     )
                 })
             }
             TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
-                .map(|p| (p.clone(), UndoAction::CreateFile { path: p }, None)),
+                .map(|p| (p.clone(), Some(UndoAction::CreateFile { path: p }), None)),
             TextPromptKind::Rename { target } => file_manager_vfs::rename_item(&target, &value)
                 .map(|new_p| {
-                    (
-                        new_p.clone(),
-                        UndoAction::Rename {
-                            from: target,
-                            to: new_p,
-                        },
-                        None,
-                    )
+                    // An unchanged name renames nothing, so there is nothing to undo.
+                    let undo = (new_p != target).then(|| UndoAction::Rename {
+                        from: target,
+                        to: new_p.clone(),
+                    });
+                    (new_p, undo, None)
                 }),
         };
 
         match outcome {
             Ok((created_path, undo_action, success_toast)) => {
-                self.undo_history.push(undo_action);
+                if let Some(undo_action) = undo_action {
+                    self.undo_history.push(undo_action);
+                }
                 let name = created_path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned());
