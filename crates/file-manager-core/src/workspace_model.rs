@@ -588,10 +588,18 @@ impl PaneModel {
     }
 
     /// Type-ahead search: finds the next visible item whose name starts with `prefix`, in any case.
+    /// One letter repeated ("aaa") searches for that letter, so each press cycles through the
+    /// names that start with it.
     pub fn find_type_ahead(&self, prefix: &str) -> Option<usize> {
-        let needle = prefix.to_lowercase();
+        let mut needle = prefix.to_lowercase();
         if needle.is_empty() || self.filtered_indices.is_empty() {
             return None;
+        }
+        let mut chars = needle.chars();
+        if let Some(first) = chars.next()
+            && chars.all(|c| c == first)
+        {
+            needle = first.to_string();
         }
         // A first letter moves on from the current item; a longer prefix keeps it while it
         // still matches.
@@ -1012,5 +1020,35 @@ mod tests {
         pane.selection.select_only(hit);
         assert_eq!(pane.find_type_ahead("ap"), Some(1));
         assert_eq!(pane.find_type_ahead("app"), Some(0));
+    }
+
+    #[test]
+    fn repeating_one_type_ahead_letter_cycles_through_the_names_starting_with_it() {
+        use crate::entry::EntryFlags;
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_entries(
+            ["apple", "banana", "apricot", "avocado"]
+                .map(|name| FileEntry {
+                    name: name.into(),
+                    extension: String::new(),
+                    location: Location::local(format!("/data/{name}")),
+                    size: Some(1),
+                    modified_secs: 0,
+                    created_secs: 0,
+                    flags: EntryFlags::empty(),
+                    kind: FileKind::Other,
+                    type_label: "File".into(),
+                })
+                .to_vec(),
+        );
+        let name = |pane: &PaneModel, idx: usize| pane.visible_entry(idx).unwrap().name.clone();
+        pane.selection.select_only(0);
+        let mut visited = Vec::new();
+        for typed in ["a", "aa", "aA", "aaaa"] {
+            let hit = pane.find_type_ahead(typed).unwrap();
+            visited.push(name(&pane, hit));
+            pane.selection.select_only(hit);
+        }
+        assert_eq!(visited, ["apricot", "avocado", "apple", "apricot"]);
     }
 }

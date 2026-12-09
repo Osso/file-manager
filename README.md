@@ -47,7 +47,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Page Up` / `Page Down` | Move the selection up / down by 15 items |
 | `Right` / `Enter` | Enter the selected directory or open the selected file |
 | `Left` / `Backspace` | Go to the parent directory and select the previous directory |
-| Type a prefix | Jump to a matching name |
+| Type a prefix | Jump to a matching name; the same letter again jumps to the next name starting with it |
 | `/` | Show and focus the folder filter. The filter box stays hidden until then, so the path bar keeps its width; it hides again when it loses focus while empty, or on Escape. The Open/Save picker always shows it. |
 | `Space` | Toggle QuickLook |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
