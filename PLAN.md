@@ -9,7 +9,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path untested until the analyzer has keyboard selection)
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
-- [ ] config.toml: drop flat top-level keys; unknown keys are an error
+- [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)
 - [ ] Delete the legacy settings.json migration
 - [ ] Keyboard: Trash view (select, restore, delete, Empty Trash, Restore All)
 - [ ] Keyboard: transfer drawer (pause, cancel, dismiss)
