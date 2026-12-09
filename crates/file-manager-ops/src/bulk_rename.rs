@@ -94,15 +94,21 @@ pub fn preview_bulk_rename(
     sources: &[PathBuf],
     spec: &BulkRenameSpec,
 ) -> Result<Vec<BulkRenamePreviewRow>, String> {
-    let compiled_regex = if !spec.find.is_empty() && spec.use_regex {
+    // Plain text is matched as an escaped regex, so "ignore case" folds every letter (É, é).
+    let compiled_find = if spec.find.is_empty() {
+        None
+    } else {
+        let pattern = if spec.use_regex {
+            spec.find.clone()
+        } else {
+            regex::escape(&spec.find)
+        };
         Some(
-            RegexBuilder::new(&spec.find)
+            RegexBuilder::new(&pattern)
                 .case_insensitive(!spec.case_sensitive)
                 .build()
                 .map_err(|e| format!("Invalid regular expression: {e}"))?,
         )
-    } else {
-        None
     };
 
     let source_set: HashSet<&PathBuf> = sources.iter().collect();
@@ -123,15 +129,14 @@ pub fn preview_bulk_rename(
         let date_str = file_modified_date_ymd(src);
 
         // Step 1: Find & Replace on full filename or stem
-        let mut working_name = if spec.find.is_empty() {
-            old_name.clone()
-        } else if let Some(re) = &compiled_regex {
-            re.replace_all(&old_name, spec.replace.as_str())
-                .into_owned()
-        } else if spec.case_sensitive {
-            old_name.replace(&spec.find, &spec.replace)
-        } else {
-            replace_ascii_case_insensitive(&old_name, &spec.find, &spec.replace)
+        let mut working_name = match &compiled_find {
+            None => old_name.clone(),
+            Some(re) if spec.use_regex => re
+                .replace_all(&old_name, spec.replace.as_str())
+                .into_owned(),
+            Some(re) => re
+                .replace_all(&old_name, regex::NoExpand(&spec.replace))
+                .into_owned(),
         };
 
         // Step 2: Optional template expansion (`{name}`, `{ext}`, `{n}`, `{n:03}`, `{date}`)
@@ -329,24 +334,6 @@ fn join_words(s: &str, sep: char) -> String {
     words.join(&sep.to_string())
 }
 
-fn replace_ascii_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
-    if needle.is_empty() {
-        return haystack.to_string();
-    }
-    let hay_lower = haystack.to_ascii_lowercase();
-    let needle_lower = needle.to_ascii_lowercase();
-    // ASCII lowercasing keeps every byte offset, so matches index `haystack` directly.
-    let mut out = String::with_capacity(haystack.len());
-    let mut pos = 0usize;
-    while let Some(rel) = hay_lower[pos..].find(&needle_lower) {
-        out.push_str(&haystack[pos..pos + rel]);
-        out.push_str(replacement);
-        pos += rel + needle_lower.len();
-    }
-    out.push_str(&haystack[pos..]);
-    out
-}
-
 fn file_modified_date_ymd(path: &Path) -> String {
     let mtime = std::fs::metadata(path)
         .and_then(|m| m.modified())
@@ -437,5 +424,33 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plain_find_ignores_case_for_every_letter_and_replaces_literally() {
+        let sources = [
+            PathBuf::from("/data/Été (1).TXT"),
+            PathBuf::from("/data/été.txt"),
+        ];
+        let names = |find: &str, replace: &str, case_sensitive: bool| -> Vec<String> {
+            let spec = BulkRenameSpec {
+                find: find.to_string(),
+                replace: replace.to_string(),
+                case_sensitive,
+                ..Default::default()
+            };
+            preview_bulk_rename(&sources, &spec)
+                .unwrap()
+                .into_iter()
+                .map(|row| row.new_name)
+                .collect()
+        };
+        assert_eq!(
+            names("ÉTÉ", "summer", false),
+            ["summer (1).TXT", "summer.txt"]
+        );
+        assert_eq!(names("été", "summer", true), ["Été (1).TXT", "summer.txt"]);
+        // Regex characters in Find and `$` in Replace are plain text.
+        assert_eq!(names(" (1)", "$1", false), ["Été$1.TXT", "été.txt"]);
     }
 }
