@@ -113,6 +113,7 @@ pub(crate) fn run() {
         .with_assets(FileManagerAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            theme::register_bundled_fonts(cx);
             let initial_palette = theme::resolve_palette_with_overrides(
                 &initial_config.settings,
                 &initial_config.effective_colors,

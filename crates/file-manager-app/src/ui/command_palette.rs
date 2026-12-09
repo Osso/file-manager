@@ -326,6 +326,7 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             ThemePreset::FilesDark => ("cp-th-fdark", "Theme: Files Dark"),
             ThemePreset::FilesLight => ("cp-th-flight", "Theme: Files Light"),
             ThemePreset::ObsidianDark => ("cp-th-obs", "Theme: Obsidian Dark"),
+            ThemePreset::PiDark => ("cp-th-pi", "Theme: pi Dark"),
         };
         items.push(PaletteItem {
             id,
@@ -345,6 +346,7 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             AccentPreset::Emerald => ("cp-ac-emer", "Accent: Obsidian Emerald"),
             AccentPreset::Violet => ("cp-ac-viol", "Accent: Obsidian Violet"),
             AccentPreset::Monochrome => ("cp-ac-mono", "Accent: Obsidian Mono"),
+            AccentPreset::PiBlue => ("cp-ac-pi", "Accent: pi Blue"),
         };
         items.push(PaletteItem {
             id,

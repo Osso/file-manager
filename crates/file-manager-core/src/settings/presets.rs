@@ -18,15 +18,19 @@ pub enum ThemePreset {
     /// Neutral Carbon Black flat-dark Obsidian palette.
     #[serde(alias = "obsidian_dark", alias = "obsidian")]
     ObsidianDark,
+    /// pi-desktop's "pi Dark" palette (`pi-desktop/assets/theme.json`): neutral greys.
+    #[serde(alias = "pi_dark", alias = "pi")]
+    PiDark,
 }
 
 impl ThemePreset {
     /// Ordered list for Settings UI: Files palettes first, then Obsidian.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::FilesSystem,
         Self::FilesDark,
         Self::FilesLight,
         Self::ObsidianDark,
+        Self::PiDark,
     ];
 
     pub fn label(self) -> &'static str {
@@ -35,6 +39,7 @@ impl ThemePreset {
             Self::FilesDark => "Files Dark",
             Self::FilesLight => "Files Light",
             Self::ObsidianDark => "Obsidian Dark",
+            Self::PiDark => "pi Dark",
         }
     }
 
@@ -44,6 +49,7 @@ impl ThemePreset {
             Self::FilesDark => "Files Dark",
             Self::FilesLight => "Files Light",
             Self::ObsidianDark => "Obsidian",
+            Self::PiDark => "pi Dark",
         }
     }
 
@@ -51,7 +57,7 @@ impl ThemePreset {
     pub fn resolves_dark(self, system_is_dark: bool) -> bool {
         match self {
             Self::FilesSystem => system_is_dark,
-            Self::FilesDark | Self::ObsidianDark => true,
+            Self::FilesDark | Self::ObsidianDark | Self::PiDark => true,
             Self::FilesLight => false,
         }
     }
@@ -62,6 +68,7 @@ impl ThemePreset {
             Self::FilesDark => "files_dark",
             Self::FilesLight => "files_light",
             Self::ObsidianDark => "obsidian_dark",
+            Self::PiDark => "pi_dark",
         }
     }
 }
@@ -88,17 +95,21 @@ pub enum AccentPreset {
     /// Obsidian Monochrome (`#E4E4E7` dark / `#27272A` light).
     #[serde(alias = "monochrome", alias = "mono")]
     Monochrome,
+    /// pi-desktop's primary blue (`#366FFB`).
+    #[serde(alias = "pi_blue")]
+    PiBlue,
 }
 
 impl AccentPreset {
     /// Ordered list for Settings UI: Files colors first, then Obsidian colors.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::FilesBlue,
         Self::FilesCobalt,
         Self::FilesTeal,
         Self::Emerald,
         Self::Violet,
         Self::Monochrome,
+        Self::PiBlue,
     ];
 
     pub fn label(self) -> &'static str {
@@ -109,6 +120,7 @@ impl AccentPreset {
             Self::Emerald => "Obsidian Emerald",
             Self::Violet => "Obsidian Violet",
             Self::Monochrome => "Obsidian Mono",
+            Self::PiBlue => "pi Blue",
         }
     }
 
@@ -120,6 +132,7 @@ impl AccentPreset {
             Self::Emerald => "Emerald",
             Self::Violet => "Violet",
             Self::Monochrome => "Mono",
+            Self::PiBlue => "pi Blue",
         }
     }
 
@@ -138,6 +151,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x7c3aed,
             (Self::Monochrome, true) => 0xe4e4e7,
             (Self::Monochrome, false) => 0x27272a,
+            (Self::PiBlue, _) => 0x366ffb,
         }
     }
 
@@ -155,6 +169,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x6d28d9,
             (Self::Monochrome, true) => 0xf4f4f5,
             (Self::Monochrome, false) => 0x18181b,
+            (Self::PiBlue, _) => 0x4a7dfb,
         }
     }
 
@@ -172,11 +187,16 @@ impl AccentPreset {
             (Self::Violet, false) => 0x5b21b6,
             (Self::Monochrome, true) => 0xd4d4d8,
             (Self::Monochrome, false) => 0x09090b,
+            (Self::PiBlue, _) => 0x2f62e0,
         }
     }
 
     pub fn text_on_accent_hex_for(self, is_dark: bool) -> u32 {
-        if is_dark { 0x000000 } else { 0xffffff }
+        if is_dark && self != Self::PiBlue {
+            0x000000
+        } else {
+            0xffffff
+        }
     }
 
     pub fn as_toml_str(self) -> &'static str {
@@ -187,6 +207,7 @@ impl AccentPreset {
             Self::Emerald => "emerald",
             Self::Violet => "violet",
             Self::Monochrome => "monochrome",
+            Self::PiBlue => "pi_blue",
         }
     }
 }

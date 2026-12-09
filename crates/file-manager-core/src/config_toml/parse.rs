@@ -475,4 +475,16 @@ terminal = true
         assert_eq!(s.scripts[0].name, "Compress Image");
         assert!(s.scripts[0].terminal);
     }
+
+    #[test]
+    fn pi_theme_and_accent_parse() {
+        let s = parse_config_toml(
+            "[appearance]\ntheme = \"pi_dark\"\naccent = \"pi_blue\"\nfont_family = \"DM Sans\"\n",
+        )
+        .unwrap();
+        assert_eq!(s.theme, ThemePreset::PiDark);
+        assert_eq!(s.accent, AccentPreset::PiBlue);
+        assert_eq!(s.font_family.as_deref(), Some("DM Sans"));
+        assert!(s.theme.resolves_dark(false));
+    }
 }

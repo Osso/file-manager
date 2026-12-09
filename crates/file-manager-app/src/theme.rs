@@ -22,6 +22,27 @@ use gpui_kit::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+/// DM Sans, pi-desktop's UI font (SIL OFL, `assets/fonts/OFL.txt`). Bundled so
+/// `font_family = "DM Sans"` works without a system install.
+const BUNDLED_FONTS: [&[u8]; 5] = [
+    include_bytes!("../../../assets/fonts/DMSans-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/DMSans-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/DMSans-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/DMSans-Bold.ttf"),
+    include_bytes!("../../../assets/fonts/DMSans-Italic.ttf"),
+];
+
+/// Registers the bundled fonts with the text system.
+pub fn register_bundled_fonts(cx: &mut App) {
+    let fonts = BUNDLED_FONTS
+        .iter()
+        .map(|font| std::borrow::Cow::Borrowed(*font))
+        .collect();
+    if let Err(err) = cx.text_system().add_fonts(fonts) {
+        eprintln!("Failed to load the bundled DM Sans fonts: {err:#}");
+    }
+}
+
 pub const RADIUS_ROW: f32 = 6.;
 pub const RADIUS_CONTROL: f32 = 4.;
 
@@ -401,6 +422,42 @@ pub fn resolve_palette(
             danger_hover: 0xef4444,
             danger_active: 0xdc2626,
             danger_fg: 0x09090b,
+        },
+        // pi-desktop's "pi Dark" (`pi-desktop/assets/theme.json`): #262626 content, #2e2e2e
+        // sidebar and panels, #1f1f1f bars; translucent white borders flattened onto #262626.
+        (ThemePreset::PiDark, _) => Palette {
+            is_dark: true,
+            backdrop,
+            backdrop_opacity,
+            bg_base: 0x262626,
+            bg_surface: 0x2e2e2e,
+            bg_elevated: 0x333333,
+            bg_hover: 0x2f2f2f,
+            border_subtle: 0x3a3a3a,
+            border: 0x404040,
+            resize_hover: 0x4d4d4d,
+            text_primary: 0xf5f5f5,
+            text_secondary: 0xe6e6e6,
+            text_muted: 0x9a9a9a,
+            accent_primary,
+            accent_hover,
+            accent_active,
+            accent_fg,
+            status_success: 0x00d492,
+            status_warning: 0xffb900,
+            status_error: 0xff6467,
+            status_info: 0x51a2ff,
+            status_violet: 0xa78bfa,
+            media_video: 0xf472b6,
+            media_audio: 0x38bdf8,
+            syntax_keyword: 0xa78bfa,
+            syntax_string: 0x00d492,
+            syntax_comment: 0x9a9a9a,
+            syntax_type: 0x51a2ff,
+            syntax_number: 0xffb900,
+            danger_hover: 0xfb414a,
+            danger_active: 0xe0353e,
+            danger_fg: 0xffffff,
         },
         // Fluent / WinUI 3 Files Dark palette (deep matte-black surface hierarchy with Files accents & semantics)
         (_, true) => Palette {

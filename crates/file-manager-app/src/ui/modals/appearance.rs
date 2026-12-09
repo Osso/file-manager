@@ -264,6 +264,7 @@ fn render_theme_palette(
                         ThemePreset::FilesDark => (0x111111, 0x50c0ff),
                         ThemePreset::FilesLight => (0xfafafa, 0x0070cb),
                         ThemePreset::ObsidianDark => (0x09090b, 0x34d399),
+                        ThemePreset::PiDark => (0x262626, 0x366ffb),
                     };
 
                     div()
