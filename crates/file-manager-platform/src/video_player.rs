@@ -68,7 +68,6 @@ enum VideoCommand {
     TogglePlay,
     Seek(f64),
     SetMuted(bool),
-    ToggleMute,
     SetVolume(f64),
     Stop,
 }
@@ -108,10 +107,6 @@ impl VideoPlayerHandle {
 
     pub fn set_muted(&self, muted: bool) {
         let _ = self.cmd_tx.send(VideoCommand::SetMuted(muted));
-    }
-
-    pub fn toggle_mute(&self) {
-        let _ = self.cmd_tx.send(VideoCommand::ToggleMute);
     }
 
     pub fn set_volume(&self, volume: f64) {
@@ -439,7 +434,6 @@ mod linux_impl {
                                 }
                             }
                             VideoCommand::SetMuted(m) => muted = m,
-                            VideoCommand::ToggleMute => muted = !muted,
                             VideoCommand::SetVolume(v) => volume = v.clamp(0.0, 1.0),
                         }
                     }

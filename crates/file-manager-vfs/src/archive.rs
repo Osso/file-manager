@@ -56,13 +56,6 @@ pub fn set_archive_password(archive_path: &Path, password: String) {
     invalidate_archive_cache(archive_path);
 }
 
-/// Clears any cached session password for `archive_path`.
-pub fn clear_archive_password(archive_path: &Path) {
-    if let Ok(mut guard) = ARCHIVE_PASSWORDS.lock() {
-        guard.remove(archive_path);
-    }
-}
-
 /// Returns `true` when an error string from `file-manager-vfs::archive` indicates a missing or wrong archive password.
 pub fn is_archive_password_error(err: &str) -> bool {
     err.contains(ARCHIVE_PASSWORD_REQUIRED_PREFIX)
@@ -834,8 +827,6 @@ mod tests {
             writer.finish().unwrap();
         }
 
-        clear_archive_password(&zip_path);
-
         // Listing filenames in an encrypted ZIP succeeds without needing the password first.
         let top = list_archive_dir(&zip_path, "").unwrap();
         assert_eq!(top.len(), 1);
@@ -872,7 +863,6 @@ mod tests {
             "top secret payload"
         );
 
-        clear_archive_password(&zip_path);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

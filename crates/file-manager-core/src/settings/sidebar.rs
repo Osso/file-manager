@@ -110,30 +110,6 @@ impl AppSettings {
         out
     }
 
-    /// Moves a Quick Access folder up (`delta = -1`) or down (`delta = 1`) relative to `available`.
-    pub fn move_quick_access(
-        &mut self,
-        kind: KnownFolderKind,
-        delta: isize,
-        available: &[KnownFolder],
-    ) -> bool {
-        let mut order: Vec<KnownFolderKind> = self
-            .ordered_quick_access(available)
-            .into_iter()
-            .map(|f| f.kind)
-            .collect();
-        let Some(idx) = order.iter().position(|k| *k == kind) else {
-            return false;
-        };
-        let target = idx as isize + delta;
-        if target < 0 || target as usize >= order.len() {
-            return false;
-        }
-        order.swap(idx, target as usize);
-        self.quick_access_order = order;
-        true
-    }
-
     /// Reorders Quick Access by dragging `from` onto `to`.
     pub fn reorder_quick_access(
         &mut self,
@@ -234,21 +210,6 @@ impl AppSettings {
         }
     }
 
-    /// Moves `section` up (`delta = -1`) or down (`delta = 1`) in `sidebar_section_order`.
-    pub fn move_sidebar_section(&mut self, section: SidebarSection, delta: isize) -> bool {
-        let mut order = self.normalized_sidebar_order();
-        let Some(idx) = order.iter().position(|s| *s == section) else {
-            return false;
-        };
-        let target = idx as isize + delta;
-        if target < 0 || target as usize >= order.len() {
-            return false;
-        }
-        order.swap(idx, target as usize);
-        self.sidebar_section_order = order;
-        true
-    }
-
     /// Reorders sidebar sections by dragging `from` onto `to`.
     pub fn reorder_sidebar_section(&mut self, from: SidebarSection, to: SidebarSection) -> bool {
         if from == to {
@@ -317,16 +278,16 @@ mod tests {
                 SidebarSection::Pinned,
             ]
         );
-        // Boundary checks & swapping.
-        assert!(!s.move_sidebar_section(SidebarSection::Drives, -1));
-        assert!(s.move_sidebar_section(SidebarSection::Drives, 1));
-        assert_eq!(s.normalized_sidebar_order()[0], SidebarSection::QuickAccess);
-        assert_eq!(s.normalized_sidebar_order()[1], SidebarSection::Drives);
-
         // Drag-and-drop reorder inserts `from` at `to`'s position.
-        assert!(s.reorder_sidebar_section(SidebarSection::Pinned, SidebarSection::QuickAccess));
-        assert_eq!(s.normalized_sidebar_order()[0], SidebarSection::Pinned);
-        assert_eq!(s.normalized_sidebar_order()[1], SidebarSection::QuickAccess);
+        assert!(s.reorder_sidebar_section(SidebarSection::Pinned, SidebarSection::Drives));
+        assert_eq!(
+            s.normalized_sidebar_order(),
+            vec![
+                SidebarSection::Pinned,
+                SidebarSection::Drives,
+                SidebarSection::QuickAccess,
+            ]
+        );
 
         // Visibility & collapse toggles.
         assert!(s.is_sidebar_section_visible(SidebarSection::Pinned));
@@ -366,8 +327,16 @@ mod tests {
 
         let mut s = AppSettings::default();
         assert!(!s.has_custom_quick_access(&available));
-        assert!(!s.move_quick_access(KnownFolderKind::Desktop, -1, &available));
-        assert!(s.move_quick_access(KnownFolderKind::Documents, -1, &available));
+        assert!(!s.reorder_quick_access(
+            KnownFolderKind::Desktop,
+            KnownFolderKind::Desktop,
+            &available
+        ));
+        assert!(s.reorder_quick_access(
+            KnownFolderKind::Documents,
+            KnownFolderKind::Downloads,
+            &available
+        ));
         assert!(s.has_custom_quick_access(&available));
         assert!(s.reorder_quick_access(
             KnownFolderKind::Downloads,
@@ -379,7 +348,11 @@ mod tests {
             KnownFolderKind::Downloads
         );
         s.reset_quick_access();
-        assert!(s.move_quick_access(KnownFolderKind::Documents, -1, &available));
+        assert!(s.reorder_quick_access(
+            KnownFolderKind::Documents,
+            KnownFolderKind::Downloads,
+            &available
+        ));
 
         let ordered: Vec<KnownFolderKind> = s
             .ordered_quick_access(&available)

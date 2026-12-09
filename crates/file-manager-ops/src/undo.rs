@@ -348,14 +348,6 @@ impl UndoHistory {
         self.redo_stack.clear();
     }
 
-    pub fn can_undo(&self) -> bool {
-        !self.undo_stack.is_empty()
-    }
-
-    pub fn can_redo(&self) -> bool {
-        !self.redo_stack.is_empty()
-    }
-
     pub fn undo(&mut self) -> Result<String, String> {
         let Some(action) = self.undo_stack.pop() else {
             return Err("Nothing to undo.".to_string());
@@ -418,11 +410,9 @@ mod tests {
             to: f2.clone(),
         });
 
-        assert!(hist.can_undo());
         hist.undo().unwrap();
         assert!(f1.exists() && !f2.exists());
 
-        assert!(hist.can_redo());
         hist.redo().unwrap();
         assert!(f2.exists() && !f1.exists());
 
