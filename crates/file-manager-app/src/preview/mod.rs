@@ -98,13 +98,8 @@ mod tests {
 
     #[test]
     fn highlights_rust_code_with_non_overlapping_ranges() {
-        let palette = crate::theme::resolve_palette(
-            ThemePreset::FilesDark,
-            AccentPreset::FilesBlue,
-            true,
-            file_manager_core::WindowBackdrop::None,
-            file_manager_core::WindowBackdrop::DEFAULT_OPACITY,
-        );
+        let palette =
+            crate::theme::resolve_palette(ThemePreset::FilesDark, AccentPreset::FilesBlue, true);
         let src = "pub fn answer() -> u32 {\n    // comment\n    let x = \"hi\";\n    42\n}";
         let lines = highlight_code_lines(src, "rs", 50, palette);
         assert_eq!(lines.len(), 5);
@@ -120,13 +115,8 @@ mod tests {
 
     #[test]
     fn highlights_tokens_without_treating_quoted_comment_markers_as_comments() {
-        let palette = crate::theme::resolve_palette(
-            ThemePreset::FilesDark,
-            AccentPreset::FilesBlue,
-            true,
-            file_manager_core::WindowBackdrop::None,
-            file_manager_core::WindowBackdrop::DEFAULT_OPACITY,
-        );
+        let palette =
+            crate::theme::resolve_palette(ThemePreset::FilesDark, AccentPreset::FilesBlue, true);
         let cases = [
             (
                 "rs",

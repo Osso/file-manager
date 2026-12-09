@@ -173,18 +173,6 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.backdrop_slider_dragging {
-            if !ev.dragging() {
-                self.backdrop_slider_dragging = false;
-                let _ = self.settings.save();
-                self.broadcast_appearance_sync(cx);
-                cx.notify();
-                return;
-            }
-            self.set_backdrop_opacity_from_position(ev.position.x, false, cx);
-            return;
-        }
-
         if self
             .video_playback
             .as_ref()
@@ -446,12 +434,6 @@ impl Workspace {
                 self.sync_preview_for_selection(cx);
                 cx.notify();
             }
-        }
-        if self.backdrop_slider_dragging {
-            self.backdrop_slider_dragging = false;
-            let _ = self.settings.save();
-            self.broadcast_appearance_sync(cx);
-            cx.notify();
         }
         let mut save_video_prefs = false;
         if let Some(video) = self.video_playback.as_mut() {

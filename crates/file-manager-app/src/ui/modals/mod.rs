@@ -2,15 +2,11 @@
 
 use std::path::PathBuf;
 
-use file_manager_core::{
-    AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode, WindowBackdrop,
-};
-use file_manager_platform::{DefaultExplorerStatus, DesktopAppEntry, supports_native_mica};
+use file_manager_core::{AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode};
+use file_manager_platform::DesktopAppEntry;
 use gpui_kit::{
-    Context, DragMoveEvent, Entity, MouseButton, MouseDownEvent, MouseUpEvent, Render, ScrollDelta,
-    ScrollEvent, SharedString, Window,
+    Context, Entity, MouseButton, MouseDownEvent, SharedString,
     assets::IconName as LucideIcon,
-    canvas,
     component::{
         Icon, Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -21,7 +17,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, relative,
+    px,
 };
 
 use crate::theme::{Palette, full_hit_input, known_folder_icon, soft_tint, solid};
@@ -38,7 +34,6 @@ mod search;
 mod settings;
 mod state;
 mod widgets;
-mod windows;
 
 use appearance::render_appearance_section;
 use favorites::render_favorites_card;
@@ -50,7 +45,6 @@ pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptK
 use widgets::{
     choice_pill, drag_grip_handle, section_heading, setting_label, setting_label_shared,
 };
-use windows::render_windows_section;
 
 pub fn render_active_modal(
     ws: &Workspace,

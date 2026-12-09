@@ -453,11 +453,6 @@ impl Workspace {
     }
 
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
-        if self.backdrop_slider_dragging {
-            self.backdrop_slider_dragging = false;
-            let _ = self.settings.save();
-            self.broadcast_appearance_sync(cx);
-        }
         self.active_modal = None;
         self.modal_subs.clear();
         cx.notify();

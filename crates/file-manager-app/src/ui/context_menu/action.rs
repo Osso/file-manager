@@ -70,7 +70,7 @@ pub(super) fn execute_action(
         }
         MenuAction::HideSidebarSection(sec) => ws.toggle_sidebar_section_visible(sec, cx),
         MenuAction::OpenSidebarSettings => {
-            ws.open_settings_category(SettingsCategory::Interface, window, cx);
+            ws.open_settings_category(SettingsCategory::Interface, cx);
         }
         MenuAction::AnalyzeDiskTarget(target) => {
             ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);

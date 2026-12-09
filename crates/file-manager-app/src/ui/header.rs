@@ -179,7 +179,7 @@ pub fn render_header(
             IconName::Settings,
             "Settings (Ctrl+,)",
             true,
-            |this, window, cx| this.open_settings_modal(window, cx),
+            |this, _, cx| this.open_settings_modal(cx),
             cx,
         )))
 }

@@ -80,8 +80,6 @@ fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
     table["theme"] = toml_edit::value(settings.theme.as_toml_str());
     table["accent"] = toml_edit::value(settings.accent.as_toml_str());
     set_opt_str(table, "theme_file", &settings.theme_file);
-    table["window_backdrop"] = toml_edit::value(settings.window_backdrop.as_toml_str());
-    table["backdrop_opacity"] = toml_edit::value(i64::from(settings.backdrop_opacity));
     table["icon_style"] = toml_edit::value(settings.icon_style.as_toml_str());
     table["icon_theme"] = toml_edit::value(settings.icon_theme.as_str());
     set_opt_str(table, "font_family", &settings.font_family);
@@ -190,11 +188,6 @@ fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
 fn update_behavior(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "behavior");
     table["calculate_folder_sizes"] = toml_edit::value(settings.calculate_folder_sizes);
-    table["replace_default_explorer"] = toml_edit::value(settings.replace_default_explorer);
-    table["intercept_win_e"] = toml_edit::value(settings.intercept_win_e);
-    table["win_e_new_window"] = toml_edit::value(settings.win_e_new_window);
-    table["keep_running_in_background"] = toml_edit::value(settings.keep_running_in_background);
-    table["start_minimized_with_windows"] = toml_edit::value(settings.start_minimized_with_windows);
     table["native_context_menu_default"] = toml_edit::value(settings.native_context_menu_default);
     table["restore_tabs_on_startup"] = toml_edit::value(settings.restore_tabs_on_startup);
     table["sync_gtk_bookmarks"] = toml_edit::value(settings.sync_gtk_bookmarks);

@@ -9,20 +9,9 @@ pub enum SettingsCategory {
     Appearance,
     Interface,
     Search,
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-    Windows,
 }
 
 impl SettingsCategory {
-    #[cfg(target_os = "windows")]
-    pub const ALL: &'static [Self] = &[
-        Self::Appearance,
-        Self::Interface,
-        Self::Search,
-        Self::Windows,
-    ];
-
-    #[cfg(not(target_os = "windows"))]
     pub const ALL: &'static [Self] = &[Self::Appearance, Self::Interface, Self::Search];
 
     pub fn id(self) -> &'static str {
@@ -30,7 +19,6 @@ impl SettingsCategory {
             Self::Appearance => "set-cat-appearance",
             Self::Interface => "set-cat-interface",
             Self::Search => "set-cat-search",
-            Self::Windows => "set-cat-windows",
         }
     }
 
@@ -39,7 +27,6 @@ impl SettingsCategory {
             Self::Appearance => "Appearance",
             Self::Interface => "Interface & Sidebar",
             Self::Search => "Search & Indexing",
-            Self::Windows => "Windows Integration",
         }
     }
 
@@ -48,7 +35,6 @@ impl SettingsCategory {
             Self::Appearance => LucideIcon::Eye,
             Self::Interface => LucideIcon::LayoutList,
             Self::Search => LucideIcon::Search,
-            Self::Windows => LucideIcon::Monitor,
         }
     }
 }

@@ -48,8 +48,7 @@ use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, FileEntry, FileKind, GroupBy, IconStyle, InterfaceSize, KnownFolder,
     KnownFolderKind, Location, SavedPaneState, SearchScope, SidebarSection, SizeUnit, SortColumn,
-    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowBackdrop, WindowGeometry,
-    sort_entries,
+    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry, sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -59,20 +58,18 @@ use file_manager_ops::{
     unique_keep_both_path,
 };
 use file_manager_platform::{
-    DefaultExplorerStatus, DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress,
-    FilePickerOptions, LaunchIntent, LockedLuksVolume, NativeDragOutcome, NativeDropEvent,
-    ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle, VideoStartOptions,
-    bring_current_process_window_to_front, create_hardlink, create_symlink, cursor_screen_pos,
+    DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
+    LockedLuksVolume, NativeDragOutcome, NativeDropEvent, ShellWorker, TrashEntry, VideoNotify,
+    VideoPlayerHandle, VideoStartOptions, create_hardlink, create_symlink, cursor_screen_pos,
     delete_permanently_batch, discover_directory_scripts, elevated_new_item, elevated_rename_item,
-    empty_trash, enable_default_explorer, get_clipboard_files, install_native_drop_target,
-    is_access_denied_message, is_elevated, is_startup_prewarm_enabled, launch_with_desktop_app,
-    list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
-    list_trash_items, list_volumes, list_wsl_distros, move_to_trash, open_in_editor, open_item,
-    open_terminal_here, pick_folder_dialog, purge_trash_items, query_default_explorer_status,
-    restore_all_trash_items, restore_trash_items, restore_windows_explorer,
+    empty_trash, get_clipboard_files, install_native_drop_target, is_access_denied_message,
+    is_elevated, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
+    list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes,
+    list_wsl_distros, move_to_trash, open_in_editor, open_item, open_terminal_here,
+    pick_folder_dialog, purge_trash_items, restore_all_trash_items, restore_trash_items,
     reveal_in_windows_explorer, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    set_startup_prewarm, set_win_e_interception, spawn_video_player, start_native_file_drag,
-    system_prefers_dark_mode, unlock_and_mount_luks, watch_file_associations,
+    spawn_video_player, start_native_file_drag, system_prefers_dark_mode, unlock_and_mount_luks,
+    watch_file_associations,
 };
 use file_manager_vfs::archive::{
     compress_to_zip, extract_archive_all, extract_archive_entries, is_archive_password_error,
@@ -109,8 +106,8 @@ use crate::preview::{
     resolve_system_icon_target,
 };
 use crate::theme::{
-    Palette, apply_backdrop_to_window, apply_theme, crisp_resize_handle_appearance,
-    effective_rem_size, resolve_palette_with_overrides, solid,
+    Palette, apply_theme, crisp_resize_handle_appearance, effective_rem_size,
+    resolve_palette_with_overrides, solid,
 };
 use crate::ui::bulk_rename::{BulkRenameState, render_bulk_rename_modal};
 use crate::ui::command_palette::{
@@ -186,14 +183,10 @@ fn tokio_runtime() -> &'static tokio::runtime::Runtime {
 /// Process-wide lifecycle commands sent from any `Workspace` window to `main.rs`.
 #[derive(Debug, Clone)]
 pub enum AppCommand {
-    /// Dynamically enables or disables the System Tray icon when the Instant Launch toggle changes.
-    SyncTrayEnabled(bool),
-    /// Synchronizes theme, accent, and window backdrop across all live windows in this process.
+    /// Synchronizes theme and accent across all live windows in this process.
     SyncAppearance {
         theme: ThemePreset,
         accent: AccentPreset,
-        backdrop: WindowBackdrop,
-        backdrop_opacity: u8,
     },
     /// Synchronizes the interface size across all open windows.
     SyncInterfaceSize(InterfaceSize),
@@ -201,15 +194,13 @@ pub enum AppCommand {
     SyncGridItemSize(u16),
     /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.
     ReloadConfigFromDisk,
-    /// Forces a clean exit (bypassing hide-to-tray on `on_window_should_close`).
+    /// Saves the session and quits the application.
     ForceQuit,
 }
 
 /// Shared process-level control state stored as a GPUI `Global`.
 pub struct AppCommandBus {
     pub tx: UnboundedSender<AppCommand>,
-    pub force_quit: Arc<AtomicBool>,
-    pub keep_in_background: Arc<AtomicBool>,
 }
 
 impl Global for AppCommandBus {}
@@ -228,8 +219,6 @@ enum BgEvent {
         wsl_distros: Vec<(String, PathBuf)>,
         gtk_bookmarks: Vec<(String, PathBuf)>,
         discovered_scripts: Vec<CustomScript>,
-        default_explorer_status: DefaultExplorerStatus,
-        startup_prewarm_enabled: bool,
     },
     StartupVolumesReady(Vec<VolumeInfo>, Vec<LockedLuksVolume>),
     OpenWithAppsLoaded {
@@ -495,14 +484,11 @@ pub struct Workspace {
     pub trash_error: Option<String>,
     /// Set while Empty Trash runs.
     pub trash_emptying: Option<EmptyTrashProgress>,
-    pub default_explorer_status: DefaultExplorerStatus,
     pub tabs: Vec<TabUiState>,
     pub active_tab_index: usize,
     pub context_menu: Option<ContextMenuState>,
     pub active_modal: Option<ActiveModal>,
     pub settings_category: SettingsCategory,
-    pub backdrop_slider_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    backdrop_slider_dragging: bool,
     pub(crate) titlebar_drag_armed: bool,
     modal_subs: Vec<Subscription>,
     pub global_search: Option<GlobalSearchState>,
@@ -557,7 +543,6 @@ impl Workspace {
         system_is_dark: bool,
         initial_intent: LaunchIntent,
         initial_session: Option<AppSession>,
-        start_hidden: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -582,15 +567,11 @@ impl Workspace {
                 let wsl_distros = list_wsl_distros();
                 let gtk_bookmarks = list_gtk_bookmarks();
                 let discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
-                let default_explorer_status = query_default_explorer_status();
-                let startup_prewarm_enabled = is_startup_prewarm_enabled();
                 let _ = fast_tx.unbounded_send(BgEvent::StartupFastDataReady {
                     known_folders,
                     wsl_distros,
                     gtk_bookmarks,
                     discovered_scripts,
-                    default_explorer_status,
-                    startup_prewarm_enabled,
                 });
                 let volumes = list_volumes();
                 let locked_luks = list_locked_luks_volumes();
@@ -688,14 +669,11 @@ impl Workspace {
             trash_loading: false,
             trash_error: None,
             trash_emptying: None,
-            default_explorer_status: DefaultExplorerStatus::Disabled,
             tabs: Vec::new(),
             active_tab_index: 0,
             context_menu: None,
             active_modal: None,
             settings_category: SettingsCategory::Appearance,
-            backdrop_slider_bounds: Rc::new(Cell::new(None)),
-            backdrop_slider_dragging: false,
             titlebar_drag_armed: false,
             modal_subs: Vec::new(),
             global_search: None,
@@ -784,9 +762,7 @@ impl Workspace {
         watch_file_associations(move || {
             let _ = assoc_tx.unbounded_send(BgEvent::FileAssociationsChanged);
         });
-        if !start_hidden {
-            ws.focus_initial_target(window, cx);
-        }
+        ws.focus_initial_target(window, cx);
         ws
     }
 

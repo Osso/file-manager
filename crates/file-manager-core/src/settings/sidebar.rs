@@ -411,16 +411,8 @@ mod tests {
     }
 
     #[test]
-    fn reorders_pinned_folders_and_checks_win_e_defaults() {
+    fn reorders_pinned_folders() {
         let mut s = AppSettings::default();
-        assert!(s.win_e_new_window);
-        assert!(s.should_win_e_open_new_window());
-
-        s.win_e_new_window = false;
-        assert!(!s.should_win_e_open_new_window());
-        s.show_tabs = false;
-        assert!(s.should_win_e_open_new_window());
-
         let a = PathBuf::from(r"C:\Alpha");
         let b = PathBuf::from(r"C:\Beta");
         let c = PathBuf::from(r"C:\Gamma");

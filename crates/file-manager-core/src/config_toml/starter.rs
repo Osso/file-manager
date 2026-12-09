@@ -18,9 +18,6 @@ accent = "files_blue"
 # Optional external TOML palette file (relative to config dir or absolute, supports ~/):
 # Ideal for Catppuccin, Gruvbox, Tokyo Night, pywal, or matugen templates!
 # theme_file = "themes/catppuccin-mocha.toml"
-# Backdrop (Windows): "none" | "acrylic" | "mica" | "mica_alt" | "transparent"
-window_backdrop = "none"
-backdrop_opacity = 78
 # Icons: "system_files" | "system_all" | "minimal"
 icon_style = "system_files"
 # Linux Freedesktop icon theme ("auto" follows GTK/KDE, or e.g. "Papirus-Dark", "Adwaita")

@@ -30,25 +30,16 @@ impl Workspace {
         }
     }
 
-    pub fn open_settings_category(
-        &mut self,
-        category: SettingsCategory,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn open_settings_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         self.settings_category = category;
-        self.open_settings_modal(window, cx);
+        self.open_settings_modal(cx);
     }
 
-    pub fn open_settings_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_settings_modal(&mut self, cx: &mut Context<Self>) {
         self.system_is_dark = system_prefers_dark_mode();
         if self.settings.theme == ThemePreset::FilesSystem {
-            let p = self.palette();
-            apply_theme(p, &self.settings, cx);
-            apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
+            apply_theme(self.palette(), &self.settings, cx);
         }
-        self.default_explorer_status = query_default_explorer_status();
-        self.settings.start_minimized_with_windows = is_startup_prewarm_enabled();
         self.context_menu = None;
         self.quicklook_open = false;
         self.stop_video_playback();
@@ -67,8 +58,6 @@ impl Workspace {
             let _ = bus.tx.unbounded_send(AppCommand::SyncAppearance {
                 theme: self.settings.theme,
                 accent: self.settings.accent,
-                backdrop: self.settings.window_backdrop,
-                backdrop_opacity: self.settings.backdrop_opacity,
             });
         }
     }
@@ -77,36 +66,23 @@ impl Workspace {
         &mut self,
         theme: ThemePreset,
         accent: AccentPreset,
-        backdrop: WindowBackdrop,
-        backdrop_opacity: u8,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let clamped_opacity = WindowBackdrop::clamp_opacity(backdrop_opacity);
-        let changed = self.settings.theme != theme
-            || self.settings.accent != accent
-            || self.settings.window_backdrop != backdrop
-            || self.settings.backdrop_opacity != clamped_opacity;
-        if !changed {
+        if self.settings.theme == theme && self.settings.accent == accent {
             return;
         }
         self.system_is_dark = system_prefers_dark_mode();
         self.settings.theme = theme;
         self.settings.accent = accent;
-        self.settings.window_backdrop = backdrop;
-        self.settings.backdrop_opacity = clamped_opacity;
-        let p = self.palette();
-        apply_backdrop_to_window(window, backdrop, p.is_dark);
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, preset: ThemePreset, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_theme(&mut self, preset: ThemePreset, cx: &mut Context<Self>) {
         self.system_is_dark = system_prefers_dark_mode();
         self.settings.theme = preset;
         let _ = self.settings.save();
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
-        apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         self.broadcast_appearance_sync(cx);
         if self.quicklook_open {
             self.preview_location = None;
@@ -119,24 +95,6 @@ impl Workspace {
         self.settings.accent = preset;
         let _ = self.settings.save();
         apply_theme(self.palette(), &self.settings, cx);
-        self.broadcast_appearance_sync(cx);
-        cx.notify();
-    }
-
-    pub fn set_window_backdrop(
-        &mut self,
-        backdrop: WindowBackdrop,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings.window_backdrop == backdrop {
-            return;
-        }
-        self.settings.window_backdrop = backdrop;
-        let _ = self.settings.save();
-        let p = self.palette();
-        apply_theme(p, &self.settings, cx);
-        apply_backdrop_to_window(window, backdrop, p.is_dark);
         self.broadcast_appearance_sync(cx);
         cx.notify();
     }
@@ -184,7 +142,6 @@ impl Workspace {
         let _ = self.settings.save();
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
-        apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
         self.request_config_reload(window, cx);
         self.set_toast_simple("Cleared custom [colors] / theme_file", ToastKind::Info, cx);
         cx.notify();
@@ -259,7 +216,6 @@ impl Workspace {
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
-        apply_backdrop_to_window(window, self.settings.window_backdrop, p.is_dark);
 
         if prev_icon_theme != self.settings.icon_theme
             || prev_icon_style != self.settings.icon_style
@@ -283,56 +239,6 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn set_backdrop_opacity_from_position(
-        &mut self,
-        mouse_x: Pixels,
-        start_drag: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if start_drag {
-            self.backdrop_slider_dragging = true;
-        }
-        let Some(bounds) = self.backdrop_slider_bounds.get() else {
-            return;
-        };
-        let width = f32::from(bounds.size.width).max(1.0);
-        let rel = ((f32::from(mouse_x) - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0);
-        let min = f32::from(WindowBackdrop::MIN_OPACITY);
-        let max = f32::from(WindowBackdrop::MAX_OPACITY);
-        let next = WindowBackdrop::clamp_opacity((min + rel * (max - min)).round() as u8);
-        if self.settings.backdrop_opacity != next {
-            self.settings.backdrop_opacity = next;
-            apply_theme(self.palette(), &self.settings, cx);
-            cx.notify();
-        }
-    }
-
-    pub fn finish_backdrop_opacity_drag(&mut self, cx: &mut Context<Self>) {
-        if self.backdrop_slider_dragging {
-            self.backdrop_slider_dragging = false;
-            let _ = self.settings.save();
-            self.broadcast_appearance_sync(cx);
-            cx.notify();
-        }
-    }
-
-    pub fn nudge_backdrop_opacity(&mut self, delta: i16, cx: &mut Context<Self>) {
-        let cur = i16::from(WindowBackdrop::clamp_opacity(
-            self.settings.backdrop_opacity,
-        ));
-        let next = WindowBackdrop::clamp_opacity((cur + delta).clamp(
-            i16::from(WindowBackdrop::MIN_OPACITY),
-            i16::from(WindowBackdrop::MAX_OPACITY),
-        ) as u8);
-        if self.settings.backdrop_opacity != next {
-            self.settings.backdrop_opacity = next;
-            let _ = self.settings.save();
-            apply_theme(self.palette(), &self.settings, cx);
-            self.broadcast_appearance_sync(cx);
-            cx.notify();
-        }
-    }
-
     pub fn set_size_unit(&mut self, unit: SizeUnit, cx: &mut Context<Self>) {
         self.settings.size_unit = unit;
         let _ = self.settings.save();
@@ -354,71 +260,10 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn enable_default_file_manager(&mut self, cx: &mut Context<Self>) {
-        match enable_default_explorer(self.settings.intercept_win_e) {
-            Ok(()) => {
-                self.settings.replace_default_explorer = true;
-                let _ = self.settings.save();
-                self.default_explorer_status = query_default_explorer_status();
-                self.set_toast_simple(
-                    "File Manager is now your default Windows file manager",
-                    ToastKind::Success,
-                    cx,
-                );
-            }
-            Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),
-        }
-    }
-
-    pub fn restore_default_file_manager(&mut self, cx: &mut Context<Self>) {
-        match restore_windows_explorer() {
-            Ok(()) => {
-                self.settings.replace_default_explorer = false;
-                let _ = self.settings.save();
-                self.default_explorer_status = query_default_explorer_status();
-                self.set_toast_simple("Restored original Windows Explorer", ToastKind::Info, cx);
-            }
-            Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),
-        }
-    }
-
-    pub fn toggle_intercept_win_e(&mut self, cx: &mut Context<Self>) {
-        let next = !self.settings.intercept_win_e;
-        match set_win_e_interception(next) {
-            Ok(()) => {
-                self.settings.intercept_win_e = next;
-                let _ = self.settings.save();
-                self.default_explorer_status = query_default_explorer_status();
-                self.set_toast_simple(
-                    if next {
-                        "Win+E shortcut now opens File Manager"
-                    } else {
-                        "Restored Windows Win+E shortcut"
-                    },
-                    if next {
-                        ToastKind::Success
-                    } else {
-                        ToastKind::Info
-                    },
-                    cx,
-                );
-            }
-            Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),
-        }
-    }
-
     pub fn toggle_show_tabs(&mut self, cx: &mut Context<Self>) {
         self.settings.show_tabs = !self.settings.show_tabs;
         let _ = self.settings.save();
         cx.notify();
-    }
-
-    pub fn set_win_e_new_window(&mut self, new_window: bool, cx: &mut Context<Self>) {
-        if self.settings.win_e_new_window != new_window {
-            self.settings.win_e_new_window = new_window;
-            let _ = self.settings.save();
-            cx.notify();
-        }
     }
 
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
@@ -476,60 +321,6 @@ impl Workspace {
     ) {
         self.settings.toggle_sidebar_section_visible(section);
         let _ = self.settings.save();
-        cx.notify();
-    }
-
-    pub fn toggle_native_context_menu_default(&mut self, cx: &mut Context<Self>) {
-        self.settings.native_context_menu_default = !self.settings.native_context_menu_default;
-        let _ = self.settings.save();
-        cx.notify();
-    }
-
-    pub fn toggle_keep_running_in_background(&mut self, cx: &mut Context<Self>) {
-        let next = !self.settings.keep_running_in_background;
-        self.settings.keep_running_in_background = next;
-        let _ = self.settings.save();
-        if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            // Windows only: see `install_command_bus`.
-            bus.keep_in_background
-                .store(cfg!(target_os = "windows") && next, Ordering::Release);
-            let _ = bus.tx.unbounded_send(AppCommand::SyncTrayEnabled(next));
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_start_minimized_with_windows(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let next = !self.settings.start_minimized_with_windows;
-        match set_startup_prewarm(next) {
-            Ok(()) => {
-                self.settings.start_minimized_with_windows = next;
-                if next && !self.settings.keep_running_in_background {
-                    self.settings.keep_running_in_background = true;
-                    if let Some(bus) = cx.try_global::<AppCommandBus>() {
-                        bus.keep_in_background.store(true, Ordering::Release);
-                        let _ = bus.tx.unbounded_send(AppCommand::SyncTrayEnabled(true));
-                    }
-                }
-                let _ = self.settings.save();
-                self.show_toast(
-                    if next {
-                        "File Manager will pre-warm silently in the System Tray at Windows sign-in."
-                    } else {
-                        "Removed File Manager sign-in pre-warm entry."
-                    },
-                    ToastKind::Success,
-                    window,
-                    cx,
-                );
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, window, cx);
-            }
-        }
         cx.notify();
     }
 

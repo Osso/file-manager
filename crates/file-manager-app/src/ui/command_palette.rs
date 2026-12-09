@@ -393,8 +393,8 @@ pub fn execute_palette_command(
                 ws.open_editor_at(&dir, cx);
             }
         }
-        PaletteCommand::OpenSettings => ws.open_settings_modal(window, cx),
-        PaletteCommand::SetTheme(theme) => ws.set_theme(theme, window, cx),
+        PaletteCommand::OpenSettings => ws.open_settings_modal(cx),
+        PaletteCommand::SetTheme(theme) => ws.set_theme(theme, cx),
         PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
     }
 }

@@ -10,9 +10,7 @@ mod persistence;
 mod presets;
 mod sidebar;
 
-pub use presets::{
-    AccentPreset, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset, WindowBackdrop,
-};
+pub use presets::{AccentPreset, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset};
 
 /// Persistent user configuration for File Manager.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,8 +20,6 @@ pub struct AppSettings {
     pub accent: AccentPreset,
     pub theme_file: Option<String>,
     pub colors: ColorOverrides,
-    pub window_backdrop: WindowBackdrop,
-    pub backdrop_opacity: u8,
     pub icon_style: IconStyle,
     pub icon_theme: String,
     pub font_family: Option<String>,
@@ -42,11 +38,6 @@ pub struct AppSettings {
     pub show_file_extensions: bool,
     pub show_sidebar: bool,
     pub calculate_folder_sizes: bool,
-    pub replace_default_explorer: bool,
-    pub intercept_win_e: bool,
-    pub win_e_new_window: bool,
-    pub keep_running_in_background: bool,
-    pub start_minimized_with_windows: bool,
     pub native_context_menu_default: bool,
     pub restore_tabs_on_startup: bool,
     pub sync_gtk_bookmarks: bool,
@@ -76,8 +67,6 @@ impl Default for AppSettings {
             accent: AccentPreset::FilesBlue,
             theme_file: None,
             colors: ColorOverrides::default(),
-            window_backdrop: WindowBackdrop::None,
-            backdrop_opacity: WindowBackdrop::DEFAULT_OPACITY,
             icon_style: IconStyle::SystemFiles,
             icon_theme: "auto".to_string(),
             font_family: None,
@@ -96,11 +85,6 @@ impl Default for AppSettings {
             show_file_extensions: true,
             show_sidebar: true,
             calculate_folder_sizes: true,
-            replace_default_explorer: false,
-            intercept_win_e: false,
-            win_e_new_window: true,
-            keep_running_in_background: true,
-            start_minimized_with_windows: false,
             native_context_menu_default: false,
             restore_tabs_on_startup: true,
             sync_gtk_bookmarks: true,
@@ -131,7 +115,6 @@ impl Default for AppSettings {
 impl AppSettings {
     /// Clamps numeric ricing/UI fields into safe bounds after parsing user-edited TOML.
     pub fn clamp_values(&mut self) {
-        self.backdrop_opacity = WindowBackdrop::clamp_opacity(self.backdrop_opacity);
         self.font_size_px = self.font_size_px.clamp(11, 24);
         self.mono_font_size_px = self.mono_font_size_px.clamp(10, 22);
         self.grid_item_size = self.grid_item_size.clamp(80, 180);
@@ -141,13 +124,6 @@ impl AppSettings {
         if self.icon_theme.trim().is_empty() {
             self.icon_theme = "auto".to_string();
         }
-    }
-
-    /// Returns `true` when pressing `Win+E` while File Manager is already open should open
-    /// a separate window instead of adding a new tab to the active window.
-    /// Always opens a separate window when the top tab bar is hidden.
-    pub fn should_win_e_open_new_window(&self) -> bool {
-        !self.show_tabs || self.win_e_new_window
     }
 }
 
@@ -175,12 +151,6 @@ mod tests {
         settings.quicklook_video_volume = 45;
         settings.pin_folder(PathBuf::from(r"X:\File Manager"));
 
-        assert_eq!(settings.window_backdrop, WindowBackdrop::None);
-        assert!(!settings.window_backdrop.is_translucent());
-        assert_eq!(settings.backdrop_opacity, WindowBackdrop::DEFAULT_OPACITY);
-        settings.window_backdrop = WindowBackdrop::Acrylic;
-        settings.backdrop_opacity = 65;
-        assert!(settings.window_backdrop.is_translucent());
         assert_eq!(settings.details_col_name, 0);
         settings.details_col_name = 280;
 

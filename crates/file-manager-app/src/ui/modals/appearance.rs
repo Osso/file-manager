@@ -1,26 +1,11 @@
-//! Appearance, theme, backdrop and icon options.
+//! Appearance, theme and icon options.
 
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 
-/// Drag token for smooth pointer-captured dragging of the Surface Opacity slider
-/// (uses GPUI's `DispatchPhase::Capture` `on_drag_move`, immune to modal `.occlude()`).
-#[derive(Clone)]
-struct DragBackdropOpacity;
-
-/// Invisible drag ghost so dragging the slider moves only the thumb smoothly.
-struct EmptySliderDragView;
-
-impl Render for EmptySliderDragView {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
 pub(super) fn render_appearance_section(
     ws: &Workspace,
     p: Palette,
-    is_windows: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let theme_subtitle: SharedString = if ws.settings.theme == ThemePreset::FilesSystem {
@@ -74,10 +59,8 @@ pub(super) fn render_appearance_section(
                 .child(render_theme_palette(ws, p, cx, theme_subtitle))
                 // Accent selector (Files colors first, then Obsidian colors)
                 .child(render_accent_palette(ws, p, cx))
-                // Window Backdrop (Acrylic / Mica / Transparency — Windows DWM only)
-                .when(is_windows, |el| el.child(render_window_backdrop(ws, p, cx)))
-                // File & Folder Icon Style selector (Windows Shell icons / Linux Freedesktop icon themes)
-                .child(render_icon_style(ws, p, is_windows, cx))
+                // File & Folder Icon Style selector (Freedesktop icon themes)
+                .child(render_icon_style(ws, p, cx))
                 // Size unit
                 .child(render_size_units(ws, p, cx))
                 // Default view mode
@@ -292,8 +275,8 @@ fn render_theme_palette(
                             solid(p.border_subtle)
                         })
                         .hover(move |s| if active { s } else { s.bg(solid(p.bg_hover)) })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.set_theme(preset, window, cx);
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_theme(preset, cx);
                         }))
                         .child(
                             div()
@@ -383,66 +366,9 @@ fn render_accent_palette(
         )
 }
 
-fn render_window_backdrop(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    let current_backdrop = ws.settings.window_backdrop;
-    let current_opacity = WindowBackdrop::clamp_opacity(ws.settings.backdrop_opacity);
-    let backdrop_note: SharedString = if matches!(
-        current_backdrop,
-        WindowBackdrop::Mica | WindowBackdrop::MicaAlt
-    ) && !supports_native_mica()
-    {
-        "Windows 10 detected: using Acrylic blur fallback for Mica.".into()
-    } else {
-        current_backdrop.description().into()
-    };
-
-    v_flex()
-        .p_3()
-        .gap_2p5()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
-        .child(setting_label_shared(
-            "Window Backdrop (Acrylic & Transparency)",
-            backdrop_note,
-            p,
-        ))
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_1p5()
-                .children(WindowBackdrop::ALL.into_iter().map(|mode| {
-                    let id: &'static str = match mode {
-                        WindowBackdrop::None => "backdrop-none",
-                        WindowBackdrop::Acrylic => "backdrop-acrylic",
-                        WindowBackdrop::Mica => "backdrop-mica",
-                        WindowBackdrop::MicaAlt => "backdrop-mica-alt",
-                        WindowBackdrop::Transparent => "backdrop-transparent",
-                    };
-                    choice_pill(
-                        id,
-                        mode.label(),
-                        current_backdrop == mode,
-                        p,
-                        cx.listener(move |this, _, window, cx| {
-                            this.set_window_backdrop(mode, window, cx);
-                        }),
-                        cx,
-                    )
-                })),
-        )
-        .when(current_backdrop.is_translucent(), |el| {
-            el.child(render_opacity_slider(ws, p, current_opacity, cx))
-        })
-}
-
 fn render_icon_style(
     ws: &Workspace,
     p: Palette,
-    is_windows: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     v_flex()
@@ -454,18 +380,10 @@ fn render_icon_style(
             "File & Folder Icons",
             match ws.settings.icon_style {
                 IconStyle::SystemFiles => {
-                    if is_windows {
-                        "System icons for files while keeping File Manager vector folders."
-                    } else {
-                        "Freedesktop icon theme for files (configure icon_theme in config.toml) with vector folders."
-                    }
+                    "Freedesktop icon theme for files (configure icon_theme in config.toml) with vector folders."
                 }
                 IconStyle::SystemAll => {
-                    if is_windows {
-                        "Native Windows icons for both files and folders."
-                    } else {
-                        "Freedesktop icon theme for both files and folders (Papirus, Adwaita, Breeze, etc.)."
-                    }
+                    "Freedesktop icon theme for both files and folders (Papirus, Adwaita, Breeze, etc.)."
                 }
                 IconStyle::Minimal => {
                     "Built-in minimalist vector icons for all files and folders."
@@ -488,11 +406,7 @@ fn render_icon_style(
                 ))
                 .child(choice_pill(
                     "icon-style-sys-all",
-                    if is_windows {
-                        "System (+ Windows Folders)"
-                    } else {
-                        "System (+ Theme Folders)"
-                    },
+                    "System (+ Theme Folders)",
                     ws.settings.icon_style == IconStyle::SystemAll,
                     p,
                     cx.listener(|this, _, _, cx| {
@@ -614,148 +528,6 @@ fn render_default_view(
                     }),
                     cx,
                 )),
-        )
-}
-
-fn render_opacity_slider(
-    ws: &Workspace,
-    p: Palette,
-    current_opacity: u8,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    const SCROLL_PIXELS_PER_LINE: f32 = 20.0;
-    const SCROLL_DEAD_ZONE: f32 = 0.001;
-    const OPACITY_STEP: i16 = 2;
-    const SLIDER_WIDTH_PX: f32 = 164.0;
-    const SLIDER_HEIGHT_PX: f32 = 24.0;
-
-    let min_op = f32::from(WindowBackdrop::MIN_OPACITY);
-    let max_op = f32::from(WindowBackdrop::MAX_OPACITY);
-    let progress =
-        ((f32::from(current_opacity) - min_op) / (max_op - min_op).max(1.0)).clamp(0.0, 1.0);
-    let opacity_label: SharedString = format!("{current_opacity}%").into();
-    let slider_bounds = ws.backdrop_slider_bounds.clone();
-
-    h_flex()
-        .pt_1()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(setting_label(
-            "Surface Opacity",
-            "Drag or scroll to tune glass clarity vs. text contrast.",
-            p,
-        ))
-        .child(
-            h_flex()
-                .id("backdrop-opacity-slider-wrap")
-                .flex_shrink_0()
-                .items_center()
-                .gap_2p5()
-                .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
-                    cx.stop_propagation();
-                    let dy = match ev.delta {
-                        ScrollDelta::Lines(pt) => pt.y,
-                        ScrollDelta::Pixels(pt) => f32::from(pt.y) / SCROLL_PIXELS_PER_LINE,
-                    };
-                    if dy.abs() > SCROLL_DEAD_ZONE {
-                        let step = if dy > 0.0 {
-                            OPACITY_STEP
-                        } else {
-                            -OPACITY_STEP
-                        };
-                        this.nudge_backdrop_opacity(step, cx);
-                    }
-                }))
-                .child(
-                    div()
-                        .id("backdrop-opacity-slider")
-                        .w(px(SLIDER_WIDTH_PX))
-                        .h(px(SLIDER_HEIGHT_PX))
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .cursor_pointer()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                                this.set_backdrop_opacity_from_position(ev.position.x, true, cx);
-                            }),
-                        )
-                        .on_drag(DragBackdropOpacity, |_, _, _, cx| {
-                            cx.stop_propagation();
-                            cx.new(|_| EmptySliderDragView)
-                        })
-                        .on_drag_move::<DragBackdropOpacity>(cx.listener(
-                            |this, ev: &DragMoveEvent<DragBackdropOpacity>, _, cx| {
-                                this.set_backdrop_opacity_from_position(
-                                    ev.event.position.x,
-                                    true,
-                                    cx,
-                                );
-                            },
-                        ))
-                        .on_mouse_up(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                                this.finish_backdrop_opacity_drag(cx);
-                            }),
-                        )
-                        .on_mouse_up_out(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                                this.finish_backdrop_opacity_drag(cx);
-                            }),
-                        )
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(4.))
-                                .rounded(px(999.))
-                                .bg(solid(p.border))
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(relative(progress))
-                                        .bg(solid(p.accent_primary)),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .top(px(6.))
-                                .left(relative(progress))
-                                .ml(px(-6.))
-                                .w(px(12.))
-                                .h(px(12.))
-                                .rounded(px(999.))
-                                .bg(solid(p.accent_primary))
-                                .border_2()
-                                .border_color(solid(p.bg_base)),
-                        )
-                        .child(
-                            canvas(
-                                move |bounds, _, _| {
-                                    slider_bounds.set(Some(bounds));
-                                },
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .inset_0(),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(px(40.))
-                        .flex_shrink_0()
-                        .text_right()
-                        .font_family("Consolas")
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(opacity_label),
-                ),
         )
 }
 

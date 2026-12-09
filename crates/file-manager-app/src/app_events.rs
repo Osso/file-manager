@@ -1,32 +1,20 @@
-//! Process-wide IPC, tray and workspace event dispatch.
+//! Process-wide IPC and workspace event dispatch.
 
 use crate::{
     theme,
     ui::workspace::{AppCommand, Workspace},
     window_management::{
-        ManagedWindow, WindowLifecycle, WorkspaceWindowRequest, latest_window_geometry,
-        open_workspace_window, wake_managed_window,
+        ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_workspace_window,
     },
 };
 use file_manager_core::{AppSession, AppSettings, ConfigLoadResult};
-use file_manager_platform::{
-    DirectoryWatcher, LaunchIntent, TrayCommand, TrayIconGuard, is_window_visible_hwnd,
-    show_and_focus_window_hwnd, start_system_tray, system_prefers_dark_mode,
-};
+use file_manager_platform::{DirectoryWatcher, LaunchIntent, system_prefers_dark_mode};
 use futures_channel::mpsc::UnboundedSender;
 use gpui_kit::*;
-use std::{
-    cell::RefCell,
-    rc::Rc,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{cell::RefCell, rc::Rc};
 
 pub(crate) enum AppEvent {
     ExternalIntent(LaunchIntent),
-    Tray(TrayCommand),
     Command(AppCommand),
     ConfigFileChanged,
 }
@@ -43,32 +31,12 @@ pub(crate) fn read_file_stamp(path: &std::path::Path) -> Option<FileStamp> {
     Some((modified, meta.len()))
 }
 
-pub(crate) fn spawn_tray_if_needed(
-    tray_guard: &Rc<RefCell<Option<TrayIconGuard>>>,
-    app_ev_tx: &UnboundedSender<AppEvent>,
-) {
-    if tray_guard.borrow().is_some() {
-        return;
-    }
-    let tx = app_ev_tx.clone();
-    if let Some(guard) = start_system_tray(move |cmd| {
-        let _ = tx.unbounded_send(AppEvent::Tray(cmd));
-    }) {
-        *tray_guard.borrow_mut() = Some(guard);
-    }
-}
-
 const MAX_CASCADE_STEPS: f32 = 6.0;
 const CASCADE_STEP_PX: f32 = 28.0;
 
-type HiddenWindow = (AnyWindowHandle, Entity<Workspace>, isize, bool);
-
 pub(crate) struct AppEventContext {
     pub(crate) windows: Rc<RefCell<Vec<ManagedWindow>>>,
-    pub(crate) tray: Rc<RefCell<Option<TrayIconGuard>>>,
     pub(crate) tx: UnboundedSender<AppEvent>,
-    pub(crate) force_quit: Arc<AtomicBool>,
-    pub(crate) keep_bg: Arc<AtomicBool>,
     pub(crate) extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
     pub(crate) last_config_stamps: Rc<RefCell<ConfigFileStamps>>,
     pub(crate) themes_dir_watched: bool,
@@ -112,38 +80,17 @@ impl AppEventContext {
                     });
                 }
             }
-            AppEvent::Command(AppCommand::SyncTrayEnabled(enabled)) => {
-                self.keep_bg.store(enabled, Ordering::Release);
-                if enabled {
-                    spawn_tray_if_needed(&self.tray, &self.tx);
-                } else {
-                    *self.tray.borrow_mut() = None;
-                }
-            }
-            AppEvent::Command(AppCommand::SyncAppearance {
-                theme,
-                accent,
-                backdrop,
-                backdrop_opacity,
-            }) => {
+            AppEvent::Command(AppCommand::SyncAppearance { theme, accent }) => {
                 let targets = self.window_workspaces();
                 for (handle, ws) in targets {
-                    let _ = handle.update(cx, |_, window, cx| {
+                    let _ = handle.update(cx, |_, _, cx| {
                         ws.update(cx, |ws, cx| {
-                            ws.sync_appearance_from_sibling(
-                                theme,
-                                accent,
-                                backdrop,
-                                backdrop_opacity,
-                                window,
-                                cx,
-                            );
+                            ws.sync_appearance_from_sibling(theme, accent, cx);
                         });
                     });
                 }
             }
-            AppEvent::Command(AppCommand::ForceQuit) | AppEvent::Tray(TrayCommand::Quit) => {
-                self.force_quit.store(true, Ordering::Release);
+            AppEvent::Command(AppCommand::ForceQuit) => {
                 let first = self
                     .windows
                     .borrow()
@@ -154,14 +101,7 @@ impl AppEventContext {
                         ws.update(cx, |ws, _| ws.save_session(Some(window)));
                     });
                 }
-                *self.tray.borrow_mut() = None;
                 cx.quit();
-            }
-            AppEvent::Tray(TrayCommand::ShowOrFocus) => {
-                self.show_or_focus_window(cx);
-            }
-            AppEvent::Tray(TrayCommand::NewWindow) => {
-                self.open_tray_window(cx);
             }
             AppEvent::ExternalIntent(intent) => {
                 self.route_external_intent(intent, cx);
@@ -249,105 +189,13 @@ impl AppEventContext {
         }
     }
 
-    fn show_or_focus_window(&self, cx: &mut App) {
-        let hidden = self
-            .windows
-            .borrow()
-            .iter()
-            .find(|w| !is_window_visible_hwnd(w.hwnd))
-            .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
-        if let Some((handle, ws, hwnd, was_max)) = hidden {
-            let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
-        } else if let Some((handle, hwnd, was_max)) = self
-            .windows
-            .borrow()
-            .last()
-            .map(|w| (w.handle, w.hwnd, w.was_maximized.get()))
-        {
-            let _ = handle.update(cx, |_, window, _| {
-                window.activate_window();
-                show_and_focus_window_hwnd(hwnd, was_max);
-            });
-        } else {
-            let loaded = AppSettings::load_with_diagnostics();
-            let saved = AppSession::load();
-            let geom = saved.as_ref().and_then(|s| s.window);
-            let session = if loaded.settings.restore_tabs_on_startup {
-                saved
-            } else {
-                None
-            };
-            open_workspace_window(
-                WorkspaceWindowRequest {
-                    config_load: loaded,
-                    system_is_dark: system_prefers_dark_mode(),
-                    intent: LaunchIntent::OpenDefault,
-                    session,
-                    saved_geometry: geom,
-                    start_hidden: false,
-                    cascade_offset: 0.0,
-                },
-                WindowLifecycle {
-                    windows: self.windows.clone(),
-                    tray_guard: self.tray.clone(),
-                    force_quit: self.force_quit.clone(),
-                    keep_in_background: self.keep_bg.clone(),
-                },
-                cx,
-            );
-        }
-    }
-
-    fn open_tray_window(&self, cx: &mut App) {
-        let (hidden, visible_count) = self.hidden_window_and_visible_count();
-        if visible_count == 0
-            && let Some((handle, ws, hwnd, was_max)) = hidden
-        {
-            let _ = wake_managed_window(handle, ws, hwnd, was_max, None, cx);
-        } else {
-            let loaded = AppSettings::load_with_diagnostics();
-            let offset = (visible_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
-            let geom = latest_window_geometry(&self.windows, cx);
-            open_workspace_window(
-                WorkspaceWindowRequest {
-                    config_load: loaded,
-                    system_is_dark: system_prefers_dark_mode(),
-                    intent: LaunchIntent::OpenDefault,
-                    session: None,
-                    saved_geometry: geom,
-                    start_hidden: false,
-                    cascade_offset: offset,
-                },
-                WindowLifecycle {
-                    windows: self.windows.clone(),
-                    tray_guard: self.tray.clone(),
-                    force_quit: self.force_quit.clone(),
-                    keep_in_background: self.keep_bg.clone(),
-                },
-                cx,
-            );
-        }
-    }
-
     fn route_external_intent(&self, intent: LaunchIntent, cx: &mut App) {
-        if matches!(intent, LaunchIntent::StartBackground) {
-            return;
-        }
-        let (hidden, visible_count) = self.hidden_window_and_visible_count();
+        let window_count = self.windows.borrow().len();
 
-        // Fast path #1: wake an existing pre-warmed hidden window (~15 ms).
-        if let Some((handle, ws, hwnd, was_max)) = hidden
-            && (visible_count == 0 || matches!(intent, LaunchIntent::OpenNewWindow { .. }))
-            && wake_managed_window(handle, ws, hwnd, was_max, Some(intent.clone()), cx)
-        {
-            return;
-        }
-
-        // Fast path #2: open an additional window inside this same warm
-        // GPUI process (~30 ms, sharing DX12 GPU & DirectWrite fonts).
+        // Open an additional window inside this same warm GPUI process.
         if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
             let loaded = AppSettings::load_with_diagnostics();
-            let offset = (visible_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
+            let offset = (window_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
             let geom = latest_window_geometry(&self.windows, cx);
             open_workspace_window(
                 WorkspaceWindowRequest {
@@ -356,32 +204,22 @@ impl AppEventContext {
                     intent,
                     session: None,
                     saved_geometry: geom,
-                    start_hidden: false,
                     cascade_offset: offset,
                 },
-                WindowLifecycle {
-                    windows: self.windows.clone(),
-                    tray_guard: self.tray.clone(),
-                    force_quit: self.force_quit.clone(),
-                    keep_in_background: self.keep_bg.clone(),
-                },
+                self.windows.clone(),
                 cx,
             );
             return;
         }
 
-        // Fast path #3: forward into the active visible window as a tab/navigation.
+        // Forward into the most recent window as a tab/navigation.
         let target = self
             .windows
             .borrow()
-            .iter()
-            .rev()
-            .find(|w| is_window_visible_hwnd(w.hwnd))
-            .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
-        if let Some((handle, ws, hwnd, was_max)) = target {
+            .last()
+            .map(|w| (w.handle, w.workspace.clone()));
+        if let Some((handle, ws)) = target {
             let _ = handle.update(cx, |_, window, cx| {
-                window.activate_window();
-                show_and_focus_window_hwnd(hwnd, was_max);
                 ws.update(cx, |ws, cx| {
                     ws.handle_external_intent(intent, window, cx);
                 });
@@ -402,36 +240,19 @@ impl AppEventContext {
                     intent,
                     session,
                     saved_geometry: geom,
-                    start_hidden: false,
                     cascade_offset: 0.0,
                 },
-                WindowLifecycle {
-                    windows: self.windows.clone(),
-                    tray_guard: self.tray.clone(),
-                    force_quit: self.force_quit.clone(),
-                    keep_in_background: self.keep_bg.clone(),
-                },
+                self.windows.clone(),
                 cx,
             );
         }
     }
+
     fn window_workspaces(&self) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
         self.windows
             .borrow()
             .iter()
             .map(|w| (w.handle, w.workspace.clone()))
             .collect()
-    }
-    fn hidden_window_and_visible_count(&self) -> (Option<HiddenWindow>, usize) {
-        let list = self.windows.borrow();
-        let hidden = list
-            .iter()
-            .find(|w| !is_window_visible_hwnd(w.hwnd))
-            .map(|w| (w.handle, w.workspace.clone(), w.hwnd, w.was_maximized.get()));
-        let vis = list
-            .iter()
-            .filter(|w| is_window_visible_hwnd(w.hwnd))
-            .count();
-        (hidden, vis)
     }
 }

@@ -4,7 +4,6 @@ use super::{ColorOverrides, CustomScript, GroupBy};
 use crate::entry::{KnownFolderKind, ViewMode};
 use crate::settings::{
     AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
-    WindowBackdrop,
 };
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -24,8 +23,6 @@ struct TomlConfigDocument {
     theme: Option<ThemePreset>,
     accent: Option<AccentPreset>,
     theme_file: Option<String>,
-    window_backdrop: Option<WindowBackdrop>,
-    backdrop_opacity: Option<u8>,
     icon_style: Option<IconStyle>,
     icon_theme: Option<String>,
     font_family: Option<String>,
@@ -44,11 +41,6 @@ struct TomlConfigDocument {
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
     calculate_folder_sizes: Option<bool>,
-    replace_default_explorer: Option<bool>,
-    intercept_win_e: Option<bool>,
-    win_e_new_window: Option<bool>,
-    keep_running_in_background: Option<bool>,
-    start_minimized_with_windows: Option<bool>,
     native_context_menu_default: Option<bool>,
     restore_tabs_on_startup: Option<bool>,
     sync_gtk_bookmarks: Option<bool>,
@@ -74,9 +66,6 @@ struct TomlAppearance {
     theme: Option<ThemePreset>,
     accent: Option<AccentPreset>,
     theme_file: Option<String>,
-    #[serde(alias = "backdrop")]
-    window_backdrop: Option<WindowBackdrop>,
-    backdrop_opacity: Option<u8>,
     icon_style: Option<IconStyle>,
     icon_theme: Option<String>,
     font_family: Option<String>,
@@ -119,11 +108,6 @@ struct TomlLayout {
 #[serde(default)]
 struct TomlBehavior {
     calculate_folder_sizes: Option<bool>,
-    replace_default_explorer: Option<bool>,
-    intercept_win_e: Option<bool>,
-    win_e_new_window: Option<bool>,
-    keep_running_in_background: Option<bool>,
-    start_minimized_with_windows: Option<bool>,
     native_context_menu_default: Option<bool>,
     restore_tabs_on_startup: Option<bool>,
     sync_gtk_bookmarks: Option<bool>,
@@ -158,14 +142,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .or(doc.theme_file)
             .map(nonblank_string)
             .unwrap_or(defaults.theme_file),
-        window_backdrop: appearance
-            .window_backdrop
-            .or(doc.window_backdrop)
-            .unwrap_or(defaults.window_backdrop),
-        backdrop_opacity: appearance
-            .backdrop_opacity
-            .or(doc.backdrop_opacity)
-            .unwrap_or(defaults.backdrop_opacity),
         icon_style: appearance
             .icon_style
             .or(doc.icon_style)
@@ -277,26 +253,6 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
             .calculate_folder_sizes
             .or(doc.calculate_folder_sizes)
             .unwrap_or(defaults.calculate_folder_sizes),
-        replace_default_explorer: behavior
-            .replace_default_explorer
-            .or(doc.replace_default_explorer)
-            .unwrap_or(defaults.replace_default_explorer),
-        intercept_win_e: behavior
-            .intercept_win_e
-            .or(doc.intercept_win_e)
-            .unwrap_or(defaults.intercept_win_e),
-        win_e_new_window: behavior
-            .win_e_new_window
-            .or(doc.win_e_new_window)
-            .unwrap_or(defaults.win_e_new_window),
-        keep_running_in_background: behavior
-            .keep_running_in_background
-            .or(doc.keep_running_in_background)
-            .unwrap_or(defaults.keep_running_in_background),
-        start_minimized_with_windows: behavior
-            .start_minimized_with_windows
-            .or(doc.start_minimized_with_windows)
-            .unwrap_or(defaults.start_minimized_with_windows),
         native_context_menu_default: behavior
             .native_context_menu_default
             .or(doc.native_context_menu_default)

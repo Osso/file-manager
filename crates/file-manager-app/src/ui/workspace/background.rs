@@ -33,15 +33,11 @@ impl Workspace {
                 wsl_distros,
                 gtk_bookmarks,
                 discovered_scripts,
-                default_explorer_status,
-                startup_prewarm_enabled,
             } => {
                 self.known_folders = known_folders;
                 self.wsl_distros = wsl_distros;
                 self.gtk_bookmarks = gtk_bookmarks;
                 self.discovered_scripts = discovered_scripts;
-                self.default_explorer_status = default_explorer_status;
-                self.settings.start_minimized_with_windows = startup_prewarm_enabled;
                 cx.notify();
             }
             BgEvent::StartupVolumesReady(volumes, locked_luks) => {

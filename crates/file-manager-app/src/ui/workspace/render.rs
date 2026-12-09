@@ -309,8 +309,8 @@ impl Render for Workspace {
                 }
                 this.prompt_permanent_delete(cx);
             }))
-            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                this.open_settings_modal(window, cx);
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+                this.open_settings_modal(cx);
             }))
             .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
                 if this.context_menu.is_some() {

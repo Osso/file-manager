@@ -9,19 +9,15 @@ pub(super) fn render_settings_card(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let active_category = ws.settings_category;
-    let status = &ws.default_explorer_status;
-    let is_windows = !matches!(status, DefaultExplorerStatus::UnsupportedPlatform);
 
-    let appearance_section = render_appearance_section(ws, p, is_windows, cx);
-    let interface_section = render_interface_section(ws, p, is_windows, cx);
+    let appearance_section = render_appearance_section(ws, p, cx);
+    let interface_section = render_interface_section(ws, p, cx);
     let search_section = render_search_section(ws, p, cx);
-    let windows_section = render_windows_section(ws, p, is_windows, cx);
 
     let active_content = match active_category {
         SettingsCategory::Appearance => appearance_section.into_any_element(),
         SettingsCategory::Interface => interface_section.into_any_element(),
         SettingsCategory::Search => search_section.into_any_element(),
-        SettingsCategory::Windows => windows_section.into_any_element(),
     };
 
     v_flex()

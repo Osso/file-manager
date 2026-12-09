@@ -25,7 +25,6 @@ pub use session::{
 };
 pub use settings::{
     AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
-    WindowBackdrop,
 };
 pub use workspace_model::{
     DetailsDisplayRow, GridDisplayRow, PaneModel, SelectionSet, TabModel, entry_group_bucket,
