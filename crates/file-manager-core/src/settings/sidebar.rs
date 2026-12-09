@@ -350,17 +350,17 @@ mod tests {
             KnownFolder {
                 kind: KnownFolderKind::Desktop,
                 name: "Desktop".to_string(),
-                path: PathBuf::from(r"C:\Users\Demo\Desktop"),
+                path: PathBuf::from("/home/demo/Desktop"),
             },
             KnownFolder {
                 kind: KnownFolderKind::Downloads,
                 name: "Downloads".to_string(),
-                path: PathBuf::from(r"C:\Users\Demo\Downloads"),
+                path: PathBuf::from("/home/demo/Downloads"),
             },
             KnownFolder {
                 kind: KnownFolderKind::Documents,
                 name: "Documents".to_string(),
-                path: PathBuf::from(r"C:\Users\Demo\Documents"),
+                path: PathBuf::from("/home/demo/Documents"),
             },
         ];
 

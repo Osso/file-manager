@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(settings.quicklook_video_volume, 70);
         settings.quicklook_video_muted = false;
         settings.quicklook_video_volume = 45;
-        settings.pin_folder(PathBuf::from(r"X:\File Manager"));
+        settings.pin_folder(PathBuf::from("/data/File Manager"));
 
         assert_eq!(settings.details_col_name, 0);
         settings.details_col_name = 280;

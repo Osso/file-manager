@@ -20,7 +20,7 @@ use walk::scan_directory_parallel;
 pub enum DiskScanTarget {
     /// Scan all fixed local drives into a unified "This PC" root.
     AllFixedDrives,
-    /// Scan one mounted storage volume (`C:\`, `D:\`, ...).
+    /// Scan one mounted storage volume (`/`, `/mnt/data`, ...).
     Volume(VolumeInfo),
     /// Scan an arbitrary local folder path.
     Folder(PathBuf),

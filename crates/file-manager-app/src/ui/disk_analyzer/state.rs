@@ -20,8 +20,8 @@ pub struct DiskTrashConfirm {
     pub permanent: bool,
 }
 
-/// Returns `true` only when `path` is a real file or subdirectory and NOT a filesystem / drive
-/// root (such as `C:\` or `/`), preventing catastrophic deletion of an entire mounted volume.
+/// Returns `true` only when `path` is a real file or subdirectory and NOT the filesystem root
+/// (`/`), preventing catastrophic deletion of an entire mounted volume.
 pub fn is_deletable_disk_path(path: &std::path::Path) -> bool {
     path.parent().is_some()
 }

@@ -100,8 +100,8 @@ fn marquee_selects_items_dragging_upward_in_details_and_grid() {
 
 #[test]
 fn ignores_dropping_items_back_into_same_directory_or_self() {
-    let desktop = PathBuf::from(r"C:\Users\danie\Desktop");
-    let file = desktop.join("Roblox Studio.lnk");
+    let desktop = PathBuf::from("/home/demo/Desktop");
+    let file = desktop.join("notes.txt");
     let folder = desktop.join("Projects");
     let subfolder = folder.join("Sub");
     let sibling_prefix = desktop.join("Projects2");
@@ -157,9 +157,9 @@ fn quotes_single_and_multiple_paths_for_copy_as_path() {
 #[test]
 fn double_click_guard_requires_two_clicks_on_same_item_after_navigation() {
     let mut guard = DoubleClickGuard::<Location>::default();
-    let folder_a = Location::local(r"C:\FolderA");
-    let folder_b = Location::local(r"C:\FolderA\FolderB");
-    let file_c = Location::local(r"C:\FolderA\FolderB\notes.txt");
+    let folder_a = Location::local("/data/FolderA");
+    let folder_b = Location::local("/data/FolderA/FolderB");
+    let file_c = Location::local("/data/FolderA/FolderB/notes.txt");
 
     // Click 1 & 2 on FolderA -> opens FolderA on click 2.
     assert!(!guard.register_click(folder_a.clone(), 1, false));
