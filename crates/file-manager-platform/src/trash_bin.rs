@@ -37,18 +37,7 @@ pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
 
 /// Restores matching Trash entries by their `id` back to their original locations.
 pub fn restore_trash_items(ids: &[String]) -> Result<usize, String> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    let items =
-        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?;
-    let matched: Vec<_> = items
-        .into_iter()
-        .filter(|it| {
-            let id_str = it.id.to_string_lossy();
-            ids.iter().any(|wanted| wanted == id_str.as_ref())
-        })
-        .collect();
+    let matched = trash_items_with_ids(ids, "restore")?;
     let count = matched.len();
     if count == 0 {
         return Ok(0);
@@ -56,6 +45,22 @@ pub fn restore_trash_items(ids: &[String]) -> Result<usize, String> {
     trash::os_limited::restore_all(matched)
         .map_err(|e| format!("Failed restoring Trash item(s): {e}"))?;
     Ok(count)
+}
+
+/// The Trash items whose `id` is in `ids`; `verb` names the action in the read error.
+fn trash_items_with_ids(ids: &[String], verb: &str) -> Result<Vec<trash::TrashItem>, String> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let items =
+        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for {verb}: {e}"))?;
+    Ok(items
+        .into_iter()
+        .filter(|it| {
+            let id = it.id.to_string_lossy();
+            ids.iter().any(|wanted| *wanted == id)
+        })
+        .collect())
 }
 
 /// Restores all items currently in the Trash.
@@ -73,18 +78,7 @@ pub fn restore_all_trash_items() -> Result<usize, String> {
 
 /// Permanently deletes matching Trash entries by their `id`.
 pub fn purge_trash_items(ids: &[String]) -> Result<usize, String> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    let items =
-        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for purge: {e}"))?;
-    let matched: Vec<_> = items
-        .into_iter()
-        .filter(|it| {
-            let id_str = it.id.to_string_lossy();
-            ids.iter().any(|wanted| wanted == id_str.as_ref())
-        })
-        .collect();
+    let matched = trash_items_with_ids(ids, "purge")?;
     let count = matched.len();
     if count == 0 {
         return Ok(0);
