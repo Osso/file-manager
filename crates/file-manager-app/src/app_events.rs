@@ -7,7 +7,10 @@ use crate::{
         ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_workspace_window,
     },
 };
-use file_manager_core::{AppSession, AppSettings, ConfigLoadResult};
+use file_manager_core::{
+    AppSession, AppSettings, ConfigLoadResult, FileStamp, is_known_config_stamp, read_file_stamp,
+    remember_config_stamp,
+};
 use file_manager_platform::{DirectoryWatcher, LaunchIntent, system_prefers_dark_mode};
 use futures_channel::mpsc::UnboundedSender;
 use gpui_kit::*;
@@ -19,17 +22,8 @@ pub(crate) enum AppEvent {
     ConfigFileChanged,
 }
 
-type FileStamp = (std::time::SystemTime, u64);
-pub(crate) type ConfigFileStamps = (
-    Option<FileStamp>,
-    Option<(std::path::PathBuf, Option<FileStamp>)>,
-);
-
-pub(crate) fn read_file_stamp(path: &std::path::Path) -> Option<FileStamp> {
-    let meta = std::fs::metadata(path).ok()?;
-    let modified = meta.modified().ok()?;
-    Some((modified, meta.len()))
-}
+/// The resolved external theme file and its stamp when last loaded.
+pub(crate) type ThemeFileStamp = Option<(std::path::PathBuf, Option<FileStamp>)>;
 
 const MAX_CASCADE_STEPS: f32 = 6.0;
 const CASCADE_STEP_PX: f32 = 28.0;
@@ -38,7 +32,7 @@ pub(crate) struct AppEventContext {
     pub(crate) windows: Rc<RefCell<Vec<ManagedWindow>>>,
     pub(crate) tx: UnboundedSender<AppEvent>,
     pub(crate) extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
-    pub(crate) last_config_stamps: Rc<RefCell<ConfigFileStamps>>,
+    pub(crate) last_theme_stamp: Rc<RefCell<ThemeFileStamp>>,
     pub(crate) themes_dir_watched: bool,
 }
 
@@ -113,26 +107,23 @@ impl AppEventContext {
         let cfg_path = AppSettings::config_path();
         let cur_cfg_stamp = read_file_stamp(&cfg_path);
         if !manual {
-            let prev = self.last_config_stamps.borrow();
-            let theme_unchanged = match &prev.1 {
+            let theme_unchanged = match &*self.last_theme_stamp.borrow() {
                 Some((p, stamp)) => read_file_stamp(p) == *stamp,
                 None => true,
             };
-            // Skip directory notifications caused by unrelated files
-            // such as `session.json` or temp files in `~/.cache/wal/`.
-            if cur_cfg_stamp == prev.0 && theme_unchanged {
+            // Skip File Manager's own saves and directory notifications caused by unrelated
+            // files such as `session.json` or temp files in `~/.cache/wal/`.
+            if is_known_config_stamp(cur_cfg_stamp) && theme_unchanged {
                 return;
             }
         }
 
         let loaded = AppSettings::load_with_diagnostics();
-        *self.last_config_stamps.borrow_mut() = (
-            cur_cfg_stamp,
-            loaded
-                .resolved_theme_path
-                .as_ref()
-                .map(|p| (p.clone(), read_file_stamp(p))),
-        );
+        remember_config_stamp(cur_cfg_stamp);
+        *self.last_theme_stamp.borrow_mut() = loaded
+            .resolved_theme_path
+            .as_ref()
+            .map(|p| (p.clone(), read_file_stamp(p)));
         let sys_dark = system_prefers_dark_mode();
         self.update_external_theme_watch(&loaded);
 

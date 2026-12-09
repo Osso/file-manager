@@ -4,15 +4,15 @@ use crate::settings::AppSettings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+mod config_stamp;
 mod parse;
 mod render;
-mod self_save;
 mod starter;
 mod theme;
 
+pub use config_stamp::{FileStamp, is_known_config_stamp, read_file_stamp, remember_config_stamp};
 pub use parse::parse_config_toml;
 pub use render::{render_settings_preserving_comments, render_starter_config_toml};
-pub use self_save::{is_recent_self_save, note_self_save};
 pub use theme::{
     ColorOverrides, ThemeFile, expand_tilde, format_hex_color, parse_hex_color,
     resolve_effective_colors, resolve_theme_file_path,

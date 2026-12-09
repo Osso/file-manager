@@ -2,8 +2,8 @@
 
 use super::{AccentPreset, AppSettings};
 use crate::config_toml::{
-    ConfigLoadResult, note_self_save, parse_config_toml, render_settings_preserving_comments,
-    render_starter_config_toml, resolve_effective_colors,
+    ConfigLoadResult, parse_config_toml, read_file_stamp, remember_config_stamp,
+    render_settings_preserving_comments, render_starter_config_toml, resolve_effective_colors,
 };
 use std::path::{Path, PathBuf};
 
@@ -46,11 +46,10 @@ impl AppSettings {
             .map_err(|e| format!("Failed to create config directory: {e}"))?;
         let path = Self::config_path();
         if !path.exists() {
-            note_self_save();
             let content = render_starter_config_toml(self);
             std::fs::write(&path, content)
                 .map_err(|e| format!("Failed to write starter config.toml: {e}"))?;
-            note_self_save();
+            remember_config_stamp(read_file_stamp(&path));
         }
         Ok(path)
     }
@@ -129,12 +128,12 @@ impl AppSettings {
         };
         let toml_text = render_settings_preserving_comments(existing.as_deref(), self);
 
-        note_self_save();
         let tmp_path = dir.join("config.toml.tmp");
-        let write_result =
-            std::fs::write(&tmp_path, &toml_text).and_then(|()| std::fs::rename(&tmp_path, &path));
-        note_self_save();
-        write_result.map_err(|e| format!("Failed to write config.toml: {e}"))
+        std::fs::write(&tmp_path, &toml_text)
+            .and_then(|()| std::fs::rename(&tmp_path, &path))
+            .map_err(|e| format!("Failed to write config.toml: {e}"))?;
+        remember_config_stamp(read_file_stamp(&path));
+        Ok(())
     }
 }
 

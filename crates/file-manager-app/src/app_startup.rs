@@ -9,12 +9,14 @@ use crate::ui::workspace::{
 };
 use crate::{
     app_assets::FileManagerAssets,
-    app_events::{AppEvent, AppEventContext, ConfigFileStamps, read_file_stamp},
+    app_events::{AppEvent, AppEventContext, ThemeFileStamp},
     cli_args::take_standalone_arg,
     theme,
     window_management::{ManagedWindow, WorkspaceWindowRequest, open_workspace_window},
 };
-use file_manager_core::{AppSession, AppSettings, ConfigLoadResult, is_recent_self_save};
+use file_manager_core::{
+    AppSession, AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp,
+};
 use file_manager_platform::{
     DirectoryWatcher, LaunchIntent, is_app_instance_running, parse_cli_args,
     start_single_instance_server, system_prefers_dark_mode, try_forward_to_running_instance,
@@ -93,7 +95,7 @@ pub(crate) fn run() {
             let ConfigWatchState {
                 guards: config_watchers,
                 extra_theme_watcher,
-                last_config_stamps,
+                last_theme_stamp,
                 themes_dir_watched,
             } = start_config_watchers(&initial_config, &app_ev_tx);
 
@@ -122,7 +124,7 @@ pub(crate) fn run() {
                 windows: windows.clone(),
                 tx: app_ev_tx.clone(),
                 extra_theme_watcher: extra_theme_watcher.clone(),
-                last_config_stamps: last_config_stamps.clone(),
+                last_theme_stamp: last_theme_stamp.clone(),
                 themes_dir_watched,
             };
             cx.spawn(async move |cx| {
@@ -188,12 +190,10 @@ fn register_workspace_key_bindings(cx: &mut App) {
     ]);
 }
 
-const CONFIG_SELF_SAVE_WINDOW_MS: u64 = 700;
-
 struct ConfigWatchState {
     guards: Vec<DirectoryWatcher>,
     extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
-    last_config_stamps: Rc<RefCell<ConfigFileStamps>>,
+    last_theme_stamp: Rc<RefCell<ThemeFileStamp>>,
     themes_dir_watched: bool,
 }
 
@@ -210,9 +210,7 @@ fn start_config_watchers(
     }
     let cfg_tx = app_ev_tx.clone();
     match DirectoryWatcher::start(config_dir.clone(), move |_| {
-        if !is_recent_self_save(CONFIG_SELF_SAVE_WINDOW_MS) {
-            let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
-        }
+        let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
     }) {
         Ok(w) => config_watchers.push(w),
         Err(err) => eprintln!("{err}"),
@@ -247,17 +245,17 @@ fn start_config_watchers(
             Err(err) => eprintln!("{err}"),
         }
     }
-    let last_config_stamps: Rc<RefCell<ConfigFileStamps>> = Rc::new(RefCell::new((
-        read_file_stamp(&AppSettings::config_path()),
+    remember_config_stamp(read_file_stamp(&AppSettings::config_path()));
+    let last_theme_stamp: Rc<RefCell<ThemeFileStamp>> = Rc::new(RefCell::new(
         initial_config
             .resolved_theme_path
             .as_ref()
             .map(|p| (p.clone(), read_file_stamp(p))),
-    )));
+    ));
     ConfigWatchState {
         guards: config_watchers,
         extra_theme_watcher,
-        last_config_stamps,
+        last_theme_stamp,
         themes_dir_watched,
     }
 }
