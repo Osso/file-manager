@@ -9,7 +9,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 - Browse local files with Columns, Details, Grid, or Compact views. Use tabs.
 - One toolbar with the path bar spans the full window width above the sidebar.
 - Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
-- Preview files with QuickLook. Browse ZIP, 7z, TAR, and TAR.GZ archives.
+- Preview files with QuickLook. Videos play with sound (`ffmpeg` and `ffprobe` required; sound goes to PulseAudio / PipeWire). Browse ZIP, 7z, TAR, and TAR.GZ archives.
 - Copy and move files with a local transfer queue and conflict resolution. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo supported operations.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash. Empty Trash shows a progress bar (entries deleted of the total).
