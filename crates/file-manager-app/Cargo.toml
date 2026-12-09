@@ -28,5 +28,3 @@ file-manager-vfs = { path = "../file-manager-vfs" }
 tokio.workspace = true
 uuid.workspace = true
 
-[target.'cfg(windows)'.build-dependencies]
-tauri-winres = "0.3"

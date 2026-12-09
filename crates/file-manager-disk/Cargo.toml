@@ -10,12 +10,4 @@ description = "Arena-backed disk space tree, squarified GPU treemap layout, and 
 bitflags.workspace = true
 rayon.workspace = true
 file-manager-core = { path = "../file-manager-core" }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Storage_FileSystem",
-] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

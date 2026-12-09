@@ -2,7 +2,7 @@
 
 file-manager is a Linux-focused file explorer derived from [Textic/TExplorer](https://github.com/Textic/TExplorer), licensed under the [MIT License](LICENSE). It is a Rust file explorer built with GPUI. Its default local view uses keyboard-driven Miller columns: parent directory, current directory, and preview.
 
-Build this fork from source on Linux. Windows code remains in the workspace, but this fork does not target or verify Windows.
+Build this fork from source on Linux. It supports Linux only; the upstream Windows code was removed.
 
 ## Features
 
@@ -113,18 +113,16 @@ editor_command = "nvim"
 
 ## Architecture
 
-The Cargo workspace has eight crates:
+The Cargo workspace has six crates:
 
 | Crate | Responsibility |
 | :--- | :--- |
 | [`file-manager-app`](crates/file-manager-app) | GPUI application, views, and previews |
 | [`file-manager-core`](crates/file-manager-core) | File and pane models, settings, and session state |
-| [`file-manager-platform`](crates/file-manager-platform) | Platform integration |
+| [`file-manager-platform`](crates/file-manager-platform) | Linux desktop integration |
 | [`file-manager-vfs`](crates/file-manager-vfs) | Local and archive filesystem operations, search, and hashing |
 | [`file-manager-ops`](crates/file-manager-ops) | File operations, transfer queue, and undo/redo |
 | [`file-manager-disk`](crates/file-manager-disk) | Disk scanning and treemap data |
-| [`file-manager-mft`](crates/file-manager-mft) | Windows NTFS index and query support |
-| [`file-manager-service`](crates/file-manager-service) | Windows NTFS index service |
 
 ## Testing
 

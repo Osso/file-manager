@@ -14,9 +14,3 @@ sevenz-rust.workspace = true
 tar.workspace = true
 file-manager-core = { path = "../file-manager-core" }
 zip.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Storage_FileSystem",
-] }
