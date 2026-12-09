@@ -76,8 +76,6 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
         .map(|t| t.model.pane.location.clone())
         .unwrap_or_else(Location::home);
 
-    let is_home = current_loc == Location::home();
-    let is_trash = current_loc == Location::Trash;
     let visible_quick_access: Vec<_> = ws
         .settings
         .ordered_quick_access(&ws.known_folders)
@@ -145,91 +143,76 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 .overflow_y_scrollbar()
                 .p(ws.ui_px(8.))
                 .gap(ws.ui_px(8.))
-                // Home folder
-                .child(
-                    div()
-                        .id("sb-home")
-                        .w_full()
-                        .h(ws.ui_px(30.))
-                        .px(ws.ui_px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(ws.ui_px(8.))
-                        .rounded(ws.radius())
-                        .cursor_pointer()
-                        .bg(if is_home {
-                            p.card_hover_bg()
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .border_1()
-                        .border_color(if is_home {
-                            p.border_cut()
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .hover(move |s| s.bg(p.hover_bg()))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_pane(Location::home(), window, cx);
-                        }))
-                        .child(chrome_icon(ws, LucideIcon::House, ICON_SIZE).text_color(
-                            if is_home {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            },
-                        ))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child("Home"),
-                        ),
-                )
-                // Trash shortcut
-                .child(
-                    div()
-                        .id("sb-trash")
-                        .w_full()
-                        .h(ws.ui_px(30.))
-                        .px(ws.ui_px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(ws.ui_px(8.))
-                        .rounded(ws.radius())
-                        .cursor_pointer()
-                        .bg(if is_trash {
-                            p.card_hover_bg()
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .border_1()
-                        .border_color(if is_trash {
-                            p.border_cut()
-                        } else {
-                            gpui_kit::transparent_black()
-                        })
-                        .hover(move |s| s.bg(p.hover_bg()))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.navigate_pane(Location::Trash, window, cx);
-                        }))
-                        .child(chrome_icon(ws, LucideIcon::Trash, ICON_SIZE).text_color(
-                            if is_trash {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_secondary)
-                            },
-                        ))
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child("Trash"),
-                        ),
-                )
+                .child(sidebar_shortcut(
+                    ws,
+                    "sb-home",
+                    LucideIcon::House,
+                    "Home",
+                    Location::home(),
+                    &current_loc,
+                    cx,
+                ))
+                .child(sidebar_shortcut(
+                    ws,
+                    "sb-trash",
+                    LucideIcon::Trash,
+                    "Trash",
+                    Location::Trash,
+                    &current_loc,
+                    cx,
+                ))
                 .children(ordered_sections),
+        )
+}
+
+/// A fixed top-of-sidebar entry (Home, Trash): highlighted while `target` is shown.
+fn sidebar_shortcut(
+    ws: &Workspace,
+    id: &'static str,
+    icon: LucideIcon,
+    label: &'static str,
+    target: Location,
+    current: &Location,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let active = *current == target;
+    div()
+        .id(id)
+        .w_full()
+        .h(ws.ui_px(30.))
+        .px(ws.ui_px(8.))
+        .flex()
+        .items_center()
+        .gap(ws.ui_px(8.))
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .bg(if active {
+            p.card_hover_bg()
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .border_1()
+        .border_color(if active {
+            p.border_cut()
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .hover(move |s| s.bg(p.hover_bg()))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.navigate_pane(target.clone(), window, cx);
+        }))
+        .child(chrome_icon(ws, icon, ICON_SIZE).text_color(if active {
+            solid(p.accent_primary)
+        } else {
+            solid(p.text_secondary)
+        }))
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(label),
         )
 }
 
