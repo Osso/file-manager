@@ -1,5 +1,7 @@
 //! Native Trash and Recycle Bin view.
 
+use file_manager_platform::EmptyTrashProgress;
+
 use super::*;
 
 /// Renders the native OS Trash / Recycle Bin view with item restore and permanent purge controls.
@@ -66,7 +68,9 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                                 ),
                         ),
                 )
-                .child(
+                .child(if let Some(progress) = ws.trash_emptying {
+                    render_empty_progress(progress, p).into_any_element()
+                } else {
                     h_flex()
                         .items_center()
                         .gap_1p5()
@@ -102,8 +106,9 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                                         this.empty_trash_action(cx);
                                     })),
                             )
-                        }),
-                ),
+                        })
+                        .into_any_element()
+                }),
         )
         .child(if let Some(err) = error {
             render_empty_state(false, Some(err), false, p).into_any_element()
@@ -229,4 +234,38 @@ pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
                 }))
                 .into_any_element()
         })
+}
+
+/// "Deleting 1,234 of 5,678" with a bar, shown in place of the Trash buttons while emptying.
+fn render_empty_progress(progress: EmptyTrashProgress, p: Palette) -> impl IntoElement {
+    use gpui_kit::component::progress::Progress;
+
+    let counting = progress.total == 0;
+    let label: SharedString = if counting {
+        "Counting items...".into()
+    } else {
+        format!("Deleting {} of {}", progress.done, progress.total).into()
+    };
+    h_flex()
+        .w(px(260.))
+        .items_center()
+        .gap_2()
+        .child(
+            Progress::new("trash-empty-progress")
+                .flex_1()
+                .color(solid(p.accent_primary))
+                .loading(counting)
+                .value(if counting {
+                    0.
+                } else {
+                    progress.done as f32 * 100. / progress.total as f32
+                }),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(label),
+        )
 }

@@ -71,7 +71,12 @@ impl Workspace {
                 }
                 cx.notify();
             }
+            BgEvent::TrashEmptyProgress(progress) => {
+                self.trash_emptying = Some(progress);
+                cx.notify();
+            }
             BgEvent::TrashActionDone { result } => {
+                self.trash_emptying = None;
                 match result {
                     Ok(msg) => self.set_toast_simple(msg, ToastKind::Info, cx),
                     Err(err) => self.set_toast_simple(err, ToastKind::Error, cx),

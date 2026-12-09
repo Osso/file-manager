@@ -512,11 +512,22 @@ impl Workspace {
     }
 
     pub fn empty_trash_action(&mut self, cx: &mut Context<Self>) {
+        if self.trash_emptying.is_some() {
+            return;
+        }
+        self.trash_emptying = Some(EmptyTrashProgress { done: 0, total: 0 });
         let tx = self.bg_tx.clone();
         std::thread::Builder::new()
             .name("file-manager-trash-empty".to_string())
             .spawn(move || {
-                let result = empty_trash().map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
+                let mut last_sent = std::time::Instant::now();
+                let result = empty_trash(|progress| {
+                    if last_sent.elapsed() >= std::time::Duration::from_millis(50) {
+                        last_sent = std::time::Instant::now();
+                        let _ = tx.unbounded_send(BgEvent::TrashEmptyProgress(progress));
+                    }
+                })
+                .map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
                 let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
             })
             .ok();
