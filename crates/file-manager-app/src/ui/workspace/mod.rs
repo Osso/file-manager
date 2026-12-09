@@ -29,6 +29,7 @@ mod thumbnails;
 mod transfer_drop_tests;
 mod transfers;
 
+pub(crate) use context_actions::new_tab_target;
 pub use transfers::is_valid_internal_drop_target;
 
 #[path = "../columns.rs"]

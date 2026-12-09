@@ -1,6 +1,6 @@
 use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
-use file_manager_core::{AccentPreset, GroupBy, Location, ThemePreset, ViewMode};
+use file_manager_core::{AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode};
 use file_manager_disk::DiskSortColumn;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
@@ -42,6 +42,10 @@ pub enum PaletteCommand {
     ToggleRestoreSession,
     ViewMode(ViewMode),
     GroupBy(GroupBy),
+    Sort(SortColumn),
+    CopySelectedPaths,
+    OpenSelectedInNewTab,
+    PinSelectedFolder,
     NewFolder,
     NewFile,
     RestoreAllTrash,
@@ -154,6 +158,38 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             shortcut: None,
             icon: LucideIcon::Trash,
             cmd: PaletteCommand::EmptyTrash,
+        },
+        PaletteItem {
+            id: "cp-sort-name",
+            category: "View",
+            title: "Sort by Name",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::Sort(SortColumn::Name),
+        },
+        PaletteItem {
+            id: "cp-sort-modified",
+            category: "View",
+            title: "Sort by Date Modified",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::Sort(SortColumn::Modified),
+        },
+        PaletteItem {
+            id: "cp-sort-type",
+            category: "View",
+            title: "Sort by Type",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::Sort(SortColumn::Type),
+        },
+        PaletteItem {
+            id: "cp-sort-size",
+            category: "View",
+            title: "Sort by Size",
+            shortcut: None,
+            icon: LucideIcon::ArrowDownUp,
+            cmd: PaletteCommand::Sort(SortColumn::Size),
         },
         PaletteItem {
             id: "cp-disk-sort-name",
@@ -364,6 +400,30 @@ pub fn all_palette_items() -> Vec<PaletteItem> {
             cmd: PaletteCommand::GroupBy(GroupBy::DateModified),
         },
         PaletteItem {
+            id: "cp-copy-path",
+            category: "File",
+            title: "Copy Path of Selection",
+            shortcut: None,
+            icon: LucideIcon::Link,
+            cmd: PaletteCommand::CopySelectedPaths,
+        },
+        PaletteItem {
+            id: "cp-open-new-tab",
+            category: "File",
+            title: "Open Selected Folder in New Tab",
+            shortcut: None,
+            icon: LucideIcon::Plus,
+            cmd: PaletteCommand::OpenSelectedInNewTab,
+        },
+        PaletteItem {
+            id: "cp-pin-folder",
+            category: "File",
+            title: "Pin Selected Folder to Sidebar (Favorites)",
+            shortcut: None,
+            icon: LucideIcon::Pin,
+            cmd: PaletteCommand::PinSelectedFolder,
+        },
+        PaletteItem {
             id: "cp-new-folder",
             category: "File",
             title: "Create New Folder",
@@ -508,6 +568,10 @@ pub fn execute_palette_command(
         PaletteCommand::ToggleRestoreSession => ws.toggle_restore_tabs_on_startup(window, cx),
         PaletteCommand::ViewMode(m) => ws.set_pane_view_mode(m, cx),
         PaletteCommand::GroupBy(g) => ws.set_pane_group_by(g, cx),
+        PaletteCommand::Sort(column) => ws.toggle_sort_column(column, cx),
+        PaletteCommand::CopySelectedPaths => ws.copy_selected_paths(cx),
+        PaletteCommand::OpenSelectedInNewTab => ws.open_selected_in_new_tab(window, cx),
+        PaletteCommand::PinSelectedFolder => ws.pin_selected_folder(cx),
         PaletteCommand::NewFolder => {
             if let Some(dir) = ws
                 .active_tab()

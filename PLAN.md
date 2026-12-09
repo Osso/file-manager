@@ -25,6 +25,9 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] PDF zoom in QuickLook: + / − / 0 (Fit)
 - [x] One terminal resolver (Settings, $TERMINAL, xdg-terminal-exec; error when none) for Open Terminal, terminal scripts, Open With
 - [x] Open With from the keyboard: Alt+Enter (selected file or disk-analyzer file); ↑/↓/Home/End/Enter in the app list
+- [x] Palette: Sort by Name / Date Modified / Type / Size (again: reverse); Copy Path of Selection; Open Selected Folder in New Tab; Pin Selected Folder to Sidebar
+
+Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
 

@@ -1,6 +1,7 @@
 //! File and archive entry context menu rows.
 
 use super::*;
+use crate::ui::workspace::new_tab_target;
 
 pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow> {
     let mut rows = Vec::new();
@@ -47,20 +48,15 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
         .shortcut("Space"),
     );
 
-    if is_dir || is_archive_file {
-        let nav_target = if is_archive_file && let Some(path) = entry.location.as_local_path() {
-            Location::archive(path, "")
-        } else {
-            entry.location.clone()
-        };
-        if ws.settings.show_tabs {
-            rows.push(MenuRow::item(
-                "ctx-open-tab",
-                "Open in New Tab",
-                LucideIcon::Plus,
-                MenuAction::OpenNewTab(nav_target.clone()),
-            ));
-        }
+    if ws.settings.show_tabs
+        && let Some(nav_target) = new_tab_target(entry)
+    {
+        rows.push(MenuRow::item(
+            "ctx-open-tab",
+            "Open in New Tab",
+            LucideIcon::Plus,
+            MenuAction::OpenNewTab(nav_target),
+        ));
     }
 
     if let Some(path) = entry.location.as_local_path() {

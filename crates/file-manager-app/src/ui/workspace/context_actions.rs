@@ -2,7 +2,57 @@
 
 use super::*;
 
+/// Where "Open in New Tab" goes for `entry`: a folder, or an archive browsed as a folder.
+pub(crate) fn new_tab_target(entry: &FileEntry) -> Option<Location> {
+    if entry.is_dir() {
+        return Some(entry.location.clone());
+    }
+    let path = entry.location.as_local_path()?;
+    is_supported_archive(path).then(|| Location::archive(path, ""))
+}
+
 impl Workspace {
+    /// Copies the selected items' paths, one per line (palette "Copy Path of Selection").
+    pub fn copy_selected_paths(&mut self, cx: &mut Context<Self>) {
+        let paths: Vec<PathBuf> = self
+            .active_tab()
+            .map(|t| t.model.pane.selected_entries())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| PathBuf::from(e.location.display_path()))
+            .collect();
+        if paths.is_empty() {
+            self.show_toast("Nothing selected", ToastKind::Info, cx);
+        } else {
+            self.copy_paths_to_clipboard(&paths, cx);
+        }
+    }
+
+    /// Opens the selected folder or archive in a new tab.
+    pub fn open_selected_in_new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self
+            .active_tab()
+            .and_then(|t| t.model.pane.primary_selected_entry())
+            .and_then(new_tab_target);
+        match target {
+            Some(location) => self.open_new_tab(location, window, cx),
+            None => self.show_toast("Select a folder or archive first", ToastKind::Info, cx),
+        }
+    }
+
+    /// Pins the selected folder to the sidebar's Favorites.
+    pub fn pin_selected_folder(&mut self, cx: &mut Context<Self>) {
+        let folder = self
+            .active_tab()
+            .and_then(|t| t.model.pane.primary_selected_entry())
+            .filter(|e| e.is_dir())
+            .and_then(|e| e.location.as_local_path().map(Path::to_path_buf));
+        match folder {
+            Some(path) => self.pin_folder(path, cx),
+            None => self.show_toast("Select a folder first", ToastKind::Info, cx),
+        }
+    }
+
     pub fn handle_entry_right_click(
         &mut self,
         vis_idx: usize,
@@ -182,5 +232,43 @@ impl Workspace {
                 self.show_toast(err, ToastKind::Error, cx);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_manager_core::{EntryFlags, classify_extension};
+
+    fn entry(path: &str, is_dir: bool) -> FileEntry {
+        let (kind, type_label) = classify_extension("", is_dir, false);
+        FileEntry {
+            name: path.rsplit('/').next().unwrap().to_string(),
+            extension: String::new(),
+            location: Location::local(path),
+            size: None,
+            modified_secs: 0,
+            created_secs: 0,
+            flags: if is_dir {
+                EntryFlags::IS_DIR
+            } else {
+                EntryFlags::empty()
+            },
+            kind,
+            type_label,
+        }
+    }
+
+    #[test]
+    fn folders_and_archives_open_in_a_new_tab_other_files_do_not() {
+        assert_eq!(
+            new_tab_target(&entry("/data/photos", true)),
+            Some(Location::local("/data/photos"))
+        );
+        assert_eq!(
+            new_tab_target(&entry("/data/backup.tar.gz", false)),
+            Some(Location::archive(Path::new("/data/backup.tar.gz"), ""))
+        );
+        assert_eq!(new_tab_target(&entry("/data/notes.txt", false)), None);
     }
 }
