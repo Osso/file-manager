@@ -372,36 +372,16 @@ pub fn resolve_palette_with_overrides(
         p.is_dark = dark;
     }
 
-    if let Some(v) = colors.bg_base {
-        p.bg_base = v;
-    }
-    if let Some(v) = colors.bg_surface {
-        p.bg_surface = v;
-    }
-    if let Some(v) = colors.bg_elevated {
-        p.bg_elevated = v;
-    }
-    if let Some(v) = colors.bg_hover {
-        p.bg_hover = v;
-    }
-    if let Some(v) = colors.border_subtle {
-        p.border_subtle = v;
-    }
-    if let Some(v) = colors.border {
-        p.border = v;
-    }
-    if let Some(v) = colors.resize_hover {
-        p.resize_hover = v;
-    }
-    if let Some(v) = colors.text_primary {
-        p.text_primary = v;
-    }
-    if let Some(v) = colors.text_secondary {
-        p.text_secondary = v;
-    }
-    if let Some(v) = colors.text_muted {
-        p.text_muted = v;
-    }
+    p.bg_base = colors.bg_base.unwrap_or(p.bg_base);
+    p.bg_surface = colors.bg_surface.unwrap_or(p.bg_surface);
+    p.bg_elevated = colors.bg_elevated.unwrap_or(p.bg_elevated);
+    p.bg_hover = colors.bg_hover.unwrap_or(p.bg_hover);
+    p.border_subtle = colors.border_subtle.unwrap_or(p.border_subtle);
+    p.border = colors.border.unwrap_or(p.border);
+    p.resize_hover = colors.resize_hover.unwrap_or(p.resize_hover);
+    p.text_primary = colors.text_primary.unwrap_or(p.text_primary);
+    p.text_secondary = colors.text_secondary.unwrap_or(p.text_secondary);
+    p.text_muted = colors.text_muted.unwrap_or(p.text_muted);
     if let Some(v) = colors.accent {
         p.accent_primary = v;
         p.accent_hover = colors
@@ -412,61 +392,25 @@ pub fn resolve_palette_with_overrides(
             .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 }));
         p.accent_fg = colors.accent_fg.unwrap_or_else(|| contrast_fg_for_hex(v));
     } else {
-        if let Some(v) = colors.accent_hover {
-            p.accent_hover = v;
-        }
-        if let Some(v) = colors.accent_active {
-            p.accent_active = v;
-        }
-        if let Some(v) = colors.accent_fg {
-            p.accent_fg = v;
-        }
+        p.accent_hover = colors.accent_hover.unwrap_or(p.accent_hover);
+        p.accent_active = colors.accent_active.unwrap_or(p.accent_active);
+        p.accent_fg = colors.accent_fg.unwrap_or(p.accent_fg);
     }
-    if let Some(v) = colors.status_success {
-        p.status_success = v;
-    }
-    if let Some(v) = colors.status_warning {
-        p.status_warning = v;
-    }
-    if let Some(v) = colors.status_error {
-        p.status_error = v;
-    }
-    if let Some(v) = colors.status_info {
-        p.status_info = v;
-    }
-    if let Some(v) = colors.status_violet {
-        p.status_violet = v;
-    }
-    if let Some(v) = colors.media_video {
-        p.media_video = v;
-    }
-    if let Some(v) = colors.media_audio {
-        p.media_audio = v;
-    }
-    if let Some(v) = colors.syntax_keyword {
-        p.syntax_keyword = v;
-    }
-    if let Some(v) = colors.syntax_string {
-        p.syntax_string = v;
-    }
-    if let Some(v) = colors.syntax_comment {
-        p.syntax_comment = v;
-    }
-    if let Some(v) = colors.syntax_type {
-        p.syntax_type = v;
-    }
-    if let Some(v) = colors.syntax_number {
-        p.syntax_number = v;
-    }
-    if let Some(v) = colors.danger_hover {
-        p.danger_hover = v;
-    }
-    if let Some(v) = colors.danger_active {
-        p.danger_active = v;
-    }
-    if let Some(v) = colors.danger_fg {
-        p.danger_fg = v;
-    }
+    p.status_success = colors.status_success.unwrap_or(p.status_success);
+    p.status_warning = colors.status_warning.unwrap_or(p.status_warning);
+    p.status_error = colors.status_error.unwrap_or(p.status_error);
+    p.status_info = colors.status_info.unwrap_or(p.status_info);
+    p.status_violet = colors.status_violet.unwrap_or(p.status_violet);
+    p.media_video = colors.media_video.unwrap_or(p.media_video);
+    p.media_audio = colors.media_audio.unwrap_or(p.media_audio);
+    p.syntax_keyword = colors.syntax_keyword.unwrap_or(p.syntax_keyword);
+    p.syntax_string = colors.syntax_string.unwrap_or(p.syntax_string);
+    p.syntax_comment = colors.syntax_comment.unwrap_or(p.syntax_comment);
+    p.syntax_type = colors.syntax_type.unwrap_or(p.syntax_type);
+    p.syntax_number = colors.syntax_number.unwrap_or(p.syntax_number);
+    p.danger_hover = colors.danger_hover.unwrap_or(p.danger_hover);
+    p.danger_active = colors.danger_active.unwrap_or(p.danger_active);
+    p.danger_fg = colors.danger_fg.unwrap_or(p.danger_fg);
     p
 }
 
