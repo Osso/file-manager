@@ -210,7 +210,6 @@ impl DiskTree {
     }
 
     /// Appends a child node under `parent_id` and links it into the parent's sibling chain.
-    #[allow(clippy::too_many_arguments)]
     pub fn add_node(
         &mut self,
         parent_id: NodeId,
