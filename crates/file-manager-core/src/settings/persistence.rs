@@ -126,7 +126,7 @@ impl AppSettings {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("Failed to read config.toml before saving: {e}")),
         };
-        let toml_text = render_settings_preserving_comments(existing.as_deref(), self);
+        let toml_text = render_config_update(existing.as_deref(), self)?;
 
         let tmp_path = dir.join("config.toml.tmp");
         std::fs::write(&tmp_path, &toml_text)
@@ -135,6 +135,15 @@ impl AppSettings {
         remember_config_stamp(read_file_stamp(&path));
         Ok(())
     }
+}
+
+/// Renders the new `config.toml` text. A config that does not parse ran on defaults, so writing
+/// over it would replace the user's values with those defaults.
+fn render_config_update(existing: Option<&str>, settings: &AppSettings) -> Result<String, String> {
+    if let Some(text) = existing {
+        parse_config_toml(text).map_err(|e| format!("Not saving: fix config.toml first ({e})"))?;
+    }
+    Ok(render_settings_preserving_comments(existing, settings))
 }
 
 fn load_theme_diagnostics(
@@ -171,6 +180,23 @@ fn default_diagnostics(settings: AppSettings, error: Option<String>) -> ConfigLo
 mod tests {
     use super::*;
     use crate::settings::ThemePreset;
+
+    #[test]
+    fn saving_never_overwrites_a_config_that_does_not_parse() {
+        let broken = "[appearance]\nfont_size_px = 18\ngrid_item_size = \"big\"\n";
+        let err = render_config_update(Some(broken), &AppSettings::default()).unwrap_err();
+        assert!(err.contains("grid_item_size"), "{err}");
+
+        let valid = "[appearance]\nfont_size_px = 18\n";
+        let settings = AppSettings {
+            show_sidebar: false,
+            ..parse_config_toml(valid).unwrap()
+        };
+        let text = render_config_update(Some(valid), &settings).unwrap();
+        let reparsed = parse_config_toml(&text).unwrap();
+        assert_eq!(reparsed.font_size_px, 18);
+        assert!(!reparsed.show_sidebar);
+    }
 
     #[test]
     fn migrates_legacy_emerald_default_to_files_blue_without_overwriting_explicit_choice() {
