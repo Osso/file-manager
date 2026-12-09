@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::theme::{path_tooltip, solid};
 use crate::ui::pane::{chrome_icon, icon_button};
-use crate::ui::workspace::Workspace;
+use crate::ui::workspace::{TabUiState, Workspace};
 
 /// Renders the integrated frameless title bar: sidebar toggle, optional scrollable tabs,
 /// a `WindowControlArea::Drag` spacer and the settings button. No minimize/maximize/close
@@ -58,101 +58,12 @@ pub fn render_header(
                     .items_center()
                     .gap(ws.ui_px(4.))
                     .overflow_x_scroll()
-                    .children(ws.tabs.iter().enumerate().map(|(idx, tab)| {
-                        let is_active = idx == active_tab;
-                        let title: SharedString = tab.model.title().into();
-                        let tab_full_path: SharedString =
-                            tab.model.pane.location.display_path().into();
-                        let tab_icon = match tab.model.pane.location {
-                            Location::Archive { .. } => LucideIcon::FileArchive,
-                            Location::Search { .. } => LucideIcon::Search,
-                            Location::DiskAnalyzer => LucideIcon::HardDrive,
-                            Location::Trash => LucideIcon::Trash,
-                            _ => LucideIcon::Folder,
-                        };
-
-                        h_flex()
-                            .id(("tab-item", idx))
-                            .h(ws.ui_px(30.))
-                            .max_w(ws.ui_px(210.))
-                            .min_w(ws.ui_px(104.))
-                            .px(ws.ui_px(8.))
-                            .gap(ws.ui_px(4.))
-                            .items_center()
-                            .rounded(ws.radius())
-                            .cursor_pointer()
-                            .tooltip(move |window, cx| {
-                                path_tooltip(tab_full_path.clone(), window, cx)
-                            })
-                            .bg(if is_active {
-                                p.input_bg()
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .border_1()
-                            .border_color(if is_active {
-                                p.border_cut()
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .hover(move |s| if is_active { s } else { s.bg(p.hover_bg()) })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.select_tab(idx, window, cx);
-                                }),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Middle,
-                                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    this.close_tab_at(idx, window, cx);
-                                }),
-                            )
-                            .child(chrome_icon(ws, tab_icon, 12.).text_color(if is_active {
-                                solid(p.accent_primary)
-                            } else {
-                                solid(p.text_muted)
-                            }))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if is_active {
-                                        solid(p.text_primary)
-                                    } else {
-                                        solid(p.text_secondary)
-                                    })
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .id(("tab-close", idx))
-                                    .w(ws.ui_px(16.))
-                                    .h(ws.ui_px(16.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(3.))
-                                    .text_color(solid(p.text_muted))
-                                    .hover(move |s| {
-                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                                    })
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            // The tab under it would select `idx`, which after
-                                            // the close is a different tab.
-                                            cx.stop_propagation();
-                                            window.prevent_default();
-                                            this.close_tab_at(idx, window, cx);
-                                        }),
-                                    )
-                                    .child(chrome_icon(ws, LucideIcon::X, 12.)),
-                            )
-                    })),
+                    .children(
+                        ws.tabs
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, tab)| render_tab(ws, idx, tab, idx == active_tab, cx)),
+                    ),
             )
             .child(icon_button(
                 ws,
@@ -184,6 +95,110 @@ pub fn render_header(
             |this, _, cx| this.open_settings_modal(cx),
             cx,
         )))
+}
+
+/// One tab in the title-bar strip: icon, title and close button. Left click selects, middle
+/// click closes.
+fn render_tab(
+    ws: &Workspace,
+    idx: usize,
+    tab: &TabUiState,
+    is_active: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let p = ws.palette();
+    let title: SharedString = tab.model.title().into();
+    let tab_full_path: SharedString = tab.model.pane.location.display_path().into();
+
+    h_flex()
+        .id(("tab-item", idx))
+        .h(ws.ui_px(30.))
+        .max_w(ws.ui_px(210.))
+        .min_w(ws.ui_px(104.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(4.))
+        .items_center()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .tooltip(move |window, cx| path_tooltip(tab_full_path.clone(), window, cx))
+        .bg(if is_active {
+            p.input_bg()
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .border_1()
+        .border_color(if is_active {
+            p.border_cut()
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .hover(move |s| if is_active { s } else { s.bg(p.hover_bg()) })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.select_tab(idx, window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Middle,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.close_tab_at(idx, window, cx);
+            }),
+        )
+        .child(
+            chrome_icon(ws, tab_icon(&tab.model.pane.location), 12.).text_color(if is_active {
+                solid(p.accent_primary)
+            } else {
+                solid(p.text_muted)
+            }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(if is_active {
+                    solid(p.text_primary)
+                } else {
+                    solid(p.text_secondary)
+                })
+                .child(title),
+        )
+        .child(
+            div()
+                .id(("tab-close", idx))
+                .w(ws.ui_px(16.))
+                .h(ws.ui_px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .text_color(solid(p.text_muted))
+                .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        // The tab under it would select `idx`, which after
+                        // the close is a different tab.
+                        cx.stop_propagation();
+                        window.prevent_default();
+                        this.close_tab_at(idx, window, cx);
+                    }),
+                )
+                .child(chrome_icon(ws, LucideIcon::X, 12.)),
+        )
+}
+
+fn tab_icon(location: &Location) -> LucideIcon {
+    match location {
+        Location::Archive { .. } => LucideIcon::FileArchive,
+        Location::Search { .. } => LucideIcon::Search,
+        Location::DiskAnalyzer => LucideIcon::HardDrive,
+        Location::Trash => LucideIcon::Trash,
+        _ => LucideIcon::Folder,
+    }
 }
 
 fn attach_titlebar_drag<E>(el: E, client_decorated: bool, cx: &mut Context<Workspace>) -> E
