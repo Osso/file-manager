@@ -39,7 +39,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Compress to ZIP: sockets, FIFOs and devices are left out and counted in the result toast
 - [x] Search: folders that cannot be read are counted in the result line (Ctrl+K strip and search tab footer); the search tab footer also says when its 1000 results are not all matches
 - [x] Folder size column: "≥" when some subfolders could not be read (Details, Compact, QuickLook)
-- [ ] config.toml: unknown sidebar section names are named in the startup toast
+- [x] config.toml: unknown sidebar section names are dropped and named in the startup toast
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 

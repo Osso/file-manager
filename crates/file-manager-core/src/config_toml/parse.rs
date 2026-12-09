@@ -53,12 +53,9 @@ struct TomlLayout {
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
-    #[serde(deserialize_with = "known_sidebar_sections")]
-    sidebar_section_order: Option<Vec<SidebarSection>>,
-    #[serde(deserialize_with = "known_sidebar_sections")]
-    hidden_sidebar_sections: Option<Vec<SidebarSection>>,
-    #[serde(deserialize_with = "known_sidebar_sections")]
-    collapsed_sidebar_sections: Option<Vec<SidebarSection>>,
+    sidebar_section_order: Option<Vec<String>>,
+    hidden_sidebar_sections: Option<Vec<String>>,
+    collapsed_sidebar_sections: Option<Vec<String>>,
     quick_access_order: Option<Vec<KnownFolderKind>>,
     hidden_quick_access: Option<Vec<KnownFolderKind>>,
     pinned_folders: Option<Vec<PathBuf>>,
@@ -88,7 +85,15 @@ struct TomlTools {
 }
 
 /// Parses a `config.toml` string into a clamped `AppSettings`; unknown keys are an error.
-pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
+/// A parsed `config.toml`.
+#[derive(Debug)]
+pub struct ParsedConfig {
+    pub settings: AppSettings,
+    /// Values left out without rejecting the file, e.g. a sidebar section that no longer exists.
+    pub notice: Option<String>,
+}
+
+pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     let mut unknown_keys = Vec::new();
     let doc: TomlConfigDocument =
         serde_ignored::deserialize(toml::Deserializer::new(raw), |path| {
@@ -99,6 +104,7 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
         return Err(format!("unknown keys: {}", unknown_keys.join(", ")));
     }
     let defaults = AppSettings::default();
+    let mut ignored_sections = Vec::new();
     let TomlConfigDocument {
         appearance,
         layout,
@@ -148,12 +154,15 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
         show_sidebar: layout.show_sidebar.unwrap_or(defaults.show_sidebar),
         sidebar_section_order: layout
             .sidebar_section_order
+            .map(|names| known_sidebar_sections(names, &mut ignored_sections))
             .unwrap_or(defaults.sidebar_section_order),
         hidden_sidebar_sections: layout
             .hidden_sidebar_sections
+            .map(|names| known_sidebar_sections(names, &mut ignored_sections))
             .unwrap_or(defaults.hidden_sidebar_sections),
         collapsed_sidebar_sections: layout
             .collapsed_sidebar_sections
+            .map(|names| known_sidebar_sections(names, &mut ignored_sections))
             .unwrap_or(defaults.collapsed_sidebar_sections),
         quick_access_order: layout
             .quick_access_order
@@ -191,7 +200,14 @@ pub fn parse_config_toml(raw: &str) -> Result<AppSettings, String> {
     };
     settings.clamp_values();
     settings.normalize_favorite_keys();
-    Ok(settings)
+    ignored_sections.dedup();
+    let notice = (!ignored_sections.is_empty()).then(|| {
+        format!(
+            "ignored unknown sidebar sections: {}",
+            ignored_sections.join(", ")
+        )
+    });
+    Ok(ParsedConfig { settings, notice })
 }
 
 fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, PathBuf>, String> {
@@ -208,22 +224,22 @@ fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, 
         .collect()
 }
 
-/// Parses a sidebar section list, dropping names of sections that no longer exist so a stale
-/// entry does not reject the whole config.
-fn known_sidebar_sections<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Vec<SidebarSection>>, D::Error> {
+/// The sections named in `names`; names of sections that no longer exist go to `ignored`, so a
+/// stale entry does not reject the whole config.
+fn known_sidebar_sections(names: Vec<String>, ignored: &mut Vec<String>) -> Vec<SidebarSection> {
     use serde::de::IntoDeserializer;
-    let names = Vec::<String>::deserialize(deserializer)?;
-    let sections = names
-        .iter()
+    names
+        .into_iter()
         .filter_map(|name| {
             let de: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
                 name.as_str().into_deserializer();
-            SidebarSection::deserialize(de).ok()
+            let section = SidebarSection::deserialize(de).ok();
+            if section.is_none() {
+                ignored.push(name);
+            }
+            section
         })
-        .collect();
-    Ok(Some(sections))
+        .collect()
 }
 
 fn nonblank_string(value: String) -> Option<String> {
@@ -246,7 +262,7 @@ show_hidden_files = true
 [tools]
 quicklook_video_volume = 200
 "#;
-        let settings = parse_config_toml(raw).unwrap();
+        let settings = parse_config_toml(raw).unwrap().settings;
         assert_eq!(settings.font_family, None);
         assert_eq!(settings.mono_font_family.as_deref(), Some("Mono"));
         assert_eq!(settings.font_size_px, 24);
@@ -317,7 +333,7 @@ extensions = ["png"]
 target = "files"
 terminal = true
 "##;
-        let s = parse_config_toml(raw).unwrap();
+        let s = parse_config_toml(raw).unwrap().settings;
         assert_eq!(s.theme, ThemePreset::ObsidianDark);
         assert_eq!(s.accent, AccentPreset::Violet);
         assert_eq!(s.theme_file.as_deref(), Some("themes/catppuccin.toml"));
@@ -346,14 +362,18 @@ terminal = true
     }
 
     #[test]
-    fn unknown_sidebar_sections_are_dropped() {
-        let settings = parse_config_toml(
+    fn unknown_sidebar_sections_are_dropped_and_named() {
+        let parsed = parse_config_toml(
             "[layout]\nsidebar_section_order = [\"drives\", \"linux_wsl\", \"pinned\"]\n",
         )
         .unwrap();
         assert_eq!(
-            settings.sidebar_section_order,
+            parsed.settings.sidebar_section_order,
             [SidebarSection::Drives, SidebarSection::Pinned]
+        );
+        assert_eq!(
+            parsed.notice.as_deref(),
+            Some("ignored unknown sidebar sections: linux_wsl")
         );
     }
 
@@ -362,7 +382,8 @@ terminal = true
         let s = parse_config_toml(
             "[appearance]\ntheme = \"pi_dark\"\naccent = \"pi_blue\"\nfont_family = \"DM Sans\"\n",
         )
-        .unwrap();
+        .unwrap()
+        .settings;
         assert_eq!(s.theme, ThemePreset::PiDark);
         assert_eq!(s.accent, AccentPreset::PiBlue);
         assert_eq!(s.font_family.as_deref(), Some("DM Sans"));

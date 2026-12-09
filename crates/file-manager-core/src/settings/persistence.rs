@@ -54,7 +54,18 @@ impl AppSettings {
         match std::fs::read_to_string(&toml_path) {
             Ok(raw) => {
                 return match parse_config_toml(&raw) {
-                    Ok(settings) => load_theme_diagnostics(settings, &dir),
+                    Ok(parsed) => {
+                        let mut result = load_theme_diagnostics(parsed.settings, &dir);
+                        if let Some(notice) = parsed.notice {
+                            // Not "config.toml: …": that prefix marks a file that did not parse.
+                            let notice = format!("Config: {notice}");
+                            result.error = Some(match result.error {
+                                Some(theme_error) => format!("{notice}; {theme_error}"),
+                                None => notice,
+                            });
+                        }
+                        result
+                    }
                     Err(err) => {
                         default_diagnostics(Self::default(), Some(format!("config.toml: {err}")))
                     }
@@ -151,10 +162,10 @@ mod tests {
         let valid = "[appearance]\nfont_size_px = 18\n";
         let settings = AppSettings {
             show_sidebar: false,
-            ..parse_config_toml(valid).unwrap()
+            ..parse_config_toml(valid).unwrap().settings
         };
         let text = render_config_update(Some(valid), &settings).unwrap();
-        let reparsed = parse_config_toml(&text).unwrap();
+        let reparsed = parse_config_toml(&text).unwrap().settings;
         assert_eq!(reparsed.font_size_px, 18);
         assert!(!reparsed.show_sidebar);
     }

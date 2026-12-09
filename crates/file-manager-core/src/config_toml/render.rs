@@ -257,7 +257,10 @@ mod tests {
         assert_eq!(ViewMode::default(), ViewMode::Columns);
         let config = render_starter_config_toml(&defaults);
         assert_eq!(
-            parse_config_toml(&config).unwrap().default_view_mode,
+            parse_config_toml(&config)
+                .unwrap()
+                .settings
+                .default_view_mode,
             ViewMode::Columns
         );
         assert_eq!(
@@ -279,7 +282,7 @@ accent = "files_blue"
 # Catppuccin base
 bg_base = "#1e1e2e"
 "##;
-        let mut settings = parse_config_toml(initial).unwrap();
+        let mut settings = parse_config_toml(initial).unwrap().settings;
         settings.accent = AccentPreset::Emerald;
         settings.interface_size = InterfaceSize::Biggest;
 
@@ -287,7 +290,7 @@ bg_base = "#1e1e2e"
         assert!(updated.contains("# My custom Hyprland dotfile comment"));
         assert!(updated.contains("# Keep this comment right above accent!"));
         assert!(updated.contains("# Catppuccin base"));
-        let reparsed = parse_config_toml(&updated).unwrap();
+        let reparsed = parse_config_toml(&updated).unwrap().settings;
         assert_eq!(reparsed.accent, AccentPreset::Emerald);
         assert_eq!(reparsed.interface_size, InterfaceSize::Biggest);
         assert_eq!(reparsed.colors.bg_base, Some(0x1e1e2e));
@@ -303,7 +306,7 @@ pinned_folders = ["/syncthing/Sync", "/syncthing/Shared", "/mnt"]
 s = "/syncthing/Sync"
 S = "/syncthing/Shared"
 "#;
-        let mut settings = parse_config_toml(initial).unwrap();
+        let mut settings = parse_config_toml(initial).unwrap().settings;
         assert_eq!(
             settings.favorite_for_key('S'),
             Some(std::path::Path::new("/syncthing/Shared"))
@@ -315,7 +318,7 @@ S = "/syncthing/Shared"
 
         settings.unpin_folder(std::path::Path::new("/syncthing/Sync"));
         let saved = render_settings_preserving_comments(Some(initial), &settings);
-        let reparsed = parse_config_toml(&saved).unwrap();
+        let reparsed = parse_config_toml(&saved).unwrap().settings;
 
         assert_eq!(reparsed.favorite_keys, settings.favorite_keys);
         assert_eq!(reparsed.favorite_for_key('s'), None);
@@ -338,7 +341,7 @@ S = "/syncthing/Shared"
     fn starter_template_round_trips_cleanly() {
         let defaults = AppSettings::default();
         let toml_text = render_starter_config_toml(&defaults);
-        let parsed = parse_config_toml(&toml_text).unwrap();
+        let parsed = parse_config_toml(&toml_text).unwrap().settings;
         assert_eq!(parsed, defaults);
     }
 }

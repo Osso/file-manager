@@ -147,7 +147,9 @@ mod tests {
         settings.details_col_name = 280;
 
         let toml_text = crate::config_toml::render_settings_preserving_comments(None, &settings);
-        let parsed = crate::config_toml::parse_config_toml(&toml_text).unwrap();
+        let parsed = crate::config_toml::parse_config_toml(&toml_text)
+            .unwrap()
+            .settings;
         assert_eq!(parsed, settings);
     }
 }
