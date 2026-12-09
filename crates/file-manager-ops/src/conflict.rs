@@ -33,22 +33,26 @@ pub struct ConflictPrompt {
 }
 
 impl ConflictPrompt {
-    #[allow(clippy::too_many_arguments)]
+    /// Prompt for copying `source` onto the existing `dest`, with both sides' size and mtime
+    /// (0 when unreadable).
     pub fn new(
         job_id: Uuid,
-        source_path: PathBuf,
-        dest_path: PathBuf,
-        source_size: u64,
-        dest_size: u64,
-        source_modified_secs: i64,
-        dest_modified_secs: i64,
+        source: &Path,
+        dest: &Path,
         is_dir: bool,
         responder: oneshot::Sender<ConflictDecision>,
     ) -> Self {
+        let size_and_mtime = |path: &Path| {
+            std::fs::symlink_metadata(path)
+                .map(|m| (m.len(), mtime_secs(&m)))
+                .unwrap_or((0, 0))
+        };
+        let (source_size, source_modified_secs) = size_and_mtime(source);
+        let (dest_size, dest_modified_secs) = size_and_mtime(dest);
         Self {
             job_id,
-            source_path,
-            dest_path,
+            source_path: source.to_path_buf(),
+            dest_path: dest.to_path_buf(),
             source_size,
             dest_size,
             source_modified_secs,
@@ -64,6 +68,15 @@ impl ConflictPrompt {
             let _ = tx.send(decision);
         }
     }
+}
+
+/// Modification time in Unix seconds, 0 when unavailable.
+fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// Generates a non-colliding sibling path using the `"name (2).ext"` convention.

@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use futures_channel::mpsc::UnboundedSender;
 use futures_channel::oneshot;
@@ -253,20 +253,8 @@ impl WorkerState {
         if let Some(sticky) = self.sticky_conflict {
             return Ok(sticky);
         }
-        let src_meta = fs::symlink_metadata(src).ok();
-        let dst_meta = fs::symlink_metadata(dst).ok();
         let (resp_tx, resp_rx) = oneshot::channel::<ConflictDecision>();
-        let prompt = ConflictPrompt::new(
-            self.job_id,
-            src.to_path_buf(),
-            dst.to_path_buf(),
-            src_meta.as_ref().map(|m| m.len()).unwrap_or(0),
-            dst_meta.as_ref().map(|m| m.len()).unwrap_or(0),
-            src_meta.as_ref().map(mtime_secs).unwrap_or(0),
-            dst_meta.as_ref().map(mtime_secs).unwrap_or(0),
-            is_dir,
-            resp_tx,
-        );
+        let prompt = ConflictPrompt::new(self.job_id, src, dst, is_dir, resp_tx);
         self.ema_speed = 0.0;
         self.emit_progress(TransferStatus::WaitingConflict, true);
         let _ = self.tx.unbounded_send(TransferEvent::Conflict(prompt));
@@ -456,12 +444,12 @@ fn resolve_transfer_target(
     }
 
     // Moving onto the exact same path is a harmless no-op.
-    if kind == TransferKind::Move && paths_equal(src, &initial_dest) {
+    if kind == TransferKind::Move && src == initial_dest {
         return Ok(None);
     }
 
     // Copying into the same parent auto-renames to `"name (2).ext"`.
-    let target_dest = if kind == TransferKind::Copy && paths_equal(src, &initial_dest) {
+    let target_dest = if kind == TransferKind::Copy && src == initial_dest {
         unique_keep_both_path(&initial_dest)
     } else {
         initial_dest
@@ -620,18 +608,6 @@ fn estimate_totals(paths: &[PathBuf]) -> (u64, u64) {
         }
     }
     (files, bytes)
-}
-
-fn mtime_secs(meta: &fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
-fn paths_equal(a: &Path, b: &Path) -> bool {
-    a == b
 }
 
 fn is_same_or_descendant(candidate: &Path, ancestor: &Path) -> bool {
