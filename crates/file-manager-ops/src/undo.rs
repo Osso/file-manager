@@ -34,37 +34,19 @@ pub enum UndoAction {
 impl UndoAction {
     pub fn label(&self) -> String {
         match self {
-            Self::Rename { to, .. } => {
-                let name = to
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| to.display().to_string());
-                format!("Rename \"{name}\"")
-            }
+            Self::Rename { to, .. } => format!("Rename \"{}\"", file_name_of(to)),
             Self::BulkRename { pairs } => format!("Bulk Rename {} item(s)", pairs.len()),
             Self::Move { pairs } => format!("Move {} item(s)", pairs.len()),
             Self::GroupIntoFolder { folder, pairs } => {
-                let name = folder
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                format!("Group {} item(s) into \"{name}\"", pairs.len())
+                format!(
+                    "Group {} item(s) into \"{}\"",
+                    pairs.len(),
+                    file_name_of(folder)
+                )
             }
             Self::Copy { created } => format!("Copy {} item(s)", created.len()),
-            Self::CreateDir { path } => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                format!("Create folder \"{name}\"")
-            }
-            Self::CreateFile { path } => {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                format!("Create file \"{name}\"")
-            }
+            Self::CreateDir { path } => format!("Create folder \"{}\"", file_name_of(path)),
+            Self::CreateFile { path } => format!("Create file \"{}\"", file_name_of(path)),
         }
     }
 
@@ -99,64 +81,11 @@ impl UndoAction {
                     pairs: pairs.clone(),
                 }))
             }
-            Self::Move { pairs } => {
-                let mut undone = Vec::new();
-                for (orig, dest) in pairs.iter().rev() {
-                    if !dest.exists() {
-                        continue;
-                    }
-                    if orig.exists() {
-                        return Err(format!(
-                            "Cannot undo move: \"{}\" already exists.",
-                            orig.display()
-                        ));
-                    }
-                    if let Some(parent) = orig.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    match std::fs::rename(dest, orig) {
-                        Ok(()) => {}
-                        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                            return Err(format!("Cannot undo move of \"{}\": {e}", dest.display()));
-                        }
-                        Err(_) => {
-                            copy_recursively_simple(dest, orig)?;
-                            remove_path_simple(dest)?;
-                        }
-                    }
-                    undone.push((orig.clone(), dest.clone()));
-                }
-                undone.reverse();
-                Ok(Some(Self::Move { pairs: undone }))
-            }
+            Self::Move { pairs } => Ok(Some(Self::Move {
+                pairs: move_pairs_back(pairs, "undo move")?,
+            })),
             Self::GroupIntoFolder { folder, pairs } => {
-                let mut undone = Vec::new();
-                for (orig, dest) in pairs.iter().rev() {
-                    if !dest.exists() {
-                        continue;
-                    }
-                    if orig.exists() {
-                        return Err(format!(
-                            "Cannot undo grouping: \"{}\" already exists.",
-                            orig.display()
-                        ));
-                    }
-                    if let Some(parent) = orig.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    match std::fs::rename(dest, orig) {
-                        Ok(()) => {}
-                        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                            return Err(format!("Cannot undo move of \"{}\": {e}", dest.display()));
-                        }
-                        Err(_) => {
-                            copy_recursively_simple(dest, orig)?;
-                            remove_path_simple(dest)?;
-                        }
-                    }
-                    undone.push((orig.clone(), dest.clone()));
-                }
-                undone.reverse();
+                let undone = move_pairs_back(pairs, "undo grouping")?;
                 // Remove the created folder only if it is now empty (never delete newly added user files).
                 if folder.is_dir() {
                     let _ = std::fs::remove_dir(folder);
@@ -214,22 +143,7 @@ impl UndoAction {
             }
             Self::Move { pairs } => {
                 for (orig, dest) in pairs {
-                    if !orig.exists() {
-                        continue;
-                    }
-                    if dest.exists() {
-                        return Err(format!(
-                            "Cannot redo move: \"{}\" already exists.",
-                            dest.display()
-                        ));
-                    }
-                    if let Some(parent) = dest.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    if std::fs::rename(orig, dest).is_err() {
-                        copy_recursively_simple(orig, dest)?;
-                        remove_path_simple(orig)?;
-                    }
+                    relocate(orig, dest, "redo move")?;
                 }
                 Ok(self.clone())
             }
@@ -237,19 +151,7 @@ impl UndoAction {
                 std::fs::create_dir_all(folder)
                     .map_err(|e| format!("Failed to recreate folder for redo: {e}"))?;
                 for (orig, dest) in pairs {
-                    if !orig.exists() {
-                        continue;
-                    }
-                    if dest.exists() {
-                        return Err(format!(
-                            "Cannot redo grouping: \"{}\" already exists.",
-                            dest.display()
-                        ));
-                    }
-                    if std::fs::rename(orig, dest).is_err() {
-                        copy_recursively_simple(orig, dest)?;
-                        remove_path_simple(orig)?;
-                    }
+                    relocate(orig, dest, "redo grouping")?;
                 }
                 Ok(self.clone())
             }
@@ -269,6 +171,56 @@ impl UndoAction {
             Self::Copy { .. } => Err("Redoing an undone copy is not supported.".to_string()),
         }
     }
+}
+
+fn file_name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Moves every `(original, moved)` pair back to its original path, last first. Returns the
+/// pairs actually moved back, in their original order.
+fn move_pairs_back(
+    pairs: &[(PathBuf, PathBuf)],
+    what: &str,
+) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let mut undone = Vec::new();
+    for (orig, dest) in pairs.iter().rev() {
+        if relocate(dest, orig, what)? {
+            undone.push((orig.clone(), dest.clone()));
+        }
+    }
+    undone.reverse();
+    Ok(undone)
+}
+
+/// Moves `src` to `dst` (rename, or copy and delete across filesystems). Returns `false` when
+/// `src` no longer exists; refuses to overwrite an existing `dst`.
+fn relocate(src: &Path, dst: &Path, what: &str) -> Result<bool, String> {
+    if !src.exists() {
+        return Ok(false);
+    }
+    if dst.exists() {
+        return Err(format!(
+            "Cannot {what}: \"{}\" already exists.",
+            dst.display()
+        ));
+    }
+    if let Some(parent) = dst.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match std::fs::rename(src, dst) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(format!("Cannot {what} of \"{}\": {e}", src.display()));
+        }
+        Err(_) => {
+            copy_recursively_simple(src, dst)?;
+            remove_path_simple(src)?;
+        }
+    }
+    Ok(true)
 }
 
 fn two_phase_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
@@ -301,7 +253,7 @@ fn two_phase_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_recursively_simple(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+fn copy_recursively_simple(src: &Path, dst: &Path) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(src)
         .map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
     if meta.is_dir() {
@@ -320,7 +272,7 @@ fn copy_recursively_simple(src: &std::path::Path, dst: &std::path::Path) -> Resu
     Ok(())
 }
 
-fn remove_path_simple(path: &std::path::Path) -> Result<(), String> {
+fn remove_path_simple(path: &Path) -> Result<(), String> {
     if path.is_dir() {
         std::fs::remove_dir_all(path)
             .map_err(|e| format!("Failed removing \"{}\": {e}", path.display()))
