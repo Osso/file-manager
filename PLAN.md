@@ -26,6 +26,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] One terminal resolver (Settings, $TERMINAL, xdg-terminal-exec; error when none) for Open Terminal, terminal scripts, Open With
 - [x] Open With from the keyboard: Alt+Enter (selected file or disk-analyzer file); ↑/↓/Home/End/Enter in the app list
 - [x] Palette: Sort by Name / Date Modified / Type / Size (again: reverse); Copy Path of Selection; Open Selected Folder in New Tab; Pin Selected Folder to Sidebar
+- [x] PDF preview: poppler only, piped; real errors instead of a 1-page guess (mutool fallback removed; Supervisor answer under the No Fallbacks rule)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
