@@ -211,37 +211,6 @@ pub fn render_header(
                 })
                 .child(
                     div()
-                        .id("hdr-global-search")
-                        .h(ws.ui_px(28.))
-                        .px_2()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .rounded(px(RADIUS_CONTROL))
-                        .cursor_pointer()
-                        .bg(p.input_bg())
-                        .border_1()
-                        .border_color(p.border_cut())
-                        .text_color(solid(p.text_secondary))
-                        .hover(move |s| {
-                            s.bg(p.hover_bg())
-                                .border_color(solid(p.border))
-                                .text_color(solid(p.text_primary))
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_global_search(window, cx);
-                        }))
-                        .child(Icon::new(LucideIcon::Search).xsmall())
-                        .child(div().text_xs().font_medium().child("Search"))
-                        .child(
-                            div()
-                                .text_size(ws.ui_px(12.))
-                                .text_color(solid(p.text_muted))
-                                .child("Ctrl+K"),
-                        ),
-                )
-                .child(
-                    div()
                         .id("hdr-toggle-split")
                         .h(ws.ui_px(28.))
                         .px_2()
