@@ -313,12 +313,7 @@ fn render_quick_access_section(
                     .on_mouse_down(
                         MouseButton::Middle,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            let loc = Location::local(&path_mid);
-                            if this.settings.show_tabs {
-                                this.open_new_tab(loc, window, cx);
-                            } else {
-                                this.navigate_pane(loc, window, cx);
-                            }
+                            this.show_location(Location::local(&path_mid), None, window, cx);
                         }),
                     )
                     .on_mouse_down(
@@ -442,12 +437,12 @@ fn render_pinned_section(
                             .on_mouse_down(
                                 MouseButton::Middle,
                                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                    let loc = Location::local(&path_mid);
-                                    if this.settings.show_tabs {
-                                        this.open_new_tab(loc, window, cx);
-                                    } else {
-                                        this.navigate_pane(loc, window, cx);
-                                    }
+                                    this.show_location(
+                                        Location::local(&path_mid),
+                                        None,
+                                        window,
+                                        cx,
+                                    );
                                 }),
                             )
                             .child(chrome_icon(ws, LucideIcon::Pin, ICON_SIZE).text_color(
@@ -542,12 +537,12 @@ fn render_pinned_section(
                                     .on_mouse_down(
                                         MouseButton::Middle,
                                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            let loc = Location::local(&path_mid);
-                                            if this.settings.show_tabs {
-                                                this.open_new_tab(loc, window, cx);
-                                            } else {
-                                                this.navigate_pane(loc, window, cx);
-                                            }
+                                            this.show_location(
+                                                Location::local(&path_mid),
+                                                None,
+                                                window,
+                                                cx,
+                                            );
                                         }),
                                     )
                                     .child(

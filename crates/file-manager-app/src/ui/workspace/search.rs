@@ -207,11 +207,7 @@ impl Workspace {
         });
         if let Some(loc) = req {
             self.close_global_search(window, cx);
-            if self.settings.show_tabs {
-                self.open_new_tab(loc, window, cx);
-            } else {
-                self.navigate_pane(loc, window, cx);
-            }
+            self.show_location(loc, None, window, cx);
         }
     }
 
@@ -221,11 +217,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let parent = path
-            .parent()
-            .map(Location::local)
-            .unwrap_or_else(Location::home);
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let (parent, name) = parent_selecting(path);
         self.close_global_search(window, cx);
         if let Some(tab) = self.active_tab_mut() {
             tab.model.pane.pending_select_name = name;

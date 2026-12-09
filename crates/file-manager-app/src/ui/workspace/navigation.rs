@@ -102,7 +102,7 @@ impl Workspace {
 
     /// Shows `location` with `select` preselected: in a new tab when tabs are shown, otherwise
     /// in the active pane.
-    pub(super) fn show_location(
+    pub fn show_location(
         &mut self,
         location: Location,
         select: Option<String>,
