@@ -1,4 +1,4 @@
-use file_manager_core::{GroupBy, Location, ViewMode};
+use file_manager_core::{GroupBy, Location, PaneModel, ViewMode};
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, MouseButton, MouseDownEvent, Point, ScrollEvent,
     SharedString, Stateful, Window,
@@ -17,7 +17,7 @@ use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,
 };
 use crate::ui::workspace::{
-    AcceptAddressSuggestion, CompleteAddress, Workspace, columns::render_columns_view,
+    AcceptAddressSuggestion, CompleteAddress, PaneUiState, Workspace, columns::render_columns_view,
 };
 
 /// Renders the explorer pane: the active view and its status footer; the navigation toolbar is
@@ -170,148 +170,9 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     let full_path: SharedString = full_path_str.into();
 
     let address_bar = if editing_address {
-        let tooltip_path = full_path.clone();
-        h_flex()
-            .id("toolbar-100")
-            .key_context("AddressBar")
-            .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
-                this.complete_address(window, cx);
-            }))
-            .on_action(
-                cx.listener(move |this, _: &AcceptAddressSuggestion, window, cx| {
-                    this.accept_address_suggestion(window, cx);
-                }),
-            )
-            .flex_1()
-            .min_w(px(140.))
-            .h(control_h)
-            .px_2p5()
-            .items_center()
-            .rounded(ws.radius())
-            .bg(p.input_bg())
-            .border_1()
-            .border_color(solid(p.accent_primary))
-            .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .child(
-                        full_hit_input(
-                            "toolbar-101",
-                            &pane_ui.address_input,
-                            Input::new(&pane_ui.address_input)
-                                .with_size(Size::Small)
-                                .appearance(false),
-                        )
-                        .size_full(),
-                    )
-                    .when_some(address_ghost(pane_ui, cx), |el, (typed, rest)| {
-                        el.child(render_address_ghost(typed, rest, p))
-                    }),
-            )
-            .into_any_element()
+        render_address_editor(ws, pane_ui, full_path, cx)
     } else {
-        let crumbs = model.location.breadcrumbs();
-        let last_idx = crumbs.len().saturating_sub(1);
-        let tooltip_path = full_path;
-
-        h_flex()
-            .id("toolbar-102")
-            .flex_1()
-            .min_w(px(140.))
-            .h(control_h)
-            .px(ws.ui_px(2.))
-            .items_center()
-            .overflow_hidden()
-            .rounded(ws.radius())
-            .bg(p.input_bg())
-            .border_1()
-            .border_color(solid(p.border))
-            .cursor_text()
-            .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                    if !window.default_prevented() {
-                        window.prevent_default();
-                        this.begin_edit_address(window, cx);
-                    }
-                }),
-            )
-            .on_scroll(cx.listener(move |this, ev: &ScrollEvent, window, cx| {
-                this.scroll_pane_breadcrumbs(ev, window, cx);
-            }))
-            // Horizontally scrollable breadcrumb viewport: starts pinned to the rightmost/current
-            // folder on navigation (clamped to 0 when the path fits), and lets the user scroll
-            // smoothly left/right with the mouse wheel while hovering the address bar.
-            .child(
-                h_flex()
-                    .id("toolbar-105")
-                    .min_w_0()
-                    .h_full()
-                    .overflow_x_scroll()
-                    .track_scroll(&pane_ui.crumb_scroll)
-                    .items_center()
-                    .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
-                        this.unpin_pane_breadcrumbs();
-                        cx.stop_propagation();
-                    }))
-                    .children(crumbs.into_iter().enumerate().map(|(i, seg)| {
-                        let is_last = i == last_idx;
-                        let target = seg.target;
-                        let label: SharedString = seg.label.into();
-
-                        h_flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .when(i > 0, |el| {
-                                el.child(
-                                    chrome_icon(ws, LucideIcon::ChevronRight, 12.)
-                                        .text_color(solid(p.text_muted)),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .id(("crumb", i))
-                                    .h(ws.ui_px(CONTROL_HEIGHT - 6.))
-                                    .px(ws.ui_px(6.))
-                                    .flex()
-                                    .items_center()
-                                    .rounded(ws.radius())
-                                    .cursor_pointer()
-                                    .text_sm()
-                                    .when(is_last, |el| el.font_semibold())
-                                    .when(!is_last, |el| el.font_medium())
-                                    .text_color(if is_last {
-                                        solid(p.text_primary)
-                                    } else {
-                                        solid(p.text_secondary)
-                                    })
-                                    .hover(move |s| {
-                                        s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                                    })
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                            window.prevent_default();
-                                            if is_last {
-                                                this.begin_edit_address(window, cx);
-                                            } else {
-                                                this.navigate_pane(target.clone(), window, cx);
-                                            }
-                                        }),
-                                    )
-                                    .child(label),
-                            )
-                    })),
-            )
-            // Guaranteed empty right-side click area so the user can always click to edit and
-            // select the entire path even when breadcrumbs overflow.
-            .child(div().flex_1().min_w(px(36.)).h_full().flex_shrink_0())
-            .into_any_element()
+        render_breadcrumb_bar(ws, model, pane_ui, full_path, cx)
     };
 
     let show_filter =
@@ -646,10 +507,171 @@ fn render_address_candidates(ws: &Workspace, candidates: &[String]) -> impl Into
 }
 
 /// Typed text and inline suggestion, when the cursor sits at the end of the address.
-fn address_ghost(
-    pane_ui: &crate::ui::workspace::PaneUiState,
-    cx: &Context<Workspace>,
-) -> Option<(String, String)> {
+/// The editable path field with Tab completion and an inline ghost suggestion.
+fn render_address_editor(
+    ws: &Workspace,
+    pane_ui: &PaneUiState,
+    full_path: SharedString,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let p = ws.palette();
+    let control_h = ws.ui_px(CONTROL_HEIGHT);
+    let tooltip_path = full_path;
+    h_flex()
+        .id("toolbar-100")
+        .key_context("AddressBar")
+        .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
+            this.complete_address(window, cx);
+        }))
+        .on_action(
+            cx.listener(move |this, _: &AcceptAddressSuggestion, window, cx| {
+                this.accept_address_suggestion(window, cx);
+            }),
+        )
+        .flex_1()
+        .min_w(px(140.))
+        .h(control_h)
+        .px_2p5()
+        .items_center()
+        .rounded(ws.radius())
+        .bg(p.input_bg())
+        .border_1()
+        .border_color(solid(p.accent_primary))
+        .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
+        .child(
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(
+                    full_hit_input(
+                        "toolbar-101",
+                        &pane_ui.address_input,
+                        Input::new(&pane_ui.address_input)
+                            .with_size(Size::Small)
+                            .appearance(false),
+                    )
+                    .size_full(),
+                )
+                .when_some(address_ghost(pane_ui, cx), |el, (typed, rest)| {
+                    el.child(render_address_ghost(typed, rest, p))
+                }),
+        )
+        .into_any_element()
+}
+
+/// Clickable breadcrumbs; clicking the last crumb or the empty area starts path editing.
+fn render_breadcrumb_bar(
+    ws: &Workspace,
+    model: &PaneModel,
+    pane_ui: &PaneUiState,
+    full_path: SharedString,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let p = ws.palette();
+    let control_h = ws.ui_px(CONTROL_HEIGHT);
+    let crumbs = model.location.breadcrumbs();
+    let last_idx = crumbs.len().saturating_sub(1);
+    let tooltip_path = full_path;
+
+    h_flex()
+        .id("toolbar-102")
+        .flex_1()
+        .min_w(px(140.))
+        .h(control_h)
+        .px(ws.ui_px(2.))
+        .items_center()
+        .overflow_hidden()
+        .rounded(ws.radius())
+        .bg(p.input_bg())
+        .border_1()
+        .border_color(solid(p.border))
+        .cursor_text()
+        .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                if !window.default_prevented() {
+                    window.prevent_default();
+                    this.begin_edit_address(window, cx);
+                }
+            }),
+        )
+        .on_scroll(cx.listener(move |this, ev: &ScrollEvent, window, cx| {
+            this.scroll_pane_breadcrumbs(ev, window, cx);
+        }))
+        // Horizontally scrollable breadcrumb viewport: starts pinned to the rightmost/current
+        // folder on navigation (clamped to 0 when the path fits), and lets the user scroll
+        // smoothly left/right with the mouse wheel while hovering the address bar.
+        .child(
+            h_flex()
+                .id("toolbar-105")
+                .min_w_0()
+                .h_full()
+                .overflow_x_scroll()
+                .track_scroll(&pane_ui.crumb_scroll)
+                .items_center()
+                .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
+                    this.unpin_pane_breadcrumbs();
+                    cx.stop_propagation();
+                }))
+                .children(crumbs.into_iter().enumerate().map(|(i, seg)| {
+                    let is_last = i == last_idx;
+                    let target = seg.target;
+                    let label: SharedString = seg.label.into();
+
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .when(i > 0, |el| {
+                            el.child(
+                                chrome_icon(ws, LucideIcon::ChevronRight, 12.)
+                                    .text_color(solid(p.text_muted)),
+                            )
+                        })
+                        .child(
+                            div()
+                                .id(("crumb", i))
+                                .h(ws.ui_px(CONTROL_HEIGHT - 6.))
+                                .px(ws.ui_px(6.))
+                                .flex()
+                                .items_center()
+                                .rounded(ws.radius())
+                                .cursor_pointer()
+                                .text_sm()
+                                .when(is_last, |el| el.font_semibold())
+                                .when(!is_last, |el| el.font_medium())
+                                .text_color(if is_last {
+                                    solid(p.text_primary)
+                                } else {
+                                    solid(p.text_secondary)
+                                })
+                                .hover(move |s| {
+                                    s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                                        window.prevent_default();
+                                        if is_last {
+                                            this.begin_edit_address(window, cx);
+                                        } else {
+                                            this.navigate_pane(target.clone(), window, cx);
+                                        }
+                                    }),
+                                )
+                                .child(label),
+                        )
+                })),
+        )
+        // Guaranteed empty right-side click area so the user can always click to edit and
+        // select the entire path even when breadcrumbs overflow.
+        .child(div().flex_1().min_w(px(36.)).h_full().flex_shrink_0())
+        .into_any_element()
+}
+
+fn address_ghost(pane_ui: &PaneUiState, cx: &Context<Workspace>) -> Option<(String, String)> {
     let rest = pane_ui.address_suggestion.clone()?;
     let input = pane_ui.address_input.read(cx);
     let typed = input.value().to_string();
