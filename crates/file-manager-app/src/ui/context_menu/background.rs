@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<MenuRow> {
+pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path) -> Vec<MenuRow> {
     let mut rows = vec![
         MenuRow::Item {
             id: "ctx-bg-paste",
@@ -10,7 +10,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: Some("Ctrl+V"),
             icon: MenuIcon::Lucide(LucideIcon::Clipboard),
             danger: false,
-            action: MenuAction::PasteInto(directory.clone()),
+            action: MenuAction::PasteInto(directory.to_path_buf()),
         },
         MenuRow::Item {
             id: "ctx-bg-paste-symlink",
@@ -18,7 +18,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Link),
             danger: false,
-            action: MenuAction::PasteAsSymlink(directory.clone()),
+            action: MenuAction::PasteAsSymlink(directory.to_path_buf()),
         },
         MenuRow::Item {
             id: "ctx-bg-paste-hardlink",
@@ -26,7 +26,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Link),
             danger: false,
-            action: MenuAction::PasteAsHardlink(directory.clone()),
+            action: MenuAction::PasteAsHardlink(directory.to_path_buf()),
         },
         MenuRow::Separator,
         MenuRow::Item {
@@ -63,7 +63,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: Some("Ctrl+Shift+N"),
             icon: MenuIcon::Lucide(LucideIcon::FolderPlus),
             danger: false,
-            action: MenuAction::NewFolder(directory.clone()),
+            action: MenuAction::NewFolder(directory.to_path_buf()),
         },
         MenuRow::Item {
             id: "ctx-bg-new-file",
@@ -71,7 +71,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::FilePlus),
             danger: false,
-            action: MenuAction::NewFile(directory.clone()),
+            action: MenuAction::NewFile(directory.to_path_buf()),
         },
         MenuRow::Separator,
         MenuRow::Item {
@@ -96,7 +96,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Terminal),
             danger: false,
-            action: MenuAction::OpenTerminal(directory.clone()),
+            action: MenuAction::OpenTerminal(directory.to_path_buf()),
         },
         MenuRow::Item {
             id: "ctx-bg-analyze",
@@ -104,7 +104,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::HardDrive),
             danger: false,
-            action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(directory.clone())),
+            action: MenuAction::AnalyzeDiskTarget(DiskScanTarget::Folder(directory.to_path_buf())),
         },
         MenuRow::Item {
             id: "ctx-bg-pin",
@@ -112,7 +112,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
             shortcut: None,
             icon: MenuIcon::Lucide(LucideIcon::Pin),
             danger: false,
-            action: MenuAction::PinFolder(directory.clone()),
+            action: MenuAction::PinFolder(directory.to_path_buf()),
         },
     ];
     let bg_scripts: Vec<CustomScript> = ws
@@ -132,8 +132,8 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &PathBuf) -> Vec<
                 danger: false,
                 action: MenuAction::RunCustomScript(
                     Box::new(script),
-                    directory.clone(),
-                    vec![directory.clone()],
+                    directory.to_path_buf(),
+                    vec![directory.to_path_buf()],
                 ),
             });
         }

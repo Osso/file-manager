@@ -257,11 +257,8 @@ impl Render for Workspace {
                     return;
                 }
                 let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
-                match loc_info {
-                    Some(Location::Local(dir)) => {
-                        this.open_new_folder_prompt(dir, window, cx);
-                    }
-                    _ => {}
+                if let Some(Location::Local(dir)) = loc_info {
+                    this.open_new_folder_prompt(dir, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &RenameSelected, window, cx| {
@@ -272,11 +269,8 @@ impl Render for Workspace {
                     let entry = t.model.pane.primary_selected_entry()?;
                     Some((entry.location.clone(), entry.name.clone()))
                 });
-                match info {
-                    Some((Location::Local(path), name)) => {
-                        this.open_rename_prompt(path, name, window, cx);
-                    }
-                    _ => {}
+                if let Some((Location::Local(path), name)) = info {
+                    this.open_rename_prompt(path, name, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &DeleteToTrash, window, cx| {

@@ -32,15 +32,12 @@ impl Workspace {
 
     pub fn open_pane_bg_context_menu(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
         let loc_opt = self.active_tab().map(|t| t.model.pane.location.clone());
-        match loc_opt {
-            Some(Location::Local(directory)) => {
-                self.open_context_menu(
-                    ev.position,
-                    ContextMenuTarget::PaneBackground { directory },
-                    cx,
-                );
-            }
-            _ => {}
+        if let Some(Location::Local(directory)) = loc_opt {
+            self.open_context_menu(
+                ev.position,
+                ContextMenuTarget::PaneBackground { directory },
+                cx,
+            );
         }
     }
 

@@ -568,10 +568,10 @@ impl Workspace {
                 let dest_item = target_dir.join(name);
                 self.invalidate_folder_sizes_under(&dest_item);
             }
-            if let Some(src_parent) = src.parent() {
-                if !dirs_to_refresh.iter().any(|d| paths_same(d, src_parent)) {
-                    dirs_to_refresh.push(src_parent.to_path_buf());
-                }
+            if let Some(src_parent) = src.parent()
+                && !dirs_to_refresh.iter().any(|d| paths_same(d, src_parent))
+            {
+                dirs_to_refresh.push(src_parent.to_path_buf());
             }
         }
         for dir in &dirs_to_refresh {

@@ -94,20 +94,20 @@ pub fn open_terminal_here(path: &Path, preferred_cmd: &str) -> Result<(), String
         let mut cmd = Command::new(&bin);
         match bin.as_str() {
             "wezterm" => {
-                cmd.arg("start").arg("--cwd").arg(&dir);
+                cmd.arg("start").arg("--cwd").arg(dir);
             }
             "konsole" => {
-                cmd.arg("--workdir").arg(&dir);
+                cmd.arg("--workdir").arg(dir);
             }
             "alacritty" | "kitty" | "ghostty" | "foot" | "gnome-terminal" | "xfce4-terminal"
             | "tilix" => {
-                cmd.arg("--working-directory").arg(&dir);
+                cmd.arg("--working-directory").arg(dir);
             }
             _ => {
-                cmd.current_dir(&dir);
+                cmd.current_dir(dir);
             }
         }
-        cmd.current_dir(&dir)
+        cmd.current_dir(dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
