@@ -88,23 +88,27 @@ pub fn load_preview_blocking(
         && let Some((text, truncated)) = utf8_prefix(&head, TEXT_PREVIEW_MAX_BYTES)
     {
         let language = language_label(&ext);
-        let lines = highlight_code_lines(&text, &ext, CODE_PREVIEW_MAX_LINES, palette);
-        return PreviewPayload::Code {
+        return code_payload(
             language,
-            lines,
+            &text,
+            &ext,
+            CODE_PREVIEW_MAX_LINES,
             truncated,
-        };
+            palette,
+        );
     }
 
     // 4. Text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
     // which every file has.
     if let Some((text, truncated)) = utf8_prefix(&head, PLAIN_TEXT_MAX_BYTES) {
-        let lines = highlight_code_lines(&text, "", PLAIN_TEXT_MAX_LINES, palette);
-        return PreviewPayload::Code {
-            language: "Plain Text",
-            lines,
+        return code_payload(
+            "Plain Text",
+            &text,
+            "",
+            PLAIN_TEXT_MAX_LINES,
             truncated,
-        };
+            palette,
+        );
     }
 
     // 5. Freedesktop cached thumbnail or themed icon.
@@ -266,12 +270,32 @@ fn load_archive_text(
     } else {
         "Plain Text"
     };
-    let lines = highlight_code_lines(&text, ext, CODE_PREVIEW_MAX_LINES, palette);
-    Some(PreviewPayload::Code {
+    Some(code_payload(
         language,
-        lines,
+        &text,
+        ext,
+        CODE_PREVIEW_MAX_LINES,
         truncated,
-    })
+        palette,
+    ))
+}
+
+/// The first `max_lines` of `text`, highlighted for `ext`; truncated when `text` was cut
+/// (`truncated`) or has more lines.
+fn code_payload(
+    language: &'static str,
+    text: &str,
+    ext: &str,
+    max_lines: usize,
+    truncated: bool,
+    palette: Palette,
+) -> PreviewPayload {
+    let lines = highlight_code_lines(text, ext, max_lines, palette);
+    PreviewPayload::Code {
+        language,
+        truncated: truncated || text.lines().nth(lines.len()).is_some(),
+        lines,
+    }
 }
 
 fn is_raster_extension(ext: &str) -> bool {

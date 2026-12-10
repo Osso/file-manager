@@ -305,7 +305,10 @@ fn render_code_body(
                     .pt_3()
                     .text_xs()
                     .text_color(solid(p.text_muted))
-                    .child("Preview truncated to first 192 KiB."),
+                    .child(format!(
+                        "Preview shows the first {}.",
+                        count_noun(lines.len(), "line")
+                    )),
             )
         })
 }
