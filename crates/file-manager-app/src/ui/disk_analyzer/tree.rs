@@ -213,38 +213,43 @@ pub(super) fn resolve_node_capacity(
     let root_id = tree.root;
     if tree.is_virtual_multi_root {
         if node_id == root_id {
-            let mut total_used = 0u64;
-            let mut total_cap = 0u64;
-            for child_id in tree.children(root_id) {
-                if let Some(child) = tree.get(child_id)
-                    && let Some(vol) = find_volume_at(volumes, &child.name)
-                    && vol.total_bytes > 0
-                {
-                    total_used = total_used.saturating_add(vol.used_bytes());
-                    total_cap = total_cap.saturating_add(vol.total_bytes);
-                }
-            }
-            return (total_cap > 0).then_some((total_used, total_cap));
+            return all_drives_capacity(tree, volumes);
         }
-        if node_parent == Some(root_id) {
-            let vol = find_volume_at(volumes, node_name)?;
-            return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
+        if node_parent != Some(root_id) {
+            return None;
         }
+        return find_volume_at(volumes, node_name).and_then(volume_capacity);
+    }
+    if node_id != root_id {
         return None;
     }
-
-    if node_id == root_id {
-        if let Some(DiskScanTarget::Volume(target_vol)) = target {
-            let vol = find_volume_at(volumes, &target_vol.root_path.to_string_lossy())
-                .unwrap_or(target_vol);
-            return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
+    let vol = match target {
+        Some(DiskScanTarget::Volume(target_vol)) => {
+            find_volume_at(volumes, &target_vol.root_path.to_string_lossy()).unwrap_or(target_vol)
         }
-        if let Some(vol) = find_volume_at(volumes, &tree.root_path.to_string_lossy()) {
-            return (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes));
-        }
-    }
+        _ => find_volume_at(volumes, &tree.root_path.to_string_lossy())?,
+    };
+    volume_capacity(vol)
+}
 
-    None
+/// `(used_bytes, total_bytes)` of a volume whose size is known.
+fn volume_capacity(vol: &VolumeInfo) -> Option<(u64, u64)> {
+    (vol.total_bytes > 0).then_some((vol.used_bytes(), vol.total_bytes))
+}
+
+/// The All Drives row: the capacities of the drives it holds, added up.
+fn all_drives_capacity(tree: &DiskTree, volumes: &[VolumeInfo]) -> Option<(u64, u64)> {
+    let (used, total) = tree
+        .children(tree.root)
+        .filter_map(|child_id| tree.get(child_id))
+        .filter_map(|child| find_volume_at(volumes, &child.name).and_then(volume_capacity))
+        .fold((0u64, 0u64), |(used, total), (vol_used, vol_total)| {
+            (
+                used.saturating_add(vol_used),
+                total.saturating_add(vol_total),
+            )
+        });
+    (total > 0).then_some((used, total))
 }
 
 pub(super) fn tree_has_volume_capacity_columns(
