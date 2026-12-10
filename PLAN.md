@@ -50,7 +50,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped)
 - [x] Ctrl+K search: Tab switches the scope (Everywhere / the folder it was opened from)
 - [ ] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
-- [ ] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
+- [x] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
 - [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.

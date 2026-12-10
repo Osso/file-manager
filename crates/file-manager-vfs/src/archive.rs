@@ -4,9 +4,10 @@
 //! - Safe Zip-Slip-protected extraction (full archive or selective entries/subfolders)
 //! - Deflate `.zip` compression from selected files and folders
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -376,6 +377,7 @@ pub fn extract_archive_entries(
         filters: &filters,
         resolve,
         summary: ExtractSummary::default(),
+        written_here: HashSet::new(),
     };
 
     // What was written before an error stays: the error says so.
@@ -415,7 +417,7 @@ fn extract_entries(
                 };
                 let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
                 let raw = zip_raw_entry(&entry, archive_path)?;
-                extraction.write(&raw, &rel_out, &mut entry)?;
+                extraction.write(&raw, Path::new(&rel_out), &mut entry)?;
             }
         }
         ArchiveFormat::Tar => {
@@ -439,7 +441,7 @@ fn extract_entries(
                     let raw = sevenz_raw_entry(entry);
                     if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
                         extraction
-                            .write(&raw, &rel_out, r)
+                            .write(&raw, Path::new(&rel_out), r)
                             .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
                     }
                     Ok(true)
@@ -824,6 +826,8 @@ fn extract_tar_stream<R: Read>(
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
         if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
+            // The listing shows names as UTF-8; the file gets the name's real bytes.
+            let rel_out = real_name_path(&entry.path_bytes(), &rel_out);
             extraction.write(&raw, &rel_out, &mut entry)?;
         }
     }
@@ -837,6 +841,9 @@ struct Extraction<'a, 'r> {
     filters: &'a [String],
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
+    /// Files and links this extraction wrote: an archive holding a path twice (a tar with an
+    /// appended newer copy) replaces its own earlier copy without asking.
+    written_here: HashSet<PathBuf>,
 }
 
 /// What an extraction wrote and what it left out.
@@ -861,7 +868,7 @@ impl Extraction<'_, '_> {
     fn write(
         &mut self,
         entry: &ArchiveRawEntry,
-        rel_out: &str,
+        rel_out: &Path,
         reader: &mut dyn Read,
     ) -> Result<(), String> {
         let target = safe_join(self.dest_dir, rel_out)?;
@@ -885,11 +892,11 @@ impl Extraction<'_, '_> {
         let content = match &entry.kind {
             EntryKind::Dir => {
                 if existing_is_dir == Some(false) {
-                    self.summary.type_clashes.push(rel_out.to_string());
+                    self.summary.type_clashes.push(rel_text(rel_out));
                     return Ok(());
                 }
                 return std::fs::create_dir_all(&target)
-                    .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"));
+                    .map_err(|e| format!("Failed creating folder \"{}\": {e}", rel_out.display()));
             }
             EntryKind::Special => {
                 self.summary.special_left_out += 1;
@@ -903,10 +910,10 @@ impl Extraction<'_, '_> {
             }
         };
         if existing_is_dir == Some(true) {
-            self.summary.type_clashes.push(rel_out.to_string());
+            self.summary.type_clashes.push(rel_text(rel_out));
             return Ok(());
         }
-        let target = if existing_is_dir.is_some() {
+        let target = if existing_is_dir.is_some() && !self.written_here.contains(&target) {
             let clash = ExtractClash {
                 target: &target,
                 size: entry.size,
@@ -920,8 +927,12 @@ impl Extraction<'_, '_> {
             target
         };
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Failed creating parent folder of \"{rel_out}\": {e}"))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "Failed creating parent folder of \"{}\": {e}",
+                    rel_out.display()
+                )
+            })?;
         }
         self.refuse_linked_folders(&target, rel_out)?;
         let part = partial_sibling(&target);
@@ -937,18 +948,26 @@ impl Extraction<'_, '_> {
                     part.display()
                 );
             }
-            return Err(format!("Failed extracting \"{rel_out}\": {err}"));
+            return Err(format!(
+                "Failed extracting \"{}\": {err}",
+                rel_out.display()
+            ));
         }
         self.summary.written += 1;
+        self.written_here.insert(target);
         Ok(())
     }
 
     /// Where the earlier entry `original` (a tar hard link's target) was extracted.
-    fn hard_link_original(&self, original: &Path, rel_out: &str) -> Result<PathBuf, String> {
-        let original = normalize_archive_inner(&original.to_string_lossy());
-        let original_rel = match_extract_relative(&original, self.filters).ok_or_else(|| {
-            format!("\"{rel_out}\" links to \"{original}\", which is not extracted.")
+    fn hard_link_original(&self, original: &Path, rel_out: &Path) -> Result<PathBuf, String> {
+        let name = normalize_archive_inner(&original.to_string_lossy());
+        let original_rel = match_extract_relative(&name, self.filters).ok_or_else(|| {
+            format!(
+                "\"{}\" links to \"{name}\", which is not extracted.",
+                rel_out.display()
+            )
         })?;
+        let original_rel = real_name_path(original.as_os_str().as_bytes(), &original_rel);
         let original_path = safe_join(self.dest_dir, &original_rel)?;
         self.refuse_linked_folders(&original_path, &original_rel)?;
         Ok(original_path)
@@ -970,7 +989,7 @@ impl Extraction<'_, '_> {
 
     /// Errors when a folder between `dest_dir` and `target` is a link, so an archive cannot
     /// first store `dir -> /elsewhere` and then write `dir/file` outside the destination.
-    fn refuse_linked_folders(&self, target: &Path, rel_out: &str) -> Result<(), String> {
+    fn refuse_linked_folders(&self, target: &Path, rel_out: &Path) -> Result<(), String> {
         let linked = target
             .ancestors()
             .skip(1)
@@ -980,7 +999,8 @@ impl Extraction<'_, '_> {
             });
         match linked {
             Some(folder) => Err(format!(
-                "Refusing to extract \"{rel_out}\" through the link \"{}\".",
+                "Refusing to extract \"{}\" through the link \"{}\".",
+                rel_out.display(),
                 folder.display()
             )),
             None => Ok(()),
@@ -1018,8 +1038,9 @@ impl Content {
 }
 
 /// A zip or 7z link entry's data: the link target. Bounded, so a crafted entry cannot fill memory.
-fn read_link_body(reader: &mut dyn Read, rel_out: &str) -> Result<PathBuf, String> {
+fn read_link_body(reader: &mut dyn Read, rel_out: &Path) -> Result<PathBuf, String> {
     const PATH_MAX: usize = 4096;
+    let rel_out = rel_out.display();
     let (bytes, truncated) = read_bounded(reader, PATH_MAX)
         .map_err(|e| format!("Failed reading link \"{rel_out}\": {e}"))?;
     if truncated {
@@ -1091,19 +1112,42 @@ fn match_extract_relative(norm_entry: &str, filters: &[String]) -> Option<String
     None
 }
 
-/// Joins `rel_posix` onto `dest_dir`, rejecting any `..` or root traversal (Zip-Slip guard).
-fn safe_join(dest_dir: &Path, rel_posix: &str) -> Result<PathBuf, String> {
+/// Joins `rel` onto `dest_dir`, rejecting any `..` or root traversal (Zip-Slip guard).
+fn safe_join(dest_dir: &Path, rel: &Path) -> Result<PathBuf, String> {
     let mut out = dest_dir.to_path_buf();
-    for part in rel_posix.split('/').filter(|s| !s.is_empty()) {
-        let p = Path::new(part);
-        match p.components().next() {
-            Some(Component::Normal(seg)) => out.push(seg),
+    for part in rel.components() {
+        match part {
+            Component::Normal(seg) => out.push(seg),
+            Component::CurDir => {}
             _ => {
-                return Err(format!("Blocked unsafe archive path component \"{part}\"."));
+                return Err(format!(
+                    "Blocked unsafe archive path component \"{}\".",
+                    part.as_os_str().display()
+                ));
             }
         }
     }
     Ok(out)
+}
+
+/// `rel_out` (an output path made from the UTF-8 form of an archive name) with the real bytes
+/// of `raw_name`: its last components, as many as `rel_out` has. The two split alike, as the
+/// separators are ASCII and a name's UTF-8 form only replaces bytes that are not.
+fn real_name_path(raw_name: &[u8], rel_out: &str) -> PathBuf {
+    let parts: Vec<&[u8]> = raw_name
+        .split(|&b| b == b'/' || b == b'\\')
+        .filter(|part| !part.is_empty() && *part != b".")
+        .collect();
+    let keep = rel_out.split('/').count().min(parts.len());
+    parts[parts.len() - keep..]
+        .iter()
+        .map(|part| std::ffi::OsStr::from_bytes(part))
+        .collect()
+}
+
+/// `rel_out` for a message or a summary list.
+fn rel_text(rel_out: &Path) -> String {
+    rel_out.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -1471,6 +1515,52 @@ mod tests {
         header.set_entry_type(kind);
         header.set_size(0);
         builder.append_link(&mut header, name, to).unwrap();
+    }
+
+    #[test]
+    fn tar_names_keep_their_bytes_and_a_repeated_path_takes_the_later_entry() {
+        use std::ffi::OsStr;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_tarnames_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut add = |name: &[u8], data: &[u8]| {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, OsStr::from_bytes(name), data)
+                .unwrap();
+        };
+        // Latin-1 names: both read as "caf\u{FFFD}.txt" in UTF-8.
+        add(b"dir/caf\xe9.txt", b"e acute");
+        add(b"dir/caf\xe8.txt", b"e grave");
+        add(b"dup.txt", b"old");
+        add(b"dup.txt", b"new");
+        let mut link = tar::Header::new_gnu();
+        link.set_entry_type(tar::EntryType::Link);
+        link.set_size(0);
+        link.set_link_name(OsStr::from_bytes(b"dir/caf\xe9.txt"))
+            .unwrap();
+        link.set_cksum();
+        builder
+            .append_data(&mut link, "dir/hard.txt", &[][..])
+            .unwrap();
+        let tar_path = root.join("names.tar");
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+
+        let out = root.join("out");
+        let summary = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap();
+        assert_eq!(summary.written, 5);
+        let dir = out.join("dir");
+        let read = |name: &[u8]| std::fs::read(dir.join(OsStr::from_bytes(name))).unwrap();
+        assert_eq!(read(b"caf\xe9.txt"), b"e acute");
+        assert_eq!(read(b"caf\xe8.txt"), b"e grave");
+        assert_eq!(read(b"hard.txt"), b"e acute");
+        assert_eq!(std::fs::read(out.join("dup.txt")).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
