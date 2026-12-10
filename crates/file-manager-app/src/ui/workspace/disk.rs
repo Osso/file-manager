@@ -235,13 +235,16 @@ impl Workspace {
             .register_click(node_id, click_count, false)
     }
 
+    /// The treemap cell under the window position `pos`.
+    fn treemap_node_at(&self, pos: Point<Pixels>) -> Option<NodeId> {
+        let cache = self.disk_analyzer.treemap_cache.borrow();
+        let lx = f32::from(pos.x) - f32::from(cache.origin.x);
+        let ly = f32::from(pos.y) - f32::from(cache.origin.y);
+        cache.layout.hit_test(lx, ly)
+    }
+
     pub fn handle_disk_treemap_hover(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        let hit = {
-            let cache = self.disk_analyzer.treemap_cache.borrow();
-            let lx = f32::from(pos.x) - f32::from(cache.origin.x);
-            let ly = f32::from(pos.y) - f32::from(cache.origin.y);
-            cache.layout.hit_test(lx, ly)
-        };
+        let hit = self.treemap_node_at(pos);
         if self.disk_analyzer.treemap_hovered != hit {
             self.disk_analyzer.treemap_hovered = hit;
             cx.notify();
@@ -261,31 +264,19 @@ impl Workspace {
         click_count: usize,
         cx: &mut Context<Self>,
     ) {
-        let hit = {
-            let cache = self.disk_analyzer.treemap_cache.borrow();
-            let lx = f32::from(pos.x) - f32::from(cache.origin.x);
-            let ly = f32::from(pos.y) - f32::from(cache.origin.y);
-            cache.layout.hit_test(lx, ly)
-        };
+        let hit = self.treemap_node_at(pos);
         let Some(nid) = hit else {
             self.disk_double_click.reset();
             return;
         };
         if self.register_disk_node_click(nid, click_count) {
             self.set_disk_treemap_root(nid, cx);
-            self.select_disk_node(nid, true, cx);
-        } else {
-            self.select_disk_node(nid, true, cx);
         }
+        self.select_disk_node(nid, true, cx);
     }
 
     pub fn handle_disk_treemap_right_click(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
-        let hit = {
-            let cache = self.disk_analyzer.treemap_cache.borrow();
-            let lx = f32::from(pos.x) - f32::from(cache.origin.x);
-            let ly = f32::from(pos.y) - f32::from(cache.origin.y);
-            cache.layout.hit_test(lx, ly)
-        };
+        let hit = self.treemap_node_at(pos);
         if let Some(nid) = hit {
             self.open_disk_node_context_menu(nid, pos, cx);
         } else {
