@@ -9,8 +9,11 @@ cd "$(dirname "$0")"
 time_log="${XDG_STATE_HOME:-$HOME/.local/state}/file-manager/deploy-times.log"
 start=$(date +%s.%N)
 cargo_out=$(mktemp)
-trap 'rm -f "$cargo_out"' EXIT
-cargo build --release --locked -p file-manager-app 2> >(tee "$cargo_out" >&2)
+cargo_json=$(mktemp)
+trap 'rm -f "$cargo_out" "$cargo_json"' EXIT
+# The JSON messages name every build folder this build used (prune-stale-build-dirs.py).
+cargo build --release --locked -p file-manager-app --message-format json-render-diagnostics \
+    >"$cargo_json" 2> >(tee "$cargo_out" >&2)
 cargo_end=$(date +%s.%N)
 
 bin="$HOME/.local/bin/file-manager"
@@ -27,8 +30,9 @@ install -Dm644 assets/file-manager.svg "$icons/file-manager.svg"
 update-desktop-database "$apps"
 
 echo "installed $(stat -c %s "$bin") bytes to $bin"
-# Each rebuild leaves a new build-hash folder per changed crate; drop the stale ones.
-python3 scripts/prune-stale-build-dirs.py target
+# Each rebuild leaves a new build-hash folder per changed crate; drop the ones this build
+# did not use.
+python3 scripts/prune-stale-build-dirs.py target "$cargo_json"
 
 end=$(date +%s.%N)
 crates=$(awk '/^ *Compiling /{printf "%s%s", sep, $2; sep=","}' "$cargo_out")
