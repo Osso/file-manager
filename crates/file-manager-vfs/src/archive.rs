@@ -467,15 +467,16 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSumm
     // A new file only: something that appeared at this name since it was chosen is kept.
     let out_file = File::create_new(output_zip)
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
-    let written = write_zip(zip::ZipWriter::new(out_file), sources);
-    if written.is_err()
-        && let Err(err) = std::fs::remove_file(output_zip)
-    {
-        eprintln!(
-            "Cannot remove the unfinished ZIP {}: {err}",
-            output_zip.display()
+    let written =
+        write_zip(zip::ZipWriter::new(out_file), sources).map_err(
+            |err| match std::fs::remove_file(output_zip) {
+                Ok(()) => err,
+                Err(rm) => format!(
+                    "{err} The unfinished ZIP \"{}\" could not be removed: {rm}",
+                    output_zip.display()
+                ),
+            },
         );
-    }
     invalidate_archive_cache(output_zip);
     written
 }
