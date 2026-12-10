@@ -39,25 +39,38 @@ pub fn set_linux_icon_theme(theme_name: &str) {
     }
 }
 
+/// The `key=value` lines of a Freedesktop key file (`.desktop`, `mimeapps.list`,
+/// `index.theme`, `kdeglobals`), each with the `[Section]` line above it (`""` before the
+/// first). Keys and values are as written; blank lines and `#` comments are skipped.
+fn key_file_entries(content: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    let mut section = "";
+    content.lines().filter_map(move |raw_line| {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            return None;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line;
+            return None;
+        }
+        let (key, value) = line.split_once('=')?;
+        Some((section, key, value))
+    })
+}
+
 /// Parses `Inherits=...` from an `index.theme` file body.
 pub fn parse_index_theme_inherits(raw: &str) -> Vec<String> {
-    let mut in_icon_theme = false;
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            in_icon_theme = trimmed == "[Icon Theme]";
-            continue;
-        }
-        if in_icon_theme && let Some(rest) = trimmed.strip_prefix("Inherits=") {
-            return rest
+    key_file_entries(raw)
+        .find(|&(section, key, _)| section == "[Icon Theme]" && key == "Inherits")
+        .map(|(_, _, value)| {
+            value
                 .split(',')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned)
-                .collect();
-        }
-    }
-    Vec::new()
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Parses `gtk-icon-theme-name=...` from GTK3/GTK4 `settings.ini`.
@@ -78,21 +91,11 @@ pub fn parse_gtk_settings_icon_theme(raw: &str) -> Option<String> {
 
 /// Parses `Theme=...` under `[Icons]` in KDE `kdeglobals`.
 pub fn parse_kde_icon_theme(raw: &str) -> Option<String> {
-    let mut in_icons = false;
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            in_icons = trimmed == "[Icons]";
-            continue;
-        }
-        if in_icons && let Some(val) = trimmed.strip_prefix("Theme=") {
-            let name = val.trim();
-            if !name.is_empty() {
-                return Some(name.to_string());
-            }
-        }
-    }
-    None
+    key_file_entries(raw)
+        .filter(|&(section, key, _)| section == "[Icons]" && key == "Theme")
+        .map(|(_, _, value)| value.trim())
+        .find(|name| !name.is_empty())
+        .map(str::to_string)
 }
 
 /// Parses GTK3/GTK4 bookmarks format (`file:///path/to/dir Optional Label`).
@@ -541,7 +544,6 @@ pub fn parse_desktop_entry(
     location: &Path,
     content: &str,
 ) -> Option<DesktopAppEntry> {
-    let mut in_entry = false;
     let mut entry_type = String::new();
     let mut name = String::new();
     let mut icon = None;
@@ -551,24 +553,12 @@ pub fn parse_desktop_entry(
     let mut no_display = false;
     let mut hidden = false;
 
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
+    for (section, key, val) in key_file_entries(content) {
+        if section != "[Desktop Entry]" {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') {
-            in_entry = line == "[Desktop Entry]";
-            continue;
-        }
-        if !in_entry {
-            continue;
-        }
-        let Some((key, val)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
         let val = val.trim();
-        match key {
+        match key.trim() {
             "Type" => entry_type = val.to_string(),
             "Name" if name.is_empty() => name = val.to_string(),
             "Icon" if !val.is_empty() => icon = Some(val.to_string()),
@@ -576,11 +566,12 @@ pub fn parse_desktop_entry(
             "Terminal" => terminal = val.eq_ignore_ascii_case("true"),
             "NoDisplay" => no_display = val.eq_ignore_ascii_case("true"),
             "Hidden" => hidden = val.eq_ignore_ascii_case("true"),
-            "MimeType" => {
-                for mt in val.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                    mime_types.push(mt.to_ascii_lowercase());
-                }
-            }
+            "MimeType" => mime_types.extend(
+                val.split(';')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_ascii_lowercase),
+            ),
             _ => {}
         }
     }
@@ -888,33 +879,22 @@ pub struct MimeAssociations {
 
 /// Extracts the `.desktop` IDs associated with `mime` from a `mimeapps.list` file.
 pub fn parse_mimeapps(content: &str, mime: &str) -> MimeAssociations {
-    let mut section = "";
     let mut found = MimeAssociations::default();
     let target = mime.to_ascii_lowercase();
 
-    for raw_line in content.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            section = line;
-            continue;
-        }
+    for (section, key, value) in key_file_entries(content) {
         let list = match section {
             "[Default Applications]" => &mut found.defaults,
             "[Added Associations]" => &mut found.added,
             "[Removed Associations]" => &mut found.removed,
             _ => continue,
         };
-        let Some((k, v)) = line.split_once('=') else {
+        if key.trim().to_ascii_lowercase() != target {
             continue;
-        };
-        if k.trim().to_ascii_lowercase() == target {
-            for id in v.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                if !list.iter().any(|existing| existing == id) {
-                    list.push(id.to_string());
-                }
+        }
+        for id in value.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            if !list.iter().any(|existing| existing == id) {
+                list.push(id.to_string());
             }
         }
     }
