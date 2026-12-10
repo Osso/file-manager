@@ -578,10 +578,14 @@ impl Workspace {
         spawn_startup_probe(bg_tx.clone());
 
         let shell_worker = ShellWorker::spawn();
+        let mut missing_picker_dir = None;
         let (file_picker, explicit_launch) = match initial_intent {
             LaunchIntent::FilePicker(opts) => {
+                missing_picker_dir = opts.initial_dir.clone().filter(|p| !p.is_dir());
+                // An open dialog given a file starts with that file selected.
+                let select = opts.initial_name.clone().filter(|_| !opts.save);
                 let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
-                (Some(picker), Some((start_dir, None)))
+                (Some(picker), Some((start_dir, select)))
             }
             intent => (None, launch_target(&intent)),
         };
@@ -709,6 +713,13 @@ impl Workspace {
         if let Some(err) = ws.config_error.clone() {
             ws.show_toast(err, ToastKind::Error, cx);
         }
+        if let Some(dir) = missing_picker_dir {
+            ws.show_toast(
+                format!("{} is not a folder; showing Home", dir.display()),
+                ToastKind::Error,
+                cx,
+            );
+        }
         ws.focus_initial_target(window, cx);
         ws
     }
@@ -723,7 +734,6 @@ impl Workspace {
             .initial_dir
             .clone()
             .filter(|p| p.is_dir())
-            .or_else(dirs::home_dir)
             .map(Location::local)
             .unwrap_or_else(Location::home);
         let mut picker = FilePickerState {
