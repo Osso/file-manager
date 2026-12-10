@@ -452,10 +452,13 @@ fn move_entry(
         }
         Err(_) => {}
     }
-    // Recorded once the source is gone: until then this is a copy, not a move.
+    // Recorded once the source is gone: until then this is a copy, not a move. A folder that
+    // keeps a left-out socket, FIFO or device is still there, so undo could not move it back.
     copy_entry(state, src, dest, &mut Vec::new())?;
     remove_source_after_move(src)?;
-    written.push((src.to_path_buf(), dest.to_path_buf()));
+    if fs::symlink_metadata(src).is_err() {
+        written.push((src.to_path_buf(), dest.to_path_buf()));
+    }
     Ok(())
 }
 
@@ -704,10 +707,10 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
     Ok(())
 }
 
-/// A hidden sibling of `dst` that a copy is written to before it replaces `dst`.
+/// A hidden sibling of `dst` that a copy is written to before it replaces `dst`. It does not
+/// repeat the name, so it fits wherever a 255-byte name does.
 fn partial_path(dst: &Path) -> PathBuf {
-    let name = dst.file_name().unwrap_or_default().to_string_lossy();
-    dst.with_file_name(format!(".{name}.{}.part", Uuid::new_v4().simple()))
+    dst.with_file_name(format!(".file-manager-{}.part", Uuid::new_v4().simple()))
 }
 
 /// Gives the copy the source's permission bits (an executable stays executable). A filesystem
@@ -974,6 +977,24 @@ mod tests {
         assert_eq!(fs::read(dst.join("y")).unwrap(), b"y");
         assert!(src.join("x/inner.txt").exists() && src.join("sub/z").exists());
         assert_eq!(snapshot.files_done, snapshot.files_total);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_file_with_the_longest_allowed_name_is_copied() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_long_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let name = "n".repeat(255);
+        fs::write(src.join(&name), b"long").unwrap();
+
+        let (snapshot, _) = run_to_finish(TransferKind::Copy, vec![src.join(&name)], dst.clone());
+
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(fs::read(dst.join(&name)).unwrap(), b"long");
         fs::remove_dir_all(&root).unwrap();
     }
 

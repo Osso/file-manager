@@ -189,7 +189,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
     let prefix = normalize_archive_inner(inner_path);
     let folder_exists = prefix.is_empty()
         || all.iter().any(|entry| {
-            entry.inner_path == prefix
+            (entry.inner_path == prefix && entry.kind == EntryKind::Dir)
                 || entry
                     .inner_path
                     .strip_prefix(&prefix)
@@ -1009,12 +1009,15 @@ fn read_link_body(reader: &mut dyn Read, rel_out: &str) -> Result<PathBuf, Strin
 }
 
 /// A hidden sibling of `target` that an extracted item is made at before it replaces `target`.
+/// It does not repeat the name, so it fits wherever a 255-byte name does.
 fn partial_sibling(target: &Path) -> PathBuf {
-    let name = target.file_name().unwrap_or_default().to_string_lossy();
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    target.with_file_name(format!(".{name}.{}-{unique}.part", std::process::id()))
+    target.with_file_name(format!(
+        ".file-manager-{}-{unique}.part",
+        std::process::id()
+    ))
 }
 
 /// Opens a 7z archive with the cached password for it, if any.
@@ -1280,6 +1283,31 @@ mod tests {
             list_archive_dir(&zip_path, "src/su").is_err(),
             "a name prefix is not a folder"
         );
+        assert!(
+            list_archive_dir(&zip_path, "src/sub/a.txt").is_err(),
+            "a file is not a folder"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_file_with_the_longest_allowed_name_is_extracted() {
+        let root = std::env::temp_dir().join(format!("file_manager_long_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let name = "n".repeat(255);
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer
+            .start_file(name.as_str(), SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"long").unwrap();
+        let zip_path = root.join("long.zip");
+        std::fs::write(&zip_path, writer.finish().unwrap().into_inner()).unwrap();
+
+        let out = root.join("out");
+        extract_archive_entries(&zip_path, &[], &out, &mut no_clash).unwrap();
+
+        assert_eq!(std::fs::read(out.join(&name)).unwrap(), b"long");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
