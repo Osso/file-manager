@@ -274,8 +274,12 @@ mod linux {
 
         #[test]
         fn parses_only_local_file_uris() {
-            let text = "# list\r\nfile:///tmp/a%20b\r\nfile://localhost/tmp/%C3%A9%25%23%3F.txt\r\nhttps://example.org/no\r\nfile://remote/no\r\nfile:///tmp/%zz\r\nfile:///tmp/%00\r\n";
-            let expected = vec![PathBuf::from("/tmp/a b"), PathBuf::from("/tmp/é%#?.txt")];
+            let text = "# list\r\nfile:///tmp/a%20b\r\nfile://localhost/tmp/%C3%A9%25%23%3F.txt\r\nfile:/tmp/java%20style\r\nfile:tmp/relative\r\nhttps://example.org/no\r\nfile://remote/no\r\nfile:///tmp/%zz\r\nfile:///tmp/%00\r\n";
+            let expected = vec![
+                PathBuf::from("/tmp/a b"),
+                PathBuf::from("/tmp/é%#?.txt"),
+                PathBuf::from("/tmp/java style"),
+            ];
             assert_eq!(
                 parse_uri_list(text, false),
                 Some(ClipboardFiles {

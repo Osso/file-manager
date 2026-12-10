@@ -546,8 +546,8 @@ impl Workspace {
             self.undo_history.push(undo);
         }
         if kind == TransferKind::Move {
-            // Only what actually moved stops being cut: skipped, failed or cancelled items are
-            // still on the clipboard, and an unrelated drag-and-drop move leaves the cut alone.
+            // Only what actually moved stops being drawn as cut (the system clipboard was emptied
+            // at paste); an unrelated drag-and-drop move leaves the cut marks alone.
             self.cut_paths
                 .retain(|path| path.symlink_metadata().is_ok());
         }

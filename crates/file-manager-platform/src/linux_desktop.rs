@@ -627,15 +627,19 @@ pub(crate) fn file_uri(path: &Path) -> String {
     format!("file://{encoded}")
 }
 
-/// The local path a `file://` URI names (`file:///…` or `file://localhost/…`), or `None` for
-/// another scheme or host, a query or fragment, a bad `%` escape or a NUL byte. Inverse of
-/// [`file_uri`]; the bytes are kept as they are, so non-UTF-8 names survive.
+/// The local path a file URI names (`file:///…`, `file://localhost/…`, or `file:/…` without an
+/// authority, as RFC 8089 allows and Java writes), or `None` for another scheme or host, a query
+/// or fragment, a bad `%` escape or a NUL byte. Inverse of [`file_uri`]; the bytes are kept as
+/// they are, so non-UTF-8 names survive.
 pub(crate) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
-    let (scheme, rest) = uri.split_once("://")?;
+    let (scheme, rest) = uri.split_once(':')?;
     if !scheme.eq_ignore_ascii_case("file") {
         return None;
     }
-    let (host, path) = rest.split_once('/')?;
+    let (host, path) = match rest.strip_prefix("//") {
+        Some(authority_and_path) => authority_and_path.split_once('/')?,
+        None => ("", rest.strip_prefix('/')?),
+    };
     if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
         return None;
     }

@@ -448,7 +448,8 @@ pub(super) fn group_paths_into_new_folder(
     let folder = file_manager_vfs::create_folder(parent, folder_name)?;
     let pairs: Vec<(PathBuf, PathBuf)> = sources
         .iter()
-        .filter(|src| **src != folder && src.exists())
+        // A link that points nowhere is moved too.
+        .filter(|src| **src != folder && src.symlink_metadata().is_ok())
         .filter_map(|src| Some((src.clone(), folder.join(src.file_name()?))))
         .collect();
     let moved = if pairs.is_empty() {
