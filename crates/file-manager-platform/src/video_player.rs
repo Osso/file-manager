@@ -62,8 +62,9 @@ pub enum VideoNotify {
     FrameReady,
     StatusChanged(VideoPlaybackStatus),
     Error(String),
-    /// The sound could not play; the video goes on without it.
-    AudioError(String),
+    /// A problem that does not stop playback: the sound could not play, or a frame could not
+    /// be decoded.
+    Problem(String),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -363,10 +364,9 @@ fn decode_single_frame(
 
     let expected = (out_w as usize) * (out_h as usize) * 4;
     if !out.status.success() || out.stdout.len() < expected {
-        return Err(format!(
-            "ffmpeg could not decode a frame: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let cause = stderr.lines().next().unwrap_or_default().trim();
+        return Err(format!("ffmpeg could not decode a frame: {cause}"));
     }
     let mut buf = out.stdout;
     buf.truncate(expected);
@@ -683,6 +683,25 @@ fn receive_commands(
     Ok(Some(needs_seek_frame))
 }
 
+/// Shows the frame at the current position; a frame ffmpeg cannot decode is reported and
+/// `false` returned.
+fn show_frame_at_position(
+    pb: &Playback,
+    push_frame: &impl Fn(VideoFrameSnapshot),
+    on_notify: &impl Fn(VideoNotify),
+) -> bool {
+    match pb.decode_frame_at_position() {
+        Ok(bgra) => {
+            push_frame(pb.snapshot(bgra));
+            true
+        }
+        Err(err) => {
+            on_notify(VideoNotify::Problem(err));
+            false
+        }
+    }
+}
+
 /// Restarts the sound when its restart is due, and reports a sound that failed.
 fn tend_audio(pb: &mut Playback, on_notify: &impl Fn(VideoNotify)) {
     if pb
@@ -692,7 +711,7 @@ fn tend_audio(pb: &mut Playback, on_notify: &impl Fn(VideoNotify)) {
         pb.restart_audio();
     }
     if let Some(err) = pb.take_audio_failure() {
-        on_notify(VideoNotify::AudioError(err));
+        on_notify(VideoNotify::Problem(err));
     }
 }
 
@@ -739,9 +758,8 @@ fn run_video_loop(
 
     // Poster frame.
     pb.position_secs = if pb.duration_secs > 1.5 { 0.5 } else { 0.0 };
-    match pb.decode_frame_at_position() {
-        Ok(poster) => push_frame(pb.snapshot(poster)),
-        Err(_) => pb.position_secs = 0.0,
+    if !show_frame_at_position(&pb, &push_frame, on_notify) {
+        pb.position_secs = 0.0;
     }
     on_notify(VideoNotify::Ready);
 
@@ -751,8 +769,8 @@ fn run_video_loop(
             break;
         };
 
-        if needs_seek_frame && let Ok(bgra) = pb.decode_frame_at_position() {
-            push_frame(pb.snapshot(bgra));
+        if needs_seek_frame {
+            show_frame_at_position(&pb, &push_frame, on_notify);
         }
         tend_audio(&mut pb, on_notify);
         if pb.playing && Instant::now() >= pb.next_frame_due {
@@ -883,6 +901,49 @@ mod tests {
         assert!(pb.finish_stream().is_err());
         assert!(!pb.playing);
         assert!(pb.stream.is_none() && pb.audio.is_none());
+    }
+
+    /// A file whose header reads but whose frames do not: the poster and a seek each report
+    /// the decode failure instead of leaving the preview blank or stale without a word.
+    #[test]
+    fn frames_that_cannot_be_decoded_are_reported() {
+        let dir = std::env::temp_dir().join(format!("fm-video-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let whole = dir.join("whole.mp4");
+        let status = Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .args([
+                "testsrc=duration=3:size=160x120:rate=25",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .args(["-movflags", "+faststart"])
+            .arg(&whole)
+            .status()
+            .expect("ffmpeg runs");
+        assert!(status.success());
+        // The index sits at the start (faststart); the cut keeps it and loses the frames.
+        let cut = dir.join("cut.mp4");
+        std::fs::write(&cut, &std::fs::read(&whole).unwrap()[..3000]).unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let handle = spawn_video_player(cut, VideoStartOptions::default(), move |notify| {
+            let _ = tx.send(notify);
+        })
+        .unwrap();
+        let next_problem = |until: &dyn Fn(&VideoNotify) -> bool| loop {
+            match rx.recv_timeout(Duration::from_secs(20)).expect("a notice") {
+                VideoNotify::Problem(err) => return Some(err),
+                other if until(&other) => return None,
+                _ => {}
+            }
+        };
+        let poster = next_problem(&|n| matches!(n, VideoNotify::Ready));
+        assert!(poster.is_some_and(|err| err.starts_with("ffmpeg could not decode a frame: ")));
+        handle.seek(1.0);
+        assert!(next_problem(&|_| false).is_some());
+        drop(handle);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -475,7 +475,7 @@ impl Workspace {
                 video.playing = false;
                 cx.notify();
             }
-            VideoNotify::AudioError(err) => self.show_toast(err, ToastKind::Error, cx),
+            VideoNotify::Problem(err) => self.show_toast(err, ToastKind::Error, cx),
         }
     }
 
