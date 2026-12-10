@@ -72,8 +72,15 @@ impl Workspace {
         force_copy: bool,
         cx: &mut Context<Self>,
     ) {
-        if sources.is_empty() || !dest_dir.is_dir() {
+        if sources.is_empty() {
             return;
+        }
+        if !dest_dir.is_dir() {
+            let message = format!(
+                "Nothing was moved or copied: \"{}\" is no longer a folder.",
+                dest_dir.display()
+            );
+            return self.show_toast(message, ToastKind::Error, cx);
         }
         let groups = if force_copy {
             vec![(TransferKind::Copy, sources)]
