@@ -41,7 +41,7 @@ impl Workspace {
                 self.discovered_scripts = discovered_scripts;
                 cx.notify();
             }
-            BgEvent::StartupVolumesReady(volumes, locked_luks) => {
+            BgEvent::VolumesListed(volumes, locked_luks) => {
                 self.volumes = volumes;
                 self.locked_luks_volumes = locked_luks;
                 cx.notify();
@@ -265,7 +265,6 @@ impl Workspace {
     ) {
         match result {
             Ok(path) => {
-                self.refresh_volumes_async();
                 self.show_toast(
                     format!("Unlocked and mounted {}", path.display()),
                     ToastKind::Success,

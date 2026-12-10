@@ -33,6 +33,44 @@ pub fn is_mount_root(path: &Path) -> std::io::Result<bool> {
     Ok(stx.stx_attributes & mount_root != 0)
 }
 
+/// Wakes when a drive is mounted or unmounted. The kernel marks `/proc/self/mounts` with
+/// `POLLPRI` at each change of the mount table.
+pub struct MountWatcher {
+    mounts: std::fs::File,
+}
+
+impl MountWatcher {
+    pub fn open() -> std::io::Result<Self> {
+        Ok(Self {
+            mounts: std::fs::File::open("/proc/self/mounts")?,
+        })
+    }
+
+    /// Waits up to `timeout` for a mount table change; `Ok(true)` when there was one.
+    pub fn wait(&self, timeout: std::time::Duration) -> std::io::Result<bool> {
+        use std::os::fd::AsRawFd as _;
+        let mut fd = libc::pollfd {
+            fd: self.mounts.as_raw_fd(),
+            events: libc::POLLPRI,
+            revents: 0,
+        };
+        let timeout_ms = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
+        // SAFETY: one valid pollfd, owned by this frame.
+        match unsafe { libc::poll(&mut fd, 1, timeout_ms) } {
+            -1 => {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    Ok(false)
+                } else {
+                    Err(err)
+                }
+            }
+            0 => Ok(false),
+            _ => Ok(fd.revents & libc::POLLPRI != 0),
+        }
+    }
+}
+
 /// Returns the list of standard user Quick Access folders available on this machine.
 pub fn list_known_folders() -> Vec<KnownFolder> {
     let candidates: [(KnownFolderKind, &str, Option<PathBuf>); 6] = [
@@ -586,6 +624,43 @@ fn lock_luks(device: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// A mount made in a private namespace (`unshare -rm`) wakes the watcher there.
+    #[test]
+    fn the_mount_watcher_wakes_on_a_mount() {
+        if std::env::var_os("FM_MOUNT_WATCH_CHILD").is_some() {
+            let watcher = MountWatcher::open().unwrap();
+            let quiet = watcher.wait(std::time::Duration::from_millis(50)).unwrap();
+            let dir = std::env::temp_dir().join(format!("fm-mount-watch-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mounted = std::process::Command::new("mount")
+                .args(["-t", "tmpfs", "none"])
+                .arg(&dir)
+                .status()
+                .unwrap();
+            let woke = watcher.wait(std::time::Duration::from_secs(5)).unwrap();
+            let unmounted = std::process::Command::new("umount")
+                .arg(&dir)
+                .status()
+                .unwrap();
+            std::fs::remove_dir(&dir).unwrap();
+            assert!(!quiet && mounted.success() && unmounted.success());
+            assert!(woke);
+            return;
+        }
+        let status = std::process::Command::new("unshare")
+            .arg("-rm")
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "volumes::tests::the_mount_watcher_wakes_on_a_mount",
+            ])
+            .env("FM_MOUNT_WATCH_CHILD", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
     use super::*;
     use file_manager_core::DriveKind;
 

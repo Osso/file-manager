@@ -3,18 +3,6 @@
 use super::*;
 
 impl Workspace {
-    pub(super) fn refresh_volumes_async(&self) {
-        let tx = self.bg_tx.clone();
-        std::thread::Builder::new()
-            .name("file-manager-vol-refresh".to_string())
-            .spawn(move || {
-                let volumes = list_volumes();
-                let locked_luks = list_locked_luks_volumes();
-                let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
-            })
-            .expect("failed to spawn file-manager-vol-refresh thread");
-    }
-
     /// Saves the session and quits the application.
     pub fn request_app_quit(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
         // Quitting a picker chooses nothing: the caller must see a cancel.

@@ -61,8 +61,8 @@ use file_manager_ops::{
 };
 use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
-    LockedLuksVolume, ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle, VideoStartOptions,
-    clear_clipboard, create_hardlink, create_symlink, delete_permanently_batch,
+    LockedLuksVolume, MountWatcher, ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle,
+    VideoStartOptions, clear_clipboard, create_hardlink, create_symlink, delete_permanently_batch,
     discover_directory_scripts, empty_trash, get_clipboard_files, home_trash_info_dir,
     launch_with_desktop_app, list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes,
     list_open_with_apps, list_trash_items, list_volumes, move_to_trash, open_in_editor, open_item,
@@ -222,7 +222,8 @@ enum BgEvent {
         gtk_bookmarks: Vec<(String, PathBuf)>,
         discovered_scripts: Vec<CustomScript>,
     },
-    StartupVolumesReady(Vec<VolumeInfo>, Vec<LockedLuksVolume>),
+    /// Mounted drives and locked LUKS drives: at startup, then at each mount table change.
+    VolumesListed(Vec<VolumeInfo>, Vec<LockedLuksVolume>),
     OpenWithAppsLoaded {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,
@@ -829,7 +830,8 @@ impl Focusable for Workspace {
 }
 
 /// Lists folders, bookmarks, scripts and volumes off the UI thread so the first frame paints at
-/// once even when network drives or sleeping disks are slow to answer.
+/// once even when network drives or sleeping disks are slow to answer. Then lists the drives
+/// again at each mount or unmount (a LUKS unlock included) while the window is open.
 fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
     std::thread::Builder::new()
         .name("file-manager-startup-probe".to_string())
@@ -839,9 +841,35 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
                 gtk_bookmarks: list_gtk_bookmarks(),
                 discovered_scripts: discover_directory_scripts(&AppSettings::scripts_dir()),
             });
-            let volumes = list_volumes();
-            let locked_luks = list_locked_luks_volumes();
-            let _ = tx.unbounded_send(BgEvent::StartupVolumesReady(volumes, locked_luks));
+            // Opened before the first listing, so a mount in between is not missed.
+            let watcher = MountWatcher::open();
+            let send_volumes = || {
+                let volumes = list_volumes();
+                let locked_luks = list_locked_luks_volumes();
+                tx.unbounded_send(BgEvent::VolumesListed(volumes, locked_luks))
+                    .is_ok()
+            };
+            if !send_volumes() {
+                return;
+            }
+            let watcher = match watcher {
+                Ok(watcher) => watcher,
+                Err(err) => {
+                    eprintln!("Drives mounted later will not show: /proc/self/mounts: {err}");
+                    return;
+                }
+            };
+            // The timeout only notices a closed window.
+            while !tx.is_closed() {
+                match watcher.wait(Duration::from_secs(2)) {
+                    Ok(true) if !send_volumes() => return,
+                    Ok(_) => {}
+                    Err(err) => {
+                        eprintln!("Drives mounted later will not show: {err}");
+                        return;
+                    }
+                }
+            }
         })
         .expect("failed to spawn file-manager-startup-probe thread");
 }
