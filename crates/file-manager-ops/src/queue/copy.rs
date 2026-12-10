@@ -39,7 +39,7 @@ pub(super) fn copy_entry(
         Ok(())
     } else {
         state.left_out.special.push(src.to_path_buf());
-        state.count_skipped(src);
+        state.count_done(src);
         Ok(())
     }
 }

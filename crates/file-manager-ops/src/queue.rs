@@ -271,12 +271,13 @@ impl WorkerState {
     /// round.
     fn leave_type_clash(&mut self, src: &Path, dst: &Path) {
         self.left_out.type_clashes.push(dst.to_path_buf());
-        self.count_skipped(src);
+        self.count_done(src);
     }
 
-    /// Counts a skipped item, with everything inside it, as done.
-    fn count_skipped(&mut self, src: &Path) {
-        let (files, bytes) = estimate_totals(&[src.to_path_buf()]);
+    /// Counts the item at `path` (a skipped one, or one moved by a rename), with everything
+    /// inside it, as done.
+    fn count_done(&mut self, path: &Path) {
+        let (files, bytes) = estimate_totals(&[path.to_path_buf()]);
         self.files_done = self.files_done.saturating_add(files.max(1));
         self.bytes_done = self.bytes_done.saturating_add(bytes);
         self.emit_progress(TransferStatus::Running, false);
@@ -507,14 +508,11 @@ fn move_entry(
     match fs::rename(src, dest) {
         Ok(()) => {
             written.push((src.to_path_buf(), dest.to_path_buf()));
-            let (sub_files, sub_bytes) = estimate_totals(&[dest.to_path_buf()]);
-            state.files_done = state.files_done.saturating_add(sub_files.max(1));
-            state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
             state.current_item = src
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            state.emit_progress(TransferStatus::Running, false);
+            state.count_done(dest);
             return Ok(());
         }
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -666,7 +664,7 @@ fn inspect_source(state: &mut WorkerState, src: &Path) -> Result<Option<fs::Meta
         Ok(meta) => Ok(Some(meta)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             state.left_out.missing.push(src.to_path_buf());
-            state.count_skipped(src);
+            state.count_done(src);
             Ok(None)
         }
         Err(e) => Err(WorkerStop::Failed(format!(
@@ -700,7 +698,7 @@ fn resolve_file_clash(
         // A file or link replaces a file or link in one rename once it is complete.
         ConflictResolution::Overwrite => Ok(Some(target)),
         ConflictResolution::Skip => {
-            state.count_skipped(src);
+            state.count_done(src);
             Ok(None)
         }
         ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(&target))),
