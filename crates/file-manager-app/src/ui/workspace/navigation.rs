@@ -108,7 +108,7 @@ impl Workspace {
         self.tabs.push(TabUiState { model, ui });
         self.active_tab_index = self.tabs.len() - 1;
         self.reload_pane_by_id(tab_id, cx);
-        self.rebind_watcher(tab_id);
+        self.rebind_watcher(tab_id, cx);
         self.save_session(Some(window), cx);
         cx.notify();
     }
@@ -157,7 +157,7 @@ impl Workspace {
             }
             let active_tab_id = self.tabs[self.active_tab_index].model.id;
             self.reload_pane_by_id(active_tab_id, cx);
-            self.rebind_watcher(active_tab_id);
+            self.rebind_watcher(active_tab_id, cx);
         }
     }
 
@@ -167,7 +167,7 @@ impl Workspace {
         };
         if self.deferred_panes.remove(&tab_id) {
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id);
+            self.rebind_watcher(tab_id, cx);
         }
     }
 
@@ -222,7 +222,7 @@ impl Workspace {
 
         if changed {
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id);
+            self.rebind_watcher(tab_id, cx);
             self.save_session(Some(window), cx);
         }
         self.focus_handle.focus(window, cx);
@@ -262,7 +262,7 @@ impl Workspace {
             ui.filter_input
                 .update(cx, |s, cx| s.set_value("", window, cx));
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id);
+            self.rebind_watcher(tab_id, cx);
             self.save_session(Some(window), cx);
             cx.notify();
         }
@@ -281,7 +281,7 @@ impl Workspace {
                 // A refresh is complete: sizes are counted again, and a folder deleted and
                 // made again (or missing when opened) gets its change watch back.
                 self.invalidate_folder_sizes_under(&dir);
-                self.rebind_watcher(tab_id);
+                self.rebind_watcher(tab_id, cx);
                 self.reload_pane_by_id(tab_id, cx);
             }
             _ => self.reload_pane_by_id(tab_id, cx),

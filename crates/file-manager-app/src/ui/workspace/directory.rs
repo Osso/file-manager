@@ -167,7 +167,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn rebind_watcher(&mut self, tab_id: Uuid) {
+    pub(super) fn rebind_watcher(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
         let tx = self.bg_tx.clone();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
@@ -188,7 +188,11 @@ impl Workspace {
             });
         }) {
             Ok(watcher) => ui.watcher = Some(watcher),
-            Err(err) => eprintln!("{err}"),
+            Err(err) => self.show_toast(
+                format!("Changes made outside will not show until F5: {err}"),
+                ToastKind::Error,
+                cx,
+            ),
         }
     }
 }
