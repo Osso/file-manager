@@ -227,7 +227,7 @@ pub fn is_app_instance_running() -> bool {
 pub struct SingleInstanceGuard {
     stop_flag: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    socket_path: Option<PathBuf>,
+    socket_path: PathBuf,
 }
 
 /// What [`start_single_instance_server`] found.
@@ -243,17 +243,35 @@ pub enum ServerStart {
 
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
+        // Under the setup lock: a launch starting now waits, so it cannot bind a new socket at
+        // this path just before this removes it (and then serve where no launch can reach it).
+        let lock = lock_socket_setup(&self.socket_path);
+        if let Err(err) = &lock {
+            eprintln!("Cannot lock the single-instance socket setup: {err}");
+        }
         self.stop_flag.store(true, Ordering::Release);
-        if let Some(path) = self.socket_path.take() {
-            let _ = std::os::unix::net::UnixStream::connect(&path);
-            if let Some(handle) = self.thread.take() {
-                let _ = handle.join();
-            }
-            let _ = std::fs::remove_file(path);
-        } else if let Some(handle) = self.thread.take() {
-            let _ = handle.join();
+        // Wakes the listener so it sees the stop flag.
+        let _wake = std::os::unix::net::UnixStream::connect(&self.socket_path);
+        if let Some(handle) = self.thread.take()
+            && handle.join().is_err()
+        {
+            eprintln!("The single-instance listener thread panicked");
+        }
+        if let Err(err) = std::fs::remove_file(&self.socket_path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("Cannot remove {}: {err}", self.socket_path.display());
         }
     }
+}
+
+/// Locks `<socket name>.lock` beside `sock_path` until the returned file closes. Setting the
+/// socket up and removing it run under this lock, so no launch sees a socket half made or
+/// half gone.
+fn lock_socket_setup(sock_path: &Path) -> std::io::Result<std::fs::File> {
+    let file = std::fs::File::create(sock_path.with_extension("lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 /// Starts listening on the single-instance Unix socket so external folder launches open tabs
@@ -274,16 +292,12 @@ fn start_server_at(
 
     // Held until the socket listens: a launch starting at the same moment otherwise sees a
     // socket bound but not yet listening, and takes it for a stale one or for none.
-    let lock_path = sock_path.with_extension("lock");
-    let _setup_lock = match std::fs::File::create(&lock_path).and_then(|file| {
-        file.lock()?;
-        Ok(file)
-    }) {
+    let _setup_lock = match lock_socket_setup(&sock_path) {
         Ok(file) => file,
         Err(err) => {
             eprintln!(
-                "Cannot lock {}, later launches open new windows: {err}",
-                lock_path.display()
+                "Cannot lock the single-instance socket setup, later launches open new \
+                 windows: {err}"
             );
             return ServerStart::Unavailable;
         }
@@ -343,7 +357,7 @@ fn start_server_at(
     ServerStart::Serving(SingleInstanceGuard {
         stop_flag,
         thread: Some(thread),
-        socket_path: Some(sock_path),
+        socket_path: sock_path,
     })
 }
 
@@ -490,6 +504,45 @@ mod tests {
             drop(starts);
             assert!(!sock.exists());
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A server that shuts down while a new launch starts never removes the new launch's
+    /// socket: the new server stays reachable.
+    #[test]
+    fn a_server_shutting_down_leaves_the_next_servers_socket() {
+        let dir = std::env::temp_dir().join(format!("fm-sock-handover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("fm.sock");
+        let ServerStart::Serving(mut old) = start_server_at(sock.clone(), |_| {}) else {
+            panic!("the first server must serve");
+        };
+        for _ in 0..30 {
+            let barrier = Arc::new(std::sync::Barrier::new(2));
+            let closing = {
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    drop(old);
+                })
+            };
+            barrier.wait();
+            let next = loop {
+                match start_server_at(sock.clone(), |_| {}) {
+                    ServerStart::Serving(guard) => break guard,
+                    ServerStart::OtherInstance => thread::yield_now(),
+                    ServerStart::Unavailable => panic!("the socket must stay usable"),
+                }
+            };
+            closing.join().unwrap();
+            assert!(
+                std::os::unix::net::UnixStream::connect(&sock).is_ok(),
+                "the new server must be reachable"
+            );
+            old = next;
+        }
+        drop(old);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
