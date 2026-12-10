@@ -4,8 +4,7 @@ use super::*;
 
 impl Workspace {
     pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.settings.pin_folder(path) {
-            self.save_settings(cx);
+        if self.settings.pin_folder(path) && self.save_settings(cx) {
             self.show_toast("Pinned folder to sidebar", ToastKind::Success, cx);
         }
     }

@@ -32,9 +32,14 @@ impl Workspace {
     }
 
     /// Writes `config.toml`; a failure is shown as an error toast instead of being dropped.
-    pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) {
-        if let Err(err) = self.settings.save() {
-            self.show_toast(err, ToastKind::Error, cx);
+    /// Returns whether the file was written.
+    pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.settings.save() {
+            Ok(()) => true,
+            Err(err) => {
+                self.show_toast(err, ToastKind::Error, cx);
+                false
+            }
         }
     }
 
