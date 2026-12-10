@@ -1048,6 +1048,47 @@ fn mimeapps_files(
 
 /// Lists Linux `.desktop` applications capable of opening `path`, ordered by `mimeapps.list`
 /// defaults and MIME matches first. Returns an empty list on non-Linux platforms.
+/// Every app in `app_dirs` and the Flatpak export folders, each with the index of the folder
+/// it was found in; the first folder holding an id wins.
+fn installed_apps(app_dirs: Vec<PathBuf>) -> Vec<(usize, DesktopAppEntry)> {
+    // Flatpak's profile script adds its exports to XDG_DATA_DIRS; a session started without
+    // it still finds the installed apps.
+    let mut search_dirs = app_dirs;
+    if let Some(data_dir) = dirs::data_dir() {
+        search_dirs.push(data_dir.join("flatpak/exports/share/applications"));
+    }
+    search_dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
+
+    let mut by_id: HashMap<String, (usize, DesktopAppEntry)> = HashMap::new();
+    for (level, dir) in search_dirs.into_iter().enumerate() {
+        let Ok(read_dir) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry_path in read_dir.flatten().map(|entry| entry.path()) {
+            let Some(id) = desktop_file_id(&entry_path) else {
+                continue;
+            };
+            if by_id.contains_key(&id) {
+                continue;
+            }
+            if let Ok(content) = std::fs::read_to_string(&entry_path)
+                && let Some(app) = parse_desktop_entry(&id, &entry_path, &content)
+            {
+                by_id.insert(id, (level, app));
+            }
+        }
+    }
+    by_id.into_values().collect()
+}
+
+/// The desktop id (file name) of a `.desktop` file; `None` for other files.
+fn desktop_file_id(path: &Path) -> Option<String> {
+    if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+        return None;
+    }
+    Some(path.file_name()?.to_str()?.to_string())
+}
+
 pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     let mime = mime_type_for_path(path);
     let mime = mime.as_str();
@@ -1068,44 +1109,7 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
         mime,
     );
 
-    // Flatpak's profile script adds its exports to XDG_DATA_DIRS; a session started without
-    // it still finds the installed apps.
-    let mut search_dirs = app_dirs;
-    if let Some(data_dir) = dirs::data_dir() {
-        search_dirs.push(data_dir.join("flatpak/exports/share/applications"));
-    }
-    search_dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
-
-    // Each app with the index of the folder it was found in.
-    let mut by_id: HashMap<String, (usize, DesktopAppEntry)> = HashMap::new();
-    for (level, dir) in search_dirs.into_iter().enumerate() {
-        let Ok(read_dir) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in read_dir.flatten() {
-            let entry_path = entry.path();
-            if entry_path.extension().and_then(|e| e.to_str()) != Some("desktop") {
-                continue;
-            }
-            let Some(id) = entry_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map(|s| s.to_string())
-            else {
-                continue;
-            };
-            if by_id.contains_key(&id) {
-                continue;
-            }
-            if let Ok(content) = std::fs::read_to_string(&entry_path)
-                && let Some(app) = parse_desktop_entry(&id, &entry_path, &content)
-            {
-                by_id.insert(id, (level, app));
-            }
-        }
-    }
-
-    let mut apps: Vec<(usize, DesktopAppEntry)> = by_id.into_values().collect();
+    let mut apps = installed_apps(app_dirs);
     apps.sort_by_cached_key(|(level, app)| {
         let lists_type = app.mime_types.iter().any(|m| m == mime);
         let lists_family = app.mime_types.iter().any(|m| {
