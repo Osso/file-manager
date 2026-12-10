@@ -20,7 +20,7 @@ impl Workspace {
             ..
         } = config_load;
         set_linux_icon_theme(&settings.icon_theme);
-        let (bg_tx, mut bg_rx) = unbounded::<BgEvent>();
+        let (bg_tx, bg_rx) = unbounded::<BgEvent>();
 
         spawn_startup_probe(bg_tx.clone());
 
@@ -124,42 +124,8 @@ impl Workspace {
             bg_tx,
         };
 
-        cx.spawn_in(window, async move |weak, cx| {
-            while let Some(event) = bg_rx.next().await {
-                let alive = weak.update_in(cx, |this, window, cx| {
-                    this.handle_bg_event(event, window, cx);
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-
-        let opened_from_session = initial_session.is_some();
-        let restored = if ws.settings.restore_tabs_on_startup
-            && let Some(session) = initial_session
-            && !session.tabs.is_empty()
-        {
-            ws.restore_tabs_from_session(session, window, cx);
-            true
-        } else {
-            false
-        };
-
-        if let Some((loc, pending_select)) = explicit_launch {
-            ws.open_tab_with_selection(loc, pending_select, window, cx);
-        } else if !restored {
-            ws.open_tab_with_selection(Location::home(), None, window, cx);
-        }
-        if opened_from_session {
-            // Into the shared session at once, so this window is kept even if another closes
-            // first; the file is written once every saved window is open.
-            ws.record_session_snapshot(cx);
-            if let Err(err) = end_window_restore(cx) {
-                ws.show_toast(err, ToastKind::Error, cx);
-            }
-        }
+        forward_bg_events(bg_rx, window, cx);
+        ws.open_initial_tabs(explicit_launch, initial_session, window, cx);
 
         if let Some(err) = ws.config_error.clone() {
             ws.show_toast(err, ToastKind::Error, cx);
@@ -173,6 +139,42 @@ impl Workspace {
         }
         ws.focus_initial_target(window, cx);
         ws
+    }
+
+    /// Opens the first tabs: the saved session's tabs when restoring is on, then the launch
+    /// target (a picker's folder, a path given on the command line), else Home when nothing was
+    /// restored. A window from a saved session joins the shared session at once.
+    fn open_initial_tabs(
+        &mut self,
+        explicit_launch: Option<(Location, Option<String>)>,
+        initial_session: Option<SavedWindow>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opened_from_session = initial_session.is_some();
+        let restored = if self.settings.restore_tabs_on_startup
+            && let Some(session) = initial_session
+            && !session.tabs.is_empty()
+        {
+            self.restore_tabs_from_session(session, window, cx);
+            true
+        } else {
+            false
+        };
+
+        if let Some((loc, pending_select)) = explicit_launch {
+            self.open_tab_with_selection(loc, pending_select, window, cx);
+        } else if !restored {
+            self.open_tab_with_selection(Location::home(), None, window, cx);
+        }
+        if opened_from_session {
+            // Into the shared session at once, so this window is kept even if another closes
+            // first; the file is written once every saved window is open.
+            self.record_session_snapshot(cx);
+            if let Err(err) = end_window_restore(cx) {
+                self.show_toast(err, ToastKind::Error, cx);
+            }
+        }
     }
 
     /// Picker state for `--file-picker` / `--save-picker` runs and the folder to start in.
@@ -264,6 +266,25 @@ impl Workspace {
         let (location, select) = launch_target(&intent).unwrap_or((Location::home(), None));
         self.show_location(location, select, window, cx);
     }
+}
+
+/// Handles each background result on the UI thread, until the window closes.
+fn forward_bg_events(
+    mut bg_rx: futures_channel::mpsc::UnboundedReceiver<BgEvent>,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    cx.spawn_in(window, async move |weak, cx| {
+        while let Some(event) = bg_rx.next().await {
+            let alive = weak.update_in(cx, |this, window, cx| {
+                this.handle_bg_event(event, window, cx);
+            });
+            if alive.is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 /// Lists folders, bookmarks, scripts and volumes off the UI thread so the first frame paints at
