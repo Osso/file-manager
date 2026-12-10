@@ -99,6 +99,11 @@ fn render_compact_rows(
             let selected = model.selection.contains(vis_idx);
             let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
             let size: SharedString = format_entry_size(&entry, unit).unwrap_or_default().into();
+            let drop_dir = entry
+                .location
+                .as_local_path()
+                .filter(|_| entry.is_dir())
+                .map(|path| path.to_path_buf());
 
             let row = h_flex()
                 .id(("cmp-row", vis_idx))
@@ -116,6 +121,14 @@ fn render_compact_rows(
                 })
                 .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
                 .map(|el| entry_drag_source(el, ws, &entry, p))
+                .when_some(drop_dir, |el, dir| {
+                    folder_drop_target(
+                        el,
+                        dir,
+                        move |style| style.bg(soft_tint(p.accent_primary, 0.22)),
+                        cx,
+                    )
+                })
                 .map(|el| entry_click_handlers(el, vis_idx, cx))
                 .child(render_compact_entry_name(ws, &entry, sys_icon))
                 .when(!narrow, |el| {
