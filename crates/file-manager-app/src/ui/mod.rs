@@ -23,16 +23,21 @@ pub fn step_wrapping<T: Copy + PartialEq>(all: &[T], current: T, delta: isize) -
     all[next as usize]
 }
 
-/// The list row ↑ / ↓ / Home / End moves to from `current` in a list of `len` rows, or `None`
+/// Rows PageUp / PageDown move in keyboard lists.
+pub const PAGE_STEP: usize = 15;
+
+/// The list row ↑ / ↓ / Home / End / PageUp / PageDown moves to from `current` in a list of `len` rows, or `None`
 /// for an empty list or another key. With no current row every key lands on the first row.
 pub fn stepped_row(current: Option<usize>, len: usize, key: &str) -> Option<usize> {
     let last = len.checked_sub(1)?;
     let Some(current) = current else {
-        return matches!(key, "up" | "down" | "home" | "end").then_some(0);
+        return matches!(key, "up" | "down" | "home" | "end" | "pageup" | "pagedown").then_some(0);
     };
     match key {
         "up" => Some(current.saturating_sub(1)),
         "down" => Some((current + 1).min(last)),
+        "pageup" => Some(current.saturating_sub(PAGE_STEP)),
+        "pagedown" => Some(current.saturating_add(PAGE_STEP).min(last)),
         "home" => Some(0),
         "end" => Some(last),
         _ => None,
@@ -52,6 +57,9 @@ mod tests {
         assert_eq!(stepped_row(None, 3, "end"), Some(0));
         assert_eq!(stepped_row(Some(0), 0, "down"), None);
         assert_eq!(stepped_row(Some(0), 3, "x"), None);
+        assert_eq!(stepped_row(Some(20), 100, "pageup"), Some(5));
+        assert_eq!(stepped_row(Some(3), 100, "pageup"), Some(0));
+        assert_eq!(stepped_row(Some(90), 100, "pagedown"), Some(99));
     }
 
     #[test]

@@ -8,7 +8,7 @@ impl Workspace {
     /// ↑ / ↓ / Home / End move through the active tab's list; in the tree → expands or steps
     /// into a folder and ← collapses or steps out; Enter acts like a double-click (Extensions:
     /// filter by that extension); Backspace zooms the treemap out; Ctrl+PageUp / Ctrl+PageDown
-    /// switch tabs; `/` focuses the filter.
+    /// switch tabs; `/` focuses the filter (Shift too, for layouts where `/` needs it).
     pub(super) fn handle_disk_analyzer_key(
         &mut self,
         ev: &KeyDownEvent,
@@ -17,7 +17,15 @@ impl Workspace {
     ) {
         let mods = ev.keystroke.modifiers;
         let key = ev.keystroke.key.as_str();
-        if mods.alt || mods.platform || mods.shift {
+        if mods.alt || mods.platform {
+            return;
+        }
+        if key == "/" && !mods.control {
+            let input = self.disk_analyzer.filter_input.clone();
+            input.update(cx, |s, cx| s.focus(window, cx));
+            return;
+        }
+        if mods.shift {
             return;
         }
         if mods.control {
@@ -32,15 +40,15 @@ impl Workspace {
         }
         let tab = self.disk_analyzer.active_tab;
         match key {
-            "/" => {
-                let input = self.disk_analyzer.filter_input.clone();
-                input.update(cx, |s, cx| s.focus(window, cx));
-            }
             "backspace" => self.disk_treemap_zoom_up(cx),
-            "up" | "down" | "home" | "end" if tab == DiskAnalyzerTab::Extensions => {
+            "up" | "down" | "home" | "end" | "pageup" | "pagedown"
+                if tab == DiskAnalyzerTab::Extensions =>
+            {
                 self.step_disk_ext_cursor(key, cx);
             }
-            "up" | "down" | "home" | "end" => self.step_disk_selection(key, cx),
+            "up" | "down" | "home" | "end" | "pageup" | "pagedown" => {
+                self.step_disk_selection(key, cx);
+            }
             "right" if tab == DiskAnalyzerTab::Tree => self.expand_or_enter_disk_node(cx),
             "left" if tab == DiskAnalyzerTab::Tree => self.collapse_or_leave_disk_node(cx),
             "enter" if tab == DiskAnalyzerTab::Extensions => {

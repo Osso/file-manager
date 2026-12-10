@@ -217,8 +217,8 @@ impl Workspace {
                 self.pdf_step_page(delta, cx);
             }
         } else {
-            const PAGE_STEP: isize = 15;
-            self.move_keyboard_cursor((delta as isize) * PAGE_STEP, extend, cx);
+            let page = crate::ui::PAGE_STEP as isize;
+            self.move_keyboard_cursor((delta as isize) * page, extend, cx);
         }
     }
 
