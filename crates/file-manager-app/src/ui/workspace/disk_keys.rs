@@ -8,7 +8,7 @@ impl Workspace {
     /// ↑ / ↓ / Home / End move through the active tab's list; in the tree → expands or steps
     /// into a folder and ← collapses or steps out; Enter acts like a double-click (Extensions:
     /// filter by that extension); Backspace zooms the treemap out; Ctrl+PageUp / Ctrl+PageDown
-    /// switch tabs; `/` focuses the filter (Shift too, for layouts where `/` needs it).
+    /// switch tabs, and so do ← / → outside the tree; `/` focuses the filter (Shift too, for layouts where `/` needs it).
     pub(super) fn handle_disk_analyzer_key(
         &mut self,
         ev: &KeyDownEvent,
@@ -51,6 +51,11 @@ impl Workspace {
             }
             "right" if tab == DiskAnalyzerTab::Tree => self.expand_or_enter_disk_node(cx),
             "left" if tab == DiskAnalyzerTab::Tree => self.collapse_or_leave_disk_node(cx),
+            "left" | "right" => {
+                let delta = if key == "left" { -1 } else { 1 };
+                let next = step_wrapping(DiskAnalyzerTab::ALL, tab, delta);
+                self.set_disk_analyzer_tab(next, cx);
+            }
             "enter" if tab == DiskAnalyzerTab::Extensions => self.filter_by_ext_under_cursor(cx),
             "enter" => {
                 if let Some(id) = self.disk_analyzer.selected_node {

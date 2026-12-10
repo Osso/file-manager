@@ -34,7 +34,9 @@ pub(super) fn render_treemap_pane(
         .filter(|&hid| hid != treemap_root);
     let hover_from_list = da.treemap_hovered.is_none() && active_hover.is_some();
 
-    let hover_info = treemap_hover_info(&tree, treemap_root, active_hover, unit);
+    // With nothing hovered the header names the selected item, so keyboard selection shows it.
+    let named_node = active_hover.or(da.selected_node.filter(|&id| id != treemap_root));
+    let hover_info = treemap_hover_info(&tree, treemap_root, named_node, unit);
     let header = render_treemap_header(crumbs, treemap_root, can_go_up, hover_info, p, cx);
     let cache_for_canvas = da.treemap_cache.clone();
     let cache_for_paint = da.treemap_cache.clone();
