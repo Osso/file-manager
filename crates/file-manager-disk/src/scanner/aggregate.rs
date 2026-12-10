@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::walk::scan_directory_parallel;
 use super::{DiskScanEvent, DiskScanProgress, scan_io_pool};
-use crate::tree::{DiskTree, NodeFlags, NodeId};
+use crate::tree::{DiskTree, FileNode, NodeFlags, NodeId};
 
 pub(super) fn scan_all_fixed_drives<F>(
     volumes: &[VolumeInfo],
@@ -89,6 +89,7 @@ fn unreadable_drive(root: &Path, label: &str, err: &str) -> DiskTree {
     tree
 }
 
+/// Copies the tree `src` into `dst` as a folder `root_name` under `dst_parent`.
 fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: &DiskTree) {
     let Some(src_root) = src.get(src.root) else {
         return;
@@ -109,27 +110,39 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
             let Some(child) = src.get(child_id) else {
                 continue;
             };
-            // A folder's sizes are summed again from its files.
-            let (logical, allocated) = if child.is_dir() {
-                (0, 0)
-            } else {
-                (child.logical_size, child.allocated_size)
-            };
-            let name = Arc::clone(&child.name);
-            let new_child = dst.add_node(
-                dst_id,
-                name,
-                logical,
-                allocated,
-                child.modified_ts,
-                child.flags,
-            );
-            if let Some(raw) = src.raw_names.get(&child_id) {
-                dst.raw_names.insert(new_child, raw.clone());
-            }
+            let new_child = copy_node(dst, dst_id, src, child_id, child);
             if child.is_dir() {
                 stack.push((child_id, new_child));
             }
         }
     }
+}
+
+/// Adds node `id` of `src` (`node`) under `dst_parent` in `dst`, with its raw name.
+fn copy_node(
+    dst: &mut DiskTree,
+    dst_parent: NodeId,
+    src: &DiskTree,
+    id: NodeId,
+    node: &FileNode,
+) -> NodeId {
+    // A folder's sizes are summed again from its files.
+    let (logical, allocated) = if node.is_dir() {
+        (0, 0)
+    } else {
+        (node.logical_size, node.allocated_size)
+    };
+    let name = Arc::clone(&node.name);
+    let new_id = dst.add_node(
+        dst_parent,
+        name,
+        logical,
+        allocated,
+        node.modified_ts,
+        node.flags,
+    );
+    if let Some(raw) = src.raw_names.get(&id) {
+        dst.raw_names.insert(new_id, raw.clone());
+    }
+    new_id
 }
