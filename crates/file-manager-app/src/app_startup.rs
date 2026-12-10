@@ -23,7 +23,6 @@ use file_manager_platform::{
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::*;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 pub(crate) fn run() {
