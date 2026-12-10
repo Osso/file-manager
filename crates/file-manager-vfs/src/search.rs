@@ -108,20 +108,11 @@ fn parallel_search(
     let total_matches = walker.total_found.load(Ordering::Relaxed);
     let hit_cap_reached = walker.hit_cap_reached.load(Ordering::Relaxed);
     // A poisoned lock only means a walker thread panicked; the matches it holds are whole.
-    let mut ranked = walker
+    let matches = walker
         .matches
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // The path last: the walker threads record matches in no set order.
-    ranked.sort_by(|(ra, a), (rb, b)| {
-        ra.cmp(rb)
-            .then_with(|| a.name.len().cmp(&b.name.len()))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.location.as_local_path().cmp(&b.location.as_local_path()))
-    });
-    ranked.truncate(limit);
-
-    let entries: Vec<FileEntry> = ranked.into_iter().map(|(_, e)| e).collect();
+    let entries = rank_matches(matches, limit);
     let truncated = total_matches > entries.len() || hit_cap_reached;
 
     Ok(SearchOutcome {
@@ -132,6 +123,19 @@ fn parallel_search(
         stopped_early: hit_cap_reached,
         unreadable_dirs: walker.unreadable_dirs.load(Ordering::Relaxed),
     })
+}
+
+/// The best `limit` of `matches` (rank, entry): by rank, then shorter name, then name, then
+/// path. The path last: the walker threads record matches in no set order.
+fn rank_matches(mut matches: Vec<(u8, FileEntry)>, limit: usize) -> Vec<FileEntry> {
+    matches.sort_by(|(ra, a), (rb, b)| {
+        ra.cmp(rb)
+            .then_with(|| a.name.len().cmp(&b.name.len()))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.location.as_local_path().cmp(&b.location.as_local_path()))
+    });
+    matches.truncate(limit);
+    matches.into_iter().map(|(_, e)| e).collect()
 }
 
 /// Shared state of one parallel search walk.
