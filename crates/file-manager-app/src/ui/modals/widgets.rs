@@ -60,6 +60,7 @@ pub(super) fn drag_grip_handle(p: Palette) -> impl IntoElement {
         .child(v_flex().gap(px(2.5)).child(dot()).child(dot()).child(dot()))
 }
 
+/// One choice of a settings row. A button, so Tab reaches it and Enter or Space picks it.
 pub(super) fn choice_pill(
     id: impl Into<gpui_kit::ElementId>,
     label: &'static str,
@@ -68,8 +69,8 @@ pub(super) fn choice_pill(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    div()
-        .id(id)
+    let ring = cx.theme().ring;
+    gpui_kit::base::Button::new(id)
         .px_2p5()
         .py_1()
         .rounded(cx.theme().radius)
@@ -86,6 +87,8 @@ pub(super) fn choice_pill(
             solid(p.border_subtle)
         })
         .text_xs()
+        // Button sets a line height of 1; keep the text default, as the other rows have.
+        .line_height(gpui_kit::phi())
         .font_medium()
         .text_color(if active {
             solid(p.accent_primary)
@@ -99,6 +102,7 @@ pub(super) fn choice_pill(
                 s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
             }
         })
+        .focus_visible(move |s| s.border_color(ring))
         .on_click(on_click)
         .child(label)
 }
