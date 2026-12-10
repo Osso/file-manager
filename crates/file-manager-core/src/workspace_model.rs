@@ -170,21 +170,43 @@ impl SelectionSet {
             self.clear();
             return None;
         }
-        let next = match self.cursor {
+        let next = self.cursor_moved_by(delta, total);
+        self.move_cursor_to(next, extend);
+        Some(next)
+    }
+
+    /// Moves the cursor (and the Shift anchor) by `delta` rows and leaves the selection as it
+    /// is, so Ctrl+Space can toggle items that are not next to each other.
+    pub fn move_focus(&mut self, delta: isize, total: usize) -> Option<usize> {
+        if total == 0 {
+            return None;
+        }
+        let next = self.cursor_moved_by(delta, total);
+        self.focus(next);
+        Some(next)
+    }
+
+    /// Puts the cursor (and the Shift anchor) on `idx` without changing the selection.
+    pub fn focus(&mut self, idx: usize) {
+        self.anchor = Some(idx);
+        self.cursor = Some(idx);
+    }
+
+    /// Selects or unselects the item under the cursor.
+    pub fn toggle_at_cursor(&mut self) -> Option<usize> {
+        let idx = self.cursor?;
+        self.toggle(idx);
+        Some(idx)
+    }
+
+    fn cursor_moved_by(&self, delta: isize, total: usize) -> usize {
+        match self.cursor {
             Some(cur) => cur
                 .saturating_add_signed(delta)
                 .min(total.saturating_sub(1)),
-            None => {
-                if delta >= 0 {
-                    0
-                } else {
-                    total.saturating_sub(1)
-                }
-            }
-        };
-
-        self.move_cursor_to(next, extend);
-        Some(next)
+            None if delta >= 0 => 0,
+            None => total.saturating_sub(1),
+        }
     }
 
     /// Jumps to the first (`to_end = false`) or last (`to_end = true`) item in the list.
@@ -739,6 +761,34 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    #[test]
+    fn focus_moves_leave_the_selection_and_ctrl_space_toggles_the_cursor_item() {
+        let mut sel = SelectionSet::default();
+        sel.select_only(1);
+        assert_eq!(sel.move_focus(2, 5), Some(3));
+        assert_eq!(sel.toggle_at_cursor(), Some(3));
+        assert_eq!(sel.move_focus(1, 5), Some(4));
+        assert_eq!(sel.move_focus(1, 5), Some(4), "stops at the last item");
+        assert_eq!(sel.selected, BTreeSet::from([1, 3]));
+        assert_eq!(sel.toggle_at_cursor(), Some(4));
+        assert_eq!(sel.move_focus(-3, 5), Some(1));
+        assert_eq!(sel.toggle_at_cursor(), Some(1));
+        assert_eq!(sel.selected, BTreeSet::from([3, 4]));
+        // Shift after a focus move extends from the focused item.
+        sel.move_cursor(1, 5, true);
+        assert_eq!(sel.selected, BTreeSet::from([1, 2]));
+
+        let mut empty = SelectionSet::default();
+        assert_eq!(empty.toggle_at_cursor(), None);
+        assert_eq!(empty.move_focus(1, 0), None);
+        assert_eq!(
+            empty.move_focus(-1, 3),
+            Some(2),
+            "no cursor: Up starts at the end"
+        );
+        assert!(empty.selected.is_empty());
+    }
 
     fn file(name: &str) -> FileEntry {
         FileEntry {

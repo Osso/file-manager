@@ -104,6 +104,7 @@ fn render_compact_rows(
             };
             let entry = model.visible_entry(vis_idx)?.clone();
             let selected = model.selection.contains(vis_idx);
+            let is_cursor = model.selection.cursor == Some(vis_idx);
             let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
             let size: SharedString = format_entry_size(&entry, unit).unwrap_or_default().into();
             let drop_dir = entry
@@ -125,6 +126,9 @@ fn render_compact_rows(
                     soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
                 } else {
                     p.row_even_bg()
+                })
+                .when(is_cursor && !selected, |el| {
+                    el.border_1().border_color(solid(p.accent_primary))
                 })
                 .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
                 .map(|el| entry_drag_source(el, ws, &entry, p))

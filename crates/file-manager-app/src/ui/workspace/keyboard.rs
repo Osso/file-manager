@@ -139,8 +139,8 @@ impl Workspace {
         self.blocks_key_while_columns_load(key)
     }
 
-    /// Ctrl+Home/End, Ctrl+Shift+Up/Down, Ctrl+Enter in the picker, and Space; any other key
-    /// with Ctrl, Alt or Super does nothing here. Returns whether the key was taken.
+    /// Ctrl+Home/End, Ctrl+Shift+Up/Down, Ctrl+arrows and Ctrl+Space, Ctrl+Enter in the
+    /// picker, and Space; any other key with Ctrl, Alt or Super does nothing here. Returns whether the key was taken.
     fn handle_modified_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
         let key = ev.keystroke.key.as_str();
         let mods = ev.keystroke.modifiers;
@@ -151,6 +151,9 @@ impl Workspace {
             && (mods.shift && matches!(key, "up" | "down") || matches!(key, "home" | "end"))
         {
             self.select_keyboard_boundary(matches!(key, "down" | "end"), mods.shift, cx);
+            return true;
+        }
+        if to_boundary && !mods.shift && self.handle_focus_key(key, ev.is_held, cx) {
             return true;
         }
         if key == "enter" && mods.control && self.file_picker.is_some() {
@@ -254,6 +257,41 @@ impl Workspace {
             selection.move_cursor_to(target, extend);
             Some(target)
         });
+    }
+
+    /// Ctrl+arrows move the cursor and leave the selection as it is; Ctrl+Space selects or
+    /// unselects the item under the cursor. Returns whether the key was one of these.
+    fn handle_focus_key(&mut self, key: &str, is_held: bool, cx: &mut Context<Self>) -> bool {
+        let grid = self.active_view_mode() == Some(ViewMode::Grid);
+        let step = if matches!(key, "up" | "left") { -1 } else { 1 };
+        match key {
+            // A held key repeats: the item would flicker in and out of the selection.
+            "space" if is_held => {}
+            "space" => {
+                self.update_keyboard_selection(cx, |selection, _| selection.toggle_at_cursor())
+            }
+            "up" | "down" if grid => {
+                let cols = self.grid_view_columns();
+                let Some(target) = self
+                    .active_tab()
+                    .and_then(|tab| tab.model.pane.grid_rows_from_cursor(step, cols))
+                else {
+                    return true;
+                };
+                self.update_keyboard_selection(cx, |selection, _| {
+                    selection.focus(target);
+                    Some(target)
+                });
+            }
+            "left" | "right" if !grid => return false,
+            "up" | "down" | "left" | "right" => {
+                self.update_keyboard_selection(cx, |selection, total| {
+                    selection.move_focus(step, total)
+                });
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn select_keyboard_boundary(&mut self, to_end: bool, extend: bool, cx: &mut Context<Self>) {

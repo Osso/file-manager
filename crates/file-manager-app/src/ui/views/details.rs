@@ -390,7 +390,7 @@ fn render_details_entry_row(
         .cursor_pointer()
         .bg(row_bg)
         .border_b_1()
-        .border_color(if is_cursor && selected {
+        .border_color(if is_cursor {
             solid(p.accent_primary)
         } else {
             gpui_kit::transparent_black()

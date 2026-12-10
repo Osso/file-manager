@@ -184,14 +184,16 @@ fn render_tile_row(
     dimensions: GridTileDimensions,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
-    let items: Vec<(usize, file_manager_core::FileEntry, bool)> = ws
+    let items: Vec<(usize, file_manager_core::FileEntry, bool, bool)> = ws
         .active_tab()
         .map(|tab| {
             let model = &tab.model.pane;
             vis_indices
                 .filter_map(|vis_idx| {
                     let entry = model.visible_entry(vis_idx)?.clone();
-                    Some((vis_idx, entry, model.selection.contains(vis_idx)))
+                    let selected = model.selection.contains(vis_idx);
+                    let is_cursor = model.selection.cursor == Some(vis_idx);
+                    Some((vis_idx, entry, selected, is_cursor))
                 })
                 .collect()
         })
@@ -199,12 +201,13 @@ fn render_tile_row(
     let pad_count = cols.saturating_sub(items.len());
     let tiles: Vec<_> = items
         .into_iter()
-        .map(|(vis_idx, entry, selected)| {
+        .map(|(vis_idx, entry, selected, is_cursor)| {
             let thumb = grid_tile_thumbnail(ws, &entry, dimensions.thumb_request_px);
             let tile = GridTile {
                 vis_idx,
                 entry: &entry,
                 selected,
+                is_cursor,
                 thumb,
             };
             render_grid_tile(ws, tile, dimensions, cx)
@@ -316,6 +319,7 @@ struct GridTile<'a> {
     vis_idx: usize,
     entry: &'a file_manager_core::FileEntry,
     selected: bool,
+    is_cursor: bool,
     thumb: Option<std::sync::Arc<gpui_kit::RenderImage>>,
 }
 
@@ -331,6 +335,7 @@ fn render_grid_tile(
         vis_idx,
         entry,
         selected: selected_val,
+        is_cursor,
         thumb,
     } = tile;
     let (icon, icon_hex) = file_kind_visual(entry.kind, p);
@@ -382,7 +387,7 @@ fn render_grid_tile(
             p.card_bg()
         })
         .border_1()
-        .border_color(if selected_val {
+        .border_color(if selected_val || is_cursor {
             solid(p.accent_primary)
         } else {
             p.border_cut()
