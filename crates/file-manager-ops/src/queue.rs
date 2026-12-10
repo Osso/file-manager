@@ -536,6 +536,19 @@ fn resolve_transfer_target(
         state.leave_type_clash(src, &target_dest);
         return Ok(None);
     }
+    // A link at the target that leads back into the source would merge it into itself.
+    if is_dir && real_path(&target_dest)?.starts_with(real_path(src)?) {
+        return Err(WorkerStop::Failed(format!(
+            "Cannot {} \"{}\" into itself: \"{}\" leads back to it.",
+            if kind == TransferKind::Copy {
+                "copy"
+            } else {
+                "move"
+            },
+            src.display(),
+            target_dest.display()
+        )));
+    }
     if is_dir {
         // Merging folders resolves conflicts per file inside.
         return Ok(Some(target_dest));
@@ -978,6 +991,39 @@ mod tests {
         assert!(src.join("x/inner.txt").exists() && src.join("sub/z").exists());
         assert_eq!(snapshot.files_done, snapshot.files_total);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_not_merged_into_itself_through_a_link_at_the_target() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_loop_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("a/proj")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        fs::write(root.join("a/proj/data.txt"), b"keep me").unwrap();
+        std::os::unix::fs::symlink(root.join("a/proj"), root.join("b/proj")).unwrap();
+
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(
+            TransferKind::Copy,
+            vec![root.join("a/proj")],
+            root.join("b"),
+            tx,
+        );
+        let status = loop {
+            match wait_event(&mut rx) {
+                Ok(Some(TransferEvent::Finished { snapshot, .. })) => break snapshot.status,
+                Ok(Some(_)) => {}
+                other => panic!("transfer did not finish: {:?}", other.is_ok()),
+            }
+        };
+        let data = fs::read(root.join("a/proj/data.txt")).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        assert!(
+            matches!(status, TransferStatus::Failed(ref e) if e.contains("into itself")),
+            "{status:?}"
+        );
+        assert_eq!(data, b"keep me");
     }
 
     #[test]

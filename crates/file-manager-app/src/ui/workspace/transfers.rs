@@ -35,6 +35,13 @@ impl Workspace {
                 } else {
                     TransferKind::Copy
                 };
+                let effective =
+                    filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
+                if effective.is_empty() {
+                    // Cut files pasted where they already are: nothing moves, and they stay cut.
+                    self.show_toast("The cut items are already here.", ToastKind::Info, cx);
+                    return;
+                }
                 if clip.is_cut {
                     // Cut files are pasted once, as in Nautilus: a second paste finds nothing.
                     self.cut_paths.clear();
@@ -43,11 +50,7 @@ impl Workspace {
                         self.show_toast(err, ToastKind::Error, cx);
                     }
                 }
-                let effective =
-                    filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
-                if !effective.is_empty() {
-                    self.enqueue_transfer(kind, effective, dest_dir, cx);
-                }
+                self.enqueue_transfer(kind, effective, dest_dir, cx);
             }
             Ok(None) => {
                 self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);

@@ -98,8 +98,12 @@ impl UndoAction {
                 Ok(Some(self.clone()))
             }
             Self::Copy { created } => {
-                let existing: Vec<PathBuf> =
-                    created.iter().filter(|p| p.exists()).cloned().collect();
+                // A copied link counts even when it points nowhere.
+                let existing: Vec<PathBuf> = created
+                    .iter()
+                    .filter(|p| p.symlink_metadata().is_ok())
+                    .cloned()
+                    .collect();
                 if !existing.is_empty() {
                     move_to_trash(&existing)?;
                 }
@@ -191,7 +195,7 @@ fn move_pairs_back(pairs: &[(PathBuf, PathBuf)], what: &str) -> Result<(), Strin
 /// Moves each `(src, dst)`; first checks that every source is there and every target free, so
 /// a missing or taken item moves nothing instead of leaving part of the batch moved.
 fn relocate_all<'a>(
-    mut pairs: impl Iterator<Item = (&'a Path, &'a Path)> + Clone,
+    pairs: impl Iterator<Item = (&'a Path, &'a Path)> + Clone,
     what: &str,
 ) -> Result<(), String> {
     for (src, dst) in pairs.clone() {
@@ -208,7 +212,25 @@ fn relocate_all<'a>(
             ));
         }
     }
-    pairs.try_for_each(|(src, dst)| relocate(src, dst, what))
+    // A failure part way puts back the items already moved, so the action can be tried again.
+    let mut done: Vec<(&Path, &Path)> = Vec::new();
+    for (src, dst) in pairs {
+        if let Err(err) = relocate(src, dst, what) {
+            let stuck: Vec<String> = done
+                .iter()
+                .rev()
+                .filter(|(moved_from, moved_to)| relocate(moved_to, moved_from, what).is_err())
+                .map(|(moved_from, _)| format!("\"{}\"", moved_from.display()))
+                .collect();
+            return Err(if stuck.is_empty() {
+                err
+            } else {
+                format!("{err}; could not put back {}", stuck.join(", "))
+            });
+        }
+        done.push((src, dst));
+    }
+    Ok(())
 }
 
 /// Moves `src` to `dst` (rename, or copy and delete across filesystems).
@@ -222,16 +244,27 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<(), String> {
         })?;
     }
     match std::fs::rename(src, dst) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(format!("Cannot {what} of \"{}\": {e}", src.display()));
+        Ok(()) => Ok(()),
+        // Across drives: copy, then remove the original only once the copy is whole.
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            if let Err(err) = copy_tree(src, dst) {
+                if let Err(cleanup) = remove_tree(dst) {
+                    return Err(format!(
+                        "Cannot {what}: {err}; the partial copy \"{}\" could not be removed: {cleanup}",
+                        dst.display()
+                    ));
+                }
+                return Err(format!("Cannot {what}: {err}"));
+            }
+            remove_tree(src).map_err(|e| {
+                format!(
+                    "Cannot {what}: copied, but removing \"{}\" failed: {e}",
+                    src.display()
+                )
+            })
         }
-        Err(_) => {
-            copy_recursively_simple(src, dst)?;
-            remove_path_simple(src)?;
-        }
+        Err(e) => Err(format!("Cannot {what} of \"{}\": {e}", src.display())),
     }
-    Ok(())
 }
 
 /// Renames every `(src, dst)` pair through unique temporary siblings, so swapped or chained
@@ -304,32 +337,46 @@ fn with_rollback<'a>(error: String, restore: impl Iterator<Item = (&'a Path, &'a
     }
 }
 
-fn copy_recursively_simple(src: &Path, dst: &Path) -> Result<(), String> {
+/// Copies `src` to `dst` as the transfer queue does: links as links, and a socket, FIFO or
+/// device is an error (reading a FIFO would wait forever).
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(src)
-        .map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
-    if meta.is_dir() {
-        std::fs::create_dir_all(dst)
-            .map_err(|e| format!("Failed creating \"{}\": {e}", dst.display()))?;
+        .map_err(|e| format!("reading \"{}\" failed: {e}", src.display()))?;
+    let file_type = meta.file_type();
+    if file_type.is_symlink() {
+        let target = std::fs::read_link(src)
+            .map_err(|e| format!("reading the link \"{}\" failed: {e}", src.display()))?;
+        std::os::unix::fs::symlink(target, dst)
+            .map_err(|e| format!("creating the link \"{}\" failed: {e}", dst.display()))
+    } else if file_type.is_dir() {
+        std::fs::create_dir(dst)
+            .map_err(|e| format!("creating \"{}\" failed: {e}", dst.display()))?;
         for entry in std::fs::read_dir(src)
-            .map_err(|e| format!("Failed listing \"{}\": {e}", src.display()))?
+            .map_err(|e| format!("listing \"{}\" failed: {e}", src.display()))?
         {
-            let entry = entry.map_err(|e| format!("Failed reading dir entry: {e}"))?;
-            copy_recursively_simple(&entry.path(), &dst.join(entry.file_name()))?;
+            let entry = entry.map_err(|e| format!("listing \"{}\" failed: {e}", src.display()))?;
+            copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
         }
-    } else {
+        Ok(())
+    } else if file_type.is_file() {
         std::fs::copy(src, dst)
-            .map_err(|e| format!("Failed copying \"{}\": {e}", src.display()))?;
+            .map(|_| ())
+            .map_err(|e| format!("copying \"{}\" failed: {e}", src.display()))
+    } else {
+        Err(format!(
+            "\"{}\" is a pipe, socket or device and cannot be moved across drives",
+            src.display()
+        ))
     }
-    Ok(())
 }
 
-fn remove_path_simple(path: &Path) -> Result<(), String> {
-    if path.is_dir() {
-        std::fs::remove_dir_all(path)
-            .map_err(|e| format!("Failed removing \"{}\": {e}", path.display()))
-    } else {
-        std::fs::remove_file(path)
-            .map_err(|e| format!("Failed removing \"{}\": {e}", path.display()))
+/// Removes `path`; a link is removed, never what it points to.
+fn remove_tree(path: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
@@ -406,6 +453,65 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_move_undo_across_drives_brings_links_back_as_links() {
+        let here = scratch_dir("undo-xdev");
+        let there =
+            std::path::Path::new("/dev/shm").join(format!("fm-undo-xdev-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&there);
+        std::fs::create_dir_all(there.join("dir")).unwrap();
+        std::fs::write(there.join("dir/f"), "F").unwrap();
+        std::os::unix::fs::symlink("f", there.join("dir/link")).unwrap();
+        std::os::unix::fs::symlink("nowhere", there.join("dangling")).unwrap();
+        let mut history = UndoHistory::default();
+        history.push(UndoAction::Move {
+            pairs: vec![
+                (here.join("dir"), there.join("dir")),
+                (here.join("dangling"), there.join("dangling")),
+            ],
+        });
+        let result = history.undo();
+        let gone =
+            !there.join("dir").exists() && there.join("dangling").symlink_metadata().is_err();
+        std::fs::remove_dir_all(&there).unwrap();
+        result.unwrap();
+        assert!(gone);
+        assert_eq!(
+            std::fs::read_link(here.join("dir/link")).unwrap(),
+            Path::new("f")
+        );
+        assert_eq!(
+            std::fs::read_link(here.join("dangling")).unwrap(),
+            Path::new("nowhere")
+        );
+        assert_eq!(std::fs::read_to_string(here.join("dir/f")).unwrap(), "F");
+    }
+
+    #[test]
+    fn a_move_undo_that_fails_part_way_puts_back_what_it_moved() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch_dir("undo-rollback");
+        std::fs::create_dir_all(dir.join("locked")).unwrap();
+        std::fs::create_dir_all(dir.join("to")).unwrap();
+        std::fs::write(dir.join("to/a"), "A").unwrap();
+        std::fs::write(dir.join("to/b"), "B").unwrap();
+        // Undo moves the last pair first: b goes back, then a cannot enter the locked folder.
+        let pairs = vec![
+            (dir.join("locked/a"), dir.join("to/a")),
+            (dir.join("b"), dir.join("to/b")),
+        ];
+        std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o500))
+            .unwrap();
+        let mut history = UndoHistory::default();
+        history.push(UndoAction::Move { pairs });
+        let result = history.undo();
+        std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o700))
+            .unwrap();
+        assert!(result.is_err());
+        assert_eq!(names_in(&dir.join("to")), ["a", "b"]);
+        assert!(!dir.join("b").exists());
     }
 
     #[test]
