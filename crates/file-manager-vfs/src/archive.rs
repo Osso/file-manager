@@ -297,29 +297,7 @@ pub fn read_archive_entry_bytes(
     }
 
     match format {
-        ArchiveFormat::Zip => {
-            let file =
-                File::open(archive_path).map_err(|e| format!("Failed opening archive: {e}"))?;
-            let mut zip = zip::ZipArchive::new(file)
-                .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
-            let pw = cached_archive_password(archive_path);
-            let mut found = None;
-            for i in 0..zip.len() {
-                let raw = zip
-                    .by_index_raw(i)
-                    .map_err(|e| format_zip_error(archive_path, e))?;
-                if zip_entry_name(&raw, archive_path)? == target {
-                    if raw.is_dir() {
-                        return Err("Selected archive entry is a directory.".to_string());
-                    }
-                    found = Some(i);
-                    break;
-                }
-            }
-            let i = found.ok_or_else(|| format!("Entry \"{target}\" not found in ZIP archive."))?;
-            let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
-            read_bounded(&mut entry, max_bytes)
-        }
+        ArchiveFormat::Zip => read_zip_entry_bytes(archive_path, &target, max_bytes),
         ArchiveFormat::Tar => {
             let file =
                 File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
@@ -331,26 +309,61 @@ pub fn read_archive_entry_bytes(
             let gz = MultiGzDecoder::new(file);
             read_tar_entry_bytes(gz, &target, max_bytes)
         }
-        ArchiveFormat::SevenZ => {
-            let mut reader = open_sevenz(archive_path)?;
-            let mut found: Option<(Vec<u8>, bool)> = None;
-            reader
-                .for_each_entries(|entry, r| {
-                    if !entry.is_directory()
-                        && !entry.is_anti_item()
-                        && normalize_archive_inner(entry.name()) == target
-                    {
-                        let (bytes, trunc) = read_bounded(r, max_bytes)
-                            .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
-                        found = Some((bytes, trunc));
-                        return Ok(false);
-                    }
-                    Ok(true)
-                })
-                .map_err(|e| format_sevenz_error(archive_path, e))?;
-            found.ok_or_else(|| format!("Entry \"{target}\" not found in 7z archive."))
+        ArchiveFormat::SevenZ => read_sevenz_entry_bytes(archive_path, &target, max_bytes),
+    }
+}
+
+/// Reads up to `max_bytes` of the ZIP file entry named `target`.
+fn read_zip_entry_bytes(
+    archive_path: &Path,
+    target: &str,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, bool), String> {
+    let file = File::open(archive_path).map_err(|e| format!("Failed opening archive: {e}"))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
+    let pw = cached_archive_password(archive_path);
+    let mut found = None;
+    for i in 0..zip.len() {
+        let raw = zip
+            .by_index_raw(i)
+            .map_err(|e| format_zip_error(archive_path, e))?;
+        if zip_entry_name(&raw, archive_path)? == target {
+            if raw.is_dir() {
+                return Err("Selected archive entry is a directory.".to_string());
+            }
+            found = Some(i);
+            break;
         }
     }
+    let i = found.ok_or_else(|| format!("Entry \"{target}\" not found in ZIP archive."))?;
+    let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
+    read_bounded(&mut entry, max_bytes)
+}
+
+/// Reads up to `max_bytes` of the 7z file entry named `target`.
+fn read_sevenz_entry_bytes(
+    archive_path: &Path,
+    target: &str,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, bool), String> {
+    let mut reader = open_sevenz(archive_path)?;
+    let mut found: Option<(Vec<u8>, bool)> = None;
+    reader
+        .for_each_entries(|entry, r| {
+            if !entry.is_directory()
+                && !entry.is_anti_item()
+                && normalize_archive_inner(entry.name()) == target
+            {
+                let (bytes, trunc) =
+                    read_bounded(r, max_bytes).map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
+                found = Some((bytes, trunc));
+                return Ok(false);
+            }
+            Ok(true)
+        })
+        .map_err(|e| format_sevenz_error(archive_path, e))?;
+    found.ok_or_else(|| format!("Entry \"{target}\" not found in 7z archive."))
 }
 
 /// Extracts either all entries (when `inner_paths` is empty) or only matching files/subfolders
