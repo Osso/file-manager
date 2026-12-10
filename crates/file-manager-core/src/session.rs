@@ -232,7 +232,7 @@ impl AppSession {
                 .map_err(|e| format!("Failed creating session directory: {e}"))?;
         }
         let body = self.to_json()?;
-        let tmp = path.with_extension("json.tmp");
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
         std::fs::write(&tmp, &body)
             .map_err(|e| format!("Failed writing session temp file: {e}"))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("Failed replacing session file: {e}"))

@@ -37,10 +37,21 @@ impl AppSettings {
             .map_err(|e| format!("Failed to create config directory: {e}"))?;
         let path = Self::config_path();
         if !path.exists() {
-            let content = render_starter_config_toml(self);
-            std::fs::write(&path, content)
-                .map_err(|e| format!("Failed to write starter config.toml: {e}"))?;
-            remember_config_stamp(read_file_stamp(&path));
+            // Written aside and linked into place, so a crash never leaves half a config, and
+            // a config another instance wrote meanwhile is kept.
+            let tmp_path = dir.join(format!("config.toml.{}.tmp", std::process::id()));
+            let linked = std::fs::write(&tmp_path, render_starter_config_toml(self))
+                .and_then(|()| std::fs::hard_link(&tmp_path, &path));
+            if let Err(err) = std::fs::remove_file(&tmp_path)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("Cannot remove {}: {err}", tmp_path.display());
+            }
+            match linked {
+                Ok(()) => remember_config_stamp(read_file_stamp(&path)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("Failed to write starter config.toml: {e}")),
+            }
         }
         Ok(path)
     }
@@ -107,7 +118,8 @@ impl AppSettings {
         };
         let toml_text = render_config_update(existing.as_deref(), self)?;
 
-        let tmp_path = dir.join("config.toml.tmp");
+        // One per process: two instances saving at once must not write into one temp file.
+        let tmp_path = dir.join(format!("config.toml.{}.tmp", std::process::id()));
         std::fs::write(&tmp_path, &toml_text)
             .and_then(|()| std::fs::rename(&tmp_path, &path))
             .map_err(|e| format!("Failed to write config.toml: {e}"))?;
