@@ -9,6 +9,11 @@ impl Render for Workspace {
         for stale in self.stale_gpu_images.drain(..) {
             let _ = window.drop_image(stale);
         }
+        // A button or field that had the focus went away (a dialog closed by its Cancel button
+        // or a click outside): the list takes it back, so the keys keep working.
+        if window.focused(cx).is_none() {
+            self.focus_handle.focus(window, cx);
+        }
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);
         self.sync_columns();
