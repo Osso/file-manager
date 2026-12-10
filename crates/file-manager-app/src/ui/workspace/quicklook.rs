@@ -18,6 +18,8 @@ impl Workspace {
             .map(|e| (e.location.clone(), e.kind, preview_stamp(e)));
 
         let Some((location, kind, stamp)) = target else {
+            // A load still running for the item before must not show up here.
+            self.preview_generation = self.preview_generation.wrapping_add(1);
             self.preview_location = None;
             self.replace_preview_payload(PreviewPayload::Loading);
             self.clear_pdf_page_cache();

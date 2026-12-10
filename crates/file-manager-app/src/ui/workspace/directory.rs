@@ -39,6 +39,11 @@ impl Workspace {
                 prev_cancel.store(true, Ordering::Relaxed);
             }
         }
+        // A pane moved to another folder has no selection yet: QuickLook stops its video and
+        // drops the old item instead of keeping it until the listing arrives.
+        if self.active_tab().is_some_and(|t| t.model.id == tab_id) {
+            self.sync_preview_for_selection(cx);
+        }
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
