@@ -142,7 +142,7 @@ pub fn all_palette_items(
         },
         PaletteItem {
             category: "Tools",
-            title: "Bulk Rename Selected Items".into(),
+            title: "Bulk Rename (selection or folder)".into(),
             shortcut: Some("Ctrl+Shift+R"),
             icon: LucideIcon::Pencil,
             cmd: PaletteCommand::BulkRename,

@@ -21,6 +21,10 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Ctrl+Z after Delete restores the trashed items (the newest Trash item from each path, trashed at or after the delete); Ctrl+Y moves them to the Trash again
 - [x] QuickLook video: audio playback via ffmpeg -f pulse (mute button, volume slider, M key); process lifecycle smoke-tested, sound not heard (agent-server has no audio server)
 
+- [x] Type-ahead and the / filter ignore accents as the name sort does (`e` finds `Éclair`) (2026-12-09)
+- [x] Palette "Bulk Rename (selection or folder)": with nothing selected it renames the visible items (2026-12-09)
+- [ ] Grid view: Up/Down move by row, PageUp/PageDown by 15 rows, Left/Right by item (2026-12-09)
+- [ ] Palette "Go to …" entry for every sidebar row: Quick Access, pinned folders, drives, GTK bookmarks (2026-12-09)
 - [x] Ctrl+1–9 jumps to window tab N
 - [x] Settings categories: Ctrl+PageUp / Ctrl+PageDown
 - [x] Command palette: Group By: None / Type / Date Modified
@@ -63,7 +67,6 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
-- [ ] Sidebar rows are mouse-only (Ctrl+F Favorites and Ctrl+L cover folders; drives were declined above)
 
 ## Blocked
 

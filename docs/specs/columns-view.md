@@ -8,7 +8,7 @@ Columns view is the default local view. It shows a directory and its context in 
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.
 - [ ] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.
 - [ ] Use Left or Backspace to go to the parent directory and restore the selection to the directory just left.
-- [ ] Select a matching name when the user types a prefix. Match Unicode letters without case sensitivity by converting them to lowercase. Start a new prefix if more than 750 ms has elapsed since the last input. A first letter moves to the next match; a further letter keeps the current item while it still matches (test: `a_longer_type_ahead_prefix_keeps_the_item_that_still_matches`).
+- [ ] Select a matching name when the user types a prefix. Match Unicode letters without case sensitivity and without accents (`e` finds `Éclair`), as the name sort does; the `/` filter matches the same way. Start a new prefix if more than 750 ms has elapsed since the last input. A first letter moves to the next match; a further letter keeps the current item while it still matches (test: `a_longer_type_ahead_prefix_keeps_the_item_that_still_matches`).
 - [x] Use Columns as the default view, and read another default from `config.toml`. Test: `columns_config_round_trip`, `parses_sectioned_config_toml_with_colors_and_scripts`.
 - [ ] Allow the user to select another default view in Settings.
 

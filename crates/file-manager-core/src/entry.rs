@@ -321,6 +321,16 @@ pub fn classify_extension(ext: &str, is_dir: bool, is_symlink: bool) -> (FileKin
     }
 }
 
+/// `text` as type-ahead and the filter match it: lowercased, with accents removed as the name
+/// sort removes them (`Été` → `ete`).
+pub fn match_key(text: &str) -> String {
+    if text.is_ascii() {
+        text.to_ascii_lowercase()
+    } else {
+        name_sort_key(text).into_owned()
+    }
+}
+
 /// The name as sorting sees it: accents removed and letters lowercased (`Été` → `ete`), so
 /// accented names sort with their base letter. ASCII names stay as they are, without
 /// allocating; the natural comparison already ignores ASCII case.

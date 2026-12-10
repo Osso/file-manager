@@ -5,7 +5,7 @@ use chrono::{Local, NaiveDate, TimeZone as _};
 use uuid::Uuid;
 
 use crate::config_toml::GroupBy;
-use crate::entry::{FileEntry, FileKind, SortSpec, ViewMode};
+use crate::entry::{FileEntry, FileKind, SortSpec, ViewMode, match_key};
 use crate::location::Location;
 
 /// One virtualized row in the Details view (either a group header or an entry index into `filtered_indices`).
@@ -502,7 +502,7 @@ impl PaneModel {
     }
 
     fn rebuild_filter_keeping(&mut self, saved: SavedSelection) {
-        let needle = self.quick_filter.trim().to_lowercase();
+        let needle = match_key(self.quick_filter.trim());
         self.filtered_indices.clear();
         self.filtered_indices.reserve(self.entries.len());
 
@@ -510,7 +510,7 @@ impl PaneModel {
             if !self.show_hidden && entry.is_hidden() {
                 continue;
             }
-            if !needle.is_empty() && !entry.name.to_lowercase().contains(&needle) {
+            if !needle.is_empty() && !match_key(&entry.name).contains(&needle) {
                 continue;
             }
             self.filtered_indices.push(idx);
@@ -647,11 +647,12 @@ impl PaneModel {
             .and_then(|&idx| self.visible_entry(idx))
     }
 
-    /// Type-ahead search: finds the next visible item whose name starts with `prefix`, in any case.
+    /// Type-ahead search: finds the next visible item whose name starts with `prefix`, ignoring
+    /// case and accents.
     /// One letter repeated ("aaa") searches for that letter, so each press cycles through the
     /// names that start with it.
     pub fn find_type_ahead(&self, prefix: &str) -> Option<usize> {
-        let mut needle = prefix.to_lowercase();
+        let mut needle = match_key(prefix);
         if needle.is_empty() || self.filtered_indices.is_empty() {
             return None;
         }
@@ -673,7 +674,7 @@ impl PaneModel {
         for offset in 0..self.filtered_indices.len() {
             let vis_idx = (start + offset) % self.filtered_indices.len();
             if let Some(entry) = self.visible_entry(vis_idx)
-                && entry.name.to_lowercase().starts_with(&needle)
+                && match_key(&entry.name).starts_with(&needle)
             {
                 return Some(vis_idx);
             }
@@ -882,7 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn accented_letters_match_in_either_case_in_type_ahead_and_filter() {
+    fn type_ahead_and_filter_ignore_case_and_accents() {
         use crate::entry::EntryFlags;
         let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
         pane.set_entries(
@@ -908,9 +909,14 @@ mod tests {
                 .to_lowercase()
                 .starts_with("ét")
         );
+        let hit = pane.find_type_ahead("et").unwrap();
+        assert_ne!(pane.visible_entry(hit).unwrap().name, "Zoo");
         pane.quick_filter = "ÉTÉ".into();
         pane.rebuild_filter();
         assert_eq!(pane.filtered_indices.len(), 2);
+        pane.quick_filter = "ete".into();
+        pane.rebuild_filter();
+        assert_eq!(pane.filtered_indices.len(), 2, "no accents typed");
     }
 
     #[test]
