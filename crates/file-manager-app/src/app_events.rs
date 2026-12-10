@@ -70,18 +70,10 @@ impl AppEventContext {
     }
 
     fn reload_config(&self, manual: bool, cx: &mut App) {
-        let cfg_path = AppSettings::config_path();
-        let cur_cfg_stamp = read_file_stamp(&cfg_path);
-        if !manual {
-            let theme_unchanged = match &*self.last_theme_stamp.borrow() {
-                Some((p, stamp)) => read_file_stamp(p) == *stamp,
-                None => true,
-            };
-            // Skip File Manager's own saves and directory notifications caused by unrelated
-            // files such as `session.json` or temp files in `~/.cache/wal/`.
-            if is_known_config_stamp(cur_cfg_stamp) && theme_unchanged {
-                return;
-            }
+        // Skip File Manager's own saves and directory notifications caused by unrelated
+        // files such as `session.json` or temp files in `~/.cache/wal/`.
+        if !manual && self.config_files_unchanged() {
+            return;
         }
 
         let loaded = AppSettings::load_with_diagnostics();
@@ -117,6 +109,16 @@ impl AppEventContext {
                 ws.show_error_toast(err, cx);
             }
         });
+    }
+
+    /// Whether `config.toml` is as File Manager last read or wrote it, and the theme file as it
+    /// was last read.
+    fn config_files_unchanged(&self) -> bool {
+        let theme_unchanged = match &*self.last_theme_stamp.borrow() {
+            Some((p, stamp)) => read_file_stamp(p) == *stamp,
+            None => true,
+        };
+        theme_unchanged && is_known_config_stamp(read_file_stamp(&AppSettings::config_path()))
     }
 
     /// Watches the folder of a `theme_file` kept outside the folders already watched, and stops
