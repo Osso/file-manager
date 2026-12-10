@@ -109,19 +109,18 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
             let Some(child) = src.get(child_id) else {
                 continue;
             };
+            // A folder's sizes are summed again from its files.
+            let (logical, allocated) = if child.is_dir() {
+                (0, 0)
+            } else {
+                (child.logical_size, child.allocated_size)
+            };
+            let name = Arc::clone(&child.name);
             let new_child = dst.add_node(
                 dst_id,
-                Arc::clone(&child.name),
-                if child.is_dir() {
-                    0
-                } else {
-                    child.logical_size
-                },
-                if child.is_dir() {
-                    0
-                } else {
-                    child.allocated_size
-                },
+                name,
+                logical,
+                allocated,
                 child.modified_ts,
                 child.flags,
             );
