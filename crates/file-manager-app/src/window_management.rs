@@ -245,7 +245,7 @@ fn register_window_close_handler(
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
-    let _ = handle.update(cx, move |_root, window, cx| {
+    let registered = handle.update(cx, move |_root, window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
             // Closing a picker chooses nothing: the caller must see a cancel.
             if workspace.read(cx).file_picker.is_some() {
@@ -261,4 +261,7 @@ fn register_window_close_handler(
             true
         });
     });
+    if let Err(err) = registered {
+        eprintln!("file-manager: a window closed before its close handler was set: {err}");
+    }
 }

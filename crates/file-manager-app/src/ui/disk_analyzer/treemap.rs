@@ -552,14 +552,16 @@ fn paint_folder_headers(
             },
         };
         window.with_content_mask(Some(ContentMask { bounds: clip_rect }), |window| {
-            let _ = hdr.line.paint(
+            if let Err(err) = hdr.line.paint(
                 point(px(ox + hdr.x + 5.0), px(oy + hdr.y + 2.0)),
                 px(14.0),
                 TextAlign::Left,
                 None,
                 window,
                 cx,
-            );
+            ) {
+                eprintln!("file-manager: could not draw a treemap folder name: {err}");
+            }
         });
     }
 }
