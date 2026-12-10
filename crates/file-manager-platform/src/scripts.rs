@@ -129,16 +129,7 @@ pub fn run_custom_script(
         return Err("Custom script has an empty command.".to_string());
     }
 
-    let resolved_dir = if working_dir.is_dir() {
-        working_dir.to_path_buf()
-    } else {
-        working_dir
-            .parent()
-            .filter(|p| p.is_dir())
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from("."))
-    };
-
+    let resolved_dir = script_working_dir(working_dir);
     let args = build_script_args(&script.args, &resolved_dir, selected_paths);
     let selected_env = selected_paths
         .iter()
@@ -164,6 +155,19 @@ pub fn run_custom_script(
     configure(&mut cmd);
     crate::launch::spawn_detached(&mut cmd)
         .map_err(|e| format!("Failed launching script \"{}\": {e}", script.name))
+}
+
+/// The folder a script runs in: `working_dir`, else its parent, else the current folder.
+fn script_working_dir(working_dir: &Path) -> PathBuf {
+    if working_dir.is_dir() {
+        working_dir.to_path_buf()
+    } else {
+        working_dir
+            .parent()
+            .filter(|p| p.is_dir())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
 }
 
 /// The argv for a script: `.sh` runs under `sh`, `.py` under `python3`, anything else directly.
