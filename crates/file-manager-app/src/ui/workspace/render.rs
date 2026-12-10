@@ -281,13 +281,7 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
         this.toggle_hidden_for_pane(cx)
     }))
     .on_action(on_listed_items::<SelectAllItems>(cx, |this, _, cx| {
-        if let Some(tab) = this.active_tab_mut() {
-            let pane = &mut tab.model.pane;
-            let total = pane.filtered_indices.len();
-            pane.selection.select_all(total);
-            pane.recompute_selection_bytes();
-            cx.notify();
-        }
+        this.select_all_listed(cx)
     }))
     .on_action(on_listed_items::<CopySelected>(cx, |this, _, cx| {
         this.copy_or_cut_selected(false, cx)
@@ -296,16 +290,7 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
         this.copy_or_cut_selected(true, cx)
     }))
     .on_action(on_items::<PasteItems>(cx, |this, _, cx| {
-        let dir = this.active_tab().and_then(|t| {
-            t.model
-                .pane
-                .location
-                .as_local_path()
-                .map(|p| p.to_path_buf())
-        });
-        if let Some(dest) = dir {
-            this.paste_clipboard_into(dest, cx);
-        }
+        this.paste_into_active_folder(cx)
     }))
     .on_action(on_items::<UndoActionCmd>(cx, |this, _, cx| {
         this.undo_last_action(cx)
@@ -314,22 +299,12 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
         this.redo_last_action(cx)
     }))
     .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
-        let loc_info = this.active_tab().map(|t| t.model.pane.location.clone());
-        if let Some(Location::Local(dir)) = loc_info {
-            this.open_new_folder_prompt(dir, window, cx);
-        }
+        this.prompt_new_folder_in_active_folder(window, cx)
     }))
     // While a Columns folder loads, the selection still points into the folder before.
     .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
-        if this.columns_loading() {
-            return;
-        }
-        let info = this.active_tab().and_then(|t| {
-            let entry = t.model.pane.primary_selected_entry()?;
-            Some((entry.location.clone(), entry.name.clone()))
-        });
-        if let Some((Location::Local(path), name)) = info {
-            this.open_rename_prompt(path, name, window, cx);
+        if !this.columns_loading() {
+            this.prompt_rename_selected(window, cx);
         }
     }))
     .on_action(unblocked::<OpenWithSelected>(cx, |this, _, _| {
@@ -353,6 +328,50 @@ impl Workspace {
     /// from opening or closing.
     fn blocks_overlay_toggle(&self) -> bool {
         self.active_modal.is_some() || !self.conflict_queue.is_empty()
+    }
+
+    /// Ctrl+A: selects every listed item.
+    fn select_all_listed(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.active_tab_mut() {
+            let pane = &mut tab.model.pane;
+            let total = pane.filtered_indices.len();
+            pane.selection.select_all(total);
+            pane.recompute_selection_bytes();
+            cx.notify();
+        }
+    }
+
+    /// Ctrl+V: pastes the clipboard into the active folder when it is a local one.
+    fn paste_into_active_folder(&mut self, cx: &mut Context<Self>) {
+        let dir = self.active_tab().and_then(|t| {
+            t.model
+                .pane
+                .location
+                .as_local_path()
+                .map(|p| p.to_path_buf())
+        });
+        if let Some(dest) = dir {
+            self.paste_clipboard_into(dest, cx);
+        }
+    }
+
+    /// Asks for the name of a new folder in the active folder when it is a local one.
+    fn prompt_new_folder_in_active_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let loc_info = self.active_tab().map(|t| t.model.pane.location.clone());
+        if let Some(Location::Local(dir)) = loc_info {
+            self.open_new_folder_prompt(dir, window, cx);
+        }
+    }
+
+    /// F2: asks for a new name for the primary selected entry when it is a local one.
+    fn prompt_rename_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let info = self.active_tab().and_then(|t| {
+            let entry = t.model.pane.primary_selected_entry()?;
+            Some((entry.location.clone(), entry.name.clone()))
+        });
+        if let Some((Location::Local(path), name)) = info {
+            self.open_rename_prompt(path, name, window, cx);
+        }
     }
 
     /// Delete / Shift+Delete (`permanent`): in the Trash, deletes the highlighted item; in the
