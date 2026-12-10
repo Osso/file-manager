@@ -95,15 +95,7 @@ fn parallel_search(
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Some(path) = walker.readable_item_path(item) else {
-            continue;
-        };
-        if let Some(meta) = walker.item_metadata(&path) {
-            walker.record(&path, &meta);
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                seed_dirs.push(path);
-            }
-        }
+        seed_dirs.extend(walker.visit(item));
     }
 
     seed_dirs.par_iter().for_each(|seed| walker.walk(seed));
@@ -163,36 +155,44 @@ impl Walker<'_> {
             if self.should_stop() {
                 return;
             }
-            if depth > 64 {
-                // Not searched, so counted with the folders that could not be read.
-                self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
+            let Some(items) = self.open_folder(&dir, depth) else {
                 continue;
-            }
-            let rd = match std::fs::read_dir(&dir) {
-                Ok(rd) => rd,
-                // Removed since it was listed: nothing was left unsearched.
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
-                    continue;
-                }
             };
-            for item in rd {
+            for item in items {
                 if self.should_stop() {
                     return;
                 }
-                let Some(path) = self.readable_item_path(item) else {
-                    continue;
-                };
-                let Some(meta) = self.item_metadata(&path) else {
-                    continue;
-                };
-                self.record(&path, &meta);
-                if meta.is_dir() && !meta.file_type().is_symlink() {
-                    stack.push((path, depth + 1));
+                if let Some(folder) = self.visit(item) {
+                    stack.push((folder, depth + 1));
                 }
             }
         }
+    }
+
+    /// The items of `dir`, `depth` folders below the search root; `None` when it is too deep
+    /// or cannot be read (counted), or is gone since it was listed (nothing left unsearched).
+    fn open_folder(&self, dir: &Path, depth: u16) -> Option<std::fs::ReadDir> {
+        let unread = || {
+            self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
+            None
+        };
+        if depth > 64 {
+            return unread();
+        }
+        match std::fs::read_dir(dir) {
+            Ok(items) => Some(items),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => unread(),
+        }
+    }
+
+    /// Records one folder item if it matches; returns it when it is a folder to search (not a
+    /// link to one).
+    fn visit(&self, item: std::io::Result<std::fs::DirEntry>) -> Option<PathBuf> {
+        let path = self.readable_item_path(item)?;
+        let meta = self.item_metadata(&path)?;
+        self.record(&path, &meta);
+        (meta.is_dir() && !meta.file_type().is_symlink()).then_some(path)
     }
 
     /// The path of a listed item, or `None` for a pseudo folder (`/proc`…) or an item that
