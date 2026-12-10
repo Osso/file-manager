@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 
@@ -14,12 +14,20 @@ type ThemePathCache = HashMap<(String, String, i32), Option<PathBuf>>;
 static ACTIVE_ICON_THEME: OnceLock<Mutex<String>> = OnceLock::new();
 static THEME_PATH_CACHE: OnceLock<Mutex<ThemePathCache>> = OnceLock::new();
 
-fn active_theme_lock() -> &'static Mutex<String> {
-    ACTIVE_ICON_THEME.get_or_init(|| Mutex::new("auto".to_string()))
+// Both stay whole if a holder panicked (each update is one assignment, insert or clear), so a
+// poisoned lock is used as it is.
+fn active_theme() -> MutexGuard<'static, String> {
+    ACTIVE_ICON_THEME
+        .get_or_init(|| Mutex::new("auto".to_string()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
-fn path_cache_lock() -> &'static Mutex<ThemePathCache> {
-    THEME_PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn path_cache() -> MutexGuard<'static, ThemePathCache> {
+    THEME_PATH_CACHE
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Updates the active Linux Freedesktop icon theme (`"auto"` or an explicit theme name like
@@ -30,13 +38,10 @@ pub fn set_linux_icon_theme(theme_name: &str) {
     } else {
         theme_name.trim().to_string()
     };
-    if let Ok(mut guard) = active_theme_lock().lock()
-        && *guard != normalized
-    {
-        *guard = normalized;
-        if let Ok(mut cache) = path_cache_lock().lock() {
-            cache.clear();
-        }
+    let mut theme = active_theme();
+    if *theme != normalized {
+        *theme = normalized;
+        path_cache().clear();
     }
 }
 
@@ -308,10 +313,7 @@ fn find_themed_icon(theme: &str, icon_name: &str, size_px: i32) -> Option<PathBu
 }
 
 fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
-    let configured = active_theme_lock()
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_else(|_| "auto".to_string());
+    let configured = active_theme().clone();
     let effective_theme = if configured.eq_ignore_ascii_case("auto") {
         detect_system_icon_theme()
     } else {
@@ -319,10 +321,9 @@ fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
     };
 
     let cache_key = (effective_theme.clone(), icon_name.to_string(), size_px);
-    if let Ok(cache) = path_cache_lock().lock()
-        && let Some(hit) = cache.get(&cache_key)
-    {
-        return hit.clone();
+    let cached = path_cache().get(&cache_key).cloned();
+    if let Some(hit) = cached {
+        return hit;
     }
 
     let found = find_themed_icon(&effective_theme, icon_name, size_px).or_else(|| {
@@ -330,12 +331,11 @@ fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
         pixmap.is_file().then_some(pixmap)
     });
 
-    if let Ok(mut cache) = path_cache_lock().lock() {
-        if cache.len() > 1024 {
-            cache.clear();
-        }
-        cache.insert(cache_key, found.clone());
+    let mut cache = path_cache();
+    if cache.len() > 1024 {
+        cache.clear();
     }
+    cache.insert(cache_key, found.clone());
     found
 }
 

@@ -4,7 +4,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, PoisonError,
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
@@ -93,8 +93,8 @@ impl VideoPlayerHandle {
     pub fn take_latest_frame(&self) -> Option<VideoFrameSnapshot> {
         self.latest_frame
             .lock()
-            .ok()
-            .and_then(|mut slot| slot.take())
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     pub fn toggle_play(&self) {
@@ -654,7 +654,9 @@ fn run_video_loop(
     let push_frame = |snap: VideoFrameSnapshot| {
         let should_signal = latest_frame
             .lock()
-            .is_ok_and(|mut slot| slot.replace(snap).is_none());
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(snap)
+            .is_none();
         if should_signal {
             on_notify(VideoNotify::FrameReady);
         }

@@ -17,7 +17,7 @@ mod linux {
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, mpsc};
+    use std::sync::{Mutex, MutexGuard, TryLockError, mpsc};
     use std::time::{Duration, Instant};
     use wl_clipboard_rs::{copy, paste};
 
@@ -31,6 +31,16 @@ mod linux {
     static READ_LOCK: Mutex<()> = Mutex::new(());
     static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
+    /// Holds `lock` unless another clipboard call holds it. A call that panicked leaves it
+    /// poisoned; it guards no data, so it is taken anyway rather than refusing every later call.
+    fn try_hold(lock: &'static Mutex<()>) -> Option<MutexGuard<'static, ()>> {
+        match lock.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
     pub fn set_clipboard_files(paths: &[PathBuf], is_cut: bool) -> Result<(), String> {
         if paths.is_empty() {
             return Ok(());
@@ -40,7 +50,7 @@ mod linux {
         run_with_deadline("file-clipboard-write", deadline, move || {
             // `copy_multi` waits for the compositor without a timeout. Do not allow
             // repeated copy requests to accumulate blocked writers.
-            let Ok(_guard) = WRITE_LOCK.try_lock() else {
+            let Some(_guard) = try_hold(&WRITE_LOCK) else {
                 return Err("A Wayland clipboard write is still in progress".into());
             };
             let sources = formats.into_iter().map(mime_source).collect();
@@ -54,7 +64,7 @@ mod linux {
     pub fn clear_clipboard() -> Result<(), String> {
         let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
         run_with_deadline("file-clipboard-clear", deadline, move || {
-            let Ok(_guard) = WRITE_LOCK.try_lock() else {
+            let Some(_guard) = try_hold(&WRITE_LOCK) else {
                 return Err("A Wayland clipboard write is still in progress".into());
             };
             copy::clear(copy::ClipboardType::Regular, copy::Seat::All)
@@ -157,7 +167,7 @@ mod linux {
         run_with_deadline("file-clipboard-read", deadline, move || {
             // The library's Wayland roundtrips have no timeout. Do not allow
             // repeated paste requests to accumulate blocked readers.
-            let Ok(_guard) = READ_LOCK.try_lock() else {
+            let Some(_guard) = try_hold(&READ_LOCK) else {
                 return Err("A Wayland clipboard read is still in progress".into());
             };
             read_files(|mime| read_mime(mime, deadline))
@@ -250,6 +260,22 @@ mod linux {
         use super::*;
         use std::ffi::OsString;
         use std::os::unix::ffi::OsStringExt;
+
+        /// A clipboard call that panicked while holding its lock must not make every later
+        /// copy or paste fail with "still in progress".
+        #[test]
+        fn a_lock_left_by_a_panicked_call_is_taken_and_a_held_one_is_not() {
+            static LOCK: Mutex<()> = Mutex::new(());
+            let panicked = std::thread::spawn(|| {
+                let _guard = LOCK.lock().unwrap();
+                panic!("clipboard call failed");
+            })
+            .join();
+            assert!(panicked.is_err() && LOCK.is_poisoned());
+            let held = try_hold(&LOCK);
+            assert!(held.is_some());
+            assert!(try_hold(&LOCK).is_none(), "a held lock is still refused");
+        }
 
         #[test]
         fn encodes_interoperable_formats() {
