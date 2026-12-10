@@ -200,7 +200,6 @@ impl TreemapLayout {
         depth: u8,
         show_hidden: bool,
     ) {
-        let pad = if depth == 1 { 2.0 } else { 1.0 };
         let has_header = depth == 1 && tile.w >= MIN_HEADER_W && tile.h >= MIN_HEADER_CONTAINER_H;
 
         if depth <= 2 {
@@ -216,7 +215,7 @@ impl TreemapLayout {
             });
         }
 
-        let (inner_y, inner_h) = if has_header {
+        if has_header {
             self.headers.push(TreemapHeader {
                 node_id: dir_id,
                 x: tile.x + 1.0,
@@ -224,19 +223,8 @@ impl TreemapLayout {
                 w: (tile.w - 2.0).max(0.0),
                 h: HEADER_H,
             });
-            (
-                tile.y + HEADER_H + 1.0,
-                (tile.h - HEADER_H - pad - 1.0).max(0.0),
-            )
-        } else {
-            (tile.y + pad, (tile.h - pad * 2.0).max(0.0))
-        };
-        let inner = Area {
-            x: tile.x + pad,
-            y: inner_y,
-            w: (tile.w - pad * 2.0).max(0.0),
-            h: inner_h,
-        };
+        }
+        let inner = subdir_inner_area(tile, depth, has_header);
 
         let before_leaves = self.leaves.len();
         self.layout_dir(tree, dir_id, inner, depth, show_hidden);
@@ -252,6 +240,26 @@ impl TreemapLayout {
                 is_dir: true,
             });
         }
+    }
+}
+
+/// The part of folder `tile` at `depth` its children fill: inset by padding (2 at the top
+/// level, else 1), and below the name header when it has one.
+fn subdir_inner_area(tile: Area, depth: u8, has_header: bool) -> Area {
+    let pad = if depth == 1 { 2.0 } else { 1.0 };
+    let (y, h) = if has_header {
+        (
+            tile.y + HEADER_H + 1.0,
+            (tile.h - HEADER_H - pad - 1.0).max(0.0),
+        )
+    } else {
+        (tile.y + pad, (tile.h - pad * 2.0).max(0.0))
+    };
+    Area {
+        x: tile.x + pad,
+        y,
+        w: (tile.w - pad * 2.0).max(0.0),
+        h,
     }
 }
 

@@ -188,26 +188,7 @@ impl DiskTree {
 
         let mut stats: Vec<ExtensionStat> = buckets
             .into_iter()
-            .map(|(ext_id, (logical_size, allocated_size, file_count))| {
-                let raw = self.extensions.resolve(ext_id);
-                let ext = if raw.is_empty() {
-                    "(no extension)".to_string()
-                } else {
-                    format!(".{raw}")
-                };
-                let percent_of_total = if total_bytes == 0 {
-                    0.0
-                } else {
-                    (logical_size as f64 / total_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32
-                };
-                ExtensionStat {
-                    ext,
-                    logical_size,
-                    allocated_size,
-                    file_count,
-                    percent_of_total,
-                }
-            })
+            .map(|(ext_id, sums)| self.extension_stat(ext_id, sums, total_bytes))
             .collect();
 
         stats.sort_unstable_by(|a, b| {
@@ -217,6 +198,34 @@ impl DiskTree {
                 .then_with(|| a.ext.cmp(&b.ext))
         });
         stats
+    }
+
+    /// The stat of extension `ext_id` from its (logical, allocated, file count) sums, as a
+    /// share of `total_bytes`.
+    fn extension_stat(
+        &self,
+        ext_id: u16,
+        (logical_size, allocated_size, file_count): (u64, u64, u64),
+        total_bytes: u64,
+    ) -> ExtensionStat {
+        let raw = self.extensions.resolve(ext_id);
+        let ext = if raw.is_empty() {
+            "(no extension)".to_string()
+        } else {
+            format!(".{raw}")
+        };
+        let percent_of_total = if total_bytes == 0 {
+            0.0
+        } else {
+            (logical_size as f64 / total_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32
+        };
+        ExtensionStat {
+            ext,
+            logical_size,
+            allocated_size,
+            file_count,
+            percent_of_total,
+        }
     }
 
     pub fn sort_ids(&self, ids: &mut [NodeId], sort: DiskSortSpec) {
