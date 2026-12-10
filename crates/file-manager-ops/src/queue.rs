@@ -152,27 +152,18 @@ impl TransferControl {
 }
 
 /// Spawns an asynchronous buffered copy/move job with conflict prompts, pause/cancel,
-/// real EMA throughput tracking, and Undo record generation.
+/// real EMA throughput tracking, and Undo record generation. Returns the job's queued
+/// snapshot; later ones arrive on `event_tx`.
 pub fn spawn_transfer_job(
     kind: TransferKind,
     sources: Vec<PathBuf>,
     dest_dir: PathBuf,
     event_tx: UnboundedSender<TransferEvent>,
-) -> (Uuid, Arc<TransferControl>) {
+) -> (TransferSnapshot, Arc<TransferControl>) {
     let job_id = Uuid::new_v4();
     let control = Arc::new(TransferControl::new());
     let control_bg = control.clone();
-
-    let title = if sources.len() == 1 {
-        let name = sources[0]
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| sources[0].display().to_string());
-        format!("{} \"{name}\"", kind.verb_present())
-    } else {
-        format!("{} {} items", kind.verb_present(), sources.len())
-    };
-
+    let title = transfer_title(kind, &sources);
     let initial = TransferSnapshot {
         job_id,
         kind,
@@ -186,7 +177,6 @@ pub fn spawn_transfer_job(
         speed_bytes_per_sec: 0.0,
         current_item: String::new(),
     };
-    let _ = event_tx.unbounded_send(TransferEvent::Progress(initial));
 
     std::thread::Builder::new()
         .name(format!("file-manager-xfer-{}", &job_id.to_string()[..8]))
@@ -195,7 +185,21 @@ pub fn spawn_transfer_job(
         })
         .expect("failed to spawn transfer worker thread");
 
-    (job_id, control)
+    (initial, control)
+}
+
+/// "Copying \"a.txt\"" for one source, "Moving 3 items" for more.
+fn transfer_title(kind: TransferKind, sources: &[PathBuf]) -> String {
+    match sources {
+        [one] => {
+            let name = one
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| one.display().to_string());
+            format!("{} \"{name}\"", kind.verb_present())
+        }
+        _ => format!("{} {} items", kind.verb_present(), sources.len()),
+    }
 }
 
 struct WorkerState {
