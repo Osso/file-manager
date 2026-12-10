@@ -49,37 +49,13 @@ impl AppEventContext {
                     cx,
                 );
             }
-            AppEvent::Command(AppCommand::SyncInterfaceSize(size)) => {
-                let targets = self.window_workspaces();
-                for (handle, ws) in targets {
+            AppEvent::Command(AppCommand::SettingsSaved(settings)) => {
+                for (handle, ws) in self.window_workspaces() {
                     let _ = handle.update(cx, |_, window, cx| {
                         ws.update(cx, |ws, cx| {
-                            ws.settings.interface_size = size;
-                            let p = ws.palette();
-                            theme::apply_theme(p, &ws.settings, cx);
-                            window.set_rem_size(px(theme::effective_rem_size(&ws.settings)));
-                            cx.notify();
-                        });
-                    });
-                }
-            }
-            AppEvent::Command(AppCommand::SyncGridItemSize(tile_px)) => {
-                let targets = self.window_workspaces();
-                for (handle, ws) in targets {
-                    let _ = handle.update(cx, |_, _, cx| {
-                        ws.update(cx, |ws, cx| {
-                            ws.settings.grid_item_size = tile_px;
-                            cx.notify();
-                        });
-                    });
-                }
-            }
-            AppEvent::Command(AppCommand::SyncAppearance { theme, accent }) => {
-                let targets = self.window_workspaces();
-                for (handle, ws) in targets {
-                    let _ = handle.update(cx, |_, _, cx| {
-                        ws.update(cx, |ws, cx| {
-                            ws.sync_appearance_from_sibling(theme, accent, cx);
+                            if ws.settings != *settings {
+                                ws.adopt_settings((*settings).clone(), window, cx);
+                            }
                         });
                     });
                 }

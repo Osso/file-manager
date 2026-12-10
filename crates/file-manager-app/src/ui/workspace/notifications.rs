@@ -31,11 +31,17 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Writes `config.toml`; a failure is shown as an error toast instead of being dropped.
-    /// Returns whether the file was written.
+    /// Writes `config.toml` and gives the settings to the other windows; a failure is shown as
+    /// an error toast instead of being dropped. Returns whether the file was written.
     pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
         match self.settings.save() {
-            Ok(()) => true,
+            Ok(()) => {
+                if let Some(bus) = cx.try_global::<AppCommandBus>() {
+                    let settings = Box::new(self.settings.clone());
+                    let _ = bus.tx.unbounded_send(AppCommand::SettingsSaved(settings));
+                }
+                true
+            }
             Err(err) => {
                 self.show_toast(err, ToastKind::Error, cx);
                 false

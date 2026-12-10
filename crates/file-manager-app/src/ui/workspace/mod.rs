@@ -186,15 +186,8 @@ fn tokio_runtime() -> &'static tokio::runtime::Runtime {
 /// Process-wide lifecycle commands sent from any `Workspace` window to `main.rs`.
 #[derive(Debug, Clone)]
 pub enum AppCommand {
-    /// Synchronizes theme and accent across all live windows in this process.
-    SyncAppearance {
-        theme: ThemePreset,
-        accent: AccentPreset,
-    },
-    /// Synchronizes the interface size across all open windows.
-    SyncInterfaceSize(InterfaceSize),
-    /// Synchronizes Grid tile size across all open windows.
-    SyncGridItemSize(u16),
+    /// A window wrote these settings to `config.toml`; the other windows take them.
+    SettingsSaved(Box<AppSettings>),
     /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.
     ReloadConfigFromDisk,
     /// Saves the session and quits the application.

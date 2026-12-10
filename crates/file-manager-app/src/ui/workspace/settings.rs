@@ -52,37 +52,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn broadcast_appearance_sync(&self, cx: &Context<Self>) {
-        if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            let _ = bus.tx.unbounded_send(AppCommand::SyncAppearance {
-                theme: self.settings.theme,
-                accent: self.settings.accent,
-            });
-        }
-    }
-
-    pub fn sync_appearance_from_sibling(
-        &mut self,
-        theme: ThemePreset,
-        accent: AccentPreset,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings.theme == theme && self.settings.accent == accent {
-            return;
-        }
-        self.system_is_dark = system_prefers_dark_mode();
-        self.settings.theme = theme;
-        self.settings.accent = accent;
-        cx.notify();
-    }
-
     pub fn set_theme(&mut self, preset: ThemePreset, cx: &mut Context<Self>) {
         self.system_is_dark = system_prefers_dark_mode();
         self.settings.theme = preset;
         self.save_settings(cx);
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
-        self.broadcast_appearance_sync(cx);
         if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
@@ -94,7 +69,6 @@ impl Workspace {
         self.settings.accent = preset;
         self.save_settings(cx);
         apply_theme(self.palette(), &self.settings, cx);
-        self.broadcast_appearance_sync(cx);
         cx.notify();
     }
 
@@ -112,9 +86,6 @@ impl Workspace {
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
-        if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            let _ = bus.tx.unbounded_send(AppCommand::SyncInterfaceSize(size));
-        }
         cx.notify();
     }
 
@@ -125,9 +96,6 @@ impl Workspace {
         }
         self.settings.grid_item_size = clamped;
         self.save_settings(cx);
-        if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            let _ = bus.tx.unbounded_send(AppCommand::SyncGridItemSize(clamped));
-        }
         cx.notify();
     }
 
@@ -210,37 +178,44 @@ impl Workspace {
             return;
         }
 
-        let prev_icon_theme = self.settings.icon_theme.clone();
-        let prev_icon_style = self.settings.icon_style;
-        self.system_is_dark = system_prefers_dark_mode();
-        self.settings = loaded.settings;
         self.effective_colors = loaded.effective_colors;
         self.theme_mode_override = loaded.theme_mode_override;
         self.active_theme_name = loaded.theme_name;
         self.config_error = loaded.error.clone();
+        self.adopt_settings(loaded.settings, window, cx);
+        self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
+        self.gtk_bookmarks = list_gtk_bookmarks();
+        if let Some(err) = loaded.error {
+            self.show_toast(err, ToastKind::Error, cx);
+        } else {
+            self.show_toast("Reloaded config.toml", ToastKind::Info, cx);
+        }
+        cx.notify();
+    }
 
-        let p = self.palette();
-        apply_theme(p, &self.settings, cx);
+    /// Takes `settings` (reloaded from disk, or saved by another window) and redraws with
+    /// them.
+    pub fn adopt_settings(
+        &mut self,
+        settings: AppSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let icons_changed = self.settings.icon_theme != settings.icon_theme
+            || self.settings.icon_style != settings.icon_style;
+        self.system_is_dark = system_prefers_dark_mode();
+        self.settings = settings;
+        apply_theme(self.palette(), &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
-
-        if prev_icon_theme != self.settings.icon_theme
-            || prev_icon_style != self.settings.icon_style
-        {
+        if icons_changed {
             set_linux_icon_theme(&self.settings.icon_theme);
             self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
             self.stale_gpu_images
                 .extend(self.system_icons.clear_and_drain_images());
         }
-        self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
-        self.gtk_bookmarks = list_gtk_bookmarks();
         if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
-        }
-        if let Some(err) = loaded.error {
-            self.show_toast(err, ToastKind::Error, cx);
-        } else {
-            self.show_toast("Reloaded config.toml", ToastKind::Info, cx);
         }
         cx.notify();
     }
