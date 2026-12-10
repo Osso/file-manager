@@ -1,5 +1,6 @@
 //! Everything-style search over a multi-threaded `rayon` filesystem walk.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -85,7 +86,11 @@ fn parallel_search(
         total_found: AtomicUsize::new(0),
         hit_cap_reached: AtomicBool::new(false),
         unreadable_dirs: AtomicUsize::new(0),
+        seen_dirs: Mutex::new(HashSet::new()),
     };
+    if let Ok(meta) = std::fs::metadata(&root) {
+        walker.first_visit(&meta);
+    }
 
     // Collect level-1 seed directories so `rayon` spreads work smoothly across CPU cores.
     let mut seed_dirs: Vec<PathBuf> = Vec::new();
@@ -141,6 +146,9 @@ struct Walker<'a> {
     total_found: AtomicUsize,
     hit_cap_reached: AtomicBool,
     unreadable_dirs: AtomicUsize,
+    /// `(device, inode)` of each folder walked: a bind mount shows a folder again under
+    /// another path (or inside itself), and it is searched once.
+    seen_dirs: Mutex<HashSet<(u64, u64)>>,
 }
 
 impl Walker<'_> {
@@ -192,7 +200,16 @@ impl Walker<'_> {
         let path = self.readable_item_path(item)?;
         let meta = self.item_metadata(&path)?;
         self.record(&path, &meta);
-        (meta.is_dir() && !meta.file_type().is_symlink()).then_some(path)
+        (meta.is_dir() && !meta.file_type().is_symlink() && self.first_visit(&meta)).then_some(path)
+    }
+
+    /// Whether the folder `meta` describes is walked for the first time (see `seen_dirs`).
+    fn first_visit(&self, meta: &std::fs::Metadata) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        self.seen_dirs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert((meta.dev(), meta.ino()))
     }
 
     /// The path of a listed item, or `None` for a pseudo folder (`/proc`…) or an item that
@@ -277,6 +294,51 @@ fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder bind-mounted inside itself is searched, and sized, once: a file in it is found
+    /// once and counted once. Runs itself again in a user and mount namespace (`unshare -rm`)
+    /// that holds the mount.
+    #[test]
+    fn a_folder_bind_mounted_inside_itself_is_walked_once() {
+        let name = "search::tests::a_folder_bind_mounted_inside_itself_is_walked_once";
+        if let Some(root) = std::env::var_os("FM_BIND_LOOP_ROOT") {
+            let root = PathBuf::from(root);
+            let cancel = AtomicBool::new(false);
+            let found =
+                execute_search("needle", &SearchScope::Folder(root.clone()), 100, &cancel).unwrap();
+            let paths: Vec<_> = found
+                .entries
+                .iter()
+                .map(|e| e.location.as_local_path().unwrap().to_path_buf())
+                .collect();
+            assert_eq!(paths, [root.join("sub/needle.bin")]);
+            assert_eq!(found.unreadable_dirs, 0);
+            let size = crate::folder_size::compute_folder_size_blocking(&root, &cancel).unwrap();
+            assert_eq!((size.bytes, size.partial), (1000, false));
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("fm-bind-loop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::create_dir_all(root.join("loop")).unwrap();
+        std::fs::write(root.join("sub/needle.bin"), vec![0u8; 1000]).unwrap();
+        let status = std::process::Command::new("unshare")
+            .args([
+                "-rm",
+                "sh",
+                "-c",
+                r#"mount --bind "$1" "$1/loop" && exec "$2" --exact "$3""#,
+                "sh",
+            ])
+            .arg(&root)
+            .arg(std::env::current_exe().unwrap())
+            .arg(name)
+            .env("FM_BIND_LOOP_ROOT", &root)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(status.success());
+    }
 
     /// Hits with the same name in many folders come in path order, whichever walker thread
     /// found them first.

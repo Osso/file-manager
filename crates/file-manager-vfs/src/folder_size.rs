@@ -37,6 +37,9 @@ pub fn resolve_folder_sizes(
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
     std::fs::read_dir(root).ok()?;
     let mut tally = SizeTally::default();
+    if let Ok(meta) = std::fs::metadata(root) {
+        tally.first_visit(&meta);
+    }
     let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
     while let Some((dir, depth)) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
@@ -78,9 +81,18 @@ struct SizeTally {
     partial: bool,
     /// `(device, inode)` of files with more than one name, so each counts once, as with `du`.
     linked_files: HashSet<(u64, u64)>,
+    /// `(device, inode)` of each folder walked: a bind mount shows a folder again under
+    /// another path (or inside itself), and it counts once, as with `du`.
+    seen_dirs: HashSet<(u64, u64)>,
 }
 
 impl SizeTally {
+    /// Whether the folder `meta` describes is walked for the first time (see `seen_dirs`).
+    fn first_visit(&mut self, meta: &std::fs::Metadata) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        self.seen_dirs.insert((meta.dev(), meta.ino()))
+    }
+
     /// Counts one folder entry; returns it when it is a folder to walk. A link counts its own
     /// length, as listed; what it leads to is not walked. An entry removed since it was listed
     /// is left out without making the size partial.
@@ -98,7 +110,7 @@ impl SizeTally {
             }
         };
         if meta.is_dir() {
-            return Some(path);
+            return self.first_visit(&meta).then_some(path);
         }
         if meta.nlink() < 2 || self.linked_files.insert((meta.dev(), meta.ino())) {
             self.bytes = self.bytes.saturating_add(meta.len());
