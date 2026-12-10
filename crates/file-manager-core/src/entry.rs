@@ -356,49 +356,43 @@ pub fn cmp_names(a: &str, b: &str) -> Ordering {
 
 /// Natural case-insensitive comparison (`file2.txt` < `file10.txt`).
 pub fn natural_cmp_ignore_ascii_case(a: &str, b: &str) -> Ordering {
-    let ab = a.as_bytes();
-    let bb = b.as_bytes();
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
     let (mut i, mut j) = (0usize, 0usize);
-
     while i < ab.len() && j < bb.len() {
-        let ca = ab[i];
-        let cb = bb[j];
-
-        if ca.is_ascii_digit() && cb.is_ascii_digit() {
-            let start_a = i;
-            while i < ab.len() && ab[i].is_ascii_digit() {
-                i += 1;
-            }
-            let start_b = j;
-            while j < bb.len() && bb[j].is_ascii_digit() {
-                j += 1;
-            }
-
-            let num_a = &ab[start_a..i];
-            let num_b = &bb[start_b..j];
-            let trimmed_a = trim_leading_zeros(num_a);
-            let trimmed_b = trim_leading_zeros(num_b);
-
-            let cmp = trimmed_a
-                .len()
-                .cmp(&trimmed_b.len())
-                .then_with(|| trimmed_a.cmp(trimmed_b))
-                .then_with(|| num_a.len().cmp(&num_b.len()));
-            if cmp != Ordering::Equal {
-                return cmp;
-            }
+        let (ca, cb) = (ab[i], bb[j]);
+        let cmp = if ca.is_ascii_digit() && cb.is_ascii_digit() {
+            let (end_a, end_b) = (digit_run_end(ab, i), digit_run_end(bb, j));
+            let cmp = cmp_numbers(&ab[i..end_a], &bb[j..end_b]);
+            (i, j) = (end_a, end_b);
+            cmp
         } else {
-            let la = ca.to_ascii_lowercase();
-            let lb = cb.to_ascii_lowercase();
-            if la != lb {
-                return la.cmp(&lb);
-            }
-            i += 1;
-            j += 1;
+            (i, j) = (i + 1, j + 1);
+            ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase())
+        };
+        if cmp != Ordering::Equal {
+            return cmp;
         }
     }
-
     ab.len().cmp(&bb.len())
+}
+
+/// Where the run of ASCII digits starting at `start` ends.
+fn digit_run_end(bytes: &[u8], start: usize) -> usize {
+    start
+        + bytes[start..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+}
+
+/// Two runs of digits by value, then the one with fewer leading zeros first.
+fn cmp_numbers(a: &[u8], b: &[u8]) -> Ordering {
+    let (trimmed_a, trimmed_b) = (trim_leading_zeros(a), trim_leading_zeros(b));
+    trimmed_a
+        .len()
+        .cmp(&trimmed_b.len())
+        .then_with(|| trimmed_a.cmp(trimmed_b))
+        .then_with(|| a.len().cmp(&b.len()))
 }
 
 fn trim_leading_zeros(digits: &[u8]) -> &[u8] {
