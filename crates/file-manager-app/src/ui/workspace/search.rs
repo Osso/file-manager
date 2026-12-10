@@ -81,7 +81,8 @@ impl Workspace {
             return false;
         };
         gs.cancel_flag.store(true, Ordering::Relaxed);
-        self.global_search_generation = gs.generation;
+        // The next overlay starts past it, so a result still on its way for this one is dropped.
+        self.global_search_generation = gs.generation.wrapping_add(1);
         self.global_search_subs.clear();
         true
     }
@@ -193,11 +194,20 @@ impl Workspace {
         }
     }
 
+    /// The highlighted hit, or `None` while a search runs: the list still shows the results of
+    /// the query before, which Enter must not open.
+    fn global_search_selected_hit(&self) -> Option<&FileEntry> {
+        let gs = self.global_search.as_ref()?;
+        if gs.searching {
+            return None;
+        }
+        gs.results.get(gs.selected_idx)
+    }
+
     pub fn open_global_search_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let target = self.global_search.as_ref().and_then(|gs| {
-            let entry = gs.results.get(gs.selected_idx)?;
-            Some((entry.location.clone(), entry.is_dir()))
-        });
+        let target = self
+            .global_search_selected_hit()
+            .map(|entry| (entry.location.clone(), entry.is_dir()));
         if let Some((loc, is_dir)) = target {
             self.close_global_search(window, cx);
             self.open_location_or_file(loc, is_dir, window, cx);
@@ -224,13 +234,10 @@ impl Workspace {
 
     /// Alt+Enter: shows the highlighted hit in its folder.
     pub fn reveal_global_search_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.global_search.as_ref().and_then(|gs| {
-            gs.results
-                .get(gs.selected_idx)?
-                .location
-                .as_local_path()
-                .map(Path::to_path_buf)
-        });
+        let path = self
+            .global_search_selected_hit()
+            .and_then(|entry| entry.location.as_local_path())
+            .map(Path::to_path_buf);
         if let Some(path) = path {
             self.reveal_search_hit_in_pane(&path, window, cx);
         }
