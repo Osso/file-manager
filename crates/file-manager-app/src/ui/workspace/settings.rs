@@ -203,6 +203,9 @@ impl Workspace {
     ) {
         let icons_changed = self.settings.icon_theme != settings.icon_theme
             || self.settings.icon_style != settings.icon_style;
+        // Restore turned on in another window: this window joins the session too.
+        let restore_turned_on =
+            settings.restore_tabs_on_startup && !self.settings.restore_tabs_on_startup;
         self.system_is_dark = system_prefers_dark_mode();
         self.settings = settings;
         apply_theme(self.palette(), &self.settings, cx);
@@ -216,6 +219,9 @@ impl Workspace {
         if self.quicklook_open {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
+        }
+        if restore_turned_on {
+            self.save_session(Some(window), cx);
         }
         cx.notify();
     }

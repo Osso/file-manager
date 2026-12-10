@@ -456,7 +456,7 @@ fn move_entry(
     // keeps a left-out socket, FIFO or device is still there, so undo could not move it back.
     copy_entry(state, src, dest, &mut Vec::new())?;
     remove_source_after_move(src)?;
-    if fs::symlink_metadata(src).is_err() {
+    if matches!(fs::symlink_metadata(src), Err(err) if err.kind() == std::io::ErrorKind::NotFound) {
         written.push((src.to_path_buf(), dest.to_path_buf()));
     }
     Ok(())

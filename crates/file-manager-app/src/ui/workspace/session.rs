@@ -94,7 +94,9 @@ impl Workspace {
             self.save_session(Some(window), cx);
         } else if saved {
             // Only once the setting is on disk: else the next start restores the old tabs
-            // from a config that still says to.
+            // from a config that still says to. The windows' entries go too, so a window
+            // closed meanwhile does not write them back.
+            cx.default_global::<OpenWindowSessions>().0.clear();
             AppSession::clear();
         }
         cx.notify();

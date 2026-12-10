@@ -69,6 +69,11 @@ impl Workspace {
         if !self.focus_handle.is_focused(window) {
             return;
         }
+        // The conflict prompt draws over every modal, so its keys come first.
+        if !self.conflict_queue.is_empty() {
+            self.handle_conflict_key(ev, cx);
+            return;
+        }
         if matches!(self.active_modal, Some(ActiveModal::Favorites { .. })) {
             self.handle_favorites_key(ev, window, cx);
             return;
@@ -79,10 +84,6 @@ impl Workspace {
         }
         if matches!(self.active_modal, Some(ActiveModal::Settings)) {
             self.handle_settings_key(ev, cx);
-            return;
-        }
-        if !self.conflict_queue.is_empty() {
-            self.handle_conflict_key(ev, cx);
             return;
         }
         if ev.keystroke.key == "enter"
