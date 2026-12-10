@@ -81,11 +81,12 @@ impl UndoAction {
                     pairs: pairs.clone(),
                 }))
             }
-            Self::Move { pairs } => Ok(Some(Self::Move {
-                pairs: move_pairs_back(pairs, "undo move")?,
-            })),
+            Self::Move { pairs } => {
+                move_pairs_back(pairs, "undo move")?;
+                Ok(Some(self.clone()))
+            }
             Self::GroupIntoFolder { folder, pairs } => {
-                let undone = move_pairs_back(pairs, "undo grouping")?;
+                move_pairs_back(pairs, "undo grouping")?;
                 // Remove the created folder only if it is now empty (never delete newly added user
                 // files). The files are back, so a folder that cannot go is only logged.
                 if folder.is_dir()
@@ -94,10 +95,7 @@ impl UndoAction {
                 {
                     eprintln!("Undo grouping: cannot remove {}: {err}", folder.display());
                 }
-                Ok(Some(Self::GroupIntoFolder {
-                    folder: folder.clone(),
-                    pairs: undone,
-                }))
+                Ok(Some(self.clone()))
             }
             Self::Copy { created } => {
                 let existing: Vec<PathBuf> =
@@ -146,17 +144,19 @@ impl UndoAction {
                 Ok(self.clone())
             }
             Self::Move { pairs } => {
-                for (orig, dest) in pairs {
-                    relocate(orig, dest, "redo move")?;
-                }
+                relocate_all(
+                    pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
+                    "redo move",
+                )?;
                 Ok(self.clone())
             }
             Self::GroupIntoFolder { folder, pairs } => {
                 std::fs::create_dir_all(folder)
                     .map_err(|e| format!("Failed to recreate folder for redo: {e}"))?;
-                for (orig, dest) in pairs {
-                    relocate(orig, dest, "redo grouping")?;
-                }
+                relocate_all(
+                    pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
+                    "redo grouping",
+                )?;
                 Ok(self.clone())
             }
             Self::CreateDir { path } => {
@@ -183,34 +183,37 @@ fn file_name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Moves every `(original, moved)` pair back to its original path, last first. Returns the
-/// pairs actually moved back, in their original order.
-fn move_pairs_back(
-    pairs: &[(PathBuf, PathBuf)],
-    what: &str,
-) -> Result<Vec<(PathBuf, PathBuf)>, String> {
-    let mut undone = Vec::new();
-    for (orig, dest) in pairs.iter().rev() {
-        if relocate(dest, orig, what)? {
-            undone.push((orig.clone(), dest.clone()));
-        }
-    }
-    undone.reverse();
-    Ok(undone)
+/// Moves every `(original, moved)` pair back to its original path, last first.
+fn move_pairs_back(pairs: &[(PathBuf, PathBuf)], what: &str) -> Result<(), String> {
+    let back = pairs.iter().rev().map(|(o, d)| (d.as_path(), o.as_path()));
+    relocate_all(back, what)
 }
 
-/// Moves `src` to `dst` (rename, or copy and delete across filesystems). Returns `false` when
-/// `src` no longer exists; refuses to overwrite an existing `dst`.
-fn relocate(src: &Path, dst: &Path, what: &str) -> Result<bool, String> {
-    if !src.exists() {
-        return Ok(false);
+/// Moves each `(src, dst)`; first checks that every source is there and every target free, so
+/// a missing or taken item moves nothing instead of leaving part of the batch moved.
+fn relocate_all<'a>(
+    mut pairs: impl Iterator<Item = (&'a Path, &'a Path)> + Clone,
+    what: &str,
+) -> Result<(), String> {
+    for (src, dst) in pairs.clone() {
+        if std::fs::symlink_metadata(src).is_err() {
+            return Err(format!(
+                "Cannot {what}: \"{}\" no longer exists.",
+                src.display()
+            ));
+        }
+        if std::fs::symlink_metadata(dst).is_ok() {
+            return Err(format!(
+                "Cannot {what}: \"{}\" already exists.",
+                dst.display()
+            ));
+        }
     }
-    if dst.exists() {
-        return Err(format!(
-            "Cannot {what}: \"{}\" already exists.",
-            dst.display()
-        ));
-    }
+    pairs.try_for_each(|(src, dst)| relocate(src, dst, what))
+}
+
+/// Moves `src` to `dst` (rename, or copy and delete across filesystems).
+fn relocate(src: &Path, dst: &Path, what: &str) -> Result<(), String> {
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
             format!(
@@ -229,7 +232,7 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<bool, String> {
             remove_path_simple(src)?;
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Renames every `(src, dst)` pair through unique temporary siblings, so swapped or chained
@@ -448,6 +451,33 @@ mod tests {
         let err = history.undo().unwrap_err();
         assert!(err.contains("no longer exists"), "{err}");
         assert_eq!(names_in(&dir), ["y"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn redo_of_a_move_with_an_item_gone_moves_nothing() {
+        let dir = scratch_dir("redo-partial");
+        std::fs::create_dir_all(dir.join("to")).unwrap();
+        std::fs::write(dir.join("a"), "A").unwrap();
+        std::fs::write(dir.join("b"), "B").unwrap();
+        let pairs = vec![
+            (dir.join("a"), dir.join("to/a")),
+            (dir.join("b"), dir.join("to/b")),
+        ];
+        let mut history = UndoHistory::default();
+        history.push(UndoAction::Move { pairs });
+        // Undo with the moved items not where the move put them: nothing to move back.
+        let err = history.undo().unwrap_err();
+        assert!(err.contains("no longer exists"), "{err}");
+        assert_eq!(names_in(&dir), ["a", "b", "to"]);
+        std::fs::rename(dir.join("a"), dir.join("to/a")).unwrap();
+        std::fs::rename(dir.join("b"), dir.join("to/b")).unwrap();
+
+        history.undo().unwrap();
+        std::fs::remove_file(dir.join("a")).unwrap();
+        let err = history.redo().unwrap_err();
+        assert!(err.contains("no longer exists"), "{err}");
+        assert_eq!(names_in(&dir), ["b", "to"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
