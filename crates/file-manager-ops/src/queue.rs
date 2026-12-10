@@ -28,6 +28,13 @@ impl TransferKind {
             Self::Move => "Moving",
         }
     }
+
+    fn verb(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::Move => "move",
+        }
+    }
 }
 
 /// Lifecycle state of an active or completed transfer job.
@@ -492,6 +499,8 @@ fn undo_for_transfer(kind: TransferKind, done: Vec<(PathBuf, PathBuf)>) -> Optio
     })
 }
 
+/// Where `src` goes in `dest_dir`, or `None` when it is left out (gone, a type clash, skipped,
+/// or a move onto itself).
 fn resolve_transfer_target(
     state: &mut WorkerState,
     kind: TransferKind,
@@ -503,20 +512,8 @@ fn resolve_transfer_target(
         return Ok(None);
     };
     let initial_dest = dest_dir.join(name);
-
-    let src_meta = match fs::symlink_metadata(src) {
-        Ok(meta) => meta,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            state.left_out.missing.push(src.to_path_buf());
-            state.count_skipped(src);
-            return Ok(None);
-        }
-        Err(e) => {
-            return Err(WorkerStop::Failed(format!(
-                "Cannot inspect \"{}\": {e}",
-                src.display()
-            )));
-        }
+    let Some(src_meta) = inspect_source(state, src)? else {
+        return Ok(None);
     };
     let is_dir = src_meta.is_dir();
 
@@ -524,11 +521,7 @@ fn resolve_transfer_target(
     if is_dir && real_path(dest_dir)?.starts_with(real_path(src)?) {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself.",
-            if kind == TransferKind::Copy {
-                "copy"
-            } else {
-                "move"
-            },
+            kind.verb(),
             src.display()
         )));
     }
@@ -553,31 +546,57 @@ fn resolve_transfer_target(
         state.leave_type_clash(src, &target_dest);
         return Ok(None);
     }
-    // A link at the target that leads back into the source would merge it into itself.
-    if is_dir && real_path(&target_dest)?.starts_with(real_path(src)?) {
+    if is_dir {
+        merge_target(kind, src, target_dest).map(Some)
+    } else {
+        resolve_file_clash(state, src, target_dest)
+    }
+}
+
+/// The metadata of `src`; `None` (counted as skipped and named as missing) when it is gone.
+fn inspect_source(state: &mut WorkerState, src: &Path) -> Result<Option<fs::Metadata>, WorkerStop> {
+    match fs::symlink_metadata(src) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            state.left_out.missing.push(src.to_path_buf());
+            state.count_skipped(src);
+            Ok(None)
+        }
+        Err(e) => Err(WorkerStop::Failed(format!(
+            "Cannot inspect \"{}\": {e}",
+            src.display()
+        ))),
+    }
+}
+
+/// Folder `src` onto the existing folder `target`: merged, with conflicts resolved per file
+/// inside, unless `target` is a link that leads back into `src` (a merge into itself).
+fn merge_target(kind: TransferKind, src: &Path, target: PathBuf) -> Result<PathBuf, WorkerStop> {
+    if real_path(&target)?.starts_with(real_path(src)?) {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself: \"{}\" leads back to it.",
-            if kind == TransferKind::Copy {
-                "copy"
-            } else {
-                "move"
-            },
+            kind.verb(),
             src.display(),
-            target_dest.display()
+            target.display()
         )));
     }
-    if is_dir {
-        // Merging folders resolves conflicts per file inside.
-        return Ok(Some(target_dest));
-    }
-    match state.resolve_conflict(src, &target_dest, false)? {
+    Ok(target)
+}
+
+/// File `src` onto the existing file or link `target`: asks how to resolve the clash.
+fn resolve_file_clash(
+    state: &mut WorkerState,
+    src: &Path,
+    target: PathBuf,
+) -> Result<Option<PathBuf>, WorkerStop> {
+    match state.resolve_conflict(src, &target, false)? {
         // A file or link replaces a file or link in one rename once it is complete.
-        ConflictResolution::Overwrite => Ok(Some(target_dest)),
+        ConflictResolution::Overwrite => Ok(Some(target)),
         ConflictResolution::Skip => {
             state.count_skipped(src);
             Ok(None)
         }
-        ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(&target_dest))),
+        ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(&target))),
         ConflictResolution::Cancel => Err(WorkerStop::Cancelled),
     }
 }
