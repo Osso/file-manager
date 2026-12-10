@@ -1,5 +1,6 @@
 //! Shared parallel directory traversal, counters, and tree construction.
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -70,7 +71,7 @@ impl WalkCounters {
 }
 
 struct TempNode {
-    name: String,
+    name: OsString,
     logical_size: u64,
     allocated_size: u64,
     modified_ts: i64,
@@ -101,6 +102,9 @@ where
         elapsed_ms: started.elapsed().as_millis() as u64,
     }));
 
+    // A folder that cannot be listed is a failed scan, not an empty one.
+    std::fs::read_dir(root_path)
+        .map_err(|err| format!("Cannot read {}: {err}", root_path.display()))?;
     let (root_children, _) = scan_io_pool().install(|| {
         let stay_on_dev = {
             use std::os::unix::fs::MetadataExt;
@@ -145,12 +149,15 @@ fn build_walk_tree(
             let is_dir = temp.flags.contains(NodeFlags::DIR);
             let nid = tree.add_node(
                 parent_id,
-                temp.name,
+                temp.name.to_string_lossy(),
                 if is_dir { 0 } else { temp.logical_size },
                 if is_dir { 0 } else { temp.allocated_size },
                 temp.modified_ts,
                 temp.flags,
             );
+            if temp.name.to_str().is_none() {
+                tree.raw_names.insert(nid, temp.name);
+            }
             if !temp.children.is_empty() {
                 stack.push((nid, temp.children));
             }

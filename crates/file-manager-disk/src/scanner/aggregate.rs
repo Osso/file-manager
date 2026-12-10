@@ -1,6 +1,6 @@
 //! Concurrent volume scans and combined tree aggregation.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::walk::scan_directory_parallel;
 use super::{DiskScanEvent, DiskScanProgress, scan_io_pool};
-use crate::tree::{DiskTree, NodeId};
+use crate::tree::{DiskTree, NodeFlags, NodeId};
 
 pub(super) fn scan_all_fixed_drives<F>(
     volumes: &[VolumeInfo],
@@ -55,9 +55,9 @@ where
                 if cancel.load(Ordering::Relaxed) {
                     return None;
                 }
-                let tree = scan_directory_parallel(&vol.root_path, true, cancel, started, on_event)
-                    .ok()?;
                 let label = vol.root_path.to_string_lossy().into_owned();
+                let tree = scan_directory_parallel(&vol.root_path, true, cancel, started, on_event)
+                    .unwrap_or_else(|err| unreadable_drive(&vol.root_path, &label, &err));
                 Some((label, tree))
             })
             .collect()
@@ -76,6 +76,17 @@ where
 
     combined.finalize_rollups();
     Ok(combined)
+}
+
+/// An empty drive marked as not readable, so a drive that failed still shows in All Drives.
+fn unreadable_drive(root: &Path, label: &str, err: &str) -> DiskTree {
+    eprintln!("Disk analyzer: {err}");
+    let mut tree = DiskTree::new_root(label, root.to_path_buf(), false);
+    let root_id = tree.root;
+    if let Some(node) = tree.nodes.get_mut(root_id as usize) {
+        node.flags |= NodeFlags::ACCESS_DENIED;
+    }
+    tree
 }
 
 fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: &DiskTree) {
@@ -114,6 +125,9 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
                 child.modified_ts,
                 child.flags,
             );
+            if let Some(raw) = src.raw_names.get(&child_id) {
+                dst.raw_names.insert(new_child, raw.clone());
+            }
             if child.is_dir() {
                 stack.push((child_id, new_child));
             }

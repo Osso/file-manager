@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -166,6 +167,9 @@ pub struct DiskTree {
     /// Base filesystem path corresponding to `root`. Empty for multi-drive virtual roots (All Drives).
     pub root_path: PathBuf,
     pub is_virtual_multi_root: bool,
+    /// The real names of nodes whose names are not UTF-8; their `name` shows the bytes it
+    /// cannot as U+FFFD, and paths to act on are built from these.
+    pub raw_names: HashMap<NodeId, OsString>,
     pub total_files: u64,
     pub total_dirs: u64,
     pub total_denied: u64,
@@ -197,6 +201,7 @@ impl DiskTree {
             root: 0,
             root_path,
             is_virtual_multi_root,
+            raw_names: HashMap::new(),
             total_files: 0,
             total_dirs: 0,
             total_denied: 0,
@@ -284,7 +289,7 @@ impl DiskTree {
             return Some(self.root_path.clone());
         }
 
-        let mut segments: Vec<&str> = Vec::with_capacity(12);
+        let mut segments: Vec<&OsStr> = Vec::with_capacity(12);
         let mut cursor = Some(id);
         let mut guard = 0u32;
         while let Some(cid) = cursor {
@@ -296,14 +301,18 @@ impl DiskTree {
             if cid == self.root {
                 break;
             }
-            segments.push(&node.name);
+            segments.push(
+                self.raw_names
+                    .get(&cid)
+                    .map_or_else(|| OsStr::new(&*node.name), OsString::as_os_str),
+            );
             cursor = node.parent;
         }
         segments.reverse();
 
         if self.is_virtual_multi_root {
             let first = segments.first()?;
-            let mut path = PathBuf::from(normalize_drive_segment(first));
+            let mut path = PathBuf::from(normalize_drive_segment(first.to_str()?));
             for seg in segments.iter().skip(1) {
                 path.push(seg);
             }

@@ -189,6 +189,48 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_cannot_be_listed_fails_the_scan() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let missing = std::env::temp_dir().join(format!("fm_disk_gone_{}", std::process::id()));
+        let result = walk::scan_directory_parallel(
+            &missing,
+            false,
+            &cancel,
+            Instant::now(),
+            &Arc::new(|_| {}),
+        );
+        let err = result.expect_err("a missing folder is an error");
+        assert!(
+            err.starts_with(&format!("Cannot read {}", missing.display())),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_not_utf8_gives_its_real_path() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let root = std::env::temp_dir().join(format!("fm_disk_bytes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let odd_dir = root.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        std::fs::create_dir_all(&odd_dir).unwrap();
+        let odd_file = odd_dir.join(std::ffi::OsStr::from_bytes(b"r\xe9sum\xe9.txt"));
+        std::fs::write(&odd_file, b"x").unwrap();
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let tree =
+            walk::scan_directory_parallel(&root, false, &cancel, Instant::now(), &Arc::new(|_| {}))
+                .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let file = (0..tree.nodes.len() as crate::NodeId)
+            .find(|&id| {
+                tree.get(id)
+                    .is_some_and(|n| &*n.name == "r\u{fffd}sum\u{fffd}.txt")
+            })
+            .expect("file listed with a readable name");
+        assert_eq!(tree.full_path(file), Some(odd_file));
+    }
+
+    #[test]
     fn a_hard_linked_file_counts_its_size_on_one_path_only() {
         let root = std::env::temp_dir().join(format!("fm_disk_hardlink_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

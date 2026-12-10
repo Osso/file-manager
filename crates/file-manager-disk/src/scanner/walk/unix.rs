@@ -1,6 +1,7 @@
 //! Directory traversal and Linux filesystem accounting.
 
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -33,8 +34,13 @@ pub(super) fn walk_dir_recursive<F>(
 where
     F: Fn(DiskScanEvent) + Send + Sync + 'static,
 {
-    if context.cancel.load(Ordering::Relaxed) || depth > 128 {
+    if context.cancel.load(Ordering::Relaxed) {
         return (Vec::new(), false);
+    }
+    // Deeper folders are not read: they count, and show, as folders that could not be read.
+    if depth > 128 {
+        context.counters.denied.fetch_add(1, Ordering::Relaxed);
+        return (Vec::new(), true);
     }
 
     let entries = match std::fs::read_dir(dir_path) {
@@ -76,7 +82,7 @@ where
     (files, false)
 }
 
-type PendingDirectory = (String, PathBuf, i64, NodeFlags);
+type PendingDirectory = (OsString, PathBuf, i64, NodeFlags);
 
 fn collect_directory_entries<F>(
     entries: std::fs::ReadDir,
@@ -91,7 +97,7 @@ fn collect_directory_entries<F>(
         if context.cancel.load(Ordering::Relaxed) {
             break;
         }
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = entry.file_name();
         let child_path = entry.path();
         let Some(meta) = read_scannable_metadata(&child_path, context) else {
             continue;
@@ -171,9 +177,9 @@ fn is_counted_hard_link<F>(meta: &std::fs::Metadata, context: &WalkContext<'_, F
     !counted.insert((meta.dev(), meta.ino()))
 }
 
-fn entry_flags(name: &str, metadata: &std::fs::Metadata) -> NodeFlags {
+fn entry_flags(name: &OsStr, metadata: &std::fs::Metadata) -> NodeFlags {
     let mut flags = NodeFlags::empty();
-    if name.starts_with('.') {
+    if name.as_encoded_bytes().starts_with(b".") {
         flags |= NodeFlags::HIDDEN;
     }
     if metadata.file_type().is_symlink() {
