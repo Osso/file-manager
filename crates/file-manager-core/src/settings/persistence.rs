@@ -2,7 +2,7 @@
 
 use super::AppSettings;
 use crate::config_toml::{
-    ConfigLoadResult, content_stamp, parse_config_toml, remember_config_stamp,
+    ConfigLoadResult, content_stamp, parse_config_toml, read_file_stamp, remember_config_stamp,
     render_settings_preserving_comments, render_starter_config_toml, resolve_effective_colors,
 };
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ impl AppSettings {
 
         match std::fs::read_to_string(&toml_path) {
             Ok(raw) => {
-                return match parse_config_toml(&raw) {
+                let mut result = match parse_config_toml(&raw) {
                     Ok(parsed) => {
                         let mut result = load_theme_diagnostics(parsed.settings, &dir);
                         if let Some(notice) = parsed.notice {
@@ -94,6 +94,8 @@ impl AppSettings {
                         default_diagnostics(Self::default(), Some(format!("config.toml: {err}")))
                     }
                 };
+                result.stamp = Some(content_stamp(raw.as_bytes()));
+                return result;
             }
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
                 return default_diagnostics(
@@ -107,7 +109,9 @@ impl AppSettings {
         // Fresh install: create starter commented `config.toml` so Linux/Arch users find it right away.
         let defaults = Self::default();
         let error = defaults.ensure_config_file_exists().err();
-        default_diagnostics(defaults, error)
+        let mut result = default_diagnostics(defaults, error);
+        result.stamp = read_file_stamp(&toml_path);
+        result
     }
 
     /// Loads persisted settings from `config.toml` (or defaults).
@@ -159,6 +163,7 @@ fn load_theme_diagnostics(settings: AppSettings, dir: &Path) -> ConfigLoadResult
         theme_name,
         resolved_theme_path,
         error,
+        stamp: None,
     }
 }
 
@@ -170,6 +175,7 @@ fn default_diagnostics(settings: AppSettings, error: Option<String>) -> ConfigLo
         theme_name: None,
         resolved_theme_path: None,
         error,
+        stamp: None,
     }
 }
 

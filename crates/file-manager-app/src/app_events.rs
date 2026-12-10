@@ -92,7 +92,7 @@ impl AppEventContext {
         }
 
         let loaded = AppSettings::load_with_diagnostics();
-        remember_config_stamp(cur_cfg_stamp);
+        remember_config_stamp(loaded.stamp);
         *self.last_theme_stamp.borrow_mut() = loaded
             .resolved_theme_path
             .as_ref()

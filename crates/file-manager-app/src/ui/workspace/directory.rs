@@ -125,6 +125,12 @@ impl Workspace {
         });
     }
 
+    pub(super) fn cancel_folder_size_jobs(&mut self) {
+        for (_, cancel) in self.folder_size_cancels.drain() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     pub(super) fn invalidate_folder_sizes_under(&mut self, dir: &Path) {
         self.folder_size_cache
             .retain(|k, _| !k.starts_with(dir) && !dir.starts_with(k));

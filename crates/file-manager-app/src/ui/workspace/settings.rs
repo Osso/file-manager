@@ -227,6 +227,10 @@ impl Workspace {
         // Restore turned on in another window: this window joins the session too.
         let restore_turned_on =
             settings.restore_tabs_on_startup && !self.settings.restore_tabs_on_startup;
+        let restore_turned_off =
+            !settings.restore_tabs_on_startup && self.settings.restore_tabs_on_startup;
+        let sizes_turned_off =
+            !settings.calculate_folder_sizes && self.settings.calculate_folder_sizes;
         self.system_is_dark = system_prefers_dark_mode();
         self.settings = settings;
         apply_theme(self.palette(), &self.settings, cx);
@@ -243,6 +247,14 @@ impl Workspace {
         }
         if restore_turned_on {
             self.save_session(Some(window), cx);
+        }
+        // Off from another window or an edit of config.toml: a window closing later must not
+        // write the session back.
+        if restore_turned_off {
+            forget_all_window_sessions(cx);
+        }
+        if sizes_turned_off {
+            self.cancel_folder_size_jobs();
         }
         cx.notify();
     }

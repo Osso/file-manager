@@ -166,4 +166,7 @@ pub struct ConfigLoadResult {
     pub theme_name: Option<String>,
     pub resolved_theme_path: Option<PathBuf>,
     pub error: Option<String>,
+    /// Stamp of the `config.toml` text these settings came from: what the watcher treats as
+    /// already loaded.
+    pub stamp: Option<FileStamp>,
 }

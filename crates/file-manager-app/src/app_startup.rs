@@ -243,7 +243,7 @@ fn start_config_watchers(
             Err(err) => eprintln!("{err}"),
         }
     }
-    remember_config_stamp(read_file_stamp(&AppSettings::config_path()));
+    remember_config_stamp(initial_config.stamp);
     let last_theme_stamp: Rc<RefCell<ThemeFileStamp>> = Rc::new(RefCell::new(
         initial_config
             .resolved_theme_path

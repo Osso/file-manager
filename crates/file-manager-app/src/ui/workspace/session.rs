@@ -96,7 +96,7 @@ impl Workspace {
             // Only once the setting is on disk: else the next start restores the old tabs
             // from a config that still says to. The windows' entries go too, so a window
             // closed meanwhile does not write them back.
-            cx.default_global::<OpenWindowSessions>().0.clear();
+            forget_all_window_sessions(cx);
             AppSession::clear();
         }
         cx.notify();
@@ -120,6 +120,11 @@ fn write_open_window_sessions(cx: &App) -> Result<(), String> {
         ..AppSession::default()
     };
     session.save()
+}
+
+/// Drops every window's entry: with restore off, nothing may write the session.
+pub(super) fn forget_all_window_sessions(cx: &mut App) {
+    cx.default_global::<OpenWindowSessions>().0.clear();
 }
 
 /// Drops a window the user closed while others stay open, so it does not come back at the next

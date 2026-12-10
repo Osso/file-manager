@@ -232,9 +232,7 @@ impl Workspace {
         if self.settings.calculate_folder_sizes {
             self.refresh_visible_panes(cx);
         } else {
-            for (_, cancel) in self.folder_size_cancels.drain() {
-                cancel.store(true, Ordering::Relaxed);
-            }
+            self.cancel_folder_size_jobs();
         }
         cx.notify();
     }

@@ -30,6 +30,7 @@ mod transfer_drop_tests;
 mod transfers;
 
 pub(crate) use context_actions::new_tab_target;
+use session::forget_all_window_sessions;
 pub(crate) use session::forget_window_session;
 pub use transfers::is_valid_internal_drop_target;
 
