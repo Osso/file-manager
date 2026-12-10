@@ -63,8 +63,9 @@ fn is_runnable_script_file(path: &Path) -> bool {
     matches!(ext.as_str(), "sh" | "bash" | "zsh" | "py")
 }
 
-/// Expands placeholders (`{dir}`, `{first}`, `{files}`) in `script.args`.
-/// If no placeholder references selection paths, appends `selected_paths` as trailing args.
+/// Expands placeholders in `script.args`: `{dir}` and `{first}` anywhere in an argument,
+/// `{files}` as a whole argument (one argument per selected path; inside other text it is
+/// left as it is). Without `{first}` or `{files}`, appends `selected_paths` as trailing args.
 /// Paths are passed as they are, so names that are not UTF-8 reach the script unchanged.
 pub fn build_script_args(
     template_args: &[String],
@@ -82,7 +83,7 @@ pub fn build_script_args(
             used_selection_placeholder = true;
             out.extend(selected_paths.iter().map(OsString::from));
         } else {
-            if raw.contains("{first}") || raw.contains("{files}") {
+            if raw.contains("{first}") {
                 used_selection_placeholder = true;
             }
             out.push(replace_path_placeholders(raw, working_dir, first));
@@ -186,6 +187,14 @@ fn script_argv(command: &str, args: &[OsString]) -> Vec<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_inside_other_text_is_not_a_placeholder() {
+        let dir = PathBuf::from("/tmp/work");
+        let files = vec![PathBuf::from("/tmp/work/a.png")];
+        let args = build_script_args(&["--in={files}".to_string()], &dir, &files);
+        assert_eq!(args, vec!["--in={files}", "/tmp/work/a.png"]);
+    }
 
     #[test]
     fn expands_script_placeholders_and_appends_selection_by_default() {

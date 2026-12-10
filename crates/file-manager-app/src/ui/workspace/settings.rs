@@ -138,14 +138,13 @@ impl Workspace {
         match self.settings.ensure_config_file_exists() {
             Ok(path) => {
                 let editor = self.settings.editor_command.clone();
-                if open_in_editor(&path, &editor).is_err()
-                    && let Err(err) = open_item(&path)
-                {
-                    self.show_toast(
-                        format!("Failed to open config.toml: {err}"),
-                        ToastKind::Error,
-                        cx,
-                    );
+                // The editor's error is shown either way; the default app is the second try.
+                if let Err(editor_err) = open_in_editor(&path, &editor) {
+                    let message = match open_item(&path) {
+                        Ok(()) => format!("{editor_err}; opened config.toml with the default app"),
+                        Err(err) => format!("{editor_err}; opening config.toml failed too: {err}"),
+                    };
+                    self.show_toast(message, ToastKind::Error, cx);
                 }
             }
             Err(err) => {
