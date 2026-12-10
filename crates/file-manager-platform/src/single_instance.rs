@@ -182,8 +182,24 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
     use std::os::unix::net::UnixStream;
 
     let path = socket_path();
-    let Ok(mut stream) = UnixStream::connect(&path) else {
-        return false;
+    let mut stream = match UnixStream::connect(&path) {
+        Ok(stream) => stream,
+        // No socket, or a stale one: no instance is running.
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            return false;
+        }
+        Err(err) => {
+            eprintln!(
+                "Cannot reach the running File Manager at {}: {err}",
+                path.display()
+            );
+            return false;
+        }
     };
     // JSON holds UTF-8 only: a path that is not opens in a window of its own.
     let mut payload = match serde_json::to_vec(intent) {
