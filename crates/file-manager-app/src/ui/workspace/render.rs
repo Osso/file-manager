@@ -426,6 +426,13 @@ impl Workspace {
     /// Escape: close the topmost overlay, else leave address editing, else clear the filter,
     /// else cancel the file picker.
     fn cancel_or_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.dismiss_top_layer(window, cx) {
+            self.cancel_pane_state(window, cx);
+        }
+    }
+
+    /// Closes the topmost menu, prompt, dialog or QuickLook; `false` when none is open.
+    fn dismiss_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.context_menu.is_some() {
             self.dismiss_context_menu(cx);
         } else if !self.conflict_queue.is_empty() {
@@ -447,7 +454,16 @@ impl Workspace {
         } else if self.quicklook_open {
             self.close_quicklook(cx);
             self.focus_handle.focus(window, cx);
-        } else if self.disk_analyzer.scanning && self.is_disk_analyzer_active() {
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// With nothing over the pane: stops a disk scan, clears a filter, ends an address edit,
+    /// or cancels the file picker, the first that applies.
+    fn cancel_pane_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disk_analyzer.scanning && self.is_disk_analyzer_active() {
             self.cancel_disk_scan(cx);
         } else if self.is_disk_analyzer_active() && !self.disk_analyzer.filter_query.is_empty() {
             self.clear_disk_filter(window, cx);
