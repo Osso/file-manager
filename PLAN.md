@@ -62,7 +62,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Ctrl+Space toggles the item under the cursor, in the picker and the normal window; Ctrl+arrows move the cursor without changing the selection, and the cursor shows on an unselected item (user-approved 2026-12-10)
 - [ ] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
 - Transfers: two transfers into one folder keep running at the same time; the one that ends last wins a name clash (user decision 2026-12-10: keep as is)
-- [ ] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
+- [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
 - [ ] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10)
 - [ ] Transfers drawer: a keyboard cursor over jobs with keys to pause/resume and cancel the job under it (user-approved 2026-12-10)
 - [ ] Disk analyzer: ←/→ switch tabs; the keyboard selection highlights its treemap cell (user-approved 2026-12-10)

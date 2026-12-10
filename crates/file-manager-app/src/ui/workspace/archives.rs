@@ -237,5 +237,11 @@ fn extraction_message(summary: &ExtractSummary, dest_label: &str) -> String {
             summary.type_clashes.join(", ")
         ));
     }
+    if !summary.outside_left_out.is_empty() {
+        message.push_str(&format!(
+            "; left out, as they would land outside the folder: {}",
+            summary.outside_left_out.join(", ")
+        ));
+    }
     message
 }

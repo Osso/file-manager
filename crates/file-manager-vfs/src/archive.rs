@@ -667,7 +667,20 @@ fn add_file_to_zip<W: Write + io::Seek>(
 }
 
 /// Every entry of the archive, read from the file.
+/// Whether an archive path (as normalized, `/`-separated) has a `..` part: extracted, it
+/// would land outside the destination, so it is neither listed nor written.
+fn escapes_archive_root(inner_path: &str) -> bool {
+    inner_path.split('/').any(|part| part == "..")
+}
+
+/// The entries of `archive_path`, less those with a `..` part ([`escapes_archive_root`]).
 fn index_archive(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
+    let mut entries = index_archive_format(archive_path)?;
+    entries.retain(|entry| !escapes_archive_root(&entry.inner_path));
+    Ok(entries)
+}
+
+fn index_archive_format(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let format = detect_archive_format(archive_path)
         .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
     match format {
@@ -925,6 +938,8 @@ pub struct ExtractSummary {
     pub special_left_out: usize,
     /// Archive paths whose target is a folder while the entry is not, or the other way round.
     pub type_clashes: Vec<String>,
+    /// Archive paths with a `..` part, which would land outside the destination folder.
+    pub outside_left_out: Vec<String>,
 }
 
 impl Extraction<'_, '_> {
@@ -941,6 +956,10 @@ impl Extraction<'_, '_> {
         rel_out: &Path,
         reader: &mut dyn Read,
     ) -> Result<(), String> {
+        if escapes_archive_root(&entry.inner_path) {
+            self.summary.outside_left_out.push(entry.inner_path.clone());
+            return Ok(());
+        }
         let target = safe_join(self.dest_dir, rel_out)?;
         self.refuse_linked_folders(&target, rel_out)?;
         if let Some(file) = self.file_among_folders(&target) {
@@ -1612,6 +1631,7 @@ mod tests {
                 written: 1,
                 special_left_out: 1,
                 type_clashes: vec!["x".to_string(), "y".to_string()],
+                outside_left_out: Vec::new(),
             }
         );
         assert_eq!(std::fs::read(dest.join("x")).unwrap(), b"a file");
@@ -1907,6 +1927,61 @@ mod tests {
             std::fs::read_link(zout.join("latest")).unwrap(),
             PathBuf::from("v2/app")
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn entries_that_would_land_outside_are_skipped_named_and_not_listed() {
+        let root = std::env::temp_dir().join(format!("file_manager_dotdot_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let zip_path = root.join("evil.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        for (name, body) in [
+            ("a.txt", "a"),
+            ("../escape.txt", "x"),
+            ("sub/../../deep.txt", "x"),
+            ("z.txt", "z"),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        // tar refuses `..` in set_path, so the name goes straight into the header.
+        let tar_path = root.join("evil.tar");
+        let mut builder = tar::Builder::new(Vec::new());
+        for name in ["a.txt", "../escape.txt", "z.txt"] {
+            let mut header = tar::Header::new_gnu();
+            header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_mode(0o644);
+            header.set_size(1);
+            header.set_cksum();
+            builder.append(&header, &b"x"[..]).unwrap();
+        }
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+
+        for (archive, outside) in [
+            (&zip_path, vec!["../escape.txt", "sub/../../deep.txt"]),
+            (&tar_path, vec!["../escape.txt"]),
+        ] {
+            let out = root.join("box").join("out");
+            let summary = extract_archive_entries(archive, &[], &out, &mut no_clash).unwrap();
+            assert_eq!(summary.written, 2, "{}", archive.display());
+            assert_eq!(summary.outside_left_out, outside);
+            assert!(out.join("a.txt").exists() && out.join("z.txt").exists());
+            assert!(!root.join("box").join("escape.txt").exists());
+            assert!(!root.join("box").join("deep.txt").exists());
+            std::fs::remove_dir_all(root.join("box")).unwrap();
+
+            let mut listed: Vec<String> = list_archive_dir(archive, "")
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect();
+            listed.sort();
+            assert!(!listed.contains(&"..".to_string()), "{listed:?}");
+            assert!(listed.contains(&"a.txt".to_string()) && listed.contains(&"z.txt".to_string()));
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 
