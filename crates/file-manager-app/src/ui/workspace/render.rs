@@ -308,7 +308,11 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
             this.open_new_folder_prompt(dir, window, cx);
         }
     }))
+    // While a Columns folder loads, the selection still points into the folder before.
     .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
+        if this.columns_loading() {
+            return;
+        }
         let info = this.active_tab().and_then(|t| {
             let entry = t.model.pane.primary_selected_entry()?;
             Some((entry.location.clone(), entry.name.clone()))
@@ -318,6 +322,9 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
         }
     }))
     .on_action(unblocked::<OpenWithSelected>(cx, |this, _, _| {
+        if this.columns_loading() {
+            return;
+        }
         if let Some(path) = this.open_with_target() {
             this.open_with_for(&path);
         }
