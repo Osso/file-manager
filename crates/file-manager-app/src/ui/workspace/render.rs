@@ -510,7 +510,15 @@ impl Workspace {
     fn cancel_pane_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.disk_analyzer.scanning && self.is_disk_analyzer_active() {
             self.cancel_disk_scan(cx);
-        } else if self.is_disk_analyzer_active() && !self.disk_analyzer.filter_query.is_empty() {
+        } else if self.is_disk_analyzer_active()
+            && (!self.disk_analyzer.filter_query.is_empty()
+                || self
+                    .disk_analyzer
+                    .filter_input
+                    .focus_handle(cx)
+                    .is_focused(window))
+        {
+            // An empty filter too gives the keys back to the list.
             self.clear_disk_filter(window, cx);
             self.focus_handle.focus(window, cx);
         } else if let Some(tab) = self.active_tab() {
