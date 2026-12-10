@@ -16,7 +16,7 @@ impl Render for Workspace {
         }
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);
-        self.sync_columns();
+        self.sync_columns(cx);
         let p = self.palette();
         let body = render_body(self, cx);
 

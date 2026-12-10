@@ -173,7 +173,7 @@ fn load_column(request: Request, worker: ShellWorker, palette: Palette) -> Colum
 
 impl Workspace {
     // Synchronize the visible pane. The request keys make repeated renders inexpensive.
-    pub(super) fn sync_columns(&mut self) {
+    pub(super) fn sync_columns(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -194,13 +194,19 @@ impl Workspace {
             .collect();
         for (column, generation, request) in jobs {
             if let Request::Directory { path, .. } = &request {
-                self.watch_column_folder(tab_id, column, path.clone());
+                self.watch_column_folder(tab_id, column, path.clone(), cx);
             }
             self.spawn_column_load(tab_id, pane_id, column, generation, request);
         }
     }
 
-    fn watch_column_folder(&mut self, tab_id: Uuid, column: ColumnSide, path: PathBuf) {
+    fn watch_column_folder(
+        &mut self,
+        tab_id: Uuid,
+        column: ColumnSide,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
         let tx = self.bg_tx.clone();
         let watcher = DirectoryWatcher::start(path, move |_| {
             let _ = tx.unbounded_send(BgEvent::ColumnFolderChanged { tab_id, column });
@@ -210,7 +216,11 @@ impl Workspace {
         };
         match watcher {
             Ok(watcher) => tab.ui.columns.slot_mut(column).watcher = Some(watcher),
-            Err(err) => eprintln!("{err}"),
+            Err(err) => self.show_toast(
+                format!("Changes made outside will not show in this column until F5: {err}"),
+                ToastKind::Error,
+                cx,
+            ),
         }
     }
 
