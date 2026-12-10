@@ -31,12 +31,7 @@ use gpui_kit::component::ActiveTheme as _;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteCommand {
     GlobalSearch,
-    OpenDiskAnalyzer,
-    AnalyzeActiveFolder,
-    /// Opens the analyzer and scans this target, like its toolbar buttons.
-    AnalyzeTarget(DiskScanTarget),
-    /// Opens the analyzer and asks for a folder to scan, like its "Folder..." button.
-    AnalyzeChosenFolder,
+    Disk(DiskCommand),
     /// Unmounts the drive at this mount point; with `eject`, also powers it off.
     UnmountVolume {
         mount_point: PathBuf,
@@ -65,13 +60,7 @@ pub enum PaletteCommand {
     NewFile,
     RestoreAllTrash,
     EmptyTrash,
-    DiskSort(DiskSortColumn),
-    DiskToggleTreemap,
-    DiskToggleDeniedOnly,
-    DiskClearFilters,
-    PauseResumeTransfers,
-    CancelTransfers,
-    ClearFinishedTransfers,
+    Transfers(TransferCommand),
     Undo,
     Redo,
     OpenTerminal,
@@ -80,6 +69,29 @@ pub enum PaletteCommand {
     SetTheme(ThemePreset),
     SetAccent(AccentPreset),
     UnlockLuks(LockedLuksVolume),
+}
+
+/// A disk analyzer command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiskCommand {
+    Open,
+    AnalyzeActiveFolder,
+    /// Opens the analyzer and scans this target, like its toolbar buttons.
+    AnalyzeTarget(DiskScanTarget),
+    /// Opens the analyzer and asks for a folder to scan, like its "Folder..." button.
+    AnalyzeChosenFolder,
+    Sort(DiskSortColumn),
+    ToggleTreemap,
+    ToggleDeniedOnly,
+    ClearFilters,
+}
+
+/// A transfer drawer command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferCommand {
+    PauseResume,
+    CancelAll,
+    ClearFinished,
 }
 
 #[derive(Clone)]
@@ -119,28 +131,28 @@ pub fn all_palette_items(
             title: "Open Disk Space Analyzer".into(),
             shortcut: None,
             icon: LucideIcon::HardDrive,
-            cmd: PaletteCommand::OpenDiskAnalyzer,
+            cmd: PaletteCommand::Disk(DiskCommand::Open),
         },
         PaletteItem {
             category: "Tools",
             title: "Analyze Active Folder Space".into(),
             shortcut: None,
             icon: LucideIcon::HardDrive,
-            cmd: PaletteCommand::AnalyzeActiveFolder,
+            cmd: PaletteCommand::Disk(DiskCommand::AnalyzeActiveFolder),
         },
         PaletteItem {
             category: "Tools",
             title: "Analyze Space: All Drives".into(),
             shortcut: None,
             icon: LucideIcon::Monitor,
-            cmd: PaletteCommand::AnalyzeTarget(DiskScanTarget::AllFixedDrives),
+            cmd: PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::AllFixedDrives)),
         },
         PaletteItem {
             category: "Tools",
             title: "Analyze Space: Choose Folder...".into(),
             shortcut: None,
             icon: LucideIcon::FolderOpen,
-            cmd: PaletteCommand::AnalyzeChosenFolder,
+            cmd: PaletteCommand::Disk(DiskCommand::AnalyzeChosenFolder),
         },
         PaletteItem {
             category: "Tools",
@@ -217,84 +229,84 @@ pub fn all_palette_items(
             title: "Disk Analyzer: Sort by Name".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
-            cmd: PaletteCommand::DiskSort(DiskSortColumn::Name),
+            cmd: PaletteCommand::Disk(DiskCommand::Sort(DiskSortColumn::Name)),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Sort by Total Size".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
-            cmd: PaletteCommand::DiskSort(DiskSortColumn::LogicalSize),
+            cmd: PaletteCommand::Disk(DiskCommand::Sort(DiskSortColumn::LogicalSize)),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Sort by Allocated".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
-            cmd: PaletteCommand::DiskSort(DiskSortColumn::AllocatedSize),
+            cmd: PaletteCommand::Disk(DiskCommand::Sort(DiskSortColumn::AllocatedSize)),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Sort by % of Parent".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
-            cmd: PaletteCommand::DiskSort(DiskSortColumn::PercentOfParent),
+            cmd: PaletteCommand::Disk(DiskCommand::Sort(DiskSortColumn::PercentOfParent)),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Sort by Items".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
-            cmd: PaletteCommand::DiskSort(DiskSortColumn::ItemCount),
+            cmd: PaletteCommand::Disk(DiskCommand::Sort(DiskSortColumn::ItemCount)),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Sort by Modified".into(),
             shortcut: None,
             icon: LucideIcon::ArrowDownUp,
-            cmd: PaletteCommand::DiskSort(DiskSortColumn::Modified),
+            cmd: PaletteCommand::Disk(DiskCommand::Sort(DiskSortColumn::Modified)),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Show / Hide Treemap".into(),
             shortcut: None,
             icon: LucideIcon::LayoutDashboard,
-            cmd: PaletteCommand::DiskToggleTreemap,
+            cmd: PaletteCommand::Disk(DiskCommand::ToggleTreemap),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Only Folders Not Read On / Off".into(),
             shortcut: None,
             icon: LucideIcon::ShieldAlert,
-            cmd: PaletteCommand::DiskToggleDeniedOnly,
+            cmd: PaletteCommand::Disk(DiskCommand::ToggleDeniedOnly),
         },
         PaletteItem {
             category: "Disk Analyzer",
             title: "Disk Analyzer: Clear Filters".into(),
             shortcut: None,
             icon: LucideIcon::FunnelX,
-            cmd: PaletteCommand::DiskClearFilters,
+            cmd: PaletteCommand::Disk(DiskCommand::ClearFilters),
         },
         PaletteItem {
             category: "Transfers",
             title: "Transfers: Pause / Resume All".into(),
             shortcut: None,
             icon: LucideIcon::Pause,
-            cmd: PaletteCommand::PauseResumeTransfers,
+            cmd: PaletteCommand::Transfers(TransferCommand::PauseResume),
         },
         PaletteItem {
             category: "Transfers",
             title: "Transfers: Cancel All".into(),
             shortcut: None,
             icon: LucideIcon::CircleX,
-            cmd: PaletteCommand::CancelTransfers,
+            cmd: PaletteCommand::Transfers(TransferCommand::CancelAll),
         },
         PaletteItem {
             category: "Transfers",
             title: "Transfers: Clear Finished".into(),
             shortcut: None,
             icon: LucideIcon::ListX,
-            cmd: PaletteCommand::ClearFinishedTransfers,
+            cmd: PaletteCommand::Transfers(TransferCommand::ClearFinished),
         },
         PaletteItem {
             category: "Navigation",
@@ -507,7 +519,9 @@ pub fn all_palette_items(
         title: format!("Analyze Space: {}", volume.display_name()).into(),
         shortcut: None,
         icon: LucideIcon::HardDrive,
-        cmd: PaletteCommand::AnalyzeTarget(DiskScanTarget::Volume(volume.clone())),
+        cmd: PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(
+            volume.clone(),
+        ))),
     }));
     for volume in volumes.iter().filter(|v| v.root_path != Path::new("/")) {
         for (verb, icon, eject) in [
@@ -597,19 +611,9 @@ pub fn execute_palette_command(
 ) {
     match cmd {
         PaletteCommand::GlobalSearch => ws.open_global_search(window, cx),
-        PaletteCommand::OpenDiskAnalyzer => {
-            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
-        }
-        PaletteCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
-        PaletteCommand::AnalyzeTarget(target) => {
-            ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
-        }
+        PaletteCommand::Disk(disk) => execute_disk_command(ws, disk, window, cx),
         PaletteCommand::UnmountVolume { mount_point, eject } => {
             ws.unmount_volume_at(mount_point, eject, window, cx);
-        }
-        PaletteCommand::AnalyzeChosenFolder => {
-            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
-            ws.pick_disk_analyzer_folder(cx);
         }
         PaletteCommand::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
         PaletteCommand::QuickLook => ws.toggle_quicklook(cx),
@@ -644,17 +648,7 @@ pub fn execute_palette_command(
         }
         PaletteCommand::RestoreAllTrash => ws.restore_all_trash_action(),
         PaletteCommand::EmptyTrash => ws.empty_trash_action(cx),
-        PaletteCommand::DiskSort(column) => ws.set_disk_sort_column(column, cx),
-        PaletteCommand::DiskToggleTreemap => ws.toggle_disk_treemap(cx),
-        PaletteCommand::DiskToggleDeniedOnly => ws.toggle_disk_denied_only(cx),
-        PaletteCommand::DiskClearFilters => {
-            ws.disk_analyzer.denied_only = false;
-            ws.clear_disk_filter(window, cx);
-            ws.set_disk_ext_filter(None, false, cx);
-        }
-        PaletteCommand::PauseResumeTransfers => ws.toggle_pause_all_transfers(cx),
-        PaletteCommand::CancelTransfers => ws.cancel_all_transfers(cx),
-        PaletteCommand::ClearFinishedTransfers => ws.clear_finished_transfers(cx),
+        PaletteCommand::Transfers(transfers) => execute_transfer_command(ws, transfers, cx),
         PaletteCommand::Undo => ws.undo_last_action(cx),
         PaletteCommand::Redo => ws.redo_last_action(cx),
         PaletteCommand::OpenTerminal => {
@@ -671,6 +665,45 @@ pub fn execute_palette_command(
         PaletteCommand::SetTheme(theme) => ws.set_theme(theme, cx),
         PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
         PaletteCommand::UnlockLuks(drive) => ws.open_luks_unlock_prompt(drive, window, cx),
+    }
+}
+
+/// Runs a disk analyzer command from the palette.
+fn execute_disk_command(
+    ws: &mut Workspace,
+    cmd: DiskCommand,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    match cmd {
+        DiskCommand::AnalyzeChosenFolder => {
+            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
+            ws.pick_disk_analyzer_folder(cx);
+        }
+        DiskCommand::Open => {
+            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
+        }
+        DiskCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
+        DiskCommand::AnalyzeTarget(target) => {
+            ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
+        }
+        DiskCommand::Sort(column) => ws.set_disk_sort_column(column, cx),
+        DiskCommand::ToggleTreemap => ws.toggle_disk_treemap(cx),
+        DiskCommand::ToggleDeniedOnly => ws.toggle_disk_denied_only(cx),
+        DiskCommand::ClearFilters => {
+            ws.disk_analyzer.denied_only = false;
+            ws.clear_disk_filter(window, cx);
+            ws.set_disk_ext_filter(None, false, cx);
+        }
+    }
+}
+
+/// Runs a transfer drawer command from the palette.
+fn execute_transfer_command(ws: &mut Workspace, cmd: TransferCommand, cx: &mut Context<Workspace>) {
+    match cmd {
+        TransferCommand::PauseResume => ws.toggle_pause_all_transfers(cx),
+        TransferCommand::CancelAll => ws.cancel_all_transfers(cx),
+        TransferCommand::ClearFinished => ws.clear_finished_transfers(cx),
     }
 }
 
@@ -897,15 +930,17 @@ mod tests {
             vec![
                 (
                     "Analyze Space: All Drives".to_string(),
-                    PaletteCommand::AnalyzeTarget(DiskScanTarget::AllFixedDrives)
+                    PaletteCommand::Disk(DiskCommand::AnalyzeTarget(
+                        DiskScanTarget::AllFixedDrives
+                    ))
                 ),
                 (
                     "Analyze Space: Choose Folder...".to_string(),
-                    PaletteCommand::AnalyzeChosenFolder
+                    PaletteCommand::Disk(DiskCommand::AnalyzeChosenFolder)
                 ),
                 (
                     "Analyze Space: Data (/mnt/data)".to_string(),
-                    PaletteCommand::AnalyzeTarget(DiskScanTarget::Volume(data))
+                    PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(data)))
                 ),
             ]
         );
