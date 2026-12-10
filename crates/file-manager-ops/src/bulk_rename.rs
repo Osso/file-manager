@@ -318,27 +318,28 @@ fn apply_casing(s: &str, casing: RenameCasing) -> String {
         RenameCasing::Unchanged => s.to_string(),
         RenameCasing::Lowercase => s.to_lowercase(),
         RenameCasing::Uppercase => s.to_uppercase(),
-        RenameCasing::TitleCase => {
-            let mut out = String::with_capacity(s.len());
-            let mut cap_next = true;
-            for ch in s.chars() {
-                if ch.is_alphanumeric() {
-                    if cap_next {
-                        out.extend(ch.to_uppercase());
-                        cap_next = false;
-                    } else {
-                        out.extend(ch.to_lowercase());
-                    }
-                } else {
-                    out.push(ch);
-                    cap_next = true;
-                }
-            }
-            out
-        }
+        RenameCasing::TitleCase => title_case(s),
         RenameCasing::SnakeCase => join_words(s, '_'),
         RenameCasing::KebabCase => join_words(s, '-'),
     }
+}
+
+/// Each run of letters and digits starts upper-case and continues lower-case.
+fn title_case(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut cap_next = true;
+    for ch in s.chars() {
+        if !ch.is_alphanumeric() {
+            out.push(ch);
+            cap_next = true;
+        } else if cap_next {
+            out.extend(ch.to_uppercase());
+            cap_next = false;
+        } else {
+            out.extend(ch.to_lowercase());
+        }
+    }
+    out
 }
 
 fn join_words(s: &str, sep: char) -> String {
