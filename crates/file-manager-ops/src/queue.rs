@@ -97,6 +97,9 @@ pub struct LeftOut {
     /// Destinations where a folder and a file have the same name. Like `cp` and `mv`, a job
     /// never replaces one with the other.
     pub type_clashes: Vec<PathBuf>,
+    /// Sources that were gone when their turn came (moved or deleted since they were chosen,
+    /// or a stale path on the clipboard). The other items go on.
+    pub missing: Vec<PathBuf>,
 }
 
 /// Thread-safe handle allowing the UI to pause, resume, or cancel a running transfer job.
@@ -501,8 +504,20 @@ fn resolve_transfer_target(
     };
     let initial_dest = dest_dir.join(name);
 
-    let src_meta = fs::symlink_metadata(src)
-        .map_err(|e| WorkerStop::Failed(format!("Cannot inspect \"{}\": {e}", src.display())))?;
+    let src_meta = match fs::symlink_metadata(src) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            state.left_out.missing.push(src.to_path_buf());
+            state.count_skipped(src);
+            return Ok(None);
+        }
+        Err(e) => {
+            return Err(WorkerStop::Failed(format!(
+                "Cannot inspect \"{}\": {e}",
+                src.display()
+            )));
+        }
+    };
     let is_dir = src_meta.is_dir();
 
     // Guard against copying or moving a directory inside itself, also through a linked folder.
@@ -1300,6 +1315,42 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         assert_eq!(left_while_paused, Some(20), "nothing moved while paused");
         assert_eq!(status, Some(TransferStatus::Cancelled));
+    }
+
+    #[test]
+    fn a_missing_source_is_left_out_and_the_others_go_on() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_missing_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("here.txt"), b"x").unwrap();
+
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(
+            TransferKind::Copy,
+            vec![src.join("gone.txt"), src.join("here.txt")],
+            dst.clone(),
+            tx,
+        );
+        let mut finished = None;
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            if let TransferEvent::Finished {
+                snapshot, left_out, ..
+            } = ev
+            {
+                finished = Some((snapshot.status, left_out.missing));
+                break;
+            }
+        }
+        let copied = dst.join("here.txt").exists();
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            finished,
+            Some((TransferStatus::Completed, vec![src.join("gone.txt")]))
+        );
+        assert!(copied);
     }
 
     #[test]

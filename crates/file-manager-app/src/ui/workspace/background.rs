@@ -849,5 +849,11 @@ fn left_out_messages(left_out: &LeftOut) -> Vec<String> {
             named(&left_out.type_clashes)
         ));
     }
+    if !left_out.missing.is_empty() {
+        messages.push(format!(
+            "Not found (moved or deleted since they were chosen): {}",
+            named(&left_out.missing)
+        ));
+    }
     messages
 }
