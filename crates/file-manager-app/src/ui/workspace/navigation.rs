@@ -563,6 +563,8 @@ impl Workspace {
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.view_mode = mode;
+            // Columns shows no groups, the other views do.
+            pane.rebuild_filter();
             pane.select_first_column_entry();
             tab.reveal_cursor(grid_cols);
             self.save_session(None, cx);

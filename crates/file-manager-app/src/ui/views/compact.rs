@@ -3,7 +3,8 @@
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 
-/// Renders a high-density Compact virtualized list (`24px` rows + Drag & Drop).
+/// Renders a high-density Compact virtualized list (`24px` rows + Drag & Drop), with group
+/// header rows when grouped (never in the Columns middle column).
 pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
@@ -16,7 +17,7 @@ pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
     let row_count = if narrow && is_loading {
         0
     } else {
-        model.filtered_indices.len()
+        model.details_rows.len()
     };
     let error = model.error.clone();
     let pane_dir = model
@@ -93,8 +94,14 @@ fn render_compact_rows(
     });
 
     range
-        .filter_map(|vis_idx| {
+        .filter_map(|display_idx| {
             let model = &ws.active_tab()?.model.pane;
+            let vis_idx = match *model.details_rows.get(display_idx)? {
+                DetailsDisplayRow::GroupHeader { label, count } => {
+                    return Some(render_group_header(ws, label, count, compact_row_h));
+                }
+                DetailsDisplayRow::Entry(vis_idx) => vis_idx,
+            };
             let entry = model.visible_entry(vis_idx)?.clone();
             let selected = model.selection.contains(vis_idx);
             let sys_icon = ws.get_or_request_entry_icon(&entry, 32);

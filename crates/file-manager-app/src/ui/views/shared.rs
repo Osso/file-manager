@@ -126,3 +126,31 @@ pub(super) fn render_empty_state(
                 .child(helper),
         )
 }
+
+/// A "TYPE (N)" group divider row in grouped Details and Compact lists, `row_h` high.
+pub(in crate::ui) fn render_group_header(
+    ws: &Workspace,
+    label: &str,
+    count: usize,
+    row_h: f32,
+) -> gpui_kit::AnyElement {
+    let p = ws.palette();
+    let header_text: SharedString = format!("{} ({count})", label.to_uppercase()).into();
+    h_flex()
+        .w_full()
+        .h(px(row_h))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .bg(p.row_outer_bg())
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(ws.ui_px(11.))
+                .font_semibold()
+                .text_color(solid(p.accent_primary))
+                .child(header_text),
+        )
+        .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
+        .into_any_element()
+}

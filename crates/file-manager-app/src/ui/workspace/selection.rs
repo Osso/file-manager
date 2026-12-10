@@ -330,7 +330,7 @@ impl Workspace {
         let total_rows = match view_mode {
             ViewMode::Grid => total.div_ceil(grid_cols.max(1)),
             ViewMode::Details => details_row_total,
-            ViewMode::Compact | ViewMode::Columns => total,
+            ViewMode::Compact | ViewMode::Columns => details_row_total,
         };
         let max_scroll = ((total_rows as f32) * row_h - bounds_h).max(0.0);
         let scrolled = if curr_y < bounds_y && scroll_y < 0.0 {
@@ -378,10 +378,10 @@ impl Workspace {
 
         let raw_hits = compute_marquee_hits(
             view_mode,
-            if view_mode == ViewMode::Details {
-                details_row_total
-            } else {
+            if view_mode == ViewMode::Grid {
                 total
+            } else {
+                details_row_total
             },
             grid_cols,
             row_h,
@@ -396,7 +396,8 @@ impl Workspace {
         );
 
         let pane = &mut tab.model.pane;
-        let hits: Vec<usize> = if view_mode == ViewMode::Details {
+        // Lists number display rows, group headers included.
+        let hits: Vec<usize> = if view_mode != ViewMode::Grid {
             raw_hits
                 .into_iter()
                 .filter_map(

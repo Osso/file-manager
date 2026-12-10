@@ -525,7 +525,9 @@ impl PaneModel {
         let today = Local::now().date_naive();
 
         self.details_rows.clear();
-        if self.group_by == GroupBy::None {
+        // Columns lists one folder per column, without groups.
+        let columns = self.view_mode.for_location(&self.location) == ViewMode::Columns;
+        if self.group_by == GroupBy::None || columns {
             self.details_rows.reserve(self.filtered_indices.len());
             for vis_idx in 0..self.filtered_indices.len() {
                 self.details_rows.push(DetailsDisplayRow::Entry(vis_idx));
@@ -582,11 +584,11 @@ impl PaneModel {
             ViewMode::Grid => self.build_grid_display_rows(grid_cols).iter().position(
                 |row| matches!(row, GridDisplayRow::Entries(ix) if ix.contains(&vis_idx)),
             ),
-            ViewMode::Details => self
+            ViewMode::Details | ViewMode::Compact => self
                 .details_rows
                 .iter()
                 .position(|row| *row == DetailsDisplayRow::Entry(vis_idx)),
-            ViewMode::Columns | ViewMode::Compact => Some(vis_idx),
+            ViewMode::Columns => Some(vis_idx),
         };
         row.unwrap_or(vis_idx)
     }
@@ -1303,7 +1305,8 @@ mod tests {
         // Rows of `old.rs` (entry 2) count the three group headers above it.
         assert_eq!(pane.list_row_of(ViewMode::Details, 2, 4), 5);
         assert_eq!(pane.list_row_of(ViewMode::Grid, 2, 4), 5);
-        assert_eq!(pane.list_row_of(ViewMode::Compact, 2, 4), 2);
+        assert_eq!(pane.list_row_of(ViewMode::Compact, 2, 4), 5);
+        assert_eq!(pane.list_row_of(ViewMode::Columns, 2, 4), 2);
 
         pane.set_group_by(GroupBy::DateModified);
         assert_eq!(pane.visible_entry(0).unwrap().name, "photo.png");
@@ -1316,6 +1319,17 @@ mod tests {
                 count: 1
             }
         ));
+
+        // Columns shows no groups: the name sort, no header rows.
+        pane.view_mode = ViewMode::Columns;
+        pane.rebuild_filter();
+        assert_eq!(pane.visible_entry(0).unwrap().name, "docs");
+        assert_eq!(pane.visible_entry(1).unwrap().name, "old.rs");
+        assert!(
+            pane.details_rows
+                .iter()
+                .all(|row| matches!(row, DetailsDisplayRow::Entry(_)))
+        );
     }
 
     #[test]

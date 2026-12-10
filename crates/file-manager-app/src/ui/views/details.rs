@@ -205,7 +205,7 @@ fn render_details_rows(
             let model = &ws.active_tab()?.model.pane;
             match *model.details_rows.get(display_idx)? {
                 DetailsDisplayRow::GroupHeader { label, count } => {
-                    Some(render_details_group_header(ws, label, count, style))
+                    Some(render_group_header(ws, label, count, style.details_row_h))
                 }
                 DetailsDisplayRow::Entry(vis_idx) => {
                     let item = DetailsEntryRow {
@@ -220,34 +220,6 @@ fn render_details_rows(
             }
         })
         .collect()
-}
-
-/// A "TYPE (N)" group divider row in grouped Details.
-fn render_details_group_header(
-    ws: &Workspace,
-    label: &str,
-    count: usize,
-    style: DetailsRowStyle,
-) -> gpui_kit::AnyElement {
-    let p = style.p;
-    let header_text: SharedString = format!("{} ({count})", label.to_uppercase()).into();
-    h_flex()
-        .w_full()
-        .h(px(style.details_row_h))
-        .px_3()
-        .gap_2()
-        .items_center()
-        .bg(p.row_outer_bg())
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(ws.ui_px(11.))
-                .font_semibold()
-                .text_color(solid(p.accent_primary))
-                .child(header_text),
-        )
-        .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
-        .into_any_element()
 }
 
 /// Wraps a fixed-width Details header cell with a draggable left-edge column resize handle
