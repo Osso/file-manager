@@ -429,7 +429,8 @@ fn transfer_sources(
 
 /// Moves `src` to `dest` and records each `(source, target)` moved in `written`. A folder
 /// moved onto a folder is merged item by item, so what is skipped stays in the source; else
-/// one rename, or (across filesystems) a copy, then the source is deleted.
+/// one rename, or across filesystems a copy, then the source is deleted (a folder item by item,
+/// see [`move_folder_across_devices`]).
 fn move_entry(
     state: &mut WorkerState,
     src: &Path,
@@ -464,14 +465,60 @@ fn move_entry(
         }
         Err(_) => {}
     }
-    // Recorded once the source is gone: until then this is a copy, not a move. A folder that
-    // keeps a left-out socket, FIFO or device is still there, so undo could not move it back.
+    if src_is_folder {
+        return move_folder_across_devices(state, src, dest, written);
+    }
+    // A socket, FIFO or device is left out by the copy and stays, so it is not recorded.
     copy_entry(state, src, dest, &mut Vec::new())?;
-    remove_source_after_move(src)?;
-    if matches!(fs::symlink_metadata(src), Err(err) if err.kind() == std::io::ErrorKind::NotFound) {
+    if fs::symlink_metadata(src).is_ok_and(|m| m.is_file() || m.is_symlink()) {
+        fs::remove_file(src).map_err(|e| {
+            WorkerStop::Failed(format!(
+                "Copied \"{}\" to the destination, but removing the original failed: {e}",
+                src.display()
+            ))
+        })?;
         written.push((src.to_path_buf(), dest.to_path_buf()));
     }
     Ok(())
+}
+
+/// Moves folder `src` to the new path `dest` on another filesystem: creates `dest` and moves
+/// each item into it, then removes `src`. Once `src` is gone the folder is recorded as one pair;
+/// when something stays (left out, or the job failed or was cancelled part way) the items that
+/// did move are recorded, so undo can bring them back, and a `dest` nothing reached is removed.
+fn move_folder_across_devices(
+    state: &mut WorkerState,
+    src: &Path,
+    dest: &Path,
+    written: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), WorkerStop> {
+    fs::create_dir(dest).map_err(|e| {
+        WorkerStop::Failed(format!(
+            "Failed creating folder \"{}\": {e}",
+            dest.display()
+        ))
+    })?;
+    let mut moved = Vec::new();
+    let result = transfer_dir_contents(state, TransferKind::Move, src, dest, &mut moved);
+    let removed = fs::remove_dir(src);
+    if removed.is_ok() {
+        written.push((src.to_path_buf(), dest.to_path_buf()));
+    } else if moved.is_empty()
+        && let Err(err) = fs::remove_dir(dest)
+    {
+        eprintln!("Cannot remove the unused folder {}: {err}", dest.display());
+    }
+    written.extend(removed.is_err().then_some(moved).into_iter().flatten());
+    result?;
+    match removed {
+        Err(e) if e.kind() != std::io::ErrorKind::DirectoryNotEmpty => {
+            Err(WorkerStop::Failed(format!(
+                "Moved the contents of \"{}\", but removing the folder failed: {e}",
+                src.display()
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Removes a source folder whose items were all merged into the target; one that still holds
@@ -806,37 +853,6 @@ fn stream_file(
         .map_err(|e| WorkerStop::Failed(format!("Failed flushing \"{}\": {e}", dst.display())))
 }
 
-/// Removes the source of a move once its copy is complete, except the sockets, FIFOs and
-/// devices the copy left out (and the folders holding them). On failure the destination holds
-/// the full copy and the source may be partly removed; the message says so.
-fn remove_source_after_move(src: &Path) -> Result<(), WorkerStop> {
-    remove_copied_tree(src).map_err(|e| {
-        WorkerStop::Failed(format!(
-            "Copied \"{}\" to the destination, but removing the original failed (it may be partly removed): {e}",
-            src.display()
-        ))
-    })
-}
-
-/// Removes the tree at `path` depth-first, keeping special files and the folders that still
-/// hold one.
-fn remove_copied_tree(path: &Path) -> std::io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        for entry in fs::read_dir(path)? {
-            remove_copied_tree(&entry?.path())?;
-        }
-        match fs::remove_dir(path) {
-            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => Ok(()),
-            removed => removed,
-        }
-    } else if meta.is_file() || meta.is_symlink() {
-        fs::remove_file(path)
-    } else {
-        Ok(())
-    }
-}
-
 fn estimate_totals(paths: &[PathBuf]) -> (u64, u64) {
     let mut files = 0u64;
     let mut bytes = 0u64;
@@ -1080,23 +1096,65 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// A move to another filesystem (here `/dev/shm`, a tmpfs) moves what it can of a folder
+    /// that holds a FIFO: the FIFO and its folder stay, and undo brings back what moved.
     #[test]
-    fn removing_a_moved_tree_keeps_what_the_copy_left_out() {
+    fn a_move_across_filesystems_records_what_moved_when_a_fifo_stays() {
         let root =
-            std::env::temp_dir().join(format!("file_manager_queue_remove_{}", std::process::id()));
+            std::env::temp_dir().join(format!("file_manager_queue_xdev_{}", std::process::id()));
+        let dst =
+            Path::new("/dev/shm").join(format!("file_manager_queue_xdev_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("tree/kept")).unwrap();
-        fs::create_dir_all(root.join("tree/gone")).unwrap();
-        fs::write(root.join("tree/gone/f.txt"), b"f").unwrap();
-        fs::write(root.join("tree/top.txt"), b"t").unwrap();
-        mkfifo(&root.join("tree/kept/pipe"));
+        let _ = fs::remove_dir_all(&dst);
+        let src = root.join("tree");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(src.join("whole")).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("data.txt"), b"d").unwrap();
+        fs::write(src.join("whole/f.txt"), b"f").unwrap();
+        mkfifo(&src.join("sub/pipe"));
 
-        remove_copied_tree(&root.join("tree")).unwrap();
-
-        assert!(fs::symlink_metadata(root.join("tree/kept/pipe")).is_ok());
-        assert!(!root.join("tree/gone").exists());
-        assert!(!root.join("tree/top.txt").exists());
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(TransferKind::Move, vec![src.clone()], dst.clone(), tx);
+        let (snapshot, undo, left_out) = loop {
+            match wait_event(&mut rx) {
+                Ok(Some(TransferEvent::Finished {
+                    snapshot,
+                    undo_action,
+                    left_out,
+                })) => break (snapshot, undo_action, left_out),
+                Ok(Some(_)) => {}
+                other => panic!("transfer did not finish: {:?}", other.is_ok()),
+            }
+        };
+        let moved = dst.join("tree");
+        let after_move = (
+            fs::read(moved.join("data.txt")).ok(),
+            fs::read(moved.join("whole/f.txt")).ok(),
+            moved.join("sub").exists(),
+            src.join("data.txt").exists() || src.join("whole").exists(),
+        );
+        let undone = undo.clone().map(|action| {
+            let mut history = crate::UndoHistory::default();
+            history.push(action);
+            history.undo()
+        });
+        let after_undo = (
+            fs::read(src.join("data.txt")).ok(),
+            fs::read(src.join("whole/f.txt")).ok(),
+        );
+        let _ = fs::remove_dir_all(&dst);
         fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(left_out.special, vec![src.join("sub/pipe")]);
+        assert_eq!(
+            after_move,
+            (Some(b"d".to_vec()), Some(b"f".to_vec()), false, false),
+            "moved: data.txt and whole/; no empty sub/ at the destination"
+        );
+        assert!(matches!(undone, Some(Ok(_))), "{undo:?}");
+        assert_eq!(after_undo, (Some(b"d".to_vec()), Some(b"f".to_vec())));
     }
 
     #[test]
