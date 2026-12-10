@@ -184,8 +184,9 @@ pub fn preview_bulk_rename(
         // An existing target is only a collision when it is not itself renamed in this batch.
         if conflict.is_none()
             && changed
-            && destination.exists()
+            && destination.symlink_metadata().is_ok()
             && !source_set.contains(&destination)
+            && !is_same_file(src, &destination)
         {
             conflict = Some("Target already exists on disk".to_string());
         }
@@ -359,6 +360,15 @@ fn validate_filename(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// True when both paths name the same inode, as a case-only rename does on vfat or exfat.
+fn is_same_file(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (a.symlink_metadata(), b.symlink_metadata()) {
+        (Ok(ma), Ok(mb)) => (ma.dev(), ma.ino()) == (mb.dev(), mb.ino()),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,6 +398,38 @@ mod tests {
         assert_eq!(
             rows[1].conflict.as_deref(),
             Some("Name is not valid UTF-8; rename it on its own")
+        );
+    }
+
+    #[test]
+    fn a_target_is_taken_by_a_dangling_link_but_not_by_the_source_itself() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_bulk_taken_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), b"a").unwrap();
+        std::fs::write(root.join("b.txt"), b"b").unwrap();
+        std::os::unix::fs::symlink(root.join("nowhere"), root.join("A.txt")).unwrap();
+        // The same file under the target name, as vfat shows "B.txt" for "b.txt".
+        std::fs::hard_link(root.join("b.txt"), root.join("B.txt")).unwrap();
+
+        let spec = BulkRenameSpec {
+            casing: RenameCasing::Uppercase,
+            extension_override: "txt".to_string(),
+            ..Default::default()
+        };
+        let rows = preview_bulk_rename(&[root.join("a.txt"), root.join("b.txt")], &spec).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let found: Vec<_> = rows
+            .iter()
+            .map(|r| (r.new_name.as_str(), r.conflict.as_deref()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("A.txt", Some("Target already exists on disk")),
+                ("B.txt", None)
+            ]
         );
     }
 
