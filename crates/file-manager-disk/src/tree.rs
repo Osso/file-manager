@@ -661,6 +661,30 @@ impl DiskTree {
         stats
     }
 
+    /// Marks `id` and everything below it removed; returns how many of them were
+    /// access-denied folders.
+    fn mark_subtree_removed(&mut self, id: NodeId) -> u64 {
+        let mut stack = vec![id];
+        let mut denied = 0u64;
+        while let Some(cur) = stack.pop() {
+            let n = &mut self.nodes[cur as usize];
+            if n.removed {
+                continue;
+            }
+            n.removed = true;
+            if n.flags.contains(NodeFlags::ACCESS_DENIED) {
+                denied += 1;
+            }
+            let mut child = n.first_child;
+            while let Some(cid) = child {
+                let next = self.nodes[cid as usize].next_sibling;
+                stack.push(cid);
+                child = next;
+            }
+        }
+        denied
+    }
+
     /// Marks `id` and all its descendants as removed and subtracts their byte/item totals
     /// from every ancestor immediately in O(subtree + depth) without re-scanning disk.
     pub fn remove_subtree_soft(&mut self, id: NodeId) -> bool {
@@ -685,25 +709,7 @@ impl DiskTree {
         };
         let parent_start = node.parent;
 
-        let mut stack = vec![id];
-        let mut denied_delta = 0u64;
-        while let Some(cur) = stack.pop() {
-            let n = &mut self.nodes[cur as usize];
-            if n.removed {
-                continue;
-            }
-            n.removed = true;
-            if n.flags.contains(NodeFlags::ACCESS_DENIED) {
-                denied_delta += 1;
-            }
-            let mut child = n.first_child;
-            while let Some(cid) = child {
-                let next = self.nodes[cid as usize].next_sibling;
-                stack.push(cid);
-                child = next;
-            }
-        }
-
+        let denied_delta = self.mark_subtree_removed(id);
         let mut cursor = parent_start;
         let mut guard = 0u32;
         while let Some(pid) = cursor {
