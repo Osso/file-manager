@@ -212,6 +212,10 @@ fn register_window_close_handler(
 ) {
     let _ = handle.update(cx, move |_root, window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
+            // Closing a picker chooses nothing: the caller must see a cancel.
+            if workspace.read(cx).file_picker.is_some() {
+                workspace.read(cx).cancel_file_picker();
+            }
             windows.borrow_mut().retain(|w| w.handle != handle);
             if windows.borrow().is_empty() {
                 workspace.update(cx, |ws, cx| ws.save_session(Some(window), cx));

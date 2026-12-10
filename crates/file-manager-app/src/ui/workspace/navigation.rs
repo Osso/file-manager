@@ -43,6 +43,10 @@ impl Workspace {
                     let val = state.read(cx).value().to_string();
                     this.update_pane_filter(tab_id, val, cx);
                 }
+                // Ctrl+Enter returns the selection in the picker, from the filter too.
+                InputEvent::PressEnter {
+                    secondary: true, ..
+                } if this.file_picker.is_some() => this.confirm_file_picker(cx),
                 InputEvent::PressEnter { .. } => this.focus_first_filter_match(window, cx),
                 InputEvent::Blur if state.read(cx).value().is_empty() => {
                     this.close_pane_filter(tab_id, cx);
@@ -591,6 +595,11 @@ impl Workspace {
                 {
                     input.update(cx, |s, cx| s.set_value(name, window, cx));
                     cx.notify();
+                    return;
+                }
+                // A folder picker returns folders: a file does nothing, and is never launched
+                // from inside the dialog.
+                if picker.options.directory {
                     return;
                 }
             }

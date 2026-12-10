@@ -7,7 +7,7 @@ file-manager --file-picker [--multiple] [--directory] [--title T] [--output-file
 file-manager --save-picker [--initial-name report.pdf] [--title T] [--output-file /tmp/out] [initial_dir]
 ```
 
-The picker writes the chosen paths, one per line, to `--output-file` (or stdout) and exits 0. Cancel exits 1.
+The picker writes the chosen paths, one per line, to `--output-file` (or stdout) and exits 0. Paths are written as raw bytes, so names that are not UTF-8 come back unchanged; a name with a line break cannot be returned and shows an error. Cancel, closing the window and Ctrl+Q exit 1. A save name must be a plain name (no `/`, not `.` or `..`).
 
 ## Keys
 
@@ -15,8 +15,8 @@ The picker writes the chosen paths, one per line, to `--output-file` (or stdout)
 | --- | --- |
 | Arrows, Shift+arrows | Move, extend the selection |
 | Enter on a folder | Open the folder |
-| Enter on a file | Confirm the selection (open dialogs) |
-| Ctrl+Enter | Confirm: the selected folder or the current folder in folder dialogs, the name in save dialogs |
+| Enter on a file | Confirm the selection (open dialogs); nothing in folder dialogs |
+| Ctrl+Enter | Confirm, also from the filter: the selected folder or the current folder in folder dialogs, the name in save dialogs. With one item to return, it is the one under the cursor |
 | Escape | Cancel |
 
 Save dialogs start in the name field with the suggested name selected, so typing replaces it and Enter saves into the current folder.
