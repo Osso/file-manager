@@ -591,21 +591,23 @@ impl Workspace {
             self.cut_paths
                 .retain(|path| path.symlink_metadata().is_ok());
         }
-        let mut dirs_to_refresh: Vec<PathBuf> = vec![target_dir.clone()];
-        if let Some(parent) = target_dir.parent() {
-            dirs_to_refresh.push(parent.to_path_buf());
-        }
-        for src in &job_sources {
-            if let Some(src_parent) = src.parent()
-                && !dirs_to_refresh.iter().any(|d| d == src_parent)
-            {
-                dirs_to_refresh.push(src_parent.to_path_buf());
-            }
-        }
-        for dir in &dirs_to_refresh {
+        for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
             self.refresh_panes_showing(dir, cx);
         }
-        // One toast shows at a time: a failure also names what was left out before it.
+        self.toast_transfer_outcome(status, left_out, cx);
+        if auto_dismiss {
+            self.dismiss_transfer_later(job_id, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// One toast shows at a time: a failure also names what was left out before it.
+    fn toast_transfer_outcome(
+        &mut self,
+        status: TransferStatus,
+        left_out: &LeftOut,
+        cx: &mut Context<Self>,
+    ) {
         let left_out_note = left_out_messages(left_out).join(". ");
         if let TransferStatus::Failed(err) = status {
             let message = if left_out_note.is_empty() {
@@ -617,20 +619,26 @@ impl Workspace {
         } else if !left_out_note.is_empty() {
             self.show_toast(left_out_note, ToastKind::Info, cx);
         }
-        if auto_dismiss {
-            cx.spawn_in(window, async move |weak, cx| {
-                smol_sleep(Duration::from_secs(3)).await;
-                let _ = weak.update_in(cx, |this, _window, cx| {
-                    let before = this.transfers.len();
-                    this.transfers.retain(|j| j.snapshot.job_id != job_id);
-                    if this.transfers.len() != before {
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
-        cx.notify();
+    }
+
+    /// Removes the finished job `job_id` from the transfers panel after 3 s.
+    fn dismiss_transfer_later(
+        &mut self,
+        job_id: Uuid,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |weak, cx| {
+            smol_sleep(Duration::from_secs(3)).await;
+            let _ = weak.update_in(cx, |this, _window, cx| {
+                let before = this.transfers.len();
+                this.transfers.retain(|j| j.snapshot.job_id != job_id);
+                if this.transfers.len() != before {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn apply_folder_sizes(
@@ -934,4 +942,20 @@ fn left_out_messages(left_out: &LeftOut) -> Vec<String> {
         ));
     }
     messages
+}
+
+/// The folders a transfer changed: the target, its parent, and each source's parent, each once.
+fn dirs_touched_by_transfer(target_dir: &Path, sources: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = vec![target_dir.to_path_buf()];
+    if let Some(parent) = target_dir.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    for src in sources {
+        if let Some(src_parent) = src.parent()
+            && !dirs.iter().any(|d| d == src_parent)
+        {
+            dirs.push(src_parent.to_path_buf());
+        }
+    }
+    dirs
 }
