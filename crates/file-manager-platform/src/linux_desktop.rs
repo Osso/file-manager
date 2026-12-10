@@ -314,17 +314,12 @@ fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
             continue;
         }
         chain.push(theme.clone());
-        for root in roots {
-            let idx = root.join(&theme).join("index.theme");
-            if let Ok(raw) = std::fs::read_to_string(&idx) {
-                for parent in parse_index_theme_inherits(&raw) {
-                    if !visited.contains(&parent) {
-                        queue.push_back(parent);
-                    }
-                }
-                break;
-            }
-        }
+        let parents = theme_parents(&theme, roots);
+        queue.extend(
+            parents
+                .into_iter()
+                .filter(|parent| !visited.contains(parent)),
+        );
     }
 
     for fallback in ["Adwaita", "breeze-dark", "breeze", "Papirus", "hicolor"] {
@@ -333,6 +328,15 @@ fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
         }
     }
     chain
+}
+
+/// The themes `theme` inherits from, read from the first of `roots` that has its `index.theme`.
+fn theme_parents(theme: &str, roots: &[PathBuf]) -> Vec<String> {
+    roots
+        .iter()
+        .find_map(|root| std::fs::read_to_string(root.join(theme).join("index.theme")).ok())
+        .map(|raw| parse_index_theme_inherits(&raw))
+        .unwrap_or_default()
 }
 
 fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Option<PathBuf> {
