@@ -212,12 +212,12 @@ impl Workspace {
     ) {
         if key.icon_fallback && generation != self.system_icon_generation {
             if let Some(stale) = image {
-                let _ = window.drop_image(stale);
+                release_gpu_image(window, stale);
             }
             return;
         }
         for released in self.thumbnails.insert(key, image) {
-            let _ = window.drop_image(released);
+            release_gpu_image(window, released);
         }
         cx.notify();
     }
@@ -233,12 +233,12 @@ impl Workspace {
     ) {
         if generation != self.system_icon_generation {
             if let Some(stale) = image {
-                let _ = window.drop_image(stale);
+                release_gpu_image(window, stale);
             }
             return;
         }
         if let Some(evicted) = self.system_icons.insert(key, image) {
-            let _ = window.drop_image(evicted);
+            release_gpu_image(window, evicted);
         }
         cx.notify();
     }
@@ -446,7 +446,7 @@ impl Workspace {
                     if let Some(new_img) = raw_bgra_to_render_image(snap.image)
                         && let Some(old) = video.frame.replace(new_img)
                     {
-                        let _ = window.drop_image(old);
+                        release_gpu_image(window, old);
                     }
                     if !video.scrubbing {
                         video.position_secs = snap.position_secs;

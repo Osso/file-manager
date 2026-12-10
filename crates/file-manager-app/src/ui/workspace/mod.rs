@@ -178,6 +178,14 @@ pub struct SelectTabNumber(pub usize);
 
 static TOKIO_RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
 
+/// Frees the GPU texture of an image no longer shown. A failure only keeps the texture in
+/// memory, so it is logged.
+fn release_gpu_image(window: &mut Window, image: Arc<RenderImage>) {
+    if let Err(err) = window.drop_image(image) {
+        eprintln!("file-manager: could not free an image texture: {err}");
+    }
+}
+
 fn tokio_runtime() -> &'static tokio::runtime::Runtime {
     TOKIO_RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()

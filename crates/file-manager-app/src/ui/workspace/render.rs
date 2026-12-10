@@ -7,7 +7,7 @@ use gpui_kit::{Div, Stateful};
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         for stale in self.stale_gpu_images.drain(..) {
-            let _ = window.drop_image(stale);
+            release_gpu_image(window, stale);
         }
         // A button or field that had the focus went away (a dialog closed by its Cancel button
         // or a click outside): the list takes it back, so the keys keep working.
