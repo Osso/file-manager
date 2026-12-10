@@ -220,15 +220,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let icons_changed = self.settings.icon_theme != settings.icon_theme
-            || self.settings.icon_style != settings.icon_style;
+        // The icon cache is keyed by icon name; the icon style only decides whether it is used.
+        let icons_changed = self.settings.icon_theme != settings.icon_theme;
         // Restore turned on in another window: this window joins the session too.
         let restore_turned_on =
             settings.restore_tabs_on_startup && !self.settings.restore_tabs_on_startup;
         let restore_turned_off =
             !settings.restore_tabs_on_startup && self.settings.restore_tabs_on_startup;
-        let sizes_turned_off =
-            !settings.calculate_folder_sizes && self.settings.calculate_folder_sizes;
+        let sizes_changed = settings.calculate_folder_sizes != self.settings.calculate_folder_sizes;
         self.system_is_dark = system_prefers_dark_mode();
         self.settings = settings;
         apply_theme(self.palette(), &self.settings, cx);
@@ -249,8 +248,8 @@ impl Workspace {
         if restore_turned_off {
             forget_all_window_sessions(cx);
         }
-        if sizes_turned_off {
-            self.cancel_folder_size_jobs();
+        if sizes_changed {
+            self.apply_calculate_folder_sizes(cx);
         }
         cx.notify();
     }
