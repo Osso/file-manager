@@ -446,11 +446,7 @@ impl Workspace {
                     {
                         release_gpu_image(window, old);
                     }
-                    if !video.scrubbing {
-                        video.position_secs = snap.position_secs;
-                    }
-                    video.duration_secs = snap.duration_secs;
-                    video.playing = snap.playing;
+                    video.set_timing(snap.position_secs, snap.duration_secs, snap.playing);
                     video.native_width = snap.native_width;
                     video.native_height = snap.native_height;
                     video.ready = true;
@@ -458,11 +454,7 @@ impl Workspace {
                 }
             }
             VideoNotify::StatusChanged(st) => {
-                if !video.scrubbing {
-                    video.position_secs = st.position_secs;
-                }
-                video.duration_secs = st.duration_secs;
-                video.playing = st.playing;
+                video.set_timing(st.position_secs, st.duration_secs, st.playing);
                 if st.native_width > 0 {
                     video.native_width = st.native_width;
                     video.native_height = st.native_height;

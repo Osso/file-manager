@@ -372,6 +372,18 @@ pub struct VideoPlaybackState {
     pub volume_bar_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
+impl VideoPlaybackState {
+    /// Takes the player's position, duration and play state; the position is left alone while
+    /// the user drags the seek bar.
+    fn set_timing(&mut self, position_secs: f64, duration_secs: f64, playing: bool) {
+        if !self.scrubbing {
+            self.position_secs = position_secs;
+        }
+        self.duration_secs = duration_secs;
+        self.playing = playing;
+    }
+}
+
 /// Active or recently finished background transfer job tracked by the UI drawer.
 pub struct TransferJobState {
     pub snapshot: TransferSnapshot,
