@@ -339,18 +339,21 @@ fn parse_byte_literal(s: &str) -> Option<u64> {
     let split_at = s
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(s.len());
-    let num: f64 = s[..split_at].parse().ok()?;
-    let unit = s[split_at..].trim();
-    let mult: f64 = match unit {
-        "" | "b" => 1.0,
-        "k" | "kb" | "kib" => 1024.0,
-        "m" | "mb" | "mib" => 1024.0 * 1024.0,
-        "g" | "gb" | "gib" => 1024.0 * 1024.0 * 1024.0,
-        "t" | "tb" | "tib" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
+    let number = &s[..split_at];
+    let mult: u64 = match s[split_at..].trim() {
+        "" | "b" => 1,
+        "k" | "kb" | "kib" => 1 << 10,
+        "m" | "mb" | "mib" => 1 << 20,
+        "g" | "gb" | "gib" => 1 << 30,
+        "t" | "tb" | "tib" => 1 << 40,
         _ => return None,
     };
-    // A size past u64 (`as` would quietly make it u64::MAX) is malformed like any other.
-    let bytes = num * mult;
+    // A size past u64 is malformed like any other. Whole numbers are exact up to u64::MAX;
+    // `as` would quietly make a larger fraction u64::MAX.
+    if let Ok(whole) = number.parse::<u64>() {
+        return whole.checked_mul(mult);
+    }
+    let bytes = number.parse::<f64>().ok()? * mult as f64;
     (bytes < u64::MAX as f64).then_some(bytes as u64)
 }
 
@@ -499,5 +502,12 @@ mod tests {
             "Invalid size filter size:big, e.g. size:>10mb"
         );
         assert!(parse_query("size:>1mb ext:rs in:src /^a/").is_ok());
+        // The largest size is exact; one past it, or a whole number that overflows with its
+        // unit, is invalid. A fraction still works.
+        assert_eq!(parse_byte_literal("18446744073709551615"), Some(u64::MAX));
+        assert_eq!(parse_byte_literal("18446744073709551616"), None);
+        assert_eq!(parse_byte_literal("16777216tb"), None);
+        assert_eq!(parse_byte_literal("16777215tb"), Some(16_777_215 << 40));
+        assert_eq!(parse_byte_literal("1.5kb"), Some(1536));
     }
 }
