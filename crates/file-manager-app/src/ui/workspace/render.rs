@@ -231,7 +231,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     .on_action(unblocked::<ToggleHiddenFiles>(cx, |this, _, cx| {
         this.toggle_hidden_for_pane(cx)
     }))
-    .on_action(unblocked::<SelectAllItems>(cx, |this, _, cx| {
+    .on_action(on_items::<SelectAllItems>(cx, |this, _, cx| {
         if let Some(tab) = this.active_tab_mut() {
             let pane = &mut tab.model.pane;
             let total = pane.filtered_indices.len();
@@ -240,13 +240,13 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             cx.notify();
         }
     }))
-    .on_action(unblocked::<CopySelected>(cx, |this, _, cx| {
+    .on_action(on_items::<CopySelected>(cx, |this, _, cx| {
         this.copy_or_cut_selected(false, cx)
     }))
-    .on_action(unblocked::<CutSelected>(cx, |this, _, cx| {
+    .on_action(on_items::<CutSelected>(cx, |this, _, cx| {
         this.copy_or_cut_selected(true, cx)
     }))
-    .on_action(unblocked::<PasteItems>(cx, |this, _, cx| {
+    .on_action(on_items::<PasteItems>(cx, |this, _, cx| {
         let dir = this.active_tab().and_then(|t| {
             t.model
                 .pane
@@ -258,10 +258,10 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.paste_clipboard_into(dest, cx);
         }
     }))
-    .on_action(unblocked::<UndoActionCmd>(cx, |this, _, cx| {
+    .on_action(on_items::<UndoActionCmd>(cx, |this, _, cx| {
         this.undo_last_action(cx)
     }))
-    .on_action(unblocked::<RedoActionCmd>(cx, |this, _, cx| {
+    .on_action(on_items::<RedoActionCmd>(cx, |this, _, cx| {
         this.redo_last_action(cx)
     }))
     .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
@@ -270,7 +270,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.open_new_folder_prompt(dir, window, cx);
         }
     }))
-    .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
+    .on_action(on_items::<RenameSelected>(cx, |this, window, cx| {
         let info = this.active_tab().and_then(|t| {
             let entry = t.model.pane.primary_selected_entry()?;
             Some((entry.location.clone(), entry.name.clone()))
@@ -284,7 +284,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.open_with_for(&path);
         }
     }))
-    .on_action(unblocked::<DeleteToTrash>(cx, |this, _, cx| {
+    .on_action(on_items::<DeleteToTrash>(cx, |this, _, cx| {
         if this.is_trash_active() {
             this.purge_trash_cursor_item();
         } else if this.is_disk_analyzer_active() {
@@ -295,7 +295,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.trash_selected(cx);
         }
     }))
-    .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {
+    .on_action(on_items::<DeletePermanent>(cx, |this, _, cx| {
         if this.is_trash_active() {
             this.purge_trash_cursor_item();
         } else if this.is_disk_analyzer_active() {
@@ -328,6 +328,21 @@ fn unblocked<A: gpui_kit::Action>(
             // (Delete and Alt+Up in Favorites).
             cx.propagate();
         } else {
+            handler(this, window, cx);
+        }
+    })
+}
+
+/// Listener for an action on the listed items (select all, copy, paste, undo, delete, rename):
+/// like [`unblocked`], and only while the list has the focus. In a text field the field handles
+/// these keys; one it passes on (Ctrl+C with no text selected, Ctrl+Z with nothing to undo)
+/// must not copy files or undo a file operation.
+fn on_items<A: gpui_kit::Action>(
+    cx: &Context<Workspace>,
+    handler: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+    unblocked::<A>(cx, move |this, window, cx| {
+        if this.focus_handle.is_focused(window) {
             handler(this, window, cx);
         }
     })
