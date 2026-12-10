@@ -560,17 +560,21 @@ fn udisks_unlock(device: &str, passphrase: &str) -> Result<String, String> {
         .wait_with_output()
         .map_err(|e| format!("udisksctl unlock failed: {e}"))?;
     if !unlock_out.status.success() {
-        let stderr = String::from_utf8_lossy(&unlock_out.stderr);
-        let msg = stderr.trim();
-        return Err(if msg.is_empty() {
-            format!("Failed unlocking {device} — check passphrase.")
-        } else {
-            format!("LUKS unlock failed: {msg}")
-        });
+        return Err(unlock_failure(device, &unlock_out.stderr));
     }
     // udisksctl's own error above explains a failed unlock better than the broken pipe.
     key_written.map_err(|e| format!("Failed to pass the passphrase to udisksctl: {e}"))?;
     Ok(String::from_utf8_lossy(&unlock_out.stdout).into_owned())
+}
+
+/// The error for a failed `udisksctl unlock` of `device`: its `stderr`, or a hint to check the
+/// passphrase when it said nothing.
+fn unlock_failure(device: &str, stderr: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr);
+    match stderr.trim() {
+        "" => format!("Failed unlocking {device} — check passphrase."),
+        msg => format!("LUKS unlock failed: {msg}"),
+    }
 }
 
 /// Mounts `mapped_dev`, the unlocked side of `device`; returns the mountpoint.
