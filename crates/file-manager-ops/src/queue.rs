@@ -85,9 +85,18 @@ pub enum TransferEvent {
     Finished {
         snapshot: TransferSnapshot,
         undo_action: Option<UndoAction>,
-        /// Sockets, FIFOs and devices a copy left where they were.
-        left_out: Vec<PathBuf>,
+        left_out: LeftOut,
     },
+}
+
+/// Items a job left where they were, to be named when it ends.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Sockets, FIFOs and devices, which a copy does not read.
+    pub special: Vec<PathBuf>,
+    /// Destinations where a folder and a file have the same name. Like `cp` and `mv`, a job
+    /// never replaces one with the other.
+    pub type_clashes: Vec<PathBuf>,
 }
 
 /// Thread-safe handle allowing the UI to pause, resume, or cancel a running transfer job.
@@ -184,10 +193,17 @@ struct WorkerState {
     last_bytes: u64,
     current_item: String,
     sticky_conflict: Option<ConflictResolution>,
-    left_out: Vec<PathBuf>,
+    left_out: LeftOut,
 }
 
 impl WorkerState {
+    /// Leaves `src` where it is because `dst` is a folder and `src` is not, or the other way
+    /// round.
+    fn leave_type_clash(&mut self, src: &Path, dst: &Path) {
+        self.left_out.type_clashes.push(dst.to_path_buf());
+        self.count_skipped(src);
+    }
+
     /// Counts a skipped item, with everything inside it, as done.
     fn count_skipped(&mut self, src: &Path) {
         let (files, bytes) = estimate_totals(&[src.to_path_buf()]);
@@ -332,7 +348,7 @@ fn run_transfer_worker(
         last_bytes: 0,
         current_item: String::new(),
         sticky_conflict: None,
-        left_out: Vec::new(),
+        left_out: LeftOut::default(),
     };
 
     state.emit_progress(TransferStatus::Running, true);
@@ -390,13 +406,9 @@ fn transfer_sources(
     }
     let kind = state.kind;
     for src in sources {
-        let Some((final_dest, remove_first)) = resolve_transfer_target(state, kind, src, dest_dir)?
-        else {
+        let Some(final_dest) = resolve_transfer_target(state, kind, src, dest_dir)? else {
             continue;
         };
-        if remove_first {
-            remove_existing(&final_dest)?;
-        }
         match kind {
             TransferKind::Move => move_entry(state, src, &final_dest, done)?,
             TransferKind::Copy => copy_entry(state, src, &final_dest, done)?,
@@ -460,17 +472,6 @@ fn remove_emptied_source(src: &Path) -> Result<(), WorkerStop> {
     }
 }
 
-/// Removes the item at `path` (a folder with its contents, a file or a link) before it is
-/// replaced.
-fn remove_existing(path: &Path) -> Result<(), WorkerStop> {
-    let removed = if fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    };
-    removed.map_err(|e| WorkerStop::Failed(format!("Failed replacing \"{}\": {e}", path.display())))
-}
-
 fn undo_for_transfer(kind: TransferKind, done: Vec<(PathBuf, PathBuf)>) -> Option<UndoAction> {
     if done.is_empty() {
         return None;
@@ -488,7 +489,7 @@ fn resolve_transfer_target(
     kind: TransferKind,
     src: &Path,
     dest_dir: &Path,
-) -> Result<Option<(PathBuf, bool)>, WorkerStop> {
+) -> Result<Option<PathBuf>, WorkerStop> {
     state.check_pause_or_cancel()?;
     let Some(name) = src.file_name() else {
         return Ok(None);
@@ -524,32 +525,27 @@ fn resolve_transfer_target(
         initial_dest
     };
 
-    // A link at the target is taken even when it dangles.
-    if fs::symlink_metadata(&target_dest).is_ok() {
-        if is_dir && target_dest.is_dir() {
-            // Merging folders resolves conflicts per file inside.
-            Ok(Some((target_dest, false)))
-        } else {
-            match state.resolve_conflict(src, &target_dest, is_dir)? {
-                ConflictResolution::Overwrite => {
-                    // A file replaces a file or link in one rename once it is complete; a
-                    // folder, or anything replacing one, needs the old item gone first.
-                    let target_is_folder =
-                        fs::symlink_metadata(&target_dest).is_ok_and(|m| m.is_dir());
-                    Ok(Some((target_dest, is_dir || target_is_folder)))
-                }
-                ConflictResolution::Skip => {
-                    state.count_skipped(src);
-                    Ok(None)
-                }
-                ConflictResolution::KeepBoth => {
-                    Ok(Some((unique_keep_both_path(&target_dest), false)))
-                }
-                ConflictResolution::Cancel => Err(WorkerStop::Cancelled),
-            }
+    // A link at the target is taken even when it dangles; a link to a folder counts as a folder.
+    if fs::symlink_metadata(&target_dest).is_err() {
+        return Ok(Some(target_dest));
+    }
+    if is_dir != target_dest.is_dir() {
+        state.leave_type_clash(src, &target_dest);
+        return Ok(None);
+    }
+    if is_dir {
+        // Merging folders resolves conflicts per file inside.
+        return Ok(Some(target_dest));
+    }
+    match state.resolve_conflict(src, &target_dest, false)? {
+        // A file or link replaces a file or link in one rename once it is complete.
+        ConflictResolution::Overwrite => Ok(Some(target_dest)),
+        ConflictResolution::Skip => {
+            state.count_skipped(src);
+            Ok(None)
         }
-    } else {
-        Ok(Some((target_dest, false)))
+        ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(&target_dest))),
+        ConflictResolution::Cancel => Err(WorkerStop::Cancelled),
     }
 }
 
@@ -595,7 +591,7 @@ fn copy_entry(
         written.push((src.to_path_buf(), dst.to_path_buf()));
         Ok(())
     } else {
-        state.left_out.push(src.to_path_buf());
+        state.left_out.special.push(src.to_path_buf());
         state.count_skipped(src);
         Ok(())
     }
@@ -652,7 +648,10 @@ fn transfer_dir_contents(
         let child_src = entry.path();
         let child_dst = dst.join(entry.file_name());
         let child_is_folder = fs::symlink_metadata(&child_src).is_ok_and(|m| m.is_dir());
-        if fs::symlink_metadata(&child_dst).is_ok() && !child_is_folder {
+        let child_dst_taken = fs::symlink_metadata(&child_dst).is_ok();
+        if child_dst_taken && child_is_folder != child_dst.is_dir() {
+            state.leave_type_clash(&child_src, &child_dst);
+        } else if child_dst_taken && !child_is_folder {
             match state.resolve_conflict(&child_src, &child_dst, false)? {
                 ConflictResolution::Overwrite => {
                     transfer(state, &child_src, &child_dst, written)?;
@@ -931,7 +930,50 @@ mod tests {
         assert_eq!(fs::read_link(copy.join("folder-link")).unwrap(), root);
         assert!(copy.join("sub").is_dir());
         assert!(fs::symlink_metadata(copy.join("sub/pipe")).is_err());
-        assert_eq!(left_out, vec![src.join("sub/pipe")]);
+        assert_eq!(left_out.special, vec![src.join("sub/pipe")]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_and_a_file_with_the_same_name_are_left_as_they_are() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_clash_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("x")).unwrap();
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(dst.join("sub/z")).unwrap();
+        fs::write(src.join("x/inner.txt"), b"in").unwrap();
+        fs::write(src.join("sub/z"), b"file z").unwrap();
+        fs::write(src.join("sub/w"), b"w").unwrap();
+        fs::write(src.join("y"), b"y").unwrap();
+        fs::write(dst.join("x"), b"file x").unwrap();
+        fs::write(dst.join("sub/z/keep.txt"), b"keep").unwrap();
+
+        let (tx, mut rx) = unbounded();
+        let sources = vec![src.join("x"), src.join("sub"), src.join("y")];
+        spawn_transfer_job(TransferKind::Move, sources, dst.clone(), tx);
+        let (snapshot, left_out) = loop {
+            match wait_event(&mut rx) {
+                Ok(Some(TransferEvent::Finished {
+                    snapshot, left_out, ..
+                })) => break (snapshot, left_out),
+                Ok(Some(_)) => {}
+                other => panic!("transfer did not finish: {:?}", other.is_ok()),
+            }
+        };
+
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(
+            left_out.type_clashes,
+            vec![dst.join("x"), dst.join("sub/z")]
+        );
+        assert_eq!(fs::read(dst.join("x")).unwrap(), b"file x");
+        assert_eq!(fs::read(dst.join("sub/z/keep.txt")).unwrap(), b"keep");
+        assert_eq!(fs::read(dst.join("sub/w")).unwrap(), b"w");
+        assert_eq!(fs::read(dst.join("y")).unwrap(), b"y");
+        assert!(src.join("x/inner.txt").exists() && src.join("sub/z").exists());
+        assert_eq!(snapshot.files_done, snapshot.files_total);
         fs::remove_dir_all(&root).unwrap();
     }
 

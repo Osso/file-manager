@@ -10,7 +10,7 @@ pub use bulk_rename::{
 };
 pub use conflict::{ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path};
 pub use queue::{
-    TransferControl, TransferEvent, TransferKind, TransferSnapshot, TransferStatus,
+    LeftOut, TransferControl, TransferEvent, TransferKind, TransferSnapshot, TransferStatus,
     spawn_transfer_job,
 };
 pub use undo::{UndoAction, UndoHistory, rename_pairs_two_phase};

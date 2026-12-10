@@ -52,7 +52,7 @@ use file_manager_core::{
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
-    BulkRenameSpec, ConflictDecision, ConflictPrompt, ConflictResolution, RenameCasing,
+    BulkRenameSpec, ConflictDecision, ConflictPrompt, ConflictResolution, LeftOut, RenameCasing,
     TransferControl, TransferEvent, TransferKind, TransferSnapshot, TransferStatus, UndoAction,
     UndoHistory, execute_bulk_rename, preview_bulk_rename, spawn_transfer_job,
     unique_keep_both_path,

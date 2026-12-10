@@ -514,7 +514,7 @@ impl Workspace {
         &mut self,
         snapshot: TransferSnapshot,
         undo_action: Option<UndoAction>,
-        left_out: &[PathBuf],
+        left_out: &LeftOut,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -563,11 +563,12 @@ impl Workspace {
             self.invalidate_folder_sizes_under(dir);
             self.refresh_panes_showing(dir, cx);
         }
+        // One toast shows at a time: a failure first, else what was left out (both kinds).
+        let left_out_note = left_out_messages(left_out).join(". ");
         if let TransferStatus::Failed(err) = status {
             self.show_toast(err, ToastKind::Error, cx);
-        }
-        if !left_out.is_empty() {
-            self.show_toast(left_out_message(left_out), ToastKind::Info, cx);
+        } else if !left_out_note.is_empty() {
+            self.show_toast(left_out_note, ToastKind::Info, cx);
         }
         if auto_dismiss {
             cx.spawn_in(window, async move |weak, cx| {
@@ -789,20 +790,33 @@ fn apply_cached_folder_sizes(
     (patched, uncached)
 }
 
-/// Names the sockets, FIFOs and devices a copy left where they were (at most three by name).
-fn left_out_message(left_out: &[PathBuf]) -> String {
-    const NAMED: usize = 3;
-    let mut names: Vec<String> = left_out
-        .iter()
-        .take(NAMED)
-        .map(|path| format!("\"{}\"", path.display()))
-        .collect();
-    if left_out.len() > NAMED {
-        names.push(format!("and {} more", left_out.len() - NAMED));
-    }
-    format!(
-        "Left out {} (sockets, FIFOs and devices are not copied): {}",
-        crate::theme::count_noun(left_out.len(), "special file"),
+/// Names what a transfer left where it was (at most three items of each kind by name).
+fn left_out_messages(left_out: &LeftOut) -> Vec<String> {
+    let named = |paths: &[PathBuf]| {
+        const NAMED: usize = 3;
+        let mut names: Vec<String> = paths
+            .iter()
+            .take(NAMED)
+            .map(|path| format!("\"{}\"", path.display()))
+            .collect();
+        if paths.len() > NAMED {
+            names.push(format!("and {} more", paths.len() - NAMED));
+        }
         names.join(", ")
-    )
+    };
+    let mut messages = Vec::new();
+    if !left_out.special.is_empty() {
+        messages.push(format!(
+            "Left out {} (sockets, FIFOs and devices are not copied): {}",
+            crate::theme::count_noun(left_out.special.len(), "special file"),
+            named(&left_out.special)
+        ));
+    }
+    if !left_out.type_clashes.is_empty() {
+        messages.push(format!(
+            "Not replaced, because a folder and a file have the same name: {}",
+            named(&left_out.type_clashes)
+        ));
+    }
+    messages
 }
