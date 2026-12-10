@@ -363,6 +363,21 @@ impl Workspace {
         }
     }
 
+    /// Selects only row `index` of the active tab when that is still tab `tab_id` and the row
+    /// is still shown; `true` when it did.
+    fn collapse_selection_to(&mut self, tab_id: Uuid, index: usize) -> bool {
+        let Some(tab) = self.active_tab_mut() else {
+            return false;
+        };
+        let pane = &mut tab.model.pane;
+        if tab.model.id != tab_id || pane.visible_entry(index).is_none() {
+            return false;
+        }
+        pane.selection.select_only(index);
+        pane.recompute_selection_bytes();
+        true
+    }
+
     pub(super) fn handle_mouse_up(
         &mut self,
         _ev: &MouseUpEvent,
@@ -372,25 +387,10 @@ impl Workspace {
         self.entry_claimed_mouse_down = false;
         if let Some((col_tab_id, col_idx)) = self.pending_collapse_selection.take()
             && !cx.has_active_drag()
+            && self.collapse_selection_to(col_tab_id, col_idx)
         {
-            let collapsed = if let Some(tab) = self.active_tab_mut()
-                && tab.model.id == col_tab_id
-            {
-                let pane = &mut tab.model.pane;
-                if pane.visible_entry(col_idx).is_some() {
-                    pane.selection.select_only(col_idx);
-                    pane.recompute_selection_bytes();
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
-            if collapsed {
-                self.sync_preview_for_selection(cx);
-                cx.notify();
-            }
+            self.sync_preview_for_selection(cx);
+            cx.notify();
         }
         let mut save_video_prefs = false;
         if let Some(video) = self.video_playback.as_mut() {
