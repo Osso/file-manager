@@ -129,6 +129,11 @@ pub(super) enum MenuAction {
     HideSidebarSection(SidebarSection),
     OpenSidebarSettings,
     AnalyzeDiskTarget(DiskScanTarget),
+    /// Unmounts the drive at this mount point; with `eject`, also powers it off.
+    UnmountVolume {
+        mount_point: PathBuf,
+        eject: bool,
+    },
     DiskShowInPane(NodeId),
     DiskOpenItem(NodeId),
     DiskZoomIn(NodeId),

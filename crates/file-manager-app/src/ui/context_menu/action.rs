@@ -52,6 +52,9 @@ pub(super) fn execute_action(
         MenuAction::CopyPath(text) => ws.copy_path_to_clipboard(&text, cx),
         MenuAction::CopyPaths(paths) => ws.copy_paths_to_clipboard(&paths, cx),
         MenuAction::OpenTerminal(path) => ws.open_terminal_at(&path),
+        MenuAction::UnmountVolume { mount_point, eject } => {
+            ws.unmount_volume_at(mount_point, eject, window, cx);
+        }
         MenuAction::OpenEditor(path) => ws.open_editor_at(&path),
         MenuAction::RunCustomScript(script, cwd, selected) => {
             ws.run_custom_script_action(*script, cwd, selected, cx);

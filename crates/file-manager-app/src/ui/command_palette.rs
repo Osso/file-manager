@@ -37,6 +37,11 @@ pub enum PaletteCommand {
     AnalyzeTarget(DiskScanTarget),
     /// Opens the analyzer and asks for a folder to scan, like its "Folder..." button.
     AnalyzeChosenFolder,
+    /// Unmounts the drive at this mount point; with `eject`, also powers it off.
+    UnmountVolume {
+        mount_point: PathBuf,
+        eject: bool,
+    },
     BulkRename,
     QuickLook,
     CompressZip,
@@ -502,6 +507,23 @@ pub fn all_palette_items(
         icon: LucideIcon::HardDrive,
         cmd: PaletteCommand::AnalyzeTarget(DiskScanTarget::Volume(volume.clone())),
     }));
+    for volume in volumes.iter().filter(|v| v.root_path != Path::new("/")) {
+        for (verb, icon, eject) in [
+            ("Unmount", LucideIcon::Eject, false),
+            ("Eject", LucideIcon::PowerOff, true),
+        ] {
+            items.push(PaletteItem {
+                category: "Drives",
+                title: format!("{verb} Drive: {}", volume.display_name()).into(),
+                shortcut: None,
+                icon,
+                cmd: PaletteCommand::UnmountVolume {
+                    mount_point: volume.root_path.clone(),
+                    eject,
+                },
+            });
+        }
+    }
     items.extend(locked_drives.iter().map(|drive| PaletteItem {
         category: "Drives",
         title: format!("Unlock Encrypted Drive: {}", drive.display_title()).into(),
@@ -569,6 +591,9 @@ pub fn execute_palette_command(
         PaletteCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
         PaletteCommand::AnalyzeTarget(target) => {
             ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
+        }
+        PaletteCommand::UnmountVolume { mount_point, eject } => {
+            ws.unmount_volume_at(mount_point, eject, window, cx);
         }
         PaletteCommand::AnalyzeChosenFolder => {
             ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);

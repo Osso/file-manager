@@ -87,6 +87,29 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
             MenuAction::OpenTerminal(vol.root_path.clone()),
         ),
     ]);
+    if vol.root_path != std::path::Path::new("/") {
+        rows.extend([
+            MenuRow::Separator,
+            MenuRow::item(
+                "ctx-vol-unmount",
+                "Unmount",
+                LucideIcon::Eject,
+                MenuAction::UnmountVolume {
+                    mount_point: vol.root_path.clone(),
+                    eject: false,
+                },
+            ),
+            MenuRow::item(
+                "ctx-vol-eject",
+                "Eject (Unmount and Power Off)",
+                LucideIcon::PowerOff,
+                MenuAction::UnmountVolume {
+                    mount_point: vol.root_path.clone(),
+                    eject: true,
+                },
+            ),
+        ]);
+    }
     rows.extend([
         MenuRow::Separator,
         MenuRow::item(

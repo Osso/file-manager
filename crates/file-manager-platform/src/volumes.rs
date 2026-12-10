@@ -597,6 +597,75 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, 
     })
 }
 
+/// The device mounted at `mount_point` in mount-table text (`/proc/self/mounts`); the last
+/// matching line wins, as a later mount hides an earlier one.
+fn mount_source(mounts: &str, mount_point: &Path) -> Option<String> {
+    use linux_mounts::unescape_proc_mount_field;
+    mounts.lines().rev().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let device = unescape_proc_mount_field(parts.next()?);
+        let mount = unescape_proc_mount_field(parts.next()?);
+        (Path::new(&mount) == mount_point).then_some(device)
+    })
+}
+
+/// The LUKS device that the dm-crypt mapping `device` unlocks, read from sysfs; `None` for a
+/// device that is not such a mapping.
+fn crypt_backing_device(device: &str) -> Option<String> {
+    let node = std::fs::canonicalize(device).ok()?;
+    let sys = Path::new("/sys/class/block").join(node.file_name()?);
+    let uuid = std::fs::read_to_string(sys.join("dm/uuid")).ok()?;
+    if !uuid.starts_with("CRYPT-") {
+        return None;
+    }
+    let backing = std::fs::read_dir(sys.join("slaves"))
+        .ok()?
+        .flatten()
+        .next()?;
+    Some(format!("/dev/{}", backing.file_name().to_str()?))
+}
+
+/// Runs `udisksctl <args>` without interaction; the error is udisksctl's own message.
+fn run_udisksctl(args: &[&str]) -> Result<(), String> {
+    let out = std::process::Command::new("udisksctl")
+        .env("LC_ALL", "C")
+        .args(args)
+        .arg("--no-user-interaction")
+        .output()
+        .map_err(|e| format!("Cannot run udisksctl ({e}). Install udisks2 to unmount drives."))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    Err(match stderr.trim() {
+        "" => format!("udisksctl {} {}", args[0], out.status),
+        msg => msg.to_string(),
+    })
+}
+
+/// Unmounts the drive mounted at `mount_point`, locks it again when it is an unlocked LUKS
+/// drive, and with `eject` powers the drive off so it can be removed.
+pub fn unmount_volume(mount_point: &Path, eject: bool) -> Result<(), String> {
+    let mounts = std::fs::read_to_string("/proc/self/mounts")
+        .map_err(|e| format!("Cannot read the mount table: {e}"))?;
+    let device = mount_source(&mounts, mount_point)
+        .filter(|device| device.starts_with("/dev/"))
+        .ok_or_else(|| format!("{} is not a mounted drive.", mount_point.display()))?;
+    let luks = crypt_backing_device(&device);
+    run_udisksctl(&["unmount", "-b", &device])
+        .map_err(|e| format!("Cannot unmount {}: {e}", mount_point.display()))?;
+    if let Some(luks) = &luks {
+        run_udisksctl(&["lock", "-b", luks])
+            .map_err(|e| format!("Unmounted, but locking {luks} failed: {e}"))?;
+    }
+    if eject {
+        let drive = luks.as_deref().unwrap_or(&device);
+        run_udisksctl(&["power-off", "-b", drive])
+            .map_err(|e| format!("Unmounted, but powering the drive off failed: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Locks `device` again; says whether that worked, for the error that called for it.
 fn lock_luks(device: &str) -> String {
     let locked = std::process::Command::new("udisksctl")
@@ -615,6 +684,21 @@ fn lock_luks(device: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_mount_source_is_the_last_mount_on_that_folder() {
+        let mounts = "/dev/sda1 / ext4 rw 0 0\n\
+                      /dev/sdb1 /run/media/me/My\\040Stick vfat rw 0 0\n\
+                      /dev/sdc1 /mnt/data ext4 rw 0 0\n\
+                      /dev/sdd1 /mnt/data ext4 rw 0 0\n";
+        let source = |mount: &str| super::mount_source(mounts, std::path::Path::new(mount));
+        assert_eq!(
+            source("/run/media/me/My Stick").as_deref(),
+            Some("/dev/sdb1")
+        );
+        assert_eq!(source("/mnt/data").as_deref(), Some("/dev/sdd1"));
+        assert_eq!(source("/mnt"), None);
+    }
 
     /// A mount made in a private namespace (`unshare -rm`) wakes the watcher there.
     #[test]
