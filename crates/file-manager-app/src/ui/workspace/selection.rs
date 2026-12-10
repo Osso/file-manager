@@ -78,6 +78,18 @@ impl Workspace {
             .then_some((location, is_dir))
     }
 
+    /// A double click on a divider: the default Details column widths.
+    fn reset_column_widths(&mut self, cx: &mut Context<Self>) {
+        self.column_resize = None;
+        let defaults = AppSettings::default();
+        self.settings.details_col_name = defaults.details_col_name;
+        self.settings.details_col_modified = defaults.details_col_modified;
+        self.settings.details_col_type = defaults.details_col_type;
+        self.settings.details_col_size = defaults.details_col_size;
+        self.save_settings(cx);
+        cx.notify();
+    }
+
     /// Starts drag-resizing a Details view column divider (double-click resets all widths).
     pub fn begin_column_resize(
         &mut self,
@@ -86,15 +98,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if ev.click_count >= 2 {
-            self.column_resize = None;
-            let defaults = AppSettings::default();
-            self.settings.details_col_name = defaults.details_col_name;
-            self.settings.details_col_modified = defaults.details_col_modified;
-            self.settings.details_col_type = defaults.details_col_type;
-            self.settings.details_col_size = defaults.details_col_size;
-            self.save_settings(cx);
-            cx.notify();
-            return;
+            return self.reset_column_widths(cx);
         }
         let (pref_name, pref_mod, pref_type, pref_size) = self.details_column_widths();
         let pane_w = self.measured_pane_width();
