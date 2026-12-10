@@ -2,7 +2,7 @@
 
 use super::AppSettings;
 use crate::config_toml::{
-    ConfigLoadResult, parse_config_toml, read_file_stamp, remember_config_stamp,
+    ConfigLoadResult, content_stamp, parse_config_toml, remember_config_stamp,
     render_settings_preserving_comments, render_starter_config_toml, resolve_effective_colors,
 };
 use std::path::{Path, PathBuf};
@@ -52,7 +52,8 @@ impl AppSettings {
             // Written aside and linked into place, so a crash never leaves half a config, and
             // a config another instance wrote meanwhile is kept.
             let tmp_path = dir.join(format!("config.toml.{}.tmp", std::process::id()));
-            let linked = write_synced(&tmp_path, render_starter_config_toml(self).as_bytes())
+            let starter = render_starter_config_toml(self);
+            let linked = write_synced(&tmp_path, starter.as_bytes())
                 .and_then(|()| std::fs::hard_link(&tmp_path, &path));
             if let Err(err) = std::fs::remove_file(&tmp_path)
                 && err.kind() != std::io::ErrorKind::NotFound
@@ -60,7 +61,7 @@ impl AppSettings {
                 eprintln!("Cannot remove {}: {err}", tmp_path.display());
             }
             match linked {
-                Ok(()) => remember_config_stamp(read_file_stamp(&path)),
+                Ok(()) => remember_config_stamp(Some(content_stamp(starter.as_bytes()))),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(e) => return Err(format!("Failed to write starter config.toml: {e}")),
             }
@@ -133,7 +134,8 @@ impl AppSettings {
         write_synced(&tmp_path, toml_text.as_bytes())
             .and_then(|()| std::fs::rename(&tmp_path, &path))
             .map_err(|e| format!("Failed to write config.toml: {e}"))?;
-        remember_config_stamp(read_file_stamp(&path));
+        // What we wrote, not what is on disk now: an edit landing just after is not ours.
+        remember_config_stamp(Some(content_stamp(toml_text.as_bytes())));
         Ok(())
     }
 }

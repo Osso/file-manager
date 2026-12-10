@@ -1,20 +1,27 @@
 //! Remember the `config.toml` stamp File Manager last wrote or loaded, so the watcher reloads
 //! (and toasts) only for external edits.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::SystemTime;
 
-/// Modification time and length of a file.
-pub type FileStamp = (SystemTime, u64);
+/// Hash of a file's bytes: unlike its time and length, it tells apart an edit of the same size
+/// made within one clock tick, and an edit made just after our own save.
+pub type FileStamp = u64;
 
 static KNOWN_CONFIG_STAMP: Mutex<Option<FileStamp>> = Mutex::new(None);
 
-/// Returns the stamp of `path`, or `None` when it cannot be read.
+/// Returns the stamp of `path`, or `None` when it cannot be read (the reload that follows
+/// reports why).
 pub fn read_file_stamp(path: &Path) -> Option<FileStamp> {
-    let meta = std::fs::metadata(path).ok()?;
-    let modified = meta.modified().ok()?;
-    Some((modified, meta.len()))
+    std::fs::read(path).ok().map(|bytes| content_stamp(&bytes))
+}
+
+/// The stamp of a file holding `bytes`.
+pub fn content_stamp(bytes: &[u8]) -> FileStamp {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Records `stamp` as the `config.toml` contents File Manager knows about.
@@ -40,7 +47,8 @@ mod tests {
         remember_config_stamp(read_file_stamp(&path));
         assert!(is_known_config_stamp(read_file_stamp(&path)));
 
-        std::fs::write(&path, "[layout]\nshow_sidebar = true\n").unwrap();
+        // Same length, written at once: only the bytes differ.
+        std::fs::write(&path, "[layout]\nshow_sidebar = fals\n").unwrap();
         assert!(!is_known_config_stamp(read_file_stamp(&path)));
         std::fs::remove_dir_all(&dir).unwrap();
     }

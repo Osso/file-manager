@@ -10,7 +10,9 @@ mod render;
 mod starter;
 mod theme;
 
-pub use config_stamp::{FileStamp, is_known_config_stamp, read_file_stamp, remember_config_stamp};
+pub use config_stamp::{
+    FileStamp, content_stamp, is_known_config_stamp, read_file_stamp, remember_config_stamp,
+};
 pub use parse::parse_config_toml;
 pub use render::{render_settings_preserving_comments, render_starter_config_toml};
 pub use theme::{
