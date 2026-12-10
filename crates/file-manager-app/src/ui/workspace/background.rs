@@ -43,14 +43,13 @@ impl Workspace {
             }
             BgEvent::VolumesListed(volumes, locked_luks) => {
                 // A list that could not be read keeps the one before, and says why.
-                match volumes {
-                    Ok(volumes) => self.volumes = volumes,
-                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
+                for err in [volumes.as_ref().err(), locked_luks.as_ref().err()]
+                    .into_iter()
+                    .flatten()
+                {
+                    self.show_toast(err.clone(), ToastKind::Error, cx);
                 }
-                match locked_luks {
-                    Ok(locked_luks) => self.locked_luks_volumes = locked_luks,
-                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
-                }
+                self.set_volumes(volumes.ok(), locked_luks.ok());
                 cx.notify();
             }
             BgEvent::OpenWithAppsLoaded { path, apps } => {

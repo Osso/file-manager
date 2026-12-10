@@ -569,7 +569,7 @@ fn active_local_folder(
         .map(Path::to_path_buf);
     if dir.is_none() {
         ws.show_error_toast(
-            format!("The active pane is not a folder on disk, so {what} cannot open there"),
+            format!("The active pane is not a folder on disk, so it cannot {what} there"),
             cx,
         );
     }
@@ -620,20 +620,12 @@ pub fn execute_palette_command(
         PaletteCommand::OpenSelectedInNewTab => ws.open_selected_in_new_tab(window, cx),
         PaletteCommand::PinSelectedFolder => ws.pin_selected_folder(cx),
         PaletteCommand::NewFolder => {
-            if let Some(dir) = ws
-                .active_tab()
-                .and_then(|t| t.model.pane.location.as_local_path())
-                .map(|p| p.to_path_buf())
-            {
+            if let Some(dir) = active_local_folder(ws, "create a folder", cx) {
                 ws.open_new_folder_prompt(dir, window, cx);
             }
         }
         PaletteCommand::NewFile => {
-            if let Some(dir) = ws
-                .active_tab()
-                .and_then(|t| t.model.pane.location.as_local_path())
-                .map(|p| p.to_path_buf())
-            {
+            if let Some(dir) = active_local_folder(ws, "create a file", cx) {
                 ws.open_new_file_prompt(dir, window, cx);
             }
         }
@@ -653,12 +645,12 @@ pub fn execute_palette_command(
         PaletteCommand::Undo => ws.undo_last_action(cx),
         PaletteCommand::Redo => ws.redo_last_action(cx),
         PaletteCommand::OpenTerminal => {
-            if let Some(dir) = active_local_folder(ws, "a terminal", cx) {
+            if let Some(dir) = active_local_folder(ws, "open a terminal", cx) {
                 ws.open_terminal_at(&dir);
             }
         }
         PaletteCommand::OpenEditor => {
-            if let Some(dir) = active_local_folder(ws, "the editor", cx) {
+            if let Some(dir) = active_local_folder(ws, "open the editor", cx) {
                 ws.open_editor_at(&dir);
             }
         }

@@ -1,6 +1,7 @@
 //! Command palette state and execution.
 
 use super::*;
+use crate::ui::command_palette::PaletteCommand;
 
 impl Workspace {
     pub fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -77,15 +78,46 @@ impl Workspace {
         }
     }
 
-    fn execute_selected_palette_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let cmd_opt = self.command_palette.as_ref().and_then(|cp| {
-            let items = filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes);
-            let idx = cp.selected_idx.min(items.len().saturating_sub(1));
-            items.get(idx).map(|i| i.cmd.clone())
-        });
-        self.close_command_palette(window, cx);
-        if let Some(cmd) = cmd_opt {
-            execute_palette_command(self, cmd, window, cx);
+    /// The highlighted command; `None` when the palette is closed or nothing matches.
+    fn selected_palette_command(&self) -> Option<PaletteCommand> {
+        let cp = self.command_palette.as_ref()?;
+        let items = filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes);
+        let idx = cp.selected_idx.min(items.len().saturating_sub(1));
+        items.into_iter().nth(idx).map(|i| i.cmd)
+    }
+
+    /// Lists the drives `volumes` and `locked_luks`. An open palette keeps the command it
+    /// highlights, or the first row when that drive is gone, since drive rows can move the
+    /// others.
+    pub(super) fn set_volumes(
+        &mut self,
+        volumes: Option<Vec<VolumeInfo>>,
+        locked_luks: Option<Vec<LockedLuksVolume>>,
+    ) {
+        let highlighted = self.selected_palette_command();
+        if let Some(volumes) = volumes {
+            self.volumes = volumes;
         }
+        if let Some(locked_luks) = locked_luks {
+            self.locked_luks_volumes = locked_luks;
+        }
+        if let Some(cp) = self.command_palette.as_mut() {
+            let items = filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes);
+            cp.selected_idx = items
+                .iter()
+                .position(|i| Some(&i.cmd) == highlighted.as_ref())
+                .unwrap_or(0);
+            cp.scroll.scroll_to_item(cp.selected_idx);
+        }
+    }
+
+    /// Runs the highlighted command. With no match, Enter keeps the palette open so the query
+    /// can be edited.
+    fn execute_selected_palette_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cmd) = self.selected_palette_command() else {
+            return;
+        };
+        self.close_command_palette(window, cx);
+        execute_palette_command(self, cmd, window, cx);
     }
 }
