@@ -908,8 +908,9 @@ fn read_mimeapps(files: &[MimeappsFile], mime: &str) -> Vec<MimeappsList> {
 }
 
 /// Where the app `id`, found in application folder `level`, comes in the Open With list:
-/// defaults first (by file, then by place in the list), then added associations, then apps
-/// whose desktop file lists the type, then those that list its family (`text/*`), then the
+/// defaults first (by file, then by place in the list); then the associated apps in the
+/// spec's order, folder by folder, each folder's added associations before its own desktop
+/// files that list the type; then apps that list the type's family (`text/*`); then the
 /// rest. Added and removed associations count only from files of the app's folder or an
 /// earlier one, and the first such file that names the app decides; a removed app goes with
 /// the rest. A default counts whether or not the app lists the type, unless it was removed.
@@ -919,7 +920,7 @@ fn handler_rank(
     level: usize,
     lists_type: bool,
     lists_family: bool,
-) -> (u8, usize, usize) {
+) -> (u8, usize, usize, usize) {
     let listed = lists
         .iter()
         .enumerate()
@@ -938,12 +939,13 @@ fn handler_rank(
         })
     };
     match listed {
-        Some(None) => (4, 0, 0),
-        _ if let Some((file, pos)) = default() => (0, file, pos),
-        Some(Some((file, pos))) => (1, file, pos),
-        None if lists_type => (2, 0, 0),
-        None if lists_family => (3, 0, 0),
-        None => (4, 0, 0),
+        Some(None) => (3, 0, 0, 0),
+        _ if let Some((file, pos)) = default() => (0, file, pos, 0),
+        Some(Some((file, pos))) => (1, lists[file].level, file, pos),
+        // After every list of its folder.
+        None if lists_type => (1, level, usize::MAX, 0),
+        None if lists_family => (2, 0, 0, 0),
+        None => (3, 0, 0, 0),
     }
 }
 
@@ -1188,37 +1190,42 @@ MimeType=text/plain;text/x-rust;application/json;
 
         assert_eq!(
             rank("zed.desktop", 1, false),
-            (0, 0, 0),
+            (0, 0, 0, 0),
             "desktop-specific default"
         );
         assert_eq!(
             rank("nano.desktop", 1, false),
-            (0, 2, 1),
+            (0, 2, 1, 0),
             "lower default before added"
         );
         assert_eq!(
             rank("kate.desktop", 1, false),
-            (1, 1, 0),
+            (1, 0, 1, 0),
             "not removed by niri.list"
         );
         assert_eq!(
             rank("gedit.desktop", 1, true),
-            (4, 0, 0),
+            (3, 0, 0, 0),
             "user removal beats a default"
         );
         // The system list applies to apps in its folder or a later one only.
-        assert_eq!(rank("vim.desktop", 1, true), (4, 0, 0));
+        assert_eq!(rank("vim.desktop", 1, true), (3, 0, 0, 0));
         assert_eq!(
             rank("vim.desktop", 0, true),
-            (2, 0, 0),
-            "a user copy shadows it"
+            (1, 0, usize::MAX, 0),
+            "a user copy"
         );
-        assert_eq!(rank("mousepad.desktop", 1, false), (1, 2, 0));
+        assert_eq!(rank("mousepad.desktop", 1, false), (1, 1, 2, 0));
         assert_eq!(
             rank("mousepad.desktop", 0, false),
-            (4, 0, 0),
+            (3, 0, 0, 0),
             "a user copy shadows it"
         );
+        // Folder order: a user app that lists the type comes before a system addition, which
+        // comes before a system app that lists the type.
+        let user_native = rank("user-editor.desktop", 0, true);
+        assert!(user_native < rank("mousepad.desktop", 1, false));
+        assert!(rank("mousepad.desktop", 1, false) < rank("system-editor.desktop", 1, true));
     }
 
     #[test]
