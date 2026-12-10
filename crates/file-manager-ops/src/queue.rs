@@ -185,6 +185,14 @@ struct WorkerState {
 }
 
 impl WorkerState {
+    /// Counts a skipped item, with everything inside it, as done.
+    fn count_skipped(&mut self, src: &Path) {
+        let (files, bytes) = estimate_totals(&[src.to_path_buf()]);
+        self.files_done = self.files_done.saturating_add(files.max(1));
+        self.bytes_done = self.bytes_done.saturating_add(bytes);
+        self.emit_progress(TransferStatus::Running, false);
+    }
+
     fn snapshot(&self, status: TransferStatus) -> TransferSnapshot {
         TransferSnapshot {
             job_id: self.job_id,
@@ -335,6 +343,11 @@ fn run_transfer_worker(
     let undo_action = undo_for_transfer(kind, done);
 
     state.ema_speed = 0.0;
+    if status == TransferStatus::Completed {
+        // The totals are an estimate taken before the job; a finished job did all of it.
+        state.files_done = state.files_total;
+        state.bytes_done = state.bytes_total;
+    }
     let final_snap = state.snapshot(status);
     let _ = tx.unbounded_send(TransferEvent::Finished {
         snapshot: final_snap,
@@ -478,9 +491,7 @@ fn resolve_transfer_target(
                     Ok(Some((target_dest.clone(), target_dest.is_dir())))
                 }
                 ConflictResolution::Skip => {
-                    state.files_done = state.files_done.saturating_add(1);
-                    state.bytes_done = state.bytes_done.saturating_add(src_meta.len());
-                    state.emit_progress(TransferStatus::Running, false);
+                    state.count_skipped(src);
                     Ok(None)
                 }
                 ConflictResolution::KeepBoth => {
@@ -559,14 +570,7 @@ fn copy_dir_contents(
                     copy_file_chunked(state, &child_src, &child_dst)?;
                     written.push((child_src, child_dst));
                 }
-                ConflictResolution::Skip => {
-                    state.files_done = state.files_done.saturating_add(1);
-                    let sz = fs::symlink_metadata(&child_src)
-                        .map(|m| m.len())
-                        .unwrap_or(0);
-                    state.bytes_done = state.bytes_done.saturating_add(sz);
-                    state.emit_progress(TransferStatus::Running, false);
-                }
+                ConflictResolution::Skip => state.count_skipped(&child_src),
                 ConflictResolution::KeepBoth => {
                     let unique = unique_keep_both_path(&child_dst);
                     copy_file_chunked(state, &child_src, &unique)?;
@@ -849,6 +853,24 @@ mod tests {
         };
         assert!(err.contains("into itself"), "{err}");
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn a_finished_job_reports_all_of_its_work_done() {
+        let root = std::env::temp_dir().join(format!(
+            "file_manager_queue_progress_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("empty")).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+
+        let (snapshot, _) = run_to_finish(TransferKind::Copy, vec![src.join("empty")], dst);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(snapshot.files_done, snapshot.files_total);
+        assert_eq!(snapshot.fraction(), 1.0);
     }
 
     #[test]
