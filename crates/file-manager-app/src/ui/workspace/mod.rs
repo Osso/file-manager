@@ -226,10 +226,8 @@ enum BgEvent {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,
     },
-    LuksUnlockFinished {
-        device: String,
-        result: Result<Option<PathBuf>, String>,
-    },
+    /// The mountpoint, or why unlocking or mounting failed.
+    LuksUnlockFinished(Result<PathBuf, String>),
     TrashLoaded(Result<Vec<TrashEntry>, String>),
     /// Empty Trash progress, at most every 50 ms.
     TrashEmptyProgress(EmptyTrashProgress),

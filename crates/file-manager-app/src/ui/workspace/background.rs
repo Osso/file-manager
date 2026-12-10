@@ -52,8 +52,8 @@ impl Workspace {
                 });
                 cx.notify();
             }
-            BgEvent::LuksUnlockFinished { device, result } => {
-                self.apply_luks_unlock_result(device, result, window, cx)
+            BgEvent::LuksUnlockFinished(result) => {
+                self.apply_luks_unlock_result(result, window, cx)
             }
             BgEvent::TrashLoaded(res) => {
                 self.trash_loading = false;
@@ -262,24 +262,19 @@ impl Workspace {
 
     fn apply_luks_unlock_result(
         &mut self,
-        device: String,
-        result: Result<Option<PathBuf>, String>,
+        result: Result<PathBuf, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match result {
-            Ok(mountpoint) => {
+            Ok(path) => {
                 self.refresh_volumes_async();
-                if let Some(path) = mountpoint {
-                    self.show_toast(
-                        format!("Unlocked and mounted {}", path.display()),
-                        ToastKind::Success,
-                        cx,
-                    );
-                    self.navigate_pane(Location::local(path), window, cx);
-                } else {
-                    self.show_toast(format!("Unlocked {device}"), ToastKind::Success, cx);
-                }
+                self.show_toast(
+                    format!("Unlocked and mounted {}", path.display()),
+                    ToastKind::Success,
+                    cx,
+                );
+                self.navigate_pane(Location::local(path), window, cx);
             }
             Err(err) => {
                 self.show_toast(err, ToastKind::Error, cx);

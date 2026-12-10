@@ -404,7 +404,7 @@ fn collect_locked_luks_nodes(nodes: &[serde_json::Value], out: &mut Vec<LockedLu
 /// Parses the mapped `/dev/dm-*` path printed by `udisksctl unlock`.
 pub fn parse_udisksctl_unlocked_device(stdout: &str) -> Option<String> {
     let idx = stdout.find(" as ")?;
-    let tail = stdout[idx + 4..].trim().trim_end_matches('.');
+    let tail = without_final_period(&stdout[idx + 4..]);
     if tail.starts_with("/dev/") {
         Some(tail.to_string())
     } else {
@@ -415,7 +415,7 @@ pub fn parse_udisksctl_unlocked_device(stdout: &str) -> Option<String> {
 /// Parses the mountpoint path printed by `udisksctl mount` (e.g. `Mounted /dev/dm-0 at /run/media/u/Vault.`).
 pub fn parse_udisksctl_mountpoint(stdout: &str) -> Option<PathBuf> {
     let idx = stdout.find(" at ")?;
-    let tail = stdout[idx + 4..].trim().trim_end_matches('.');
+    let tail = without_final_period(&stdout[idx + 4..]);
     if tail.starts_with('/') {
         Some(PathBuf::from(tail))
     } else {
@@ -423,28 +423,47 @@ pub fn parse_udisksctl_mountpoint(stdout: &str) -> Option<PathBuf> {
     }
 }
 
+/// `text` trimmed, without the one period udisksctl ends its sentence with (a mountpoint named
+/// after a label like "Backup." keeps its own).
+fn without_final_period(text: &str) -> &str {
+    let text = text.trim();
+    text.strip_suffix('.').unwrap_or(text)
+}
+
 /// Lists currently locked Linux LUKS encrypted partitions via `lsblk`.
 pub fn list_locked_luks_volumes() -> Vec<LockedLuksVolume> {
-    let Ok(out) = std::process::Command::new("lsblk")
+    let out = match std::process::Command::new("lsblk")
         .args(["-J", "-b", "-o", "NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT"])
         .output()
-    else {
-        return Vec::new();
+    {
+        Ok(out) if out.status.success() => out,
+        Ok(out) => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            eprintln!(
+                "Cannot list encrypted drives: lsblk failed: {}",
+                stderr.trim()
+            );
+            return Vec::new();
+        }
+        Err(err) => {
+            eprintln!("Cannot list encrypted drives: cannot run lsblk: {err}");
+            return Vec::new();
+        }
     };
-    if !out.status.success() {
-        return Vec::new();
-    }
     let json = String::from_utf8_lossy(&out.stdout);
     parse_lsblk_locked_luks_json(&json)
 }
 
 /// Unlocks a Linux LUKS block device using `udisksctl unlock` (passing the passphrase over stdin
 /// so it never appears in process arguments) and mounts the resulting cleartext volume.
-pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<PathBuf>, String> {
+/// Returns the mountpoint.
+pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
+    // The replies are parsed, so they must not be translated.
     let mut unlock = Command::new("udisksctl")
+        .env("LC_ALL", "C")
         .args([
             "unlock",
             "--no-user-interaction",
@@ -484,10 +503,14 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<Pa
 
     let unlock_stdout = String::from_utf8_lossy(&unlock_out.stdout);
     let Some(mapped_dev) = parse_udisksctl_unlocked_device(&unlock_stdout) else {
-        return Ok(None);
+        return Err(format!(
+            "Unlocked {device}, but udisksctl did not name the unlocked device: {}",
+            unlock_stdout.trim()
+        ));
     };
 
     let mount_out = Command::new("udisksctl")
+        .env("LC_ALL", "C")
         .args(["mount", "--no-user-interaction", "-b", &mapped_dev])
         .output()
         .map_err(|e| format!("Unlocked {device}, but mount failed: {e}"))?;
@@ -499,7 +522,12 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<Option<Pa
         ));
     }
     let mount_stdout = String::from_utf8_lossy(&mount_out.stdout);
-    Ok(parse_udisksctl_mountpoint(&mount_stdout))
+    parse_udisksctl_mountpoint(&mount_stdout).ok_or_else(|| {
+        format!(
+            "Mounted {mapped_dev}, but udisksctl did not name the mountpoint: {}",
+            mount_stdout.trim()
+        )
+    })
 }
 
 #[cfg(test)]
@@ -552,6 +580,10 @@ mod tests {
         assert_eq!(
             parse_udisksctl_mountpoint("Mounted /dev/dm-0 at /run/media/arch/Vault.\n"),
             Some(PathBuf::from("/run/media/arch/Vault"))
+        );
+        assert_eq!(
+            parse_udisksctl_mountpoint("Mounted /dev/dm-0 at /run/media/arch/Backup..\n"),
+            Some(PathBuf::from("/run/media/arch/Backup."))
         );
     }
 

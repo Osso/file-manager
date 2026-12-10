@@ -267,16 +267,12 @@ impl Workspace {
         self.close_modal(cx);
         self.show_toast(format!("Unlocking \"{label}\"..."), ToastKind::Info, cx);
         let tx = self.bg_tx.clone();
-        let dev_for_ev = device.clone();
         tokio_runtime().spawn(async move {
             let result =
                 tokio::task::spawn_blocking(move || unlock_and_mount_luks(&device, &value))
                     .await
                     .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished {
-                device: dev_for_ev,
-                result,
-            });
+            let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished(result));
         });
         self.focus_handle.focus(window, cx);
     }
