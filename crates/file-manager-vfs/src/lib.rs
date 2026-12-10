@@ -56,6 +56,10 @@ pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Renames a local file or folder in place and returns its new path.
 pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
+    // The name as it was, before trimming: `notes ` submitted unchanged stays `notes `.
+    if old_path.file_name() == Some(std::ffi::OsStr::new(new_name)) {
+        return Ok(old_path.to_path_buf());
+    }
     let trimmed = validate_entry_name(new_name)?;
     let Some(parent) = old_path.parent() else {
         return Err("Cannot rename a root volume.".to_string());
@@ -136,6 +140,20 @@ mod tests {
             Err("An item named \"b\" already exists.".to_string())
         );
         assert!(both_kept);
+    }
+
+    /// A name with a trailing space, submitted as it was offered, is not trimmed into a rename.
+    #[test]
+    fn an_unchanged_name_with_a_trailing_space_is_kept() {
+        let dir = std::env::temp_dir().join(format!("fm_rename_space_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("notes "), "x").unwrap();
+        let result = rename_item(&dir.join("notes "), "notes ");
+        let kept = dir.join("notes ").exists() && !dir.join("notes").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result, Ok(dir.join("notes ")));
+        assert!(kept);
     }
 
     #[test]

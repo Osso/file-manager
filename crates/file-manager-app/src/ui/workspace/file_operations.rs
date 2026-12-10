@@ -184,15 +184,23 @@ impl Workspace {
             }
             TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
                 .map(|p| (p.clone(), Some(UndoAction::CreateFile { path: p }), None)),
-            TextPromptKind::Rename { target } => file_manager_vfs::rename_item(&target, &value)
-                .map(|new_p| {
-                    // An unchanged name renames nothing, so there is nothing to undo.
-                    let undo = (new_p != target).then(|| UndoAction::Rename {
-                        from: target,
-                        to: new_p.clone(),
-                    });
-                    (new_p, undo, None)
-                }),
+            TextPromptKind::Rename { target } => {
+                match file_manager_vfs::rename_item(&target, &value) {
+                    // An unchanged name renames nothing: the selection stays as it was.
+                    Ok(new_p) if new_p == target => {
+                        self.close_modal(cx);
+                        self.focus_handle.focus(window, cx);
+                        return;
+                    }
+                    renamed => renamed.map(|new_p| {
+                        let undo = UndoAction::Rename {
+                            from: target,
+                            to: new_p.clone(),
+                        };
+                        (new_p, Some(undo), None)
+                    }),
+                }
+            }
         };
 
         match outcome {
