@@ -16,7 +16,7 @@ use std::time::UNIX_EPOCH;
 use file_manager_core::{
     EntryFlags, FileEntry, Location, classify_extension, location::normalize_archive_inner,
 };
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 use zip::write::SimpleFileOptions;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,7 +308,7 @@ pub fn read_archive_entry_bytes(
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
-            let gz = GzDecoder::new(file);
+            let gz = MultiGzDecoder::new(file);
             read_tar_entry_bytes(gz, &target, max_bytes)
         }
         ArchiveFormat::SevenZ => {
@@ -316,7 +316,10 @@ pub fn read_archive_entry_bytes(
             let mut found: Option<(Vec<u8>, bool)> = None;
             reader
                 .for_each_entries(|entry, r| {
-                    if !entry.is_directory() && normalize_archive_inner(entry.name()) == target {
+                    if !entry.is_directory()
+                        && !entry.is_anti_item()
+                        && normalize_archive_inner(entry.name()) == target
+                    {
                         let (bytes, trunc) = read_bounded(r, max_bytes)
                             .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
                         found = Some((bytes, trunc));
@@ -385,12 +388,16 @@ pub fn extract_archive_entries(
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
-            extract_tar_stream(GzDecoder::new(file), &filters, &mut extraction)?;
+            extract_tar_stream(MultiGzDecoder::new(file), &filters, &mut extraction)?;
         }
         ArchiveFormat::SevenZ => {
             let mut reader = open_sevenz(archive_path)?;
             reader
                 .for_each_entries(|entry, r| {
+                    // An anti-item marks a deletion in an updated archive; it holds no file.
+                    if entry.is_anti_item() {
+                        return Ok(true);
+                    }
                     let raw = sevenz_raw_entry(entry);
                     if let Some(rel_out) = match_extract_relative(&raw.inner_path, &filters) {
                         extraction
@@ -419,12 +426,25 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSumm
     if sources.is_empty() {
         return Err("No items selected to compress.".to_string());
     }
-    let out_file = File::create(output_zip)
+    // A new file only: something that appeared at this name since it was chosen is kept.
+    let out_file = File::create_new(output_zip)
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
-    let mut writer = zip::ZipWriter::new(out_file);
+    let written = write_zip(zip::ZipWriter::new(out_file), sources);
+    if written.is_err()
+        && let Err(err) = std::fs::remove_file(output_zip)
+    {
+        eprintln!(
+            "Cannot remove the unfinished ZIP {}: {err}",
+            output_zip.display()
+        );
+    }
+    invalidate_archive_cache(output_zip);
+    written
+}
+
+fn write_zip(mut writer: zip::ZipWriter<File>, sources: &[PathBuf]) -> Result<ZipSummary, String> {
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut summary = ZipSummary::default();
-
     for src in sources {
         let base_name = src
             .file_name()
@@ -432,11 +452,9 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSumm
             .unwrap_or_else(|| "item".to_string());
         add_item_to_zip(&mut writer, src, &base_name, options, &mut summary)?;
     }
-
     writer
         .finish()
         .map_err(|e| format!("Failed finalizing ZIP archive: {e}"))?;
-    invalidate_archive_cache(output_zip);
     Ok(summary)
 }
 
@@ -571,7 +589,7 @@ fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEn
         ArchiveFormat::Tar => index_tar_stream(
             File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?,
         )?,
-        ArchiveFormat::TarGz => index_tar_stream(GzDecoder::new(
+        ArchiveFormat::TarGz => index_tar_stream(MultiGzDecoder::new(
             File::open(archive_path).map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?,
         ))?,
         ArchiveFormat::SevenZ => index_sevenz(archive_path)?,
@@ -694,7 +712,7 @@ fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, 
 fn index_sevenz(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let reader = open_sevenz(path)?;
     let mut out = Vec::with_capacity(reader.archive().files.len());
-    for entry in &reader.archive().files {
+    for entry in reader.archive().files.iter().filter(|e| !e.is_anti_item()) {
         let raw = sevenz_raw_entry(entry);
         if !raw.inner_path.is_empty() {
             out.push(raw);
@@ -1116,6 +1134,71 @@ mod tests {
 
         let err = list_archive_dir(&archive, "").unwrap_err();
         assert!(err.contains("checksum"), "{err}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_tar_gz_written_as_several_gzip_members_is_read_to_the_end() {
+        use flate2::{Compression, write::GzEncoder};
+        let root =
+            std::env::temp_dir().join(format!("file_manager_multigz_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        for name in ["first.txt", "second.txt"] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(4);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, name, &b"data"[..])
+                .unwrap();
+        }
+        let tar_bytes = builder.into_inner().unwrap();
+        // As pigz --independent or bgzip write it: one tar stream in several gzip members.
+        let (head, tail) = tar_bytes.split_at(512 * 2);
+        let mut gz_bytes = Vec::new();
+        for part in [head, tail] {
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(part).unwrap();
+            gz_bytes.extend(encoder.finish().unwrap());
+        }
+        let archive = root.join("multi.tar.gz");
+        std::fs::write(&archive, gz_bytes).unwrap();
+
+        let names: Vec<String> = list_archive_dir(&archive, "")
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(names, ["first.txt", "second.txt"]);
+        let summary =
+            extract_archive_entries(&archive, &[], &root.join("out"), &mut no_clash).unwrap();
+        assert_eq!(summary.written, 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_compression_leaves_no_zip_and_never_replaces_a_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_zip_fail_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let (readable, locked) = (root.join("ok.txt"), root.join("locked.txt"));
+        std::fs::write(&readable, b"ok").unwrap();
+        std::fs::write(&locked, b"secret").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let output = root.join("out.zip");
+
+        let result = compress_to_zip(&[readable.clone(), locked.clone()], &output);
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(result.is_err());
+        assert!(!output.exists(), "an unfinished ZIP is removed");
+        std::fs::write(&output, b"someone else's").unwrap();
+        assert!(compress_to_zip(&[readable], &output).is_err());
+        assert_eq!(std::fs::read(&output).unwrap(), b"someone else's");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
