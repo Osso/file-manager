@@ -254,8 +254,40 @@ pub struct ThemeFile {
     pub name: Option<String>,
     pub mode: Option<String>,
     pub colors: ColorOverrides,
-    #[serde(flatten)]
+    /// Color keys at the top level, read by [`parse_theme_file`].
+    #[serde(skip)]
     pub flat_colors: ColorOverrides,
+}
+
+/// Parses a theme file and names what it ignores: unknown keys, and a `mode` that is not
+/// `dark` or `light`.
+pub fn parse_theme_file(raw: &str) -> Result<(ThemeFile, Vec<String>), String> {
+    fn parse<T: serde::de::DeserializeOwned>(raw: &str) -> Result<(T, Vec<String>), String> {
+        let mut ignored = Vec::new();
+        let value = serde_ignored::deserialize(toml::Deserializer::new(raw), |p| {
+            ignored.push(p.to_string())
+        })
+        .map_err(|e| e.to_string())?;
+        Ok((value, ignored))
+    }
+    let (mut theme, not_theme_keys) = parse::<ThemeFile>(raw)?;
+    let (flat_colors, not_color_keys) = parse::<ColorOverrides>(raw)?;
+    theme.flat_colors = flat_colors;
+    // Top-level color keys are not theme fields and the theme fields are not colors: a key both
+    // passes skip is unknown.
+    let mut ignored: Vec<String> = not_theme_keys
+        .into_iter()
+        .filter(|key| key.starts_with("colors.") || not_color_keys.contains(key))
+        .collect();
+    if !ignored.is_empty() {
+        ignored = vec![format!("unknown keys: {}", ignored.join(", "))];
+    }
+    if let Some(mode) = theme.mode.as_deref()
+        && theme.resolved_is_dark().is_none()
+    {
+        ignored.push(format!("mode \"{mode}\" is not \"dark\" or \"light\""));
+    }
+    Ok((theme, ignored))
 }
 
 impl ThemeFile {
@@ -331,8 +363,8 @@ pub fn resolve_effective_colors(
             );
         }
     };
-    match toml::from_str::<ThemeFile>(&raw) {
-        Ok(tf) => {
+    match parse_theme_file(&raw) {
+        Ok((tf, ignored)) => {
             let merged = settings.colors.merge_over(&tf.resolved_colors());
             let mode = tf.resolved_is_dark();
             let name = tf.name.or_else(|| {
@@ -340,7 +372,9 @@ pub fn resolve_effective_colors(
                     .and_then(|s| s.to_str())
                     .map(ToOwned::to_owned)
             });
-            (merged, mode, name, Some(path), None)
+            let notice = (!ignored.is_empty())
+                .then(|| format!("theme_file \"{}\": {}", path.display(), ignored.join("; ")));
+            (merged, mode, name, Some(path), notice)
         }
         Err(err) => (
             settings.colors.clone(),
@@ -355,6 +389,27 @@ pub fn resolve_effective_colors(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_theme_file_names_unknown_keys_and_a_bad_mode_and_keeps_the_rest() {
+        let raw = "name = \"Wal\"\nmode = \"drak\"\nbg_base = \"#101010\"\nbg_bse = \"#000000\"\n\
+                   [colors]\ntext_primary = \"#ff0000\"\nacent = \"#ffffff\"\n";
+        let (theme, ignored) = parse_theme_file(raw).unwrap();
+        assert_eq!(
+            ignored,
+            vec![
+                "unknown keys: bg_bse, colors.acent".to_string(),
+                "mode \"drak\" is not \"dark\" or \"light\"".to_string(),
+            ]
+        );
+        let colors = theme.resolved_colors();
+        assert_eq!(colors.bg_base, Some(0x101010));
+        assert_eq!(colors.text_primary, Some(0xff0000));
+        assert_eq!(theme.name.as_deref(), Some("Wal"));
+
+        let (_, ignored) = parse_theme_file("mode = \"light\"\nbg_base = \"#101010\"\n").unwrap();
+        assert!(ignored.is_empty(), "{ignored:?}");
+    }
 
     #[test]
     fn parses_hex_colors_in_multiple_formats() {
