@@ -3,11 +3,12 @@
 use super::*;
 
 impl Workspace {
+    /// Ctrl+Enter (or Enter on an item that ends the dialog): returns the save path, the chosen
+    /// folders or the chosen files.
     pub fn confirm_file_picker(&mut self, cx: &mut Context<Self>) {
-        let Some(ref picker) = self.file_picker else {
+        let Some(opts) = self.file_picker.as_ref().map(|p| p.options.clone()) else {
             return;
         };
-        let opts = picker.options.clone();
         let active_dir = self.active_tab().and_then(|t| {
             t.model
                 .pane
@@ -15,108 +16,108 @@ impl Workspace {
                 .as_local_path()
                 .map(|p| p.to_path_buf())
         });
-        let selected_entries: Vec<(PathBuf, bool)> = self
-            .active_tab()
-            .map(|t| {
-                let pane = &t.model.pane;
-                let mut entries = pane.selected_entries();
-                // One item is returned in single mode: the one the cursor is on, as with Enter.
-                if !opts.multiple
-                    && let Some(primary) = pane.primary_selected_entry()
-                {
-                    entries.sort_by_key(|e| e.location != primary.location);
-                }
-                entries
-                    .into_iter()
-                    .filter_map(|e| {
-                        let path = e.location.as_local_path()?;
-                        // A link to a folder is a folder here.
-                        let is_dir = e.is_dir() || (e.is_symlink() && path.is_dir());
-                        Some((path.to_path_buf(), is_dir))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
         if opts.save {
-            let Some(dir) = active_dir else {
-                self.show_toast("Navigate to a local folder to save.", ToastKind::Error, cx);
-                return;
-            };
-            let raw_name = picker
-                .save_input
-                .as_ref()
-                .map(|inp| inp.read(cx).value().to_string())
-                .unwrap_or_default();
-            let trimmed = raw_name.trim();
-            if trimmed.is_empty() {
-                self.show_toast("Enter a file name to save.", ToastKind::Error, cx);
-                return;
-            }
-            // A name, not a path: the file goes in the folder shown.
-            if trimmed.contains('/') || trimmed == "." || trimmed == ".." {
-                self.show_toast(
-                    "A file name cannot contain / or be . or ..",
-                    ToastKind::Error,
-                    cx,
-                );
-                return;
-            }
-            let path = dir.join(trimmed);
-            // Saving again on the name the replace question is about confirms it.
-            let confirmed = matches!(
-                &self.active_modal,
-                Some(ActiveModal::ConfirmReplace { path: asked }) if *asked == path
-            );
-            if !confirmed && path.symlink_metadata().is_ok() {
-                if path.is_dir() {
-                    self.show_toast(format!("\"{trimmed}\" is a folder."), ToastKind::Error, cx);
-                } else {
-                    self.active_modal = Some(ActiveModal::ConfirmReplace { path });
-                    cx.notify();
-                }
-                return;
-            }
-            self.emit_file_picker_result(vec![path], cx);
+            self.confirm_save_picker(active_dir, cx);
             return;
         }
-
-        if opts.directory {
-            let dirs: Vec<PathBuf> = selected_entries
-                .iter()
-                .filter(|(_, is_dir)| *is_dir)
-                .map(|(p, _)| p.clone())
-                .collect();
+        let (dirs, files): (Vec<_>, Vec<_>) = self
+            .picker_selection(opts.multiple)
+            .into_iter()
+            .partition(|(_, is_dir)| *is_dir);
+        let paths = |items: Vec<(PathBuf, bool)>| -> Vec<PathBuf> {
+            let paths = items.into_iter().map(|(p, _)| p);
+            if opts.multiple {
+                paths.collect()
+            } else {
+                paths.take(1).collect()
+            }
+        };
+        let chosen = if opts.directory {
+            let dirs = paths(dirs);
             if !dirs.is_empty() {
-                let chosen = if opts.multiple {
-                    dirs
-                } else {
-                    vec![dirs[0].clone()]
-                };
-                self.emit_file_picker_result(chosen, cx);
+                dirs
             } else if let Some(dir) = active_dir {
-                self.emit_file_picker_result(vec![dir], cx);
+                vec![dir]
             } else {
                 self.show_toast("Select a local folder.", ToastKind::Error, cx);
+                return;
             }
-            return;
-        }
-
-        let files: Vec<PathBuf> = selected_entries
-            .into_iter()
-            .filter(|(_, is_dir)| !*is_dir)
-            .map(|(p, _)| p)
-            .collect();
-        if files.is_empty() {
-            self.show_toast("Select one or more files.", ToastKind::Error, cx);
-            return;
-        }
-        let chosen = if opts.multiple {
-            files
         } else {
-            vec![files[0].clone()]
+            let files = paths(files);
+            if files.is_empty() {
+                self.show_toast("Select one or more files.", ToastKind::Error, cx);
+                return;
+            }
+            files
         };
         self.emit_file_picker_result(chosen, cx);
+    }
+
+    /// The selected local items, with whether each is a folder (a link to a folder counts).
+    /// In single mode the item under the cursor comes first, as with Enter.
+    fn picker_selection(&self, multiple: bool) -> Vec<(PathBuf, bool)> {
+        let Some(tab) = self.active_tab() else {
+            return Vec::new();
+        };
+        let pane = &tab.model.pane;
+        let mut entries = pane.selected_entries();
+        if !multiple && let Some(primary) = pane.primary_selected_entry() {
+            entries.sort_by_key(|e| e.location != primary.location);
+        }
+        entries
+            .into_iter()
+            .filter_map(|e| {
+                let path = e.location.as_local_path()?;
+                let is_dir = e.is_dir() || (e.is_symlink() && path.is_dir());
+                Some((path.to_path_buf(), is_dir))
+            })
+            .collect()
+    }
+
+    /// Save: returns the typed name in `dir`; an existing file asks before it is replaced,
+    /// and the answer is the same save again.
+    fn confirm_save_picker(&mut self, dir: Option<PathBuf>, cx: &mut Context<Self>) {
+        let Some(dir) = dir else {
+            self.show_toast("Navigate to a local folder to save.", ToastKind::Error, cx);
+            return;
+        };
+        let raw_name = self
+            .file_picker
+            .as_ref()
+            .and_then(|picker| picker.save_input.as_ref())
+            .map(|inp| inp.read(cx).value().to_string())
+            .unwrap_or_default();
+        let trimmed = raw_name.trim();
+        if trimmed.is_empty() {
+            self.show_toast("Enter a file name to save.", ToastKind::Error, cx);
+            return;
+        }
+        // A name, not a path: the file goes in the folder shown.
+        if trimmed.contains('/') || trimmed == "." || trimmed == ".." {
+            self.show_toast(
+                "A file name cannot contain / or be . or ..",
+                ToastKind::Error,
+                cx,
+            );
+            return;
+        }
+        let path = dir.join(trimmed);
+        // Checked again on the answer: the name can have become a folder meanwhile.
+        if path.is_dir() {
+            self.show_toast(format!("\"{trimmed}\" is a folder."), ToastKind::Error, cx);
+            return;
+        }
+        // Saving again on the name the replace question is about confirms it.
+        let confirmed = matches!(
+            &self.active_modal,
+            Some(ActiveModal::ConfirmReplace { path: asked }) if *asked == path
+        );
+        if !confirmed && path.symlink_metadata().is_ok() {
+            self.active_modal = Some(ActiveModal::ConfirmReplace { path });
+            cx.notify();
+            return;
+        }
+        self.emit_file_picker_result(vec![path], cx);
     }
 
     /// Writes the chosen paths, one per line, as raw path bytes (the portal backend encodes
