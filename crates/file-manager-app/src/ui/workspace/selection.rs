@@ -24,31 +24,17 @@ impl Workspace {
         self.entry_claimed_mouse_down = true;
         self.marquee = None;
         self.context_menu = None;
-        let has_selection_modifiers = ev.modifiers.shift || ev.modifiers.control;
-        let clicked_entry = self
-            .active_tab()
-            .and_then(|tab| tab.model.pane.visible_entry(vis_idx))
-            .map(|e| (e.location.clone(), e.is_dir()));
-        let is_double_click = clicked_entry.as_ref().is_some_and(|(loc, _)| {
-            self.entry_double_click.register_click(
-                loc.clone(),
-                ev.click_count,
-                has_selection_modifiers,
-            )
-        });
-        if clicked_entry.is_none() {
-            self.entry_double_click.reset();
-        }
-        let (open_target, next_pending_collapse) = {
+        let open_target = self.double_clicked_entry(vis_idx, ev);
+        let next_pending_collapse = {
             let Some(tab) = self.active_tab_mut() else {
                 return;
             };
             let tab_id = tab.model.id;
             let pane = &mut tab.model.pane;
-            if is_double_click {
+            if open_target.is_some() {
                 pane.selection.select_only(vis_idx);
                 pane.recompute_selection_bytes();
-                (clicked_entry, None)
+                None
             } else {
                 let defer_collapse = apply_entry_left_mouse_down_selection(
                     &mut pane.selection,
@@ -57,7 +43,7 @@ impl Workspace {
                     ev.modifiers.control,
                 );
                 pane.recompute_selection_bytes();
-                (None, defer_collapse.then_some((tab_id, vis_idx)))
+                defer_collapse.then_some((tab_id, vis_idx))
             }
         };
         self.pending_collapse_selection = next_pending_collapse;
@@ -69,6 +55,27 @@ impl Workspace {
             self.sync_preview_for_selection(cx);
             cx.notify();
         }
+    }
+
+    /// The item at `vis_idx` (location, is a folder) when this click completes a double-click
+    /// on it; counts the click either way.
+    fn double_clicked_entry(
+        &mut self,
+        vis_idx: usize,
+        ev: &MouseDownEvent,
+    ) -> Option<(Location, bool)> {
+        let has_selection_modifiers = ev.modifiers.shift || ev.modifiers.control;
+        let clicked_entry = self
+            .active_tab()
+            .and_then(|tab| tab.model.pane.visible_entry(vis_idx))
+            .map(|e| (e.location.clone(), e.is_dir()));
+        let Some((location, is_dir)) = clicked_entry else {
+            self.entry_double_click.reset();
+            return None;
+        };
+        self.entry_double_click
+            .register_click(location.clone(), ev.click_count, has_selection_modifiers)
+            .then_some((location, is_dir))
     }
 
     /// Starts drag-resizing a Details view column divider (double-click resets all widths).
