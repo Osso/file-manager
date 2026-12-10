@@ -424,6 +424,53 @@ struct Playback {
 }
 
 impl Playback {
+    /// A paused playback of `path` at the start, sized to fit `MAX_W` x `MAX_H`.
+    fn open(path: PathBuf, options: &VideoStartOptions) -> Result<Self, String> {
+        let (native_w, native_h, duration_secs) = probe_video(&path)?;
+        let has_audio = probe_has_audio(&path)?;
+        let (out_w, out_h) = fit_video_dimensions(native_w, native_h, MAX_W, MAX_H);
+        Ok(Self {
+            path,
+            loop_playback: options.loop_playback,
+            native_w,
+            native_h,
+            out_w,
+            out_h,
+            duration_secs,
+            position_secs: 0.0,
+            playing: false,
+            muted: options.initial_muted,
+            volume: options.initial_volume.clamp(0.0, 1.0),
+            stream: None,
+            stream_frames: 0,
+            next_frame_due: Instant::now(),
+            has_audio,
+            audio: None,
+            audio_failed: false,
+            audio_failure: None,
+            audio_restart_due: None,
+        })
+    }
+
+    /// Applies `cmds` in order. `false` when one ends playback; the stream is stopped then and
+    /// when a command fails.
+    fn apply_all(
+        &mut self,
+        cmds: impl Iterator<Item = VideoCommand>,
+        needs_seek_frame: &mut bool,
+    ) -> Result<bool, String> {
+        for cmd in cmds {
+            let keep_running = self
+                .apply(cmd, needs_seek_frame)
+                .inspect_err(|_| self.stop_stream())?;
+            if !keep_running {
+                self.stop_stream();
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn status(&self) -> VideoPlaybackStatus {
         VideoPlaybackStatus {
             position_secs: self.position_secs,
@@ -622,31 +669,8 @@ fn run_video_loop(
     stopped: Arc<AtomicBool>,
     on_notify: &impl Fn(VideoNotify),
 ) -> Result<(), String> {
-    let (native_w, native_h, duration_secs) = probe_video(&path)?;
-    let has_audio = probe_has_audio(&path)?;
-    let (out_w, out_h) = fit_video_dimensions(native_w, native_h, MAX_W, MAX_H);
-    let frame_bytes = (out_w as usize) * (out_h as usize) * 4;
-    let mut pb = Playback {
-        path,
-        loop_playback: options.loop_playback,
-        native_w,
-        native_h,
-        out_w,
-        out_h,
-        duration_secs,
-        position_secs: 0.0,
-        playing: false,
-        muted: options.initial_muted,
-        volume: options.initial_volume.clamp(0.0, 1.0),
-        stream: None,
-        stream_frames: 0,
-        next_frame_due: Instant::now(),
-        has_audio,
-        audio: None,
-        audio_failed: false,
-        audio_failure: None,
-        audio_restart_due: None,
-    };
+    let mut pb = Playback::open(path, &options)?;
+    let frame_bytes = (pb.out_w as usize) * (pb.out_h as usize) * 4;
 
     // Single-slot mailbox: signal the UI only when it has consumed the previous frame.
     let push_frame = |snap: VideoFrameSnapshot| {
@@ -659,7 +683,7 @@ fn run_video_loop(
     };
 
     // Poster frame.
-    pb.position_secs = if duration_secs > 1.5 { 0.5 } else { 0.0 };
+    pb.position_secs = if pb.duration_secs > 1.5 { 0.5 } else { 0.0 };
     match pb.decode_frame_at_position() {
         Ok(poster) => push_frame(pb.snapshot(poster)),
         Err(_) => pb.position_secs = 0.0,
@@ -672,14 +696,9 @@ fn run_video_loop(
         let mut needs_seek_frame = false;
         match cmd_rx.recv_timeout(timeout) {
             Ok(cmd) => {
-                for cmd in std::iter::once(cmd).chain(cmd_rx.try_iter()) {
-                    let keep_running = pb.apply(cmd, &mut needs_seek_frame).inspect_err(|_| {
-                        pb.stop_stream();
-                    })?;
-                    if !keep_running {
-                        pb.stop_stream();
-                        return Ok(());
-                    }
+                let cmds = std::iter::once(cmd).chain(cmd_rx.try_iter());
+                if !pb.apply_all(cmds, &mut needs_seek_frame)? {
+                    return Ok(());
                 }
                 on_notify(VideoNotify::StatusChanged(pb.status()));
             }
@@ -699,17 +718,15 @@ fn run_video_loop(
         if let Some(err) = pb.take_audio_failure() {
             on_notify(VideoNotify::AudioError(err));
         }
-
-        if !pb.playing || Instant::now() < pb.next_frame_due {
-            continue;
-        }
-        if let Some(bgra) = pb.read_next_frame(frame_bytes) {
-            push_frame(pb.snapshot(bgra));
-            pb.next_frame_due = Instant::now() + frame_interval;
-        } else {
-            pb.finish_stream()?;
-            if !pb.playing {
-                on_notify(VideoNotify::StatusChanged(pb.status()));
+        if pb.playing && Instant::now() >= pb.next_frame_due {
+            if let Some(bgra) = pb.read_next_frame(frame_bytes) {
+                push_frame(pb.snapshot(bgra));
+                pb.next_frame_due = Instant::now() + frame_interval;
+            } else {
+                pb.finish_stream()?;
+                if !pb.playing {
+                    on_notify(VideoNotify::StatusChanged(pb.status()));
+                }
             }
         }
     }
