@@ -301,10 +301,13 @@ impl Workspace {
     }
 
     pub(super) fn columns_active(&self) -> bool {
-        self.active_tab().is_some_and(|tab| {
-            let pane = &tab.model.pane;
-            pane.view_mode.for_location(&pane.location) == ViewMode::Columns
-        })
+        self.active_view_mode() == Some(ViewMode::Columns)
+    }
+
+    /// The view the active pane shows (a location can force one).
+    pub(super) fn active_view_mode(&self) -> Option<ViewMode> {
+        let pane = &self.active_tab()?.model.pane;
+        Some(pane.view_mode.for_location(&pane.location))
     }
 }
 

@@ -132,6 +132,15 @@ impl SelectionSet {
         }
     }
 
+    /// Moves the cursor to `next`, selecting only it, or extending the range from the anchor.
+    pub fn move_cursor_to(&mut self, next: usize, extend: bool) {
+        if extend {
+            self.select_range(next, false);
+        } else {
+            self.select_only(next);
+        }
+    }
+
     /// Moves the selection cursor by `delta` rows, optionally extending the selection range.
     pub fn move_cursor(&mut self, delta: isize, total: usize, extend: bool) -> Option<usize> {
         if total == 0 {
@@ -151,11 +160,7 @@ impl SelectionSet {
             }
         };
 
-        if extend {
-            self.select_range(next, false);
-        } else {
-            self.select_only(next);
-        }
+        self.move_cursor_to(next, extend);
         Some(next)
     }
 
@@ -585,6 +590,36 @@ impl PaneModel {
         row.unwrap_or(vis_idx)
     }
 
+    /// The visible index `rows` grid rows above (negative) or below the cursor, in the same
+    /// column or the last item of a shorter row; the first item (moving down) or the last
+    /// (moving up) when there is no cursor. `None` for an empty list. Group headers are not
+    /// rows.
+    pub fn grid_rows_from_cursor(&self, rows: isize, cols: usize) -> Option<usize> {
+        let grid: Vec<Vec<usize>> = self
+            .build_grid_display_rows(cols)
+            .into_iter()
+            .filter_map(|row| match row {
+                GridDisplayRow::Entries(items) => Some(items),
+                GridDisplayRow::GroupHeader { .. } => None,
+            })
+            .collect();
+        let last_row = grid.len().checked_sub(1)?;
+        let Some(cursor) = self.selection.cursor else {
+            return if rows >= 0 {
+                grid[0].first()
+            } else {
+                grid[last_row].last()
+            }
+            .copied();
+        };
+        let (row, col) = grid
+            .iter()
+            .enumerate()
+            .find_map(|(r, items)| items.iter().position(|&i| i == cursor).map(|c| (r, c)))?;
+        let target = &grid[row.saturating_add_signed(rows).min(last_row)];
+        target.get(col).or(target.last()).copied()
+    }
+
     pub fn build_grid_display_rows(&self, cols: usize) -> Vec<GridDisplayRow> {
         let cols = cols.max(1);
         if self.group_by == GroupBy::None {
@@ -800,6 +835,43 @@ mod tests {
         pane.quick_filter.clear();
         pane.rebuild_filter();
         assert_eq!(selected_names(&pane), ["a"]);
+    }
+
+    #[test]
+    fn grid_rows_keep_the_column_and_skip_group_headers() {
+        let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Grid, false);
+        let mut entries = ["a", "b", "c", "d", "e"].map(file).to_vec();
+        entries.push(FileEntry {
+            kind: FileKind::Folder,
+            ..file("dir")
+        });
+        pane.set_entries(entries);
+        pane.set_group_by(GroupBy::Type);
+        // Folders: [dir] / Files: [a b c] [d e]
+        let name = |pane: &PaneModel, i: Option<usize>| {
+            i.and_then(|i| pane.visible_entry(i))
+                .map(|e| e.name.clone())
+        };
+        assert_eq!(
+            name(&pane, pane.grid_rows_from_cursor(1, 3)),
+            Some("dir".into()),
+            "no cursor"
+        );
+        pane.selection.select_only(pane.filtered_indices.len() - 1); // e
+        assert_eq!(
+            name(&pane, pane.grid_rows_from_cursor(-1, 3)),
+            Some("b".into())
+        );
+        assert_eq!(
+            name(&pane, pane.grid_rows_from_cursor(-2, 3)),
+            Some("dir".into()),
+            "shorter row"
+        );
+        assert_eq!(
+            name(&pane, pane.grid_rows_from_cursor(15, 3)),
+            Some("e".into()),
+            "clamped"
+        );
     }
 
     #[test]

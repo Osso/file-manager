@@ -139,7 +139,24 @@ impl Workspace {
             return;
         }
 
+        let grid = !self.quicklook_open && self.active_view_mode() == Some(ViewMode::Grid);
         match key {
+            "up" | "down" | "pageup" | "pagedown" if grid => {
+                let rows = if key.starts_with("page") {
+                    crate::ui::PAGE_STEP as isize
+                } else {
+                    1
+                };
+                let rows = if matches!(key, "up" | "pageup") {
+                    -rows
+                } else {
+                    rows
+                };
+                self.move_grid_cursor(rows, mods.shift, cx);
+            }
+            "left" | "right" if grid => {
+                self.move_keyboard_cursor(if key == "left" { -1 } else { 1 }, mods.shift, cx);
+            }
             "up" | "down" => {
                 let delta = if key == "up" { -1 } else { 1 };
                 let extend = mods.shift && !self.quicklook_open;
@@ -196,6 +213,21 @@ impl Workspace {
     fn move_keyboard_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
         self.update_keyboard_selection(cx, |selection, total| {
             selection.move_cursor(delta, total, extend)
+        });
+    }
+
+    /// Grid view: moves the cursor `rows` rows up (negative) or down, in the same column.
+    fn move_grid_cursor(&mut self, rows: isize, extend: bool, cx: &mut Context<Self>) {
+        let cols = self.grid_view_columns();
+        let Some(target) = self
+            .active_tab()
+            .and_then(|tab| tab.model.pane.grid_rows_from_cursor(rows, cols))
+        else {
+            return;
+        };
+        self.update_keyboard_selection(cx, |selection, _| {
+            selection.move_cursor_to(target, extend);
+            Some(target)
         });
     }
 

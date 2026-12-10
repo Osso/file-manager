@@ -79,6 +79,8 @@ Other workspace shortcuts:
 | `Ctrl+B` / `Ctrl+H` | Toggle the sidebar / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
+| Grid view: `↑` `↓` / `PageUp` `PageDown` / `←` `→` | Move one row / 15 rows / one item (`Shift` extends; `Backspace` goes up, `Enter` opens) |
+| `Ctrl+Home` / `Ctrl+End` | Select the first / last item (`Shift` extends) |
 | `Ctrl+A` | Select all items |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut selected files to the system clipboard / paste into the transfer queue (pasting cut files empties the clipboard) |
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo |

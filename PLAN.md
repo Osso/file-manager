@@ -23,7 +23,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 
 - [x] Type-ahead and the / filter ignore accents as the name sort does (`e` finds `Éclair`) (2026-12-09)
 - [x] Palette "Bulk Rename (selection or folder)": with nothing selected it renames the visible items (2026-12-09)
-- [ ] Grid view: Up/Down move by row, PageUp/PageDown by 15 rows, Left/Right by item (2026-12-09)
+- [x] Grid view: Up/Down move by row, PageUp/PageDown by 15 rows, Left/Right by item (2026-12-09)
 - [ ] Palette "Go to …" entry for every sidebar row: Quick Access, pinned folders, drives, GTK bookmarks (2026-12-09)
 - [x] Ctrl+1–9 jumps to window tab N
 - [x] Settings categories: Ctrl+PageUp / Ctrl+PageDown
