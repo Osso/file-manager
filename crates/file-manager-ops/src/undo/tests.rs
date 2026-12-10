@@ -55,6 +55,18 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     assert!(err.contains("no longer exists"), "{err}");
     assert!(a.exists());
     assert_eq!(in_trash(), 1);
+
+    // Undoing made links trashes the links, not what they point to.
+    let (soft, hard) = (work.join("a - symlink.txt"), work.join("a - hardlink.txt"));
+    std::os::unix::fs::symlink(&a, &soft).unwrap();
+    std::fs::hard_link(&a, &hard).unwrap();
+    history.push(UndoAction::CreateLinks {
+        created: vec![soft.clone(), hard.clone()],
+    });
+    assert_eq!(history.undo().unwrap(), "Undid Create 2 link(s)");
+    assert!(soft.symlink_metadata().is_err() && !hard.exists());
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+    assert_eq!(in_trash(), 3);
 }
 
 fn scratch_dir(name: &str) -> PathBuf {

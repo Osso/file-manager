@@ -408,12 +408,31 @@ impl Workspace {
                     ToastKind::Info,
                     cx,
                 );
-                self.refresh_pane(cx);
+                self.finish_created_links(parent, vec![dest], cx);
             }
             Err(err) => {
                 self.show_toast(err, ToastKind::Error, cx);
             }
         }
+    }
+
+    /// Makes the links created in `dir` undoable (Ctrl+Z moves them to the Trash) and selects
+    /// them when the active pane shows `dir`.
+    fn finish_created_links(&mut self, dir: &Path, created: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if created.is_empty() {
+            return;
+        }
+        if let Some(tab) = self.active_tab_mut()
+            && tab.model.pane.location.as_local_path() == Some(dir)
+        {
+            tab.model.pane.pending_select_names = created
+                .iter()
+                .filter_map(|link| link.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect();
+        }
+        self.undo_history.push(UndoAction::CreateLinks { created });
+        self.refresh_pane(cx);
     }
 
     pub fn paste_clipboard_as_links(
@@ -434,6 +453,7 @@ impl Workspace {
             }
         };
         let total = clip.paths.len();
+        let mut created = Vec::new();
         let mut failures = Vec::new();
         for src in clip.paths {
             let Some(name) = src.file_name() else {
@@ -446,22 +466,22 @@ impl Workspace {
             } else {
                 create_symlink(&src, &dest)
             };
-            if let Err(err) = res {
-                failures.push(err);
+            match res {
+                Ok(()) => created.push(dest),
+                Err(err) => failures.push(err),
             }
         }
-        let created = total - failures.len();
+        let created_count = created.len();
         let label = if hardlink { "hardlink" } else { "symlink" };
-        if created > 0 {
-            self.refresh_pane(cx);
-        }
+        self.finish_created_links(&dest_dir, created, cx);
         match failures.first() {
             None => {
-                let msg = format!("Created {}", count_noun(created, label));
+                let msg = format!("Created {}", count_noun(created_count, label));
                 self.show_toast(msg, ToastKind::Info, cx);
             }
             Some(first) => {
-                let msg = format!("Created {created} of {total} {label}s. First error: {first}");
+                let msg =
+                    format!("Created {created_count} of {total} {label}s. First error: {first}");
                 self.show_toast(msg, ToastKind::Error, cx);
             }
         }

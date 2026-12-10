@@ -23,6 +23,10 @@ pub enum UndoAction {
     Copy {
         created: Vec<PathBuf>,
     },
+    /// Symlinks or hardlinks made by Create … Here or Paste as Link.
+    CreateLinks {
+        created: Vec<PathBuf>,
+    },
     CreateDir {
         path: PathBuf,
     },
@@ -65,6 +69,7 @@ impl UndoAction {
                 )
             }
             Self::Copy { created } => format!("Copy {} item(s)", created.len()),
+            Self::CreateLinks { created } => format!("Create {} link(s)", created.len()),
             Self::CreateDir { path } => format!("Create folder \"{}\"", file_name_of(path)),
             Self::CreateFile { path } => format!("Create file \"{}\"", file_name_of(path)),
             Self::Trash { paths, .. } => match paths.as_slice() {
@@ -89,9 +94,9 @@ impl UndoAction {
                 move_pairs_back(pairs, "undo grouping")?;
                 remove_group_folder(folder);
             }
-            Self::Copy { created } => {
+            Self::Copy { created } | Self::CreateLinks { created } => {
                 trash_existing_copies(created)?;
-                // Copy undo moves copies to Trash and is not directly redoable.
+                // Undo moves copies and links to Trash and is not directly redoable.
                 return Ok(None);
             }
             Self::CreateDir { path } => undo_create_dir(path)?,
@@ -129,7 +134,9 @@ impl UndoAction {
                     .open(path)
                     .map_err(|e| format!("Failed to redo file creation: {e}"))?;
             }
-            Self::Copy { .. } => return Err("Redoing an undone copy is not supported.".to_string()),
+            Self::Copy { .. } | Self::CreateLinks { .. } => {
+                return Err("Redoing an undone copy is not supported.".to_string());
+            }
             Self::Trash { paths, .. } => return redo_trash(paths),
         }
         Ok(self.clone())
