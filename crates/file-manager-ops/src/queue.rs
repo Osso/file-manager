@@ -433,25 +433,28 @@ fn transfer_sources(
             dest_dir.display()
         )));
     }
+    if let [only] = sources {
+        return transfer_source(state, only, dest_dir, done);
+    }
     let mut failures = Vec::new();
     for src in sources {
         match transfer_source(state, src, dest_dir, done) {
             Ok(()) => {}
-            Err(WorkerStop::Failed(err)) => failures.push(err),
+            // An error may name only the destination; each line starts with its item.
+            Err(WorkerStop::Failed(err)) => failures.push(format!("\"{}\": {err}", src.display())),
             Err(stop) => return Err(stop),
         }
     }
-    match failures.as_slice() {
-        [] => Ok(()),
-        [only] if sources.len() == 1 => Err(WorkerStop::Failed(only.clone())),
-        _ => Err(WorkerStop::Failed(format!(
-            "{} of {} items could not be {}: {}",
-            failures.len(),
-            sources.len(),
-            state.kind.past_participle(),
-            failures.join("; ")
-        ))),
+    if failures.is_empty() {
+        return Ok(());
     }
+    Err(WorkerStop::Failed(format!(
+        "{} of {} items could not be {}: {}",
+        failures.len(),
+        sources.len(),
+        state.kind.past_participle(),
+        failures.join("; ")
+    )))
 }
 
 /// Copies or moves one source into `dest_dir` (see [`transfer_sources`]).
@@ -1033,10 +1036,11 @@ mod tests {
         let TransferStatus::Failed(err) = snapshot.status else {
             panic!("expected a failure, got {:?}", snapshot.status);
         };
-        assert!(
-            err.starts_with("1 of 3 items could not be copied: "),
-            "{err}"
+        let failed_item = format!(
+            "1 of 3 items could not be copied: \"{}\": ",
+            locked.display()
         );
+        assert!(err.starts_with(&failed_item), "{err}");
         assert!(err.contains("locked"), "{err}");
         assert!(undo.is_some(), "the copied files can be undone");
     }
