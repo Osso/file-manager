@@ -36,7 +36,8 @@ pub struct GlobalSearchState {
     pub active_folder: Option<PathBuf>,
     pub query_text: String,
     pub results: Vec<FileEntry>,
-    pub total_matches: usize,
+    /// The match count, "801+" when the search stopped before counting all.
+    pub total_text: String,
     pub elapsed_ms: u64,
     pub truncated: bool,
     /// "3 folders could not be read" when the last search could not cover everything.
@@ -233,7 +234,7 @@ fn render_status_strip(
         format!(
             "Showing {} of {} matches ({} ms)",
             state.results.len(),
-            state.total_matches,
+            state.total_text,
             state.elapsed_ms
         )
     } else {

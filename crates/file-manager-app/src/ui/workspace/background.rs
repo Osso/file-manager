@@ -651,8 +651,8 @@ impl Workspace {
             match outcome {
                 Ok(res) => {
                     gs.unreadable_note = res.unreadable_note();
+                    gs.total_text = res.total_text();
                     gs.results = res.entries;
-                    gs.total_matches = res.total_matches;
                     gs.elapsed_ms = res.elapsed_ms;
                     gs.truncated = res.truncated;
                     gs.selected_idx = 0;
@@ -660,7 +660,7 @@ impl Workspace {
                 }
                 Err(err) => {
                     gs.results.clear();
-                    gs.total_matches = 0;
+                    gs.total_text.clear();
                     gs.unreadable_note = None;
                     self.show_toast(err, ToastKind::Error, cx);
                 }

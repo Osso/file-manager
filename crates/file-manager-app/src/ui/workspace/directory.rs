@@ -202,7 +202,7 @@ impl Workspace {
 fn search_listing_note(outcome: &SearchOutcome) -> Option<String> {
     let mut note = String::new();
     if outcome.truncated {
-        note.push_str(&format!(" of {} matches", outcome.total_matches));
+        note.push_str(&format!(" of {} matches", outcome.total_text()));
     }
     if let Some(unreadable) = outcome.unreadable_note() {
         note.push_str(&format!("  •  {unreadable}"));
@@ -238,9 +238,18 @@ mod tests {
             total_matches: 2345,
             elapsed_ms: 0,
             truncated,
+            stopped_early: false,
             unreadable_dirs,
         };
         assert_eq!(search_listing_note(&outcome(false, 0)), None);
+        let stopped = SearchOutcome {
+            stopped_early: true,
+            ..outcome(true, 0)
+        };
+        assert_eq!(
+            search_listing_note(&stopped).as_deref(),
+            Some(" of 2345+ matches")
+        );
         assert_eq!(
             search_listing_note(&outcome(true, 0)).as_deref(),
             Some(" of 2345 matches")

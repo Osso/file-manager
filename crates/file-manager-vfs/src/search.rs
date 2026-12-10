@@ -15,14 +15,24 @@ use crate::query::{ParsedQuery, QueryCandidate, parse_query};
 #[derive(Debug, Clone)]
 pub struct SearchOutcome {
     pub entries: Vec<FileEntry>,
+    /// Matches found; a lower bound when `stopped_early`.
     pub total_matches: usize,
     pub elapsed_ms: u64,
     pub truncated: bool,
+    /// The walk stopped at twice the limit (speed): there may be more matches than counted, and
+    /// the ranked results are the best of those found.
+    pub stopped_early: bool,
     /// Folders below the searched one that could not be read, so were not searched.
     pub unreadable_dirs: usize,
 }
 
 impl SearchOutcome {
+    /// The match count as shown: "2345", or "801+" when the walk stopped before counting all.
+    pub fn total_text(&self) -> String {
+        let more = if self.stopped_early { "+" } else { "" };
+        format!("{}{more}", self.total_matches)
+    }
+
     /// "37 folders could not be read" when the search did not cover everything.
     pub fn unreadable_note(&self) -> Option<String> {
         match self.unreadable_dirs {
@@ -47,6 +57,7 @@ pub fn execute_search(
             total_matches: 0,
             elapsed_ms: 0,
             truncated: false,
+            stopped_early: false,
             unreadable_dirs: 0,
         });
     }
@@ -119,6 +130,7 @@ fn parallel_search(
         total_matches,
         elapsed_ms: started.elapsed().as_millis() as u64,
         truncated,
+        stopped_early: hit_cap_reached,
         unreadable_dirs: walker.unreadable_dirs.load(Ordering::Relaxed),
     })
 }
@@ -129,7 +141,7 @@ struct Walker<'a> {
     root: &'a Path,
     query: &'a ParsedQuery,
     cancel: &'a AtomicBool,
-    /// Matches kept for ranking; counting continues past it to report the total.
+    /// Matches kept for ranking; the walk stops at the first match past it.
     collect_cap: usize,
     matches: Mutex<Vec<(u8, FileEntry)>>,
     total_found: AtomicUsize,
@@ -262,6 +274,29 @@ fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_that_stops_at_the_cap_says_its_total_is_a_lower_bound() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_cap_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        for i in 0..30 {
+            std::fs::write(root.join(format!("nested/hit{i}.txt")), b"x").unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let scope = SearchScope::Folder(root.clone());
+        let capped = execute_search("hit", &scope, 5, &cancel).unwrap();
+        let all = execute_search("hit", &scope, 100, &cancel).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(capped.entries.len(), 5);
+        assert!(capped.truncated && capped.stopped_early);
+        assert_eq!(capped.total_text(), format!("{}+", capped.total_matches));
+        assert!(capped.total_matches < 30);
+        assert!(!all.truncated && !all.stopped_early);
+        assert_eq!(all.total_text(), "30");
+    }
 
     #[test]
     fn search_filters_by_extension_and_size() {

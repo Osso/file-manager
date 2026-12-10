@@ -56,7 +56,7 @@ impl Workspace {
             active_folder,
             query_text: String::new(),
             results: Vec::new(),
-            total_matches: 0,
+            total_text: String::new(),
             elapsed_ms: 0,
             truncated: false,
             unreadable_note: None,
@@ -115,7 +115,7 @@ impl Workspace {
             gs.query_text = query.clone();
             if query.trim().is_empty() {
                 gs.results.clear();
-                gs.total_matches = 0;
+                gs.total_text.clear();
                 gs.searching = false;
                 cx.notify();
                 return;
@@ -148,7 +148,7 @@ impl Workspace {
             gs.cancel_flag.store(true, Ordering::Relaxed);
             if query.trim().is_empty() {
                 gs.results.clear();
-                gs.total_matches = 0;
+                gs.total_text.clear();
                 gs.searching = false;
                 cx.notify();
                 return;
