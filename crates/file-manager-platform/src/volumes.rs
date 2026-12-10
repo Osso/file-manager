@@ -322,6 +322,30 @@ mod linux_impl {
             .unwrap_or_else(|| label_for_mount(mount_point))
     }
 
+    /// The drive `device` mounted at `mount_point`; `None` when it cannot be measured (gone)
+    /// or holds nothing (a pseudo filesystem).
+    fn mounted_volume(
+        device: &str,
+        mount_point: String,
+        fs_type: &str,
+        by_label: &HashMap<PathBuf, String>,
+    ) -> Option<VolumeInfo> {
+        let root_path = PathBuf::from(&mount_point);
+        let (total_bytes, free_bytes) = query_statvfs(&root_path)?;
+        if total_bytes == 0 {
+            return None;
+        }
+        Some(VolumeInfo {
+            root_path,
+            kind: classify_linux_drive_kind(device, &mount_point, fs_type),
+            label: volume_label(device, &mount_point, by_label),
+            short_name: mount_point,
+            file_system: fs_type.to_ascii_uppercase(),
+            total_bytes,
+            free_bytes,
+        })
+    }
+
     pub fn list_volumes() -> Result<Vec<VolumeInfo>, String> {
         let content = std::fs::read_to_string("/proc/mounts")
             .map_err(|e| format!("Cannot list drives: /proc/mounts: {e}"))?;
@@ -335,39 +359,23 @@ mod linux_impl {
                 continue;
             };
             // Skip duplicate bind-mounts of the same block device (keep first / root mount).
-            if seen_mounts.contains(&mount_point)
-                || (device.starts_with("/dev/") && seen_devices.contains(&device))
-            {
+            let is_block = device.starts_with("/dev/");
+            if seen_mounts.contains(&mount_point) || (is_block && seen_devices.contains(&device)) {
                 continue;
             }
-
             // Unmounted since the table was read, or not a real drive: a later line for the same
             // mount point or device may still be one.
-            let root_path = PathBuf::from(&mount_point);
-            let Some((total_bytes, free_bytes)) = query_statvfs(&root_path) else {
+            let Some(volume) = mounted_volume(&device, mount_point, fs_type, &by_label) else {
                 continue;
             };
-            if total_bytes == 0 {
-                continue;
+            seen_mounts.insert(volume.short_name.clone());
+            if is_block {
+                seen_devices.insert(device);
             }
-            seen_mounts.insert(mount_point.clone());
-            if device.starts_with("/dev/") {
-                seen_devices.insert(device.clone());
-            }
-
-            let kind = classify_linux_drive_kind(&device, &mount_point, fs_type);
-            let label = volume_label(&device, &mount_point, &by_label);
-            volumes.push(VolumeInfo {
-                root_path,
-                short_name: mount_point,
-                label,
-                file_system: fs_type.to_ascii_uppercase(),
-                kind,
-                total_bytes,
-                free_bytes,
-            });
+            volumes.push(volume);
         }
 
+        // `/` first, then by mount point.
         volumes.sort_by(|a, b| {
             let a_root = a.short_name == "/";
             let b_root = b.short_name == "/";
