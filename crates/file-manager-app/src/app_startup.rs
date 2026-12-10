@@ -3,9 +3,9 @@
 use crate::ui::workspace::{
     AcceptAddressSuggestion, AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CompleteAddress,
     CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
-    GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites,
-    OpenGlobalSearch, OpenSettings, OpenWithSelected, PasteItems, PrevTab, Quit, RedoActionCmd,
-    RefreshPane, RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles,
+    FocusTransfers, GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette,
+    OpenFavorites, OpenGlobalSearch, OpenSettings, OpenWithSelected, PasteItems, PrevTab, Quit,
+    RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles,
     ToggleSearchScope, ToggleSidebar, UndoActionCmd,
 };
 use crate::{
@@ -181,6 +181,7 @@ fn register_workspace_key_bindings(cx: &mut App) {
         KeyBinding::new("f5", RefreshPane, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-r", RefreshPane, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-f", OpenFavorites, Some("FileManagerWorkspace")),
+        KeyBinding::new("ctrl-j", FocusTransfers, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-k", OpenGlobalSearch, Some("FileManagerWorkspace")),
         KeyBinding::new(
             "ctrl-shift-p",

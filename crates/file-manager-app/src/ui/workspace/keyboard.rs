@@ -134,6 +134,10 @@ impl Workspace {
             self.handle_conflict_key(ev, cx);
             return true;
         }
+        if self.transfer_cursor().is_some() {
+            self.handle_transfer_key(ev, cx);
+            return true;
+        }
         match self.active_modal {
             Some(ActiveModal::Favorites { .. }) => {
                 self.handle_favorites_key(ev, window, cx);

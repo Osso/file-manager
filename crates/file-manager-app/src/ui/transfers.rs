@@ -23,6 +23,7 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
     let p = ws.palette();
     let unit = ws.settings.size_unit;
     let has_finished = ws.transfers.iter().any(|t| t.snapshot.status.is_terminal());
+    let cursor = ws.transfer_cursor();
 
     modal_card("transfer-queue-drawer", 380., p, cx)
         .absolute()
@@ -45,6 +46,17 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
                         .text_color(solid(p.text_secondary))
                         .child("TRANSFERS"),
                 )
+                .when(cursor.is_some(), |el| {
+                    el.child(
+                        div()
+                            .flex_1()
+                            .px_2()
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(solid(p.text_muted))
+                            .child("↑↓ · P pause · Del cancel · Esc"),
+                    )
+                })
                 .when(has_finished, |el| {
                     el.child(
                         gpui_kit::base::Button::new("xfer-clear-done")
@@ -69,12 +81,11 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
                     )
                 }),
         )
-        .children(
-            ws.transfers
-                .iter()
-                .enumerate()
-                .map(|(idx, job)| render_transfer_row(idx, job, unit, p, cx)),
-        )
+        .children(ws.transfers.iter().enumerate().map(|(idx, job)| {
+            render_transfer_row(idx, job, unit, p, cx).when(cursor == Some(idx), |row| {
+                row.bg(soft_tint(p.accent_primary, 0.12))
+            })
+        }))
 }
 
 /// Status text and progress-bar color for one transfer.

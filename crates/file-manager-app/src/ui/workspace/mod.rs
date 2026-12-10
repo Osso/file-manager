@@ -145,6 +145,7 @@ gpui_kit::actions!(
         GoUp,
         RefreshPane,
         OpenFavorites,
+        FocusTransfers,
         CompleteAddress,
         ToggleSearchScope,
         AcceptAddressSuggestion,
@@ -545,6 +546,8 @@ pub struct Workspace {
     stale_gpu_images: Vec<Arc<RenderImage>>,
     _window_bounds_sub: Subscription,
     pub transfers: Vec<TransferJobState>,
+    /// Keyboard cursor in the Transfers drawer (Ctrl+J); see [`Workspace::transfer_cursor`].
+    transfer_cursor: Option<usize>,
     pub conflict_queue: VecDeque<ConflictPrompt>,
     pub conflict_apply_to_all: bool,
     /// When the conflict prompt on screen appeared (see `handle_conflict_key`).
@@ -672,6 +675,7 @@ impl Workspace {
             stale_gpu_images: Vec::new(),
             _window_bounds_sub: window_bounds_sub,
             transfers: Vec::new(),
+            transfer_cursor: None,
             conflict_queue: VecDeque::new(),
             conflict_apply_to_all: false,
             conflict_shown_at: Instant::now(),

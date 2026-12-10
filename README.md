@@ -77,6 +77,7 @@ Other workspace shortcuts:
 | `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory) |
 | `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane (in the Open/Save picker: focus the folder filter) |
 | `Ctrl+K` | Open global search |
+| `Ctrl+J` | Move the keys to the Transfers drawer: `↑` `↓` `Home` `End` pick a job, `P` / `Space` pause or resume it, `Delete` / `C` cancel it (a finished one: clear it), `Escape` or `Ctrl+J` give the keys back |
 | `Ctrl+B` / `Ctrl+H` | Toggle the sidebar / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |

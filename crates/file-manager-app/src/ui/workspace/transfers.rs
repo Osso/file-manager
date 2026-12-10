@@ -195,6 +195,58 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The Transfers drawer row under the keyboard cursor, kept within the list as finished
+    /// jobs leave it; `None` when the drawer does not have the keys.
+    pub fn transfer_cursor(&self) -> Option<usize> {
+        let last = self.transfers.len().checked_sub(1)?;
+        self.transfer_cursor.map(|row| row.min(last))
+    }
+
+    /// Ctrl+J: gives the keys to the Transfers drawer (its first job), or gives them back.
+    pub(super) fn toggle_transfer_cursor(&mut self, cx: &mut Context<Self>) {
+        if self.transfer_cursor.take().is_none()
+            && !self.transfers.is_empty()
+            && !self.is_modal_blocking()
+        {
+            self.transfer_cursor = Some(0);
+        }
+        cx.notify();
+    }
+
+    /// Escape: the drawer gives the keys back.
+    pub(super) fn leave_transfer_cursor(&mut self, cx: &mut Context<Self>) {
+        self.transfer_cursor = None;
+        cx.notify();
+    }
+
+    /// Transfers drawer keys: ↑ / ↓ / Home / End move the cursor; P or Space pauses or resumes
+    /// the job under it; Delete or C cancels it, or clears it once finished.
+    pub(super) fn handle_transfer_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(row) = self.transfer_cursor() else {
+            return;
+        };
+        if ev.keystroke.modifiers.modified() {
+            return;
+        }
+        let job = &self.transfers[row];
+        let job_id = job.snapshot.job_id;
+        let finished = job.snapshot.status.is_terminal();
+        match ev.keystroke.key.as_str() {
+            key @ ("up" | "down" | "home" | "end") => {
+                if let Some(next) = crate::ui::stepped_row(Some(row), self.transfers.len(), key) {
+                    self.transfer_cursor = Some(next);
+                    cx.notify();
+                }
+            }
+            // A held key repeats: the job would flicker between paused and running.
+            _ if ev.is_held => {}
+            "p" | "space" if !finished => self.toggle_pause_transfer(job_id, cx),
+            "delete" | "c" if finished => self.dismiss_transfer(job_id, cx),
+            "delete" | "c" => self.cancel_transfer(job_id, cx),
+            _ => {}
+        }
+    }
+
     pub fn clear_finished_transfers(&mut self, cx: &mut Context<Self>) {
         self.transfers.retain(|j| !j.snapshot.status.is_terminal());
         cx.notify();

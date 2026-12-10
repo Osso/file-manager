@@ -227,6 +227,9 @@ fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> State
     el.on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
         this.open_favorites(window, cx);
     }))
+    .on_action(cx.listener(|this, _: &FocusTransfers, _, cx| {
+        this.toggle_transfer_cursor(cx);
+    }))
     .on_action(cx.listener(|this, _: &OpenGlobalSearch, window, cx| {
         if this.blocks_overlay_toggle() {
             return;
@@ -445,6 +448,8 @@ impl Workspace {
             self.dismiss_context_menu(cx);
         } else if !self.conflict_queue.is_empty() {
             self.resolve_active_conflict(ConflictResolution::Cancel, cx);
+        } else if self.transfer_cursor().is_some() {
+            self.leave_transfer_cursor(cx);
         } else if self.disk_analyzer.confirm_trash.is_some() {
             self.cancel_trash_disk_node(cx);
         } else if self.command_palette.is_some() {

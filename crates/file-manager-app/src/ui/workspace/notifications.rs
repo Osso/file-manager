@@ -74,5 +74,6 @@ impl Workspace {
             || self.bulk_rename.is_some()
             || self.command_palette.is_some()
             || !self.conflict_queue.is_empty()
+            || self.transfer_cursor().is_some()
     }
 }
