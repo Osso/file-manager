@@ -18,41 +18,8 @@ impl Workspace {
         });
         let filter_input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter..."));
 
-        let sub_addr = cx.subscribe_in(
-            &address_input,
-            window,
-            move |this, state, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { .. } => {
-                    let raw = state.read(cx).value().to_string();
-                    this.commit_address_input(tab_id, &raw, window, cx);
-                }
-                InputEvent::Blur => {
-                    this.cancel_address_edit(tab_id, window, cx);
-                }
-                InputEvent::Change => this.on_address_typed(tab_id, cx),
-                _ => {}
-            },
-        );
-
-        let sub_filter = cx.subscribe_in(
-            &filter_input,
-            window,
-            move |this, state, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => {
-                    let val = state.read(cx).value().to_string();
-                    this.update_pane_filter(tab_id, val, cx);
-                }
-                // Ctrl+Enter returns the selection in the picker, from the filter too.
-                InputEvent::PressEnter {
-                    secondary: true, ..
-                } if this.file_picker.is_some() => this.confirm_file_picker(cx),
-                InputEvent::PressEnter { .. } => this.focus_first_filter_match(window, cx),
-                InputEvent::Blur if state.read(cx).value().is_empty() => {
-                    this.close_pane_filter(tab_id, cx);
-                }
-                _ => {}
-            },
-        );
+        let sub_addr = subscribe_address_input(&address_input, tab_id, window, cx);
+        let sub_filter = subscribe_filter_input(&filter_input, tab_id, window, cx);
 
         PaneUiState {
             scroll_handle: UniformListScrollHandle::new(),
@@ -647,4 +614,58 @@ mod close_tab_tests {
         // [A, B, C*] close C -> [A, B*]
         assert_eq!(active_index_after_close(2, 2, 2), 1);
     }
+}
+
+/// Address bar of tab `tab_id`: Enter goes to the typed path, leaving the field cancels the
+/// edit, typing updates the suggestion.
+fn subscribe_address_input(
+    input: &Entity<InputState>,
+    tab_id: Uuid,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Subscription {
+    cx.subscribe_in(
+        input,
+        window,
+        move |this, state, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } => {
+                let raw = state.read(cx).value().to_string();
+                this.commit_address_input(tab_id, &raw, window, cx);
+            }
+            InputEvent::Blur => {
+                this.cancel_address_edit(tab_id, window, cx);
+            }
+            InputEvent::Change => this.on_address_typed(tab_id, cx),
+            _ => {}
+        },
+    )
+}
+
+/// Quick filter of tab `tab_id`: typing filters, Enter moves to the first match (Ctrl+Enter in
+/// the picker confirms), leaving it empty closes it.
+fn subscribe_filter_input(
+    input: &Entity<InputState>,
+    tab_id: Uuid,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Subscription {
+    cx.subscribe_in(
+        input,
+        window,
+        move |this, state, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => {
+                let val = state.read(cx).value().to_string();
+                this.update_pane_filter(tab_id, val, cx);
+            }
+            // Ctrl+Enter returns the selection in the picker, from the filter too.
+            InputEvent::PressEnter {
+                secondary: true, ..
+            } if this.file_picker.is_some() => this.confirm_file_picker(cx),
+            InputEvent::PressEnter { .. } => this.focus_first_filter_match(window, cx),
+            InputEvent::Blur if state.read(cx).value().is_empty() => {
+                this.close_pane_filter(tab_id, cx);
+            }
+            _ => {}
+        },
+    )
 }
