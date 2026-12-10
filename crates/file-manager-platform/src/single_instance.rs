@@ -230,6 +230,17 @@ pub struct SingleInstanceGuard {
     socket_path: Option<PathBuf>,
 }
 
+impl SingleInstanceGuard {
+    /// No server: another instance already serves requests, or the socket is unavailable.
+    fn inactive() -> Self {
+        Self {
+            stop_flag: Arc::new(AtomicBool::new(false)),
+            thread: None,
+            socket_path: None,
+        }
+    }
+}
+
 impl Drop for SingleInstanceGuard {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Release);
@@ -250,7 +261,6 @@ impl Drop for SingleInstanceGuard {
 pub fn start_single_instance_server(
     on_intent: impl Fn(LaunchIntent) + Send + 'static,
 ) -> SingleInstanceGuard {
-    use std::io::{BufRead, BufReader};
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
 
@@ -258,13 +268,14 @@ pub fn start_single_instance_server(
     // Only remove a stale socket if nobody is actively listening on it.
     if sock_path.exists() {
         if UnixStream::connect(&sock_path).is_ok() {
-            return SingleInstanceGuard {
-                stop_flag: Arc::new(AtomicBool::new(false)),
-                thread: None,
-                socket_path: None,
-            };
+            return SingleInstanceGuard::inactive();
         }
-        let _ = std::fs::remove_file(&sock_path);
+        if let Err(err) = std::fs::remove_file(&sock_path) {
+            eprintln!(
+                "Cannot remove the stale single-instance socket {}: {err}",
+                sock_path.display()
+            );
+        }
     }
 
     let listener = match UnixListener::bind(&sock_path) {
@@ -274,11 +285,7 @@ pub fn start_single_instance_server(
                 "Single-instance socket {} unavailable, later launches open new windows: {err}",
                 sock_path.display()
             );
-            return SingleInstanceGuard {
-                stop_flag: Arc::new(AtomicBool::new(false)),
-                thread: None,
-                socket_path: None,
-            };
+            return SingleInstanceGuard::inactive();
         }
     };
     if let Err(err) = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600)) {
@@ -298,30 +305,13 @@ pub fn start_single_instance_server(
                 if stop_bg.load(Ordering::Acquire) {
                     break;
                 }
-                let stream = match conn {
-                    Ok(stream) => stream,
-                    Err(err) => {
-                        eprintln!("Single-instance socket: cannot accept a request: {err}");
-                        continue;
+                match conn {
+                    Ok(stream) => {
+                        if let Some(intent) = read_request(stream) {
+                            on_intent(intent);
+                        }
                     }
-                };
-                // A client that connects and sends nothing must not hold up later requests.
-                if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(2))) {
-                    eprintln!("Single-instance socket: cannot set a read timeout: {err}");
-                }
-                let mut line = String::new();
-                if let Err(err) = BufReader::new(stream).read_line(&mut line) {
-                    eprintln!("Single-instance socket: cannot read a request: {err}");
-                    continue;
-                }
-                // An empty request is a probe from `is_app_instance_running`.
-                let request = line.trim();
-                if request.is_empty() {
-                    continue;
-                }
-                match serde_json::from_str::<LaunchIntent>(request) {
-                    Ok(intent) => on_intent(intent),
-                    Err(err) => eprintln!("Single-instance socket: ignoring a bad request: {err}"),
+                    Err(err) => eprintln!("Single-instance socket: cannot accept a request: {err}"),
                 }
             }
         })
@@ -332,6 +322,28 @@ pub fn start_single_instance_server(
         thread: Some(thread),
         socket_path: Some(sock_path),
     }
+}
+
+/// The intent one connection sends: one JSON line. `None` for an empty probe (from
+/// `is_app_instance_running`) and for a request that cannot be read or parsed (reported).
+fn read_request(stream: std::os::unix::net::UnixStream) -> Option<LaunchIntent> {
+    use std::io::{BufRead, BufReader};
+    // A client that connects and sends nothing must not hold up later requests.
+    if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(2))) {
+        eprintln!("Single-instance socket: cannot set a read timeout: {err}");
+    }
+    let mut line = String::new();
+    if let Err(err) = BufReader::new(stream).read_line(&mut line) {
+        eprintln!("Single-instance socket: cannot read a request: {err}");
+        return None;
+    }
+    let request = line.trim();
+    if request.is_empty() {
+        return None;
+    }
+    serde_json::from_str::<LaunchIntent>(request)
+        .inspect_err(|err| eprintln!("Single-instance socket: ignoring a bad request: {err}"))
+        .ok()
 }
 
 #[cfg(test)]
