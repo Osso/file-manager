@@ -28,6 +28,17 @@ pub(crate) type ThemeFileStamp = Option<(std::path::PathBuf, Option<FileStamp>)>
 const MAX_CASCADE_STEPS: f32 = 6.0;
 const CASCADE_STEP_PX: f32 = 28.0;
 
+/// Watches `dir`, sending `ConfigFileChanged` on every change in it.
+pub(crate) fn watch_config_folder(
+    dir: std::path::PathBuf,
+    tx: &UnboundedSender<AppEvent>,
+) -> Result<DirectoryWatcher, String> {
+    let tx = tx.clone();
+    DirectoryWatcher::start(dir, move |_| {
+        let _ = tx.unbounded_send(AppEvent::ConfigFileChanged);
+    })
+}
+
 pub(crate) struct AppEventContext {
     pub(crate) windows: Rc<RefCell<Vec<ManagedWindow>>>,
     pub(crate) tx: UnboundedSender<AppEvent>,
@@ -124,7 +135,7 @@ impl AppEventContext {
     /// Watches the folder of a `theme_file` kept outside the folders already watched, and stops
     /// watching an old one once the theme moved or went away. Returns why the folder cannot be
     /// watched.
-    fn update_external_theme_watch(&self, loaded: &ConfigLoadResult) -> Option<String> {
+    pub(crate) fn update_external_theme_watch(&self, loaded: &ConfigLoadResult) -> Option<String> {
         let cfg_dir = AppSettings::config_dir();
         let themes_dir = AppSettings::themes_dir();
         let external_dir = loaded
@@ -148,11 +159,7 @@ impl AppEventContext {
         if watched {
             return None;
         }
-        let ext_tx = self.tx.clone();
-        let watcher = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
-            let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
-        });
-        match watcher {
+        match watch_config_folder(parent.to_path_buf(), &self.tx) {
             Ok(w) => {
                 *self.extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
                 None

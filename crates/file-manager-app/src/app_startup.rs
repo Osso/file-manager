@@ -10,12 +10,12 @@ use crate::ui::workspace::{
 };
 use crate::{
     app_assets::FileManagerAssets,
-    app_events::{AppEvent, AppEventContext, ThemeFileStamp},
+    app_events::{AppEvent, AppEventContext, watch_config_folder},
     cli_args::take_standalone_arg,
     theme,
-    window_management::{ManagedWindow, open_startup_windows},
+    window_management::open_startup_windows,
 };
-use file_manager_core::{AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp};
+use file_manager_core::{AppSettings, read_file_stamp, remember_config_stamp};
 use file_manager_platform::{
     DirectoryWatcher, LaunchIntent, ServerStart, is_app_instance_running, parse_cli_args,
     start_single_instance_server, system_prefers_dark_mode, try_forward_to_running_instance,
@@ -94,17 +94,29 @@ pub(crate) fn run() {
 
             let ConfigWatchState {
                 guards: config_watchers,
-                extra_theme_watcher,
-                last_theme_stamp,
                 themes_dir_watched,
-                errors: watch_errors,
-            } = start_config_watchers(&initial_config, &app_ev_tx);
+                errors: mut watch_errors,
+            } = start_config_watchers(&app_ev_tx);
+            remember_config_stamp(initial_config.stamp);
+            // Process-wide event loop handling IPC launches, config reloads and multi-window
+            // creation inside this single warm GPUI process.
+            let events = AppEventContext {
+                windows: Rc::default(),
+                tx: app_ev_tx.clone(),
+                extra_theme_watcher: Rc::default(),
+                last_theme_stamp: Rc::new(RefCell::new(
+                    initial_config
+                        .resolved_theme_path
+                        .as_ref()
+                        .map(|p| (p.clone(), read_file_stamp(p))),
+                )),
+                themes_dir_watched,
+            };
+            watch_errors.extend(events.update_external_theme_watch(&initial_config));
 
             install_command_bus(&app_ev_tx, cx);
 
             register_workspace_key_bindings(cx);
-
-            let windows: Rc<RefCell<Vec<ManagedWindow>>> = Rc::new(RefCell::new(Vec::new()));
 
             open_startup_windows(
                 initial_config,
@@ -112,19 +124,9 @@ pub(crate) fn run() {
                 launch_intent,
                 restore_windows,
                 watch_errors,
-                windows.clone(),
+                events.windows.clone(),
                 cx,
             );
-
-            // Process-wide event loop handling IPC launches, config reloads and multi-window
-            // creation inside this single warm GPUI process.
-            let events = AppEventContext {
-                windows: windows.clone(),
-                tx: app_ev_tx.clone(),
-                extra_theme_watcher: extra_theme_watcher.clone(),
-                last_theme_stamp: last_theme_stamp.clone(),
-                themes_dir_watched,
-            };
             cx.spawn(async move |cx| {
                 // The watchers stop when dropped: keep them for the app's lifetime.
                 let _config_watchers = config_watchers;
@@ -227,73 +229,38 @@ fn register_workspace_key_bindings(cx: &mut App) {
 
 struct ConfigWatchState {
     guards: Vec<DirectoryWatcher>,
-    extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
-    last_theme_stamp: Rc<RefCell<ThemeFileStamp>>,
     themes_dir_watched: bool,
     /// Why live reload is off for a folder, shown when the first window opens.
     errors: Vec<String>,
 }
 
-fn start_config_watchers(
-    initial_config: &ConfigLoadResult,
-    app_ev_tx: &UnboundedSender<AppEvent>,
-) -> ConfigWatchState {
-    // Live-reload watcher on `<config_dir>` (and optional external `theme_file` dir)
-    // so editing `config.toml` or running pywal/matugen updates every open window live.
-    let mut config_watchers: Vec<DirectoryWatcher> = Vec::new();
+/// Live-reload watchers on `<config_dir>` and `<config_dir>/themes`, so editing `config.toml`
+/// or a theme updates every open window live. A theme kept elsewhere is watched by
+/// `AppEventContext::update_external_theme_watch`.
+fn start_config_watchers(app_ev_tx: &UnboundedSender<AppEvent>) -> ConfigWatchState {
+    let mut guards = Vec::new();
     let mut errors = Vec::new();
     let config_dir = AppSettings::config_dir();
     if let Err(err) = std::fs::create_dir_all(&config_dir) {
         errors.push(format!("Failed to create {}: {err}", config_dir.display()));
     }
-    let cfg_tx = app_ev_tx.clone();
-    match DirectoryWatcher::start(config_dir.clone(), move |_| {
-        let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
-    }) {
-        Ok(w) => config_watchers.push(w),
+    match watch_config_folder(config_dir, app_ev_tx) {
+        Ok(w) => guards.push(w),
         Err(err) => errors.push(format!("config.toml edits will not reload: {err}")),
     }
     let themes_dir = AppSettings::themes_dir();
     let mut themes_dir_watched = false;
     if themes_dir.is_dir() {
-        let theme_tx = app_ev_tx.clone();
-        match DirectoryWatcher::start(themes_dir.clone(), move |_| {
-            let _ = theme_tx.unbounded_send(AppEvent::ConfigFileChanged);
-        }) {
+        match watch_config_folder(themes_dir, app_ev_tx) {
             Ok(w) => {
-                config_watchers.push(w);
+                guards.push(w);
                 themes_dir_watched = true;
             }
             Err(err) => errors.push(format!("Theme edits will not reload: {err}")),
         }
     }
-    let extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>> =
-        Rc::new(RefCell::new(None));
-    if let Some(ref theme_path) = initial_config.resolved_theme_path
-        && let Some(parent) = theme_path.parent()
-        && parent != config_dir
-        && (!themes_dir_watched || parent != themes_dir)
-        && parent.is_dir()
-    {
-        let ext_tx = app_ev_tx.clone();
-        match DirectoryWatcher::start(parent.to_path_buf(), move |_| {
-            let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
-        }) {
-            Ok(w) => *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w)),
-            Err(err) => errors.push(format!("Theme edits will not reload: {err}")),
-        }
-    }
-    remember_config_stamp(initial_config.stamp);
-    let last_theme_stamp: Rc<RefCell<ThemeFileStamp>> = Rc::new(RefCell::new(
-        initial_config
-            .resolved_theme_path
-            .as_ref()
-            .map(|p| (p.clone(), read_file_stamp(p))),
-    ));
     ConfigWatchState {
-        guards: config_watchers,
-        extra_theme_watcher,
-        last_theme_stamp,
+        guards,
         themes_dir_watched,
         errors,
     }
