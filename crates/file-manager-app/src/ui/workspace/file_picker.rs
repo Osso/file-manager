@@ -20,37 +20,11 @@ impl Workspace {
             self.confirm_save_picker(active_dir, cx);
             return;
         }
-        let (dirs, files): (Vec<_>, Vec<_>) = self
-            .picker_selection(opts.multiple)
-            .into_iter()
-            .partition(|(_, is_dir)| *is_dir);
-        let paths = |items: Vec<(PathBuf, bool)>| -> Vec<PathBuf> {
-            let paths = items.into_iter().map(|(p, _)| p);
-            if opts.multiple {
-                paths.collect()
-            } else {
-                paths.take(1).collect()
-            }
-        };
-        let chosen = if opts.directory {
-            let dirs = paths(dirs);
-            if !dirs.is_empty() {
-                dirs
-            } else if let Some(dir) = active_dir {
-                vec![dir]
-            } else {
-                self.show_toast("Select a local folder.", ToastKind::Error, cx);
-                return;
-            }
-        } else {
-            let files = paths(files);
-            if files.is_empty() {
-                self.show_toast("Select one or more files.", ToastKind::Error, cx);
-                return;
-            }
-            files
-        };
-        self.emit_file_picker_result(chosen, cx);
+        let selection = self.picker_selection(opts.multiple);
+        match picker_choice(selection, opts.directory, opts.multiple, active_dir) {
+            Ok(chosen) => self.emit_file_picker_result(chosen, cx),
+            Err(reason) => self.show_toast(reason, ToastKind::Error, cx),
+        }
     }
 
     /// The selected local items, with whether each is a folder (a link to a folder counts).
@@ -164,5 +138,74 @@ impl Workspace {
 
     pub fn cancel_file_picker(&self) {
         std::process::exit(1);
+    }
+}
+
+/// What an Open picker returns for `selection` (path, is a folder; the cursor item first):
+/// the selected folders (else the folder shown, `active_dir`) when choosing folders, else the
+/// selected files; only the first unless `multiple`. `Err` is why nothing can be returned.
+fn picker_choice(
+    selection: Vec<(PathBuf, bool)>,
+    directory: bool,
+    multiple: bool,
+    active_dir: Option<PathBuf>,
+) -> Result<Vec<PathBuf>, &'static str> {
+    let wanted = selection
+        .into_iter()
+        .filter(|&(_, is_dir)| is_dir == directory)
+        .map(|(path, _)| path)
+        .take(if multiple { usize::MAX } else { 1 });
+    let chosen: Vec<PathBuf> = wanted.collect();
+    match (chosen.is_empty(), directory) {
+        (false, _) => Ok(chosen),
+        (true, true) => active_dir
+            .map(|dir| vec![dir])
+            .ok_or("Select a local folder."),
+        (true, false) => Err("Select one or more files."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::picker_choice;
+    use std::path::PathBuf;
+
+    #[test]
+    fn an_open_picker_returns_the_selected_items_of_the_wanted_kind() {
+        let selection = || {
+            vec![
+                (PathBuf::from("/d/b.txt"), false),
+                (PathBuf::from("/d/sub"), true),
+                (PathBuf::from("/d/a.txt"), false),
+            ]
+        };
+        let shown = || Some(PathBuf::from("/d"));
+        let paths = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(
+            picker_choice(selection(), false, true, shown()),
+            Ok(paths(&["/d/b.txt", "/d/a.txt"]))
+        );
+        assert_eq!(
+            picker_choice(selection(), false, false, shown()),
+            Ok(paths(&["/d/b.txt"]))
+        );
+        assert_eq!(
+            picker_choice(selection(), true, false, shown()),
+            Ok(paths(&["/d/sub"]))
+        );
+        // Choosing folders with none selected returns the folder shown.
+        assert_eq!(
+            picker_choice(Vec::new(), true, true, shown()),
+            Ok(paths(&["/d"]))
+        );
+        assert_eq!(
+            picker_choice(Vec::new(), true, true, None),
+            Err("Select a local folder.")
+        );
+        let only_folder = vec![(PathBuf::from("/d/sub"), true)];
+        assert_eq!(
+            picker_choice(only_folder, false, true, shown()),
+            Err("Select one or more files.")
+        );
     }
 }
