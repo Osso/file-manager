@@ -459,6 +459,9 @@ pub struct ZipSummary {
     pub stored: usize,
     /// Sockets, FIFOs and device files left out: zip cannot store them.
     pub special_left_out: usize,
+    /// Items left out because their name or link target is not UTF-8, which the zip writer
+    /// cannot store unchanged (shown with U+FFFD).
+    pub not_utf8: Vec<String>,
 }
 
 /// Compresses one or more local files/folders into a Deflate `.zip` archive at `output_zip`.
@@ -487,11 +490,11 @@ fn write_zip(mut writer: zip::ZipWriter<File>, sources: &[PathBuf]) -> Result<Zi
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut summary = ZipSummary::default();
     for src in sources {
-        let base_name = src
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "item".to_string());
-        add_item_to_zip(&mut writer, src, &base_name, options, &mut summary)?;
+        let name = src.file_name().unwrap_or(src.as_os_str());
+        match name.to_str() {
+            Some(name) => add_item_to_zip(&mut writer, src, name, options, &mut summary)?,
+            None => summary.not_utf8.push(src.display().to_string()),
+        }
     }
     writer
         .finish()
@@ -518,9 +521,10 @@ fn add_item_to_zip<W: Write + io::Seek>(
         let target = std::fs::read_link(path)
             .map_err(|e| format!("Failed reading link \"{}\": {e}", path.display()))?;
         // As written: `add_symlink_from_path` would normalize away a leading `/` and `..`.
-        let target = target
-            .to_str()
-            .ok_or_else(|| format!("Link target of \"{}\" is not valid UTF-8.", path.display()))?;
+        let Some(target) = target.to_str() else {
+            summary.not_utf8.push(path.display().to_string());
+            return Ok(());
+        };
         writer
             .add_symlink(key, target, entry_options(options, &meta))
             .map_err(|e| format!("Failed adding link \"{key}\" to ZIP: {e}"))?;
@@ -552,7 +556,10 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     let unreadable = |e: io::Error| format!("Failed reading folder \"{}\": {e}", dir.display());
     for item in std::fs::read_dir(dir).map_err(unreadable)? {
         let item = item.map_err(unreadable)?;
-        let child_name = item.file_name().to_string_lossy().into_owned();
+        let Some(child_name) = item.file_name().to_str().map(str::to_owned) else {
+            summary.not_utf8.push(item.path().display().to_string());
+            continue;
+        };
         add_item_to_zip(
             writer,
             &item.path(),
@@ -1766,7 +1773,8 @@ mod tests {
     }
 
     #[test]
-    fn compressing_counts_the_sockets_it_leaves_out() {
+    fn compressing_leaves_out_sockets_and_names_that_are_not_utf8() {
+        use std::ffi::OsStr;
         let root =
             std::env::temp_dir().join(format!("file_manager_zip_special_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1775,13 +1783,20 @@ mod tests {
         std::fs::write(dir.join("kept.txt"), b"kept").unwrap();
         let bind = |name: &str| std::os::unix::net::UnixListener::bind(dir.join(name)).unwrap();
         let _sockets = (bind("agent.sock"), bind("other.sock"));
+        let latin1 = dir.join(OsStr::from_bytes(b"caf\xe9.txt"));
+        std::fs::write(&latin1, b"e acute").unwrap();
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(OsStr::from_bytes(b"caf\xe9.txt"), &link).unwrap();
 
         let zip = root.join("run.zip");
+        let mut summary = compress_to_zip(std::slice::from_ref(&dir), &zip).unwrap();
+        summary.not_utf8.sort();
         assert_eq!(
-            compress_to_zip(std::slice::from_ref(&dir), &zip).unwrap(),
+            summary,
             ZipSummary {
                 stored: 1,
-                special_left_out: 2
+                special_left_out: 2,
+                not_utf8: vec![latin1.display().to_string(), link.display().to_string()],
             }
         );
         let names: Vec<String> = list_archive_dir(&zip, "run")

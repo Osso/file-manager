@@ -35,14 +35,14 @@ impl Workspace {
             return;
         };
         let base_name = if sources.len() == 1 {
-            let stem = sources[0]
+            let mut name = sources[0]
                 .file_stem()
                 .or_else(|| sources[0].file_name())
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "Archive".to_string());
-            format!("{stem}.zip")
+                .map_or_else(|| "Archive".into(), std::ffi::OsStr::to_os_string);
+            name.push(".zip");
+            name
         } else {
-            "Archive.zip".to_string()
+            "Archive.zip".into()
         };
         let output_zip = unique_keep_both_path(&dest_dir.join(base_name));
         let zip_label = output_zip
@@ -65,6 +65,13 @@ impl Workspace {
                     message.push_str(&format!(
                         "; {} special file(s) (sockets, FIFOs, devices) left out",
                         summary.special_left_out
+                    ));
+                }
+                if !summary.not_utf8.is_empty() {
+                    message.push_str(&format!(
+                        "; left out, as ZIP cannot store a name or link target that is not \
+                         UTF-8: {}",
+                        summary.not_utf8.join(", ")
                     ));
                 }
                 Ok((message, dest_dir))

@@ -41,6 +41,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] 7z: read PPMd, BZip2 and Deflate archives (sevenz-rust2 features, pure Rust)
 - [x] Compress to ZIP: store symlinks as links (inside folders and selected at the top level); targets kept as written
 - [x] Compress to ZIP: sockets, FIFOs and devices are left out and counted in the result toast
+- [x] Compress to ZIP: items whose name or link target is not UTF-8 are left out and named in the result toast (the zip writer cannot store the bytes; user-approved 2026-12-09)
 - [x] Search: folders that cannot be read are counted in the result line (Ctrl+K strip and search tab footer); the search tab footer also says when its 1000 results are not all matches
 - [x] Folder size column: "≥" when some subfolders could not be read (Details, Compact, QuickLook)
 - [x] config.toml: unknown sidebar section names are dropped and named in the startup toast
@@ -57,10 +58,11 @@ Declined (2026-12-09): palette entries for custom scripts, paste as link, Group 
 
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
 
+Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick Access and pinned folders (stays drag-only; the Favorites modal has Alt+↑/↓).
+
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
-- [ ] Settings: sidebar sections and Quick Access rows reorder only by drag (Favorites modal has Alt+↑/↓)
 - [ ] Sidebar rows are mouse-only (Ctrl+F Favorites and Ctrl+L cover folders; drives were declined above)
 
 ## Blocked
