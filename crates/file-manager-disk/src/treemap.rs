@@ -325,12 +325,14 @@ fn fill_row(
             idx += 1;
             continue;
         }
-        if !row.is_empty() {
+        // The row takes the item while its worst aspect does not get worse (a NaN ratio ends it).
+        let fits = row.is_empty() || {
             let cur_worst = worst_aspect(row, row_area, short_side);
             let next_worst = worst_aspect_with(row, item_area, row_area + item_area, short_side);
-            if next_worst > cur_worst {
-                break;
-            }
+            next_worst <= cur_worst
+        };
+        if !fits {
+            break;
         }
         row.push((nid, item_area));
         row_area += item_area;

@@ -635,14 +635,14 @@ fn grid_marquee_hits(
         let card_bottom = ((row + 1) as f32) * row_h - 4.0;
         let card_left = pad_x + (col as f32) * cell_w + 4.0;
         let card_right = pad_x + ((col + 1) as f32) * cell_w - 4.0;
-        rect.bottom > card_top
-            && rect.top < card_bottom
-            && rect.right > card_left
-            && rect.left < card_right
+        let misses_row = rect.bottom <= card_top || rect.top >= card_bottom;
+        !misses_row && rect.right > card_left && rect.left < card_right
     };
     (first_row..=last_row)
         .flat_map(|row| (0..cols).map(move |col| (row, col)))
-        .filter(|&(row, col)| row * cols + col < total && card_hit(row, col))
+        // Positions only grow, so the first past the last item ends the scan.
+        .take_while(|&(row, col)| row * cols + col < total)
+        .filter(|&(row, col)| card_hit(row, col))
         .map(|(row, col)| row * cols + col)
         .collect()
 }
