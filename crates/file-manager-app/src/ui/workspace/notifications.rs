@@ -8,8 +8,8 @@ impl Workspace {
         self.show_toast(message, ToastKind::Error, cx);
     }
 
-    /// Shows `message` in the bottom-right banner; it clears itself after 3.2 s unless a newer
-    /// toast replaced it.
+    /// Shows `message` in the bottom-right banner, replacing any toast shown. An error stays until
+    /// clicked or dismissed with Escape; any other toast clears itself after 3.2 s.
     pub(super) fn show_toast(
         &mut self,
         message: impl Into<SharedString>,
@@ -23,6 +23,10 @@ impl Workspace {
             kind,
             id,
         });
+        cx.notify();
+        if kind == ToastKind::Error {
+            return;
+        }
         cx.spawn(async move |weak, cx| {
             smol_sleep(Duration::from_millis(3200)).await;
             let _ = weak.update(cx, |this, cx| {
@@ -33,7 +37,6 @@ impl Workspace {
             });
         })
         .detach();
-        cx.notify();
     }
 
     /// Writes `config.toml` and gives the settings to the other windows; a failure is shown as

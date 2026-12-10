@@ -90,7 +90,7 @@ Other workspace shortcuts:
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item |
 | `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
-| `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss / quit |
+| `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss (also an error message, which stays until dismissed or clicked) / quit |
 | `↑` `↓` or `Ctrl+PageUp` `Ctrl+PageDown` / `PageUp` `PageDown` (Settings) | Previous / next Settings category / scroll the category |
 | `Alt+V` (password prompt) | Show or hide the password |
 | `Tab` / `Shift+Tab` (a dialog without a text field) | Move through its buttons and stay inside it; its keys and `Escape` keep working |

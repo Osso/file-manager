@@ -473,7 +473,8 @@ impl Workspace {
         }
     }
 
-    /// Closes the topmost menu, prompt, dialog or QuickLook; `false` when none is open.
+    /// Closes the topmost menu, prompt, dialog, QuickLook or error toast; `false` when none is
+    /// open.
     fn dismiss_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.context_menu.is_some() {
             self.dismiss_context_menu(cx);
@@ -498,6 +499,13 @@ impl Workspace {
         } else if self.quicklook_open {
             self.close_quicklook(cx);
             self.focus_handle.focus(window, cx);
+        } else if self
+            .toast
+            .as_ref()
+            .is_some_and(|toast| toast.kind == ToastKind::Error)
+        {
+            self.toast = None;
+            cx.notify();
         } else {
             return false;
         }

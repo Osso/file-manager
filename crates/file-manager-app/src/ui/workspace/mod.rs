@@ -335,7 +335,7 @@ enum BgEvent {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ToastKind {
     Info,
     Success,

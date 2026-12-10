@@ -87,6 +87,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 
 - [x] Empty Trash deletes everything with no question: kept, the Trash view asks no confirmations (user decision 2026-12-10)
+- [x] Error toasts stay until clicked or dismissed with Escape (after any open layer); other toasts still clear after 3.2 s (user-approved 2026-12-10)
 
 ## Deferred (low value)
 
