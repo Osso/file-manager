@@ -1,14 +1,18 @@
-use super::{count_noun, format_timestamp};
+use super::{count_noun, format_timestamp_in};
 
 #[test]
 fn format_timestamp_uses_the_offset_in_effect_at_that_time() {
-    // SAFETY: the only test that touches TZ; chrono reads it through std::env, which
-    // serializes with this write.
-    unsafe { std::env::set_var("TZ", "America/Chicago") };
+    let chicago = jiff::tz::TimeZone::get("America/Chicago").unwrap();
     // 2025-05-05 10:05 UTC is CDT (-5); 2026-01-01 16:00 UTC is CST (-6).
-    assert_eq!(format_timestamp(1_746_439_500), "2025-05-05 05:05");
-    assert_eq!(format_timestamp(1_767_283_200), "2026-01-01 10:00");
-    assert_eq!(format_timestamp(0), "—");
+    assert_eq!(
+        format_timestamp_in(1_746_439_500, &chicago),
+        "2025-05-05 05:05"
+    );
+    assert_eq!(
+        format_timestamp_in(1_767_283_200, &chicago),
+        "2026-01-01 10:00"
+    );
+    assert_eq!(format_timestamp_in(0, &chicago), "—");
 }
 
 #[test]

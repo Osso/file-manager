@@ -132,11 +132,18 @@ fn compressing_stores_symlinks_as_links_inside_folders_and_at_the_top() {
 
 #[test]
 fn zip_times_are_local_time_when_compressing_and_reading() {
-    // SAFETY: the only test in this crate that writes TZ or asserts a local time.
-    unsafe { std::env::set_var("TZ", "America/Chicago") };
-    let dt = zip::DateTime::from_date_and_time(2026, 12, 9, 14, 0, 0).unwrap();
-    // 2026-12-09 14:00 CST.
-    assert_eq!(zip_datetime_to_unix(dt), Some(1_796_846_400));
+    let chicago = jiff::tz::TimeZone::get("America/Chicago").unwrap();
+    let local = |h, mi| {
+        let dt = zip::DateTime::from_date_and_time(2024, 11, 3, h, mi, 0).unwrap();
+        zip_datetime_to_unix_in(dt, &chicago)
+    };
+    // 2024-11-03 00:30 CDT.
+    assert_eq!(local(0, 30), Some(1_730_611_800));
+    // 01:30 happens twice (CDT, then CST an hour later): the earlier one.
+    assert_eq!(local(1, 30), Some(1_730_615_400));
+    // 2024-03-10 02:30 was skipped by the change to CDT.
+    let skipped = zip::DateTime::from_date_and_time(2024, 3, 10, 2, 30, 0).unwrap();
+    assert_eq!(zip_datetime_to_unix_in(skipped, &chicago), None);
 
     let root = std::env::temp_dir().join(format!("file_manager_zip_time_{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();

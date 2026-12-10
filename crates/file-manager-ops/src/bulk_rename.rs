@@ -6,7 +6,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use chrono::{DateTime, Local};
 use file_manager_core::validate_entry_name;
 use regex::RegexBuilder;
 
@@ -372,8 +371,11 @@ fn file_modified_date_ymd(path: &Path) -> String {
         .and_then(|m| m.modified())
         .ok()
         .unwrap_or(UNIX_EPOCH);
-    let dt: DateTime<Local> = mtime.into();
-    dt.format("%Y-%m-%d").to_string()
+    let mtime = jiff::Timestamp::try_from(mtime).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+    jiff::tz::TimeZone::system()
+        .to_datetime(mtime)
+        .strftime("%Y-%m-%d")
+        .to_string()
 }
 
 #[cfg(test)]

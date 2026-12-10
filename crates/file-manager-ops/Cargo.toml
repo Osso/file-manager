@@ -7,7 +7,7 @@ license.workspace = true
 description = "Asynchronous file operations engine, conflict resolution, Bulk Rename, and Undo/Redo history for File Manager"
 
 [dependencies]
-chrono.workspace = true
+jiff.workspace = true
 futures-channel.workspace = true
 regex.workspace = true
 file-manager-core = { path = "../file-manager-core" }

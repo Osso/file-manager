@@ -228,8 +228,6 @@ fn grid_rows_keep_the_column_and_skip_group_headers() {
 
 #[test]
 fn date_groups_follow_local_calendar_days() {
-    // SAFETY: the only test in this crate that reads or writes TZ.
-    unsafe { std::env::set_var("TZ", "America/Chicago") };
     let modified = |secs: i64| FileEntry {
         name: "f".into(),
         extension: String::new(),
@@ -241,8 +239,11 @@ fn date_groups_follow_local_calendar_days() {
         type_label: "File".into(),
         flags: crate::entry::EntryFlags::empty(),
     };
-    let today = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
-    let label = |secs| entry_group_bucket(&modified(secs), GroupBy::DateModified, today).1;
+    let now = jiff::civil::date(2026, 12, 9)
+        .at(12, 0, 0, 0)
+        .in_tz("America/Chicago")
+        .unwrap();
+    let label = |secs| entry_group_bucket(&modified(secs), GroupBy::DateModified, &now).1;
     // 2026-12-09 00:30 CST: minutes into today.
     assert_eq!(label(1_796_797_800), "Today");
     // 2026-12-08 23:30 CST: one hour earlier, but yesterday (a rolling 24 h window said Today).

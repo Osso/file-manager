@@ -8,7 +8,7 @@ description = "Core domain models, virtual locations, settings, and navigation s
 
 [dependencies]
 bitflags.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 dirs.workspace = true
 pi-theme.workspace = true
 serde.workspace = true

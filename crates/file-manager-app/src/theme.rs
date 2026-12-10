@@ -1,7 +1,5 @@
 use std::rc::Rc;
 
-use chrono::TimeZone as _;
-
 use file_manager_core::{
     AccentPreset, AppSettings, ColorOverrides, DriveKind, FileEntry, FileKind, KnownFolderKind,
     SizeUnit, ThemePreset,
@@ -726,14 +724,16 @@ pub fn format_count(n: u64) -> String {
 }
 
 /// `YYYY-MM-DD HH:MM` in local time, using the zone offset in effect at `unix_secs`
-/// (so DST is respected). chrono caches the zone per thread, re-checking at most once a second.
+/// (so DST is respected). jiff caches the system zone, re-checking it every five minutes.
 pub fn format_timestamp(unix_secs: i64) -> String {
-    if unix_secs <= 0 {
-        return "—".to_string();
-    }
-    match chrono::Local.timestamp_opt(unix_secs, 0).single() {
-        Some(time) => time.format("%Y-%m-%d %H:%M").to_string(),
-        None => "—".to_string(),
+    format_timestamp_in(unix_secs, &jiff::tz::TimeZone::system())
+}
+
+/// `YYYY-MM-DD HH:MM` of `unix_secs` in `tz`; "—" for none (0 or before) or out of range.
+fn format_timestamp_in(unix_secs: i64, tz: &jiff::tz::TimeZone) -> String {
+    match jiff::Timestamp::from_second(unix_secs) {
+        Ok(time) if unix_secs > 0 => tz.to_datetime(time).strftime("%Y-%m-%d %H:%M").to_string(),
+        _ => "—".to_string(),
     }
 }
 

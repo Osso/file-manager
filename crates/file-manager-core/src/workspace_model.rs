@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use chrono::{Local, NaiveDate, TimeZone as _};
+use jiff::ZonedDateTime;
 
 use uuid::Uuid;
 
@@ -19,8 +19,8 @@ fn grouped_rows(
     filtered: &mut [usize],
     group_by: GroupBy,
 ) -> Vec<DetailsDisplayRow> {
-    let today = Local::now().date_naive();
-    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, today);
+    let now = ZonedDateTime::now();
+    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, &now);
     filtered.sort_by_key(|&idx| bucket(idx).0);
     let mut rows = Vec::with_capacity(filtered.len() + 10);
     let mut start = 0;
@@ -50,23 +50,25 @@ pub enum GridDisplayRow {
 }
 
 /// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode. Date groups
-/// count local calendar days back from `today`.
+/// count calendar days back from `now`, in its time zone.
 pub fn entry_group_bucket(
     entry: &FileEntry,
     group_by: GroupBy,
-    today: NaiveDate,
+    now: &ZonedDateTime,
 ) -> (u8, &'static str) {
     match group_by {
         GroupBy::None => (0, ""),
         GroupBy::Type => type_group(entry.kind),
-        GroupBy::DateModified => {
-            let days_ago = Local
-                .timestamp_opt(entry.modified_secs, 0)
-                .single()
-                .map_or(i64::MAX, |t| (today - t.date_naive()).num_days());
-            date_group(days_ago)
-        }
+        GroupBy::DateModified => date_group(calendar_days_before(now, entry.modified_secs)),
     }
+}
+
+/// Calendar days from the day `unix_secs` falls on to `now`'s day, in `now`'s time zone
+/// (negative for a later day); `i64::MAX` for a time out of range.
+fn calendar_days_before(now: &ZonedDateTime, unix_secs: i64) -> i64 {
+    jiff::Timestamp::from_second(unix_secs)
+        .and_then(|t| now.date().since(now.time_zone().to_datetime(t).date()))
+        .map_or(i64::MAX, |span| i64::from(span.get_days()))
 }
 
 /// The Group by Type bucket of `kind`.

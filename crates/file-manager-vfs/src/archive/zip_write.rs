@@ -133,13 +133,15 @@ fn add_dir_to_zip<W: Write + io::Seek>(
 /// `options` with the item's permission bits and modification time (local time, as zip stores
 /// it). A time outside the zip range (1980–2107) keeps the format's default, 1980-01-01.
 fn entry_options(options: SimpleFileOptions, meta: &std::fs::Metadata) -> SimpleFileOptions {
-    use chrono::{Datelike, Timelike};
     use std::os::unix::fs::PermissionsExt;
     let options = options.unix_permissions(meta.permissions().mode() & 0o777);
     let Ok(modified) = meta.modified() else {
         return options;
     };
-    let local = chrono::DateTime::<Local>::from(modified);
+    let Ok(modified) = jiff::Timestamp::try_from(modified) else {
+        return options;
+    };
+    let local = jiff::tz::TimeZone::system().to_datetime(modified);
     let zip_time = u16::try_from(local.year()).ok().and_then(|year| {
         zip::DateTime::from_date_and_time(
             year,

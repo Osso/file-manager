@@ -11,7 +11,6 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use chrono::{Local, NaiveDate, TimeZone as _};
 use std::time::SystemTime;
 
 use file_manager_core::{
@@ -482,12 +481,29 @@ fn zip_raw_entry<R: Read>(
 
 /// ZIP (DOS) timestamps are local wall-clock time with no zone.
 fn zip_datetime_to_unix(dt: zip::DateTime) -> Option<i64> {
-    let naive = NaiveDate::from_ymd_opt(dt.year().into(), dt.month().into(), dt.day().into())?
-        .and_hms_opt(dt.hour().into(), dt.minute().into(), dt.second().into())?;
-    Local
-        .from_local_datetime(&naive)
-        .earliest()
-        .map(|t| t.timestamp())
+    zip_datetime_to_unix_in(dt, &jiff::tz::TimeZone::system())
+}
+
+/// `dt` read as wall-clock time in `tz`: a time repeated by a clock change is the earlier one,
+/// a time the change skipped has none.
+fn zip_datetime_to_unix_in(dt: zip::DateTime, tz: &jiff::tz::TimeZone) -> Option<i64> {
+    use jiff::tz::AmbiguousOffset;
+    let civil = jiff::civil::DateTime::new(
+        i16::try_from(dt.year()).ok()?,
+        i8::try_from(dt.month()).ok()?,
+        i8::try_from(dt.day()).ok()?,
+        i8::try_from(dt.hour()).ok()?,
+        i8::try_from(dt.minute()).ok()?,
+        i8::try_from(dt.second()).ok()?,
+        0,
+    )
+    .ok()?;
+    let offset = match tz.to_ambiguous_timestamp(civil).offset() {
+        AmbiguousOffset::Unambiguous { offset } => offset,
+        AmbiguousOffset::Fold { before, .. } => before,
+        AmbiguousOffset::Gap { .. } => return None,
+    };
+    Some(offset.to_timestamp(civil).ok()?.as_second())
 }
 
 fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> {

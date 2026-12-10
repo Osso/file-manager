@@ -927,20 +927,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chrono"
-version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
-dependencies = [
- "iana-time-zone",
- "js-sys",
- "num-traits",
- "serde",
- "wasm-bindgen",
- "windows-link 0.2.1",
-]
-
-[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1710,7 +1696,6 @@ dependencies = [
 name = "file-manager-app"
 version = "1.0.0"
 dependencies = [
- "chrono",
  "dirs 6.0.0",
  "file-manager-core",
  "file-manager-disk",
@@ -1721,6 +1706,7 @@ dependencies = [
  "futures-util",
  "gpui-kit",
  "image",
+ "jiff 1.1.1",
  "pi-theme",
  "smallvec",
  "tokio",
@@ -1732,8 +1718,8 @@ name = "file-manager-core"
 version = "1.0.0"
 dependencies = [
  "bitflags 2.13.2",
- "chrono",
  "dirs 6.0.0",
+ "jiff 1.1.1",
  "pi-theme",
  "serde",
  "serde_ignored",
@@ -1757,10 +1743,10 @@ dependencies = [
 name = "file-manager-ops"
 version = "1.0.0"
 dependencies = [
- "chrono",
  "file-manager-core",
  "file-manager-platform",
  "futures-channel",
+ "jiff 1.1.1",
  "regex",
  "uuid",
 ]
@@ -1788,9 +1774,9 @@ dependencies = [
 name = "file-manager-vfs"
 version = "1.0.0"
 dependencies = [
- "chrono",
  "file-manager-core",
  "flate2",
+ "jiff 1.1.1",
  "rayon",
  "regex",
  "sevenz-rust2",
@@ -3503,30 +3489,6 @@ dependencies = [
  "tokio",
  "tower-service",
  "tracing",
-]
-
-[[package]]
-name = "iana-time-zone"
-version = "0.1.65"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
-dependencies = [
- "android_system_properties",
- "core-foundation-sys",
- "iana-time-zone-haiku",
- "js-sys",
- "log",
- "wasm-bindgen",
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "iana-time-zone-haiku"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
-dependencies = [
- "cc",
 ]
 
 [[package]]
