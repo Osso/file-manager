@@ -7,11 +7,23 @@ use crate::config_toml::{
 };
 use std::path::{Path, PathBuf};
 
+/// Writes `data` to `path` and flushes it to the disk, so a file renamed over another after this
+/// is never found empty after a power loss.
+pub(crate) fn write_synced(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(data)?;
+    file.sync_all()
+}
+
 impl AppSettings {
-    /// Returns `$XDG_CONFIG_HOME/file-manager` (`~/.config/file-manager`).
+    /// Returns `$XDG_CONFIG_HOME/file-manager` (`~/.config/file-manager`). Panics when neither
+    /// `XDG_CONFIG_HOME` nor `HOME` is set: settings written to the working folder instead would
+    /// be lost to the next start from another folder.
     pub fn config_dir() -> PathBuf {
-        let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-        base.join("file-manager")
+        dirs::config_dir()
+            .expect("no config folder: set HOME or XDG_CONFIG_HOME")
+            .join("file-manager")
     }
 
     /// Returns the path to `config.toml`.
@@ -40,7 +52,7 @@ impl AppSettings {
             // Written aside and linked into place, so a crash never leaves half a config, and
             // a config another instance wrote meanwhile is kept.
             let tmp_path = dir.join(format!("config.toml.{}.tmp", std::process::id()));
-            let linked = std::fs::write(&tmp_path, render_starter_config_toml(self))
+            let linked = write_synced(&tmp_path, render_starter_config_toml(self).as_bytes())
                 .and_then(|()| std::fs::hard_link(&tmp_path, &path));
             if let Err(err) = std::fs::remove_file(&tmp_path)
                 && err.kind() != std::io::ErrorKind::NotFound
@@ -93,10 +105,8 @@ impl AppSettings {
 
         // Fresh install: create starter commented `config.toml` so Linux/Arch users find it right away.
         let defaults = Self::default();
-        if let Err(err) = defaults.ensure_config_file_exists() {
-            eprintln!("{err}");
-        }
-        default_diagnostics(defaults, None)
+        let error = defaults.ensure_config_file_exists().err();
+        default_diagnostics(defaults, error)
     }
 
     /// Loads persisted settings from `config.toml` (or defaults).
@@ -120,7 +130,7 @@ impl AppSettings {
 
         // One per process: two instances saving at once must not write into one temp file.
         let tmp_path = dir.join(format!("config.toml.{}.tmp", std::process::id()));
-        std::fs::write(&tmp_path, &toml_text)
+        write_synced(&tmp_path, toml_text.as_bytes())
             .and_then(|()| std::fs::rename(&tmp_path, &path))
             .map_err(|e| format!("Failed to write config.toml: {e}"))?;
         remember_config_stamp(read_file_stamp(&path));

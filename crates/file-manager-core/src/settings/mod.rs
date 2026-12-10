@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 mod persistence;
+pub(crate) use persistence::write_synced;
 mod presets;
 mod sidebar;
 

@@ -46,7 +46,7 @@ impl Workspace {
         }
     }
 
-    pub fn save_session(&mut self, window: Option<&Window>, cx: &mut App) {
+    pub fn save_session(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
         if let Some(w) = window {
             self.capture_window_geometry(w, None);
         }
@@ -55,7 +55,7 @@ impl Workspace {
 
     /// Writes this window's tabs, with those of the other open windows, to `session.json`. A
     /// file picker run never does: its one tab would replace the main windows' session.
-    fn persist_session_snapshot(&self, cx: &mut App) {
+    fn persist_session_snapshot(&mut self, cx: &mut Context<Self>) {
         if !self.settings.restore_tabs_on_startup
             || self.tabs.is_empty()
             || self.file_picker.is_some()
@@ -82,7 +82,9 @@ impl Workspace {
             Some((_, entry)) => *entry = saved,
             None => open.push((self.window_id, saved)),
         }
-        write_open_window_sessions(cx);
+        if let Err(err) = write_open_window_sessions(cx) {
+            self.show_toast(err, ToastKind::Error, cx);
+        }
     }
 
     pub fn toggle_restore_tabs_on_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -105,7 +107,7 @@ pub(crate) struct OpenWindowSessions(Vec<(WindowId, SavedWindow)>);
 
 impl Global for OpenWindowSessions {}
 
-fn write_open_window_sessions(cx: &App) {
+fn write_open_window_sessions(cx: &App) -> Result<(), String> {
     let session = AppSession {
         windows: cx
             .global::<OpenWindowSessions>()
@@ -115,9 +117,7 @@ fn write_open_window_sessions(cx: &App) {
             .collect(),
         ..AppSession::default()
     };
-    if let Err(err) = session.save() {
-        eprintln!("{err}");
-    }
+    session.save()
 }
 
 /// Drops a window the user closed while others stay open, so it does not come back at the next
@@ -126,7 +126,10 @@ pub(crate) fn forget_window_session(window_id: WindowId, cx: &mut App) {
     let open = &mut cx.default_global::<OpenWindowSessions>().0;
     let before = open.len();
     open.retain(|(id, _)| *id != window_id);
-    if open.len() != before {
-        write_open_window_sessions(cx);
+    // Its window is closing, so no toast could show.
+    if open.len() != before
+        && let Err(err) = write_open_window_sessions(cx)
+    {
+        eprintln!("{err}");
     }
 }
