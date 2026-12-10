@@ -350,55 +350,15 @@ fn render_grid_tile(
 
     let drop_dir = if is_dir { local_path.clone() } else { None };
 
-    let visual = if let Some(render_img) = thumb {
-        let (bw, bh) = if is_dir {
-            (dimensions.folder_box, dimensions.folder_box)
-        } else {
-            (dimensions.thumb_box_w, dimensions.thumb_box_h)
-        };
-        div()
-            .w(px(bw))
-            .h(px(bh))
-            .flex()
-            .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .rounded(cx.theme().radius)
-            .child(img(render_img).size_full().object_fit(ObjectFit::Contain))
-            .into_any_element()
-    } else {
-        render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p, cx).into_any_element()
+    let visual = match thumb {
+        Some(render_img) => {
+            render_grid_thumbnail(render_img, is_dir, dimensions, cx).into_any_element()
+        }
+        None => render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p, cx)
+            .into_any_element(),
     };
 
-    v_flex()
-        .id(("grid-tile", vis_idx))
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .p_2()
-        .gap_1p5()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius_lg)
-        .cursor_pointer()
-        .bg(if selected_val {
-            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-        } else {
-            p.card_bg()
-        })
-        .border_1()
-        .border_color(if selected_val || is_cursor {
-            solid(p.accent_primary)
-        } else {
-            p.border_cut()
-        })
-        .hover(move |s| {
-            if selected_val {
-                s
-            } else {
-                s.bg(p.card_hover_bg()).border_color(solid(p.border))
-            }
-        })
+    grid_tile_frame(vis_idx, selected_val, is_cursor, p, cx)
         .map(|el| entry_drag_source(el, ws, entry, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
@@ -430,6 +390,69 @@ fn render_grid_tile(
                 .text_color(solid(p.text_muted))
                 .child(sub),
         )
+}
+
+/// The tile of entry `vis_idx` without its content: tinted when selected, outlined when
+/// selected or under the cursor, highlighted on hover otherwise.
+fn grid_tile_frame(
+    vis_idx: usize,
+    selected: bool,
+    is_cursor: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    v_flex()
+        .id(("grid-tile", vis_idx))
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .p_2()
+        .gap_1p5()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius_lg)
+        .cursor_pointer()
+        .bg(if selected {
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+        } else {
+            p.card_bg()
+        })
+        .border_1()
+        .border_color(if selected || is_cursor {
+            solid(p.accent_primary)
+        } else {
+            p.border_cut()
+        })
+        .hover(move |s| {
+            if selected {
+                s
+            } else {
+                s.bg(p.card_hover_bg()).border_color(solid(p.border))
+            }
+        })
+}
+
+/// A thumbnail fitted in the folder box (square) or the file box.
+fn render_grid_thumbnail(
+    render_img: std::sync::Arc<gpui_kit::RenderImage>,
+    is_dir: bool,
+    dimensions: GridTileDimensions,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let (bw, bh) = if is_dir {
+        (dimensions.folder_box, dimensions.folder_box)
+    } else {
+        (dimensions.thumb_box_w, dimensions.thumb_box_h)
+    };
+    div()
+        .w(px(bw))
+        .h(px(bh))
+        .flex()
+        .items_center()
+        .justify_center()
+        .overflow_hidden()
+        .rounded(cx.theme().radius)
+        .child(img(render_img).size_full().object_fit(ObjectFit::Contain))
 }
 
 fn grid_icon_dimensions(tile_size: f32) -> GridIconDimensions {
