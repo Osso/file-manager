@@ -81,6 +81,7 @@ Other workspace shortcuts:
 | `Ctrl+B` / `Ctrl+H` | Toggle the sidebar / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
+| Bulk rename: `Alt+R` / `Alt+C` / `Alt+T` / `Enter` / `Escape` | Find as a regex or as text / match case or not / next casing rule / rename / close |
 | Grid view: `↑` `↓` / `PageUp` `PageDown` / `←` `→` | Move one row / 15 rows / one item (`Shift` extends; `Backspace` goes up, `Enter` opens) |
 | `Ctrl+Home` / `Ctrl+End` | Select the first / last item (`Shift` extends) |
 | `Ctrl+↑` `Ctrl+↓` (Grid: also `Ctrl+←` `Ctrl+→`) / `Ctrl+Space` | Move the cursor without changing the selection / select or unselect the item under the cursor (also in the file picker) |
