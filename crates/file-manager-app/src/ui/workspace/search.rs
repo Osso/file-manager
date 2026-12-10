@@ -251,10 +251,7 @@ impl Workspace {
     ) {
         let (parent, name) = parent_selecting(path);
         self.close_global_search(window, cx);
-        if let Some(tab) = self.active_tab_mut() {
-            tab.model.pane.pending_select_name = name;
-        }
-        self.navigate_pane(parent, window, cx);
+        self.navigate_pane_selecting(parent, name, window, cx);
     }
 
     pub fn toggle_calculate_folder_sizes(&mut self, cx: &mut Context<Self>) {

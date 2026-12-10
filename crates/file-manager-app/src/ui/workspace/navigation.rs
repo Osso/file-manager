@@ -126,10 +126,7 @@ impl Workspace {
             self.open_tab_with_selection(location, select, window, cx);
             return;
         }
-        if let Some(tab) = self.active_tab_mut() {
-            tab.model.pane.pending_select_name = select;
-        }
-        self.navigate_pane(location, window, cx);
+        self.navigate_pane_selecting(location, select, window, cx);
     }
 
     pub(super) fn restore_tabs_from_session(
@@ -206,19 +203,40 @@ impl Workspace {
     }
 
     pub fn navigate_pane(&mut self, target: Location, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate_pane_selecting(target, None, window, cx);
+    }
+
+    /// Shows `target` in the active pane and selects the entry called `select` in it: once it
+    /// is listed, or at once when the pane already shows `target`.
+    pub fn navigate_pane_selecting(
+        &mut self,
+        target: Location,
+        select: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.pending_collapse_selection = None;
+        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let tab_id = tab.model.id;
         let changed = tab.model.pane.navigate_to(target.clone());
+        if changed {
+            tab.model.pane.pending_select_name = select;
+        } else if let Some(idx) = select.and_then(|name| tab.model.pane.select_name(&name)) {
+            tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
+        }
         let ui = &mut tab.ui;
         ui.editing_address = false;
         let display = target.display_path();
         ui.address_input
             .update(cx, |s, cx| s.set_value(display, window, cx));
-        ui.filter_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
+        // The filter is cleared with the folder; the same folder keeps it (and its box).
+        if changed {
+            ui.filter_input
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        }
 
         if changed {
             self.reload_pane_by_id(tab_id, cx);

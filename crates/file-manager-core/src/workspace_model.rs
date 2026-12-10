@@ -222,6 +222,26 @@ pub struct PaneModel {
     pub pending_select_name: Option<String>,
 }
 
+/// The name `location` has in the listing of its parent: a folder, an archive file, or a folder
+/// inside an archive. Up and Back select it there.
+fn name_in_parent(location: &Location) -> Option<String> {
+    match location {
+        Location::Local(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
+        Location::Archive {
+            archive_path,
+            inner_path,
+        } if inner_path.is_empty() => archive_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned()),
+        Location::Archive { inner_path, .. } => inner_path
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .map(str::to_string),
+        _ => None,
+    }
+}
+
 impl PaneModel {
     pub fn new(location: Location, view_mode: ViewMode, show_hidden: bool) -> Self {
         Self {
@@ -258,6 +278,7 @@ impl PaneModel {
         self.loading = false;
         self.error = error;
         self.listing_note = None;
+        self.pending_select_name = None;
     }
 
     fn clear_entries_if_search_target(&mut self) {
@@ -284,6 +305,8 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
+        // A name to select belongs to the folder it was set for.
+        self.pending_select_name = None;
         self.clear_entries_if_search_target();
         true
     }
@@ -306,26 +329,7 @@ impl PaneModel {
         // If stepping back to the immediate parent folder, highlight the child folder we came from
         // so keyboard users can seamlessly press Down/Right into sibling folders.
         let child_name = if cur.parent().as_ref() == Some(&prev) {
-            match &cur {
-                Location::Local(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
-                Location::Archive {
-                    archive_path,
-                    inner_path,
-                } => {
-                    if inner_path.is_empty() {
-                        archive_path
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                    } else {
-                        inner_path
-                            .trim_end_matches('/')
-                            .rsplit('/')
-                            .next()
-                            .map(|s| s.to_string())
-                    }
-                }
-                _ => None,
-            }
+            name_in_parent(&cur)
         } else {
             None
         };
@@ -347,16 +351,14 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
+        self.pending_select_name = None;
         self.clear_entries_if_search_target();
         Some(next)
     }
 
     pub fn go_up(&mut self) -> Option<Location> {
         let parent = self.location.parent()?;
-        let previous_name = match &self.location {
-            Location::Local(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
-            _ => None,
-        };
+        let previous_name = name_in_parent(&self.location);
         if self.navigate_to(parent.clone()) {
             self.pending_select_name = previous_name;
             Some(parent)
@@ -379,16 +381,23 @@ impl PaneModel {
         self.error = None;
         self.rebuild_filter_keeping(saved);
 
-        if let Some(target_name) = self.pending_select_name.take()
-            && let Some(visible_idx) = self
-                .filtered_indices
-                .iter()
-                .position(|&idx| self.entries[idx].name == target_name)
-        {
-            self.selection.select_only(visible_idx);
+        if let Some(target_name) = self.pending_select_name.take() {
+            self.select_name(&target_name);
         }
         self.select_first_column_entry();
         self.recompute_selection_bytes();
+    }
+
+    /// Selects only the listed entry called `name`; returns its visible index, or `None` (and
+    /// changes nothing) when no listed entry has that name.
+    pub fn select_name(&mut self, name: &str) -> Option<usize> {
+        let visible_idx = self
+            .filtered_indices
+            .iter()
+            .position(|&idx| self.entries[idx].name == name)?;
+        self.selection.select_only(visible_idx);
+        self.recompute_selection_bytes();
+        Some(visible_idx)
     }
 
     /// Gives the columns preview a cursor when a new directory has entries but no selection.
@@ -962,6 +971,77 @@ mod tests {
                 "{mode:?}"
             );
         }
+    }
+
+    fn folders(parent: &Location, names: &[&str]) -> Vec<FileEntry> {
+        names
+            .iter()
+            .map(|name| FileEntry {
+                name: (*name).into(),
+                extension: String::new(),
+                location: parent.clone(),
+                size: None,
+                modified_secs: 0,
+                created_secs: 0,
+                flags: crate::entry::EntryFlags::IS_DIR,
+                kind: FileKind::Folder,
+                type_label: "Folder".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn go_up_inside_an_archive_selects_where_it_came_from() {
+        let archive = |inner: &str| Location::Archive {
+            archive_path: "/data/pack.zip".into(),
+            inner_path: inner.into(),
+        };
+        let mut pane = PaneModel::new(archive("docs/img"), ViewMode::Details, false);
+        assert_eq!(pane.go_up(), Some(archive("docs")));
+        pane.set_presorted_entries(folders(&archive("docs"), &["css", "img"]));
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "img");
+
+        // From the archive root, Up selects the archive file in its folder.
+        let mut pane = PaneModel::new(archive(""), ViewMode::Details, false);
+        let data = Location::local("/data");
+        assert_eq!(pane.go_up(), Some(data.clone()));
+        pane.set_presorted_entries(folders(&data, &["other.zip", "pack.zip"]));
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "pack.zip");
+    }
+
+    #[test]
+    fn a_name_to_select_does_not_outlive_its_folder() {
+        let parent = Location::local("/data/parent");
+        // Up sets a name; the load fails, then a later folder lists the same name.
+        let mut pane = PaneModel::new(
+            Location::local("/data/parent/beta"),
+            ViewMode::Details,
+            false,
+        );
+        pane.go_up();
+        pane.clear_listing(Some("Permission denied".into()));
+        pane.set_presorted_entries(folders(&parent, &["alpha", "beta"]));
+        assert!(pane.primary_selected_entry().is_none());
+
+        // Up, then on to another folder before the listing arrives.
+        let mut pane = PaneModel::new(
+            Location::local("/data/parent/beta"),
+            ViewMode::Details,
+            false,
+        );
+        pane.go_up();
+        pane.navigate_to(Location::local("/data/other"));
+        pane.set_presorted_entries(folders(&Location::local("/data/other"), &["beta"]));
+        assert!(pane.primary_selected_entry().is_none());
+
+        // Back to the parent sets "beta"; Forward into beta before that listing arrives.
+        let beta = Location::local("/data/parent/beta");
+        let mut pane = PaneModel::new(parent.clone(), ViewMode::Details, false);
+        pane.navigate_to(beta.clone());
+        pane.go_back();
+        pane.go_forward();
+        pane.set_presorted_entries(folders(&beta, &["beta"]));
+        assert!(pane.primary_selected_entry().is_none());
     }
 
     #[test]
