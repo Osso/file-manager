@@ -8,88 +8,97 @@ use crate::theme::count_noun;
 use gpui_kit::RenderImage;
 use gpui_kit::component::ActiveTheme as _;
 
+/// The line under the QuickLook title: the playing video's size and length, else what the
+/// preview shows (image size, PDF page, lines of code, folder counts), else the type.
 pub(super) fn preview_badge(
     entry: &FileEntry,
     payload: &PreviewPayload,
     active_video: Option<&VideoPlaybackState>,
     unit: SizeUnit,
 ) -> SharedString {
-    if let Some(video) = active_video.filter(|v| v.error.is_none()) {
-        if video.native_width > 0 && video.duration_secs > 0.0 {
-            format!(
-                "{}×{}  •  {}",
-                video.native_width,
-                video.native_height,
-                format_media_time(video.duration_secs)
-            )
-            .into()
-        } else if video.native_width > 0 {
-            format!("{}×{}", video.native_width, video.native_height).into()
-        } else {
-            format_entry_size(entry, unit)
-                .map(|size| format!("{}  •  {size}", entry.type_label))
-                .unwrap_or_else(|| entry.type_label.clone())
-                .into()
-        }
+    match active_video.filter(|v| v.error.is_none()) {
+        Some(video) => video_badge(video, entry, unit),
+        None => payload_badge(entry, payload, unit),
+    }
+}
+
+fn video_badge(video: &VideoPlaybackState, entry: &FileEntry, unit: SizeUnit) -> SharedString {
+    if video.native_width > 0 && video.duration_secs > 0.0 {
+        format!(
+            "{}×{}  •  {}",
+            video.native_width,
+            video.native_height,
+            format_media_time(video.duration_secs)
+        )
+        .into()
+    } else if video.native_width > 0 {
+        format!("{}×{}", video.native_width, video.native_height).into()
     } else {
-        match payload {
-            PreviewPayload::Image {
-                orig_width,
-                orig_height,
-                frame_count,
-                ..
-            } => {
-                let size_str = format_entry_size(entry, unit).unwrap_or_default();
-                if *frame_count > 1 {
-                    format!("{orig_width}×{orig_height}  •  Animated  •  {size_str}").into()
-                } else {
-                    format!("{orig_width}×{orig_height}  •  {size_str}").into()
-                }
+        format_entry_size(entry, unit)
+            .map(|size| format!("{}  •  {size}", entry.type_label))
+            .unwrap_or_else(|| entry.type_label.clone())
+            .into()
+    }
+}
+
+fn payload_badge(entry: &FileEntry, payload: &PreviewPayload, unit: SizeUnit) -> SharedString {
+    match payload {
+        PreviewPayload::Image {
+            orig_width,
+            orig_height,
+            frame_count,
+            ..
+        } => {
+            let size_str = format_entry_size(entry, unit).unwrap_or_default();
+            if *frame_count > 1 {
+                format!("{orig_width}×{orig_height}  •  Animated  •  {size_str}").into()
+            } else {
+                format!("{orig_width}×{orig_height}  •  {size_str}").into()
             }
-            PreviewPayload::Pdf {
-                page_index,
-                page_count,
-                ..
-            } => {
-                let page_num = page_index.saturating_add(1);
-                if *page_count <= 1 {
-                    "PDF  •  1 page".into()
-                } else {
-                    format!("PDF  •  Page {page_num} of {page_count}").into()
-                }
-            }
-            PreviewPayload::Code {
-                language,
-                lines,
-                truncated,
-            } => format!(
-                "{language}  •  {}{}",
-                count_noun(lines.len(), "line"),
-                if *truncated { "+" } else { "" }
-            )
-            .into(),
-            PreviewPayload::Markdown { truncated, .. } => {
-                if *truncated {
-                    "Markdown (truncated)".into()
-                } else {
-                    "Markdown".into()
-                }
-            }
-            PreviewPayload::FolderSummary {
-                total_items,
-                folders,
-                files,
-                ..
-            } => format!(
-                "{} ({}, {})",
-                count_noun(*total_items, "item"),
-                count_noun(*folders, "folder"),
-                count_noun(*files, "file")
-            )
-            .into(),
-            PreviewPayload::ShellThumbnail { subtitle, .. } => subtitle.clone().into(),
-            _ => entry.type_label.clone().into(),
         }
+        PreviewPayload::Pdf {
+            page_index,
+            page_count,
+            ..
+        } => {
+            let page_num = page_index.saturating_add(1);
+            if *page_count <= 1 {
+                "PDF  •  1 page".into()
+            } else {
+                format!("PDF  •  Page {page_num} of {page_count}").into()
+            }
+        }
+        PreviewPayload::Code {
+            language,
+            lines,
+            truncated,
+        } => format!(
+            "{language}  •  {}{}",
+            count_noun(lines.len(), "line"),
+            if *truncated { "+" } else { "" }
+        )
+        .into(),
+        PreviewPayload::Markdown { truncated, .. } => {
+            if *truncated {
+                "Markdown (truncated)".into()
+            } else {
+                "Markdown".into()
+            }
+        }
+        PreviewPayload::FolderSummary {
+            total_items,
+            folders,
+            files,
+            ..
+        } => format!(
+            "{} ({}, {})",
+            count_noun(*total_items, "item"),
+            count_noun(*folders, "folder"),
+            count_noun(*files, "file")
+        )
+        .into(),
+        PreviewPayload::ShellThumbnail { subtitle, .. } => subtitle.clone().into(),
+        _ => entry.type_label.clone().into(),
     }
 }
 
