@@ -163,12 +163,11 @@ pub fn spawn_transfer_job(
     let job_id = Uuid::new_v4();
     let control = Arc::new(TransferControl::new());
     let control_bg = control.clone();
-    let title = transfer_title(kind, &sources);
     let initial = TransferSnapshot {
         job_id,
         kind,
-        title: title.clone(),
-        target_dir: dest_dir.clone(),
+        title: transfer_title(kind, &sources),
+        target_dir: dest_dir,
         status: TransferStatus::Queued,
         files_done: 0,
         files_total: sources.len() as u64,
@@ -177,12 +176,10 @@ pub fn spawn_transfer_job(
         speed_bytes_per_sec: 0.0,
         current_item: String::new(),
     };
-
+    let queued = initial.clone();
     std::thread::Builder::new()
         .name(format!("file-manager-xfer-{}", &job_id.to_string()[..8]))
-        .spawn(move || {
-            run_transfer_worker(job_id, kind, title, sources, dest_dir, control_bg, event_tx);
-        })
+        .spawn(move || run_transfer_worker(queued, sources, control_bg, event_tx))
         .expect("failed to spawn transfer worker thread");
 
     (initial, control)
@@ -222,6 +219,54 @@ struct WorkerState {
 }
 
 impl WorkerState {
+    /// The state of the job `queued` describes, before it copies or moves any of `sources`.
+    fn new(
+        queued: TransferSnapshot,
+        sources: &[PathBuf],
+        control: Arc<TransferControl>,
+        tx: UnboundedSender<TransferEvent>,
+    ) -> Self {
+        let (total_files, total_bytes) = estimate_totals(sources);
+        Self {
+            job_id: queued.job_id,
+            kind: queued.kind,
+            title: queued.title,
+            target_dir: queued.target_dir,
+            control,
+            tx,
+            files_done: 0,
+            files_total: total_files.max(sources.len() as u64),
+            bytes_done: 0,
+            bytes_total: total_bytes,
+            ema_speed: 0.0,
+            last_emit: Instant::now(),
+            last_bytes: 0,
+            current_item: String::new(),
+            sticky_conflict: None,
+            left_out: LeftOut::default(),
+        }
+    }
+
+    /// Sends the job's last snapshot, with the status `result` gives, and `undo_action`.
+    fn finish(mut self, result: Result<(), WorkerStop>, undo_action: Option<UndoAction>) {
+        let status = match result {
+            Ok(()) => TransferStatus::Completed,
+            Err(WorkerStop::Cancelled) => TransferStatus::Cancelled,
+            Err(WorkerStop::Failed(err)) => TransferStatus::Failed(err),
+        };
+        self.ema_speed = 0.0;
+        if status == TransferStatus::Completed {
+            // The totals are an estimate taken before the job; a finished job did all of it.
+            self.files_done = self.files_total;
+            self.bytes_done = self.bytes_total;
+        }
+        let _ = self.tx.unbounded_send(TransferEvent::Finished {
+            snapshot: self.snapshot(status),
+            undo_action,
+            left_out: self.left_out,
+        });
+    }
+
     /// Leaves `src` where it is because `dst` is a folder and `src` is not, or the other way
     /// round.
     fn leave_type_clash(&mut self, src: &Path, dst: &Path) {
@@ -347,59 +392,19 @@ fn futures_executor_block_on_oneshot(
 }
 
 fn run_transfer_worker(
-    job_id: Uuid,
-    kind: TransferKind,
-    title: String,
+    queued: TransferSnapshot,
     sources: Vec<PathBuf>,
-    dest_dir: PathBuf,
     control: Arc<TransferControl>,
     tx: UnboundedSender<TransferEvent>,
 ) {
     let sources = without_nested_sources(sources);
-    let (total_files, total_bytes) = estimate_totals(&sources);
-    let mut state = WorkerState {
-        job_id,
-        kind,
-        title,
-        target_dir: dest_dir.clone(),
-        control,
-        tx: tx.clone(),
-        files_done: 0,
-        files_total: total_files.max(sources.len() as u64),
-        bytes_done: 0,
-        bytes_total: total_bytes,
-        ema_speed: 0.0,
-        last_emit: Instant::now(),
-        last_bytes: 0,
-        current_item: String::new(),
-        sticky_conflict: None,
-        left_out: LeftOut::default(),
-    };
-
+    let (kind, dest_dir) = (queued.kind, queued.target_dir.clone());
+    let mut state = WorkerState::new(queued, &sources, control, tx);
     state.emit_progress(TransferStatus::Running, true);
-
     let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
     let result = transfer_sources(&mut state, &sources, &dest_dir, &mut done);
-    let status = match result {
-        Ok(()) => TransferStatus::Completed,
-        Err(WorkerStop::Cancelled) => TransferStatus::Cancelled,
-        Err(WorkerStop::Failed(err)) => TransferStatus::Failed(err),
-    };
     // A cancelled or failed job can still undo the items it finished.
-    let undo_action = undo_for_transfer(kind, done);
-
-    state.ema_speed = 0.0;
-    if status == TransferStatus::Completed {
-        // The totals are an estimate taken before the job; a finished job did all of it.
-        state.files_done = state.files_total;
-        state.bytes_done = state.bytes_total;
-    }
-    let final_snap = state.snapshot(status);
-    let _ = tx.unbounded_send(TransferEvent::Finished {
-        snapshot: final_snap,
-        undo_action,
-        left_out: state.left_out,
-    });
+    state.finish(result, undo_for_transfer(kind, done));
 }
 
 /// `sources` without repeats and without any path inside another source (a search listing can
