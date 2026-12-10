@@ -169,6 +169,16 @@ fn render_body(ws: &mut Workspace, cx: &mut Context<Workspace>) -> gpui_kit::Any
 
 /// Workspace-wide keyboard actions (tabs, navigation, clipboard, file operations, overlays).
 fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    let el = bind_tab_and_navigation_actions(el, cx);
+    let el = bind_overlay_actions(el, cx);
+    bind_item_actions(el, cx)
+}
+
+/// Tabs, back/forward/up, the address bar and refresh.
+fn bind_tab_and_navigation_actions(
+    el: Stateful<Div>,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
     el.on_action(unblocked::<NewTab>(cx, |this, window, cx| {
         this.open_new_tab(Location::home(), window, cx);
     }))
@@ -202,11 +212,15 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
         this.refresh_pane(cx)
     }))
-    .on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
+}
+
+/// Favorites, global search, the palette, bulk rename, settings, Escape and Quit.
+fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    el.on_action(cx.listener(|this, _: &OpenFavorites, window, cx| {
         this.open_favorites(window, cx);
     }))
     .on_action(cx.listener(|this, _: &OpenGlobalSearch, window, cx| {
-        if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
+        if this.blocks_overlay_toggle() {
             return;
         }
         if this.global_search.is_some() {
@@ -216,7 +230,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
         }
     }))
     .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
-        if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
+        if this.blocks_overlay_toggle() {
             return;
         }
         if this.command_palette.is_some() {
@@ -226,7 +240,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
         }
     }))
     .on_action(cx.listener(|this, _: &OpenBulkRename, window, cx| {
-        if this.active_modal.is_some() || !this.conflict_queue.is_empty() {
+        if this.blocks_overlay_toggle() {
             return;
         }
         if this.bulk_rename.is_some() {
@@ -235,7 +249,21 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.open_bulk_rename_for_pane(window, cx);
         }
     }))
-    .on_action(unblocked::<ToggleSidebar>(cx, |this, _, cx| {
+    .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+        this.open_settings_modal(cx);
+    }))
+    .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
+        this.cancel_or_dismiss(window, cx);
+    }))
+    .on_action(cx.listener(|this, _: &Quit, window, cx| {
+        this.request_app_quit(Some(window), cx);
+    }))
+}
+
+/// Actions on the listed items and the view: sidebar and hidden files, select all, the
+/// clipboard, undo, new folder, rename, Open With and delete.
+fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    el.on_action(unblocked::<ToggleSidebar>(cx, |this, _, cx| {
         this.toggle_sidebar(cx)
     }))
     .on_action(unblocked::<ToggleHiddenFiles>(cx, |this, _, cx| {
@@ -295,36 +323,40 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
         }
     }))
     .on_action(on_listed_items::<DeleteToTrash>(cx, |this, _, cx| {
-        if this.is_trash_active() {
-            this.purge_trash_cursor_item();
-        } else if this.is_disk_analyzer_active() {
-            if let Some(nid) = this.disk_analyzer.selected_node {
-                this.prompt_trash_disk_node(nid, cx);
-            }
-        } else {
-            this.trash_selected(cx);
-        }
+        this.delete_selected(false, cx)
     }))
     .on_action(on_listed_items::<DeletePermanent>(cx, |this, _, cx| {
-        if this.is_trash_active() {
-            this.purge_trash_cursor_item();
-        } else if this.is_disk_analyzer_active() {
-            if let Some(nid) = this.disk_analyzer.selected_node {
-                this.prompt_permanent_delete_disk_node(nid, cx);
+        this.delete_selected(true, cx)
+    }))
+}
+
+impl Workspace {
+    /// A dialog or a pending name clash keeps global search, the palette and bulk rename
+    /// from opening or closing.
+    fn blocks_overlay_toggle(&self) -> bool {
+        self.active_modal.is_some() || !self.conflict_queue.is_empty()
+    }
+
+    /// Delete / Shift+Delete (`permanent`): in the Trash, deletes the highlighted item; in the
+    /// disk analyzer, asks about the selected node; elsewhere trashes the selection or asks
+    /// before deleting it permanently.
+    fn delete_selected(&mut self, permanent: bool, cx: &mut Context<Self>) {
+        if self.is_trash_active() {
+            self.purge_trash_cursor_item();
+        } else if self.is_disk_analyzer_active() {
+            if let Some(nid) = self.disk_analyzer.selected_node {
+                if permanent {
+                    self.prompt_permanent_delete_disk_node(nid, cx);
+                } else {
+                    self.prompt_trash_disk_node(nid, cx);
+                }
             }
+        } else if permanent {
+            self.prompt_permanent_delete(cx);
         } else {
-            this.prompt_permanent_delete(cx);
+            self.trash_selected(cx);
         }
-    }))
-    .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-        this.open_settings_modal(cx);
-    }))
-    .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
-        this.cancel_or_dismiss(window, cx);
-    }))
-    .on_action(cx.listener(|this, _: &Quit, window, cx| {
-        this.request_app_quit(Some(window), cx);
-    }))
+    }
 }
 
 /// Listener for action `A` that runs `handler` unless a modal currently blocks the workspace.
