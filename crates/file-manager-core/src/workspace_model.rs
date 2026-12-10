@@ -130,8 +130,8 @@ pub struct PaneModel {
     /// matches  •  3 folders could not be read").
     pub listing_note: Option<String>,
     pub load_generation: u64,
-    /// Optional filename to select automatically once the current directory load finishes.
-    pub pending_select_name: Option<String>,
+    /// Names to select once the current folder load finishes, the cursor on the first listed.
+    pub pending_select_names: Vec<String>,
 }
 
 /// The name `location` has in the listing of its parent: a folder, an archive file, or a folder
@@ -175,7 +175,7 @@ impl PaneModel {
             error: None,
             listing_note: None,
             load_generation: 0,
-            pending_select_name: None,
+            pending_select_names: Vec::new(),
         }
     }
 
@@ -190,7 +190,7 @@ impl PaneModel {
         self.loading = false;
         self.error = error;
         self.listing_note = None;
-        self.pending_select_name = None;
+        self.pending_select_names.clear();
     }
 
     fn clear_entries_if_search_target(&mut self) {
@@ -218,7 +218,7 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.error = None;
         // A name to select belongs to the folder it was set for.
-        self.pending_select_name = None;
+        self.pending_select_names.clear();
         self.clear_entries_if_search_target();
         true
     }
@@ -250,7 +250,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.pending_select_name = child_name;
+        self.pending_select_names = child_name.into_iter().collect();
         self.clear_entries_if_search_target();
         Some(prev)
     }
@@ -263,7 +263,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.pending_select_name = None;
+        self.pending_select_names.clear();
         self.clear_entries_if_search_target();
         Some(next)
     }
@@ -272,7 +272,7 @@ impl PaneModel {
         let parent = self.location.parent()?;
         let previous_name = name_in_parent(&self.location);
         if self.navigate_to(parent.clone()) {
-            self.pending_select_name = previous_name;
+            self.pending_select_names = previous_name.into_iter().collect();
             Some(parent)
         } else {
             None
@@ -295,25 +295,30 @@ impl PaneModel {
 
         // A new or renamed item that is not listed (hidden, or the filter leaves it out) leaves
         // nothing selected: no other item stands in for it.
-        if let Some(target_name) = self.pending_select_name.take()
-            && self.select_name(&target_name).is_none()
-        {
+        let names = std::mem::take(&mut self.pending_select_names);
+        if !names.is_empty() && self.select_names(&names).is_none() {
             self.selection.clear();
             self.select_first_column_entry();
             self.recompute_selection_bytes();
         }
     }
 
-    /// Selects only the listed entry called `name`; returns its visible index, or `None` (and
-    /// changes nothing) when no listed entry has that name.
-    pub fn select_name(&mut self, name: &str) -> Option<usize> {
-        let visible_idx = self
+    /// Selects only the listed entries with one of `names`, the cursor on the first; returns
+    /// its visible index, or `None` (and changes nothing) when none of them is listed.
+    pub fn select_names(&mut self, names: &[String]) -> Option<usize> {
+        let wanted: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let listed: BTreeSet<usize> = self
             .filtered_indices
             .iter()
-            .position(|&idx| self.entries[idx].name == name)?;
-        self.selection.select_only(visible_idx);
+            .enumerate()
+            .filter(|&(_, &idx)| wanted.contains(self.entries[idx].name.as_str()))
+            .map(|(visible_idx, _)| visible_idx)
+            .collect();
+        let first = *listed.first()?;
+        self.selection.select_only(first);
+        self.selection.selected = listed;
         self.recompute_selection_bytes();
-        Some(visible_idx)
+        Some(first)
     }
 
     /// Gives the columns preview a cursor when the listed folder has entries but no selection

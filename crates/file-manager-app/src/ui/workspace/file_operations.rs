@@ -226,7 +226,7 @@ impl Workspace {
         self.undo_history.push(undo_action);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
         if let Some(tab) = self.active_tab_mut() {
-            tab.model.pane.pending_select_name = name;
+            tab.model.pane.pending_select_names = name.into_iter().collect();
         }
         self.refresh_pane(cx);
         if let Some(msg) = success_toast {

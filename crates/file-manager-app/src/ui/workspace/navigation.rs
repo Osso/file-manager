@@ -101,7 +101,7 @@ impl Workspace {
             self.settings.show_hidden_files,
         );
         model.pane.group_by = self.settings.default_group_by;
-        model.pane.pending_select_name = pending_select;
+        model.pane.pending_select_names = pending_select.into_iter().collect();
         let tab_id = model.id;
         let ui = self.create_pane_ui(tab_id, &location, window, cx);
         self.tabs.push(TabUiState { model, ui });
@@ -222,12 +222,12 @@ impl Workspace {
         let tab_id = tab.model.id;
         let changed = tab.model.pane.navigate_to(target.clone());
         if changed {
-            tab.model.pane.pending_select_name = select;
+            tab.model.pane.pending_select_names = select.into_iter().collect();
         } else if let Some(name) = select {
-            match tab.model.pane.select_name(&name) {
+            match tab.model.pane.select_names(std::slice::from_ref(&name)) {
                 Some(idx) => tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center),
                 // Still listing this folder: select it when the listing arrives.
-                None if tab.model.pane.loading => tab.model.pane.pending_select_name = Some(name),
+                None if tab.model.pane.loading => tab.model.pane.pending_select_names = vec![name],
                 None => {}
             }
         }

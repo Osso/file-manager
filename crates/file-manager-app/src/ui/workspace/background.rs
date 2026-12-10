@@ -620,7 +620,7 @@ fn show_listed_entries(
     grid_cols: usize,
 ) {
     let pane = &mut tab.model.pane;
-    let had_pending = pane.pending_select_name.is_some();
+    let had_pending = !pane.pending_select_names.is_empty();
     if presorted {
         pane.set_presorted_entries(entries);
     } else {

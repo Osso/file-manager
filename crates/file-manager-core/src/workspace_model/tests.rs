@@ -98,7 +98,7 @@ fn an_unlisted_item_to_select_leaves_nothing_selected() {
     pane.selection.select_only(1);
 
     // `b` renamed to `.b` with hidden files off.
-    pane.pending_select_name = Some(".b".into());
+    pane.pending_select_names = vec![".b".into()];
     let mut hidden = file(".b");
     hidden.flags.insert(crate::entry::EntryFlags::IS_HIDDEN);
     pane.set_entries(vec![file("a"), hidden, file("c")]);
@@ -110,12 +110,12 @@ fn an_unlisted_item_to_select_leaves_nothing_selected() {
     pane.selection.select_only(0);
     pane.quick_filter = "c".into();
     pane.rebuild_filter();
-    pane.pending_select_name = Some("new".into());
+    pane.pending_select_names = vec!["new".into()];
     pane.set_entries(["a", "c", "new"].map(file).to_vec());
     assert!(selected_names(&pane).is_empty());
 
     // A listed one is selected.
-    pane.pending_select_name = Some("c".into());
+    pane.pending_select_names = vec!["c".into()];
     pane.set_entries(["a", "c", "new"].map(file).to_vec());
     assert_eq!(selected_names(&pane), ["c"]);
 }
