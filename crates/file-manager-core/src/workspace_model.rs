@@ -54,32 +54,42 @@ pub fn entry_group_bucket(
 ) -> (u8, &'static str) {
     match group_by {
         GroupBy::None => (0, ""),
-        GroupBy::Type => match entry.kind {
-            FileKind::Folder => (0, "Folders"),
-            FileKind::Image => (1, "Images"),
-            FileKind::Video => (2, "Videos"),
-            FileKind::Audio => (3, "Audio"),
-            FileKind::Code => (4, "Code"),
-            FileKind::Document => (5, "Documents"),
-            FileKind::Archive => (6, "Archives"),
-            FileKind::Executable => (7, "Executables"),
-            FileKind::Symlink => (8, "Links"),
-            FileKind::Other => (9, "Files"),
-        },
+        GroupBy::Type => type_group(entry.kind),
         GroupBy::DateModified => {
             let days_ago = Local
                 .timestamp_opt(entry.modified_secs, 0)
                 .single()
                 .map_or(i64::MAX, |t| (today - t.date_naive()).num_days());
-            match days_ago {
-                ..=0 => (0, "Today"),
-                1 => (1, "Yesterday"),
-                2..=6 => (2, "This Week"),
-                7..=29 => (3, "This Month"),
-                30..=364 => (4, "This Year"),
-                _ => (5, "Earlier"),
-            }
+            date_group(days_ago)
         }
+    }
+}
+
+/// The Group by Type bucket of `kind`.
+fn type_group(kind: FileKind) -> (u8, &'static str) {
+    match kind {
+        FileKind::Folder => (0, "Folders"),
+        FileKind::Image => (1, "Images"),
+        FileKind::Video => (2, "Videos"),
+        FileKind::Audio => (3, "Audio"),
+        FileKind::Code => (4, "Code"),
+        FileKind::Document => (5, "Documents"),
+        FileKind::Archive => (6, "Archives"),
+        FileKind::Executable => (7, "Executables"),
+        FileKind::Symlink => (8, "Links"),
+        FileKind::Other => (9, "Files"),
+    }
+}
+
+/// The Group by Date Modified bucket of a file changed `days_ago` calendar days back.
+fn date_group(days_ago: i64) -> (u8, &'static str) {
+    match days_ago {
+        ..=0 => (0, "Today"),
+        1 => (1, "Yesterday"),
+        2..=6 => (2, "This Week"),
+        7..=29 => (3, "This Month"),
+        30..=364 => (4, "This Year"),
+        _ => (5, "Earlier"),
     }
 }
 
