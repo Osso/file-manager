@@ -275,7 +275,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.open_new_folder_prompt(dir, window, cx);
         }
     }))
-    .on_action(on_items::<RenameSelected>(cx, |this, window, cx| {
+    .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
         let info = this.active_tab().and_then(|t| {
             let entry = t.model.pane.primary_selected_entry()?;
             Some((entry.location.clone(), entry.name.clone()))
@@ -338,7 +338,7 @@ fn unblocked<A: gpui_kit::Action>(
     })
 }
 
-/// Listener for an action on the listed items (select all, copy, paste, undo, delete, rename):
+/// Listener for an action on the listed items (select all, copy, paste, undo, delete):
 /// like [`unblocked`], and only while the list has the focus. In a text field the field handles
 /// these keys; one it passes on (Ctrl+C with no text selected, Ctrl+Z with nothing to undo)
 /// must not copy files or undo a file operation.
