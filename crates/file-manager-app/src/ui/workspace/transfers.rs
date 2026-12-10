@@ -540,3 +540,175 @@ pub(super) fn path_lines(paths: &[PathBuf]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// Results of background work.
+impl Workspace {
+    pub(super) fn apply_transfer_event(
+        &mut self,
+        xfer_ev: TransferEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match xfer_ev {
+            TransferEvent::Progress(snap) => {
+                if let Some(job) = self
+                    .transfers
+                    .iter_mut()
+                    .find(|j| j.snapshot.job_id == snap.job_id)
+                {
+                    job.snapshot = snap;
+                    cx.notify();
+                }
+            }
+            TransferEvent::Conflict(prompt) => {
+                self.conflict_apply_to_all = false;
+                if self.conflict_queue.is_empty() {
+                    self.conflict_shown_at = Instant::now();
+                }
+                self.conflict_queue.push_back(prompt);
+                // Its O / S / K / A keys go to the workspace, wherever focus was (a filter or
+                // address field) when the question came.
+                self.focus_handle.focus(window, cx);
+                cx.notify();
+            }
+            TransferEvent::Finished {
+                snapshot,
+                undo_action,
+                left_out,
+            } => self.finish_transfer(snapshot, undo_action, &left_out, window, cx),
+        }
+    }
+
+    fn finish_transfer(
+        &mut self,
+        snapshot: TransferSnapshot,
+        undo_action: Option<UndoAction>,
+        left_out: &LeftOut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let job_id = snapshot.job_id;
+        let target_dir = snapshot.target_dir.clone();
+        let status = snapshot.status.clone();
+        let kind = snapshot.kind;
+        let auto_dismiss = matches!(
+            status,
+            TransferStatus::Completed | TransferStatus::Cancelled
+        );
+        let mut job_sources: Vec<PathBuf> = Vec::new();
+        if let Some(job) = self
+            .transfers
+            .iter_mut()
+            .find(|j| j.snapshot.job_id == job_id)
+        {
+            job.snapshot = snapshot;
+            job_sources = job.sources.clone();
+        }
+        if let Some(undo) = undo_action {
+            self.undo_history.push(undo);
+        }
+        if kind == TransferKind::Move {
+            // Only what actually moved stops being drawn as cut (the system clipboard was emptied
+            // at paste); an unrelated drag-and-drop move leaves the cut marks alone.
+            self.cut_paths
+                .retain(|path| path.symlink_metadata().is_ok());
+        }
+        for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
+            self.refresh_panes_showing(dir, cx);
+        }
+        self.toast_transfer_outcome(status, left_out, cx);
+        if auto_dismiss {
+            self.dismiss_transfer_later(job_id, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// One toast shows at a time: a failure also names what was left out before it.
+    fn toast_transfer_outcome(
+        &mut self,
+        status: TransferStatus,
+        left_out: &LeftOut,
+        cx: &mut Context<Self>,
+    ) {
+        let left_out_note = left_out_messages(left_out).join(". ");
+        if let TransferStatus::Failed(err) = status {
+            let message = if left_out_note.is_empty() {
+                err
+            } else {
+                format!("{err}. {left_out_note}")
+            };
+            self.show_toast(message, ToastKind::Error, cx);
+        } else if !left_out_note.is_empty() {
+            self.show_toast(left_out_note, ToastKind::Info, cx);
+        }
+    }
+
+    /// Removes the finished job `job_id` from the transfers panel after 3 s.
+    fn dismiss_transfer_later(
+        &mut self,
+        job_id: Uuid,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |weak, cx| {
+            smol_sleep(Duration::from_secs(3)).await;
+            let _ = weak.update_in(cx, |this, _window, cx| {
+                this.drop_transfers(|j| j.snapshot.job_id != job_id, cx);
+            });
+        })
+        .detach();
+    }
+}
+
+/// Names what a transfer left where it was (at most three items of each kind by name).
+fn left_out_messages(left_out: &LeftOut) -> Vec<String> {
+    let named = |paths: &[PathBuf]| {
+        const NAMED: usize = 3;
+        let mut names: Vec<String> = paths
+            .iter()
+            .take(NAMED)
+            .map(|path| format!("\"{}\"", path.display()))
+            .collect();
+        if paths.len() > NAMED {
+            names.push(format!("and {} more", paths.len() - NAMED));
+        }
+        names.join(", ")
+    };
+    let mut messages = Vec::new();
+    if !left_out.special.is_empty() {
+        messages.push(format!(
+            "Left out {} (sockets, FIFOs and devices are not copied): {}",
+            crate::theme::count_noun(left_out.special.len(), "special file"),
+            named(&left_out.special)
+        ));
+    }
+    if !left_out.type_clashes.is_empty() {
+        messages.push(format!(
+            "Not replaced, because a folder and a file have the same name: {}",
+            named(&left_out.type_clashes)
+        ));
+    }
+    if !left_out.missing.is_empty() {
+        messages.push(format!(
+            "Not found (moved or deleted since they were chosen): {}",
+            named(&left_out.missing)
+        ));
+    }
+    messages
+}
+
+/// The folders a transfer changed: the target, its parent, and each source's parent, each once.
+fn dirs_touched_by_transfer(target_dir: &Path, sources: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = vec![target_dir.to_path_buf()];
+    if let Some(parent) = target_dir.parent() {
+        dirs.push(parent.to_path_buf());
+    }
+    for src in sources {
+        if let Some(src_parent) = src.parent()
+            && !dirs.iter().any(|d| d == src_parent)
+        {
+            dirs.push(src_parent.to_path_buf());
+        }
+    }
+    dirs
+}
