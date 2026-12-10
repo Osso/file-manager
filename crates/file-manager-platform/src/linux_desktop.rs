@@ -869,66 +869,92 @@ fn xdg_dirs(home: Option<PathBuf>, var: &str, default: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// What the `mimeapps.list` files say about one MIME type.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct MimePreferences {
-    /// Defaults first, then added associations, each in file precedence order.
-    preferred: Vec<String>,
-    /// A removed `.desktop` ID, and the first application folder (an index into the folders the
-    /// files belong to) whose desktop files lose the association: the file's own and later.
-    removed: Vec<(String, usize)>,
+/// One `mimeapps.list` file in lookup order.
+#[derive(Debug, PartialEq, Eq)]
+struct MimeappsFile {
+    path: PathBuf,
+    /// The application folder the file belongs to (an index into them; 0 for config
+    /// folders). Its added and removed associations apply to desktop files found in this
+    /// folder or a later one.
+    level: usize,
+    /// A `<desktop>-mimeapps.list`: only its defaults count.
+    desktop_specific: bool,
 }
 
-impl MimePreferences {
-    /// Whether the app with `id`, found in application folder `level`, lost the association.
-    fn is_removed(&self, id: &str, level: usize) -> bool {
-        self.removed
-            .iter()
-            .any(|(removed, from)| removed == id && level >= *from)
-    }
+/// What one `mimeapps.list` file says about the MIME type being opened.
+struct MimeappsList {
+    level: usize,
+    found: MimeAssociations,
 }
 
-/// Reads `files` (highest precedence first; each with the index of the application folder it
-/// belongs to, 0 for config folders). A removal hides the association in its own file and
-/// every file after it.
-fn mime_preferences(files: &[(PathBuf, usize)], mime: &str) -> MimePreferences {
-    let mut defaults: Vec<String> = Vec::new();
-    let mut added: Vec<String> = Vec::new();
-    let mut removed: Vec<(String, usize)> = Vec::new();
-    for (file, level) in files {
-        let Ok(raw) = std::fs::read_to_string(file) else {
-            continue;
-        };
-        let found = parse_mimeapps(&raw, mime);
-        removed.extend(found.removed.into_iter().map(|id| (id, *level)));
-        for (ids, list) in [(found.defaults, &mut defaults), (found.added, &mut added)] {
-            for id in ids {
-                if !removed.iter().any(|(r, _)| *r == id) && !list.contains(&id) {
-                    list.push(id);
-                }
+/// Reads `files` for `mime`. A missing or unreadable file counts as empty, as the spec says;
+/// a desktop-specific file keeps only its defaults.
+fn read_mimeapps(files: &[MimeappsFile], mime: &str) -> Vec<MimeappsList> {
+    files
+        .iter()
+        .filter_map(|file| {
+            let raw = std::fs::read_to_string(&file.path).ok()?;
+            let mut found = parse_mimeapps(&raw, mime);
+            if file.desktop_specific {
+                found.added.clear();
+                found.removed.clear();
             }
-        }
-    }
-    for id in added {
-        if !defaults.contains(&id) {
-            defaults.push(id);
-        }
-    }
-    MimePreferences {
-        preferred: defaults,
-        removed,
+            Some(MimeappsList {
+                level: file.level,
+                found,
+            })
+        })
+        .collect()
+}
+
+/// Where the app `id`, found in application folder `level`, comes in the Open With list:
+/// defaults first (by file, then by place in the list), then added associations, then apps
+/// whose desktop file lists the type, then those that list its family (`text/*`), then the
+/// rest. Added and removed associations count only from files of the app's folder or an
+/// earlier one, and the first such file that names the app decides; a removed app goes with
+/// the rest. A default counts whether or not the app lists the type, unless it was removed.
+fn handler_rank(
+    lists: &[MimeappsList],
+    id: &str,
+    level: usize,
+    lists_type: bool,
+    lists_family: bool,
+) -> (u8, usize, usize) {
+    let listed = lists
+        .iter()
+        .enumerate()
+        .filter(|(_, list)| list.level <= level)
+        .find_map(|(file, list)| {
+            if let Some(pos) = list.found.added.iter().position(|a| a == id) {
+                Some(Some((file, pos)))
+            } else {
+                list.found.removed.iter().any(|r| r == id).then_some(None)
+            }
+        });
+    let default = || {
+        lists.iter().enumerate().find_map(|(file, list)| {
+            let pos = list.found.defaults.iter().position(|d| d == id)?;
+            Some((file, pos))
+        })
+    };
+    match listed {
+        Some(None) => (4, 0, 0),
+        _ if let Some((file, pos)) = default() => (0, file, pos),
+        Some(Some((file, pos))) => (1, file, pos),
+        None if lists_type => (2, 0, 0),
+        None if lists_family => (3, 0, 0),
+        None => (4, 0, 0),
     }
 }
 
 /// The `mimeapps.list` files in spec lookup order: in each config folder, then each application
 /// folder, `<desktop>-mimeapps.list` for every desktop in `current_desktop` (the
-/// `$XDG_CURRENT_DESKTOP` list), then `mimeapps.list`. Each comes with its application folder
-/// index (0 for config folders).
+/// `$XDG_CURRENT_DESKTOP` list), then `mimeapps.list`.
 fn mimeapps_files(
     config_dirs: &[PathBuf],
     app_dirs: &[PathBuf],
     current_desktop: &str,
-) -> Vec<(PathBuf, usize)> {
+) -> Vec<MimeappsFile> {
     let desktops: Vec<String> = current_desktop
         .split(':')
         .filter(|d| !d.is_empty())
@@ -939,11 +965,16 @@ fn mimeapps_files(
         .map(|dir| (dir, 0))
         .chain(app_dirs.iter().enumerate().map(|(level, dir)| (dir, level)));
     dirs.flat_map(|(dir, level)| {
-        desktops
-            .iter()
-            .map(String::as_str)
-            .chain(["mimeapps.list"])
-            .map(move |name| (dir.join(name), level))
+        let specific = desktops.iter().map(move |name| MimeappsFile {
+            path: dir.join(name),
+            level,
+            desktop_specific: true,
+        });
+        specific.chain([MimeappsFile {
+            path: dir.join("mimeapps.list"),
+            level,
+            desktop_specific: false,
+        }])
     })
     .collect()
 }
@@ -964,7 +995,7 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     );
     let app_dirs: Vec<PathBuf> = data_dirs.iter().map(|d| d.join("applications")).collect();
     let current_desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let prefs = mime_preferences(
+    let lists = read_mimeapps(
         &mimeapps_files(&config_dirs, &app_dirs, &current_desktop),
         mime,
     );
@@ -1008,20 +1039,11 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
 
     let mut apps: Vec<(usize, DesktopAppEntry)> = by_id.into_values().collect();
     apps.sort_by_cached_key(|(level, app)| {
-        if let Some(pos) = prefs.preferred.iter().position(|id| id == &app.desktop_id) {
-            (0u8, pos, app.name.to_ascii_lowercase())
-        } else if prefs.is_removed(&app.desktop_id, *level) {
-            // Removed for this type: listed with all the other apps, not as a handler.
-            (3u8, 0, app.name.to_ascii_lowercase())
-        } else if app.mime_types.iter().any(|m| m == mime) {
-            (1u8, 0, app.name.to_ascii_lowercase())
-        } else if app.mime_types.iter().any(|m| m == &wildcard_mime)
-            || (mime == "text/plain" && app.mime_types.iter().any(|m| m.starts_with("text/")))
-        {
-            (2u8, 0, app.name.to_ascii_lowercase())
-        } else {
-            (3u8, 0, app.name.to_ascii_lowercase())
-        }
+        let lists_type = app.mime_types.iter().any(|m| m == mime);
+        let lists_family = app.mime_types.iter().any(|m| m == &wildcard_mime)
+            || (mime == "text/plain" && app.mime_types.iter().any(|m| m.starts_with("text/")));
+        let rank = handler_rank(&lists, &app.desktop_id, *level, lists_type, lists_family);
+        (rank, app.name.to_ascii_lowercase())
     });
     apps.into_iter().take(40).map(|(_, app)| app).collect()
 }
@@ -1116,31 +1138,87 @@ MimeType=text/plain;text/x-rust;application/json;
     }
 
     #[test]
-    fn defaults_come_before_added_and_a_removal_covers_its_folder_and_lower_ones() {
+    fn mimeapps_rank_follows_the_spec_levels() {
         let dir = std::env::temp_dir().join(format!("fm-mimeapps-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (user, system) = (dir.join("user.list"), dir.join("system.list"));
-        std::fs::write(
-            &user,
-            "[Added Associations]\ntext/plain=kate.desktop;\n\
-             [Removed Associations]\ntext/plain=gedit.desktop;\n",
-        )
-        .unwrap();
-        std::fs::write(
-            &system,
-            "[Default Applications]\ntext/plain=gedit.desktop;nano.desktop;\n\
-             [Removed Associations]\ntext/plain=vim.desktop;\n",
-        )
-        .unwrap();
-        let files = [(user, 0), (system, 1), (dir.join("missing.list"), 1)];
-        let found = mime_preferences(&files, "text/plain");
+        let write = |name: &str, raw: &str| {
+            std::fs::write(dir.join(name), raw).unwrap();
+            dir.join(name)
+        };
+        let file = |path, level, desktop_specific| MimeappsFile {
+            path,
+            level,
+            desktop_specific,
+        };
+        let files = [
+            // A desktop-specific list: only its defaults count.
+            file(
+                write(
+                    "niri.list",
+                    "[Default Applications]\ntext/plain=zed.desktop;\n\
+                     [Removed Associations]\ntext/plain=kate.desktop;\n",
+                ),
+                0,
+                true,
+            ),
+            file(
+                write(
+                    "user.list",
+                    "[Added Associations]\ntext/plain=kate.desktop;\n\
+                     [Removed Associations]\ntext/plain=gedit.desktop;\n",
+                ),
+                0,
+                false,
+            ),
+            file(
+                write(
+                    "system.list",
+                    "[Default Applications]\ntext/plain=gedit.desktop;nano.desktop;\n\
+                     [Added Associations]\ntext/plain=mousepad.desktop;\n\
+                     [Removed Associations]\ntext/plain=vim.desktop;\n",
+                ),
+                1,
+                false,
+            ),
+            file(dir.join("missing.list"), 1, false),
+        ];
+        let lists = read_mimeapps(&files, "text/plain");
         std::fs::remove_dir_all(&dir).unwrap();
-        // A default from a lower file still comes before an added association.
-        assert_eq!(found.preferred, vec!["nano.desktop", "kate.desktop"]);
-        // The user file's removal covers every folder; the system one only its own and lower.
-        assert!(found.is_removed("gedit.desktop", 0));
-        assert!(found.is_removed("vim.desktop", 1));
-        assert!(!found.is_removed("vim.desktop", 0));
+        let rank = |id, level, lists_type| handler_rank(&lists, id, level, lists_type, false);
+
+        assert_eq!(
+            rank("zed.desktop", 1, false),
+            (0, 0, 0),
+            "desktop-specific default"
+        );
+        assert_eq!(
+            rank("nano.desktop", 1, false),
+            (0, 2, 1),
+            "lower default before added"
+        );
+        assert_eq!(
+            rank("kate.desktop", 1, false),
+            (1, 1, 0),
+            "not removed by niri.list"
+        );
+        assert_eq!(
+            rank("gedit.desktop", 1, true),
+            (4, 0, 0),
+            "user removal beats a default"
+        );
+        // The system list applies to apps in its folder or a later one only.
+        assert_eq!(rank("vim.desktop", 1, true), (4, 0, 0));
+        assert_eq!(
+            rank("vim.desktop", 0, true),
+            (2, 0, 0),
+            "a user copy shadows it"
+        );
+        assert_eq!(rank("mousepad.desktop", 1, false), (1, 2, 0));
+        assert_eq!(
+            rank("mousepad.desktop", 0, false),
+            (4, 0, 0),
+            "a user copy shadows it"
+        );
     }
 
     #[test]
@@ -1150,23 +1228,23 @@ MimeType=text/plain;text/x-rust;application/json;
             &[PathBuf::from("/a"), PathBuf::from("/b")],
             "niri:GNOME",
         );
-        let names: Vec<(String, usize)> = files
+        let names: Vec<(String, usize, bool)> = files
             .into_iter()
-            .map(|(p, level)| (p.display().to_string(), level))
+            .map(|f| (f.path.display().to_string(), f.level, f.desktop_specific))
             .collect();
-        let expect = |p: &str, level| (p.to_string(), level);
+        let expect = |p: &str, level, specific| (p.to_string(), level, specific);
         assert_eq!(
             names,
             vec![
-                expect("/c/niri-mimeapps.list", 0),
-                expect("/c/gnome-mimeapps.list", 0),
-                expect("/c/mimeapps.list", 0),
-                expect("/a/niri-mimeapps.list", 0),
-                expect("/a/gnome-mimeapps.list", 0),
-                expect("/a/mimeapps.list", 0),
-                expect("/b/niri-mimeapps.list", 1),
-                expect("/b/gnome-mimeapps.list", 1),
-                expect("/b/mimeapps.list", 1),
+                expect("/c/niri-mimeapps.list", 0, true),
+                expect("/c/gnome-mimeapps.list", 0, true),
+                expect("/c/mimeapps.list", 0, false),
+                expect("/a/niri-mimeapps.list", 0, true),
+                expect("/a/gnome-mimeapps.list", 0, true),
+                expect("/a/mimeapps.list", 0, false),
+                expect("/b/niri-mimeapps.list", 1, true),
+                expect("/b/gnome-mimeapps.list", 1, true),
+                expect("/b/mimeapps.list", 1, false),
             ]
         );
     }
