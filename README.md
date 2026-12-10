@@ -54,7 +54,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
 | `K` or `P` / `M` / `+` `-` / `Left` / `Right` | QuickLook video: play or pause / mute / volume up or down 5% / seek 5 s back / forward |
-| Trash view: `↑` `↓` `Home` `End` (`Shift` extends, `Ctrl+↑` `Ctrl+↓` move only the cursor) / `Ctrl+Space` / `Enter` / `Delete` | Select items / select or unselect the cursor item / restore the selected items / delete them permanently, after a question (Restore All and Empty Trash are in the command palette) |
+| Trash view: `↑` `↓` `Home` `End` (`Shift` extends, `Ctrl+↑` `Ctrl+↓` move only the cursor, `Ctrl+A` selects all) / `Ctrl+Space` / `Enter` / `Delete` | Select items / select or unselect the cursor item / restore the selected items / delete them permanently, after a question (Restore All and Empty Trash are in the command palette) |
 | Command palette `Sort by …` | Sort the file list by Name, Date Modified, Type or Size (again: reverse) |
 | Command palette `Copy Path of Selection` / `Open Selected Folder in New Tab` / `Pin Selected Folder to Sidebar` | The right-click entries, for the selection |
 | Command palette `Transfers: …` | Pause / resume all, cancel all, clear finished transfers |
