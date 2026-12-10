@@ -209,6 +209,7 @@ impl Workspace {
             self.show_toast("Reloaded config.toml", ToastKind::Info, cx);
         }
         self.adopt_gtk_bookmarks(list_gtk_bookmarks(), cx);
+        self.known_folders = list_known_folders();
         cx.notify();
     }
 
