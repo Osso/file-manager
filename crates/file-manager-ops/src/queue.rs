@@ -85,6 +85,8 @@ pub enum TransferEvent {
     Finished {
         snapshot: TransferSnapshot,
         undo_action: Option<UndoAction>,
+        /// Sockets, FIFOs and devices a copy left where they were.
+        left_out: Vec<PathBuf>,
     },
 }
 
@@ -182,6 +184,7 @@ struct WorkerState {
     last_bytes: u64,
     current_item: String,
     sticky_conflict: Option<ConflictResolution>,
+    left_out: Vec<PathBuf>,
 }
 
 impl WorkerState {
@@ -329,6 +332,7 @@ fn run_transfer_worker(
         last_bytes: 0,
         current_item: String::new(),
         sticky_conflict: None,
+        left_out: Vec::new(),
     };
 
     state.emit_progress(TransferStatus::Running, true);
@@ -353,6 +357,7 @@ fn run_transfer_worker(
     let _ = tx.unbounded_send(TransferEvent::Finished {
         snapshot: final_snap,
         undo_action,
+        left_out: state.left_out,
     });
 }
 
@@ -548,15 +553,17 @@ fn resolve_transfer_target(
     }
 }
 
-/// Copies `src` to `dst`, recording each `(source, target)` it wrote in `written`: a folder it
-/// created, or a file. A folder that already existed (a merge) is not recorded, only what was
-/// written into it, so undo never removes files that were there before.
 /// `path` with every link resolved.
 fn real_path(path: &Path) -> Result<PathBuf, WorkerStop> {
     fs::canonicalize(path)
         .map_err(|e| WorkerStop::Failed(format!("Cannot resolve \"{}\": {e}", path.display())))
 }
 
+/// Copies `src` to `dst`, recording each `(source, target)` it wrote in `written`: a folder it
+/// created, a file or a link. A folder that already existed (a merge) is not recorded, only
+/// what was written into it, so undo never removes files that were there before. A link is
+/// copied as a link, like `cp -r`. A socket, FIFO or device is left out (reading a FIFO would
+/// wait forever) and named when the job ends.
 fn copy_entry(
     state: &mut WorkerState,
     src: &Path,
@@ -579,11 +586,41 @@ fn copy_entry(
         // A new folder is recorded as a whole, even when the copy stops part way.
         written.push((src.to_path_buf(), dst.to_path_buf()));
         transfer_dir_contents(state, TransferKind::Copy, src, dst, &mut Vec::new())
-    } else {
+    } else if meta.is_symlink() {
+        copy_link(state, src, dst)?;
+        written.push((src.to_path_buf(), dst.to_path_buf()));
+        Ok(())
+    } else if meta.is_file() {
         copy_file_chunked(state, src, dst)?;
         written.push((src.to_path_buf(), dst.to_path_buf()));
         Ok(())
+    } else {
+        state.left_out.push(src.to_path_buf());
+        state.count_skipped(src);
+        Ok(())
     }
+}
+
+/// Creates at `dst` a link with the same target text as the link `src`. Like a file, it is made
+/// beside `dst` and renamed over it, so a file or link already there is replaced, not followed.
+fn copy_link(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), WorkerStop> {
+    let target = fs::read_link(src).map_err(|e| {
+        WorkerStop::Failed(format!("Failed reading link \"{}\": {e}", src.display()))
+    })?;
+    let part = partial_path(dst);
+    std::os::unix::fs::symlink(&target, &part)
+        .and_then(|()| fs::rename(&part, dst))
+        .map_err(|e| {
+            if let Err(err) = fs::remove_file(&part)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("Cannot remove the partial link {}: {err}", part.display());
+            }
+            WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
+        })?;
+    state.files_done = state.files_done.saturating_add(1);
+    state.emit_progress(TransferStatus::Running, false);
+    Ok(())
 }
 
 /// Copies or moves the entries of folder `src` into the existing folder `dst`, asking about
@@ -614,7 +651,8 @@ fn transfer_dir_contents(
         })?;
         let child_src = entry.path();
         let child_dst = dst.join(entry.file_name());
-        if fs::symlink_metadata(&child_dst).is_ok() && !child_src.is_dir() {
+        let child_is_folder = fs::symlink_metadata(&child_src).is_ok_and(|m| m.is_dir());
+        if fs::symlink_metadata(&child_dst).is_ok() && !child_is_folder {
             match state.resolve_conflict(&child_src, &child_dst, false)? {
                 ConflictResolution::Overwrite => {
                     transfer(state, &child_src, &child_dst, written)?;
@@ -717,20 +755,35 @@ fn stream_file(
         .map_err(|e| WorkerStop::Failed(format!("Failed flushing \"{}\": {e}", dst.display())))
 }
 
-/// Removes the source of a move once its copy is complete. On failure the destination holds
+/// Removes the source of a move once its copy is complete, except the sockets, FIFOs and
+/// devices the copy left out (and the folders holding them). On failure the destination holds
 /// the full copy and the source may be partly removed; the message says so.
 fn remove_source_after_move(src: &Path) -> Result<(), WorkerStop> {
-    let removed = if src.is_dir() {
-        fs::remove_dir_all(src)
-    } else {
-        fs::remove_file(src)
-    };
-    removed.map_err(|e| {
+    remove_copied_tree(src).map_err(|e| {
         WorkerStop::Failed(format!(
             "Copied \"{}\" to the destination, but removing the original failed (it may be partly removed): {e}",
             src.display()
         ))
     })
+}
+
+/// Removes the tree at `path` depth-first, keeping special files and the folders that still
+/// hold one.
+fn remove_copied_tree(path: &Path) -> std::io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        for entry in fs::read_dir(path)? {
+            remove_copied_tree(&entry?.path())?;
+        }
+        match fs::remove_dir(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => Ok(()),
+            removed => removed,
+        }
+    } else if meta.is_file() || meta.is_symlink() {
+        fs::remove_file(path)
+    } else {
+        Ok(())
+    }
 }
 
 fn estimate_totals(paths: &[PathBuf]) -> (u64, u64) {
@@ -826,12 +879,79 @@ mod tests {
             if let TransferEvent::Finished {
                 snapshot,
                 undo_action,
+                ..
             } = ev
             {
                 return (snapshot, undo_action);
             }
         }
         panic!("transfer did not finish");
+    }
+
+    fn mkfifo(path: &Path) {
+        let status = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn a_copy_keeps_links_as_links_and_leaves_out_fifos() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_special_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("a.txt"), b"a").unwrap();
+        symlink("a.txt", src.join("file-link")).unwrap();
+        symlink(&root, src.join("folder-link")).unwrap();
+        mkfifo(&src.join("sub/pipe"));
+
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(TransferKind::Copy, vec![src.clone()], dst.clone(), tx);
+        let (snapshot, left_out) = loop {
+            match wait_event(&mut rx) {
+                Ok(Some(TransferEvent::Finished {
+                    snapshot, left_out, ..
+                })) => break (snapshot, left_out),
+                Ok(Some(_)) => {}
+                other => panic!("transfer did not finish: {:?}", other.is_ok()),
+            }
+        };
+
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        let copy = dst.join("src");
+        assert_eq!(
+            fs::read_link(copy.join("file-link")).unwrap(),
+            Path::new("a.txt")
+        );
+        assert_eq!(fs::read_link(copy.join("folder-link")).unwrap(), root);
+        assert!(copy.join("sub").is_dir());
+        assert!(fs::symlink_metadata(copy.join("sub/pipe")).is_err());
+        assert_eq!(left_out, vec![src.join("sub/pipe")]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn removing_a_moved_tree_keeps_what_the_copy_left_out() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_remove_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("tree/kept")).unwrap();
+        fs::create_dir_all(root.join("tree/gone")).unwrap();
+        fs::write(root.join("tree/gone/f.txt"), b"f").unwrap();
+        fs::write(root.join("tree/top.txt"), b"t").unwrap();
+        mkfifo(&root.join("tree/kept/pipe"));
+
+        remove_copied_tree(&root.join("tree")).unwrap();
+
+        assert!(fs::symlink_metadata(root.join("tree/kept/pipe")).is_ok());
+        assert!(!root.join("tree/gone").exists());
+        assert!(!root.join("tree/top.txt").exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -982,6 +1102,7 @@ mod tests {
                 TransferEvent::Finished {
                     snapshot,
                     undo_action,
+                    ..
                 } => {
                     finished = Some((snapshot.status, undo_action));
                     break;
@@ -1093,6 +1214,7 @@ mod tests {
                 TransferEvent::Finished {
                     snapshot,
                     undo_action,
+                    ..
                 } => {
                     finished = Some((snapshot.status, undo_action));
                     break;
@@ -1176,6 +1298,7 @@ mod tests {
             if let TransferEvent::Finished {
                 snapshot,
                 undo_action,
+                ..
             } = ev
             {
                 finished = Some((snapshot, undo_action));

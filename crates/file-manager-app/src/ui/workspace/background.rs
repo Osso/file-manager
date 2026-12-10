@@ -505,7 +505,8 @@ impl Workspace {
             TransferEvent::Finished {
                 snapshot,
                 undo_action,
-            } => self.finish_transfer(snapshot, undo_action, window, cx),
+                left_out,
+            } => self.finish_transfer(snapshot, undo_action, &left_out, window, cx),
         }
     }
 
@@ -513,6 +514,7 @@ impl Workspace {
         &mut self,
         snapshot: TransferSnapshot,
         undo_action: Option<UndoAction>,
+        left_out: &[PathBuf],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -563,6 +565,9 @@ impl Workspace {
         }
         if let TransferStatus::Failed(err) = status {
             self.show_toast(err, ToastKind::Error, cx);
+        }
+        if !left_out.is_empty() {
+            self.show_toast(left_out_message(left_out), ToastKind::Info, cx);
         }
         if auto_dismiss {
             cx.spawn_in(window, async move |weak, cx| {
@@ -782,4 +787,22 @@ fn apply_cached_folder_sizes(
         }
     }
     (patched, uncached)
+}
+
+/// Names the sockets, FIFOs and devices a copy left where they were (at most three by name).
+fn left_out_message(left_out: &[PathBuf]) -> String {
+    const NAMED: usize = 3;
+    let mut names: Vec<String> = left_out
+        .iter()
+        .take(NAMED)
+        .map(|path| format!("\"{}\"", path.display()))
+        .collect();
+    if left_out.len() > NAMED {
+        names.push(format!("and {} more", left_out.len() - NAMED));
+    }
+    format!(
+        "Left out {} (sockets, FIFOs and devices are not copied): {}",
+        crate::theme::count_noun(left_out.len(), "special file"),
+        names.join(", ")
+    )
 }
