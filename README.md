@@ -142,7 +142,7 @@ show_sidebar = true
 
 [tools]
 terminal_command = "kitty"  # else $TERMINAL, else xdg-terminal-exec; commands run as `<terminal> -e <cmd>`
-editor_command = "nvim"
+editor_command = "nvim"     # a command line: "code --new-window" works; the file is added last
 ```
 
 ## Architecture

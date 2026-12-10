@@ -643,7 +643,7 @@ fn expand_field_codes(
 /// Splits an `Exec` value into arguments the way GLib does (`g_shell_parse_argv`): double and
 /// single quotes group, a backslash escapes the next character outside single quotes, and a
 /// quoted empty string is an empty argument.
-fn split_exec(exec: &str) -> Vec<String> {
+pub(crate) fn split_exec(exec: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut in_token = false;

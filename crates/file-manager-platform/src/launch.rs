@@ -1,3 +1,4 @@
+use crate::linux_desktop::split_exec;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -49,12 +50,17 @@ fn terminal_candidates(configured: &str, env_terminal: &str) -> Vec<String> {
 
 const XDG_TERMINAL_EXEC: &str = "xdg-terminal-exec";
 
-/// The argv that starts `terminal` running `command` (a shell when `command` is empty).
-/// `xdg-terminal-exec` takes the command directly; other terminals take it after `-e`.
+/// The argv that starts `terminal` (a command line, e.g. `kitty --single-instance`) running
+/// `command` (a shell when `command` is empty). `xdg-terminal-exec` takes the command directly;
+/// other terminals take it after `-e`.
 fn terminal_argv(terminal: &str, command: &[OsString]) -> Vec<OsString> {
-    let mut argv = vec![OsString::from(terminal)];
+    let mut argv: Vec<OsString> = split_exec(terminal)
+        .into_iter()
+        .map(OsString::from)
+        .collect();
     if !command.is_empty() {
-        if Path::new(terminal).file_name() != Some(XDG_TERMINAL_EXEC.as_ref()) {
+        let program = argv.first().map(Path::new).and_then(Path::file_name);
+        if program != Some(XDG_TERMINAL_EXEC.as_ref()) {
             argv.push("-e".into());
         }
         argv.extend_from_slice(command);
@@ -73,7 +79,11 @@ pub fn spawn_in_terminal(
     let mut failures = Vec::new();
     for terminal in terminal_candidates(configured, &env_terminal) {
         let argv = terminal_argv(&terminal, command);
-        let mut cmd = Command::new(&argv[0]);
+        let Some(program) = argv.first() else {
+            failures.push(format!("{terminal}: no program"));
+            continue;
+        };
+        let mut cmd = Command::new(program);
         cmd.args(&argv[1..]);
         configure(&mut cmd);
         match spawn_detached(&mut cmd) {
@@ -98,15 +108,19 @@ pub fn open_terminal_here(path: &Path, configured: &str) -> Result<(), String> {
     })
 }
 
-/// Opens `path` in the configured external code editor (e.g. `code`).
+/// Opens `path` in the configured external code editor, a command line such as `code` or
+/// `code --new-window`.
 pub fn open_in_editor(path: &Path, editor_cmd: &str) -> Result<(), String> {
     let cmd = if editor_cmd.trim().is_empty() {
         "code"
     } else {
         editor_cmd.trim()
     };
-
-    spawn_detached(Command::new(cmd).arg(path))
+    let argv = split_exec(cmd);
+    let Some((program, args)) = argv.split_first() else {
+        return Err(format!("The editor command \"{cmd}\" names no program."));
+    };
+    spawn_detached(Command::new(program).args(args).arg(path))
         .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
 }
 
@@ -255,6 +269,48 @@ mod tests {
             ["/usr/bin/xdg-terminal-exec", "vim", "a b.txt"]
         );
         assert_eq!(terminal_argv("foot", &[]), ["foot"]);
+        // A terminal command line keeps its own arguments.
+        assert_eq!(
+            terminal_argv("kitty --single-instance -o 'font_size=12'", &vim),
+            [
+                "kitty",
+                "--single-instance",
+                "-o",
+                "font_size=12",
+                "-e",
+                "vim",
+                "a b.txt"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_editor_command_with_arguments_runs_with_the_file_last() {
+        let dir = std::env::temp_dir().join(format!("fm-editor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("argv");
+        let editor = dir.join("fake-editor");
+        std::fs::write(
+            &editor,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}.tmp' && mv '{0}.tmp' '{0}'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let file = dir.join("my file.txt");
+        open_in_editor(&file, &format!("{} --new-window", editor.display())).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !log.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let argv = std::fs::read_to_string(&log).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(argv, format!("--new-window\n{}\n", file.display()));
     }
 
     #[test]
