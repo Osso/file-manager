@@ -146,12 +146,18 @@ fn build_walk_tree(
     let mut stack: Vec<(NodeId, Vec<TempNode>)> = vec![(tree.root, root_children)];
     while let Some((parent_id, children)) = stack.pop() {
         for temp in children {
-            let is_dir = temp.flags.contains(NodeFlags::DIR);
+            // A folder's sizes are summed from its files by `finalize_rollups`.
+            let (logical, allocated) = if temp.flags.contains(NodeFlags::DIR) {
+                (0, 0)
+            } else {
+                (temp.logical_size, temp.allocated_size)
+            };
+            let name = temp.name.to_string_lossy();
             let nid = tree.add_node(
                 parent_id,
-                temp.name.to_string_lossy(),
-                if is_dir { 0 } else { temp.logical_size },
-                if is_dir { 0 } else { temp.allocated_size },
+                name,
+                logical,
+                allocated,
                 temp.modified_ts,
                 temp.flags,
             );

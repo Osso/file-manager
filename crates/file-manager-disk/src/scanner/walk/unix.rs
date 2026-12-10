@@ -89,12 +89,47 @@ type PendingDirectory = (OsString, PathBuf, i64, NodeFlags);
 
 /// The files and the folders still to walk in one listing, and whether part of it could not
 /// be read (an entry or its metadata failed for another reason than being removed meanwhile).
+/// Modification time in Unix seconds; 0 when it cannot be read or is before 1970.
+fn modified_secs(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// The node for a file, counted in the scan totals; a hard link to a file already counted
+/// adds no size.
+fn file_node<F>(
+    name: std::ffi::OsString,
+    meta: &std::fs::Metadata,
+    modified_ts: i64,
+    flags: NodeFlags,
+    context: &WalkContext<'_, F>,
+) -> TempNode {
+    let (logical_size, allocated_size) = if is_counted_hard_link(meta, context) {
+        (0, 0)
+    } else {
+        (meta.len(), allocated_file_size(meta, flags))
+    };
+    context.counters.files.fetch_add(1, Ordering::Relaxed);
+    context
+        .counters
+        .bytes
+        .fetch_add(logical_size, Ordering::Relaxed);
+    TempNode {
+        name,
+        logical_size,
+        allocated_size,
+        modified_ts,
+        flags,
+        children: Vec::new(),
+    }
+}
+
 fn collect_directory_entries<F>(
     entries: std::fs::ReadDir,
     context: &WalkContext<'_, F>,
 ) -> (Vec<TempNode>, Vec<PendingDirectory>, bool) {
-    use std::time::UNIX_EPOCH;
-
     let mut files = Vec::new();
     let mut subdirs = Vec::new();
     let mut incomplete = false;
@@ -118,45 +153,25 @@ fn collect_directory_entries<F>(
             }
         };
 
-        let modified_ts = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
+        let modified_ts = modified_secs(&meta);
         let mut flags = entry_flags(&name, &meta);
-        if meta.is_dir() {
-            flags |= NodeFlags::DIR;
-            context.counters.dirs.fetch_add(1, Ordering::Relaxed);
-            if flags.contains(NodeFlags::SYMLINK) {
-                files.push(TempNode {
-                    name,
-                    logical_size: 0,
-                    allocated_size: 0,
-                    modified_ts,
-                    flags,
-                    children: Vec::new(),
-                });
-            } else {
-                subdirs.push((name, child_path, modified_ts, flags));
-            }
-        } else {
-            let (sz, allocated_size) = if is_counted_hard_link(&meta, context) {
-                (0, 0)
-            } else {
-                (meta.len(), allocated_file_size(&meta, flags))
-            };
-
-            context.counters.files.fetch_add(1, Ordering::Relaxed);
-            context.counters.bytes.fetch_add(sz, Ordering::Relaxed);
+        if !meta.is_dir() {
+            files.push(file_node(name, &meta, modified_ts, flags, context));
+            continue;
+        }
+        flags |= NodeFlags::DIR;
+        context.counters.dirs.fetch_add(1, Ordering::Relaxed);
+        if flags.contains(NodeFlags::SYMLINK) {
             files.push(TempNode {
                 name,
-                logical_size: sz,
-                allocated_size,
+                logical_size: 0,
+                allocated_size: 0,
                 modified_ts,
                 flags,
                 children: Vec::new(),
             });
+        } else {
+            subdirs.push((name, child_path, modified_ts, flags));
         }
     }
     (files, subdirs, incomplete)
