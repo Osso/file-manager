@@ -353,22 +353,7 @@ pub fn resolve_effective_colors(
     let Some(path) = resolve_theme_file_path(theme_file, config_dir) else {
         return (settings.colors.clone(), None, None, None, None);
     };
-    let raw = match std::fs::read_to_string(&path) {
-        Ok(raw) => raw,
-        Err(err) => {
-            return (
-                settings.colors.clone(),
-                None,
-                None,
-                Some(path.clone()),
-                Some(format!(
-                    "Failed to read theme_file \"{}\": {err}",
-                    path.display()
-                )),
-            );
-        }
-    };
-    match parse_theme_file(&raw) {
+    match read_theme_file(&path) {
         Ok((tf, ignored)) => {
             let merged = settings.colors.merge_over(&tf.resolved_colors());
             let mode = tf.resolved_is_dark();
@@ -381,14 +366,16 @@ pub fn resolve_effective_colors(
                 .then(|| format!("theme_file \"{}\": {}", path.display(), ignored.join("; ")));
             (merged, mode, name, Some(path), notice)
         }
-        Err(err) => (
-            settings.colors.clone(),
-            None,
-            None,
-            Some(path.clone()),
-            Some(format!("Invalid theme_file \"{}\": {err}", path.display())),
-        ),
+        Err(err) => (settings.colors.clone(), None, None, Some(path), Some(err)),
     }
+}
+
+/// The theme file at `path`, with the keys it ignored; the error names the file.
+fn read_theme_file(path: &Path) -> Result<(ThemeFile, Vec<String>), String> {
+    let raw = std::fs::read_to_string(path)
+        .map_err(|err| format!("Failed to read theme_file \"{}\": {err}", path.display()))?;
+    parse_theme_file(&raw)
+        .map_err(|err| format!("Invalid theme_file \"{}\": {err}", path.display()))
 }
 
 #[cfg(test)]
@@ -455,6 +442,36 @@ mod tests {
         assert_eq!(colors.bg_base, Some(0x1e1e2e));
         assert_eq!(colors.accent, Some(0xf5c2e7));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_or_invalid_theme_file_keeps_inline_colors_and_names_the_file() {
+        let dir =
+            std::env::temp_dir().join(format!("file-manager-theme-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bad.toml"), "[colors\n").unwrap();
+        let inline = ColorOverrides {
+            accent: Some(0xf5c2e7),
+            ..Default::default()
+        };
+        for (file, message) in [
+            ("gone.toml", "Failed to read theme_file"),
+            ("bad.toml", "Invalid theme_file"),
+        ] {
+            let settings = AppSettings {
+                theme_file: Some(file.to_string()),
+                colors: inline.clone(),
+                ..Default::default()
+            };
+            let (colors, mode, name, path, err) = resolve_effective_colors(&settings, &dir);
+            assert_eq!(colors, inline);
+            assert_eq!((mode, name), (None, None));
+            assert_eq!(path, Some(dir.join(file)));
+            let err = err.unwrap();
+            assert!(err.starts_with(message), "{err}");
+            assert!(err.contains(file), "{err}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
