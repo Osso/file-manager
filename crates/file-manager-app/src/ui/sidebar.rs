@@ -537,6 +537,7 @@ fn collapsible_section_header(
 
 /// A sidebar row for a folder: highlighted when `active`; left click opens `path` in the active
 /// pane, middle click opens it in a new tab (or the active pane when tabs are hidden).
+/// A folder that is gone is dimmed.
 fn sidebar_nav_row(
     ws: &Workspace,
     id: impl Into<gpui_kit::ElementId>,
@@ -546,8 +547,11 @@ fn sidebar_nav_row(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let path_mid = path.clone();
+    // A folder that was deleted, renamed or unmounted: the row stays, dimmed.
+    let missing = !path.is_dir();
     h_flex()
         .id(id)
+        .when(missing, |row| row.opacity(0.45))
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
