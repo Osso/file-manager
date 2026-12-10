@@ -381,11 +381,12 @@ impl Workspace {
             self.close_bulk_rename(window, cx);
         } else if self.global_search.is_some() {
             self.close_global_search(window, cx);
+        } else if self.active_modal.is_some() {
+            // Before QuickLook: a prompt opened over it (F2, password) is the top layer.
+            self.close_modal(cx);
+            self.focus_handle.focus(window, cx);
         } else if self.quicklook_open {
             self.close_quicklook(cx);
-            self.focus_handle.focus(window, cx);
-        } else if self.active_modal.is_some() {
-            self.close_modal(cx);
             self.focus_handle.focus(window, cx);
         } else if self.disk_analyzer.scanning && self.is_disk_analyzer_active() {
             self.cancel_disk_scan(cx);
