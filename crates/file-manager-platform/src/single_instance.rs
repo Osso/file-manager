@@ -89,19 +89,11 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
                 picker_mode = true;
                 picker_opts.directory = true;
             }
-            // A value flag without a value keeps any earlier value.
             "--output-file" => {
-                let earlier = picker_opts.output_file.take();
-                picker_opts.output_file = iter.next().map(PathBuf::from).or(earlier);
+                set_if_given(&mut picker_opts.output_file, iter.next().map(PathBuf::from));
             }
-            "--initial-name" => {
-                let earlier = picker_opts.initial_name.take();
-                picker_opts.initial_name = iter.next().map(text).or(earlier);
-            }
-            "--title" => {
-                let earlier = picker_opts.title.take();
-                picker_opts.title = iter.next().map(text).or(earlier);
-            }
+            "--initial-name" => set_if_given(&mut picker_opts.initial_name, iter.next().map(text)),
+            "--title" => set_if_given(&mut picker_opts.title, iter.next().map(text)),
             "--new-window" | "-n" => force_new_window = true,
             "--select" => {
                 select_mode = true;
@@ -129,6 +121,13 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
         Some(path) => LaunchIntent::OpenLocation(path),
     };
     Ok((intent, force_new_window))
+}
+
+/// A value flag's value; a flag given last without a value keeps any earlier value.
+fn set_if_given<T>(slot: &mut Option<T>, value: Option<T>) {
+    if value.is_some() {
+        *slot = value;
+    }
 }
 
 /// Keeps the first non-empty path argument; later ones are reported and ignored.
