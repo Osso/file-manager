@@ -66,11 +66,7 @@ impl Workspace {
         }
         entries
             .into_iter()
-            .filter_map(|e| {
-                let path = e.location.as_local_path()?;
-                let is_dir = e.is_dir() || (e.is_symlink() && path.is_dir());
-                Some((path.to_path_buf(), is_dir))
-            })
+            .filter_map(|e| Some((e.location.as_local_path()?.to_path_buf(), e.is_dir())))
             .collect()
     }
 

@@ -25,8 +25,9 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
 /// The listing entry for `path` named `name`, from its `symlink_metadata`. Directory listings
 /// and search results share it so both classify and flag entries the same way.
 pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) -> FileEntry {
-    let is_dir = meta.is_dir();
     let is_symlink = meta.file_type().is_symlink();
+    // A link to a folder lists, sorts, filters and opens as a folder ("Folder Link").
+    let is_dir = meta.is_dir() || (is_symlink && path.is_dir());
     let mut flags = EntryFlags::empty();
     if is_dir {
         flags |= EntryFlags::IS_DIR;
@@ -73,5 +74,42 @@ pub(crate) fn extension_of(name: &str) -> &str {
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => ext,
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_manager_core::{FileKind, SortSpec, sort_entries};
+
+    /// A link to a folder sorts with the folders and is a "Folder Link"; a link to a file and a
+    /// dangling link stay files.
+    #[test]
+    fn a_link_to_a_folder_is_listed_as_a_folder() {
+        let dir = std::env::temp_dir().join(format!("fm_local_links_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("Music")).unwrap();
+        std::fs::write(dir.join("aaa.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(dir.join("Music"), dir.join("zzz-link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("aaa.txt"), dir.join("file-link")).unwrap();
+        std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("dangling")).unwrap();
+        let mut entries = list_local_dir(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        sort_entries(&mut entries, SortSpec::default());
+
+        let shown: Vec<(&str, bool, &str)> = entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.is_dir(), e.type_label.as_str()))
+            .collect();
+        assert_eq!(
+            shown[..2],
+            [
+                ("Music", true, "File Folder"),
+                ("zzz-link", true, "Folder Link")
+            ]
+        );
+        assert!(shown[2..].iter().all(|(_, is_dir, _)| !is_dir), "{shown:?}");
+        let link = &entries[1];
+        assert!(link.is_symlink() && link.kind == FileKind::Folder && link.size.is_none());
     }
 }

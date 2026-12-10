@@ -879,7 +879,8 @@ fn apply_cached_folder_sizes(
     let mut uncached = Vec::new();
     for entry in entries
         .iter_mut()
-        .filter(|e| e.is_dir() && e.size.is_none())
+        // Not through a link: one to `/` or a network mount would walk all of it.
+        .filter(|e| e.is_dir() && !e.is_symlink() && e.size.is_none())
     {
         let Some(local) = entry.location.as_local_path() else {
             continue;
