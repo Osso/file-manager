@@ -193,15 +193,7 @@ pub fn is_supported_archive(path: &Path) -> bool {
 pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<FileEntry>, String> {
     let all = load_or_cache_archive_entries(archive_path)?;
     let prefix = normalize_archive_inner(inner_path);
-    let folder_exists = prefix.is_empty()
-        || all.iter().any(|entry| {
-            (entry.inner_path == prefix && entry.kind == EntryKind::Dir)
-                || entry
-                    .inner_path
-                    .strip_prefix(&prefix)
-                    .is_some_and(|rest| rest.starts_with('/'))
-        });
-    if !folder_exists {
+    if !has_folder(&all, &prefix) {
         // Not an empty listing: a restored tab or typed path names a folder the archive lacks.
         return Err(format!("There is no folder \"{prefix}\" in this archive."));
     }
@@ -229,51 +221,69 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
         }
     }
 
-    let mut out = Vec::with_capacity(folders.len() + files.len());
-    for (name, mtime) in folders {
-        let child_inner = if prefix.is_empty() {
-            name.clone()
-        } else {
-            format!("{prefix}/{name}")
-        };
-        let (kind, type_label) = classify_extension("", true, false);
-        let flags = EntryFlags::IS_DIR | crate::local::hidden_flag(&name);
-        out.push(FileEntry {
-            name,
-            extension: String::new(),
-            location: Location::archive(archive_path, child_inner),
-            size: None,
-            modified_secs: mtime,
-            created_secs: mtime,
-            flags,
-            kind,
-            type_label,
-        });
-    }
+    let folder_rows = folders
+        .into_iter()
+        .map(|(name, mtime)| archive_folder_entry(archive_path, &prefix, name, mtime));
+    let file_rows = files
+        .into_iter()
+        .map(|(name, raw)| archive_file_entry(archive_path, name, &raw));
+    Ok(folder_rows.chain(file_rows).collect())
+}
 
-    // Flagged and classified as a local listing does it.
-    for (name, raw) in files {
-        let ext = crate::local::extension_of(&name).to_ascii_lowercase();
-        let is_symlink = matches!(raw.kind, EntryKind::Symlink(_));
-        let (kind, type_label) = classify_extension(&ext, false, is_symlink);
-        let mut flags = crate::local::hidden_flag(&name);
-        if is_symlink {
-            flags |= EntryFlags::IS_SYMLINK;
-        }
-        out.push(FileEntry {
-            name,
-            extension: ext,
-            location: Location::archive(archive_path, &raw.inner_path),
-            size: Some(raw.size),
-            modified_secs: raw.modified_secs,
-            created_secs: raw.modified_secs,
-            flags,
-            kind,
-            type_label,
-        });
-    }
+/// Whether `prefix` names a folder of the archive: the root, a folder entry, or the parent of
+/// any entry.
+fn has_folder(all: &[ArchiveRawEntry], prefix: &str) -> bool {
+    prefix.is_empty()
+        || all.iter().any(|entry| {
+            (entry.inner_path == prefix && entry.kind == EntryKind::Dir)
+                || entry
+                    .inner_path
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+}
 
-    Ok(out)
+fn archive_folder_entry(archive_path: &Path, prefix: &str, name: String, mtime: i64) -> FileEntry {
+    let child_inner = if prefix.is_empty() {
+        name.clone()
+    } else {
+        format!("{prefix}/{name}")
+    };
+    let (kind, type_label) = classify_extension("", true, false);
+    let flags = EntryFlags::IS_DIR | crate::local::hidden_flag(&name);
+    FileEntry {
+        name,
+        extension: String::new(),
+        location: Location::archive(archive_path, child_inner),
+        size: None,
+        modified_secs: mtime,
+        created_secs: mtime,
+        flags,
+        kind,
+        type_label,
+    }
+}
+
+/// A file row, flagged and classified as a local listing does it.
+fn archive_file_entry(archive_path: &Path, name: String, raw: &ArchiveRawEntry) -> FileEntry {
+    let ext = crate::local::extension_of(&name).to_ascii_lowercase();
+    let is_symlink = matches!(raw.kind, EntryKind::Symlink(_));
+    let (kind, type_label) = classify_extension(&ext, false, is_symlink);
+    let mut flags = crate::local::hidden_flag(&name);
+    if is_symlink {
+        flags |= EntryFlags::IS_SYMLINK;
+    }
+    FileEntry {
+        name,
+        extension: ext,
+        location: Location::archive(archive_path, &raw.inner_path),
+        size: Some(raw.size),
+        modified_secs: raw.modified_secs,
+        created_secs: raw.modified_secs,
+        flags,
+        kind,
+        type_label,
+    }
 }
 
 /// `inner` relative to the archive folder `prefix` ("" for the root); `None` when `inner` is not
