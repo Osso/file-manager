@@ -60,7 +60,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
 - [x] Search: `kb`/`mb`/`gb`/`tb` (and `k`/`m`/`g`/`t`) are powers of 1000, `kib`/`mib`/`gib`/`tib` powers of 1024 (user-approved 2026-12-10)
 - [x] Ctrl+Space toggles the item under the cursor, in the picker and the normal window; Ctrl+arrows move the cursor without changing the selection, and the cursor shows on an unselected item (user-approved 2026-12-10)
-- [ ] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
+- [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
 - Transfers: two transfers into one folder keep running at the same time; the one that ends last wins a name clash (user decision 2026-12-10: keep as is)
 - [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
 - [ ] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10)

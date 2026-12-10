@@ -35,6 +35,13 @@ impl TransferKind {
             Self::Move => "move",
         }
     }
+
+    fn past_participle(self) -> &'static str {
+        match self {
+            Self::Copy => "copied",
+            Self::Move => "moved",
+        }
+    }
 }
 
 /// Lifecycle state of an active or completed transfer job.
@@ -412,7 +419,8 @@ fn without_nested_sources(sources: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 /// Copies or moves each source into `dest_dir`, recording the `(source, target)` pairs it wrote
-/// (see [`copy_entry`]).
+/// (see [`copy_entry`]). An item that fails does not stop the others; the job then fails with
+/// every item's error.
 fn transfer_sources(
     state: &mut WorkerState,
     sources: &[PathBuf],
@@ -425,17 +433,42 @@ fn transfer_sources(
             dest_dir.display()
         )));
     }
-    let kind = state.kind;
+    let mut failures = Vec::new();
     for src in sources {
-        let Some(final_dest) = resolve_transfer_target(state, kind, src, dest_dir)? else {
-            continue;
-        };
-        match kind {
-            TransferKind::Move => move_entry(state, src, &final_dest, done)?,
-            TransferKind::Copy => copy_entry(state, src, &final_dest, done)?,
+        match transfer_source(state, src, dest_dir, done) {
+            Ok(()) => {}
+            Err(WorkerStop::Failed(err)) => failures.push(err),
+            Err(stop) => return Err(stop),
         }
     }
-    Ok(())
+    match failures.as_slice() {
+        [] => Ok(()),
+        [only] if sources.len() == 1 => Err(WorkerStop::Failed(only.clone())),
+        _ => Err(WorkerStop::Failed(format!(
+            "{} of {} items could not be {}: {}",
+            failures.len(),
+            sources.len(),
+            state.kind.past_participle(),
+            failures.join("; ")
+        ))),
+    }
+}
+
+/// Copies or moves one source into `dest_dir` (see [`transfer_sources`]).
+fn transfer_source(
+    state: &mut WorkerState,
+    src: &Path,
+    dest_dir: &Path,
+    done: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<(), WorkerStop> {
+    let kind = state.kind;
+    let Some(final_dest) = resolve_transfer_target(state, kind, src, dest_dir)? else {
+        return Ok(());
+    };
+    match kind {
+        TransferKind::Move => move_entry(state, src, &final_dest, done),
+        TransferKind::Copy => copy_entry(state, src, &final_dest, done),
+    }
 }
 
 /// Moves `src` to `dest` and records each `(source, target)` moved in `written`. A folder
@@ -969,6 +1002,43 @@ mod tests {
             }
         }
         panic!("transfer did not finish");
+    }
+
+    #[test]
+    fn an_item_that_fails_does_not_stop_the_others() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = std::env::temp_dir().join(format!("fm_item_fail_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let src = root.join("src");
+        let locked = src.join("locked");
+        fs::create_dir_all(locked.join("inner")).unwrap();
+        fs::write(src.join("a.txt"), b"a").unwrap();
+        fs::write(src.join("b.txt"), b"b").unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let dst = root.join("dst");
+        fs::create_dir_all(&dst).unwrap();
+
+        let (snapshot, undo) = run_to_finish(
+            TransferKind::Copy,
+            vec![src.join("a.txt"), locked.clone(), src.join("b.txt")],
+            dst.clone(),
+        );
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        let copied_a = fs::read(dst.join("a.txt"));
+        let copied_b = fs::read(dst.join("b.txt"));
+        let _ = fs::remove_dir_all(&root);
+
+        assert_eq!(copied_a.unwrap(), b"a");
+        assert_eq!(copied_b.unwrap(), b"b");
+        let TransferStatus::Failed(err) = snapshot.status else {
+            panic!("expected a failure, got {:?}", snapshot.status);
+        };
+        assert!(
+            err.starts_with("1 of 3 items could not be copied: "),
+            "{err}"
+        );
+        assert!(err.contains("locked"), "{err}");
+        assert!(undo.is_some(), "the copied files can be undone");
     }
 
     fn mkfifo(path: &Path) {
