@@ -245,7 +245,8 @@ fn delete_permanently_local(path: &Path) -> Result<(), String> {
             let entries = std::fs::read_dir(&cur)
                 .map_err(|e| format!("Failed to read \"{}\": {e}", cur.display()))?;
             for entry in entries {
-                let entry = entry.map_err(|e| format!("Failed enumerating directory: {e}"))?;
+                let entry =
+                    entry.map_err(|e| format!("Failed to read \"{}\": {e}", cur.display()))?;
                 stack.push((entry.path(), false));
             }
         } else {
