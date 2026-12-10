@@ -80,6 +80,8 @@ impl Workspace {
 
     pub fn cancel_disk_scan(&mut self, cx: &mut Context<Self>) {
         self.disk_analyzer.cancel.store(true, Ordering::Relaxed);
+        // A result or progress the scan sent just before it saw the cancel is not applied.
+        self.disk_analyzer.scan_generation = self.disk_analyzer.scan_generation.wrapping_add(1);
         self.disk_analyzer.scanning = false;
         self.disk_analyzer.progress = None;
         cx.notify();
@@ -91,6 +93,8 @@ impl Workspace {
             Some(DiskScanTarget::Volume(v)) => Some(v.root_path.clone()),
             _ => None,
         };
+        // A scan started while the picker is open is newer than the folder picked in it.
+        let generation = self.disk_analyzer.scan_generation;
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let res = tokio::task::spawn_blocking(move || {
@@ -98,7 +102,7 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("Folder picker failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::DiskPickedFolder(res));
+            let _ = tx.unbounded_send(BgEvent::DiskPickedFolder { generation, res });
         });
         cx.notify();
     }

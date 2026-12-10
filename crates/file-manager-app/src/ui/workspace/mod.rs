@@ -300,7 +300,11 @@ enum BgEvent {
         generation: u64,
         event: DiskScanEvent,
     },
-    DiskPickedFolder(Result<Option<PathBuf>, String>),
+    DiskPickedFolder {
+        /// The scan generation when the picker opened.
+        generation: u64,
+        res: Result<Option<PathBuf>, String>,
+    },
     DiskTrashFinished {
         /// `DiskAnalyzerState::tree_version` when the delete was confirmed.
         tree_version: u64,

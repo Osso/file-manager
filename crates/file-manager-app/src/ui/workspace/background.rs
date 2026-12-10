@@ -167,7 +167,8 @@ impl Workspace {
             BgEvent::DiskScan { generation, event } => {
                 self.apply_disk_scan_event(generation, event, cx)
             }
-            BgEvent::DiskPickedFolder(res) => match res {
+            BgEvent::DiskPickedFolder { generation, res } => match res {
+                Ok(Some(_)) if generation != self.disk_analyzer.scan_generation => {}
                 Ok(Some(folder)) => {
                     self.start_disk_scan(DiskScanTarget::Folder(folder), cx);
                 }
