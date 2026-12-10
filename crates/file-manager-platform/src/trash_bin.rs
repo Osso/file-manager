@@ -1,7 +1,7 @@
 //! Freedesktop Trash inspection, item restoration, and permanent purging via `trash::os_limited`.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Lightweight display entry representing one item currently in the Trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,29 +157,68 @@ pub struct EmptyTrashProgress {
     pub total: u64,
 }
 
-/// Permanently empties the Trash, reporting progress after every deleted entry.
+/// Permanently empties the Trash, reporting progress after every deleted entry: everything in
+/// each Trash folder, also the items the Trash listing skips (an unreadable or malformed
+/// `.trashinfo`, data without one), so nothing hidden stays behind.
 /// Returns the number of trashed items removed.
 pub fn empty_trash(on_progress: impl FnMut(EmptyTrashProgress)) -> Result<usize, String> {
     let items = trash::os_limited::list().map_err(|e| format!("Failed reading Trash: {e}"))?;
     // Freedesktop Trash: the id is `<trash>/info/<name>.trashinfo`, the data is
     // `<trash>/files/<name>`.
-    let pairs: Vec<(PathBuf, PathBuf)> = items
-        .iter()
-        .filter_map(|item| {
-            let info = PathBuf::from(&item.id);
-            let trash_dir = info.parent()?.parent()?;
-            let data = trash_dir.join("files").join(info.file_stem()?);
-            Some((data, info))
-        })
+    let mut trash_dirs: Vec<PathBuf> = home_trash_info_dir()
+        .and_then(|info| Some(info.parent()?.to_path_buf()))
+        .into_iter()
         .collect();
+    for item in &items {
+        if let Some(dir) = Path::new(&item.id).parent().and_then(Path::parent)
+            && !trash_dirs.iter().any(|known| known == dir)
+        {
+            trash_dirs.push(dir.to_path_buf());
+        }
+    }
+    let mut pairs = Vec::new();
+    for dir in &trash_dirs {
+        pairs.extend(trash_dir_pairs(dir)?);
+    }
     let failures = remove_trees_counted(&pairs, on_progress);
     match failures.first() {
-        None => Ok(items.len()),
+        None => Ok(pairs.len()),
         Some(first) => Err(format!(
             "Emptied Trash except {} item(s). First error: {first}",
             failures.len()
         )),
     }
+}
+
+/// Every `(data, info)` pair in the Trash folder `dir`: each entry of `files/` with its info
+/// file, then each other entry of `info/` on its own (data, info: the same path). A missing
+/// `files/` or `info/` holds nothing.
+fn trash_dir_pairs(dir: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+    let entries = |sub: &str| -> Result<Vec<PathBuf>, String> {
+        let folder = dir.join(sub);
+        let failed = |e: std::io::Error| format!("Failed reading {}: {e}", folder.display());
+        match std::fs::read_dir(&folder) {
+            Ok(list) => list.map(|e| e.map(|e| e.path()).map_err(failed)).collect(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(failed(e)),
+        }
+    };
+    let mut pairs: Vec<(PathBuf, PathBuf)> = entries("files")?
+        .into_iter()
+        .map(|data| {
+            let mut info = data.file_name().unwrap_or_default().to_os_string();
+            info.push(".trashinfo");
+            (data, dir.join("info").join(info))
+        })
+        .collect();
+    let paired: std::collections::HashSet<PathBuf> =
+        pairs.iter().map(|(_, info)| info.clone()).collect();
+    for info in entries("info")? {
+        if !paired.contains(&info) {
+            pairs.push((info.clone(), info));
+        }
+    }
+    Ok(pairs)
 }
 
 /// Deletes each `(data, info)` pair: the data tree depth-first, then the info file. An item
