@@ -121,6 +121,22 @@ fn an_unlisted_item_to_select_leaves_nothing_selected() {
 }
 
 #[test]
+fn several_names_to_select_are_all_selected_with_the_cursor_on_the_first_listed() {
+    let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
+    pane.set_entries(["b1", "b2", "c"].map(file).to_vec());
+    pane.selection.select_only(0);
+    pane.selection.select_range(1, true);
+
+    // b1, b2 renamed to z2, z1: they sort after c.
+    pane.pending_select_names = vec!["z2".into(), "z1".into()];
+    pane.set_entries(["z2", "c", "z1"].map(file).to_vec());
+    assert_eq!(selected_names(&pane), ["z1", "z2"]);
+    assert_eq!(pane.selection.cursor, Some(1));
+    assert_eq!(pane.selection.anchor, Some(1));
+    assert_eq!(pane.selected_bytes, 2);
+}
+
+#[test]
 fn a_gone_cursor_file_moves_the_cursor_to_the_nearest_selected_file() {
     let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
     pane.set_entries(["a", "b", "c", "d", "e", "f"].map(file).to_vec());

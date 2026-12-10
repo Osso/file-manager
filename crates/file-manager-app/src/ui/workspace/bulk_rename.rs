@@ -185,6 +185,11 @@ impl Workspace {
                 };
                 self.undo_history.push(undo_action);
                 self.close_bulk_rename(window, cx);
+                // The renamed items stay selected (an unchanged one keeps its name).
+                if let Some(tab) = self.active_tab_mut() {
+                    tab.model.pane.pending_select_names =
+                        rows.iter().map(|row| row.new_name.clone()).collect();
+                }
                 self.refresh_pane(cx);
                 self.show_toast(
                     format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
