@@ -38,7 +38,10 @@ mod widgets;
 use appearance::render_appearance_section;
 use favorites::render_favorites_card;
 use interface::render_interface_section;
-use prompts::{render_delete_confirm_card, render_open_with_card, render_text_prompt_card};
+use prompts::{
+    render_delete_confirm_card, render_open_with_card, render_replace_confirm_card,
+    render_text_prompt_card,
+};
 use search::render_search_section;
 use settings::render_settings_card;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
@@ -94,6 +97,9 @@ pub fn render_active_modal(
         }
         ActiveModal::ConfirmPermanentDelete { paths, .. } => {
             render_delete_confirm_card(paths, p, cx).into_any_element()
+        }
+        ActiveModal::ConfirmReplace { path } => {
+            render_replace_confirm_card(path, p, cx).into_any_element()
         }
         ActiveModal::OpenWithPicker {
             path,

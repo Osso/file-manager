@@ -784,7 +784,7 @@ impl Workspace {
     }
 
     /// A save picker starts in its name field with the name selected, so typing replaces it.
-    fn focus_initial_target(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_initial_target(&self, window: &mut Window, cx: &mut Context<Self>) {
         match self
             .file_picker
             .as_ref()

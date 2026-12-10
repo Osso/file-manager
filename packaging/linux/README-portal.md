@@ -19,7 +19,7 @@ The picker writes the chosen paths, one per line, to `--output-file` (or stdout)
 | Ctrl+Enter | Confirm, also from the filter: the selected folder or the current folder in folder dialogs, the name in save dialogs. With one item to return, it is the one under the cursor |
 | Escape | Cancel |
 
-Save dialogs start in the name field with the suggested name selected, so typing replaces it and Enter saves into the current folder.
+Save dialogs start in the name field with the suggested name selected, so typing replaces it and Enter saves into the current folder. A name that exists asks first: Enter again or Replace returns it, Escape goes back to the name. A folder's name is an error.
 
 ## Route every application's Open / Save dialog to file-manager
 

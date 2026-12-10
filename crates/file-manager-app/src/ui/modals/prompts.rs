@@ -233,6 +233,57 @@ fn render_open_with_footer(
         )
 }
 
+pub(super) fn render_replace_confirm_card(
+    path: &std::path::Path,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let folder = path
+        .parent()
+        .map_or_else(String::new, |d| d.display().to_string());
+    let summary: SharedString =
+        format!("\"{name}\" already exists in \"{folder}\". Replace it?").into();
+    modal_card("confirm-replace-card", 440., p, cx)
+        .child(modal_title_bar("Replace File", p.status_warning, p))
+        .child(
+            v_flex()
+                .p_4()
+                .gap_4()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(solid(p.text_secondary))
+                        .child(summary),
+                )
+                .child(
+                    h_flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("confirm-replace-cancel")
+                                .with_size(Size::Small)
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.close_replace_prompt(window, cx);
+                                })),
+                        )
+                        .child(
+                            Button::new("confirm-replace-ok")
+                                .with_size(Size::Small)
+                                .danger()
+                                .label("Replace")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_file_picker(cx);
+                                })),
+                        ),
+                ),
+        )
+}
+
 pub(super) fn render_delete_confirm_card(
     paths: &[PathBuf],
     p: Palette,

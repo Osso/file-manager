@@ -49,7 +49,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Live views: Trash view follows the home Trash; Columns parent and preview columns follow their folders; QuickLook reloads a file edited on disk (a video restarts); an open archive reloads when it is replaced. Search results stay a snapshot (F5 searches again)
 - [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped)
 - [x] Ctrl+K search: Tab switches the scope (Everywhere / the folder it was opened from)
-- [ ] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
+- [x] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
 - [x] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
 - [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 

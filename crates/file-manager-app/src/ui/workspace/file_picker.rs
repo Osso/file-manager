@@ -62,7 +62,22 @@ impl Workspace {
                 );
                 return;
             }
-            self.emit_file_picker_result(vec![dir.join(trimmed)], cx);
+            let path = dir.join(trimmed);
+            // Saving again on the name the replace question is about confirms it.
+            let confirmed = matches!(
+                &self.active_modal,
+                Some(ActiveModal::ConfirmReplace { path: asked }) if *asked == path
+            );
+            if !confirmed && path.symlink_metadata().is_ok() {
+                if path.is_dir() {
+                    self.show_toast(format!("\"{trimmed}\" is a folder."), ToastKind::Error, cx);
+                } else {
+                    self.active_modal = Some(ActiveModal::ConfirmReplace { path });
+                    cx.notify();
+                }
+                return;
+            }
+            self.emit_file_picker_result(vec![path], cx);
             return;
         }
 
@@ -142,6 +157,12 @@ impl Workspace {
             std::process::exit(2);
         }
         std::process::exit(0);
+    }
+
+    /// Closes the replace question and returns to the name, selected for editing.
+    pub fn close_replace_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_modal(cx);
+        self.focus_initial_target(window, cx);
     }
 
     pub fn cancel_file_picker(&self) {

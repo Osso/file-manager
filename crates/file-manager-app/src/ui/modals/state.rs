@@ -57,6 +57,10 @@ pub enum ActiveModal {
     ConfirmPermanentDelete {
         paths: Vec<PathBuf>,
     },
+    /// Save picker: the chosen name exists in the folder.
+    ConfirmReplace {
+        path: PathBuf,
+    },
     OpenWithPicker {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,

@@ -386,6 +386,8 @@ impl Workspace {
             self.close_bulk_rename(window, cx);
         } else if self.global_search.is_some() {
             self.close_global_search(window, cx);
+        } else if matches!(self.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
+            self.close_replace_prompt(window, cx);
         } else if self.active_modal.is_some() {
             // Before QuickLook: a prompt opened over it (F2, password) is the top layer.
             self.close_modal(cx);
