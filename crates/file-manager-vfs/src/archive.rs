@@ -378,6 +378,25 @@ pub fn extract_archive_entries(
         summary: ExtractSummary::default(),
     };
 
+    // What was written before an error stays: the error says so.
+    match extract_entries(format, archive_path, &filters, &mut extraction) {
+        Ok(()) => Ok(extraction.summary),
+        Err(err) if extraction.summary.written > 0 => Err(format!(
+            "{err} ({} item(s) extracted before this were kept in \"{}\".)",
+            extraction.summary.written,
+            dest_dir.display()
+        )),
+        Err(err) => Err(err),
+    }
+}
+
+/// Writes the entries of `archive_path` that `filters` select through `extraction`.
+fn extract_entries(
+    format: ArchiveFormat,
+    archive_path: &Path,
+    filters: &[String],
+    extraction: &mut Extraction<'_, '_>,
+) -> Result<(), String> {
     match format {
         ArchiveFormat::Zip => {
             let file =
@@ -391,7 +410,7 @@ pub fn extract_archive_entries(
                     .map_err(|e| format_zip_error(archive_path, e))?;
                 let norm = zip_entry_name(&raw, archive_path)?;
                 drop(raw);
-                let Some(rel_out) = match_extract_relative(&norm, &filters) else {
+                let Some(rel_out) = match_extract_relative(&norm, filters) else {
                     continue;
                 };
                 let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
@@ -402,12 +421,12 @@ pub fn extract_archive_entries(
         ArchiveFormat::Tar => {
             let file =
                 File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
-            extract_tar_stream(file, &filters, &mut extraction)?;
+            extract_tar_stream(file, filters, extraction)?;
         }
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
-            extract_tar_stream(MultiGzDecoder::new(file), &filters, &mut extraction)?;
+            extract_tar_stream(MultiGzDecoder::new(file), filters, extraction)?;
         }
         ArchiveFormat::SevenZ => {
             let mut reader = open_sevenz(archive_path)?;
@@ -418,7 +437,7 @@ pub fn extract_archive_entries(
                         return Ok(true);
                     }
                     let raw = sevenz_raw_entry(entry);
-                    if let Some(rel_out) = match_extract_relative(&raw.inner_path, &filters) {
+                    if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
                         extraction
                             .write(&raw, &rel_out, r)
                             .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
@@ -428,7 +447,7 @@ pub fn extract_archive_entries(
                 .map_err(|e| format_sevenz_error(archive_path, e))?;
         }
     }
-    Ok(extraction.summary)
+    Ok(())
 }
 
 /// What [`compress_to_zip`] stored and what it could not.
@@ -1145,6 +1164,21 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(err, "Extraction cancelled.");
+
+        // Cancelled at the second clash, after a.txt was written: the error says it was kept.
+        std::fs::remove_file(dest.join("a.txt")).unwrap();
+        let err = extract_archive_entries(&zip_path, &[], &dest, &mut |_| {
+            Err("Extraction cancelled.".to_string())
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            format!(
+                "Extraction cancelled. (1 item(s) extracted before this were kept in \"{}\".)",
+                dest.display()
+            )
+        );
+        assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"new a");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
