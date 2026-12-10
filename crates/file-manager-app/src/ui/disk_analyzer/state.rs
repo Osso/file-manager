@@ -27,14 +27,7 @@ pub struct DiskTrashConfirm {
 /// Returns `true` only when `path` is a file or folder inside a volume: not `/` and not a mount
 /// point (an "All Drives" row is a whole drive), so a delete never takes a volume.
 pub fn is_deletable_disk_path(path: &std::path::Path) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    let Some(parent) = path.parent() else {
-        return false;
-    };
-    match (path.symlink_metadata(), parent.metadata()) {
-        (Ok(item), Ok(parent)) => item.dev() == parent.dev(),
-        _ => false,
-    }
+    path.parent().is_some() && file_manager_platform::is_mount_root(path).is_ok_and(|root| !root)
 }
 
 /// Complete live state for the built-in Disk Space Analyzer workspace view.

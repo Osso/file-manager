@@ -448,4 +448,38 @@ mod tests {
         // Gone since the scan: nothing to delete.
         assert!(!is_deletable_disk_path(&file));
     }
+
+    /// A bind mount on the same drive has its parent's device number; it is still a volume.
+    /// Runs itself again in a user and mount namespace (`unshare -rm`) that holds the mount.
+    #[test]
+    fn is_deletable_disk_path_blocks_a_bind_mount_on_the_same_drive() {
+        let name = "ui::disk_analyzer::tests::is_deletable_disk_path_blocks_a_bind_mount_on_the_same_drive";
+        if let Some(target) = std::env::var_os("FM_BIND_MOUNT_TARGET") {
+            assert!(!is_deletable_disk_path(std::path::Path::new(&target)));
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("fm-bind-{}", std::process::id()));
+        let (source, target) = (dir.join("source"), dir.join("target"));
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        assert!(is_deletable_disk_path(&target), "a plain folder");
+        let exe = std::env::current_exe().unwrap();
+        let status = std::process::Command::new("unshare")
+            .args([
+                "-rm",
+                "sh",
+                "-c",
+                r#"mount --bind "$1" "$2" && exec "$3" --exact "$4""#,
+                "sh",
+            ])
+            .arg(&source)
+            .arg(&target)
+            .arg(&exe)
+            .arg(name)
+            .env("FM_BIND_MOUNT_TARGET", &target)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(status.success());
+    }
 }

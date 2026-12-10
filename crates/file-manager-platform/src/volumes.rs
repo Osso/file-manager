@@ -1,6 +1,37 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use file_manager_core::{KnownFolder, KnownFolderKind, VolumeInfo};
+
+/// Whether `path` itself is the root of a mount, a bind mount on the same drive included (a
+/// device-number check misses those). A link is not followed.
+pub fn is_mount_root(path: &Path) -> std::io::Result<bool> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let mut stx = std::mem::MaybeUninit::<libc::statx>::uninit();
+    // SAFETY: `c_path` is NUL-terminated and `stx` is a writable statx buffer.
+    let rc = unsafe {
+        libc::statx(
+            libc::AT_FDCWD,
+            c_path.as_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+            0,
+            stx.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: statx returned 0, so it filled the buffer.
+    let stx = unsafe { stx.assume_init() };
+    // A positive bit flag (0x2000) that libc types as c_int.
+    let mount_root = libc::STATX_ATTR_MOUNT_ROOT as u64;
+    if stx.stx_attributes_mask & mount_root == 0 {
+        return Err(std::io::Error::other(
+            "this kernel does not report mount points (statx STATX_ATTR_MOUNT_ROOT)",
+        ));
+    }
+    Ok(stx.stx_attributes & mount_root != 0)
+}
 
 /// Returns the list of standard user Quick Access folders available on this machine.
 pub fn list_known_folders() -> Vec<KnownFolder> {
