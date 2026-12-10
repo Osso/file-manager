@@ -271,6 +271,13 @@ impl Workspace {
         match loc {
             Some(Location::DiskAnalyzer) => self.rescan_disk_analyzer(cx),
             Some(Location::Trash) => self.refresh_trash_items(cx),
+            Some(Location::Local(dir)) => {
+                // A refresh is complete: sizes are counted again, and a folder deleted and
+                // made again (or missing when opened) gets its change watch back.
+                self.invalidate_folder_sizes_under(&dir);
+                self.rebind_watcher(tab_id);
+                self.reload_pane_by_id(tab_id, cx);
+            }
             _ => self.reload_pane_by_id(tab_id, cx),
         }
     }

@@ -50,10 +50,20 @@ impl DirectoryWatcher {
             })
             .map_err(|e| format!("Failed spawning watcher thread: {e}"))?;
 
+        let error_dir = directory.clone();
         let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            // Access-only events come from reading thumbnails/previews, not changes.
-            if res.is_ok_and(|event| !matches!(event.kind, notify::EventKind::Access(_))) {
-                let _ = tx.send(());
+            // A failed send means the debounce thread has stopped with the watcher.
+            match res {
+                // Access-only events come from reading thumbnails/previews, not changes.
+                Ok(event) if matches!(event.kind, notify::EventKind::Access(_)) => {}
+                Ok(_) => {
+                    let _ = tx.send(());
+                }
+                // Events may have been lost: reload to be sure the listing is current.
+                Err(err) => {
+                    eprintln!("Directory watcher error for {}: {err}", error_dir.display());
+                    let _ = tx.send(());
+                }
             }
         })
         .map_err(|e| format!("Failed creating Linux directory watcher: {e}"))?;
