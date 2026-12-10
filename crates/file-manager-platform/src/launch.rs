@@ -130,12 +130,30 @@ pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
     std::fs::hard_link(target, link_path).map_err(|e| format!("Failed creating hardlink: {e}"))
 }
 
-/// Moves one or more files/folders to the Trash.
+/// Moves files and folders to the Trash one at a time, so one that cannot go does not stop the
+/// rest. The error names every item that stayed.
 pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
-    if paths.is_empty() {
+    let failures: Vec<String> = paths
+        .iter()
+        .filter_map(|path| {
+            trash::delete(path).err().map(|err| {
+                format!(
+                    "\"{}\" ({})",
+                    path.display(),
+                    crate::trash_bin::describe_trash_error(&err)
+                )
+            })
+        })
+        .collect();
+    if failures.is_empty() {
         return Ok(());
     }
-    trash::delete_all(paths).map_err(|err| format!("Failed to move items to Trash: {err}"))
+    Err(format!(
+        "Moved {} of {} item(s) to Trash. Not moved: {}",
+        paths.len() - failures.len(),
+        paths.len(),
+        failures.join("; ")
+    ))
 }
 
 /// Permanently removes a batch of local paths, continuing past failures and returning the first

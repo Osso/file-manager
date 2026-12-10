@@ -65,7 +65,7 @@ fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
 
 /// A readable reason for `err`; the crate's own message is its `Debug` form, which for a
 /// collision lists every remaining Trash item.
-fn describe_trash_error(err: &trash::Error) -> String {
+pub(crate) fn describe_trash_error(err: &trash::Error) -> String {
     match err {
         trash::Error::RestoreCollision { path, .. } => {
             format!("\"{}\" already exists", path.display())
