@@ -134,6 +134,16 @@ pub struct PaneModel {
     pub pending_select_names: Vec<String>,
 }
 
+/// The selected position nearest `old`; the one above wins a tie.
+fn nearest_selected(selected: &BTreeSet<usize>, old: usize) -> Option<usize> {
+    let after = selected.range(old..).next();
+    let before = selected.range(..old).next_back();
+    match (before, after) {
+        (Some(&b), Some(&a)) => Some(if old - b <= a - old { b } else { a }),
+        (b, a) => b.or(a).copied(),
+    }
+}
+
 /// The name `location` has in the listing of its parent: a folder, an archive file, or a folder
 /// inside an archive. Up and Back select it there.
 fn name_in_parent(location: &Location) -> Option<String> {
@@ -402,16 +412,9 @@ impl PaneModel {
                 .iter()
                 .filter_map(|l| position.get(l).copied())
                 .collect();
-            let selected = &self.selection.selected;
             let old = saved.cursor_index.unwrap_or(usize::MAX);
-            self.selection.cursor = find(&saved.cursor).or_else(|| {
-                let after = selected.range(old..).next();
-                let before = selected.range(..old).next_back();
-                match (before, after) {
-                    (Some(&b), Some(&a)) => Some(if old - b <= a - old { b } else { a }),
-                    (b, a) => b.or(a).copied(),
-                }
-            });
+            self.selection.cursor =
+                find(&saved.cursor).or_else(|| nearest_selected(&self.selection.selected, old));
             self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
         }
         let Some(index) = saved.cursor_index.filter(|_| total > 0) else {
