@@ -29,18 +29,7 @@ use std::rc::Rc;
 pub(crate) fn run() {
     let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let mut standalone = take_standalone_arg(&mut raw_args);
-
-    let (launch_intent, force_new_window) = match parse_cli_args(&raw_args) {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            eprintln!(
-                "{err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
-                 file-manager --file-picker|--save-picker [--multiple] [--directory] \
-                 [--title T] [--initial-name N] [--output-file F] [PATH]"
-            );
-            std::process::exit(2);
-        }
-    };
+    let (launch_intent, force_new_window) = parse_launch_args(&raw_args);
     if matches!(launch_intent, LaunchIntent::FilePicker(_)) {
         // File Picker mode runs as an isolated dialog process so portal/CLI callers block
         // until the user selects path(s) or cancels, without touching session state.
@@ -58,42 +47,32 @@ pub(crate) fn run() {
     // Always try forwarding to an already-running File Manager process over its Unix socket
     // — even for new windows — so it reuses its warm GPU context. Skipped under `--standalone`;
     // debug (`cargo run`) uses its own dev socket so it never wakes an installed release build.
-    if !standalone {
-        let forward_intent = if effective_new_window {
-            launch_intent.clone().into_new_window()
-        } else {
-            launch_intent.clone()
-        };
-        if try_forward_to_running_instance(&forward_intent) {
-            return;
-        }
+    if !standalone
+        && try_forward_to_running_instance(&intent_for(&launch_intent, effective_new_window))
+    {
+        return;
     }
 
     let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
-    let ipc_ev_tx = app_ev_tx.clone();
-    let _single_instance_guard = if standalone {
-        None
+    let server = if standalone {
+        ServerStart::Unavailable
     } else {
-        let server = start_single_instance_server(move |intent| {
+        let ipc_ev_tx = app_ev_tx.clone();
+        start_single_instance_server(move |intent| {
             let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
-        });
-        match server {
-            ServerStart::Serving(guard) => Some(guard),
-            ServerStart::Unavailable => None,
-            // Another launch started in the meantime: it gets this launch, like the forward
-            // above, with a plain launch as another window.
-            ServerStart::OtherInstance => {
-                let intent =
-                    if force_new_window || matches!(launch_intent, LaunchIntent::OpenDefault) {
-                        launch_intent.clone().into_new_window()
-                    } else {
-                        launch_intent.clone()
-                    };
-                if try_forward_to_running_instance(&intent) {
-                    return;
-                }
-                None
+        })
+    };
+    let _single_instance_guard = match server {
+        ServerStart::Serving(guard) => Some(guard),
+        ServerStart::Unavailable => None,
+        // Another launch started in the meantime: it gets this launch, like the forward
+        // above, with a plain launch as another window.
+        ServerStart::OtherInstance => {
+            let new_window = force_new_window || matches!(launch_intent, LaunchIntent::OpenDefault);
+            if try_forward_to_running_instance(&intent_for(&launch_intent, new_window)) {
+                return;
             }
+            None
         }
     };
 
@@ -155,6 +134,28 @@ pub(crate) fn run() {
             })
             .detach();
         });
+}
+
+/// The launch the command line asks for and whether `--new-window` was given; a bad command
+/// line prints the usage and exits with status 2.
+fn parse_launch_args(raw_args: &[std::ffi::OsString]) -> (LaunchIntent, bool) {
+    parse_cli_args(raw_args).unwrap_or_else(|err| {
+        eprintln!(
+            "{err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
+             file-manager --file-picker|--save-picker [--multiple] [--directory] \
+             [--title T] [--initial-name N] [--output-file F] [PATH]"
+        );
+        std::process::exit(2);
+    })
+}
+
+/// `intent`, to open in a window of its own when `new_window`.
+fn intent_for(intent: &LaunchIntent, new_window: bool) -> LaunchIntent {
+    if new_window {
+        intent.clone().into_new_window()
+    } else {
+        intent.clone()
+    }
 }
 
 fn register_workspace_key_bindings(cx: &mut App) {
