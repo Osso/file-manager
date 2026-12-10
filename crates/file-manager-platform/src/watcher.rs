@@ -25,31 +25,10 @@ impl DirectoryWatcher {
         directory: PathBuf,
         on_change: impl Fn(WatchEvent) + Send + 'static,
     ) -> Result<Self, String> {
-        use std::sync::mpsc;
-
         use notify::{RecursiveMode, Watcher as _};
 
         let stop_flag = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = mpsc::channel::<()>();
-        let stop_bg = stop_flag.clone();
-        let watch_dir = directory.clone();
-        std::thread::Builder::new()
-            .name("file-manager-watch".to_string())
-            .spawn(move || {
-                // Ends when the notify watcher (owner of `tx`) is dropped.
-                while rx.recv().is_ok() {
-                    std::thread::sleep(DEBOUNCE);
-                    while rx.try_recv().is_ok() {}
-                    if stop_bg.load(Ordering::Acquire) {
-                        return;
-                    }
-                    on_change(WatchEvent {
-                        directory: watch_dir.clone(),
-                    });
-                }
-            })
-            .map_err(|e| format!("Failed spawning watcher thread: {e}"))?;
-
+        let tx = spawn_debounce_thread(directory.clone(), stop_flag.clone(), on_change)?;
         let error_dir = directory.clone();
         let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             // A failed send means the debounce thread has stopped with the watcher.
@@ -61,7 +40,10 @@ impl DirectoryWatcher {
                 }
                 // Events may have been lost: reload to be sure the listing is current.
                 Err(err) => {
-                    eprintln!("Directory watcher error for {}: {err}", error_dir.display());
+                    eprintln!(
+                        "file-manager: directory watcher error for {}: {err}",
+                        error_dir.display()
+                    );
                     let _ = tx.send(());
                 }
             }
@@ -77,6 +59,33 @@ impl DirectoryWatcher {
             _watcher: Some(watcher),
         })
     }
+}
+
+/// Starts the thread that turns each burst of events sent on the returned sender into one
+/// `on_change` call for `directory`, [`DEBOUNCE`] after the burst's first event. It ends when
+/// the sender is dropped, and calls nothing once `stop` is set.
+fn spawn_debounce_thread(
+    directory: PathBuf,
+    stop: Arc<AtomicBool>,
+    on_change: impl Fn(WatchEvent) + Send + 'static,
+) -> Result<std::sync::mpsc::Sender<()>, String> {
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    std::thread::Builder::new()
+        .name("file-manager-watch".to_string())
+        .spawn(move || {
+            while rx.recv().is_ok() {
+                std::thread::sleep(DEBOUNCE);
+                while rx.try_recv().is_ok() {}
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                on_change(WatchEvent {
+                    directory: directory.clone(),
+                });
+            }
+        })
+        .map_err(|e| format!("Failed spawning watcher thread: {e}"))?;
+    Ok(tx)
 }
 
 impl Drop for DirectoryWatcher {
