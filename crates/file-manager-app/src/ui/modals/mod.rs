@@ -62,39 +62,16 @@ pub fn render_active_modal(
             confirm_label,
             kind,
             input,
-        } => {
-            let subtitle = match kind {
-                TextPromptKind::GroupIntoNewFolder { sources, .. } => {
-                    let n = sources.len();
-                    Some(if n == 1 {
-                        "Create a new folder and move 1 selected item into it.".to_string()
-                    } else {
-                        format!("Create a new folder and move {n} selected items into it.")
-                    })
-                }
-                TextPromptKind::ArchivePassword { archive_path, .. } => {
-                    let name = archive_path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| archive_path.display().to_string());
-                    Some(format!("Enter the password to unlock \"{name}\"."))
-                }
-                TextPromptKind::LuksUnlock { device, label } => Some(format!(
-                    "Enter LUKS passphrase to unlock and mount \"{label}\" ({device})."
-                )),
-                _ => None,
-            };
-            render_text_prompt_card(
-                title,
-                confirm_label,
-                subtitle,
-                kind.is_masked(),
-                input,
-                p,
-                cx,
-            )
-            .into_any_element()
-        }
+        } => render_text_prompt_card(
+            title,
+            confirm_label,
+            kind.subtitle(),
+            kind.is_masked(),
+            input,
+            p,
+            cx,
+        )
+        .into_any_element(),
         ActiveModal::ConfirmPermanentDelete { paths, .. } => {
             render_delete_confirm_card(paths, p, cx).into_any_element()
         }

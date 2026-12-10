@@ -116,4 +116,25 @@ impl TextPromptKind {
     pub fn is_masked(&self) -> bool {
         matches!(self, Self::ArchivePassword { .. } | Self::LuksUnlock { .. })
     }
+
+    /// The line under the prompt's title, for the prompts that have one.
+    pub fn subtitle(&self) -> Option<String> {
+        match self {
+            Self::GroupIntoNewFolder { sources, .. } => Some(match sources.len() {
+                1 => "Create a new folder and move 1 selected item into it.".to_string(),
+                n => format!("Create a new folder and move {n} selected items into it."),
+            }),
+            Self::ArchivePassword { archive_path, .. } => {
+                let name = archive_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| archive_path.display().to_string());
+                Some(format!("Enter the password to unlock \"{name}\"."))
+            }
+            Self::LuksUnlock { device, label } => Some(format!(
+                "Enter LUKS passphrase to unlock and mount \"{label}\" ({device})."
+            )),
+            _ => None,
+        }
+    }
 }
