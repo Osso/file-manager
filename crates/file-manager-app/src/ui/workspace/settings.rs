@@ -203,13 +203,26 @@ impl Workspace {
         self.config_error = loaded.error.clone();
         self.adopt_settings(loaded.settings, window, cx);
         self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
-        self.gtk_bookmarks = list_gtk_bookmarks();
         if let Some(err) = loaded.error {
             self.show_toast(err, ToastKind::Error, cx);
         } else {
             self.show_toast("Reloaded config.toml", ToastKind::Info, cx);
         }
+        self.adopt_gtk_bookmarks(list_gtk_bookmarks(), cx);
         cx.notify();
+    }
+
+    /// Shows `bookmarks` in the sidebar, and why a bookmarks file could not be read when the
+    /// sidebar shows them.
+    pub(super) fn adopt_gtk_bookmarks(
+        &mut self,
+        (bookmarks, error): (Vec<(String, PathBuf)>, Option<String>),
+        cx: &mut Context<Self>,
+    ) {
+        self.gtk_bookmarks = bookmarks;
+        if let Some(err) = error.filter(|_| self.settings.sync_gtk_bookmarks) {
+            self.show_toast(err, ToastKind::Error, cx);
+        }
     }
 
     /// Takes `settings` (reloaded from disk, or saved by another window) and redraws with

@@ -37,7 +37,7 @@ impl Workspace {
                 discovered_scripts,
             } => {
                 self.known_folders = known_folders;
-                self.gtk_bookmarks = gtk_bookmarks;
+                self.adopt_gtk_bookmarks(gtk_bookmarks, cx);
                 self.discovered_scripts = discovered_scripts;
                 cx.notify();
             }

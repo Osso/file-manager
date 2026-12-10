@@ -221,7 +221,7 @@ enum BgEvent {
     },
     StartupFastDataReady {
         known_folders: Vec<KnownFolder>,
-        gtk_bookmarks: Vec<(String, PathBuf)>,
+        gtk_bookmarks: (Vec<(String, PathBuf)>, Option<String>),
         discovered_scripts: Vec<CustomScript>,
     },
     /// Mounted drives and locked LUKS drives: at startup, then at each mount table change.

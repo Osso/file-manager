@@ -128,24 +128,34 @@ pub fn parse_gtk_bookmarks_str(raw: &str) -> Vec<(String, PathBuf)> {
 }
 
 /// Reads shared Linux GTK3/GTK4 bookmarks (`~/.config/gtk-3.0/bookmarks`, `gtk-4.0/bookmarks`)
-/// returning existing local directories. Returns empty on non-Linux platforms.
-pub fn list_gtk_bookmarks() -> Vec<(String, PathBuf)> {
+/// returning existing local directories, and why a bookmarks file that exists could not be read.
+pub fn list_gtk_bookmarks() -> (Vec<(String, PathBuf)>, Option<String>) {
     let Some(cfg) = dirs::config_dir() else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let mut results = Vec::new();
+    let mut errors = Vec::new();
     let mut seen = HashSet::new();
     for rel in ["gtk-3.0/bookmarks", "gtk-4.0/bookmarks"] {
         let file = cfg.join(rel);
-        if let Ok(raw) = std::fs::read_to_string(&file) {
-            for (label, path) in parse_gtk_bookmarks_str(&raw) {
-                if path.is_dir() && seen.insert(path.clone()) {
-                    results.push((label, path));
-                }
+        let raw = match std::fs::read_to_string(&file) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => {
+                errors.push(format!(
+                    "Cannot read GTK bookmarks {}: {err}",
+                    file.display()
+                ));
+                continue;
+            }
+        };
+        for (label, path) in parse_gtk_bookmarks_str(&raw) {
+            if path.is_dir() && seen.insert(path.clone()) {
+                results.push((label, path));
             }
         }
     }
-    results
+    (results, (!errors.is_empty()).then(|| errors.join("\n")))
 }
 
 /// Maps a file extension or folder request to ordered Freedesktop icon names.
