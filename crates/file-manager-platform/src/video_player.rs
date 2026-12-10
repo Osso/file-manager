@@ -280,14 +280,53 @@ fn audio_args(path: &Path, start_secs: f64, volume: f64) -> Vec<std::ffi::OsStri
     args
 }
 
-fn spawn_audio(path: &Path, start_secs: f64, volume: f64) -> Result<Child, String> {
-    Command::new("ffmpeg")
+fn spawn_audio(path: &Path, start_secs: f64, volume: f64) -> Result<Sound, String> {
+    let child = Command::new("ffmpeg")
         .args(audio_args(path, start_secs, volume))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| cannot_run("ffmpeg", &e))
+        .map_err(|e| cannot_run("ffmpeg", &e))?;
+    Sound::watch(child)
+}
+
+/// The sound process and the thread that reads its stderr. A damaged file can make ffmpeg
+/// write an error per packet; unread, the pipe fills and ffmpeg stops playing.
+struct Sound {
+    child: Child,
+    /// The first non-empty stderr line, which names the cause of a failure.
+    first_error: std::thread::JoinHandle<Result<Option<String>, String>>,
+}
+
+impl Sound {
+    fn watch(mut child: Child) -> Result<Self, String> {
+        use std::io::BufRead;
+
+        let stderr = child
+            .stderr
+            .take()
+            .expect("the sound process stderr is piped");
+        let first_error = std::thread::Builder::new()
+            .name("ffmpeg-sound-stderr".into())
+            .spawn(move || {
+                let mut first = None;
+                for line in std::io::BufReader::new(stderr).lines() {
+                    let line = line.map_err(|err| format!("(stderr unreadable: {err})"))?;
+                    if first.is_none() && !line.trim().is_empty() {
+                        first = Some(line.trim().to_string());
+                    }
+                }
+                Ok(first)
+            });
+        match first_error {
+            Ok(first_error) => Ok(Self { child, first_error }),
+            Err(err) => {
+                end_child(&mut child);
+                Err(format!("Cannot start the sound stderr reader: {err}"))
+            }
+        }
+    }
 }
 
 /// Kills and reaps `child`.
@@ -375,7 +414,7 @@ struct Playback {
     stream_frames: u64,
     next_frame_due: Instant,
     has_audio: bool,
-    audio: Option<Child>,
+    audio: Option<Sound>,
     /// Set after the sound failed once; playback then stays silent.
     audio_failed: bool,
     /// A start failure not yet reported.
@@ -427,8 +466,8 @@ impl Playback {
     }
 
     fn stop_audio(&mut self) {
-        if let Some(mut child) = self.audio.take() {
-            end_child(&mut child);
+        if let Some(mut sound) = self.audio.take() {
+            end_child(&mut sound.child);
         }
     }
 
@@ -470,8 +509,8 @@ impl Playback {
         if let Some(err) = self.audio_failure.take() {
             return Some(err);
         }
-        let child = self.audio.as_mut()?;
-        let status = match child.try_wait() {
+        let sound = self.audio.as_mut()?;
+        let status = match sound.child.try_wait() {
             Ok(Some(status)) => status,
             Ok(None) => return None,
             Err(err) => {
@@ -480,23 +519,22 @@ impl Playback {
                 return Some(format!("Cannot check the sound process: {err}"));
             }
         };
-        let mut stderr = String::new();
-        if let Some(pipe) = child.stderr.as_mut()
-            && let Err(err) = pipe.read_to_string(&mut stderr)
-        {
-            stderr = format!("(stderr unreadable: {err})");
-        }
-        self.audio = None;
+        let sound = self.audio.take()?;
         if status.success() {
             return None;
         }
         self.audio_failed = true;
-        // The first line names the cause; the rest is ffmpeg's teardown noise.
-        let cause = stderr
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .map_or_else(|| format!("ffmpeg {status}"), String::from);
+        // The first line names the cause; the rest is ffmpeg's teardown noise. The reader
+        // ends at once: the process has exited, so its stderr is closed.
+        let first_error = sound
+            .first_error
+            .join()
+            .unwrap_or_else(|_| Err("(the stderr reader panicked)".to_string()));
+        let cause = match first_error {
+            Ok(Some(line)) => line,
+            Ok(None) => format!("ffmpeg {status}"),
+            Err(err) => format!("ffmpeg {status} {err}"),
+        };
         Some(format!("No sound: {cause}"))
     }
 
@@ -742,18 +780,44 @@ mod tests {
             stream_frames: 0,
             next_frame_due: Instant::now(),
             has_audio: true,
-            audio: Some(Command::new("sleep").arg("30").spawn().unwrap()),
+            audio: Some(sound_from(Command::new("sleep").arg("30"))),
             audio_failed: false,
             audio_failure: None,
             audio_restart_due: None,
         }
     }
 
+    fn sound_from(command: &mut Command) -> Sound {
+        Sound::watch(command.stderr(Stdio::piped()).spawn().unwrap()).unwrap()
+    }
+
+    /// A sound process that writes far more than a pipe holds to stderr still ends, and its
+    /// first line is the reported cause.
+    #[test]
+    fn a_noisy_failing_sound_process_reports_its_first_line() {
+        let mut pb = playing_with_sound();
+        pb.stop_audio();
+        pb.audio = Some(sound_from(Command::new("sh").args([
+            "-c",
+            "echo 'first cause' >&2; yes 'decode error' | head -c 1000000 >&2; exit 1",
+        ])));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let failure = loop {
+            if let Some(failure) = pb.take_audio_failure() {
+                break failure;
+            }
+            assert!(Instant::now() < deadline, "the sound process never ended");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(failure, "No sound: first cause");
+        assert!(pb.audio.is_none() && pb.audio_failed);
+    }
+
     #[test]
     fn muting_or_zero_volume_stops_the_sound_at_once() {
         for cmd in [VideoCommand::SetMuted(true), VideoCommand::SetVolume(0.0)] {
             let mut pb = playing_with_sound();
-            let pid = pb.audio.as_ref().unwrap().id();
+            let pid = pb.audio.as_ref().unwrap().child.id();
             assert!(pb.apply(cmd, &mut false).unwrap());
             assert!(pb.audio.is_none());
             assert!(pb.audio_restart_due.is_none());
