@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -264,16 +265,30 @@ pub fn start_single_instance_server(
                 if stop_bg.load(Ordering::Acquire) {
                     break;
                 }
-                let Ok(stream) = conn else {
-                    continue;
+                let stream = match conn {
+                    Ok(stream) => stream,
+                    Err(err) => {
+                        eprintln!("Single-instance socket: cannot accept a request: {err}");
+                        continue;
+                    }
                 };
-                let mut reader = BufReader::new(stream);
+                // A client that connects and sends nothing must not hold up later requests.
+                if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(2))) {
+                    eprintln!("Single-instance socket: cannot set a read timeout: {err}");
+                }
                 let mut line = String::new();
-                if reader.read_line(&mut line).is_ok()
-                    && !line.trim().is_empty()
-                    && let Ok(intent) = serde_json::from_str::<LaunchIntent>(line.trim())
-                {
-                    on_intent(intent);
+                if let Err(err) = BufReader::new(stream).read_line(&mut line) {
+                    eprintln!("Single-instance socket: cannot read a request: {err}");
+                    continue;
+                }
+                // An empty request is a probe from `is_app_instance_running`.
+                let request = line.trim();
+                if request.is_empty() {
+                    continue;
+                }
+                match serde_json::from_str::<LaunchIntent>(request) {
+                    Ok(intent) => on_intent(intent),
+                    Err(err) => eprintln!("Single-instance socket: ignoring a bad request: {err}"),
                 }
             }
         })
