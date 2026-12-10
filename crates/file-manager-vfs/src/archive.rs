@@ -4,7 +4,7 @@
 //! - Safe Zip-Slip-protected extraction (full archive or selective entries/subfolders)
 //! - Deflate `.zip` compression from selected files and folders
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt as _;
@@ -377,7 +377,7 @@ pub fn extract_archive_entries(
         filters: &filters,
         resolve,
         summary: ExtractSummary::default(),
-        written_here: HashSet::new(),
+        written_here: HashMap::new(),
     };
 
     // What was written before an error stays: the error says so.
@@ -841,9 +841,10 @@ struct Extraction<'a, 'r> {
     filters: &'a [String],
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
-    /// Files and links this extraction wrote: an archive holding a path twice (a tar with an
-    /// appended newer copy) replaces its own earlier copy without asking.
-    written_here: HashSet<PathBuf>,
+    /// Where this extraction wrote each file and link, by the path the entry asked for (they
+    /// differ after "keep both"). A path the archive holds twice (a tar with an appended newer
+    /// copy) replaces its own earlier copy without asking, and a hard link links to it.
+    written_here: HashMap<PathBuf, PathBuf>,
 }
 
 /// What an extraction wrote and what it left out.
@@ -913,7 +914,10 @@ impl Extraction<'_, '_> {
             self.summary.type_clashes.push(rel_text(rel_out));
             return Ok(());
         }
-        let target = if existing_is_dir.is_some() && !self.written_here.contains(&target) {
+        let planned = target.clone();
+        let target = if let Some(earlier) = self.written_here.get(&planned) {
+            earlier.clone()
+        } else if existing_is_dir.is_some() {
             let clash = ExtractClash {
                 target: &target,
                 size: entry.size,
@@ -954,7 +958,7 @@ impl Extraction<'_, '_> {
             ));
         }
         self.summary.written += 1;
-        self.written_here.insert(target);
+        self.written_here.insert(planned, target);
         Ok(())
     }
 
@@ -970,7 +974,11 @@ impl Extraction<'_, '_> {
         let original_rel = real_name_path(original.as_os_str().as_bytes(), &original_rel);
         let original_path = safe_join(self.dest_dir, &original_rel)?;
         self.refuse_linked_folders(&original_path, &original_rel)?;
-        Ok(original_path)
+        Ok(self
+            .written_here
+            .get(&original_path)
+            .cloned()
+            .unwrap_or(original_path))
     }
 
     /// The first path between `dest_dir` and `target` that should be a folder but is a file.
@@ -1560,6 +1568,46 @@ mod tests {
         assert_eq!(read(b"hard.txt"), b"e acute");
         assert_eq!(std::fs::read(out.join("dup.txt")).unwrap(), b"new");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn after_keep_both_a_repeated_entry_and_a_hard_link_use_the_kept_copy() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_keepboth_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("dup.txt"), "mine").unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        for data in [&b"old"[..], &b"new"[..]] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_cksum();
+            builder.append_data(&mut header, "dup.txt", data).unwrap();
+        }
+        tar_link(&mut builder, tar::EntryType::Link, "hard.txt", "dup.txt");
+        let tar_path = root.join("dup.tar");
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+
+        let mut asked = 0;
+        let mut keep_both = |clash: &ExtractClash<'_>| {
+            asked += 1;
+            Ok(Some(clash.target.with_file_name("dup (2).txt")))
+        };
+        extract_archive_entries(&tar_path, &[], &out, &mut keep_both).unwrap();
+        assert_eq!(asked, 1);
+        assert_eq!(
+            std::fs::read_to_string(out.join("dup.txt")).unwrap(),
+            "mine"
+        );
+        assert_eq!(
+            std::fs::read_to_string(out.join("dup (2).txt")).unwrap(),
+            "new"
+        );
+        use std::os::unix::fs::MetadataExt;
+        let ino = |name: &str| std::fs::metadata(out.join(name)).unwrap().ino();
+        assert_eq!(ino("hard.txt"), ino("dup (2).txt"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
