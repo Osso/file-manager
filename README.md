@@ -90,7 +90,8 @@ Other workspace shortcuts:
 | `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss / quit |
-| `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next Settings category |
+| `↑` `↓` or `Ctrl+PageUp` `Ctrl+PageDown` / `PageUp` `PageDown` (Settings) | Previous / next Settings category / scroll the category |
+| `Tab` / `Shift+Tab` (a dialog without a text field) | Move through its buttons and stay inside it; its keys and `Escape` keep working |
 
 ## Search
 

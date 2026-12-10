@@ -11,8 +11,16 @@ impl Render for Workspace {
         }
         // A button or field that had the focus went away (a dialog closed by its Cancel button
         // or a click outside): the list takes it back, so the keys keep working.
-        if window.focused(cx).is_none() {
+        // The same when a modal that held the focus closed.
+        if window.focused(cx).is_none()
+            || (self.active_modal.is_none() && self.modal_focus.is_focused(window))
+        {
             self.focus_handle.focus(window, cx);
+        }
+        // A modal without a text field takes the focus when it opens (or when the list took it
+        // back, as for a transfer conflict), so Tab stays inside it.
+        if self.modal_takes_focus() && !self.modal_focus.contains_focused(window, cx) {
+            self.modal_focus.focus(window, cx);
         }
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);

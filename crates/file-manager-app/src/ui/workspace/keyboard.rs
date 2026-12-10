@@ -5,17 +5,59 @@ use crate::ui::stepped_row;
 
 impl Workspace {
     /// Ctrl+PageUp / Ctrl+PageDown switch Settings categories.
+    /// Settings: ↑ / ↓ (and Ctrl+PageUp / Ctrl+PageDown) step through the categories,
+    /// PageUp / PageDown scroll the content.
     fn handle_settings_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         let mods = ev.keystroke.modifiers;
-        if !mods.control || mods.shift || mods.alt || mods.platform {
+        if mods.shift || mods.alt || mods.platform {
             return;
         }
-        let delta = match ev.keystroke.key.as_str() {
-            "pageup" => -1,
-            "pagedown" => 1,
-            _ => return,
-        };
-        self.set_settings_category(self.settings_category.stepped(delta), cx);
+        match (mods.control, ev.keystroke.key.as_str()) {
+            (false, "up") | (true, "pageup") => {
+                self.set_settings_category(self.settings_category.stepped(-1), cx);
+            }
+            (false, "down") | (true, "pagedown") => {
+                self.set_settings_category(self.settings_category.stepped(1), cx);
+            }
+            (false, "pageup") => self.scroll_settings_page(-1.0, cx),
+            (false, "pagedown") => self.scroll_settings_page(1.0, cx),
+            _ => {}
+        }
+    }
+
+    /// Scrolls the Settings content by 90% of its height, up (`-1.0`) or down (`1.0`).
+    fn scroll_settings_page(&mut self, direction: f32, cx: &mut Context<Self>) {
+        let scroll = &self.settings_scroll;
+        let step = scroll.bounds().size.height * 0.9 * direction;
+        let lowest = -scroll.max_offset().y;
+        let mut offset = scroll.offset();
+        offset.y = (offset.y - step).max(lowest).min(px(0.));
+        scroll.set_offset(offset);
+        cx.notify();
+    }
+
+    /// An open modal without a text field holds the focus (see `render`); the text prompt
+    /// keeps it in its field.
+    pub(super) fn modal_takes_focus(&self) -> bool {
+        self.active_modal
+            .as_ref()
+            .is_some_and(|modal| !matches!(modal, ActiveModal::TextPrompt { .. }))
+    }
+
+    pub(crate) fn modal_focus(&self) -> &FocusHandle {
+        &self.modal_focus
+    }
+
+    /// Whether a key goes to the workspace key handler: the list or the open modal holds the
+    /// focus, or a control inside that modal does (after Tab). Enter and Space on such a control
+    /// stay with it: they press the button, and must not also confirm the modal.
+    fn key_reaches_workspace(&self, ev: &KeyDownEvent, window: &Window, cx: &App) -> bool {
+        if self.focus_handle.is_focused(window) || self.modal_focus.is_focused(window) {
+            return true;
+        }
+        let activation = matches!(ev.keystroke.key.as_str(), "enter" | "space")
+            && !ev.keystroke.modifiers.modified();
+        self.modal_takes_focus() && !activation && self.modal_focus.contains_focused(window, cx)
     }
 
     /// Trash view: ↑ / ↓ / Home / End move the highlight, Enter restores the highlighted item.
@@ -66,7 +108,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.focus_handle.is_focused(window) || self.route_key_to_modal(ev, window, cx) {
+        if !self.key_reaches_workspace(ev, window, cx) || self.route_key_to_modal(ev, window, cx) {
             return;
         }
         self.pending_collapse_selection = None;

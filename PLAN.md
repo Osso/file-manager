@@ -63,10 +63,10 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
 - Transfers: two transfers into one folder keep running at the same time; the one that ends last wins a name clash (user decision 2026-12-10: keep as is)
 - [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
-- [ ] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10)
+- [x] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10). Settings, Favorites, Open With and the confirmations take the focus when they open; the text prompt keeps it in its field
 - [ ] Transfers drawer: a keyboard cursor over jobs with keys to pause/resume and cancel the job under it (user-approved 2026-12-10)
 - [x] Disk analyzer: ←/→ switch tabs (Top Files and Extensions; in Tree they stay expand/collapse); the treemap header names the selected item when nothing is hovered (the cell outline was already drawn) (user-approved 2026-12-10)
-- [ ] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
+- [x] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
 - [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.

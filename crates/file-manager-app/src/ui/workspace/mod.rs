@@ -485,6 +485,11 @@ pub struct FilePickerState {
 /// Root GPUI view coordinating tabs, transfers, preview/QuickLook, and OS shell.
 pub struct Workspace {
     focus_handle: FocusHandle,
+    /// Held by an open modal without a text field ([`Workspace::modal_takes_focus`]): Tab
+    /// stays inside the modal, and its keys reach the workspace key handler.
+    modal_focus: FocusHandle,
+    /// Scroll position of the Settings content pane (PageUp / PageDown).
+    pub settings_scroll: ScrollHandle,
     pub settings: AppSettings,
     pub effective_colors: ColorOverrides,
     pub theme_mode_override: Option<bool>,
@@ -617,6 +622,8 @@ impl Workspace {
 
         let mut ws = Self {
             focus_handle: cx.focus_handle(),
+            modal_focus: cx.focus_handle(),
+            settings_scroll: ScrollHandle::new(),
             settings,
             effective_colors,
             theme_mode_override,

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use file_manager_core::{AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode};
 use file_manager_platform::DesktopAppEntry;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{
     Context, Div, Entity, MouseDownEvent, ScrollHandle, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
@@ -100,7 +101,13 @@ pub fn render_active_modal(
         .child(modal_backdrop("modal-backdrop", p, cx, |this, _, cx| {
             this.close_modal(cx)
         }))
-        .child(div().relative().occlude().child(card))
+        .child(
+            div()
+                .relative()
+                .occlude()
+                .focus_trap("modal-focus-trap", ws.modal_focus())
+                .child(card),
+        )
 }
 
 /// Dimmed full-window layer behind a modal card. It swallows scrolling; any mouse button

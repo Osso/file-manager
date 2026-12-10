@@ -69,6 +69,7 @@ impl Workspace {
         self.command_palette = None;
         self.command_palette_subs.clear();
         self.active_modal = Some(ActiveModal::Settings);
+        self.settings_scroll.set_offset(gpui_kit::Point::default());
         cx.notify();
     }
 

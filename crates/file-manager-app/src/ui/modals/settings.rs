@@ -80,11 +80,15 @@ pub(super) fn render_settings_card(
                         .flex_1()
                         .min_w_0()
                         .h_full()
-                        .overflow_y_scrollbar()
+                        // Not overflow_y_scrollbar(): its wrapper tracks its own handle, and
+                        // PageUp / PageDown scroll through `settings_scroll`.
+                        .track_scroll(&ws.settings_scroll)
+                        .overflow_y_scroll()
                         .p_4()
                         .gap_4()
                         .bg(solid(p.bg_surface))
-                        .child(active_content),
+                        .child(active_content)
+                        .vertical_scrollbar(&ws.settings_scroll),
                 ),
         )
 }
