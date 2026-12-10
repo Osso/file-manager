@@ -813,8 +813,10 @@ pub fn guess_mime_type_for_path(path: &Path) -> &'static str {
 /// The `.desktop` IDs one `mimeapps.list` file associates with a MIME type.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct MimeAssociations {
-    /// `[Default Applications]` then `[Added Associations]`, in file order.
-    pub preferred: Vec<String>,
+    /// `[Default Applications]`.
+    pub defaults: Vec<String>,
+    /// `[Added Associations]`.
+    pub added: Vec<String>,
     /// `[Removed Associations]`.
     pub removed: Vec<String>,
 }
@@ -835,7 +837,8 @@ pub fn parse_mimeapps(content: &str, mime: &str) -> MimeAssociations {
             continue;
         }
         let list = match section {
-            "[Default Applications]" | "[Added Associations]" => &mut found.preferred,
+            "[Default Applications]" => &mut found.defaults,
+            "[Added Associations]" => &mut found.added,
             "[Removed Associations]" => &mut found.removed,
             _ => continue,
         };
@@ -866,25 +869,83 @@ fn xdg_dirs(home: Option<PathBuf>, var: &str, default: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The `.desktop` IDs preferred for `mime`, most preferred first, and those removed from it,
-/// from the `mimeapps.list` files in `files` (highest precedence first). A removal hides the
-/// association in its own file and every file after it.
-fn mime_preferences(files: &[PathBuf], mime: &str) -> (Vec<String>, Vec<String>) {
-    let mut preferred: Vec<String> = Vec::new();
-    let mut removed: Vec<String> = Vec::new();
-    for file in files {
+/// What the `mimeapps.list` files say about one MIME type.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct MimePreferences {
+    /// Defaults first, then added associations, each in file precedence order.
+    preferred: Vec<String>,
+    /// A removed `.desktop` ID, and the first application folder (an index into the folders the
+    /// files belong to) whose desktop files lose the association: the file's own and later.
+    removed: Vec<(String, usize)>,
+}
+
+impl MimePreferences {
+    /// Whether the app with `id`, found in application folder `level`, lost the association.
+    fn is_removed(&self, id: &str, level: usize) -> bool {
+        self.removed
+            .iter()
+            .any(|(removed, from)| removed == id && level >= *from)
+    }
+}
+
+/// Reads `files` (highest precedence first; each with the index of the application folder it
+/// belongs to, 0 for config folders). A removal hides the association in its own file and
+/// every file after it.
+fn mime_preferences(files: &[(PathBuf, usize)], mime: &str) -> MimePreferences {
+    let mut defaults: Vec<String> = Vec::new();
+    let mut added: Vec<String> = Vec::new();
+    let mut removed: Vec<(String, usize)> = Vec::new();
+    for (file, level) in files {
         let Ok(raw) = std::fs::read_to_string(file) else {
             continue;
         };
         let found = parse_mimeapps(&raw, mime);
-        removed.extend(found.removed);
-        for id in found.preferred {
-            if !removed.contains(&id) && !preferred.contains(&id) {
-                preferred.push(id);
+        removed.extend(found.removed.into_iter().map(|id| (id, *level)));
+        for (ids, list) in [(found.defaults, &mut defaults), (found.added, &mut added)] {
+            for id in ids {
+                if !removed.iter().any(|(r, _)| *r == id) && !list.contains(&id) {
+                    list.push(id);
+                }
             }
         }
     }
-    (preferred, removed)
+    for id in added {
+        if !defaults.contains(&id) {
+            defaults.push(id);
+        }
+    }
+    MimePreferences {
+        preferred: defaults,
+        removed,
+    }
+}
+
+/// The `mimeapps.list` files in spec lookup order: in each config folder, then each application
+/// folder, `<desktop>-mimeapps.list` for every desktop in `current_desktop` (the
+/// `$XDG_CURRENT_DESKTOP` list), then `mimeapps.list`. Each comes with its application folder
+/// index (0 for config folders).
+fn mimeapps_files(
+    config_dirs: &[PathBuf],
+    app_dirs: &[PathBuf],
+    current_desktop: &str,
+) -> Vec<(PathBuf, usize)> {
+    let desktops: Vec<String> = current_desktop
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| format!("{}-mimeapps.list", d.to_ascii_lowercase()))
+        .collect();
+    let dirs = config_dirs
+        .iter()
+        .map(|dir| (dir, 0))
+        .chain(app_dirs.iter().enumerate().map(|(level, dir)| (dir, level)));
+    dirs.flat_map(|(dir, level)| {
+        desktops
+            .iter()
+            .map(String::as_str)
+            .chain(["mimeapps.list"])
+            .map(move |name| (dir.join(name), level))
+    })
+    .collect()
 }
 
 /// Lists Linux `.desktop` applications capable of opening `path`, ordered by `mimeapps.list`
@@ -902,12 +963,11 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
         "/usr/local/share:/usr/share",
     );
     let app_dirs: Vec<PathBuf> = data_dirs.iter().map(|d| d.join("applications")).collect();
-    let mimeapps_files: Vec<PathBuf> = config_dirs
-        .iter()
-        .chain(&app_dirs)
-        .map(|dir| dir.join("mimeapps.list"))
-        .collect();
-    let (preferred_ids, removed_ids) = mime_preferences(&mimeapps_files, mime);
+    let current_desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let prefs = mime_preferences(
+        &mimeapps_files(&config_dirs, &app_dirs, &current_desktop),
+        mime,
+    );
 
     // Flatpak's profile script adds its exports to XDG_DATA_DIRS; a session started without
     // it still finds the installed apps.
@@ -917,8 +977,9 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     }
     search_dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
 
-    let mut by_id: HashMap<String, DesktopAppEntry> = HashMap::new();
-    for dir in search_dirs {
+    // Each app with the index of the folder it was found in.
+    let mut by_id: HashMap<String, (usize, DesktopAppEntry)> = HashMap::new();
+    for (level, dir) in search_dirs.into_iter().enumerate() {
         let Ok(read_dir) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -940,16 +1001,16 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
             if let Ok(content) = std::fs::read_to_string(&entry_path)
                 && let Some(app) = parse_desktop_entry(&id, &entry_path, &content)
             {
-                by_id.insert(id, app);
+                by_id.insert(id, (level, app));
             }
         }
     }
 
-    let mut apps: Vec<DesktopAppEntry> = by_id.into_values().collect();
-    apps.sort_by_cached_key(|app| {
-        if let Some(pos) = preferred_ids.iter().position(|id| id == &app.desktop_id) {
+    let mut apps: Vec<(usize, DesktopAppEntry)> = by_id.into_values().collect();
+    apps.sort_by_cached_key(|(level, app)| {
+        if let Some(pos) = prefs.preferred.iter().position(|id| id == &app.desktop_id) {
             (0u8, pos, app.name.to_ascii_lowercase())
-        } else if removed_ids.contains(&app.desktop_id) {
+        } else if prefs.is_removed(&app.desktop_id, *level) {
             // Removed for this type: listed with all the other apps, not as a handler.
             (3u8, 0, app.name.to_ascii_lowercase())
         } else if app.mime_types.iter().any(|m| m == mime) {
@@ -962,8 +1023,7 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
             (3u8, 0, app.name.to_ascii_lowercase())
         }
     });
-    apps.truncate(40);
-    apps
+    apps.into_iter().take(40).map(|(_, app)| app).collect()
 }
 
 /// Launches `path` using a selected Freedesktop `DesktopAppEntry`; a `Terminal=true` app runs in
@@ -1048,14 +1108,15 @@ MimeType=text/plain;text/x-rust;application/json;
         assert_eq!(
             parse_mimeapps(mimeapps, "text/plain"),
             MimeAssociations {
-                preferred: vec!["code.desktop".into(), "nvim.desktop".into()],
+                defaults: vec!["code.desktop".into(), "nvim.desktop".into()],
+                added: Vec::new(),
                 removed: vec!["gedit.desktop".into()],
             }
         );
     }
 
     #[test]
-    fn a_removal_hides_the_association_in_its_file_and_lower_ones() {
+    fn defaults_come_before_added_and_a_removal_covers_its_folder_and_lower_ones() {
         let dir = std::env::temp_dir().join(format!("fm-mimeapps-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (user, system) = (dir.join("user.list"), dir.join("system.list"));
@@ -1067,17 +1128,46 @@ MimeType=text/plain;text/x-rust;application/json;
         .unwrap();
         std::fs::write(
             &system,
-            "[Default Applications]\ntext/plain=gedit.desktop;nano.desktop;\n",
+            "[Default Applications]\ntext/plain=gedit.desktop;nano.desktop;\n\
+             [Removed Associations]\ntext/plain=vim.desktop;\n",
         )
         .unwrap();
-        let found = mime_preferences(&[user, system, dir.join("missing.list")], "text/plain");
+        let files = [(user, 0), (system, 1), (dir.join("missing.list"), 1)];
+        let found = mime_preferences(&files, "text/plain");
         std::fs::remove_dir_all(&dir).unwrap();
+        // A default from a lower file still comes before an added association.
+        assert_eq!(found.preferred, vec!["nano.desktop", "kate.desktop"]);
+        // The user file's removal covers every folder; the system one only its own and lower.
+        assert!(found.is_removed("gedit.desktop", 0));
+        assert!(found.is_removed("vim.desktop", 1));
+        assert!(!found.is_removed("vim.desktop", 0));
+    }
+
+    #[test]
+    fn mimeapps_files_put_desktop_specific_lists_first_in_each_folder() {
+        let files = mimeapps_files(
+            &[PathBuf::from("/c")],
+            &[PathBuf::from("/a"), PathBuf::from("/b")],
+            "niri:GNOME",
+        );
+        let names: Vec<(String, usize)> = files
+            .into_iter()
+            .map(|(p, level)| (p.display().to_string(), level))
+            .collect();
+        let expect = |p: &str, level| (p.to_string(), level);
         assert_eq!(
-            found,
-            (
-                vec!["kate.desktop".to_string(), "nano.desktop".to_string()],
-                vec!["gedit.desktop".to_string()]
-            )
+            names,
+            vec![
+                expect("/c/niri-mimeapps.list", 0),
+                expect("/c/gnome-mimeapps.list", 0),
+                expect("/c/mimeapps.list", 0),
+                expect("/a/niri-mimeapps.list", 0),
+                expect("/a/gnome-mimeapps.list", 0),
+                expect("/a/mimeapps.list", 0),
+                expect("/b/niri-mimeapps.list", 1),
+                expect("/b/gnome-mimeapps.list", 1),
+                expect("/b/mimeapps.list", 1),
+            ]
         );
     }
 
