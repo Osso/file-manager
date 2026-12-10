@@ -101,6 +101,18 @@ impl Workspace {
         self.dispatch_global_search_now(query, cx);
     }
 
+    /// Switches between Everywhere and the folder the search was opened from.
+    pub fn toggle_global_search_scope(&mut self, cx: &mut Context<Self>) {
+        let Some(gs) = self.global_search.as_ref() else {
+            return;
+        };
+        let scope = match (&gs.scope, &gs.active_folder) {
+            (SearchScope::Global, Some(dir)) => SearchScope::Folder(dir.clone()),
+            _ => SearchScope::Global,
+        };
+        self.set_global_search_scope(scope, cx);
+    }
+
     fn schedule_global_search(
         &mut self,
         query: String,

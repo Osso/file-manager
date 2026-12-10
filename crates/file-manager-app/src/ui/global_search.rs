@@ -25,7 +25,7 @@ use gpui_kit::{
 use crate::theme::{
     Palette, file_kind_visual, format_size, format_timestamp, full_hit_input, soft_tint, solid,
 };
-use crate::ui::workspace::Workspace;
+use crate::ui::workspace::{ToggleSearchScope, Workspace};
 use gpui_kit::component::ActiveTheme as _;
 
 /// Interactive state for the `Ctrl+K` Global Search overlay.
@@ -65,6 +65,10 @@ pub fn render_global_search_modal(
         .justify_center()
         .pt(px(76.))
         .occlude()
+        .key_context("GlobalSearch")
+        .on_action(cx.listener(|this, _: &ToggleSearchScope, _, cx| {
+            this.toggle_global_search_scope(cx);
+        }))
         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
             let key = ev.keystroke.key.as_str();
             match key {
@@ -117,7 +121,7 @@ pub fn render_global_search_modal(
                             div()
                                 .text_size(px(13.))
                                 .text_color(solid(p.text_muted))
-                                .child("↑ / ↓ Navigate   •   Enter Open   •   Alt+Enter Show in Folder   •   Shift+Enter Open in Tab   •   Esc Close"),
+                                .child("↑ / ↓ Navigate   •   Enter Open   •   Alt+Enter Show in Folder   •   Shift+Enter Open in Tab   •   Tab Scope   •   Esc Close"),
                         ),
                 ),
         )

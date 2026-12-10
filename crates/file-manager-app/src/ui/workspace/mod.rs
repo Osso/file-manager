@@ -146,6 +146,7 @@ gpui_kit::actions!(
         RefreshPane,
         OpenFavorites,
         CompleteAddress,
+        ToggleSearchScope,
         AcceptAddressSuggestion,
         OpenGlobalSearch,
         OpenCommandPalette,

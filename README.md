@@ -90,7 +90,7 @@ Other workspace shortcuts:
 
 ## Search
 
-`Ctrl+K` searches the active folder or everywhere. Every word must match, in any case (`résumé` finds `Résumé.pdf`):
+`Ctrl+K` searches the active folder or everywhere; `Tab` switches between them. Every word must match, in any case (`résumé` finds `Résumé.pdf`):
 
 | Term | Matches |
 | :--- | :--- |

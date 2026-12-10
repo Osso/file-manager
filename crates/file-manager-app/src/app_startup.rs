@@ -5,8 +5,8 @@ use crate::ui::workspace::{
     CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
     GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette, OpenFavorites,
     OpenGlobalSearch, OpenSettings, OpenWithSelected, PasteItems, PrevTab, Quit, RedoActionCmd,
-    RefreshPane, RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles, ToggleSidebar,
-    UndoActionCmd,
+    RefreshPane, RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles,
+    ToggleSearchScope, ToggleSidebar, UndoActionCmd,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -146,6 +146,7 @@ fn register_workspace_key_bindings(cx: &mut App) {
         KeyBinding::new("ctrl-l", FocusAddressBar, Some("FileManagerWorkspace")),
         // Registered after the input defaults, so it wins over their Tab (IndentInline).
         KeyBinding::new("tab", CompleteAddress, Some("AddressBar > Input")),
+        KeyBinding::new("tab", ToggleSearchScope, Some("GlobalSearch")),
         KeyBinding::new("right", AcceptAddressSuggestion, Some("AddressBar > Input")),
         KeyBinding::new("end", AcceptAddressSuggestion, Some("AddressBar > Input")),
         KeyBinding::new("alt-d", FocusAddressBar, Some("FileManagerWorkspace")),

@@ -48,6 +48,10 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Windows share one state (user-approved 2026-12-09): a settings save reaches every window; session.json v2 stores every open window and the next start reopens them all; closing one of several windows drops it
 - [x] Live views: Trash view follows the home Trash; Columns parent and preview columns follow their folders; QuickLook reloads a file edited on disk (a video restarts); an open archive reloads when it is replaced. Search results stay a snapshot (F5 searches again)
 - [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped)
+- [x] Ctrl+K search: Tab switches the scope (Everywhere / the folder it was opened from)
+- [ ] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
+- [ ] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
+- [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
