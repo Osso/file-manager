@@ -75,20 +75,22 @@ pub(super) fn render_settings_card(
                 )
                 // Right Scrollable Settings Content Pane
                 .child(
-                    v_flex()
-                        .id("settings-content-pane")
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        // Not overflow_y_scrollbar(): its wrapper tracks its own handle, and
-                        // PageUp / PageDown scroll through `settings_scroll`.
-                        .track_scroll(&ws.settings_scroll)
-                        .overflow_y_scroll()
-                        .p_4()
-                        .gap_4()
-                        .bg(solid(p.bg_surface))
-                        .child(active_content)
-                        .vertical_scrollbar(&ws.settings_scroll),
+                    crate::ui::scroll_pane(
+                        v_flex()
+                            .id("settings-content-pane")
+                            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, and
+                            // PageUp / PageDown scroll through `settings_scroll`.
+                            .track_scroll(&ws.settings_scroll)
+                            .overflow_y_scroll()
+                            .p_4()
+                            .gap_4()
+                            .bg(solid(p.bg_surface))
+                            .child(active_content),
+                        &ws.settings_scroll,
+                    )
+                    .flex_1()
+                    .min_w_0()
+                    .h_full(),
                 ),
         )
 }

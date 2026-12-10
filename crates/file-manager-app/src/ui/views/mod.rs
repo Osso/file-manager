@@ -11,9 +11,7 @@ use gpui_kit::{
     Context, ExternalDragPayload, ExternalPaths, FileDragPaths, MouseButton, MouseDownEvent,
     ObjectFit, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, Sizable as _, Size, StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex,
-    },
+    component::{Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex},
     div, img,
     prelude::*,
     px, uniform_list,

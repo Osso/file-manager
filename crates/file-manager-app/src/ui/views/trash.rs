@@ -109,25 +109,27 @@ fn render_trash_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) ->
             )
             .into_any_element()
     } else {
-        v_flex()
-            .id("trash-items-scroll")
-            .track_scroll(&ws.trash_scroll)
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
-            // would ignore the tracked one and its scroll_to_item.
-            .overflow_y_scroll()
-            .p_2()
-            .gap_1()
-            .children(
-                ws.trash_items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, item)| render_trash_row(i, item, &ws.trash_selection, p, cx)),
-            )
-            .vertical_scrollbar(&ws.trash_scroll)
-            .into_any_element()
+        crate::ui::scroll_pane(
+            v_flex()
+                .id("trash-items-scroll")
+                .track_scroll(&ws.trash_scroll)
+                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+                // would ignore the tracked one and its scroll_to_item.
+                .overflow_y_scroll()
+                .p_2()
+                .gap_1()
+                .children(
+                    ws.trash_items
+                        .iter()
+                        .enumerate()
+                        .map(|(i, item)| render_trash_row(i, item, &ws.trash_selection, p, cx)),
+                ),
+            &ws.trash_scroll,
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .into_any_element()
     }
 }
 

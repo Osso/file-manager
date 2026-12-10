@@ -13,7 +13,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputState},
-        scroll::ScrollableElement as _,
         v_flex,
     },
     div,
@@ -356,31 +355,33 @@ pub fn render_command_palette_modal(
                         ),
                 )
                 .child(
-                    v_flex()
-                        .id("cmd-palette-list")
-                        .track_scroll(&state.scroll)
-                        .flex_1()
-                        .min_h_0()
-                        // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
-                        // would ignore `state.scroll` and its scroll_to_item.
-                        .overflow_y_scroll()
-                        .p_1p5()
-                        .gap_0p5()
-                        .bg(solid(p.bg_base))
-                        .when(items.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .py_6()
-                                    .text_center()
-                                    .text_xs()
-                                    .text_color(solid(p.text_muted))
-                                    .child("No matching commands"),
-                            )
-                        })
-                        .children(items.into_iter().enumerate().map(|(idx, item)| {
-                            render_palette_row(item, idx, idx == selected_idx, p, cx)
-                        }))
-                        .vertical_scrollbar(&state.scroll),
+                    crate::ui::scroll_pane(
+                        v_flex()
+                            .id("cmd-palette-list")
+                            .track_scroll(&state.scroll)
+                            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+                            // would ignore `state.scroll` and its scroll_to_item.
+                            .overflow_y_scroll()
+                            .p_1p5()
+                            .gap_0p5()
+                            .bg(solid(p.bg_base))
+                            .when(items.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .py_6()
+                                        .text_center()
+                                        .text_xs()
+                                        .text_color(solid(p.text_muted))
+                                        .child("No matching commands"),
+                                )
+                            })
+                            .children(items.into_iter().enumerate().map(|(idx, item)| {
+                                render_palette_row(item, idx, idx == selected_idx, p, cx)
+                            })),
+                        &state.scroll,
+                    )
+                    .flex_1()
+                    .min_h_0(),
                 ),
         )
 }

@@ -89,35 +89,37 @@ fn render_pdf_stage(
         };
         let render_w = (base_w * zoom).clamp(320.0, 2200.0);
         let render_h = (render_w * aspect).max(200.0);
-        v_flex()
-            .id("ql-pdf-stage-zoom")
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .track_scroll(&ws.quicklook_scroll)
-            .overflow_y_scroll()
-            .p_4()
-            .items_center()
-            .bg(solid(p.bg_base))
-            .child(
-                div()
-                    .w(px(render_w))
-                    .h(px(render_h))
-                    .flex_shrink_0()
-                    .rounded(cx.theme().radius)
-                    .border_1()
-                    .border_color(solid(p.border))
-                    .overflow_hidden()
-                    .child(
-                        img(image)
-                            .id(img_id)
-                            .w_full()
-                            .h_full()
-                            .object_fit(ObjectFit::Contain),
-                    ),
-            )
-            .vertical_scrollbar(&ws.quicklook_scroll)
-            .into_any_element()
+        crate::ui::scroll_pane(
+            v_flex()
+                .id("ql-pdf-stage-zoom")
+                .track_scroll(&ws.quicklook_scroll)
+                .overflow_y_scroll()
+                .p_4()
+                .items_center()
+                .bg(solid(p.bg_base))
+                .child(
+                    div()
+                        .w(px(render_w))
+                        .h(px(render_h))
+                        .flex_shrink_0()
+                        .rounded(cx.theme().radius)
+                        .border_1()
+                        .border_color(solid(p.border))
+                        .overflow_hidden()
+                        .child(
+                            img(image)
+                                .id(img_id)
+                                .w_full()
+                                .h_full()
+                                .object_fit(ObjectFit::Contain),
+                        ),
+                ),
+            &ws.quicklook_scroll,
+        )
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .into_any_element()
     }
 }
 

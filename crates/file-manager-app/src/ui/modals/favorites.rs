@@ -33,11 +33,9 @@ pub(super) fn render_favorites_card(
             ),
         )
         .child(
-            v_flex()
+            crate::ui::scroll_pane(v_flex()
                 .id("favorites-list")
                 .track_scroll(scroll)
-                .flex_1()
-                .max_h(px(460.))
                 // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which would
                 // ignore the tracked one and its scroll_to_item.
                 .overflow_y_scroll()
@@ -52,8 +50,10 @@ pub(super) fn render_favorites_card(
                             .child("No favorites yet. Pin a folder to add it here."),
                     )
                 })
-                .children(rows)
-                .vertical_scrollbar(scroll),
+                .children(rows),
+                scroll)
+                .flex_1()
+                .max_h(px(460.)),
         )
 }
 

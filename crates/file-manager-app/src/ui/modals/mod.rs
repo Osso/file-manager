@@ -13,7 +13,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputState},
-        scroll::ScrollableElement as _,
         v_flex,
     },
     div,

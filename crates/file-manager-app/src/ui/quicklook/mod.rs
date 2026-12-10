@@ -11,9 +11,7 @@ use gpui_kit::{
     component::{
         Disableable, Icon, Sizable, Size, StyledExt,
         button::{Button, ButtonVariants},
-        h_flex,
-        scroll::ScrollableElement,
-        v_flex,
+        h_flex, v_flex,
     },
     div, img,
     prelude::*,

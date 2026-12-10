@@ -110,31 +110,31 @@ pub(super) fn render_open_with_card(
                 .child(format!("Choose an application to open \"{file_name}\"")),
         )
         .child(
-            v_flex()
-                .id("open-with-app-list")
-                .track_scroll(scroll)
-                .flex_1()
-                .max_h(px(360.))
-                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
-                // would ignore the tracked one and its scroll_to_item.
-                .overflow_y_scroll()
-                .p_2()
-                .gap_1()
-                .when(apps.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .p_4()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child("No installed .desktop applications found."),
-                    )
-                })
-                .children(
-                    apps.iter()
-                        .enumerate()
-                        .map(|(i, app)| render_open_with_app_row(i, app, i == cursor, path, p, cx)),
-                )
-                .vertical_scrollbar(scroll),
+            crate::ui::scroll_pane(
+                v_flex()
+                    .id("open-with-app-list")
+                    .track_scroll(scroll)
+                    // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+                    // would ignore the tracked one and its scroll_to_item.
+                    .overflow_y_scroll()
+                    .p_2()
+                    .gap_1()
+                    .when(apps.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .p_4()
+                                .text_xs()
+                                .text_color(solid(p.text_muted))
+                                .child("No installed .desktop applications found."),
+                        )
+                    })
+                    .children(apps.iter().enumerate().map(|(i, app)| {
+                        render_open_with_app_row(i, app, i == cursor, path, p, cx)
+                    })),
+                scroll,
+            )
+            .flex_1()
+            .max_h(px(360.)),
         )
         .child(render_open_with_footer(path, p, cx))
 }

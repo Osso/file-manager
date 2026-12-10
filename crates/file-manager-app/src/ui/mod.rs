@@ -13,6 +13,21 @@ pub mod transfers;
 pub mod views;
 pub mod workspace;
 
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::{Div, ParentElement as _, ScrollHandle, Stateful, Styled as _, div};
+
+/// The scroll area `area`, which tracks `scroll`, in a wrapper that draws its vertical
+/// scrollbar. On the scrolled element itself the bar moves with the content and leaves the
+/// view. Size the wrapper as the area would be sized; the area fills it.
+pub(crate) fn scroll_pane(area: Stateful<Div>, scroll: &ScrollHandle) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .child(area.size_full())
+        .vertical_scrollbar(scroll)
+}
+
 /// The item `delta` places from `current` in `all`, wrapping around.
 pub fn step_wrapping<T: Copy + PartialEq>(all: &[T], current: T, delta: isize) -> T {
     let index = all

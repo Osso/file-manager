@@ -169,17 +169,19 @@ pub(super) fn render_preview_body(
         PreviewPayload::ShellThumbnail { image, .. } => {
             render_thumbnail_body(entry, image.clone(), video_err, unit, p).into_any_element()
         }
-        PreviewPayload::Markdown { source, .. } => v_flex()
-            .id("quicklook-markdown-scroll")
-            .flex_1()
-            .size_full()
-            .track_scroll(&ws.quicklook_scroll)
-            .overflow_y_scroll()
-            .p_5()
-            .bg(solid(p.bg_base))
-            .child(TextView::markdown("quicklook-md-view", source.clone()))
-            .vertical_scrollbar(&ws.quicklook_scroll)
-            .into_any_element(),
+        PreviewPayload::Markdown { source, .. } => crate::ui::scroll_pane(
+            v_flex()
+                .id("quicklook-markdown-scroll")
+                .track_scroll(&ws.quicklook_scroll)
+                .overflow_y_scroll()
+                .p_5()
+                .bg(solid(p.bg_base))
+                .child(TextView::markdown("quicklook-md-view", source.clone())),
+            &ws.quicklook_scroll,
+        )
+        .flex_1()
+        .size_full()
+        .into_any_element(),
         PreviewPayload::Code {
             lines, truncated, ..
         } => render_code_body(lines, *truncated, &ws.quicklook_scroll, p, cx).into_any_element(),
@@ -278,53 +280,55 @@ fn render_code_body(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    v_flex()
-        .id("quicklook-code-scroll")
-        .flex_1()
-        .size_full()
-        .track_scroll(scroll)
-        .overflow_y_scroll()
-        .p_3()
-        .bg(solid(p.bg_base))
-        .font_family(cx.theme().mono_font_family.clone())
-        .children(lines.iter().map(|line| {
-            let ln: SharedString = format!("{:>4}", line.line_number).into();
-            let styled = StyledText::new(line.text.clone()).with_highlights(line.spans.clone());
-            h_flex()
-                .w_full()
-                .gap_3()
-                .items_start()
-                .child(
+    crate::ui::scroll_pane(
+        v_flex()
+            .id("quicklook-code-scroll")
+            .track_scroll(scroll)
+            .overflow_y_scroll()
+            .p_3()
+            .bg(solid(p.bg_base))
+            .font_family(cx.theme().mono_font_family.clone())
+            .children(lines.iter().map(|line| {
+                let ln: SharedString = format!("{:>4}", line.line_number).into();
+                let styled = StyledText::new(line.text.clone()).with_highlights(line.spans.clone());
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_start()
+                    .child(
+                        div()
+                            .w(px(42.))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_size(px(12.5))
+                            .text_color(solid(p.text_muted))
+                            .child(ln),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(14.))
+                            .text_color(solid(p.text_primary))
+                            .child(styled),
+                    )
+            }))
+            .when(truncated, |el| {
+                el.child(
                     div()
-                        .w(px(42.))
-                        .flex_shrink_0()
-                        .text_right()
-                        .text_size(px(12.5))
+                        .pt_3()
+                        .text_xs()
                         .text_color(solid(p.text_muted))
-                        .child(ln),
+                        .child(format!(
+                            "Preview shows the first {}.",
+                            count_noun(lines.len(), "line")
+                        )),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(14.))
-                        .text_color(solid(p.text_primary))
-                        .child(styled),
-                )
-        }))
-        .when(truncated, |el| {
-            el.child(
-                div()
-                    .pt_3()
-                    .text_xs()
-                    .text_color(solid(p.text_muted))
-                    .child(format!(
-                        "Preview shows the first {}.",
-                        count_noun(lines.len(), "line")
-                    )),
-            )
-        })
-        .vertical_scrollbar(scroll)
+            }),
+        scroll,
+    )
+    .flex_1()
+    .size_full()
 }
 
 fn render_folder_summary(
