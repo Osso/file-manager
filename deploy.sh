@@ -21,3 +21,5 @@ install -Dm644 assets/file-manager.svg "$icons/file-manager.svg"
 update-desktop-database "$apps"
 
 echo "installed $(stat -c %s "$bin") bytes to $bin"
+# Each rebuild leaves a new build-hash folder per changed crate; drop the stale ones.
+python3 scripts/prune-stale-build-dirs.py target

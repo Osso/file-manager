@@ -35,8 +35,11 @@ pub fn resolve_folder_sizes(
 /// `None` when `root` itself cannot be read (no size is known, so none is shown).
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
     std::fs::read_dir(root).ok()?;
+    use std::os::unix::fs::MetadataExt as _;
     let mut total = 0u64;
     let mut partial = false;
+    // A file with more than one name (hard links) counts once, as with `du`.
+    let mut linked_files = std::collections::HashSet::new();
     let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
 
     while let Some((dir, depth)) = stack.pop() {
@@ -73,12 +76,10 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
                     continue;
                 }
             };
-            if meta.file_type().is_symlink() {
-                continue;
-            }
+            // A link counts its own length, as listed; what it leads to is not walked.
             if meta.is_dir() {
                 stack.push((path, depth + 1));
-            } else {
+            } else if meta.nlink() < 2 || linked_files.insert((meta.dev(), meta.ino())) {
                 total = total.saturating_add(meta.len());
             }
         }
@@ -92,6 +93,31 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file and its hard link are 1000 bytes, not 2000; a link counts its own length and
+    /// its target (outside) is not added.
+    #[test]
+    fn hard_links_count_once_and_links_by_their_own_length() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_fsize_links_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("in/sub")).unwrap();
+        std::fs::write(root.join("in/a.bin"), vec![0u8; 1000]).unwrap();
+        std::fs::hard_link(root.join("in/a.bin"), root.join("in/sub/b.bin")).unwrap();
+        std::fs::write(root.join("big.bin"), vec![0u8; 5000]).unwrap();
+        let target = root.join("big.bin");
+        std::os::unix::fs::symlink(&target, root.join("in/link")).unwrap();
+        let size = compute_folder_size_blocking(&root.join("in"), &AtomicBool::new(false));
+        std::fs::remove_dir_all(&root).unwrap();
+        let link_len = target.as_os_str().len() as u64;
+        assert_eq!(
+            size,
+            Some(FolderSize {
+                bytes: 1000 + link_len,
+                partial: false
+            })
+        );
+    }
 
     #[test]
     fn computes_recursive_folder_sizes() {
