@@ -1,6 +1,7 @@
 //! Bulk rename dialog controls.
 
 use super::*;
+use file_manager_ops::BulkRenamePreviewRow;
 
 impl Workspace {
     // --- Bulk Rename, Command Palette & Transparent Archives ---
@@ -157,53 +158,63 @@ impl Workspace {
     }
 
     pub fn apply_bulk_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(shown) = self.bulk_rename.as_ref().map(|br| br.preview_rows.clone()) else {
+        let Some(rows) = self.confirmed_bulk_rename_rows(cx) else {
             return;
         };
-        // The files may have changed since the preview was made (another program, or a
-        // {date} rule): only the names the user saw are applied.
-        self.recompute_bulk_rename_preview(cx);
-        let Some((rows, has_regex_err)) = self
-            .bulk_rename
-            .as_ref()
-            .map(|br| (br.preview_rows.clone(), br.regex_error.is_some()))
-        else {
-            return;
-        };
-        if has_regex_err {
-            return;
+        match execute_bulk_rename(&rows) {
+            Ok(undo_action) => self.finish_bulk_rename(&rows, undo_action, window, cx),
+            Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
-        if rows != shown {
+    }
+
+    /// The preview rows to apply: `None` when the Find pattern is wrong, or when the files
+    /// changed since the preview was made (another program, or a {date} rule), so only the
+    /// names the user saw are applied.
+    fn confirmed_bulk_rename_rows(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<BulkRenamePreviewRow>> {
+        let shown = self.bulk_rename.as_ref()?.preview_rows.clone();
+        self.recompute_bulk_rename_preview(cx);
+        let bulk_rename = self.bulk_rename.as_ref()?;
+        if bulk_rename.regex_error.is_some() {
+            return None;
+        }
+        if bulk_rename.preview_rows != shown {
             self.show_toast(
                 "The files changed; check the new preview and rename again.",
                 ToastKind::Error,
                 cx,
             );
-            return;
+            return None;
         }
-        match execute_bulk_rename(&rows) {
-            Ok(undo_action) => {
-                let renamed_count = match &undo_action {
-                    UndoAction::BulkRename { pairs } => pairs.len(),
-                    _ => 0,
-                };
-                self.undo_history.push(undo_action);
-                self.close_bulk_rename(window, cx);
-                // The renamed items stay selected (an unchanged one keeps its name).
-                if let Some(tab) = self.active_tab_mut() {
-                    tab.model.pane.pending_select_names =
-                        rows.iter().map(|row| row.new_name.clone()).collect();
-                }
-                self.refresh_pane(cx);
-                self.show_toast(
-                    format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
-                    ToastKind::Success,
-                    cx,
-                );
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-            }
+        Some(shown)
+    }
+
+    /// Records the Undo of a finished Bulk Rename, closes it and keeps the renamed items
+    /// selected (an unchanged one keeps its name).
+    fn finish_bulk_rename(
+        &mut self,
+        rows: &[BulkRenamePreviewRow],
+        undo_action: UndoAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let renamed_count = match &undo_action {
+            UndoAction::BulkRename { pairs } => pairs.len(),
+            _ => 0,
+        };
+        self.undo_history.push(undo_action);
+        self.close_bulk_rename(window, cx);
+        if let Some(tab) = self.active_tab_mut() {
+            tab.model.pane.pending_select_names =
+                rows.iter().map(|row| row.new_name.clone()).collect();
         }
+        self.refresh_pane(cx);
+        self.show_toast(
+            format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
+            ToastKind::Success,
+            cx,
+        );
     }
 }
