@@ -247,28 +247,6 @@ impl Workspace {
         }
     }
 
-    fn reload_changed_directory(
-        &mut self,
-        tab_id: Uuid,
-        directory: PathBuf,
-        cx: &mut Context<Self>,
-    ) {
-        self.invalidate_folder_sizes_under(&directory);
-        let Some(location) = self
-            .tabs
-            .iter()
-            .find(|t| t.model.id == tab_id)
-            .map(|tab| &tab.model.pane.location)
-        else {
-            return;
-        };
-        if *location == Location::Trash {
-            self.refresh_trash_items(cx);
-        } else if location.as_local_path() == Some(directory.as_path()) {
-            self.reload_pane_by_id(tab_id, cx);
-        }
-    }
-
     fn apply_luks_unlock_result(
         &mut self,
         result: Result<PathBuf, String>,

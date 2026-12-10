@@ -141,18 +141,38 @@ impl Workspace {
             .retain(|k, _| !k.starts_with(dir) && !dir.starts_with(k));
     }
 
+    /// Reloads the pane of `tab_id` when the folder its watcher follows has changed.
+    pub(super) fn reload_changed_directory(
+        &mut self,
+        tab_id: Uuid,
+        directory: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        self.invalidate_folder_sizes_under(&directory);
+        let Some(location) = self
+            .tabs
+            .iter()
+            .find(|t| t.model.id == tab_id)
+            .map(|tab| &tab.model.pane.location)
+        else {
+            return;
+        };
+        if watched_dir(location).as_ref() != Some(&directory) {
+            return;
+        }
+        if *location == Location::Trash {
+            self.refresh_trash_items(cx);
+        } else {
+            self.reload_pane_by_id(tab_id, cx);
+        }
+    }
+
     pub(super) fn rebind_watcher(&mut self, tab_id: Uuid) {
         let tx = self.bg_tx.clone();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        // The Trash view follows the home Trash, which changes when this or another window, or
-        // another app, trashes, restores or deletes an item. Trash folders on other drives, and a
-        // home Trash not made yet (nothing ever trashed), are not followed: F5 reloads them.
-        let dir_opt = match &tab.model.pane.location {
-            Location::Trash => home_trash_info_dir(),
-            location => location.as_local_path().map(Path::to_path_buf),
-        };
+        let dir_opt = watched_dir(&tab.model.pane.location);
         let ui = &mut tab.ui;
         ui.watcher = None;
         let Some(dir) = dir_opt else {
@@ -184,6 +204,23 @@ fn search_listing_note(outcome: &SearchOutcome) -> Option<String> {
         note.push_str(&format!("  •  {unreadable}"));
     }
     (!note.is_empty()).then_some(note)
+}
+
+/// The folder a pane's watcher follows.
+/// - A folder: itself.
+/// - An archive: the folder holding it, so a replaced or deleted archive reloads. The listing
+///   is cached by the archive's time, so changes to other files there cost nothing.
+/// - The Trash view: the home Trash, changed by this or another window, or another app. Trash
+///   folders on other drives, and a home Trash not made yet (nothing ever trashed), are not
+///   followed: F5 reloads them.
+/// - Search results are a snapshot: F5 searches again.
+fn watched_dir(location: &Location) -> Option<PathBuf> {
+    match location {
+        Location::Local(path) => Some(path.clone()),
+        Location::Archive { archive_path, .. } => archive_path.parent().map(Path::to_path_buf),
+        Location::Trash => home_trash_info_dir(),
+        Location::Search { .. } | Location::DiskAnalyzer => None,
+    }
 }
 
 #[cfg(test)]
