@@ -500,6 +500,9 @@ impl Workspace {
             TransferEvent::Conflict(prompt) => {
                 self.conflict_apply_to_all = false;
                 self.conflict_queue.push_back(prompt);
+                // Its O / S / K / A keys go to the workspace, wherever focus was (a filter or
+                // address field) when the question came.
+                self.focus_handle.focus(window, cx);
                 cx.notify();
             }
             TransferEvent::Finished {
