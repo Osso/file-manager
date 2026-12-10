@@ -186,6 +186,9 @@ impl Workspace {
         if index < self.tabs.len() {
             let removed_id = self.tabs.remove(index).model.id;
             self.deferred_panes.remove(&removed_id);
+            if let Some(cancel) = self.folder_size_cancels.remove(&removed_id) {
+                cancel.store(true, Ordering::Relaxed);
+            }
             self.active_tab_index =
                 active_index_after_close(self.active_tab_index, index, self.tabs.len());
             self.context_menu = None;

@@ -593,38 +593,43 @@ impl Workspace {
         sizes: Vec<(PathBuf, FolderSize)>,
         cx: &mut Context<Self>,
     ) {
+        // Sizes from a superseded listing may predate a change that reloaded it: not used.
+        let Some(tab_index) = self
+            .tabs
+            .iter()
+            .position(|t| t.model.id == tab_id && t.model.pane.load_generation == generation)
+        else {
+            return;
+        };
         if self.folder_size_cache.len() > 20_000 {
             self.folder_size_cache.clear();
         }
         for (path, size) in &sizes {
-            if !self.is_path_under_active_transfer(path) {
+            // A lower bound (an unreadable subfolder) is computed again next time.
+            if !size.partial && !self.is_path_under_active_transfer(path) {
                 self.folder_size_cache.insert(path.clone(), *size);
             }
         }
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let pane = &mut tab.model.pane;
-            if pane.load_generation == generation {
-                let size_map: HashMap<&Path, FolderSize> =
-                    sizes.iter().map(|(p, s)| (p.as_path(), *s)).collect();
-                let mut changed = false;
-                for entry in &mut pane.entries {
-                    if entry.is_dir()
-                        && let Some(local) = entry.location.as_local_path()
-                        && let Some(&size) = size_map.get(local)
-                    {
-                        set_folder_size(entry, size);
-                        changed = true;
-                    }
-                }
-                if changed {
-                    if pane.sort.column == SortColumn::Size {
-                        pane.resort();
-                    } else {
-                        pane.recompute_selection_bytes();
-                    }
-                    cx.notify();
-                }
+        let pane = &mut self.tabs[tab_index].model.pane;
+        let size_map: HashMap<&Path, FolderSize> =
+            sizes.iter().map(|(p, s)| (p.as_path(), *s)).collect();
+        let mut changed = false;
+        for entry in &mut pane.entries {
+            if entry.is_dir()
+                && let Some(local) = entry.location.as_local_path()
+                && let Some(&size) = size_map.get(local)
+            {
+                set_folder_size(entry, size);
+                changed = true;
             }
+        }
+        if changed {
+            if pane.sort.column == SortColumn::Size {
+                pane.resort();
+            } else {
+                pane.recompute_selection_bytes();
+            }
+            cx.notify();
         }
     }
 
