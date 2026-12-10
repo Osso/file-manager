@@ -424,12 +424,7 @@ fn render_search_result_row(
         None => "Folder".into(),
     };
     let mod_label: SharedString = format_timestamp(entry.modified_secs).into();
-    let loc_open = entry.location.clone();
-    let is_dir = entry.is_dir();
-    let reveal_path = entry
-        .location
-        .as_local_path()
-        .map(|path| path.to_path_buf());
+    let has_folder = entry.location.as_local_path().is_some();
     let row_icon = render_row_entry_icon(
         sys_icon,
         RowIconAppearance {
@@ -469,9 +464,10 @@ fn render_search_result_row(
                 if let Some(gs) = this.global_search.as_mut() {
                     gs.selected_idx = idx;
                 }
+                // Through the highlight, so a row of the query before is not opened while
+                // the new search runs (as with Enter).
                 if ev.click_count >= 2 && !ev.modifiers.shift && !ev.modifiers.control {
-                    this.close_global_search(window, cx);
-                    this.open_location_or_file(loc_open.clone(), is_dir, window, cx);
+                    this.open_global_search_selected(window, cx);
                 } else {
                     cx.notify();
                 }
@@ -517,18 +513,11 @@ fn render_search_result_row(
                         .child(mod_label),
                 ),
         )
-        .when_some(reveal_path, |el, path| {
-            el.child(render_reveal_button(idx, path, p, cx))
-        })
+        .when(has_folder, |el| el.child(render_reveal_button(idx, p, cx)))
 }
 
 /// Folder button that closes the search and shows the hit in its folder.
-fn render_reveal_button(
-    idx: usize,
-    path: PathBuf,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+fn render_reveal_button(idx: usize, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     div()
         .id(("gs-reveal", idx))
         .w(px(24.))
@@ -547,7 +536,10 @@ fn render_reveal_button(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
                 window.prevent_default();
-                this.reveal_search_hit_in_pane(&path, window, cx);
+                if let Some(gs) = this.global_search.as_mut() {
+                    gs.selected_idx = idx;
+                }
+                this.reveal_global_search_selected(window, cx);
             }),
         )
         .child(Icon::new(LucideIcon::FolderOpen).xsmall())
