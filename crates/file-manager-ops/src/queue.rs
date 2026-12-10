@@ -426,6 +426,8 @@ fn move_entry(
     dest: &Path,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
+    // Each item of a merged folder too: a rename is quick, but there can be many.
+    state.check_pause_or_cancel()?;
     let src_is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
     if src_is_folder && dest.is_dir() {
         transfer_dir_contents(state, TransferKind::Move, src, dest, written)?;
@@ -1245,6 +1247,59 @@ mod tests {
                 false
             )
         );
+    }
+
+    #[test]
+    fn pause_holds_a_move_merge_part_way_and_cancel_ends_it() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_mpause_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("folder")).unwrap();
+        fs::create_dir_all(dst.join("folder")).unwrap();
+        for i in 0..20 {
+            fs::write(src.join(format!("folder/{i}.txt")), b"x").unwrap();
+        }
+        // The first item the merge reaches clashes; Pause is pressed while it asks.
+        let first = fs::read_dir(src.join("folder"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .file_name();
+        fs::write(dst.join("folder").join(&first), b"old").unwrap();
+
+        let (tx, mut rx) = unbounded();
+        let (_, control) = spawn_transfer_job(
+            TransferKind::Move,
+            vec![src.join("folder")],
+            dst.clone(),
+            tx,
+        );
+        let mut left_while_paused = None;
+        let mut status = None;
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            match ev {
+                TransferEvent::Conflict(mut prompt) => {
+                    control.toggle_pause();
+                    prompt.respond(ConflictDecision {
+                        resolution: ConflictResolution::Skip,
+                        apply_to_all: false,
+                    });
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    left_while_paused = Some(fs::read_dir(src.join("folder")).unwrap().count());
+                    control.cancel();
+                }
+                TransferEvent::Finished { snapshot, .. } => {
+                    status = Some(snapshot.status);
+                    break;
+                }
+                TransferEvent::Progress(_) => {}
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(left_while_paused, Some(20), "nothing moved while paused");
+        assert_eq!(status, Some(TransferStatus::Cancelled));
     }
 
     #[test]
