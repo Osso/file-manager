@@ -540,6 +540,9 @@ impl Workspace {
             }
             TransferEvent::Conflict(prompt) => {
                 self.conflict_apply_to_all = false;
+                if self.conflict_queue.is_empty() {
+                    self.conflict_shown_at = Instant::now();
+                }
                 self.conflict_queue.push_back(prompt);
                 // Its O / S / K / A keys go to the workspace, wherever focus was (a filter or
                 // address field) when the question came.

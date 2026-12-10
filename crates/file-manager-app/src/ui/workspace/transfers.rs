@@ -203,10 +203,18 @@ impl Workspace {
     /// Conflict dialog keys: O overwrite, S skip, K keep both, A toggle "apply to all".
     /// Escape cancels through `CancelOrDismiss`; Enter is deliberately unbound so no single
     /// stray key overwrites a file. A held key does not repeat: it would answer the next
-    /// prompts before they are seen.
+    /// prompts before they are seen. The prompt takes the focus when it appears, so keys in the
+    /// first moment after are ignored: they were typed for a field (the `o` of "photo" would
+    /// overwrite), as browsers delay the buttons of a security prompt.
     pub(super) fn handle_conflict_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        const UNSEEN: std::time::Duration = std::time::Duration::from_millis(500);
         let mods = ev.keystroke.modifiers;
-        if ev.is_held || mods.control || mods.alt || mods.platform {
+        if ev.is_held
+            || self.conflict_shown_at.elapsed() < UNSEEN
+            || mods.control
+            || mods.alt
+            || mods.platform
+        {
             return;
         }
         let resolution = match ev.keystroke.key.as_str() {

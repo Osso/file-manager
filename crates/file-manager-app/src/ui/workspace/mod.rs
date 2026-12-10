@@ -542,6 +542,8 @@ pub struct Workspace {
     pub transfers: Vec<TransferJobState>,
     pub conflict_queue: VecDeque<ConflictPrompt>,
     pub conflict_apply_to_all: bool,
+    /// When the conflict prompt last appeared with none showing (see `handle_conflict_key`).
+    pub conflict_shown_at: Instant,
     undo_history: UndoHistory,
     cut_paths: HashSet<PathBuf>,
     shell_worker: ShellWorker,
@@ -665,6 +667,7 @@ impl Workspace {
             transfers: Vec::new(),
             conflict_queue: VecDeque::new(),
             conflict_apply_to_all: false,
+            conflict_shown_at: Instant::now(),
             undo_history: UndoHistory::default(),
             cut_paths: HashSet::new(),
             shell_worker,
