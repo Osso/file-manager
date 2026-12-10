@@ -6,7 +6,7 @@ impl Workspace {
     /// Triggers an asynchronous preview load while QuickLook is open
     /// (supporting both local filesystem items and virtual archive entries).
     pub(super) fn sync_preview_for_selection(&mut self, cx: &mut Context<Self>) {
-        self.sync_video_playback_for_quicklook();
+        self.sync_video_playback_for_quicklook(cx);
 
         if !self.quicklook_open {
             return;
@@ -25,11 +25,9 @@ impl Workspace {
             return;
         };
 
-        // The same item, unchanged: a file edited in place (new time or size) loads again.
-        if self.preview_location.as_ref() == Some(&location)
-            && self.preview_stamp == stamp
-            && !matches!(self.preview_payload, PreviewPayload::Loading)
-        {
+        // The same item, unchanged, is loaded or loading already. A file edited in place
+        // (new time or size) loads again.
+        if self.preview_location.as_ref() == Some(&location) && self.preview_stamp == stamp {
             return;
         }
         self.preview_stamp = stamp;
@@ -79,7 +77,7 @@ impl Workspace {
         }
     }
 
-    fn sync_video_playback_for_quicklook(&mut self) {
+    fn sync_video_playback_for_quicklook(&mut self, cx: &mut Context<Self>) {
         if !self.quicklook_open {
             self.stop_video_playback();
             return;
@@ -88,15 +86,19 @@ impl Workspace {
             .active_tab()
             .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| e.kind == FileKind::Video)
-            .and_then(|e| e.location.as_local_path())
-            .map(|p| p.to_path_buf());
+            .and_then(|e| Some((e.location.as_local_path()?.to_path_buf(), preview_stamp(e))));
 
-        let Some(path) = target_video else {
+        let Some((path, stamp)) = target_video else {
             self.stop_video_playback();
             return;
         };
 
-        if self.video_playback.as_ref().is_some_and(|v| v.path == path) {
+        // A video replaced on disk starts again from the new file.
+        if self
+            .video_playback
+            .as_ref()
+            .is_some_and(|v| v.path == path && v.stamp == stamp)
+        {
             return;
         }
 
@@ -117,6 +119,7 @@ impl Workspace {
                 self.video_playback = Some(VideoPlaybackState {
                     generation,
                     path,
+                    stamp,
                     handle,
                     frame: None,
                     position_secs: 0.0,
@@ -134,7 +137,7 @@ impl Workspace {
                     volume_bar_bounds: Rc::new(Cell::new(None)),
                 });
             }
-            Err(err) => eprintln!("{err}"),
+            Err(err) => self.show_toast(err.to_string(), ToastKind::Error, cx),
         }
     }
 

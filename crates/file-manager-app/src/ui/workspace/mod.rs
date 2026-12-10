@@ -324,6 +324,8 @@ struct ToastBanner {
 pub struct VideoPlaybackState {
     pub generation: u64,
     pub path: PathBuf,
+    /// `preview_stamp` of the video when playback started.
+    pub stamp: (i64, Option<u64>),
     pub handle: VideoPlayerHandle,
     pub frame: Option<Arc<RenderImage>>,
     pub position_secs: f64,
