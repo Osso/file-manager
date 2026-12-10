@@ -1,8 +1,241 @@
-//! Window lifecycle and external intents.
+//! Window construction, lifecycle and external intents.
 
 use super::*;
 
 impl Workspace {
+    pub fn new(
+        config_load: ConfigLoadResult,
+        system_is_dark: bool,
+        initial_intent: LaunchIntent,
+        initial_session: Option<SavedWindow>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let ConfigLoadResult {
+            settings,
+            effective_colors,
+            theme_mode_override,
+            theme_name: active_theme_name,
+            error: config_error,
+            ..
+        } = config_load;
+        set_linux_icon_theme(&settings.icon_theme);
+        let (bg_tx, mut bg_rx) = unbounded::<BgEvent>();
+
+        spawn_startup_probe(bg_tx.clone());
+
+        let shell_worker = ShellWorker::spawn();
+        let mut missing_picker_dir = None;
+        let (file_picker, explicit_launch) = match initial_intent {
+            LaunchIntent::FilePicker(opts) => {
+                missing_picker_dir = opts.initial_dir.clone().filter(|p| !p.is_dir());
+                // An open dialog given a file starts with that file selected.
+                let select = opts.initial_name.clone().filter(|_| !opts.save);
+                let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
+                (Some(picker), Some((start_dir, select)))
+            }
+            intent => (None, launch_target(&intent)),
+        };
+        let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
+
+        let window_bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
+            this.capture_window_geometry(window, Some(cx));
+        });
+        let disk_analyzer = DiskAnalyzerState::new(window, cx);
+
+        let mut ws = Self {
+            focus_handle: cx.focus_handle(),
+            modal_focus: cx.focus_handle(),
+            settings_scroll: ScrollHandle::new(),
+            settings,
+            effective_colors,
+            theme_mode_override,
+            active_theme_name,
+            config_error,
+            system_is_dark,
+            volumes: Vec::new(),
+            locked_luks_volumes: Vec::new(),
+            file_picker,
+            known_folders: Vec::new(),
+            gtk_bookmarks: Vec::new(),
+            discovered_scripts: Vec::new(),
+            trash_items: Vec::new(),
+            trash_cursor: 0,
+            trash_scroll: ScrollHandle::new(),
+            trash_loading: false,
+            trash_generation: 0,
+            trash_error: None,
+            trash_emptying: None,
+            tabs: Vec::new(),
+            active_tab_index: 0,
+            context_menu: None,
+            active_modal: None,
+            settings_category: SettingsCategory::Appearance,
+            titlebar_drag_armed: false,
+            modal_subs: Vec::new(),
+            global_search: None,
+            global_search_subs: Vec::new(),
+            global_search_generation: 0,
+            bulk_rename: None,
+            bulk_rename_subs: Vec::new(),
+            command_palette: None,
+            command_palette_subs: Vec::new(),
+            folder_size_cache: HashMap::new(),
+            folder_size_cancels: HashMap::new(),
+            listing_cancels: HashMap::new(),
+            quicklook_open: false,
+            preview_location: None,
+            preview_stamp: (0, None),
+            preview_payload: PreviewPayload::Loading,
+            preview_generation: 0,
+            pdf_zoom: 1.0,
+            pdf_page_cache: HashMap::new(),
+            video_playback: None,
+            video_generation: 0,
+            stale_gpu_images: Vec::new(),
+            _window_bounds_sub: window_bounds_sub,
+            transfers: Vec::new(),
+            transfer_cursor: None,
+            conflict_queue: VecDeque::new(),
+            conflict_apply_to_all: false,
+            conflict_shown_at: Instant::now(),
+            undo_history: UndoHistory::default(),
+            cut_paths: HashSet::new(),
+            shell_worker,
+            thumbnails: ThumbnailCache::default(),
+            system_icons: SystemIconCache::default(),
+            system_icon_generation: 0,
+            toast: None,
+            toast_seq: 0,
+            type_ahead_buf: String::new(),
+            type_ahead_at: Instant::now() - Duration::from_secs(5),
+            type_ahead_hit: None,
+            last_window_geometry: initial_window_geom,
+            window_id: window.window_handle().window_id(),
+            last_window_title: "File Manager".to_string(),
+            marquee: None,
+            column_resize: None,
+            entry_claimed_mouse_down: false,
+            pending_collapse_selection: None,
+            entry_double_click: DoubleClickGuard::default(),
+            disk_double_click: DoubleClickGuard::default(),
+            disk_analyzer,
+            deferred_panes: HashSet::new(),
+            bg_tx,
+        };
+
+        cx.spawn_in(window, async move |weak, cx| {
+            while let Some(event) = bg_rx.next().await {
+                let alive = weak.update_in(cx, |this, window, cx| {
+                    this.handle_bg_event(event, window, cx);
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let opened_from_session = initial_session.is_some();
+        let restored = if ws.settings.restore_tabs_on_startup
+            && let Some(session) = initial_session
+            && !session.tabs.is_empty()
+        {
+            ws.restore_tabs_from_session(session, window, cx);
+            true
+        } else {
+            false
+        };
+
+        if let Some((loc, pending_select)) = explicit_launch {
+            ws.open_tab_with_selection(loc, pending_select, window, cx);
+        } else if !restored {
+            ws.open_tab_with_selection(Location::home(), None, window, cx);
+        }
+        if opened_from_session {
+            // Into the shared session at once, so this window is kept even if another closes
+            // first; the file is written once every saved window is open.
+            ws.record_session_snapshot(cx);
+            if let Err(err) = end_window_restore(cx) {
+                ws.show_toast(err, ToastKind::Error, cx);
+            }
+        }
+
+        if let Some(err) = ws.config_error.clone() {
+            ws.show_toast(err, ToastKind::Error, cx);
+        }
+        if let Some(dir) = missing_picker_dir {
+            ws.show_toast(
+                format!("{} is not a folder; showing Home", dir.display()),
+                ToastKind::Error,
+                cx,
+            );
+        }
+        ws.focus_initial_target(window, cx);
+        ws
+    }
+
+    /// Picker state for `--file-picker` / `--save-picker` runs and the folder to start in.
+    fn build_file_picker(
+        options: FilePickerOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (FilePickerState, Location) {
+        let start_dir = options
+            .initial_dir
+            .clone()
+            .filter(|p| p.is_dir())
+            .map(Location::local)
+            .unwrap_or_else(Location::home);
+        let mut picker = FilePickerState {
+            options,
+            save_input: None,
+            _subs: Vec::new(),
+        };
+        if picker.options.save {
+            let initial_name = picker
+                .options
+                .initial_name
+                .clone()
+                .unwrap_or_else(|| "untitled".to_string());
+            let input = cx.new(|cx| {
+                let mut st = InputState::new(window, cx).placeholder("File name...");
+                st.set_value(initial_name, window, cx);
+                st
+            });
+            picker._subs.push(cx.subscribe_in(
+                &input,
+                window,
+                |this, _, ev: &InputEvent, window, cx| {
+                    if matches!(ev, InputEvent::PressEnter { .. }) {
+                        this.confirm_file_picker(cx);
+                        // The replace question takes the keys: the name cannot change under it.
+                        if matches!(this.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
+                            this.focus_handle.focus(window, cx);
+                        }
+                    }
+                },
+            ));
+            picker.save_input = Some(input);
+        }
+        (picker, start_dir)
+    }
+
+    /// A save picker starts in its name field with the name selected, so typing replaces it.
+    pub(super) fn focus_initial_target(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match self
+            .file_picker
+            .as_ref()
+            .and_then(|p| p.save_input.as_ref())
+        {
+            Some(input) => {
+                input.update(cx, |s, cx| s.focus(window, cx));
+                window.dispatch_action(Box::new(SelectAll), cx);
+            }
+            None => self.focus_handle.focus(window, cx),
+        }
+    }
+
     /// Saves the session and quits the application.
     pub fn request_app_quit(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
         // Quitting a picker chooses nothing: the caller must see a cancel.
@@ -31,4 +264,49 @@ impl Workspace {
         let (location, select) = launch_target(&intent).unwrap_or((Location::home(), None));
         self.show_location(location, select, window, cx);
     }
+}
+
+/// Lists folders, bookmarks, scripts and volumes off the UI thread so the first frame paints at
+/// once even when network drives or sleeping disks are slow to answer. Then lists the drives
+/// again at each mount or unmount (a LUKS unlock included) while the window is open.
+fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
+    std::thread::Builder::new()
+        .name("file-manager-startup-probe".to_string())
+        .spawn(move || {
+            let _ = tx.unbounded_send(BgEvent::StartupFastDataReady {
+                known_folders: list_known_folders(),
+                gtk_bookmarks: list_gtk_bookmarks(),
+                discovered_scripts: discover_directory_scripts(&AppSettings::scripts_dir()),
+            });
+            // Opened before the first listing, so a mount in between is not missed.
+            let watcher = MountWatcher::open();
+            let send_volumes = || {
+                let volumes = list_volumes();
+                let locked_luks = list_locked_luks_volumes();
+                tx.unbounded_send(BgEvent::VolumesListed(volumes, locked_luks))
+                    .is_ok()
+            };
+            if !send_volumes() {
+                return;
+            }
+            let stopped = |err: String| {
+                let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                    result: Err(format!("Drives mounted later will not show: {err}")),
+                    refresh: false,
+                });
+            };
+            let watcher = match watcher {
+                Ok(watcher) => watcher,
+                Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
+            };
+            // The timeout only notices a closed window.
+            while !tx.is_closed() {
+                match watcher.wait(Duration::from_secs(2)) {
+                    Ok(true) if !send_volumes() => return,
+                    Ok(_) => {}
+                    Err(err) => return stopped(err.to_string()),
+                }
+            }
+        })
+        .expect("failed to spawn file-manager-startup-probe thread");
 }
