@@ -414,7 +414,7 @@ impl Workspace {
     }
 
     /// The page the shown PDF waits for (`None`: none), when a PDF is shown.
-    fn loading_pdf_page(&mut self) -> Option<&mut Option<u32>> {
+    pub(super) fn loading_pdf_page(&mut self) -> Option<&mut Option<u32>> {
         match &mut self.preview_payload {
             PreviewPayload::Pdf { loading_page, .. } => Some(loading_page),
             _ => None,

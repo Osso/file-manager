@@ -357,18 +357,19 @@ impl Workspace {
             return;
         }
 
-        if let PreviewPayload::Pdf {
-            ref mut loading_page,
-            ..
-        } = self.preview_payload
-        {
-            if *loading_page == Some(target_page) {
+        if let Some(loading) = self.loading_pdf_page() {
+            if *loading == Some(target_page) {
                 return;
             }
-            *loading_page = Some(target_page);
+            *loading = Some(target_page);
         }
         cx.notify();
+        self.spawn_pdf_page_render(location, target_page);
+    }
 
+    /// Renders page `target_page` of the PDF at `location` off the UI thread; it arrives as
+    /// `PdfPageReady`.
+    fn spawn_pdf_page_render(&self, location: Location, target_page: u32) {
         let generation = self.preview_generation;
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
