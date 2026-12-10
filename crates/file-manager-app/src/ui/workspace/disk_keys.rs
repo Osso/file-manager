@@ -51,23 +51,27 @@ impl Workspace {
             }
             "right" if tab == DiskAnalyzerTab::Tree => self.expand_or_enter_disk_node(cx),
             "left" if tab == DiskAnalyzerTab::Tree => self.collapse_or_leave_disk_node(cx),
-            "enter" if tab == DiskAnalyzerTab::Extensions => {
-                let ext = self
-                    .disk_analyzer
-                    .ext_stats
-                    .get(self.disk_analyzer.ext_cursor)
-                    .filter(|stat| stat.ext != "(no extension)")
-                    .map(|stat| stat.ext.trim_start_matches('.').to_string());
-                if ext.is_some() {
-                    self.set_disk_ext_filter(ext, true, cx);
-                }
-            }
+            "enter" if tab == DiskAnalyzerTab::Extensions => self.filter_by_ext_under_cursor(cx),
             "enter" => {
                 if let Some(id) = self.disk_analyzer.selected_node {
                     self.activate_disk_node(id, window, cx);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Enter on the Extensions tab: shows only the files with the extension under the cursor
+    /// (nothing for the "(no extension)" row).
+    fn filter_by_ext_under_cursor(&mut self, cx: &mut Context<Self>) {
+        let ext = self
+            .disk_analyzer
+            .ext_stats
+            .get(self.disk_analyzer.ext_cursor)
+            .filter(|stat| stat.ext != "(no extension)")
+            .map(|stat| stat.ext.trim_start_matches('.').to_string());
+        if ext.is_some() {
+            self.set_disk_ext_filter(ext, true, cx);
         }
     }
 
