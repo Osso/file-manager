@@ -482,6 +482,74 @@ fn tree_row_usage(
 const MAX_TREE_INDENT_DEPTH: u16 = 18;
 const TREE_INDENT_PER_LEVEL: f32 = 16.0;
 
+/// The icon of a tree row and its colour: a screen for the All Drives root, a drive for each
+/// drive (or a scanned volume root), then a lock, link, folder or file.
+fn tree_node_icon(
+    row: VisibleRow,
+    node: &FileNode,
+    tree: &DiskTree,
+    has_capacity: bool,
+    p: Palette,
+) -> (LucideIcon, u32) {
+    let is_multi_root = tree.is_virtual_multi_root;
+    let is_root = row.id == tree.root;
+    if is_multi_root && is_root {
+        (LucideIcon::Monitor, p.accent_primary)
+    } else if (is_multi_root && node.parent == Some(tree.root)) || (is_root && has_capacity) {
+        (LucideIcon::HardDrive, p.accent_primary)
+    } else if node.is_access_denied() {
+        (LucideIcon::Lock, p.status_error)
+    } else if node.is_symlink() {
+        (LucideIcon::Link, p.status_info)
+    } else if node.is_dir() && row.is_expanded {
+        (LucideIcon::FolderOpen, p.accent_primary)
+    } else if node.is_dir() {
+        (LucideIcon::Folder, p.accent_primary)
+    } else {
+        (LucideIcon::File, p.text_secondary)
+    }
+}
+
+/// The expand/collapse chevron of a row with children; an empty slot of the same width otherwise.
+fn render_tree_expander(
+    ix: usize,
+    row: VisibleRow,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    if !row.has_children {
+        return div().w(px(16.)).flex_shrink_0().into_any_element();
+    }
+    let node_id = row.id;
+    div()
+        .id(("da-exp", ix))
+        .w(px(16.))
+        .h(px(16.))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .text_color(solid(p.text_muted))
+        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_disk_node_expand(node_id, cx);
+            }),
+        )
+        .child(
+            Icon::new(if row.is_expanded {
+                LucideIcon::ChevronDown
+            } else {
+                LucideIcon::ChevronRight
+            })
+            .xsmall(),
+        )
+        .into_any_element()
+}
+
 fn render_tree_name_cell(
     ix: usize,
     row: VisibleRow,
@@ -491,33 +559,11 @@ fn render_tree_name_cell(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let node_id = row.id;
     let indent_px = f32::from(row.depth.min(MAX_TREE_INDENT_DEPTH)) * TREE_INDENT_PER_LEVEL;
     let is_denied = node.is_access_denied();
-    let is_symlink = node.is_symlink();
     let is_dir = node.is_dir();
     let is_hidden = node.is_hidden();
-    let is_multi_root = tree.is_virtual_multi_root;
-    let root_id = tree.root;
-    let is_single_vol_root = !is_multi_root && node_id == root_id && has_capacity;
-
-    let (icon_el, icon_color) = if is_multi_root && node_id == root_id {
-        (Icon::new(LucideIcon::Monitor), p.accent_primary)
-    } else if (is_multi_root && node.parent == Some(root_id)) || is_single_vol_root {
-        (Icon::new(LucideIcon::HardDrive), p.accent_primary)
-    } else if is_denied {
-        (Icon::new(LucideIcon::Lock), p.status_error)
-    } else if is_symlink {
-        (Icon::new(LucideIcon::Link), p.status_info)
-    } else if is_dir {
-        if row.is_expanded {
-            (Icon::new(LucideIcon::FolderOpen), p.accent_primary)
-        } else {
-            (Icon::new(LucideIcon::Folder), p.accent_primary)
-        }
-    } else {
-        (Icon::new(LucideIcon::File), p.text_secondary)
-    };
+    let (icon, icon_color) = tree_node_icon(row, node, tree, has_capacity, p);
 
     let name_ss = SharedString::new(Arc::clone(&node.name));
     h_flex()
@@ -528,41 +574,11 @@ fn render_tree_name_cell(
         .items_center()
         .overflow_hidden()
         .child(div().w(px(indent_px)).flex_shrink_0())
-        .child(if row.has_children {
-            div()
-                .id(("da-exp", ix))
-                .w(px(16.))
-                .h(px(16.))
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .rounded(px(3.))
-                .text_color(solid(p.text_muted))
-                .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_disk_node_expand(node_id, cx);
-                    }),
-                )
-                .child(
-                    Icon::new(if row.is_expanded {
-                        LucideIcon::ChevronDown
-                    } else {
-                        LucideIcon::ChevronRight
-                    })
-                    .xsmall(),
-                )
-                .into_any_element()
-        } else {
-            div().w(px(16.)).flex_shrink_0().into_any_element()
-        })
+        .child(render_tree_expander(ix, row, p, cx))
         .child(
             div()
                 .flex_shrink_0()
-                .child(icon_el.xsmall().text_color(solid(icon_color))),
+                .child(Icon::new(icon).xsmall().text_color(solid(icon_color))),
         )
         .child(
             div()
