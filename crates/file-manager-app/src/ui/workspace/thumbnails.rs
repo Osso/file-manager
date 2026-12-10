@@ -3,17 +3,19 @@
 use super::*;
 
 impl Workspace {
-    /// Returns a cached thumbnail or queues a deduplicated lookup on the shell worker.
+    /// Returns the cached thumbnail of local file `entry`, or queues a deduplicated lookup on the
+    /// shell worker.
     pub fn get_or_request_thumbnail(
         &mut self,
-        path: &Path,
-        modified_secs: i64,
+        entry: &FileEntry,
         size_px: i32,
         icon_fallback: bool,
     ) -> Option<Arc<RenderImage>> {
+        let path = entry.location.as_local_path()?;
         let key = ThumbnailKey {
             path: path.to_path_buf(),
-            modified_secs,
+            modified_secs: entry.modified_secs,
+            file_size: entry.size.unwrap_or(0),
             size_px,
             icon_fallback,
         };

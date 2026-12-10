@@ -236,13 +236,8 @@ fn grid_tile_thumbnail(
         } else {
             None
         }
-    } else if let Some(local) = entry.location.as_local_path() {
-        ws.get_or_request_thumbnail(
-            local,
-            entry.modified_secs,
-            request_px,
-            icon_style.uses_system_file_icons(),
-        )
+    } else if entry.location.as_local_path().is_some() {
+        ws.get_or_request_thumbnail(entry, request_px, icon_style.uses_system_file_icons())
     } else if icon_style.uses_system_file_icons() {
         ws.get_or_request_entry_icon(entry, 48)
     } else {

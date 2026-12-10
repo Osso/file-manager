@@ -2,12 +2,15 @@
 
 use super::*;
 
-/// Cache key uniquely identifying a rendered thumbnail by path, timestamp, pixel dimension,
-/// and whether Shell icon fallback was permitted.
+/// Cache key uniquely identifying a rendered thumbnail by path, timestamp, file size, pixel
+/// dimension, and whether Shell icon fallback was permitted. The size tells apart two versions
+/// written within one second (the time has whole seconds only), such as a half-written image
+/// whose thumbnail failed and the finished one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ThumbnailKey {
     pub path: PathBuf,
     pub modified_secs: i64,
+    pub file_size: u64,
     pub size_px: i32,
     pub icon_fallback: bool,
 }

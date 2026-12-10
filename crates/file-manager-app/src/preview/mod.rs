@@ -344,12 +344,14 @@ mod tests {
         let photo_key = ThumbnailKey {
             path: PathBuf::from("/home/demo/cat.png"),
             modified_secs: 1,
+            file_size: 10,
             size_px: 128,
             icon_fallback: false,
         };
         let doc_key = ThumbnailKey {
             path: PathBuf::from("/home/demo/notes.txt"),
             modified_secs: 1,
+            file_size: 10,
             size_px: 128,
             icon_fallback: true,
         };
