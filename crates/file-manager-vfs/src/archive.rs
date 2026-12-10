@@ -187,6 +187,18 @@ pub fn is_supported_archive(path: &Path) -> bool {
 pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<FileEntry>, String> {
     let all = load_or_cache_archive_entries(archive_path)?;
     let prefix = normalize_archive_inner(inner_path);
+    let folder_exists = prefix.is_empty()
+        || all.iter().any(|entry| {
+            entry.inner_path == prefix
+                || entry
+                    .inner_path
+                    .strip_prefix(&prefix)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        });
+    if !folder_exists {
+        // Not an empty listing: a restored tab or typed path names a folder the archive lacks.
+        return Err(format!("There is no folder \"{prefix}\" in this archive."));
+    }
 
     let mut folders: BTreeMap<String, i64> = BTreeMap::new();
     let mut files: Vec<(String, ArchiveRawEntry)> = Vec::new();
@@ -1248,6 +1260,26 @@ mod tests {
         };
         assert_ne!(mode("run.sh") & 0o100, 0, "the script stays executable");
         assert_eq!(mode("id_key") & 0o077, 0, "the key stays private");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn listing_a_folder_the_archive_lacks_is_an_error() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_no_folder_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/sub")).unwrap();
+        std::fs::write(root.join("src/sub/a.txt"), b"a").unwrap();
+        let zip_path = root.join("a.zip");
+        compress_to_zip(&[root.join("src")], &zip_path).unwrap();
+
+        assert_eq!(list_archive_dir(&zip_path, "src/sub").unwrap().len(), 1);
+        let err = list_archive_dir(&zip_path, "src/gone").unwrap_err();
+        assert_eq!(err, "There is no folder \"src/gone\" in this archive.");
+        assert!(
+            list_archive_dir(&zip_path, "src/su").is_err(),
+            "a name prefix is not a folder"
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 
