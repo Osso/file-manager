@@ -69,6 +69,9 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
 - [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 
+- [x] Password prompts (archive, LUKS): Alt+V shows or hides the password; the eye button is not in the Tab order (user-approved 2026-12-10)
+- [ ] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete asks before it removes them permanently (user-approved 2026-12-10)
+
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
@@ -79,8 +82,6 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
 
-- [ ] Password prompts: the reveal (eye) button is not in the Tab order (library `tab_stop(false)`); a key is proposed, waiting for the user's choice
-- [ ] Trash view: one cursor item only; Delete removes it permanently with no question (multi-select and confirmation proposed, waiting for the user)
 
 ## Deferred (low value)
 

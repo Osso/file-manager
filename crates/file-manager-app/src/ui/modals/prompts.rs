@@ -15,7 +15,18 @@ pub(super) fn render_text_prompt_card(
     if masked {
         input_el = input_el.mask_toggle();
     }
+    let reveal_input = input.clone();
     modal_card("prompt-modal-card", 420., p, cx)
+        // Alt+V shows or hides a password: the eye button is not in the Tab order.
+        .when(masked, |card| {
+            card.on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
+                let mods = ev.keystroke.modifiers;
+                if ev.keystroke.key == "v" && mods.alt && !(mods.control || mods.shift) {
+                    reveal_input.update(cx, |state, cx| state.toggle_masked(window, cx));
+                    cx.stop_propagation();
+                }
+            })
+        })
         .child(
             modal_title_bar(title, p.text_primary, p).child(modal_close_button("prompt-close", cx)),
         )

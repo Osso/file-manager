@@ -92,6 +92,7 @@ Other workspace shortcuts:
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss / quit |
 | `↑` `↓` or `Ctrl+PageUp` `Ctrl+PageDown` / `PageUp` `PageDown` (Settings) | Previous / next Settings category / scroll the category |
+| `Alt+V` (password prompt) | Show or hide the password |
 | `Tab` / `Shift+Tab` (a dialog without a text field) | Move through its buttons and stay inside it; its keys and `Escape` keep working |
 
 ## Search
