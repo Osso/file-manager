@@ -376,22 +376,7 @@ fn place_row(row: &[(NodeId, f64)], row_area: f64, area: &mut Area, out: &mut Ve
         } else {
             ((item_area / denom) * f64::from(length)) as f32
         };
-        let tile = if column {
-            Area {
-                x: area.x,
-                y: pos,
-                w: thickness,
-                h: size,
-            }
-        } else {
-            Area {
-                x: pos,
-                y: area.y,
-                w: size,
-                h: thickness,
-            }
-        };
-        out.push((nid, tile));
+        out.push((nid, strip_tile(area, column, pos, size, thickness)));
         pos += size;
     }
     if column {
@@ -400,6 +385,26 @@ fn place_row(row: &[(NodeId, f64)], row_area: f64, area: &mut Area, out: &mut Ve
     } else {
         area.y += thickness;
         area.h = (area.h - thickness).max(0.0);
+    }
+}
+
+/// The tile at `pos` along a strip of `thickness` at the start of `area`, `size` long: a
+/// column strip runs down the left edge, a row strip along the top.
+fn strip_tile(area: &Area, column: bool, pos: f32, size: f32, thickness: f32) -> Area {
+    if column {
+        Area {
+            x: area.x,
+            y: pos,
+            w: thickness,
+            h: size,
+        }
+    } else {
+        Area {
+            x: pos,
+            y: area.y,
+            w: size,
+            h: thickness,
+        }
     }
 }
 
