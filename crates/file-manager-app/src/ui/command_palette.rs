@@ -21,6 +21,7 @@ use gpui_kit::{
     px,
 };
 use gpui_kit::{Div, ScrollHandle, Stateful};
+use std::path::{Path, PathBuf};
 
 use crate::theme::{full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
@@ -533,6 +534,26 @@ pub fn filtered_palette_items(
         .collect()
 }
 
+/// The folder the active pane shows, or `None` with an error toast when it is not a folder on
+/// disk (an archive, search results, the Trash) that `what` could open in.
+fn active_local_folder(
+    ws: &mut Workspace,
+    what: &str,
+    cx: &mut Context<Workspace>,
+) -> Option<PathBuf> {
+    let dir = ws
+        .active_tab()
+        .and_then(|t| t.model.pane.location.as_local_path())
+        .map(Path::to_path_buf);
+    if dir.is_none() {
+        ws.show_error_toast(
+            format!("The active pane is not a folder on disk, so {what} cannot open there"),
+            cx,
+        );
+    }
+    dir
+}
+
 /// Executes a chosen Command Palette action on `Workspace`.
 pub fn execute_palette_command(
     ws: &mut Workspace,
@@ -607,20 +628,12 @@ pub fn execute_palette_command(
         PaletteCommand::Undo => ws.undo_last_action(cx),
         PaletteCommand::Redo => ws.redo_last_action(cx),
         PaletteCommand::OpenTerminal => {
-            if let Some(dir) = ws
-                .active_tab()
-                .and_then(|t| t.model.pane.location.as_local_path())
-                .map(|p| p.to_path_buf())
-            {
+            if let Some(dir) = active_local_folder(ws, "a terminal", cx) {
                 ws.open_terminal_at(&dir);
             }
         }
         PaletteCommand::OpenEditor => {
-            if let Some(dir) = ws
-                .active_tab()
-                .and_then(|t| t.model.pane.location.as_local_path())
-                .map(|p| p.to_path_buf())
-            {
+            if let Some(dir) = active_local_folder(ws, "the editor", cx) {
                 ws.open_editor_at(&dir);
             }
         }
