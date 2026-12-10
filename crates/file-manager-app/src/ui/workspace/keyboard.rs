@@ -177,17 +177,7 @@ impl Workspace {
         let grid = !self.quicklook_open && self.active_view_mode() == Some(ViewMode::Grid);
         match key {
             "up" | "down" | "pageup" | "pagedown" if grid => {
-                let rows = if key.starts_with("page") {
-                    crate::ui::PAGE_STEP as isize
-                } else {
-                    1
-                };
-                let rows = if matches!(key, "up" | "pageup") {
-                    -rows
-                } else {
-                    rows
-                };
-                self.move_grid_cursor(rows, mods.shift, cx);
+                self.move_grid_cursor(grid_rows_for_key(key), mods.shift, cx);
             }
             "left" | "right" if grid => {
                 self.move_keyboard_cursor(if key == "left" { -1 } else { 1 }, mods.shift, cx);
@@ -444,5 +434,19 @@ impl Workspace {
         self.type_ahead_hit = hit;
         self.sync_preview_for_selection(cx);
         cx.notify();
+    }
+}
+
+/// Rows the grid cursor moves for Up, Down, PageUp or PageDown.
+fn grid_rows_for_key(key: &str) -> isize {
+    let rows = if key.starts_with("page") {
+        crate::ui::PAGE_STEP as isize
+    } else {
+        1
+    };
+    if matches!(key, "up" | "pageup") {
+        -rows
+    } else {
+        rows
     }
 }
