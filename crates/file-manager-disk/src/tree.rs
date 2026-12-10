@@ -295,7 +295,8 @@ impl DiskTree {
         while let Some(cid) = cursor {
             guard += 1;
             if guard > 256 {
-                break;
+                // A partial path would name another item; acting on it could delete that.
+                return None;
             }
             let node = self.get(cid)?;
             if cid == self.root {

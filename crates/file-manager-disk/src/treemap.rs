@@ -160,7 +160,10 @@ impl TreemapLayout {
             return;
         }
         items.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
-        let total_size: u64 = items.iter().map(|(_, s)| *s).sum();
+        // Saturating like the rollups: sparse files can claim sizes that add up past u64.
+        let total_size = items
+            .iter()
+            .fold(0u64, |sum, (_, s)| sum.saturating_add(*s));
 
         let mut positioned: Vec<(NodeId, Area)> = Vec::with_capacity(items.len());
         squarify_into(&items, total_size, area, &mut positioned);
@@ -486,6 +489,22 @@ mod tests {
 
     use super::*;
     use crate::tree::NodeFlags;
+
+    /// Sparse files can claim sizes that add up past u64; the layout still fits the area.
+    #[test]
+    fn sizes_that_add_up_past_u64_still_lay_out() {
+        let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+        for name in ["a.img", "b.img"] {
+            tree.add_node(tree.root, name, u64::MAX / 2 + 1, 0, 0, NodeFlags::empty());
+        }
+        tree.finalize_rollups();
+        let layout = TreemapLayout::compute(&tree, tree.root, 800.0, 400.0, true);
+        assert_eq!(layout.leaves.len(), 2);
+        for rect in &layout.leaves {
+            assert!(rect.w.is_finite() && rect.h.is_finite() && rect.w > 0.0);
+            assert!(rect.x + rect.w <= 800.5 && rect.y + rect.h <= 400.5);
+        }
+    }
 
     #[test]
     fn squarified_layout_stays_within_bounds_and_hit_tests() {
