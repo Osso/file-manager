@@ -194,30 +194,27 @@ pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
 
 impl ParsedQuery {
     /// Adds one query term; `negated` (a leading `!`) turns it into an exclusion.
+    /// `dir:` (`folders`) or `file:`; negated, the other kind.
+    fn keep_only(&mut self, folders: bool, negated: bool) {
+        if folders != negated {
+            self.only_dirs = true;
+        } else {
+            self.only_files = true;
+        }
+    }
+
     fn add_term(&mut self, body: &str, negated: bool) -> Result<(), String> {
         let lower = body.to_lowercase();
         if body.len() >= 3 && body.starts_with('/') && body.ends_with('/') {
             let re = parse_regex_literal(body)?;
             choose(&mut self.regexes, &mut self.exclude_regexes, negated).push(re);
         } else if matches!(lower.as_str(), "dir:" | "folder:" | "is:dir" | "is:folder") {
-            *if negated {
-                &mut self.only_files
-            } else {
-                &mut self.only_dirs
-            } = true;
+            self.keep_only(true, negated);
         } else if matches!(lower.as_str(), "file:" | "is:file") {
-            *if negated {
-                &mut self.only_dirs
-            } else {
-                &mut self.only_files
-            } = true;
+            self.keep_only(false, negated);
         } else if let Some(exts_raw) = lower.strip_prefix("ext:") {
             // `ext:rs;toml;md`
-            let exts: Vec<String> = exts_raw
-                .split([';', ','])
-                .map(|s| s.trim().trim_start_matches('.').to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+            let exts = parse_extension_list(exts_raw);
             if exts.is_empty() {
                 return Err(format!("{body} needs an extension, e.g. ext:pdf;docx"));
             }
@@ -254,6 +251,14 @@ fn choose<'a, T>(
 }
 
 /// Compiles a `/pattern/` term, case-insensitive.
+/// The extensions of `ext:rs;toml,.md`, without dots; empty parts dropped.
+fn parse_extension_list(raw: &str) -> Vec<String> {
+    raw.split([';', ','])
+        .map(|s| s.trim().trim_start_matches('.').to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 fn parse_regex_literal(body: &str) -> Result<Regex, String> {
     RegexBuilder::new(&body[1..body.len() - 1])
         .case_insensitive(true)
