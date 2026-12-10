@@ -70,14 +70,7 @@ where
             if denied {
                 flags |= NodeFlags::ACCESS_DENIED;
             }
-            TempNode {
-                name,
-                logical_size: 0,
-                allocated_size: 0,
-                modified_ts,
-                flags,
-                children,
-            }
+            TempNode::folder(name, modified_ts, flags, children)
         })
         .collect();
 
@@ -162,14 +155,7 @@ fn collect_directory_entries<F>(
         flags |= NodeFlags::DIR;
         context.counters.dirs.fetch_add(1, Ordering::Relaxed);
         if flags.contains(NodeFlags::SYMLINK) {
-            files.push(TempNode {
-                name,
-                logical_size: 0,
-                allocated_size: 0,
-                modified_ts,
-                flags,
-                children: Vec::new(),
-            });
+            files.push(TempNode::folder(name, modified_ts, flags, Vec::new()));
         } else {
             subdirs.push((name, child_path, modified_ts, flags));
         }

@@ -87,6 +87,20 @@ struct TempNode {
     children: Vec<TempNode>,
 }
 
+impl TempNode {
+    /// A folder (or a link to one, with no `children`); its sizes are summed from its files.
+    fn folder(name: OsString, modified_ts: i64, flags: NodeFlags, children: Vec<TempNode>) -> Self {
+        TempNode {
+            name,
+            logical_size: 0,
+            allocated_size: 0,
+            modified_ts,
+            flags,
+            children,
+        }
+    }
+}
+
 /// Scans `root_path`; with `one_filesystem`, folders on other filesystems mounted below it
 /// are left out (a volume scan; "All Drives" scans each of them as its own volume).
 pub(super) fn scan_directory_parallel<F>(
