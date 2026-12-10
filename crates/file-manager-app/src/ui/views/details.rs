@@ -281,15 +281,9 @@ fn sort_header_cell(
 ) -> impl IntoElement + use<> {
     let is_active = sort.column == column;
     let descending = sort.descending;
-    let id = match column {
-        SortColumn::Name => "hdr-name",
-        SortColumn::Modified => "hdr-mod",
-        SortColumn::Type => "hdr-type",
-        SortColumn::Size => "hdr-size",
-    };
 
     h_flex()
-        .id(id)
+        .id(sort_header_id(column))
         .h_full()
         .gap_1()
         .items_center()
@@ -311,15 +305,26 @@ fn sort_header_cell(
         }))
         .child(div().min_w_0().truncate().child(label))
         .when(is_active, |el| {
-            el.child(
-                Icon::new(if descending {
-                    LucideIcon::ChevronDown
-                } else {
-                    LucideIcon::ChevronUp
-                })
-                .xsmall(),
-            )
+            el.child(Icon::new(sort_direction_icon(descending)).xsmall())
         })
+}
+
+fn sort_header_id(column: SortColumn) -> &'static str {
+    match column {
+        SortColumn::Name => "hdr-name",
+        SortColumn::Modified => "hdr-mod",
+        SortColumn::Type => "hdr-type",
+        SortColumn::Size => "hdr-size",
+    }
+}
+
+/// The chevron of the sorted column: down when descending.
+fn sort_direction_icon(descending: bool) -> LucideIcon {
+    if descending {
+        LucideIcon::ChevronDown
+    } else {
+        LucideIcon::ChevronUp
+    }
 }
 
 struct DetailsEntryRow {
