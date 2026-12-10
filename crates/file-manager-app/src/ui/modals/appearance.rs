@@ -224,6 +224,7 @@ fn render_theme_palette(
     cx: &mut Context<Workspace>,
     theme_subtitle: SharedString,
 ) -> impl IntoElement + use<> {
+    let ring = cx.theme().ring;
     v_flex()
         .p_3()
         .gap_2()
@@ -253,8 +254,7 @@ fn render_theme_palette(
                         }
                     };
 
-                    div()
-                        .id(preset.label())
+                    gpui_kit::base::Button::new(preset.label())
                         .px_2p5()
                         .py_1()
                         .flex()
@@ -274,6 +274,8 @@ fn render_theme_palette(
                             solid(p.border_subtle)
                         })
                         .hover(move |s| if active { s } else { s.bg(solid(p.bg_hover)) })
+                        .line_height(gpui_kit::phi())
+                        .focus_visible(move |s| s.border_color(ring))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_theme(preset, cx);
                         }))
@@ -306,6 +308,7 @@ fn render_accent_palette(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let ring = cx.theme().ring;
     v_flex()
         .p_3()
         .gap_2()
@@ -324,8 +327,7 @@ fn render_accent_palette(
                     let active = ws.settings.accent == preset;
                     let dot_hex = preset.primary_hex_for(p.is_dark);
 
-                    div()
-                        .id(preset.label())
+                    gpui_kit::base::Button::new(preset.label())
                         .px_2()
                         .py_1()
                         .flex()
@@ -345,6 +347,8 @@ fn render_accent_palette(
                             solid(p.border_subtle)
                         })
                         .hover(move |s| if active { s } else { s.bg(solid(p.bg_hover)) })
+                        .line_height(gpui_kit::phi())
+                        .focus_visible(move |s| s.border_color(ring))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_accent(preset, cx);
                         }))
