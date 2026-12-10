@@ -1,0 +1,481 @@
+//! Freedesktop icon themes (`index.theme` + `Inherits`, GTK and KDE settings) and file
+//! thumbnails (direct image decode, the thumbnail cache, or the themed icon).
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use crate::shell_worker::{RawBgraImage, SystemIconRequest};
+
+use super::{file_uri, key_file_entries};
+
+type ThemePathCache = HashMap<(String, String, i32), Option<PathBuf>>;
+
+static ACTIVE_ICON_THEME: OnceLock<Mutex<String>> = OnceLock::new();
+static THEME_PATH_CACHE: OnceLock<Mutex<ThemePathCache>> = OnceLock::new();
+
+fn active_theme_lock() -> &'static Mutex<String> {
+    ACTIVE_ICON_THEME.get_or_init(|| Mutex::new("auto".to_string()))
+}
+
+fn path_cache_lock() -> &'static Mutex<ThemePathCache> {
+    THEME_PATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Updates the active Linux Freedesktop icon theme (`"auto"` or an explicit theme name like
+/// `"Papirus-Dark"`, `"Tela"`, `"Adwaita"`) and clears the resolved icon-path cache.
+pub fn set_linux_icon_theme(theme_name: &str) {
+    let normalized = if theme_name.trim().is_empty() {
+        "auto".to_string()
+    } else {
+        theme_name.trim().to_string()
+    };
+    if let Ok(mut guard) = active_theme_lock().lock()
+        && *guard != normalized
+    {
+        *guard = normalized;
+        if let Ok(mut cache) = path_cache_lock().lock() {
+            cache.clear();
+        }
+    }
+}
+
+/// Parses `Inherits=...` from an `index.theme` file body.
+pub fn parse_index_theme_inherits(raw: &str) -> Vec<String> {
+    key_file_entries(raw)
+        .find(|&(section, key, _)| section == "[Icon Theme]" && key == "Inherits")
+        .map(|(_, _, value)| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses `gtk-icon-theme-name=...` from GTK3/GTK4 `settings.ini`.
+pub fn parse_gtk_settings_icon_theme(raw: &str) -> Option<String> {
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("gtk-icon-theme-name")
+            && let Some((_, val)) = rest.split_once('=')
+        {
+            let name = val.trim().trim_matches('"').trim_matches('\'');
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Parses `Theme=...` under `[Icons]` in KDE `kdeglobals`.
+pub fn parse_kde_icon_theme(raw: &str) -> Option<String> {
+    key_file_entries(raw)
+        .filter(|&(section, key, _)| section == "[Icons]" && key == "Theme")
+        .map(|(_, _, value)| value.trim())
+        .find(|name| !name.is_empty())
+        .map(str::to_string)
+}
+
+/// Maps a file extension or folder request to ordered Freedesktop icon names.
+pub fn freedesktop_icon_candidates(target: &SystemIconRequest) -> Vec<&'static str> {
+    match target {
+        SystemIconRequest::GenericFolder => vec!["folder", "inode-directory"],
+        SystemIconRequest::Path(path) if path.is_dir() => vec!["folder", "inode-directory"],
+        SystemIconRequest::Path(path) => {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            icon_names_for_extension(&ext)
+        }
+        SystemIconRequest::Extension(ext) => {
+            icon_names_for_extension(&ext.trim().trim_start_matches('.').to_ascii_lowercase())
+        }
+    }
+}
+
+fn icon_names_for_extension(ext: &str) -> Vec<&'static str> {
+    match ext {
+        "rs" => vec![
+            "text-rust",
+            "text-x-rust",
+            "text-x-script",
+            "text-x-generic",
+        ],
+        "py" => vec!["text-x-python", "text-x-script", "text-x-generic"],
+        "js" | "mjs" | "cjs" => vec![
+            "text-x-javascript",
+            "application-javascript",
+            "text-x-script",
+        ],
+        "ts" | "tsx" => vec!["text-x-typescript", "text-x-javascript", "text-x-script"],
+        "c" | "h" => vec!["text-x-csrc", "text-x-c", "text-x-script"],
+        "cpp" | "cc" | "cxx" | "hpp" => vec!["text-x-c++src", "text-x-c++", "text-x-script"],
+        "sh" | "bash" | "zsh" | "fish" => vec!["application-x-shellscript", "text-x-script"],
+        "json" => vec!["application-json", "text-x-script", "text-x-generic"],
+        "toml" | "yaml" | "yml" | "ini" | "conf" => vec!["text-x-generic", "preferences-system"],
+        "html" | "htm" => vec!["text-html", "text-x-generic"],
+        "css" | "scss" => vec!["text-css", "text-x-generic"],
+        "md" | "markdown" => vec!["text-x-markdown", "text-markdown", "text-x-generic"],
+        "txt" | "log" => vec!["text-x-generic", "text-plain"],
+        "pdf" => vec!["application-pdf", "x-office-document"],
+        "doc" | "docx" | "odt" | "rtf" => vec!["x-office-document", "application-msword"],
+        "xls" | "xlsx" | "ods" | "csv" => vec!["x-office-spreadsheet", "text-csv"],
+        "ppt" | "pptx" | "odp" => vec!["x-office-presentation", "x-office-document"],
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg" => {
+            vec!["image-x-generic", "image-png"]
+        }
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "flv" | "wmv" => vec!["video-x-generic"],
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => vec!["audio-x-generic"],
+        "zip" | "7z" | "tar" | "gz" | "tgz" | "xz" | "zst" | "rar" | "bz2" => {
+            vec![
+                "package-x-generic",
+                "application-x-archive",
+                "application-zip",
+            ]
+        }
+        "deb" | "rpm" | "pkg" | "appimage" => {
+            vec![
+                "application-x-deb",
+                "package-x-generic",
+                "application-x-executable",
+            ]
+        }
+        "iso" | "img" => vec!["application-x-cd-image", "media-optical"],
+        "exe" | "msi" | "bin" | "elf" | "so" | "dll" => {
+            vec!["application-x-executable", "application-octet-stream"]
+        }
+        _ => vec!["text-x-generic", "application-octet-stream", "unknown"],
+    }
+}
+
+/// Decodes a local PNG/image file into a `RawBgraImage`, resizing down to `max_px` preserving aspect.
+pub fn decode_image_file_to_bgra(path: &Path, max_px: u32) -> Option<RawBgraImage> {
+    let img = image::open(path).ok()?;
+    let resized = if img.width() > max_px || img.height() > max_px {
+        img.thumbnail(max_px.max(16), max_px.max(16))
+    } else {
+        img
+    };
+    let rgba = resized.to_rgba8();
+    let width = rgba.width();
+    let height = rgba.height();
+    let mut bgra = rgba.into_raw();
+    for px in bgra.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+    }
+    Some(RawBgraImage {
+        width,
+        height,
+        bgra,
+    })
+}
+
+fn detect_system_icon_theme() -> String {
+    if let Some(cfg) = dirs::config_dir() {
+        for rel in ["gtk-4.0/settings.ini", "gtk-3.0/settings.ini"] {
+            if let Ok(raw) = std::fs::read_to_string(cfg.join(rel))
+                && let Some(name) = parse_gtk_settings_icon_theme(&raw)
+            {
+                return name;
+            }
+        }
+        if let Ok(raw) = std::fs::read_to_string(cfg.join("kdeglobals"))
+            && let Some(name) = parse_kde_icon_theme(&raw)
+        {
+            return name;
+        }
+    }
+    if let Ok(out) = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .output()
+        && out.status.success()
+    {
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let cleaned = raw.trim().trim_matches('\'').trim_matches('"');
+        if !cleaned.is_empty() {
+            return cleaned.to_string();
+        }
+    }
+    "Adwaita".to_string()
+}
+
+fn linux_icon_search_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        roots.push(home.join(".icons"));
+    }
+    if let Some(data_dir) = dirs::data_dir() {
+        roots.push(data_dir.join("icons"));
+    }
+    if let Ok(xdg_dirs) = std::env::var("XDG_DATA_DIRS") {
+        for entry in xdg_dirs.split(':').filter(|s| !s.is_empty()) {
+            roots.push(PathBuf::from(entry).join("icons"));
+        }
+    } else {
+        roots.push(PathBuf::from("/usr/local/share/icons"));
+        roots.push(PathBuf::from("/usr/share/icons"));
+    }
+    roots.push(PathBuf::from("/usr/share/pixmaps"));
+    roots
+}
+
+fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
+    let mut chain = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    let mut visited = HashSet::new();
+    queue.push_back(start_theme.to_string());
+
+    while let Some(theme) = queue.pop_front() {
+        if !visited.insert(theme.clone()) {
+            continue;
+        }
+        chain.push(theme.clone());
+        let parents = theme_parents(&theme, roots);
+        queue.extend(
+            parents
+                .into_iter()
+                .filter(|parent| !visited.contains(parent)),
+        );
+    }
+
+    for fallback in ["Adwaita", "breeze-dark", "breeze", "Papirus", "hicolor"] {
+        if visited.insert(fallback.to_string()) {
+            chain.push(fallback.to_string());
+        }
+    }
+    chain
+}
+
+/// The themes `theme` inherits from, read from the first of `roots` that has its `index.theme`.
+fn theme_parents(theme: &str, roots: &[PathBuf]) -> Vec<String> {
+    roots
+        .iter()
+        .find_map(|root| std::fs::read_to_string(root.join(theme).join("index.theme")).ok())
+        .map(|raw| parse_index_theme_inherits(&raw))
+        .unwrap_or_default()
+}
+
+fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Option<PathBuf> {
+    let sizes: &[&str] = if size_px > 36 {
+        &[
+            "48x48", "64x64", "32x32", "128x128", "48", "64", "32", "24x24",
+        ]
+    } else {
+        &[
+            "32x32", "24x24", "48x48", "22x22", "16x16", "32", "24", "48", "64x64",
+        ]
+    };
+    let categories = [
+        "mimetypes",
+        "places",
+        "apps",
+        "status",
+        "devices",
+        "actions",
+    ];
+    let png_name = format!("{icon_name}.png");
+
+    for sz in sizes {
+        for cat in categories {
+            let p1 = theme_dir.join(sz).join(cat).join(&png_name);
+            if p1.is_file() {
+                return Some(p1);
+            }
+            let p2 = theme_dir.join(cat).join(sz).join(&png_name);
+            if p2.is_file() {
+                return Some(p2);
+            }
+        }
+    }
+    None
+}
+
+/// The PNG for `icon_name` in `theme` or the themes it inherits, each looked up under every
+/// icon root in turn.
+fn find_themed_icon(theme: &str, icon_name: &str, size_px: i32) -> Option<PathBuf> {
+    let roots = linux_icon_search_roots();
+    collect_theme_chain(theme, &roots)
+        .iter()
+        .flat_map(|theme| roots.iter().map(move |root| root.join(theme)))
+        .filter(|theme_dir| theme_dir.is_dir())
+        .find_map(|theme_dir| find_icon_png_in_theme(&theme_dir, icon_name, size_px))
+}
+
+fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
+    let configured = active_theme_lock()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "auto".to_string());
+    let effective_theme = if configured.eq_ignore_ascii_case("auto") {
+        detect_system_icon_theme()
+    } else {
+        configured
+    };
+
+    let cache_key = (effective_theme.clone(), icon_name.to_string(), size_px);
+    if let Ok(cache) = path_cache_lock().lock()
+        && let Some(hit) = cache.get(&cache_key)
+    {
+        return hit.clone();
+    }
+
+    let found = find_themed_icon(&effective_theme, icon_name, size_px).or_else(|| {
+        let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.png"));
+        pixmap.is_file().then_some(pixmap)
+    });
+
+    if let Ok(mut cache) = path_cache_lock().lock() {
+        if cache.len() > 1024 {
+            cache.clear();
+        }
+        cache.insert(cache_key, found.clone());
+    }
+    found
+}
+
+/// Resolves a Linux Freedesktop icon theme PNG into `RawBgraImage`.
+pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBgraImage> {
+    let max_px = size_px.clamp(16, 128) as u32;
+    for candidate in freedesktop_icon_candidates(target) {
+        if let Some(icon_path) = resolve_linux_icon_file(candidate, size_px)
+            && let Some(img) = decode_image_file_to_bgra(&icon_path, max_px)
+        {
+            return Some(img);
+        }
+    }
+    None
+}
+
+/// Computes the Freedesktop Thumbnail Managing Standard cache path (`~/.cache/thumbnails/{large,normal}/<md5>.png`).
+fn freedesktop_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
+    use md5::{Digest, Md5};
+
+    let cache_dir = dirs::cache_dir()?.join("thumbnails");
+    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let encoded = file_uri(&canonical);
+    let digest = format!("{:x}", Md5::digest(encoded.as_bytes()));
+    let buckets: &[&str] = if size_px > 128 {
+        &["large", "normal"]
+    } else {
+        &["normal", "large"]
+    };
+    // A thumbnail made before the file last changed is stale (Thumb::MTime, as the spec asks).
+    let mtime = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .to_string();
+    buckets
+        .iter()
+        .map(|bucket| cache_dir.join(bucket).join(format!("{digest}.png")))
+        .find(|candidate| {
+            std::fs::read(candidate)
+                .is_ok_and(|png| png_text(&png, "Thumb::MTime") == Some(mtime.as_str()))
+        })
+}
+
+/// The value of the PNG `tEXt` chunk named `key`.
+fn png_text<'a>(png: &'a [u8], key: &str) -> Option<&'a str> {
+    let mut rest = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    while rest.len() >= 12 {
+        let len = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
+        let kind = &rest[4..8];
+        let data = rest.get(8..8 + len)?;
+        if kind == b"tEXt"
+            && let Some((name, value)) = data.split_at_checked(key.len())
+            && name == key.as_bytes()
+        {
+            return std::str::from_utf8(value.strip_prefix(b"\0")?).ok();
+        }
+        rest = rest.get(8 + len + 4..)?;
+    }
+    None
+}
+
+/// Resolves a Linux file thumbnail (direct image decode, Freedesktop cache, or themed icon fallback).
+pub fn extract_linux_thumbnail(
+    path: &Path,
+    size_px: i32,
+    allow_icon_fallback: bool,
+) -> Option<RawBgraImage> {
+    let max_px = size_px.clamp(32, 256) as u32;
+
+    if let Some(cached) = freedesktop_cached_thumbnail(path, size_px)
+        && let Some(img) = decode_image_file_to_bgra(&cached, max_px)
+    {
+        return Some(img);
+    }
+
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico"
+    ) && std::fs::metadata(path)
+        // Opening a FIFO named like an image would wait for a writer and stall every thumbnail.
+        .is_ok_and(|m| m.is_file() && m.len() <= 24 * 1024 * 1024)
+        && let Some(img) = decode_image_file_to_bgra(path, max_px)
+    {
+        return Some(img);
+    }
+
+    if allow_icon_fallback {
+        return extract_linux_system_icon(&SystemIconRequest::Path(path.to_path_buf()), size_px);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_png_text_chunk_by_name() {
+        fn chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
+            let mut out = (data.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0; 4]);
+            out
+        }
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(chunk(b"IHDR", &[0; 13]));
+        png.extend(chunk(b"tEXt", b"Thumb::URI\0file:///tmp/a.png"));
+        png.extend(chunk(b"IDAT", &[1, 2, 3]));
+        png.extend(chunk(b"tEXt", b"Thumb::MTime\x001733800000"));
+        png.extend(chunk(b"IEND", &[]));
+        assert_eq!(png_text(&png, "Thumb::MTime"), Some("1733800000"));
+        assert_eq!(png_text(&png, "Thumb::URI"), Some("file:///tmp/a.png"));
+        assert_eq!(png_text(&png, "Thumb::Size"), None);
+        assert_eq!(png_text(&png[..40], "Thumb::MTime"), None);
+    }
+
+    #[test]
+    fn parses_freedesktop_index_theme_and_gtk_kde_settings() {
+        let index = "[Icon Theme]\nName=Papirus-Dark\nInherits=Papirus,breeze-dark,hicolor\n";
+        assert_eq!(
+            parse_index_theme_inherits(index),
+            vec!["Papirus", "breeze-dark", "hicolor"]
+        );
+
+        let gtk = "[Settings]\ngtk-icon-theme-name=Tela-circle-dark\n";
+        assert_eq!(
+            parse_gtk_settings_icon_theme(gtk).as_deref(),
+            Some("Tela-circle-dark")
+        );
+
+        let kde = "[General]\nName=KDE\n[Icons]\nTheme=breeze-dark\n";
+        assert_eq!(parse_kde_icon_theme(kde).as_deref(), Some("breeze-dark"));
+    }
+}
