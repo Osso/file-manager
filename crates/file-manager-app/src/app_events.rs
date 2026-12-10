@@ -98,13 +98,14 @@ impl AppEventContext {
             .as_ref()
             .map(|p| (p.clone(), read_file_stamp(p)));
         let sys_dark = system_prefers_dark_mode();
-        self.update_external_theme_watch(&loaded);
 
         let is_config_syntax_err = loaded
             .error
             .as_deref()
             .is_some_and(|e| e.starts_with("config.toml:"));
+        // A config that did not load keeps the previous theme, so its folder stays watched.
         if !is_config_syntax_err {
+            self.update_external_theme_watch(&loaded);
             let p = theme::resolve_palette_with_overrides(
                 &loaded.settings,
                 &loaded.effective_colors,
@@ -127,33 +128,43 @@ impl AppEventContext {
         }
     }
 
+    /// Watches the folder of a `theme_file` kept outside the folders already watched, and stops
+    /// watching an old one once the theme moved or went away.
     fn update_external_theme_watch(&self, loaded: &ConfigLoadResult) {
-        // Keep external `theme_file` parent directory watched if changed.
         let cfg_dir = AppSettings::config_dir();
         let themes_dir = AppSettings::themes_dir();
-        if let Some(ref theme_path) = loaded.resolved_theme_path
-            && let Some(parent) = theme_path.parent()
-            && parent != cfg_dir
-            && (!self.themes_dir_watched || parent != themes_dir)
-            && parent.is_dir()
-        {
-            let needs_new = self
-                .extra_theme_watcher
-                .borrow()
-                .as_ref()
-                .is_none_or(|(p, _)| p != parent);
-            if needs_new {
-                let ext_tx = self.tx.clone();
-                match DirectoryWatcher::start(parent.to_path_buf(), move |_| {
-                    let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
-                }) {
-                    Ok(w) => {
-                        *self.extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w));
-                    }
-                    Err(err) => eprintln!("{err}"),
-                }
-            }
+        let external_dir = loaded
+            .resolved_theme_path
+            .as_ref()
+            .and_then(|path| path.parent())
+            .filter(|parent| {
+                *parent != cfg_dir
+                    && (!self.themes_dir_watched || *parent != themes_dir)
+                    && parent.is_dir()
+            });
+        let Some(parent) = external_dir else {
+            *self.extra_theme_watcher.borrow_mut() = None;
+            return;
+        };
+        let watched = self
+            .extra_theme_watcher
+            .borrow()
+            .as_ref()
+            .is_some_and(|(p, _)| p == parent);
+        if watched {
+            return;
         }
+        let ext_tx = self.tx.clone();
+        let watcher = DirectoryWatcher::start(parent.to_path_buf(), move |_| {
+            let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
+        });
+        *self.extra_theme_watcher.borrow_mut() = match watcher {
+            Ok(w) => Some((parent.to_path_buf(), w)),
+            Err(err) => {
+                eprintln!("{err}");
+                None
+            }
+        };
     }
 
     fn route_external_intent(&self, intent: LaunchIntent, cx: &mut App) {
