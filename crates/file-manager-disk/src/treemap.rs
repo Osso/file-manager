@@ -288,102 +288,100 @@ struct Area {
 fn squarify_into(
     items: &[(NodeId, u64)],
     total_size: u64,
-    area: Area,
+    mut area: Area,
     out: &mut Vec<(NodeId, Area)>,
 ) {
-    let Area {
-        mut x,
-        mut y,
-        mut w,
-        mut h,
-    } = area;
-    let total_area = f64::from(w) * f64::from(h);
-    let scale = total_area / (total_size as f64);
-    let mut idx = 0usize;
+    let scale = f64::from(area.w) * f64::from(area.h) / (total_size as f64);
+    let mut rest = items;
     let mut row: Vec<(NodeId, f64)> = Vec::with_capacity(32);
 
-    while idx < items.len() && w > 0.5 && h > 0.5 {
-        row.clear();
-        let short_side = f64::from(w.min(h));
-        let mut row_area = 0.0f64;
-
-        while idx < items.len() {
-            let (nid, size) = items[idx];
-            let item_area = (size as f64) * scale;
-            if item_area <= 0.0 {
-                idx += 1;
-                continue;
-            }
-            if row.is_empty() {
-                row.push((nid, item_area));
-                row_area = item_area;
-                idx += 1;
-                continue;
-            }
-
-            let cur_worst = worst_aspect(&row, row_area, short_side);
-            let next_area = row_area + item_area;
-            let next_worst = worst_aspect_with(&row, item_area, next_area, short_side);
-            if next_worst <= cur_worst {
-                row.push((nid, item_area));
-                row_area = next_area;
-                idx += 1;
-            } else {
-                break;
-            }
-        }
-
+    while !rest.is_empty() && area.w > 0.5 && area.h > 0.5 {
+        let short_side = f64::from(area.w.min(area.h));
+        let (row_area, taken) = fill_row(rest, scale, short_side, &mut row);
+        rest = &rest[taken..];
         if row.is_empty() || row_area <= 0.0 {
             break;
         }
+        place_row(&row, row_area, &mut area, out);
+    }
+}
 
-        if w >= h {
-            let strip_w = ((row_area / f64::from(h)) as f32).min(w);
-            let mut cy = y;
-            let denom = row_area.max(1e-9);
-            for (i, &(nid, item_area)) in row.iter().enumerate() {
-                let ih = if i + 1 == row.len() {
-                    (y + h - cy).max(0.0)
-                } else {
-                    ((item_area / denom) * f64::from(h)) as f32
-                };
-                out.push((
-                    nid,
-                    Area {
-                        x,
-                        y: cy,
-                        w: strip_w,
-                        h: ih,
-                    },
-                ));
-                cy += ih;
-            }
-            x += strip_w;
-            w = (w - strip_w).max(0.0);
-        } else {
-            let strip_h = ((row_area / f64::from(w)) as f32).min(h);
-            let mut cx = x;
-            let denom = row_area.max(1e-9);
-            for (i, &(nid, item_area)) in row.iter().enumerate() {
-                let iw = if i + 1 == row.len() {
-                    (x + w - cx).max(0.0)
-                } else {
-                    ((item_area / denom) * f64::from(w)) as f32
-                };
-                out.push((
-                    nid,
-                    Area {
-                        x: cx,
-                        y,
-                        w: iw,
-                        h: strip_h,
-                    },
-                ));
-                cx += iw;
-            }
-            y += strip_h;
-            h = (h - strip_h).max(0.0);
+/// Fills `row` with the next items, as many as keep its worst aspect ratio from getting
+/// worse along `short_side`. Items with no area are skipped. Returns the row's area and how
+/// many items it used (skipped ones included).
+fn fill_row(
+    items: &[(NodeId, u64)],
+    scale: f64,
+    short_side: f64,
+    row: &mut Vec<(NodeId, f64)>,
+) -> (f64, usize) {
+    row.clear();
+    let mut row_area = 0.0f64;
+    let mut idx = 0usize;
+    while idx < items.len() {
+        let (nid, size) = items[idx];
+        let item_area = (size as f64) * scale;
+        if item_area <= 0.0 {
+            idx += 1;
+            continue;
         }
+        if !row.is_empty() {
+            let cur_worst = worst_aspect(row, row_area, short_side);
+            let next_worst = worst_aspect_with(row, item_area, row_area + item_area, short_side);
+            if next_worst > cur_worst {
+                break;
+            }
+        }
+        row.push((nid, item_area));
+        row_area += item_area;
+        idx += 1;
+    }
+    (row_area, idx)
+}
+
+/// Lays `row` out as a strip along the short side of `area` (a column when `area` is wider
+/// than tall, else a row) and shrinks `area` to what is left.
+fn place_row(row: &[(NodeId, f64)], row_area: f64, area: &mut Area, out: &mut Vec<(NodeId, Area)>) {
+    let column = area.w >= area.h;
+    // `start`/`length`: the strip's own axis; `depth`: room across it.
+    let (start, length, depth) = if column {
+        (area.y, area.h, area.w)
+    } else {
+        (area.x, area.w, area.h)
+    };
+    let thickness = ((row_area / f64::from(length)) as f32).min(depth);
+    let denom = row_area.max(1e-9);
+    let mut pos = start;
+    for (i, &(nid, item_area)) in row.iter().enumerate() {
+        let size = if i + 1 == row.len() {
+            (start + length - pos).max(0.0)
+        } else {
+            ((item_area / denom) * f64::from(length)) as f32
+        };
+        let tile = if column {
+            Area {
+                x: area.x,
+                y: pos,
+                w: thickness,
+                h: size,
+            }
+        } else {
+            Area {
+                x: pos,
+                y: area.y,
+                w: size,
+                h: thickness,
+            }
+        };
+        out.push((nid, tile));
+        pos += size;
+    }
+    if column {
+        area.x += thickness;
+        area.w = (area.w - thickness).max(0.0);
+    } else {
+        area.y += thickness;
+        area.h = (area.h - thickness).max(0.0);
     }
 }
 
