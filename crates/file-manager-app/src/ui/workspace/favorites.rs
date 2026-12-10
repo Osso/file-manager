@@ -1,6 +1,7 @@
 //! Favorites modal (Ctrl+F): jump to a pinned folder by its key.
 
 use super::*;
+use crate::ui::stepped_row;
 
 impl Workspace {
     pub(super) fn open_favorites(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -12,21 +13,68 @@ impl Workspace {
             self.focus_filter(window, cx);
             return;
         }
-        self.active_modal = Some(ActiveModal::Favorites);
+        self.active_modal = Some(ActiveModal::Favorites {
+            cursor: 0,
+            scroll: ScrollHandle::new(),
+        });
         // Keys reach the modal through the workspace key handler.
         self.focus_handle.focus(window, cx);
         cx.notify();
     }
 
-    /// Unbound keys do nothing; Escape closes through `CancelOrDismiss`.
+    /// A folder's key opens it. ↑ / ↓ move the highlight, Enter opens the highlighted folder,
+    /// Delete unpins it and Alt+↑ / Alt+↓ move it in the list. Unbound keys do nothing; Escape
+    /// closes through `CancelOrDismiss`.
     pub(super) fn handle_favorites_key(
         &mut self,
         ev: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(ActiveModal::Favorites { cursor, scroll }) = &mut self.active_modal else {
+            return;
+        };
+        let count = self.settings.pinned_folders.len();
+        let highlighted = self.settings.pinned_folders.get(*cursor).cloned();
         let mods = ev.keystroke.modifiers;
-        if mods.control || mods.alt || mods.platform {
+        let key = ev.keystroke.key.as_str();
+        if mods.alt && !mods.control && !mods.platform && !mods.shift {
+            let neighbour = match key {
+                "up" => cursor.checked_sub(1),
+                "down" => Some(*cursor + 1).filter(|&i| i < count),
+                _ => None,
+            };
+            if let (Some(index), Some(path)) = (neighbour, highlighted) {
+                let to = self.settings.pinned_folders[index].clone();
+                *cursor = index;
+                scroll.scroll_to_item(index);
+                self.reorder_pinned_folder(path, to, cx);
+            }
+            return;
+        }
+        if mods.modified() {
+            return;
+        }
+        match key {
+            "enter" => {
+                if let Some(path) = highlighted {
+                    self.open_favorite(path, window, cx);
+                }
+                return;
+            }
+            "delete" => {
+                if let Some(path) = highlighted {
+                    *cursor = (*cursor).min(count.saturating_sub(2));
+                    self.unpin_folder(&path, cx);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if let Some(index) = stepped_row(Some(*cursor), count, key) {
+            *cursor = index;
+            scroll.scroll_to_item(index);
+            cx.notify();
             return;
         }
         let mut chars = ev.keystroke.key_char.as_deref().unwrap_or_default().chars();

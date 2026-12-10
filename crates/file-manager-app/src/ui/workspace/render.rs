@@ -323,7 +323,11 @@ fn unblocked<A: gpui_kit::Action>(
     handler: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
 ) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
     cx.listener(move |this, _: &A, window, cx| {
-        if !this.is_modal_blocking() {
+        if this.is_modal_blocking() {
+            // The key goes on to the key-down handler, which gives it to the open modal
+            // (Delete and Alt+Up in Favorites).
+            cx.propagate();
+        } else {
             handler(this, window, cx);
         }
     })

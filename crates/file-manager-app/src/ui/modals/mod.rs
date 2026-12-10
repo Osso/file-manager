@@ -101,7 +101,9 @@ pub fn render_active_modal(
             cursor,
             scroll,
         } => render_open_with_card(path, apps, *cursor, scroll, p, cx).into_any_element(),
-        ActiveModal::Favorites => render_favorites_card(ws, p, cx).into_any_element(),
+        ActiveModal::Favorites { cursor, scroll } => {
+            render_favorites_card(ws, *cursor, scroll, p, cx).into_any_element()
+        }
     };
 
     div()

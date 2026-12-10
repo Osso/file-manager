@@ -69,7 +69,7 @@ impl Workspace {
         if !self.focus_handle.is_focused(window) {
             return;
         }
-        if matches!(self.active_modal, Some(ActiveModal::Favorites)) {
+        if matches!(self.active_modal, Some(ActiveModal::Favorites { .. })) {
             self.handle_favorites_key(ev, window, cx);
             return;
         }

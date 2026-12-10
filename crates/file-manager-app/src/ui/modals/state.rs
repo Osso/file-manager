@@ -65,7 +65,11 @@ pub enum ActiveModal {
         scroll: ScrollHandle,
     },
     /// Pinned folders with their jump keys (Ctrl+F).
-    Favorites,
+    Favorites {
+        /// The folder ↑ / ↓ highlight; Enter opens it, Delete unpins it, Alt+↑ / ↓ moves it.
+        cursor: usize,
+        scroll: ScrollHandle,
+    },
 }
 
 #[derive(Clone)]

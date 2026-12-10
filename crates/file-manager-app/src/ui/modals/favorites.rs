@@ -4,6 +4,8 @@ use super::*;
 
 pub(super) fn render_favorites_card(
     ws: &Workspace,
+    cursor: usize,
+    scroll: &ScrollHandle,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -17,7 +19,7 @@ pub(super) fn render_favorites_card(
     let rows: Vec<_> = favorites
         .into_iter()
         .enumerate()
-        .map(|(i, (key, path))| render_favorite_row(i, key, path, p, cx))
+        .map(|(i, (key, path))| render_favorite_row(i, key, path, i == cursor, p, cx))
         .collect();
 
     modal_card("favorites-modal-card", 520., p, cx)
@@ -27,15 +29,18 @@ pub(super) fn render_favorites_card(
                 div()
                     .text_xs()
                     .text_color(solid(p.text_muted))
-                    .child("Press a key to jump \u{b7} Esc to close"),
+                    .child("Key or \u{2191}\u{2193} Enter to jump \u{b7} Del unpin \u{b7} Alt+\u{2191}\u{2193} move \u{b7} Esc"),
             ),
         )
         .child(
             v_flex()
                 .id("favorites-list")
+                .track_scroll(scroll)
                 .flex_1()
                 .max_h(px(460.))
-                .overflow_y_scrollbar()
+                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which would
+                // ignore the tracked one and its scroll_to_item.
+                .overflow_y_scroll()
                 .p_2()
                 .gap_0p5()
                 .when(is_empty, |el| {
@@ -47,7 +52,8 @@ pub(super) fn render_favorites_card(
                             .child("No favorites yet. Pin a folder to add it here."),
                     )
                 })
-                .children(rows),
+                .children(rows)
+                .vertical_scrollbar(scroll),
         )
 }
 
@@ -55,6 +61,7 @@ fn render_favorite_row(
     index: usize,
     key: Option<char>,
     path: PathBuf,
+    highlighted: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
@@ -69,12 +76,21 @@ fn render_favorite_row(
         .id(("favorite-row", index))
         .w_full()
         .h(px(34.))
+        .flex_shrink_0()
         .px_2p5()
         .gap_3()
         .items_center()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .hover(move |s| s.bg(solid(p.bg_hover)))
+        .when(highlighted, |el| {
+            el.bg(soft_tint(
+                p.accent_primary,
+                if p.is_dark { 0.16 } else { 0.12 },
+            ))
+        })
+        .when(!highlighted, |el| {
+            el.hover(move |s| s.bg(solid(p.bg_hover)))
+        })
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_favorite(path.clone(), window, cx);
         }))
