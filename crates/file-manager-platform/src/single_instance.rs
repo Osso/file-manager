@@ -287,9 +287,6 @@ fn start_server_at(
     sock_path: PathBuf,
     on_intent: impl Fn(LaunchIntent) + Send + 'static,
 ) -> ServerStart {
-    use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::net::{UnixListener, UnixStream};
-
     // Held until the socket listens: a launch starting at the same moment otherwise sees a
     // socket bound but not yet listening, and takes it for a stale one or for none.
     let _setup_lock = match lock_socket_setup(&sock_path) {
@@ -302,44 +299,63 @@ fn start_server_at(
             return ServerStart::Unavailable;
         }
     };
-    // Only remove a stale socket if nobody is actively listening on it.
+    let listener = match bind_socket(&sock_path) {
+        Ok(listener) => listener,
+        Err(found) => return found,
+    };
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    let thread = spawn_listener(listener, stop_flag.clone(), on_intent);
+    ServerStart::Serving(SingleInstanceGuard {
+        stop_flag,
+        thread: Some(thread),
+        socket_path: sock_path,
+    })
+}
+
+/// Binds the socket at `sock_path` for the owner only. A socket someone listens on is
+/// `OtherInstance`; a stale one (its process gone) is replaced.
+fn bind_socket(sock_path: &Path) -> Result<std::os::unix::net::UnixListener, ServerStart> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
     if sock_path.exists() {
-        if UnixStream::connect(&sock_path).is_ok() {
-            return ServerStart::OtherInstance;
+        if UnixStream::connect(sock_path).is_ok() {
+            return Err(ServerStart::OtherInstance);
         }
-        if let Err(err) = std::fs::remove_file(&sock_path) {
+        if let Err(err) = std::fs::remove_file(sock_path) {
             eprintln!(
                 "Cannot remove the stale single-instance socket {}: {err}",
                 sock_path.display()
             );
         }
     }
-
-    let listener = match UnixListener::bind(&sock_path) {
-        Ok(listener) => listener,
-        Err(err) => {
-            eprintln!(
-                "Single-instance socket {} unavailable, later launches open new windows: {err}",
-                sock_path.display()
-            );
-            return ServerStart::Unavailable;
-        }
-    };
-    if let Err(err) = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600)) {
+    let listener = UnixListener::bind(sock_path).map_err(|err| {
+        eprintln!(
+            "Single-instance socket {} unavailable, later launches open new windows: {err}",
+            sock_path.display()
+        );
+        ServerStart::Unavailable
+    })?;
+    if let Err(err) = std::fs::set_permissions(sock_path, std::fs::Permissions::from_mode(0o600)) {
         eprintln!(
             "Failed to restrict {} to the owner: {err}",
             sock_path.display()
         );
     }
+    Ok(listener)
+}
 
-    let stop_flag = Arc::new(AtomicBool::new(false));
-    let stop_bg = stop_flag.clone();
-
-    let thread = thread::Builder::new()
+/// Serves `listener` on its own thread, passing each request to `on_intent`, until a
+/// connection arrives with `stop` set.
+fn spawn_listener(
+    listener: std::os::unix::net::UnixListener,
+    stop: Arc<AtomicBool>,
+    on_intent: impl Fn(LaunchIntent) + Send + 'static,
+) -> JoinHandle<()> {
+    thread::Builder::new()
         .name("file-manager-single-instance".to_string())
         .spawn(move || {
             for conn in listener.incoming() {
-                if stop_bg.load(Ordering::Acquire) {
+                if stop.load(Ordering::Acquire) {
                     break;
                 }
                 match conn {
@@ -352,13 +368,7 @@ fn start_server_at(
                 }
             }
         })
-        .expect("failed to spawn single-instance listener thread");
-
-    ServerStart::Serving(SingleInstanceGuard {
-        stop_flag,
-        thread: Some(thread),
-        socket_path: sock_path,
-    })
+        .expect("failed to spawn single-instance listener thread")
 }
 
 /// The intent one connection sends: one JSON line. `None` for an empty probe (from
