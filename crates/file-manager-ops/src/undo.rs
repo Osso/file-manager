@@ -468,11 +468,8 @@ impl UndoHistory {
                 Ok(format!("Undid {label}"))
             }
             Ok(None) => Ok(format!("Undid {label}")),
-            Err(err) => {
-                // Keep stack intact on failure so user can resolve the blocker and retry.
-                self.undo_stack.push(action);
-                Err(err)
-            }
+            // A failed entry is dropped, so the next Ctrl+Z reaches the action before it.
+            Err(err) => Err(format!("{err} {label} was removed from the undo list.")),
         }
     }
 
@@ -486,10 +483,7 @@ impl UndoHistory {
                 self.undo_stack.push(undo_action);
                 Ok(format!("Redid {label}"))
             }
-            Err(err) => {
-                self.redo_stack.push(action);
-                Err(err)
-            }
+            Err(err) => Err(format!("{err} {label} was removed from the redo list.")),
         }
     }
 }
@@ -706,7 +700,9 @@ mod tests {
         ];
         rename_pairs_two_phase(&pairs).unwrap();
         let mut history = UndoHistory::default();
-        history.push(UndoAction::BulkRename { pairs });
+        history.push(UndoAction::BulkRename {
+            pairs: pairs.clone(),
+        });
 
         // A new "a" was made after the rename: undo must not replace it.
         std::fs::write(dir.join("a"), "new A").unwrap();
@@ -714,10 +710,13 @@ mod tests {
         assert!(err.contains("already exists"), "{err}");
         assert_eq!(names_in(&dir), ["a", "x", "y"]);
         assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "new A");
+        // The failed entry was dropped.
+        assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
 
         // "x" is gone: undo must not restore only "y".
         std::fs::remove_file(dir.join("a")).unwrap();
         std::fs::remove_file(dir.join("x")).unwrap();
+        history.push(UndoAction::BulkRename { pairs });
         let err = history.undo().unwrap_err();
         assert!(err.contains("no longer exists"), "{err}");
         assert_eq!(names_in(&dir), ["y"]);
@@ -735,13 +734,20 @@ mod tests {
             (dir.join("b"), dir.join("to/b")),
         ];
         let mut history = UndoHistory::default();
-        history.push(UndoAction::Move { pairs });
+        history.push(UndoAction::Move {
+            pairs: pairs.clone(),
+        });
         // Undo with the moved items not where the move put them: nothing to move back.
         let err = history.undo().unwrap_err();
         assert!(err.contains("no longer exists"), "{err}");
+        assert!(
+            err.ends_with("Move 2 item(s) was removed from the undo list."),
+            "{err}"
+        );
         assert_eq!(names_in(&dir), ["a", "b", "to"]);
         std::fs::rename(dir.join("a"), dir.join("to/a")).unwrap();
         std::fs::rename(dir.join("b"), dir.join("to/b")).unwrap();
+        history.push(UndoAction::Move { pairs });
 
         history.undo().unwrap();
         std::fs::remove_file(dir.join("a")).unwrap();
