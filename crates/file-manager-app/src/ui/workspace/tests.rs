@@ -6,7 +6,7 @@ use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::selection::{MarqueeRect, compute_marquee_hits};
 use super::transfers::path_lines;
-use super::transfers::{drop_kind, filter_effective_transfer_sources};
+use super::transfers::{filter_effective_transfer_sources, split_by_drop_kind};
 use super::*;
 
 #[test]
@@ -142,11 +142,19 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
         filter_effective_transfer_sources(TransferKind::Copy, vec![file.clone()], &desktop, false,),
         vec![file.clone()]
     );
-    // Within one filesystem a drop moves; onto another (here /proc) it copies.
-    assert_eq!(drop_kind(&file, &folder).unwrap(), TransferKind::Move);
+    // Within one filesystem a drop moves; from or onto another (here /proc) it copies, item
+    // by item.
+    let proc_file = PathBuf::from("/proc/self/status");
     assert_eq!(
-        drop_kind(&file, Path::new("/proc/self")).unwrap(),
-        TransferKind::Copy
+        split_by_drop_kind(vec![proc_file.clone(), file.clone()], &folder).unwrap(),
+        vec![
+            (TransferKind::Move, vec![file.clone()]),
+            (TransferKind::Copy, vec![proc_file])
+        ]
+    );
+    assert_eq!(
+        split_by_drop_kind(vec![file.clone()], Path::new("/proc/self")).unwrap(),
+        vec![(TransferKind::Copy, vec![file.clone()])]
     );
     std::fs::remove_dir_all(&desktop).unwrap();
 }

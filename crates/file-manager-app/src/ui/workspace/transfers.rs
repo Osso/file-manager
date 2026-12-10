@@ -63,14 +63,14 @@ impl Workspace {
         if sources.is_empty() || !dest_dir.is_dir() {
             return;
         }
-        let kind = if force_copy {
-            TransferKind::Copy
+        let groups = if force_copy {
+            vec![(TransferKind::Copy, sources)]
         } else {
-            match drop_kind(&sources[0], &dest_dir) {
-                Ok(kind) => kind,
-                Err(err) => {
+            match split_by_drop_kind(sources, &dest_dir) {
+                Ok(groups) => groups,
+                Err((src, err)) => {
                     self.show_toast(
-                        format!("Cannot read \"{}\": {err}", sources[0].display()),
+                        format!("Cannot read \"{}\": {err}", src.display()),
                         ToastKind::Error,
                         cx,
                     );
@@ -78,11 +78,12 @@ impl Workspace {
                 }
             }
         };
-        let effective = filter_effective_transfer_sources(kind, sources, &dest_dir, true);
-        if effective.is_empty() {
-            return;
+        for (kind, sources) in groups {
+            let effective = filter_effective_transfer_sources(kind, sources, &dest_dir, true);
+            if !effective.is_empty() {
+                self.enqueue_transfer(kind, effective, dest_dir.clone(), cx);
+            }
         }
-        self.enqueue_transfer(kind, effective, dest_dir, cx);
     }
 
     fn enqueue_transfer(
@@ -360,16 +361,33 @@ impl Workspace {
     }
 }
 
-/// What dropping `src` into `dest_dir` does: a move within one filesystem, a copy onto another
-/// (a USB stick, another partition), like Nautilus.
-pub(super) fn drop_kind(src: &Path, dest_dir: &Path) -> std::io::Result<TransferKind> {
+/// Sources that one drop moves, or copies.
+pub(super) type DropGroup = (TransferKind, Vec<PathBuf>);
+
+/// What dropping `sources` into `dest_dir` does, item by item: a move within one filesystem, a
+/// copy onto another (a USB stick, another partition), like Nautilus. Returns the non-empty
+/// groups, or the first source that cannot be read.
+pub(super) fn split_by_drop_kind(
+    sources: Vec<PathBuf>,
+    dest_dir: &Path,
+) -> Result<Vec<DropGroup>, (PathBuf, std::io::Error)> {
     use std::os::unix::fs::MetadataExt;
-    let same_fs = src.symlink_metadata()?.dev() == dest_dir.metadata()?.dev();
-    Ok(if same_fs {
-        TransferKind::Move
-    } else {
-        TransferKind::Copy
-    })
+    let dest_dev = dest_dir
+        .metadata()
+        .map_err(|err| (dest_dir.to_path_buf(), err))?
+        .dev();
+    let (mut moves, mut copies) = (Vec::new(), Vec::new());
+    for src in sources {
+        match src.symlink_metadata() {
+            Ok(meta) if meta.dev() == dest_dev => moves.push(src),
+            Ok(_) => copies.push(src),
+            Err(err) => return Err((src, err)),
+        }
+    }
+    Ok([(TransferKind::Move, moves), (TransferKind::Copy, copies)]
+        .into_iter()
+        .filter(|(_, group)| !group.is_empty())
+        .collect())
 }
 
 pub(super) fn filter_effective_transfer_sources(
@@ -398,14 +416,13 @@ pub(super) fn filter_effective_transfer_sources(
 /// Returns `true` when dropping `sources` into `dest_dir` via internal drag-and-drop
 /// would actually move or copy at least one item.
 pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bool {
-    if sources.is_empty() {
-        return false;
-    }
     // An unreadable source or target gets no highlight; dropping it reports the error.
-    let Ok(kind) = drop_kind(&sources[0], dest_dir) else {
+    let Ok(groups) = split_by_drop_kind(sources.to_vec(), dest_dir) else {
         return false;
     };
-    !filter_effective_transfer_sources(kind, sources.to_vec(), dest_dir, true).is_empty()
+    groups.into_iter().any(|(kind, group)| {
+        !filter_effective_transfer_sources(kind, group, dest_dir, true).is_empty()
+    })
 }
 
 /// `paths` as plain text, one per line: the Copy Path clipboard text.
