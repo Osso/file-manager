@@ -77,52 +77,13 @@ fn parallel_search(
         SearchScope::Folder(dir) => dir.clone(),
         SearchScope::Global => PathBuf::from("/"),
     };
-    let walker = Walker {
-        root: &root,
-        query,
-        cancel,
-        collect_cap: (limit * 2).min(4_000),
-        matches: Mutex::new(Vec::with_capacity(limit.min(256))),
-        total_found: AtomicUsize::new(0),
-        hit_cap_reached: AtomicBool::new(false),
-        unreadable_dirs: AtomicUsize::new(0),
-        seen_dirs: Mutex::new(HashSet::new()),
-    };
+    let walker = Walker::new(&root, query, cancel, limit);
     if let Ok(meta) = std::fs::metadata(&root) {
         walker.first_visit(&meta);
     }
-
-    // Collect level-1 seed directories so `rayon` spreads work smoothly across CPU cores.
-    let mut seed_dirs: Vec<PathBuf> = Vec::new();
-    let rd =
-        std::fs::read_dir(&root).map_err(|e| format!("Cannot search {}: {e}", root.display()))?;
-    for item in rd {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        seed_dirs.extend(walker.visit(item));
-    }
-
+    let seed_dirs = walker.seed_folders()?;
     seed_dirs.par_iter().for_each(|seed| walker.walk(seed));
-
-    let total_matches = walker.total_found.load(Ordering::Relaxed);
-    let hit_cap_reached = walker.hit_cap_reached.load(Ordering::Relaxed);
-    // A poisoned lock only means a walker thread panicked; the matches it holds are whole.
-    let matches = walker
-        .matches
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let entries = rank_matches(matches, limit);
-    let truncated = total_matches > entries.len() || hit_cap_reached;
-
-    Ok(SearchOutcome {
-        entries,
-        total_matches,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-        truncated,
-        stopped_early: hit_cap_reached,
-        unreadable_dirs: walker.unreadable_dirs.load(Ordering::Relaxed),
-    })
+    Ok(walker.into_outcome(limit, started))
 }
 
 /// The best `limit` of `matches` (rank, entry): by rank, then shorter name, then name, then
@@ -155,7 +116,58 @@ struct Walker<'a> {
     seen_dirs: Mutex<HashSet<(u64, u64)>>,
 }
 
-impl Walker<'_> {
+impl<'a> Walker<'a> {
+    /// A walk below `root` that keeps up to twice `limit` matches (at most 4,000) for ranking.
+    fn new(root: &'a Path, query: &'a ParsedQuery, cancel: &'a AtomicBool, limit: usize) -> Self {
+        Walker {
+            root,
+            query,
+            cancel,
+            collect_cap: (limit * 2).min(4_000),
+            matches: Mutex::new(Vec::with_capacity(limit.min(256))),
+            total_found: AtomicUsize::new(0),
+            hit_cap_reached: AtomicBool::new(false),
+            unreadable_dirs: AtomicUsize::new(0),
+            seen_dirs: Mutex::new(HashSet::new()),
+        }
+    }
+
+    /// Records the root's items and returns its folders, so `rayon` spreads the walk below
+    /// them across CPU cores.
+    fn seed_folders(&self) -> Result<Vec<PathBuf>, String> {
+        let items = std::fs::read_dir(self.root)
+            .map_err(|e| format!("Cannot search {}: {e}", self.root.display()))?;
+        let mut seed_dirs = Vec::new();
+        for item in items {
+            if self.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            seed_dirs.extend(self.visit(item));
+        }
+        Ok(seed_dirs)
+    }
+
+    /// The best `limit` matches found, with the counts, for a search begun at `started`.
+    fn into_outcome(self, limit: usize, started: Instant) -> SearchOutcome {
+        let total_matches = self.total_found.load(Ordering::Relaxed);
+        let hit_cap_reached = self.hit_cap_reached.load(Ordering::Relaxed);
+        // A poisoned lock only means a walker thread panicked; the matches it holds are whole.
+        let matches = self
+            .matches
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entries = rank_matches(matches, limit);
+        let truncated = total_matches > entries.len() || hit_cap_reached;
+        SearchOutcome {
+            entries,
+            total_matches,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            truncated,
+            stopped_early: hit_cap_reached,
+            unreadable_dirs: self.unreadable_dirs.load(Ordering::Relaxed),
+        }
+    }
+
     fn should_stop(&self) -> bool {
         self.cancel.load(Ordering::Relaxed) || self.hit_cap_reached.load(Ordering::Relaxed)
     }
@@ -240,6 +252,21 @@ impl Walker<'_> {
         }
     }
 
+    /// Whether `path` passes the query's path filters and exclusions (true when it has none).
+    fn path_matches(&self, path: &Path) -> bool {
+        let query = self.query;
+        if query.path_filters.is_empty()
+            && query.exclude_terms.is_empty()
+            && query.exclude_paths.is_empty()
+        {
+            return true;
+        }
+        let full_lower = path.to_string_lossy().to_lowercase();
+        let below = path.strip_prefix(self.root).unwrap_or(path);
+        let below_lower = below.to_string_lossy().to_lowercase();
+        query.matches_full_path(&full_lower, &below_lower)
+    }
+
     /// Counts `path` if it matches the query and keeps it while under `collect_cap`.
     fn record(&self, path: &Path, meta: &std::fs::Metadata) {
         let query = self.query;
@@ -260,16 +287,8 @@ impl Walker<'_> {
             return;
         }
 
-        if !query.path_filters.is_empty()
-            || !query.exclude_terms.is_empty()
-            || !query.exclude_paths.is_empty()
-        {
-            let full_lower = path.to_string_lossy().to_lowercase();
-            let below = path.strip_prefix(self.root).unwrap_or(path);
-            let below_lower = below.to_string_lossy().to_lowercase();
-            if !query.matches_full_path(&full_lower, &below_lower) {
-                return;
-            }
+        if !self.path_matches(path) {
+            return;
         }
 
         let prev = self.total_found.fetch_add(1, Ordering::Relaxed);
