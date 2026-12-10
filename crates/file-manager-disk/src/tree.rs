@@ -314,6 +314,20 @@ impl DiskTree {
             .unwrap_or("")
     }
 
+    /// Node `id` when it is listed: not removed, and not hidden unless `show_hidden` (the root
+    /// always is).
+    fn shown_node(&self, id: NodeId, show_hidden: bool) -> Option<&FileNode> {
+        let node = self.get(id)?;
+        let shown = !node.removed && (id == self.root || show_hidden || !node.is_hidden());
+        shown.then_some(node)
+    }
+
+    /// Direct children of `parent_id` that are listed (see [`Self::shown_node`]).
+    fn shown_children(&self, parent_id: NodeId, show_hidden: bool) -> impl Iterator<Item = NodeId> {
+        self.children(parent_id)
+            .filter(move |&cid| self.shown_node(cid, show_hidden).is_some())
+    }
+
     /// Iterates direct non-removed child IDs of `parent_id`.
     pub fn children(&self, parent_id: NodeId) -> ChildIter<'_> {
         let next = self.get(parent_id).and_then(|n| n.first_child);
@@ -483,20 +497,11 @@ impl DiskTree {
         let mut stack: Vec<(NodeId, u16)> = vec![(self.root, 0)];
 
         while let Some((id, depth)) = stack.pop() {
-            let Some(node) = self.get(id) else {
+            let Some(node) = self.shown_node(id, show_hidden) else {
                 continue;
             };
-            if node.removed {
-                continue;
-            }
-            if id != self.root && !show_hidden && node.is_hidden() {
-                continue;
-            }
-
-            let has_children = node.is_dir()
-                && self
-                    .children(id)
-                    .any(|cid| show_hidden || !self.nodes[cid as usize].is_hidden());
+            let has_children =
+                node.is_dir() && self.shown_children(id, show_hidden).next().is_some();
             let is_expanded = has_children && expanded.contains(&id);
 
             rows.push(VisibleRow {
@@ -508,10 +513,7 @@ impl DiskTree {
             });
 
             if is_expanded {
-                let mut kids: Vec<NodeId> = self
-                    .children(id)
-                    .filter(|&cid| show_hidden || !self.nodes[cid as usize].is_hidden())
-                    .collect();
+                let mut kids: Vec<NodeId> = self.shown_children(id, show_hidden).collect();
                 self.sort_ids(&mut kids, sort);
                 for &cid in kids.iter().rev() {
                     stack.push((cid, depth.saturating_add(1)));
@@ -533,31 +535,16 @@ impl DiskTree {
         let mut stack = vec![self.root];
 
         while let Some(id) = stack.pop() {
-            let Some(node) = self.get(id) else {
+            let Some(node) = self.shown_node(id, show_hidden) else {
                 continue;
             };
-            if node.removed {
-                continue;
-            }
-            if id != self.root && !show_hidden && node.is_hidden() {
-                continue;
-            }
-
-            let mut pass = id != self.root;
-            if pass && denied_only && !node.is_access_denied() {
-                pass = false;
-            }
-            if pass && !needle.is_empty() && !node.name.to_lowercase().contains(needle) {
-                pass = false;
-            }
-            if pass {
+            let passes = (!denied_only || node.is_access_denied())
+                && (needle.is_empty() || node.name.to_lowercase().contains(needle));
+            if id != self.root && passes {
                 matched.push(id);
             }
-
             if node.is_dir() {
-                for cid in self.children(id) {
-                    stack.push(cid);
-                }
+                stack.extend(self.children(id));
             }
         }
 
@@ -595,12 +582,9 @@ impl DiskTree {
         let mut files: Vec<NodeId> = Vec::with_capacity(limit.min(4096));
         let mut stack = vec![self.root];
         while let Some(id) = stack.pop() {
-            let Some(node) = self.get(id) else {
+            let Some(node) = self.shown_node(id, show_hidden) else {
                 continue;
             };
-            if node.removed || (id != self.root && !show_hidden && node.is_hidden()) {
-                continue;
-            }
             if node.is_dir() {
                 stack.extend(self.children(id));
             }
@@ -630,19 +614,11 @@ impl DiskTree {
         let mut stack = vec![self.root];
 
         while let Some(id) = stack.pop() {
-            let Some(node) = self.get(id) else {
+            let Some(node) = self.shown_node(id, show_hidden) else {
                 continue;
             };
-            if node.removed {
-                continue;
-            }
-            if id != self.root && !show_hidden && node.is_hidden() {
-                continue;
-            }
             if node.is_dir() {
-                for cid in self.children(id) {
-                    stack.push(cid);
-                }
+                stack.extend(self.children(id));
             } else {
                 let entry = buckets.entry(node.ext_id).or_insert((0, 0, 0));
                 entry.0 = entry.0.saturating_add(node.logical_size);
