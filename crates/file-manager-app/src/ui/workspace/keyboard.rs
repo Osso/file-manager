@@ -63,18 +63,26 @@ impl Workspace {
         self.modal_takes_focus() && !activation && self.modal_focus.contains_focused(window, cx)
     }
 
-    /// Trash view: ↑ / ↓ / Home / End move the highlight, Enter restores the highlighted item.
-    /// Delete and Shift+Delete arrive as actions (see `bind_workspace_actions`).
-    fn handle_trash_key(&mut self, key: &str, cx: &mut Context<Self>) {
-        let cursor = self.trash_cursor;
-        match key {
-            "up" => self.set_trash_cursor(cursor.saturating_sub(1), cx),
-            "down" => self.set_trash_cursor(cursor + 1, cx),
-            "home" => self.set_trash_cursor(0, cx),
-            "end" => self.set_trash_cursor(usize::MAX, cx),
-            "enter" => self.restore_trash_cursor_item(),
-            _ => {}
+    /// Trash view: ↑ / ↓ / Home / End move the cursor and select its item (Shift extends the
+    /// selection, Ctrl+↑ / ↓ move only the cursor), Ctrl+Space selects or unselects the cursor
+    /// item, Enter restores the selected items. Delete and Shift+Delete arrive as actions (see
+    /// `bind_workspace_actions`).
+    fn handle_trash_key(&mut self, key: &str, mods: gpui_kit::Modifiers, cx: &mut Context<Self>) {
+        let total = self.trash_items.len();
+        let selection = &mut self.trash_selection;
+        let step = if key == "up" { -1 } else { 1 };
+        let moved = match key {
+            "up" | "down" if mods.control => selection.move_focus(step, total),
+            "up" | "down" => selection.move_cursor(step, total, mods.shift),
+            "home" | "end" => selection.select_to_boundary(key == "end", total, mods.shift),
+            "space" if mods.control => selection.toggle_at_cursor(),
+            "enter" if !mods.modified() => return self.restore_selected_trash_items(),
+            _ => return,
+        };
+        if let Some(row) = moved {
+            self.trash_scroll.scroll_to_item(row);
         }
+        cx.notify();
     }
 
     /// Open With: ↑ / ↓ / Home / End move the highlight, Enter launches the highlighted app.
@@ -180,8 +188,8 @@ impl Workspace {
             return true;
         }
         if self.is_trash_active() {
-            if !(mods.control || mods.alt || mods.platform) {
-                self.handle_trash_key(key, cx);
+            if !(mods.alt || mods.platform) {
+                self.handle_trash_key(key, mods, cx);
             }
             return true;
         }
@@ -263,6 +271,12 @@ impl Workspace {
             Some(ActiveModal::ConfirmPermanentDelete { .. })
         ) {
             self.confirm_permanent_delete(cx);
+            true
+        } else if matches!(
+            self.active_modal,
+            Some(ActiveModal::ConfirmPurgeTrash { .. })
+        ) {
+            self.confirm_purge_trash(cx);
             true
         } else if matches!(self.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
             self.confirm_file_picker(cx);

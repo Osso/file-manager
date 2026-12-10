@@ -1,5 +1,6 @@
 //! Workspace regression tests.
 
+use super::background::reselect_trash_items;
 use super::file_operations::group_paths_into_new_folder;
 use super::marquee::{MarqueeRect, compute_marquee_hits};
 use super::navigation::compute_breadcrumb_scroll_offset;
@@ -419,4 +420,42 @@ fn a_prompt_whose_item_or_folder_is_gone_says_so() {
     // A dangling link is still there to rename.
     assert_eq!(present, (false, false, false));
     assert_eq!(gone, (true, true));
+}
+
+fn trashed(ids: &[&str]) -> Vec<TrashEntry> {
+    ids.iter()
+        .map(|id| TrashEntry {
+            id: (*id).into(),
+            name: (*id).into(),
+            original_parent: PathBuf::from("/home/u"),
+            original_path: PathBuf::from("/home/u").join(id),
+            deleted_secs: 0,
+        })
+        .collect()
+}
+
+#[test]
+fn a_trash_reload_keeps_the_selected_items_and_the_cursor_row() {
+    let old = trashed(&["a", "b", "c", "d"]);
+    let mut selection = SelectionSet::default();
+    selection.select_only(1);
+    selection.select_range(3, false); // b, c, d; the cursor on d
+
+    // c deleted, x trashed at the top: b and d stay selected, the cursor stays on row 3.
+    let kept = reselect_trash_items(&selection, &old, &trashed(&["x", "a", "b", "d"]));
+    assert_eq!(kept.selected.iter().copied().collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(kept.cursor, Some(3));
+
+    // Every selected item gone: the cursor row (clamped to the last) is selected.
+    let kept = reselect_trash_items(&selection, &old, &trashed(&["a"]));
+    assert_eq!(kept.selected.iter().copied().collect::<Vec<_>>(), [0]);
+    assert_eq!(kept.cursor, Some(0));
+
+    // The first listing selects the first row; an empty Trash selects nothing.
+    let first = reselect_trash_items(&SelectionSet::default(), &[], &old);
+    assert_eq!(first.selected.iter().copied().collect::<Vec<_>>(), [0]);
+    assert_eq!(
+        reselect_trash_items(&first, &old, &[]),
+        SelectionSet::default()
+    );
 }

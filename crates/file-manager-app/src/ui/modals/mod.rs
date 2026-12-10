@@ -73,9 +73,28 @@ pub fn render_active_modal(
             cx,
         )
         .into_any_element(),
-        ActiveModal::ConfirmPermanentDelete { paths, .. } => {
-            render_delete_confirm_card(paths, p, cx).into_any_element()
+        ActiveModal::ConfirmPermanentDelete { paths } => {
+            let first = paths[0].file_name().map_or_else(
+                || paths[0].display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            render_delete_confirm_card(
+                &first,
+                paths.len(),
+                Workspace::confirm_permanent_delete,
+                p,
+                cx,
+            )
+            .into_any_element()
         }
+        ActiveModal::ConfirmPurgeTrash { items } => render_delete_confirm_card(
+            &items[0].1,
+            items.len(),
+            Workspace::confirm_purge_trash,
+            p,
+            cx,
+        )
+        .into_any_element(),
         ActiveModal::ConfirmReplace { path } => {
             render_replace_confirm_card(path, p, cx).into_any_element()
         }

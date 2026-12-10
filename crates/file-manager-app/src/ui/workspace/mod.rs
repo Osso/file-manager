@@ -42,6 +42,7 @@ pub(crate) mod columns;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,8 +53,8 @@ use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
     InterfaceSize, KnownFolder, KnownFolderKind, Location, PaneModel, SavedPaneState, SavedWindow,
-    SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode,
-    VolumeInfo, WindowGeometry, sort_entries,
+    SearchScope, SelectionSet, SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel,
+    ThemePreset, ViewMode, VolumeInfo, WindowGeometry, sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -517,8 +518,8 @@ pub struct Workspace {
     pub trash_loading: bool,
     /// Bumped by each Trash listing; an older listing that arrives late is dropped.
     trash_generation: u64,
-    /// Keyboard-highlighted row in the Trash view.
-    pub trash_cursor: usize,
+    /// Selected rows and the keyboard cursor in the Trash view.
+    pub trash_selection: SelectionSet,
     pub trash_scroll: ScrollHandle,
     pub trash_error: Option<String>,
     /// Set while Empty Trash runs.

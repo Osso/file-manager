@@ -295,26 +295,19 @@ pub(super) fn render_replace_confirm_card(
         )
 }
 
+/// Asks before deleting `count` items, the first named `first`, permanently; Delete Forever
+/// runs `confirm`.
 pub(super) fn render_delete_confirm_card(
-    paths: &[PathBuf],
+    first: &str,
+    count: usize,
+    confirm: fn(&mut Workspace, &mut Context<Workspace>),
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let summary: SharedString = if paths.len() == 1 {
-        format!(
-            "Permanently delete \"{}\"? This cannot be undone.",
-            paths[0]
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| paths[0].display().to_string())
-        )
-        .into()
+    let summary: SharedString = if count == 1 {
+        format!("Permanently delete \"{first}\"? This cannot be undone.").into()
     } else {
-        format!(
-            "Permanently delete {} selected items? This cannot be undone.",
-            paths.len()
-        )
-        .into()
+        format!("Permanently delete {count} selected items? This cannot be undone.").into()
     };
 
     modal_card("confirm-del-card", 440., p, cx)
@@ -346,9 +339,7 @@ pub(super) fn render_delete_confirm_card(
                                 .with_size(Size::Small)
                                 .danger()
                                 .label("Delete Forever")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.confirm_permanent_delete(cx);
-                                })),
+                                .on_click(cx.listener(move |this, _, _, cx| confirm(this, cx))),
                         ),
                 ),
         )

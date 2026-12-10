@@ -192,7 +192,8 @@ impl Workspace {
         self.trash_loading = false;
         match result {
             Ok(items) => {
-                self.trash_cursor = self.trash_cursor.min(items.len().saturating_sub(1));
+                self.trash_selection =
+                    reselect_trash_items(&self.trash_selection, &self.trash_items, &items);
                 self.trash_items = items;
                 self.trash_error = None;
             }
@@ -602,6 +603,37 @@ impl Workspace {
             cx.notify();
         }
     }
+}
+
+/// The Trash selection after a reload from `old` to `new`: the same items stay selected; the
+/// cursor stays on its row (the last one when the list got shorter) and is selected when
+/// nothing else is.
+pub(super) fn reselect_trash_items(
+    selection: &SelectionSet,
+    old: &[TrashEntry],
+    new: &[TrashEntry],
+) -> SelectionSet {
+    let Some(last) = new.len().checked_sub(1) else {
+        return SelectionSet::default();
+    };
+    let ids: HashSet<&std::ffi::OsString> = selection
+        .selected
+        .iter()
+        .filter_map(|&row| old.get(row))
+        .map(|item| &item.id)
+        .collect();
+    let cursor = selection.cursor.unwrap_or(0).min(last);
+    let mut kept = SelectionSet {
+        selected: (0..new.len())
+            .filter(|&row| ids.contains(&new[row].id))
+            .collect(),
+        anchor: Some(cursor),
+        cursor: Some(cursor),
+    };
+    if kept.selected.is_empty() {
+        kept.select_only(cursor);
+    }
+    kept
 }
 
 /// Fills unknown local folder sizes from `cache`. Returns whether any size was filled and the

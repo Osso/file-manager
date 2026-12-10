@@ -372,10 +372,11 @@ impl Workspace {
             .expect("failed to spawn a Trash thread");
     }
 
-    pub fn restore_trash_item(&self, id: std::ffi::OsString, name: String) {
-        self.spawn_trash_action("restore", move || {
-            restore_trash_items(&[id]).map(|_| format!("Restored \"{name}\""))
-        });
+    /// Restores trashed `items` (id, name).
+    pub fn restore_trash_entries(&self, items: Vec<(OsString, String)>) {
+        let done = trash_done_message("Restored", &items);
+        let ids: Vec<OsString> = items.into_iter().map(|(id, _)| id).collect();
+        self.spawn_trash_action("restore", move || restore_trash_items(&ids).map(|_| done));
     }
 
     pub fn restore_all_trash_action(&self) {
@@ -384,35 +385,44 @@ impl Workspace {
         });
     }
 
-    pub fn purge_trash_item(&self, id: std::ffi::OsString, name: String) {
-        self.spawn_trash_action("purge", move || {
-            purge_trash_items(&[id]).map(|_| format!("Permanently deleted \"{name}\""))
-        });
-    }
-
-    /// Moves the Trash view highlight to `index` (clamped) and scrolls it into view.
-    pub fn set_trash_cursor(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(last) = self.trash_items.len().checked_sub(1) else {
+    /// Asks before deleting trashed `items` (id, name) permanently.
+    pub fn prompt_purge_trash_entries(
+        &mut self,
+        items: Vec<(OsString, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        if items.is_empty() {
             return;
-        };
-        self.trash_cursor = index.min(last);
-        self.trash_scroll.scroll_to_item(self.trash_cursor);
+        }
+        self.active_modal = Some(ActiveModal::ConfirmPurgeTrash { items });
         cx.notify();
     }
 
-    /// Restores the highlighted Trash item.
-    pub fn restore_trash_cursor_item(&self) {
-        if let Some(item) = self.trash_items.get(self.trash_cursor) {
-            let (id, name) = (item.id.clone(), item.name.clone());
-            self.restore_trash_item(id, name);
-        }
+    pub fn confirm_purge_trash(&mut self, cx: &mut Context<Self>) {
+        let Some(ActiveModal::ConfirmPurgeTrash { items }) = self.active_modal.take() else {
+            return;
+        };
+        cx.notify();
+        let done = trash_done_message("Permanently deleted", &items);
+        let ids: Vec<OsString> = items.into_iter().map(|(id, _)| id).collect();
+        self.spawn_trash_action("purge", move || purge_trash_items(&ids).map(|_| done));
     }
 
-    /// Deletes the highlighted Trash item permanently.
-    pub fn purge_trash_cursor_item(&self) {
-        if let Some(item) = self.trash_items.get(self.trash_cursor) {
-            let (id, name) = (item.id.clone(), item.name.clone());
-            self.purge_trash_item(id, name);
+    /// The selected Trash items (id, name), in list order.
+    pub(super) fn selected_trash_entries(&self) -> Vec<(OsString, String)> {
+        self.trash_selection
+            .selected
+            .iter()
+            .filter_map(|&row| self.trash_items.get(row))
+            .map(|item| (item.id.clone(), item.name.clone()))
+            .collect()
+    }
+
+    /// Enter in the Trash: restores the selected items.
+    pub fn restore_selected_trash_items(&mut self) {
+        let items = self.selected_trash_entries();
+        if !items.is_empty() {
+            self.restore_trash_entries(items);
         }
     }
 
@@ -485,6 +495,14 @@ pub(super) fn group_paths_into_new_folder(
         });
     }
     Ok((folder, pairs))
+}
+
+/// "Restored \"a.txt\"" for one item, "Restored 3 items" for more.
+fn trash_done_message(verb: &str, items: &[(OsString, String)]) -> String {
+    match items {
+        [(_, name)] => format!("{verb} \"{name}\""),
+        _ => format!("{verb} {}", crate::theme::count_noun(items.len(), "item")),
+    }
 }
 
 #[cfg(test)]

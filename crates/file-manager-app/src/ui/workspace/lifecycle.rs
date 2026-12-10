@@ -60,7 +60,7 @@ impl Workspace {
             gtk_bookmarks: Vec::new(),
             discovered_scripts: Vec::new(),
             trash_items: Vec::new(),
-            trash_cursor: 0,
+            trash_selection: SelectionSet::default(),
             trash_scroll: ScrollHandle::new(),
             trash_loading: false,
             trash_generation: 0,

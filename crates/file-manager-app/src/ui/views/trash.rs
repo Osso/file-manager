@@ -124,7 +124,7 @@ fn render_trash_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) ->
                 ws.trash_items
                     .iter()
                     .enumerate()
-                    .map(|(i, item)| render_trash_row(i, item, i == ws.trash_cursor, p, cx)),
+                    .map(|(i, item)| render_trash_row(i, item, &ws.trash_selection, p, cx)),
             )
             .vertical_scrollbar(&ws.trash_scroll)
             .into_any_element()
@@ -167,11 +167,12 @@ fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoE
         })
 }
 
-/// One trashed item: name, original folder, deletion time, Restore and Delete buttons.
+/// One trashed item: name, original folder, deletion time, Restore and Delete buttons. A
+/// selected row is tinted; the cursor row is underlined.
 fn render_trash_row(
     i: usize,
     item: &TrashEntry,
-    highlighted: bool,
+    selection: &SelectionSet,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
@@ -182,6 +183,7 @@ fn render_trash_row(
     let restore_name = item.name.clone();
     let purge_id = item.id.clone();
     let purge_name = item.name.clone();
+    let selected = selection.contains(i);
 
     h_flex()
         .id(("trash-row", i))
@@ -191,14 +193,20 @@ fn render_trash_row(
         .gap_3()
         .items_center()
         .rounded(cx.theme().radius)
-        .bg(if highlighted {
+        .bg(if selected {
             soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
         } else if i % 2 == 1 {
             p.row_odd_bg()
         } else {
             p.row_even_bg()
         })
-        .when(!highlighted, |el| el.hover(move |s| s.bg(p.hover_bg())))
+        .border_b_1()
+        .border_color(if selection.cursor == Some(i) {
+            solid(p.accent_primary)
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .when(!selected, |el| el.hover(move |s| s.bg(p.hover_bg())))
         .child(
             v_flex()
                 .flex_1()
@@ -238,7 +246,10 @@ fn render_trash_row(
                         .secondary()
                         .label("Restore")
                         .on_click(cx.listener(move |this, _, _, _| {
-                            this.restore_trash_item(restore_id.clone(), restore_name.clone());
+                            this.restore_trash_entries(vec![(
+                                restore_id.clone(),
+                                restore_name.clone(),
+                            )]);
                         })),
                 )
                 .child(
@@ -246,8 +257,9 @@ fn render_trash_row(
                         .with_size(Size::XSmall)
                         .danger()
                         .label("Delete")
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            this.purge_trash_item(purge_id.clone(), purge_name.clone());
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let item = (purge_id.clone(), purge_name.clone());
+                            this.prompt_purge_trash_entries(vec![item], cx);
                         })),
                 ),
         )

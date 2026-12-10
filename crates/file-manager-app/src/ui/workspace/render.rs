@@ -383,12 +383,13 @@ impl Workspace {
         }
     }
 
-    /// Delete / Shift+Delete (`permanent`): in the Trash, deletes the highlighted item; in the
+    /// Delete / Shift+Delete (`permanent`): in the Trash, asks before deleting the selected
+    /// items; in the
     /// disk analyzer, asks about the selected node; elsewhere trashes the selection or asks
     /// before deleting it permanently.
     fn delete_selected(&mut self, permanent: bool, cx: &mut Context<Self>) {
         if self.is_trash_active() {
-            self.purge_trash_cursor_item();
+            self.prompt_purge_trash_entries(self.selected_trash_entries(), cx);
         } else if self.is_disk_analyzer_active() {
             if let Some(nid) = self.disk_analyzer.selected_node {
                 if permanent {
