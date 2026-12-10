@@ -105,7 +105,7 @@ impl Workspace {
         self.active_tab_index = self.tabs.len() - 1;
         self.reload_pane_by_id(tab_id, cx);
         self.rebind_watcher(tab_id);
-        self.save_session(Some(window));
+        self.save_session(Some(window), cx);
         cx.notify();
     }
 
@@ -130,7 +130,7 @@ impl Workspace {
 
     pub(super) fn restore_tabs_from_session(
         &mut self,
-        session: AppSession,
+        session: SavedWindow,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -155,6 +155,9 @@ impl Workspace {
             self.reload_pane_by_id(active_tab_id, cx);
             self.rebind_watcher(active_tab_id);
         }
+        // Into the shared session at once, so this window is kept even if it closes or the
+        // app is killed before anything in it changes.
+        self.save_session(None, cx);
     }
 
     pub(super) fn ensure_active_tab_loaded(&mut self, cx: &mut Context<Self>) {
@@ -173,7 +176,7 @@ impl Workspace {
             self.context_menu = None;
             self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
-            self.save_session(Some(window));
+            self.save_session(Some(window), cx);
             cx.notify();
         }
     }
@@ -194,7 +197,7 @@ impl Workspace {
             self.context_menu = None;
             self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
-            self.save_session(Some(window));
+            self.save_session(Some(window), cx);
             cx.notify();
         }
     }
@@ -217,7 +220,7 @@ impl Workspace {
         if changed {
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id);
-            self.save_session(Some(window));
+            self.save_session(Some(window), cx);
         }
         self.focus_handle.focus(window, cx);
         cx.notify();
@@ -257,7 +260,7 @@ impl Workspace {
                 .update(cx, |s, cx| s.set_value("", window, cx));
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id);
-            self.save_session(Some(window));
+            self.save_session(Some(window), cx);
             cx.notify();
         }
     }
@@ -539,7 +542,7 @@ impl Workspace {
                     .scroll_handle
                     .scroll_to_item(index, ScrollStrategy::Nearest);
             }
-            self.save_session(None);
+            self.save_session(None, cx);
             cx.notify();
         }
     }
@@ -549,7 +552,7 @@ impl Workspace {
             let pane = &mut tab.model.pane;
             pane.show_hidden = !pane.show_hidden;
             pane.rebuild_filter();
-            self.save_session(None);
+            self.save_session(None, cx);
             cx.notify();
         }
     }
@@ -559,7 +562,7 @@ impl Workspace {
             let pane = &mut tab.model.pane;
             pane.sort.toggle_column(column);
             pane.resort();
-            self.save_session(None);
+            self.save_session(None, cx);
             cx.notify();
         }
     }

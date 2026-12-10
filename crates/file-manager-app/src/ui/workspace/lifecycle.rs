@@ -17,7 +17,7 @@ impl Workspace {
 
     /// Saves the session and quits the application.
     pub fn request_app_quit(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
-        self.save_session(window);
+        self.save_session(window, cx);
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
             let _ = bus.tx.unbounded_send(AppCommand::ForceQuit);
         } else {

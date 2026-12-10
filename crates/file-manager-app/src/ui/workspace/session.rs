@@ -46,16 +46,16 @@ impl Workspace {
         }
     }
 
-    pub fn save_session(&mut self, window: Option<&Window>) {
+    pub fn save_session(&mut self, window: Option<&Window>, cx: &mut App) {
         if let Some(w) = window {
             self.capture_window_geometry(w, None);
         }
-        self.persist_session_snapshot();
+        self.persist_session_snapshot(cx);
     }
 
-    /// Writes the tabs to `session.json`. A file picker run never does: its one tab would
-    /// replace the main window's session.
-    pub(super) fn persist_session_snapshot(&self) {
+    /// Writes this window's tabs, with those of the other open windows, to `session.json`. A
+    /// file picker run never does: its one tab would replace the main windows' session.
+    fn persist_session_snapshot(&self, cx: &mut App) {
         if !self.settings.restore_tabs_on_startup
             || self.tabs.is_empty()
             || self.file_picker.is_some()
@@ -72,27 +72,61 @@ impl Workspace {
                 show_hidden: t.model.pane.show_hidden,
             })
             .collect();
-        let session = AppSession {
-            version: 1,
+        let saved = SavedWindow {
             active_tab_index: self.active_tab_index.min(tabs.len().saturating_sub(1)),
             tabs,
             window: self.last_window_geometry,
         };
-        if let Err(err) = session.save() {
-            eprintln!("{err}");
+        let open = &mut cx.default_global::<OpenWindowSessions>().0;
+        match open.iter_mut().find(|(id, _)| *id == self.window_id) {
+            Some((_, entry)) => *entry = saved,
+            None => open.push((self.window_id, saved)),
         }
+        write_open_window_sessions(cx);
     }
 
     pub fn toggle_restore_tabs_on_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.restore_tabs_on_startup = !self.settings.restore_tabs_on_startup;
         let saved = self.save_settings(cx);
         if self.settings.restore_tabs_on_startup {
-            self.save_session(Some(window));
+            self.save_session(Some(window), cx);
         } else if saved {
             // Only once the setting is on disk: else the next start restores the old tabs
             // from a config that still says to.
             AppSession::clear();
         }
         cx.notify();
+    }
+}
+
+/// The saved tabs of every open window, oldest window first: `session.json` holds them all.
+#[derive(Default)]
+pub(crate) struct OpenWindowSessions(Vec<(WindowId, SavedWindow)>);
+
+impl Global for OpenWindowSessions {}
+
+fn write_open_window_sessions(cx: &App) {
+    let session = AppSession {
+        windows: cx
+            .global::<OpenWindowSessions>()
+            .0
+            .iter()
+            .map(|(_, saved)| saved.clone())
+            .collect(),
+        ..AppSession::default()
+    };
+    if let Err(err) = session.save() {
+        eprintln!("{err}");
+    }
+}
+
+/// Drops a window the user closed while others stay open, so it does not come back at the next
+/// start.
+pub(crate) fn forget_window_session(window_id: WindowId, cx: &mut App) {
+    let open = &mut cx.default_global::<OpenWindowSessions>().0;
+    let before = open.len();
+    open.retain(|(id, _)| *id != window_id);
+    if open.len() != before {
+        write_open_window_sessions(cx);
     }
 }

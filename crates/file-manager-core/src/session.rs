@@ -7,7 +7,7 @@ use crate::entry::{SortSpec, ViewMode};
 use crate::location::{Location, SearchScope};
 use crate::settings::AppSettings;
 
-const SESSION_SCHEMA_VERSION: u32 = 1;
+const SESSION_SCHEMA_VERSION: u32 = 2;
 const MAX_SAVED_TABS: usize = 32;
 
 /// Persisted state of one explorer pane (location, layout mode, sort order, hidden visibility).
@@ -163,17 +163,38 @@ impl WindowGeometry {
     }
 }
 
-/// Full serialized workspace session stored at `<config_dir>/session.json`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct AppSession {
-    #[serde(default = "default_version")]
-    pub version: u32,
+/// The tabs and bounds of one window.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SavedWindow {
     #[serde(default)]
     pub active_tab_index: usize,
     #[serde(default)]
     pub tabs: Vec<SavedPaneState>,
     #[serde(default)]
     pub window: Option<WindowGeometry>,
+}
+
+impl SavedWindow {
+    /// Filters invalid coordinates, ephemeral search views, and stale deleted paths.
+    fn sanitize(mut self) -> Self {
+        self.window = self.window.filter(|g| g.is_valid());
+        self.tabs.truncate(MAX_SAVED_TABS);
+        for tab in &mut self.tabs {
+            tab.location = sanitize_location(tab.location.clone());
+        }
+        self.active_tab_index = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
+        self
+    }
+}
+
+/// Full serialized workspace session stored at `<config_dir>/session.json`: every open window,
+/// oldest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppSession {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub windows: Vec<SavedWindow>,
 }
 
 fn default_version() -> u32 {
@@ -184,9 +205,7 @@ impl Default for AppSession {
     fn default() -> Self {
         Self {
             version: SESSION_SCHEMA_VERSION,
-            active_tab_index: 0,
-            tabs: Vec::new(),
-            window: None,
+            windows: Vec::new(),
         }
     }
 }
@@ -217,11 +236,7 @@ impl AppSession {
             }
         };
         let clean = parsed.sanitize();
-        if clean.tabs.is_empty() && clean.window.is_none() {
-            None
-        } else {
-            Some(clean)
-        }
+        (!clean.windows.is_empty()).then_some(clean)
     }
 
     /// Writes the session atomically via a temporary sibling file so crashes never corrupt state.
@@ -243,7 +258,7 @@ impl AppSession {
     /// search does).
     fn to_json(&self) -> Result<String, String> {
         let mut session = self.clone();
-        for tab in &mut session.tabs {
+        for tab in session.windows.iter_mut().flat_map(|w| &mut w.tabs) {
             tab.location = utf8_location(std::mem::replace(&mut tab.location, Location::Trash));
         }
         serde_json::to_string_pretty(&session)
@@ -259,21 +274,15 @@ impl AppSession {
         }
     }
 
-    /// Filters invalid coordinates, ephemeral search views, and stale deleted paths.
+    /// Sanitizes every window and drops the ones left with no tabs and no bounds.
     pub fn sanitize(mut self) -> Self {
         self.version = SESSION_SCHEMA_VERSION;
-        self.window = self.window.filter(|g| g.is_valid());
-        self.tabs.truncate(MAX_SAVED_TABS);
-
-        for tab in &mut self.tabs {
-            tab.location = sanitize_location(tab.location.clone());
-        }
-
-        if self.tabs.is_empty() {
-            self.active_tab_index = 0;
-        } else if self.active_tab_index >= self.tabs.len() {
-            self.active_tab_index = self.tabs.len() - 1;
-        }
+        self.windows = self
+            .windows
+            .into_iter()
+            .map(SavedWindow::sanitize)
+            .filter(|w| !w.tabs.is_empty() || w.window.is_some())
+            .collect();
         self
     }
 }
@@ -355,11 +364,18 @@ mod tests {
             show_hidden: false,
         };
         let session = AppSession {
-            tabs: vec![tab(Location::local(&bad)), tab(Location::local("/tmp/ok"))],
+            windows: vec![SavedWindow {
+                tabs: vec![tab(Location::local(&bad)), tab(Location::local("/tmp/ok"))],
+                ..SavedWindow::default()
+            }],
             ..AppSession::default()
         };
         let restored: AppSession = serde_json::from_str(&session.to_json().unwrap()).unwrap();
-        let locations: Vec<Location> = restored.tabs.into_iter().map(|t| t.location).collect();
+        let locations: Vec<Location> = restored.windows[0]
+            .tabs
+            .iter()
+            .map(|t| t.location.clone())
+            .collect();
         assert_eq!(
             locations,
             [Location::local("/tmp/ok"), Location::local("/tmp/ok")]
@@ -385,8 +401,7 @@ mod tests {
         let existing_dir = std::env::temp_dir();
         let stale_dir = existing_dir.join("__file_manager_nonexistent_folder_9999__");
 
-        let session = AppSession {
-            version: 1,
+        let first = SavedWindow {
             active_tab_index: 5,
             tabs: vec![
                 SavedPaneState {
@@ -414,18 +429,35 @@ mod tests {
                 display_uuid: None,
             }),
         };
+        let second = SavedWindow {
+            tabs: vec![SavedPaneState {
+                location: Location::local(&existing_dir),
+                view_mode: ViewMode::Columns,
+                sort: SortSpec::default(),
+                show_hidden: false,
+            }],
+            ..SavedWindow::default()
+        };
+        let session = AppSession {
+            windows: vec![first, SavedWindow::default(), second],
+            ..AppSession::default()
+        };
 
         let json = serde_json::to_string(&session).unwrap();
         let parsed = serde_json::from_str::<AppSession>(&json)
             .unwrap()
             .sanitize();
-        assert_eq!(parsed.active_tab_index, 1);
-        assert_eq!(parsed.tabs[0].view_mode, ViewMode::Grid);
+        // The window with no tabs and no bounds is dropped; the others keep their order.
+        assert_eq!(parsed.windows.len(), 2);
+        let first = &parsed.windows[0];
+        assert_eq!(first.active_tab_index, 1);
+        assert_eq!(first.tabs[0].view_mode, ViewMode::Grid);
         // A stale path falls back cleanly to its existing parent (`existing_dir`).
-        assert_eq!(parsed.tabs[0].location, Location::local(&existing_dir));
+        assert_eq!(first.tabs[0].location, Location::local(&existing_dir));
         // Ephemeral search tab sanitizes back to the home folder.
-        assert_eq!(parsed.tabs[1].location, Location::home());
-        assert!(parsed.window.unwrap().is_valid());
+        assert_eq!(first.tabs[1].location, Location::home());
+        assert!(first.window.unwrap().is_valid());
+        assert_eq!(parsed.windows[1].tabs[0].view_mode, ViewMode::Columns);
 
         let bad_geom = WindowGeometry {
             x: 0.0,

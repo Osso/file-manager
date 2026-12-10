@@ -4,11 +4,12 @@ use crate::{
     theme,
     ui::workspace::{AppCommand, Workspace},
     window_management::{
-        ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_workspace_window,
+        ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_startup_windows,
+        open_workspace_window,
     },
 };
 use file_manager_core::{
-    AppSession, AppSettings, ConfigLoadResult, FileStamp, is_known_config_stamp, read_file_stamp,
+    AppSettings, ConfigLoadResult, FileStamp, is_known_config_stamp, read_file_stamp,
     remember_config_stamp,
 };
 use file_manager_platform::{DirectoryWatcher, LaunchIntent, system_prefers_dark_mode};
@@ -61,14 +62,10 @@ impl AppEventContext {
                 }
             }
             AppEvent::Command(AppCommand::ForceQuit) => {
-                let first = self
-                    .windows
-                    .borrow()
-                    .first()
-                    .map(|w| (w.handle, w.workspace.clone()));
-                if let Some((handle, ws)) = first {
+                // Every open window comes back at the next start.
+                for (handle, ws) in self.window_workspaces() {
                     let _ = handle.update(cx, |_, window, cx| {
-                        ws.update(cx, |ws, _| ws.save_session(Some(window)));
+                        ws.update(cx, |ws, cx| ws.save_session(Some(window), cx));
                     });
                 }
                 cx.quit();
@@ -196,22 +193,12 @@ impl AppEventContext {
             });
         } else {
             let loaded = AppSettings::load_with_diagnostics();
-            let saved = AppSession::load();
-            let geom = saved.as_ref().and_then(|s| s.window);
-            let session = if loaded.settings.restore_tabs_on_startup {
-                saved
-            } else {
-                None
-            };
-            open_workspace_window(
-                WorkspaceWindowRequest {
-                    config_load: loaded,
-                    system_is_dark: system_prefers_dark_mode(),
-                    intent,
-                    session,
-                    saved_geometry: geom,
-                    cascade_offset: 0.0,
-                },
+            let restore = loaded.settings.restore_tabs_on_startup;
+            open_startup_windows(
+                loaded,
+                system_prefers_dark_mode(),
+                intent,
+                restore,
                 self.windows.clone(),
                 cx,
             );

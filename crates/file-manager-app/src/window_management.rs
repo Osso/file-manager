@@ -1,8 +1,9 @@
 //! Workspace window creation, restoration and background visibility.
 
+use crate::ui::workspace::forget_window_session;
 use crate::{theme, ui::workspace::Workspace};
 use file_manager_core::{
-    AppSession, ConfigLoadResult, DisplayArea, WindowGeometry, resolve_window_restore,
+    AppSession, ConfigLoadResult, DisplayArea, SavedWindow, WindowGeometry, resolve_window_restore,
 };
 use file_manager_platform::LaunchIntent;
 use gpui_kit::*;
@@ -54,7 +55,7 @@ pub(crate) fn latest_window_geometry(
         }
     }
     drop(list);
-    AppSession::load().and_then(|s| s.window)
+    AppSession::load().and_then(|s| s.windows.last().and_then(|w| w.window))
 }
 
 fn resolve_window_options(
@@ -117,7 +118,7 @@ pub(crate) struct WorkspaceWindowRequest {
     pub(crate) config_load: ConfigLoadResult,
     pub(crate) system_is_dark: bool,
     pub(crate) intent: LaunchIntent,
-    pub(crate) session: Option<AppSession>,
+    pub(crate) session: Option<SavedWindow>,
     pub(crate) saved_geometry: Option<WindowGeometry>,
     pub(crate) cascade_offset: f32,
 }
@@ -162,6 +163,47 @@ pub(crate) fn open_workspace_window(
     .detach();
 }
 
+/// Opens the startup windows: with `restore`, one per saved window, the first also showing
+/// `intent`; otherwise one window with `intent` at the last saved bounds.
+pub(crate) fn open_startup_windows(
+    config_load: ConfigLoadResult,
+    system_is_dark: bool,
+    intent: LaunchIntent,
+    restore: bool,
+    windows: Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut App,
+) {
+    let saved = AppSession::load().map(|s| s.windows).unwrap_or_default();
+    let saved_geometry = saved.first().and_then(|w| w.window);
+    let mut restored = saved.into_iter().filter(|_| restore);
+    open_workspace_window(
+        WorkspaceWindowRequest {
+            config_load: config_load.clone(),
+            system_is_dark,
+            intent,
+            session: restored.next(),
+            saved_geometry,
+            cascade_offset: 0.0,
+        },
+        windows.clone(),
+        cx,
+    );
+    for session in restored {
+        open_workspace_window(
+            WorkspaceWindowRequest {
+                config_load: config_load.clone(),
+                system_is_dark,
+                intent: LaunchIntent::OpenDefault,
+                session: Some(session),
+                saved_geometry: None,
+                cascade_offset: 0.0,
+            },
+            windows.clone(),
+            cx,
+        );
+    }
+}
+
 fn register_window_close_handler(
     handle: AnyWindowHandle,
     workspace: Entity<Workspace>,
@@ -170,10 +212,12 @@ fn register_window_close_handler(
 ) {
     let _ = handle.update(cx, move |_root, window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
-            workspace.update(cx, |ws, _| ws.save_session(Some(window)));
             windows.borrow_mut().retain(|w| w.handle != handle);
             if windows.borrow().is_empty() {
+                workspace.update(cx, |ws, cx| ws.save_session(Some(window), cx));
                 cx.quit();
+            } else {
+                forget_window_session(handle.window_id(), cx);
             }
             true
         });

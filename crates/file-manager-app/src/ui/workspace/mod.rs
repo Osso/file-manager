@@ -30,6 +30,7 @@ mod transfer_drop_tests;
 mod transfers;
 
 pub(crate) use context_actions::new_tab_target;
+pub(crate) use session::forget_window_session;
 pub use transfers::is_valid_internal_drop_target;
 
 #[path = "../columns.rs"]
@@ -46,9 +47,9 @@ use std::time::{Duration, Instant};
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
-    InterfaceSize, KnownFolder, KnownFolderKind, Location, SavedPaneState, SearchScope,
-    SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo,
-    WindowGeometry, sort_entries,
+    InterfaceSize, KnownFolder, KnownFolderKind, Location, SavedPaneState, SavedWindow,
+    SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode,
+    VolumeInfo, WindowGeometry, sort_entries,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -78,11 +79,11 @@ use file_manager_vfs::search::{SearchOutcome, execute_search};
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::{
-    Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Global,
+    App, Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Global,
     KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, RenderImage, ScrollEvent,
     ScrollHandle, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
-    WindowBounds,
+    WindowBounds, WindowId,
     component::{
         Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -518,6 +519,8 @@ pub struct Workspace {
     /// click), the next letter starts a new prefix.
     type_ahead_hit: Option<Location>,
     last_window_geometry: Option<WindowGeometry>,
+    /// This window's entry in `OpenWindowSessions`.
+    window_id: WindowId,
     last_window_title: String,
     pub marquee: Option<MarqueeSelection>,
     pub column_resize: Option<ColumnResizeState>,
@@ -537,7 +540,7 @@ impl Workspace {
         config_load: ConfigLoadResult,
         system_is_dark: bool,
         initial_intent: LaunchIntent,
-        initial_session: Option<AppSession>,
+        initial_session: Option<SavedWindow>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -629,6 +632,7 @@ impl Workspace {
             type_ahead_at: Instant::now() - Duration::from_secs(5),
             type_ahead_hit: None,
             last_window_geometry: initial_window_geom,
+            window_id: window.window_handle().window_id(),
             last_window_title: "File Manager".to_string(),
             marquee: None,
             column_resize: None,
@@ -770,7 +774,6 @@ async fn smol_sleep(duration: Duration) {
 impl Drop for Workspace {
     fn drop(&mut self) {
         self.disk_analyzer.cancel.store(true, Ordering::Relaxed);
-        self.persist_session_snapshot();
     }
 }
 

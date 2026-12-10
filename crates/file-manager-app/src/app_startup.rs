@@ -13,11 +13,9 @@ use crate::{
     app_events::{AppEvent, AppEventContext, ThemeFileStamp},
     cli_args::take_standalone_arg,
     theme,
-    window_management::{ManagedWindow, WorkspaceWindowRequest, open_workspace_window},
+    window_management::{ManagedWindow, open_startup_windows},
 };
-use file_manager_core::{
-    AppSession, AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp,
-};
+use file_manager_core::{AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp};
 use file_manager_platform::{
     DirectoryWatcher, LaunchIntent, is_app_instance_running, parse_cli_args,
     start_single_instance_server, system_prefers_dark_mode, try_forward_to_running_instance,
@@ -71,13 +69,7 @@ pub(crate) fn run() {
         }))
     };
 
-    let saved_session = AppSession::load();
-    let initial_window_geom = saved_session.as_ref().and_then(|s| s.window);
-    let initial_session = if initial_settings.restore_tabs_on_startup && !effective_new_window {
-        saved_session
-    } else {
-        None
-    };
+    let restore_windows = initial_settings.restore_tabs_on_startup && !effective_new_window;
     let system_is_dark = system_prefers_dark_mode();
 
     gpui_kit::application()
@@ -106,15 +98,11 @@ pub(crate) fn run() {
 
             let windows: Rc<RefCell<Vec<ManagedWindow>>> = Rc::new(RefCell::new(Vec::new()));
 
-            open_workspace_window(
-                WorkspaceWindowRequest {
-                    config_load: initial_config,
-                    system_is_dark,
-                    intent: launch_intent,
-                    session: initial_session,
-                    saved_geometry: initial_window_geom,
-                    cascade_offset: 0.0,
-                },
+            open_startup_windows(
+                initial_config,
+                system_is_dark,
+                launch_intent,
+                restore_windows,
                 windows.clone(),
                 cx,
             );
