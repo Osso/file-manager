@@ -108,85 +108,62 @@ fn render_top_file_rows(
             let rank_ss: SharedString = format!("{}", ix + 1).into();
 
             Some(
-                h_flex()
-                    .id(("da-file-row", ix))
-                    .w_full()
-                    .h(px(ROW_HEIGHT))
-                    .px_2()
-                    .items_center()
-                    .bg(if is_selected {
-                        soft_tint(p.accent_primary, if p.is_dark { 0.18 } else { 0.14 })
+                disk_node_row(
+                    ("da-file-row", ix),
+                    node_id,
+                    is_selected,
+                    Workspace::show_disk_node_in_pane,
+                    p,
+                    cx,
+                )
+                .hover(move |s| {
+                    if is_selected {
+                        s
                     } else {
-                        gpui_kit::transparent_black()
-                    })
-                    .border_b_1()
-                    .border_color(solid(p.border_subtle))
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        if is_selected {
-                            s
-                        } else {
-                            s.bg(solid(p.bg_elevated))
-                        }
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            if this.register_disk_node_click(node_id, event.click_count) {
-                                this.show_disk_node_in_pane(node_id, window, cx);
-                            } else {
-                                this.select_disk_node(node_id, false, cx);
-                            }
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.open_disk_node_context_menu(node_id, event.position, cx);
-                        }),
-                    )
-                    .child(cell(46., p.text_muted, rank_ss))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w(px(180.))
-                            .px_1p5()
-                            .gap_2()
-                            .items_center()
-                            .overflow_hidden()
-                            .child(
-                                div()
-                                    .w(px(7.))
-                                    .h(px(7.))
-                                    .flex_shrink_0()
-                                    .rounded(px(2.))
-                                    .bg(solid(color)),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .max_w(px(300.))
-                                    .truncate()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(solid(p.text_primary))
-                                    .child(name_ss),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(solid(p.text_muted))
-                                    .child(parent_text),
-                            ),
-                    )
-                    .child(cell(76., p.text_secondary, ext_badge).truncate())
-                    .child(num_cell(96., p.text_primary, size_ss).font_medium())
-                    .child(num_cell(96., p.text_secondary, alloc_ss))
-                    .child(num_cell(128., p.text_muted, mod_ss)),
+                        s.bg(solid(p.bg_elevated))
+                    }
+                })
+                .child(cell(46., p.text_muted, rank_ss))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w(px(180.))
+                        .px_1p5()
+                        .gap_2()
+                        .items_center()
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .w(px(7.))
+                                .h(px(7.))
+                                .flex_shrink_0()
+                                .rounded(px(2.))
+                                .bg(solid(color)),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .max_w(px(300.))
+                                .truncate()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(solid(p.text_primary))
+                                .child(name_ss),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(solid(p.text_muted))
+                                .child(parent_text),
+                        ),
+                )
+                .child(cell(76., p.text_secondary, ext_badge).truncate())
+                .child(num_cell(96., p.text_primary, size_ss).font_medium())
+                .child(num_cell(96., p.text_secondary, alloc_ss))
+                .child(num_cell(128., p.text_muted, mod_ss)),
             )
         })
         .collect()

@@ -306,80 +306,94 @@ fn render_tree_rows(
             };
             let mod_label: SharedString = format_timestamp(node.modified_ts).into();
 
-            let row_bg = if is_selected {
-                soft_tint(p.accent_primary, if p.is_dark { 0.18 } else { 0.14 })
-            } else {
-                gpui_kit::transparent_black()
-            };
-
             Some(
-                h_flex()
-                    .id(("da-row", ix))
-                    .w_full()
-                    .h(px(ROW_HEIGHT))
-                    .px_2()
-                    .items_center()
-                    .bg(row_bg)
-                    .border_b_1()
-                    .border_color(p.border_cut())
-                    .cursor_pointer()
-                    .hover(move |s| if is_selected { s } else { s.bg(p.hover_bg()) })
-                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                        if *hovered {
-                            this.set_disk_list_hovered(Some(node_id), cx);
-                        }
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            if this.register_disk_node_click(node_id, event.click_count) {
-                                this.activate_disk_node(node_id, window, cx);
-                            } else {
-                                this.select_disk_node(node_id, false, cx);
-                            }
-                        }),
+                disk_node_row(
+                    ("da-row", ix),
+                    node_id,
+                    is_selected,
+                    Workspace::activate_disk_node,
+                    p,
+                    cx,
+                )
+                .hover(move |s| if is_selected { s } else { s.bg(p.hover_bg()) })
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.set_disk_list_hovered(Some(node_id), cx);
+                    }
+                }))
+                .child(render_tree_name_cell(
+                    ix,
+                    row,
+                    node,
+                    tree,
+                    disk_capacity.is_some(),
+                    p,
+                    cx,
+                ))
+                .child(render_usage_cell(pct, bar_hex, pct_label, p))
+                .child(num_cell(92., p.text_primary, size_label).font_medium())
+                .child(num_cell(92., p.text_secondary, alloc_label))
+                // Free Space & Capacity (shown when scanning All Drives or a mounted volume)
+                .when(show_volume_cols, |el| {
+                    let (free_color, capacity_color) = if has_capacity {
+                        (p.text_primary, p.text_secondary)
+                    } else {
+                        (p.text_muted, p.text_muted)
+                    };
+                    el.child(
+                        num_cell(92., free_color, free_label)
+                            .when(has_capacity, |d| d.font_medium()),
                     )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.open_disk_node_context_menu(node_id, event.position, cx);
-                        }),
-                    )
-                    .child(render_tree_name_cell(
-                        ix,
-                        row,
-                        node,
-                        tree,
-                        disk_capacity.is_some(),
-                        p,
-                        cx,
-                    ))
-                    .child(render_usage_cell(pct, bar_hex, pct_label, p))
-                    .child(num_cell(92., p.text_primary, size_label).font_medium())
-                    .child(num_cell(92., p.text_secondary, alloc_label))
-                    // Free Space & Capacity (shown when scanning All Drives or a mounted volume)
-                    .when(show_volume_cols, |el| {
-                        let (free_color, capacity_color) = if has_capacity {
-                            (p.text_primary, p.text_secondary)
-                        } else {
-                            (p.text_muted, p.text_muted)
-                        };
-                        el.child(
-                            num_cell(92., free_color, free_label)
-                                .when(has_capacity, |d| d.font_medium()),
-                        )
-                        .child(num_cell(
-                            92.,
-                            capacity_color,
-                            capacity_label,
-                        ))
-                    })
-                    .child(num_cell(84., p.text_muted, items_label))
-                    .child(num_cell(124., p.text_muted, mod_label)),
+                    .child(num_cell(92., capacity_color, capacity_label))
+                })
+                .child(num_cell(84., p.text_muted, items_label))
+                .child(num_cell(124., p.text_muted, mod_label)),
             )
         })
         .collect()
+}
+
+/// A table row for `node_id`: tinted when selected; a click selects the node, a double-click
+/// runs `open` on it, and a right-click opens its context menu.
+pub(super) fn disk_node_row(
+    id: (&'static str, usize),
+    node_id: NodeId,
+    is_selected: bool,
+    open: fn(&mut Workspace, NodeId, &mut Window, &mut Context<Workspace>),
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<Div> {
+    h_flex()
+        .id(id)
+        .w_full()
+        .h(px(ROW_HEIGHT))
+        .px_2()
+        .items_center()
+        .bg(if is_selected {
+            soft_tint(p.accent_primary, if p.is_dark { 0.18 } else { 0.14 })
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .border_b_1()
+        .border_color(p.border_cut())
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                if this.register_disk_node_click(node_id, event.click_count) {
+                    open(this, node_id, window, cx);
+                } else {
+                    this.select_disk_node(node_id, false, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.open_disk_node_context_menu(node_id, event.position, cx);
+            }),
+        )
 }
 
 /// Fixed-width text cell of a table row.
