@@ -488,16 +488,9 @@ impl Workspace {
     }
 
     fn jump_to_typed_prefix(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let Some(ch) = ev.keystroke.key_char.as_deref() else {
+        let Some(ch) = typed_character(ev) else {
             return;
         };
-        let mut chars = ch.chars();
-        let (Some(c), None) = (chars.next(), chars.next()) else {
-            return; // One character, which may take several bytes (é).
-        };
-        if c.is_control() {
-            return;
-        }
         const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(750);
         let selected = self
             .active_tab()
@@ -549,5 +542,15 @@ fn grid_rows_for_key(key: &str) -> isize {
         -rows
     } else {
         rows
+    }
+}
+
+/// The one printable character a key typed (it may take several bytes, as é does).
+fn typed_character(ev: &KeyDownEvent) -> Option<&str> {
+    let ch = ev.keystroke.key_char.as_deref()?;
+    let mut chars = ch.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if !c.is_control() => Some(ch),
+        _ => None,
     }
 }
