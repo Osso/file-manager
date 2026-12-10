@@ -237,6 +237,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
             format!("{prefix}/{name}")
         };
         let (kind, type_label) = classify_extension("", true, false);
+        let flags = EntryFlags::IS_DIR | crate::local::hidden_flag(&name);
         out.push(FileEntry {
             name,
             extension: String::new(),
@@ -244,18 +245,21 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
             size: None,
             modified_secs: mtime,
             created_secs: mtime,
-            flags: EntryFlags::IS_DIR,
+            flags,
             kind,
             type_label,
         });
     }
 
+    // Flagged and classified as a local listing does it.
     for (name, raw) in files {
-        let ext = name
-            .rsplit_once('.')
-            .map(|(_, e)| e.to_ascii_lowercase())
-            .unwrap_or_default();
-        let (kind, type_label) = classify_extension(&ext, false, false);
+        let ext = crate::local::extension_of(&name).to_ascii_lowercase();
+        let is_symlink = matches!(raw.kind, EntryKind::Symlink(_));
+        let (kind, type_label) = classify_extension(&ext, false, is_symlink);
+        let mut flags = crate::local::hidden_flag(&name);
+        if is_symlink {
+            flags |= EntryFlags::IS_SYMLINK;
+        }
         out.push(FileEntry {
             name,
             extension: ext,
@@ -263,7 +267,7 @@ pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<Fil
             size: Some(raw.size),
             modified_secs: raw.modified_secs,
             created_secs: raw.modified_secs,
-            flags: EntryFlags::empty(),
+            flags,
             kind,
             type_label,
         });
@@ -1756,6 +1760,38 @@ mod tests {
         assert!(skipped.contains("which was not extracted"), "{skipped}");
         assert!(!link_made);
         assert!(later.contains("which was not extracted"), "{later}");
+    }
+
+    /// Archive rows carry the flags a local listing would: a dot name is hidden and has no
+    /// extension, a stored link is a link.
+    #[test]
+    fn archive_rows_are_flagged_like_local_ones() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_arch_flags_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let zip_path = root.join("flags.zip");
+        {
+            let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+            for name in [".png", "photo.PNG", ".git/HEAD"] {
+                zip.start_file(name, SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"x").unwrap();
+            }
+            zip.add_symlink("latest", "photo.PNG", SimpleFileOptions::default())
+                .unwrap();
+            zip.finish().unwrap();
+        }
+        let rows = list_archive_dir(&zip_path, "").unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let row = |name: &str| rows.iter().find(|e| e.name == name).unwrap();
+
+        assert!(row(".git").is_hidden() && row(".git").is_dir());
+        assert!(row(".png").is_hidden());
+        assert_eq!(row(".png").extension, "");
+        assert_eq!(row("photo.PNG").extension, "png");
+        assert!(!row("photo.PNG").is_hidden());
+        assert!(row("latest").is_symlink());
+        assert_eq!(row("latest").kind, file_manager_core::FileKind::Symlink);
     }
 
     #[test]

@@ -35,9 +35,7 @@ pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) ->
     if is_symlink {
         flags |= EntryFlags::IS_SYMLINK;
     }
-    if name.starts_with('.') {
-        flags |= EntryFlags::IS_HIDDEN;
-    }
+    flags |= hidden_flag(&name);
     let extension = if is_dir {
         String::new()
     } else {
@@ -56,6 +54,15 @@ pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) ->
         flags,
         kind,
         type_label,
+    }
+}
+
+/// `IS_HIDDEN` for a dot name; archive listings use the same rule.
+pub(crate) fn hidden_flag(name: &str) -> EntryFlags {
+    if name.starts_with('.') {
+        EntryFlags::IS_HIDDEN
+    } else {
+        EntryFlags::empty()
     }
 }
 
