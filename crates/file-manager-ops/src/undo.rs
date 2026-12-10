@@ -90,15 +90,7 @@ impl UndoAction {
                 remove_group_folder(folder);
             }
             Self::Copy { created } => {
-                // A copied link counts even when it points nowhere.
-                let existing: Vec<PathBuf> = created
-                    .iter()
-                    .filter(|p| p.symlink_metadata().is_ok())
-                    .cloned()
-                    .collect();
-                if !existing.is_empty() {
-                    move_to_trash(&existing)?;
-                }
+                trash_existing_copies(created)?;
                 // Copy undo moves copies to Trash and is not directly redoable.
                 return Ok(None);
             }
@@ -142,6 +134,20 @@ impl UndoAction {
         }
         Ok(self.clone())
     }
+}
+
+/// Moves the copies in `created` that still exist to the Trash. A copied link counts even
+/// when it points nowhere.
+fn trash_existing_copies(created: &[PathBuf]) -> Result<(), String> {
+    let existing: Vec<PathBuf> = created
+        .iter()
+        .filter(|p| p.symlink_metadata().is_ok())
+        .cloned()
+        .collect();
+    if !existing.is_empty() {
+        move_to_trash(&existing)?;
+    }
+    Ok(())
 }
 
 /// Renames `src` back or again to `dst` for `verb` ("undo"/"redo"): `src` must still exist and
