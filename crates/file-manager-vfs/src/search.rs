@@ -115,10 +115,12 @@ fn parallel_search(
         .matches
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The path last: the walker threads record matches in no set order.
     ranked.sort_by(|(ra, a), (rb, b)| {
         ra.cmp(rb)
             .then_with(|| a.name.len().cmp(&b.name.len()))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.location.as_local_path().cmp(&b.location.as_local_path()))
     });
     ranked.truncate(limit);
 
@@ -275,6 +277,40 @@ fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Hits with the same name in many folders come in path order, whichever walker thread
+    /// found them first.
+    #[test]
+    fn equal_hits_are_ordered_by_path() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_search_ties_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for i in 0..40 {
+            std::fs::create_dir_all(root.join(format!("d{i:02}"))).unwrap();
+            std::fs::write(root.join(format!("d{i:02}/quota.txt")), b"x").unwrap();
+        }
+        let cancel = AtomicBool::new(false);
+        let found = execute_search("quota", &SearchScope::Folder(root.clone()), 100, &cancel)
+            .unwrap()
+            .entries;
+        std::fs::remove_dir_all(&root).unwrap();
+        let folders: Vec<String> = found
+            .iter()
+            .map(|e| {
+                e.location
+                    .as_local_path()
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        let mut sorted = folders.clone();
+        sorted.sort();
+        assert_eq!(folders.len(), 40);
+        assert_eq!(folders, sorted);
+    }
 
     #[test]
     fn a_search_that_stops_at_the_cap_says_its_total_is_a_lower_bound() {
