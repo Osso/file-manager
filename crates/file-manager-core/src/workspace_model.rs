@@ -487,11 +487,12 @@ impl PaneModel {
             let selected = &self.selection.selected;
             let old = saved.cursor_index.unwrap_or(usize::MAX);
             self.selection.cursor = find(&saved.cursor).or_else(|| {
-                selected
-                    .range(old..)
-                    .next()
-                    .or_else(|| selected.range(..old).next_back())
-                    .copied()
+                let after = selected.range(old..).next();
+                let before = selected.range(..old).next_back();
+                match (before, after) {
+                    (Some(&b), Some(&a)) => Some(if old - b <= a - old { b } else { a }),
+                    (b, a) => b.or(a).copied(),
+                }
             });
             self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
         }
@@ -823,6 +824,27 @@ mod tests {
         );
         let anchor = pane.selection.anchor.and_then(|i| pane.visible_entry(i));
         assert_eq!(anchor.map(|e| e.name.as_str()), Some("e"));
+    }
+
+    #[test]
+    fn a_gone_cursor_file_prefers_the_nearer_selected_file_above() {
+        let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
+        pane.set_entries(
+            ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
+                .map(file)
+                .to_vec(),
+        );
+        // Selected d and i, then Ctrl-click e: the cursor rests on e.
+        pane.selection.select_only(3);
+        pane.selection.toggle(8);
+        pane.selection.toggle(4);
+        pane.set_entries(["a", "b", "c", "d", "f", "g", "h", "i"].map(file).to_vec());
+        let cursor = pane.selection.cursor.and_then(|i| pane.visible_entry(i));
+        assert_eq!(
+            cursor.map(|e| e.name.as_str()),
+            Some("d"),
+            "not i, further below"
+        );
     }
 
     #[test]

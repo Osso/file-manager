@@ -1,3 +1,5 @@
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use futures_channel::oneshot;
@@ -98,39 +100,48 @@ pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
     let Some(parent) = dest.parent() else {
         return dest.to_path_buf();
     };
-    let file_name = dest
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "item".to_string());
-
-    let is_dir = dest.is_dir();
-    let (stem, ext) = if is_dir {
-        (file_name.as_str(), "")
-    } else {
-        match file_name.rsplit_once('.') {
-            Some((s, e)) if !s.is_empty() && !e.is_empty() => (s, e),
-            _ => (file_name.as_str(), ""),
-        }
+    // Bytes, not text: a name that is not UTF-8 keeps its bytes.
+    let file_name = dest.file_name().map_or(&b"item"[..], OsStr::as_bytes);
+    let split = file_name
+        .iter()
+        .rposition(|&b| b == b'.')
+        .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !dest.is_dir());
+    let (stem, ext) = match split {
+        Some(dot) => file_name.split_at(dot),
+        None => (file_name, &b""[..]),
+    };
+    let with_suffix = |suffix: &str| {
+        let name = [stem, suffix.as_bytes(), ext].concat();
+        parent.join(OsStr::from_bytes(&name))
     };
 
     for counter in 2u32..10_000 {
-        let candidate_name = if ext.is_empty() {
-            format!("{stem} ({counter})")
-        } else {
-            format!("{stem} ({counter}).{ext}")
-        };
-        let candidate = parent.join(candidate_name);
+        let candidate = with_suffix(&format!(" ({counter})"));
         if !taken(&candidate) {
             return candidate;
         }
     }
 
-    parent.join(format!("{stem}-{}", Uuid::new_v4()))
+    with_suffix(&format!("-{}", Uuid::new_v4()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keep_both_name_keeps_bytes_that_are_not_utf8() {
+        let dir = std::env::temp_dir().join(format!("fm_keep_both_bytes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let taken = dir.join(OsStr::from_bytes(b"caf\xe9.zip"));
+        std::fs::write(&taken, b"").unwrap();
+        assert_eq!(
+            unique_keep_both_path(&taken),
+            dir.join(OsStr::from_bytes(b"caf\xe9 (2).zip"))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn generates_unique_keep_both_names() {
