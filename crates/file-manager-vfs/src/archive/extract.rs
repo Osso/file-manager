@@ -319,7 +319,7 @@ impl Extraction<'_, '_> {
                 && cleanup.kind() != io::ErrorKind::NotFound
             {
                 eprintln!(
-                    "Cannot remove the partial file {}: {cleanup}",
+                    "file-manager: cannot remove the partial file {}: {cleanup}",
                     part.display()
                 );
             }

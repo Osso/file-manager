@@ -564,7 +564,10 @@ fn move_folder_across_devices(
     } else if moved.is_empty()
         && let Err(err) = fs::remove_dir(dest)
     {
-        eprintln!("Cannot remove the unused folder {}: {err}", dest.display());
+        eprintln!(
+            "file-manager: cannot remove the unused folder {}: {err}",
+            dest.display()
+        );
     }
     written.extend(removed.is_err().then_some(moved).into_iter().flatten());
     result?;

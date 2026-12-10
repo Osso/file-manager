@@ -150,7 +150,7 @@ impl Workspace {
         if let Err(err) = written {
             // Status 1 means "cancelled" to the portal bridge; this is a failure.
             let target = out_file.map_or("stdout".to_string(), |p| p.display().to_string());
-            eprintln!("Failed to write {target}: {err}");
+            eprintln!("file-manager: failed to write {target}: {err}");
             std::process::exit(2);
         }
         std::process::exit(0);

@@ -23,7 +23,7 @@ use pi_theme::colors as pi;
 /// works without a system install.
 pub fn register_bundled_fonts(cx: &mut App) {
     if let Err(err) = pi_theme::register_fonts(cx) {
-        eprintln!("{err:#}");
+        eprintln!("file-manager: {err:#}");
     }
 }
 

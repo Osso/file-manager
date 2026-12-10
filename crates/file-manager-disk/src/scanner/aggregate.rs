@@ -80,7 +80,7 @@ where
 
 /// An empty drive marked as not readable, so a drive that failed still shows in All Drives.
 fn unreadable_drive(root: &Path, label: &str, err: &str) -> DiskTree {
-    eprintln!("Disk analyzer: {err}");
+    eprintln!("file-manager: disk analyzer: {err}");
     let mut tree = DiskTree::new_root(label, root.to_path_buf(), false);
     let root_id = tree.root;
     if let Some(node) = tree.nodes.get_mut(root_id as usize) {

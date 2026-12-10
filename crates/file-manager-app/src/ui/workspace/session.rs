@@ -169,6 +169,6 @@ pub(crate) fn forget_window_session(window_id: WindowId, cx: &mut App) {
     if open.len() != before
         && let Err(err) = write_open_window_sessions(cx)
     {
-        eprintln!("{err}");
+        eprintln!("file-manager: {err}");
     }
 }

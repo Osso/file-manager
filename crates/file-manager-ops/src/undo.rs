@@ -182,7 +182,10 @@ fn remove_group_folder(folder: &Path) {
         && let Err(err) = std::fs::remove_dir(folder)
         && err.kind() != std::io::ErrorKind::DirectoryNotEmpty
     {
-        eprintln!("Undo grouping: cannot remove {}: {err}", folder.display());
+        eprintln!(
+            "file-manager: undo grouping: cannot remove {}: {err}",
+            folder.display()
+        );
     }
 }
 

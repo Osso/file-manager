@@ -59,7 +59,7 @@ impl AppSettings {
             if let Err(err) = std::fs::remove_file(&tmp_path)
                 && err.kind() != std::io::ErrorKind::NotFound
             {
-                eprintln!("Cannot remove {}: {err}", tmp_path.display());
+                eprintln!("file-manager: cannot remove {}: {err}", tmp_path.display());
             }
             match linked {
                 Ok(()) => remember_config_stamp(Some(content_stamp(starter.as_bytes()))),

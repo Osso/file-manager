@@ -59,7 +59,7 @@ pub(crate) fn latest_window_geometry(
     match AppSession::load() {
         Ok(session) => session.and_then(|s| s.windows.last().and_then(|w| w.window)),
         Err(err) => {
-            eprintln!("{err}");
+            eprintln!("file-manager: {err}");
             None
         }
     }
@@ -135,9 +135,9 @@ pub(crate) struct WorkspaceWindowRequest {
 /// A window that did not open is reported on stderr (there is no window for a toast); one
 /// being restored from the session also ends its part of the restore.
 fn report_window_open_failure(err: impl std::fmt::Display, restoring: bool, cx: &mut AsyncApp) {
-    eprintln!("Failed to open a workspace window: {err:#}");
+    eprintln!("file-manager: failed to open a workspace window: {err:#}");
     if restoring && let Err(err) = cx.update(end_window_restore) {
-        eprintln!("{err}");
+        eprintln!("file-manager: {err}");
     }
 }
 

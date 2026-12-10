@@ -138,7 +138,7 @@ fn add_path(positional: &mut Option<PathBuf>, arg: &OsString) {
     match positional {
         None => *positional = Some(PathBuf::from(arg)),
         Some(_) => eprintln!(
-            "Only the first path opens; ignoring {}",
+            "file-manager: only the first path opens; ignoring {}",
             Path::new(arg).display()
         ),
     }
@@ -194,7 +194,7 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
         }
         Err(err) => {
             eprintln!(
-                "Cannot reach the running File Manager at {}: {err}",
+                "file-manager: cannot reach the running File Manager at {}: {err}",
                 path.display()
             );
             return false;
@@ -204,7 +204,7 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
     let mut payload = match serde_json::to_vec(intent) {
         Ok(payload) => payload,
         Err(err) => {
-            eprintln!("Cannot pass this request to the running File Manager: {err}");
+            eprintln!("file-manager: cannot pass this request to the running File Manager: {err}");
             return false;
         }
     };
@@ -212,7 +212,7 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
     match stream.write_all(&payload).and_then(|()| stream.flush()) {
         Ok(()) => true,
         Err(err) => {
-            eprintln!("Cannot pass this request to the running File Manager: {err}");
+            eprintln!("file-manager: cannot pass this request to the running File Manager: {err}");
             false
         }
     }
@@ -247,7 +247,7 @@ impl Drop for SingleInstanceGuard {
         // this path just before this removes it (and then serve where no launch can reach it).
         let lock = lock_socket_setup(&self.socket_path);
         if let Err(err) = &lock {
-            eprintln!("Cannot lock the single-instance socket setup: {err}");
+            eprintln!("file-manager: cannot lock the single-instance socket setup: {err}");
         }
         self.stop_flag.store(true, Ordering::Release);
         // Wakes the listener so it sees the stop flag.
@@ -255,12 +255,15 @@ impl Drop for SingleInstanceGuard {
         if let Some(handle) = self.thread.take()
             && handle.join().is_err()
         {
-            eprintln!("The single-instance listener thread panicked");
+            eprintln!("file-manager: the single-instance listener thread panicked");
         }
         if let Err(err) = std::fs::remove_file(&self.socket_path)
             && err.kind() != std::io::ErrorKind::NotFound
         {
-            eprintln!("Cannot remove {}: {err}", self.socket_path.display());
+            eprintln!(
+                "file-manager: cannot remove {}: {err}",
+                self.socket_path.display()
+            );
         }
     }
 }
@@ -293,7 +296,7 @@ fn start_server_at(
         Ok(file) => file,
         Err(err) => {
             eprintln!(
-                "Cannot lock the single-instance socket setup, later launches open new \
+                "file-manager: cannot lock the single-instance socket setup, later launches open new \
                  windows: {err}"
             );
             return ServerStart::Unavailable;
@@ -323,21 +326,21 @@ fn bind_socket(sock_path: &Path) -> Result<std::os::unix::net::UnixListener, Ser
         }
         if let Err(err) = std::fs::remove_file(sock_path) {
             eprintln!(
-                "Cannot remove the stale single-instance socket {}: {err}",
+                "file-manager: cannot remove the stale single-instance socket {}: {err}",
                 sock_path.display()
             );
         }
     }
     let listener = UnixListener::bind(sock_path).map_err(|err| {
         eprintln!(
-            "Single-instance socket {} unavailable, later launches open new windows: {err}",
+            "file-manager: single-instance socket {} unavailable, later launches open new windows: {err}",
             sock_path.display()
         );
         ServerStart::Unavailable
     })?;
     if let Err(err) = std::fs::set_permissions(sock_path, std::fs::Permissions::from_mode(0o600)) {
         eprintln!(
-            "Failed to restrict {} to the owner: {err}",
+            "file-manager: failed to restrict {} to the owner: {err}",
             sock_path.display()
         );
     }
@@ -371,7 +374,7 @@ fn serve_requests(
         let stream = match conn {
             Ok(stream) => stream,
             Err(err) => {
-                eprintln!("Single-instance socket: cannot accept a request: {err}");
+                eprintln!("file-manager: single-instance socket: cannot accept a request: {err}");
                 continue;
             }
         };
@@ -387,11 +390,11 @@ fn read_request(stream: std::os::unix::net::UnixStream) -> Option<LaunchIntent> 
     use std::io::{BufRead, BufReader};
     // A client that connects and sends nothing must not hold up later requests.
     if let Err(err) = stream.set_read_timeout(Some(Duration::from_secs(2))) {
-        eprintln!("Single-instance socket: cannot set a read timeout: {err}");
+        eprintln!("file-manager: single-instance socket: cannot set a read timeout: {err}");
     }
     let mut line = String::new();
     if let Err(err) = BufReader::new(stream).read_line(&mut line) {
-        eprintln!("Single-instance socket: cannot read a request: {err}");
+        eprintln!("file-manager: single-instance socket: cannot read a request: {err}");
         return None;
     }
     let request = line.trim();
@@ -399,7 +402,9 @@ fn read_request(stream: std::os::unix::net::UnixStream) -> Option<LaunchIntent> 
         return None;
     }
     serde_json::from_str::<LaunchIntent>(request)
-        .inspect_err(|err| eprintln!("Single-instance socket: ignoring a bad request: {err}"))
+        .inspect_err(|err| {
+            eprintln!("file-manager: single-instance socket: ignoring a bad request: {err}")
+        })
         .ok()
 }
 

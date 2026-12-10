@@ -142,7 +142,7 @@ pub(crate) fn run() {
 fn parse_launch_args(raw_args: &[std::ffi::OsString]) -> (LaunchIntent, bool) {
     parse_cli_args(raw_args).unwrap_or_else(|err| {
         eprintln!(
-            "{err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
+            "file-manager: {err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
              file-manager --file-picker|--save-picker [--multiple] [--directory] \
              [--title T] [--initial-name N] [--output-file F] [PATH]"
         );

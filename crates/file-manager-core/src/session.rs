@@ -285,7 +285,7 @@ impl AppSession {
         if let Err(e) = std::fs::remove_file(Self::session_path())
             && e.kind() != std::io::ErrorKind::NotFound
         {
-            eprintln!("Failed to remove the saved session: {e}");
+            eprintln!("file-manager: failed to remove the saved session: {e}");
         }
     }
 

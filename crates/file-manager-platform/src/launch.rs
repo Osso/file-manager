@@ -27,7 +27,9 @@ pub fn open_item(
 /// stderr.
 pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
     let program = cmd.get_program().to_string_lossy().into_owned();
-    spawn_reaped(cmd, move |status| eprintln!("{program} {status}"))
+    spawn_reaped(cmd, move |status| {
+        eprintln!("file-manager: {program} {status}")
+    })
 }
 
 /// Like [`spawn_detached`]; a failed exit goes to `on_failure`.
@@ -42,12 +44,15 @@ fn spawn_reaped(
         .spawn(move || match child.wait() {
             Ok(status) if !status.success() => on_failure(status),
             Ok(_) => {}
-            Err(err) => eprintln!("Failed to wait for {program} ({}): {err}", child.id()),
+            Err(err) => eprintln!(
+                "file-manager: failed to wait for {program} ({}): {err}",
+                child.id()
+            ),
         });
     // The program is running either way, so this is no launch failure: without a reaper it
     // only stays a zombie after it exits.
     if let Err(err) = reaper {
-        eprintln!("Cannot start a thread to wait for a launched program: {err}");
+        eprintln!("file-manager: cannot start a thread to wait for a launched program: {err}");
     }
     Ok(())
 }

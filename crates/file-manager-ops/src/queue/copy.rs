@@ -57,7 +57,10 @@ fn copy_link(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), Work
             if let Err(err) = fs::remove_file(&part)
                 && err.kind() != std::io::ErrorKind::NotFound
             {
-                eprintln!("Cannot remove the partial link {}: {err}", part.display());
+                eprintln!(
+                    "file-manager: cannot remove the partial link {}: {err}",
+                    part.display()
+                );
             }
             WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
         })?;
@@ -147,7 +150,10 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
     if copied.is_err() {
         drop(writer);
         if let Err(err) = fs::remove_file(&part) {
-            eprintln!("Cannot remove the partial copy {}: {err}", part.display());
+            eprintln!(
+                "file-manager: cannot remove the partial copy {}: {err}",
+                part.display()
+            );
         }
     }
     copied?;
@@ -170,7 +176,10 @@ fn keep_permissions(reader: &File, writer: &File, dst: &Path) -> Result<(), Work
         .map_err(|e| WorkerStop::Failed(format!("Failed reading \"{}\": {e}", dst.display())))?
         .permissions();
     if let Err(err) = writer.set_permissions(permissions) {
-        eprintln!("Cannot copy permissions to {}: {err}", dst.display());
+        eprintln!(
+            "file-manager: cannot copy permissions to {}: {err}",
+            dst.display()
+        );
     }
     Ok(())
 }

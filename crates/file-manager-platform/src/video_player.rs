@@ -237,7 +237,7 @@ fn probe_video(path: &Path) -> Result<(u32, u32, f64), String> {
 /// Kills and reaps `child`.
 fn end_child(child: &mut Child) {
     if let Err(err) = child.kill().and_then(|()| child.wait().map(|_| ())) {
-        eprintln!("Failed to stop ffmpeg {}: {err}", child.id());
+        eprintln!("file-manager: failed to stop ffmpeg {}: {err}", child.id());
     }
 }
 
