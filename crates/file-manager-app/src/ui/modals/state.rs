@@ -113,6 +113,18 @@ pub enum TextPromptKind {
 }
 
 impl TextPromptKind {
+    /// Whether the item to rename, or the folder to create in, is gone (deleted or moved
+    /// since the prompt opened): no other name can make the prompt succeed.
+    pub fn subject_is_gone(&self) -> bool {
+        match self {
+            Self::Rename { target } => target.symlink_metadata().is_err(),
+            Self::NewFolder { parent }
+            | Self::NewFile { parent }
+            | Self::GroupIntoNewFolder { parent, .. } => !parent.is_dir(),
+            Self::ArchivePassword { .. } | Self::LuksUnlock { .. } => false,
+        }
+    }
+
     pub fn is_masked(&self) -> bool {
         matches!(self, Self::ArchivePassword { .. } | Self::LuksUnlock { .. })
     }

@@ -388,3 +388,35 @@ fn copy_path_text_is_plain_paths_one_per_line() {
     let paths = [PathBuf::from("/dir/a.txt"), PathBuf::from("/dir/b c.txt")];
     assert_eq!(path_lines(&paths), "/dir/a.txt\n/dir/b c.txt");
 }
+
+#[test]
+fn a_prompt_whose_item_or_folder_is_gone_says_so() {
+    let root = std::env::temp_dir().join(format!("fm_prompt_gone_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("b.txt");
+    std::fs::write(&file, b"b").unwrap();
+    let link = root.join("dangling");
+    std::os::unix::fs::symlink(root.join("nowhere"), &link).unwrap();
+    let rename = |target: &std::path::Path| TextPromptKind::Rename {
+        target: target.to_path_buf(),
+    };
+    let new_folder = |parent: &std::path::Path| TextPromptKind::NewFolder {
+        parent: parent.to_path_buf(),
+    };
+
+    let present = (
+        rename(&file).subject_is_gone(),
+        rename(&link).subject_is_gone(),
+        new_folder(&root).subject_is_gone(),
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+    let gone = (
+        rename(&file).subject_is_gone(),
+        new_folder(&root).subject_is_gone(),
+    );
+
+    // A dangling link is still there to rename.
+    assert_eq!(present, (false, false, false));
+    assert_eq!(gone, (true, true));
+}

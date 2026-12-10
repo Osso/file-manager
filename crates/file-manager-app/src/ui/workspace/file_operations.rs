@@ -156,7 +156,7 @@ impl Workspace {
             return;
         };
         let value = input.read(cx).value().to_string();
-        let outcome = match kind {
+        let outcome = match kind.clone() {
             TextPromptKind::ArchivePassword {
                 archive_path,
                 retry,
@@ -196,12 +196,18 @@ impl Workspace {
                     })
                 }),
         };
+        if outcome.is_err() && kind.subject_is_gone() {
+            // Another name cannot help: the prompt closes and the error says what failed.
+            self.close_modal(cx);
+            self.focus_handle.focus(window, cx);
+        }
         self.finish_text_prompt(outcome, window, cx);
     }
 
     /// Closes the prompt after its action: the item it made or renamed is selected once the
     /// folder reloads, and the action can be undone. `Ok(None)` (nothing changed) leaves the
-    /// selection as it was; an error keeps the prompt open.
+    /// selection as it was; an error keeps the prompt open (unless its item is gone, see
+    /// `submit_text_prompt`).
     fn finish_text_prompt(
         &mut self,
         outcome: Result<Option<(PathBuf, UndoAction, Option<String>)>, String>,
