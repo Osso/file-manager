@@ -241,7 +241,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     .on_action(unblocked::<ToggleHiddenFiles>(cx, |this, _, cx| {
         this.toggle_hidden_for_pane(cx)
     }))
-    .on_action(on_items::<SelectAllItems>(cx, |this, _, cx| {
+    .on_action(on_listed_items::<SelectAllItems>(cx, |this, _, cx| {
         if let Some(tab) = this.active_tab_mut() {
             let pane = &mut tab.model.pane;
             let total = pane.filtered_indices.len();
@@ -250,10 +250,10 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             cx.notify();
         }
     }))
-    .on_action(on_items::<CopySelected>(cx, |this, _, cx| {
+    .on_action(on_listed_items::<CopySelected>(cx, |this, _, cx| {
         this.copy_or_cut_selected(false, cx)
     }))
-    .on_action(on_items::<CutSelected>(cx, |this, _, cx| {
+    .on_action(on_listed_items::<CutSelected>(cx, |this, _, cx| {
         this.copy_or_cut_selected(true, cx)
     }))
     .on_action(on_items::<PasteItems>(cx, |this, _, cx| {
@@ -294,7 +294,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.open_with_for(&path);
         }
     }))
-    .on_action(on_items::<DeleteToTrash>(cx, |this, _, cx| {
+    .on_action(on_listed_items::<DeleteToTrash>(cx, |this, _, cx| {
         if this.is_trash_active() {
             this.purge_trash_cursor_item();
         } else if this.is_disk_analyzer_active() {
@@ -305,7 +305,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
             this.trash_selected(cx);
         }
     }))
-    .on_action(on_items::<DeletePermanent>(cx, |this, _, cx| {
+    .on_action(on_listed_items::<DeletePermanent>(cx, |this, _, cx| {
         if this.is_trash_active() {
             this.purge_trash_cursor_item();
         } else if this.is_disk_analyzer_active() {
@@ -353,6 +353,19 @@ fn on_items<A: gpui_kit::Action>(
 ) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
     unblocked::<A>(cx, move |this, window, cx| {
         if this.focus_handle.is_focused(window) {
+            handler(this, window, cx);
+        }
+    })
+}
+
+/// Like [`on_items`], for an action on the selected entries (select all, copy, cut, delete):
+/// it does nothing while a Columns folder loads, as the arrow keys do.
+fn on_listed_items<A: gpui_kit::Action>(
+    cx: &Context<Workspace>,
+    handler: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
+) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+    on_items::<A>(cx, move |this, window, cx| {
+        if !this.columns_loading() {
             handler(this, window, cx);
         }
     })

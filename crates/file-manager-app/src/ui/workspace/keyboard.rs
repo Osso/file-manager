@@ -179,9 +179,15 @@ impl Workspace {
     }
 
     fn blocks_key_while_columns_load(&self, key: &str) -> bool {
-        let loading =
-            self.columns_active() && self.active_tab().is_some_and(|tab| tab.model.pane.loading);
-        loading && !self.quicklook_open && !matches!(key, "left" | "backspace" | "tab")
+        self.columns_loading()
+            && !self.quicklook_open
+            && !matches!(key, "left" | "backspace" | "tab")
+    }
+
+    /// Columns view while its folder loads: the middle column is blank, but the pane still
+    /// holds the previous folder's entries, which no key may select or act on.
+    pub(super) fn columns_loading(&self) -> bool {
+        self.columns_active() && self.active_tab().is_some_and(|tab| tab.model.pane.loading)
     }
 
     fn move_keyboard_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
