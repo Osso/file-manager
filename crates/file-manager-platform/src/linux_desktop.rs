@@ -839,37 +839,34 @@ fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a
     rules
 }
 
-/// The type xdgmime gives `name`: a literal pattern (no wildcard) that equals it wins at once,
-/// first as written, then ignoring case. Otherwise the glob that matches with the highest
-/// weight, then the longest pattern (the first such rule on a tie); again first as written and
-/// only when none matches, ignoring case (so `x.c` is C, not the C++ `*.C`). A `cs` rule never
-/// matches ignoring case.
+/// The type xdgmime gives `name`: a literal pattern (no wildcard) that equals it wins at once.
+/// Otherwise the glob that matches with the highest weight, then the longest pattern (the
+/// first such rule on a tie). Each is tried first with the name as written and, only when
+/// nothing matches, with the name lower-cased against the rules not flagged `cs` (patterns are
+/// compared as written, as xdgmime does), so `x.c` is C, not the C++ `*.C`.
 fn best_glob_match<'a>(rules: &[GlobRule<'a>], name: &str) -> Option<&'a str> {
-    let matching = |literal: bool, case_sensitive: bool| {
-        let options = glob::MatchOptions {
-            case_sensitive,
-            require_literal_separator: false,
-            require_literal_leading_dot: false,
-        };
+    let lower = name.to_lowercase();
+    let matching = |literal: bool, folded: bool| {
+        let candidate = if folded { lower.as_str() } else { name };
         rules.iter().filter(move |rule| {
             is_literal_pattern(rule.pattern.as_str()) == literal
-                && (case_sensitive || !rule.case_sensitive)
-                && rule.pattern.matches_with(name, options)
+                && !(folded && rule.case_sensitive)
+                && rule.pattern.matches(candidate)
         })
     };
-    let literal = |case_sensitive| matching(true, case_sensitive).next();
-    let best_glob = |case_sensitive| {
-        matching(false, case_sensitive)
+    let literal = |folded| matching(true, folded).next();
+    let best_glob = |folded| {
+        matching(false, folded)
             // `max_by_key` keeps the last of equals; the reversed scan makes that the first.
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
             .max_by_key(|rule| (rule.weight, rule.pattern.as_str().len()))
     };
-    literal(true)
-        .or_else(|| literal(false))
-        .or_else(|| best_glob(true))
+    literal(false)
+        .or_else(|| literal(true))
         .or_else(|| best_glob(false))
+        .or_else(|| best_glob(true))
         .map(|rule| rule.mime)
 }
 
@@ -1486,14 +1483,15 @@ file://otherhost/srv OtherHost
     }
 
     /// A literal file name pattern wins over any glob, whatever the weights (xdgmime checks
-    /// literals first), as written before ignoring case.
+    /// literals first).
     #[test]
     fn a_literal_name_pattern_wins_over_globs() {
         let globs = "50:text/markdown:*.md\n10:text/x-readme:README.md\n\
                      50:text/x-makefile:makefile\n50:text/x-other:Makefile:cs\n";
         let rules = parse_globs2([globs]);
         assert_eq!(best_glob_match(&rules, "README.md"), Some("text/x-readme"));
-        assert_eq!(best_glob_match(&rules, "readme.MD"), Some("text/x-readme"));
+        // As in xdgmime, only the name is lower-cased: `README.md` does not match `readme.md`.
+        assert_eq!(best_glob_match(&rules, "readme.MD"), Some("text/markdown"));
         assert_eq!(best_glob_match(&rules, "notes.md"), Some("text/markdown"));
         assert_eq!(best_glob_match(&rules, "Makefile"), Some("text/x-other"));
         assert_eq!(best_glob_match(&rules, "MAKEFILE"), Some("text/x-makefile"));
