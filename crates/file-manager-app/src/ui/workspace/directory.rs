@@ -3,7 +3,10 @@
 use super::*;
 
 impl Workspace {
+    /// Reloads the panes showing `dir`, which changed: the sizes of it, its folders and its
+    /// ancestors are counted again.
     pub(super) fn refresh_panes_showing(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        self.invalidate_folder_sizes_under(dir);
         let mut to_reload = Vec::new();
         for tab in &self.tabs {
             if tab

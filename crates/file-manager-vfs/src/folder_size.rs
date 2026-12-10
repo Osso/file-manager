@@ -56,13 +56,22 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
                 continue;
             }
         };
-        for item in rd.flatten() {
+        for item in rd {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            let path = item.path();
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            let Ok(item) = item else {
+                partial = true;
                 continue;
+            };
+            let path = item.path();
+            let meta = match std::fs::symlink_metadata(&path) {
+                Ok(meta) => meta,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    partial = true;
+                    continue;
+                }
             };
             if meta.file_type().is_symlink() {
                 continue;

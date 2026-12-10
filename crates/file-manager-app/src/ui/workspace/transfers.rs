@@ -232,6 +232,8 @@ impl Workspace {
     pub fn undo_last_action(&mut self, cx: &mut Context<Self>) {
         match self.undo_history.undo() {
             Ok(msg) => {
+                // The folders it touched are not known here: every size is counted again.
+                self.folder_size_cache.clear();
                 self.refresh_visible_panes(cx);
                 self.show_toast(msg, ToastKind::Info, cx);
             }
@@ -242,6 +244,7 @@ impl Workspace {
     pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
         match self.undo_history.redo() {
             Ok(msg) => {
+                self.folder_size_cache.clear();
                 self.refresh_visible_panes(cx);
                 self.show_toast(msg, ToastKind::Info, cx);
             }

@@ -445,10 +445,8 @@ impl Workspace {
     ) {
         match result {
             Ok((msg, target_dir)) => {
-                self.invalidate_folder_sizes_under(&target_dir);
                 self.refresh_panes_showing(&target_dir, cx);
                 if let Some(parent) = target_dir.parent() {
-                    self.invalidate_folder_sizes_under(parent);
                     self.refresh_panes_showing(parent, cx);
                 }
                 self.show_toast(msg, ToastKind::Success, cx);
@@ -552,10 +550,6 @@ impl Workspace {
             dirs_to_refresh.push(parent.to_path_buf());
         }
         for src in &job_sources {
-            if let Some(name) = src.file_name() {
-                let dest_item = target_dir.join(name);
-                self.invalidate_folder_sizes_under(&dest_item);
-            }
             if let Some(src_parent) = src.parent()
                 && !dirs_to_refresh.iter().any(|d| d == src_parent)
             {
@@ -563,7 +557,6 @@ impl Workspace {
             }
         }
         for dir in &dirs_to_refresh {
-            self.invalidate_folder_sizes_under(dir);
             self.refresh_panes_showing(dir, cx);
         }
         // One toast shows at a time: a failure first, else what was left out (both kinds).
@@ -596,6 +589,9 @@ impl Workspace {
         sizes: Vec<(PathBuf, FolderSize)>,
         cx: &mut Context<Self>,
     ) {
+        if !self.settings.calculate_folder_sizes {
+            return;
+        }
         // Sizes from a superseded listing may predate a change that reloaded it: not used.
         let Some(tab_index) = self
             .tabs
@@ -744,7 +740,6 @@ impl Workspace {
                 let show_hidden = self.settings.show_hidden_files;
                 self.disk_analyzer.rebuild_views(show_hidden);
                 if let Some(parent) = path.parent() {
-                    self.invalidate_folder_sizes_under(parent);
                     self.refresh_panes_showing(parent, cx);
                 }
                 let msg = if permanent {
