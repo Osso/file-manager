@@ -800,10 +800,19 @@ pub fn guess_mime_type_for_path(path: &Path) -> &'static str {
     }
 }
 
-/// Extracts preferred `.desktop` IDs for `mime` from a `mimeapps.list` file.
-pub fn parse_mimeapps_order(content: &str, mime: &str) -> Vec<String> {
+/// The `.desktop` IDs one `mimeapps.list` file associates with a MIME type.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MimeAssociations {
+    /// `[Default Applications]` then `[Added Associations]`, in file order.
+    pub preferred: Vec<String>,
+    /// `[Removed Associations]`.
+    pub removed: Vec<String>,
+}
+
+/// Extracts the `.desktop` IDs associated with `mime` from a `mimeapps.list` file.
+pub fn parse_mimeapps(content: &str, mime: &str) -> MimeAssociations {
     let mut section = "";
-    let mut preferred = Vec::new();
+    let mut found = MimeAssociations::default();
     let target = mime.to_ascii_lowercase();
 
     for raw_line in content.lines() {
@@ -815,21 +824,57 @@ pub fn parse_mimeapps_order(content: &str, mime: &str) -> Vec<String> {
             section = line;
             continue;
         }
-        if !matches!(section, "[Default Applications]" | "[Added Associations]") {
-            continue;
-        }
+        let list = match section {
+            "[Default Applications]" | "[Added Associations]" => &mut found.preferred,
+            "[Removed Associations]" => &mut found.removed,
+            _ => continue,
+        };
         let Some((k, v)) = line.split_once('=') else {
             continue;
         };
         if k.trim().to_ascii_lowercase() == target {
             for id in v.split(';').map(str::trim).filter(|s| !s.is_empty()) {
-                if !preferred.iter().any(|existing: &String| existing == id) {
-                    preferred.push(id.to_string());
+                if !list.iter().any(|existing| existing == id) {
+                    list.push(id.to_string());
                 }
             }
         }
     }
-    preferred
+    found
+}
+
+/// `home` followed by the folders in the `var` search path (`default` when it is unset or
+/// empty), per the XDG Base Directory spec; relative entries are ignored, as it requires.
+fn xdg_dirs(home: Option<PathBuf>, var: &str, default: &str) -> Vec<PathBuf> {
+    let listed = std::env::var(var)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| default.to_string());
+    home.into_iter()
+        .chain(listed.split(':').map(PathBuf::from))
+        .filter(|dir| dir.is_absolute())
+        .collect()
+}
+
+/// The `.desktop` IDs preferred for `mime`, most preferred first, and those removed from it,
+/// from the `mimeapps.list` files in `files` (highest precedence first). A removal hides the
+/// association in its own file and every file after it.
+fn mime_preferences(files: &[PathBuf], mime: &str) -> (Vec<String>, Vec<String>) {
+    let mut preferred: Vec<String> = Vec::new();
+    let mut removed: Vec<String> = Vec::new();
+    for file in files {
+        let Ok(raw) = std::fs::read_to_string(file) else {
+            continue;
+        };
+        let found = parse_mimeapps(&raw, mime);
+        removed.extend(found.removed);
+        for id in found.preferred {
+            if !removed.contains(&id) && !preferred.contains(&id) {
+                preferred.push(id);
+            }
+        }
+    }
+    (preferred, removed)
 }
 
 /// Lists Linux `.desktop` applications capable of opening `path`, ordered by `mimeapps.list`
@@ -839,29 +884,27 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     let mime_prefix = mime.split('/').next().unwrap_or("");
     let wildcard_mime = format!("{mime_prefix}/*");
 
-    let mut preferred_ids: Vec<String> = Vec::new();
-    if let Some(cfg) = dirs::config_dir()
-        && let Ok(raw) = std::fs::read_to_string(cfg.join("mimeapps.list"))
-    {
-        preferred_ids.extend(parse_mimeapps_order(&raw, mime));
-    }
-    if let Some(data_dir) = dirs::data_dir()
-        && let Ok(raw) = std::fs::read_to_string(data_dir.join("applications/mimeapps.list"))
-    {
-        for id in parse_mimeapps_order(&raw, mime) {
-            if !preferred_ids.contains(&id) {
-                preferred_ids.push(id);
-            }
-        }
-    }
+    // The mimeapps.list lookup order of the MIME Applications Associations spec.
+    let config_dirs = xdg_dirs(dirs::config_dir(), "XDG_CONFIG_DIRS", "/etc/xdg");
+    let data_dirs = xdg_dirs(
+        dirs::data_dir(),
+        "XDG_DATA_DIRS",
+        "/usr/local/share:/usr/share",
+    );
+    let app_dirs: Vec<PathBuf> = data_dirs.iter().map(|d| d.join("applications")).collect();
+    let mimeapps_files: Vec<PathBuf> = config_dirs
+        .iter()
+        .chain(&app_dirs)
+        .map(|dir| dir.join("mimeapps.list"))
+        .collect();
+    let (preferred_ids, removed_ids) = mime_preferences(&mimeapps_files, mime);
 
-    let mut search_dirs: Vec<PathBuf> = Vec::new();
+    // Flatpak's profile script adds its exports to XDG_DATA_DIRS; a session started without
+    // it still finds the installed apps.
+    let mut search_dirs = app_dirs;
     if let Some(data_dir) = dirs::data_dir() {
-        search_dirs.push(data_dir.join("applications"));
         search_dirs.push(data_dir.join("flatpak/exports/share/applications"));
     }
-    search_dirs.push(PathBuf::from("/usr/local/share/applications"));
-    search_dirs.push(PathBuf::from("/usr/share/applications"));
     search_dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
 
     let mut by_id: HashMap<String, DesktopAppEntry> = HashMap::new();
@@ -896,6 +939,9 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     apps.sort_by_cached_key(|app| {
         if let Some(pos) = preferred_ids.iter().position(|id| id == &app.desktop_id) {
             (0u8, pos, app.name.to_ascii_lowercase())
+        } else if removed_ids.contains(&app.desktop_id) {
+            // Removed for this type: listed with all the other apps, not as a handler.
+            (3u8, 0, app.name.to_ascii_lowercase())
         } else if app.mime_types.iter().any(|m| m == mime) {
             (1u8, 0, app.name.to_ascii_lowercase())
         } else if app.mime_types.iter().any(|m| m == &wildcard_mime)
@@ -985,10 +1031,43 @@ MimeType=text/plain;text/x-rust;application/json;
         let expanded = expand_desktop_exec(&app, Path::new("/tmp/hello world.rs"));
         assert_eq!(expanded, vec!["nvim", "/tmp/hello world.rs"]);
 
-        let mimeapps = "[Default Applications]\ntext/plain=code.desktop;nvim.desktop;\n";
+        let mimeapps = concat!(
+            "[Default Applications]\ntext/plain=code.desktop;nvim.desktop;\n",
+            "[Removed Associations]\ntext/plain=gedit.desktop;\n",
+        );
         assert_eq!(
-            parse_mimeapps_order(mimeapps, "text/plain"),
-            vec!["code.desktop", "nvim.desktop"]
+            parse_mimeapps(mimeapps, "text/plain"),
+            MimeAssociations {
+                preferred: vec!["code.desktop".into(), "nvim.desktop".into()],
+                removed: vec!["gedit.desktop".into()],
+            }
+        );
+    }
+
+    #[test]
+    fn a_removal_hides_the_association_in_its_file_and_lower_ones() {
+        let dir = std::env::temp_dir().join(format!("fm-mimeapps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (user, system) = (dir.join("user.list"), dir.join("system.list"));
+        std::fs::write(
+            &user,
+            "[Added Associations]\ntext/plain=kate.desktop;\n\
+             [Removed Associations]\ntext/plain=gedit.desktop;\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &system,
+            "[Default Applications]\ntext/plain=gedit.desktop;nano.desktop;\n",
+        )
+        .unwrap();
+        let found = mime_preferences(&[user, system, dir.join("missing.list")], "text/plain");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            found,
+            (
+                vec!["kate.desktop".to_string(), "nano.desktop".to_string()],
+                vec!["gedit.desktop".to_string()]
+            )
         );
     }
 
