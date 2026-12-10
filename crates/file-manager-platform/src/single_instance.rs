@@ -56,8 +56,8 @@ impl LaunchIntent {
 
 /// Parses process arguments (excluding `argv[0]`) into a `LaunchIntent` and `force_new_window`.
 /// Paths are taken byte for byte, so names that are not UTF-8, or that start or end with a
-/// space or a quote, open as given.
-pub fn parse_cli_args(args: &[OsString]) -> (LaunchIntent, bool) {
+/// space or a quote, open as given. An unknown option is an error; only the first path opens.
+pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String> {
     let mut force_new_window = false;
     let mut select_mode = false;
     let mut picker_mode = false;
@@ -102,13 +102,15 @@ pub fn parse_cli_args(args: &[OsString]) -> (LaunchIntent, bool) {
                     positional = Some(PathBuf::from(next));
                 }
             }
-            _ if !arg.as_encoded_bytes().starts_with(b"-")
-                && !arg.is_empty()
-                && positional.is_none() =>
-            {
-                positional = Some(PathBuf::from(arg));
+            _ if arg.as_encoded_bytes().starts_with(b"-") => {
+                return Err(format!("Unknown option: {}", arg.to_string_lossy()));
             }
-            _ => {}
+            _ if arg.is_empty() => {}
+            _ if positional.is_none() => positional = Some(PathBuf::from(arg)),
+            _ => eprintln!(
+                "Only the first path opens; ignoring {}",
+                Path::new(arg).display()
+            ),
         }
     }
 
@@ -117,14 +119,14 @@ pub fn parse_cli_args(args: &[OsString]) -> (LaunchIntent, bool) {
         if let Some(path) = path {
             set_picker_start(&mut picker_opts, path);
         }
-        return (LaunchIntent::FilePicker(picker_opts), true);
+        return Ok((LaunchIntent::FilePicker(picker_opts), true));
     }
     let intent = match path {
         None => LaunchIntent::OpenDefault,
         Some(path) if select_mode || path.is_file() => LaunchIntent::SelectFile(path),
         Some(path) => LaunchIntent::OpenLocation(path),
     };
-    (intent, force_new_window)
+    Ok((intent, force_new_window))
 }
 
 /// Starts the picker in `path`, or in its folder with its name prefilled when it is a file.
@@ -309,21 +311,33 @@ mod tests {
         list.iter().map(OsString::from).collect()
     }
 
+    fn parse(args: &[OsString]) -> (LaunchIntent, bool) {
+        parse_cli_args(args).expect("valid arguments")
+    }
+
+    #[test]
+    fn an_unknown_option_is_an_error() {
+        assert_eq!(
+            parse_cli_args(&args(&["--file-pikcer", "/tmp"])),
+            Err("Unknown option: --file-pikcer".to_string())
+        );
+    }
+
     #[test]
     fn a_path_argument_is_taken_byte_for_byte() {
         use std::os::unix::ffi::OsStringExt as _;
         let odd = OsString::from_vec(b"/srv/caf\xe9 ".to_vec());
         assert_eq!(
-            parse_cli_args(std::slice::from_ref(&odd)),
+            parse(std::slice::from_ref(&odd)),
             (LaunchIntent::OpenLocation(PathBuf::from(odd)), false)
         );
     }
 
     #[test]
     fn parses_open_select_new_window_and_picker_args() {
-        assert_eq!(parse_cli_args(&[]), (LaunchIntent::OpenDefault, false));
+        assert_eq!(parse(&[]), (LaunchIntent::OpenDefault, false));
         let (LaunchIntent::FilePicker(opts), _) =
-            parse_cli_args(&args(&["--file-picker", "--title", "First", "--title"]))
+            parse(&args(&["--file-picker", "--title", "First", "--title"]))
         else {
             panic!("expected a picker intent");
         };
@@ -336,18 +350,18 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_cli_args(&args(&["--new-window", "/srv/data"])),
+            parse(&args(&["--new-window", "/srv/data"])),
             (LaunchIntent::OpenLocation(PathBuf::from("/srv/data")), true)
         );
         assert_eq!(
-            parse_cli_args(&args(&["--select", "/srv/data/Cargo.toml"])),
+            parse(&args(&["--select", "/srv/data/Cargo.toml"])),
             (
                 LaunchIntent::SelectFile(PathBuf::from("/srv/data/Cargo.toml")),
                 false
             )
         );
         assert_eq!(
-            parse_cli_args(&args(&[
+            parse(&args(&[
                 "--save-picker",
                 "--initial-name",
                 "report.pdf",

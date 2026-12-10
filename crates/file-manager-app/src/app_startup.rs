@@ -30,7 +30,17 @@ pub(crate) fn run() {
     let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let mut standalone = take_standalone_arg(&mut raw_args);
 
-    let (launch_intent, force_new_window) = parse_cli_args(&raw_args);
+    let (launch_intent, force_new_window) = match parse_cli_args(&raw_args) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            eprintln!(
+                "{err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
+                 file-manager --file-picker|--save-picker [--multiple] [--directory] \
+                 [--title T] [--initial-name N] [--output-file F] [PATH]"
+            );
+            std::process::exit(2);
+        }
+    };
     if matches!(launch_intent, LaunchIntent::FilePicker(_)) {
         // File Picker mode runs as an isolated dialog process so portal/CLI callers block
         // until the user selects path(s) or cancels, without touching session state.
