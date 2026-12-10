@@ -163,6 +163,12 @@ impl Workspace {
     }
 
     pub fn apply_bulk_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shown) = self.bulk_rename.as_ref().map(|br| br.preview_rows.clone()) else {
+            return;
+        };
+        // The files may have changed since the preview was made (another program, or a
+        // {date} rule): only the names the user saw are applied.
+        self.recompute_bulk_rename_preview(cx);
         let Some((rows, has_regex_err)) = self
             .bulk_rename
             .as_ref()
@@ -171,6 +177,14 @@ impl Workspace {
             return;
         };
         if has_regex_err {
+            return;
+        }
+        if rows != shown {
+            self.show_toast(
+                "The files changed; check the new preview and rename again.",
+                ToastKind::Error,
+                cx,
+            );
             return;
         }
         match execute_bulk_rename(&rows) {
