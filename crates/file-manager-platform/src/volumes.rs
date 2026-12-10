@@ -292,6 +292,36 @@ mod linux_impl {
         map
     }
 
+    /// `(device, mount point, filesystem type)` of a `/proc/mounts` line, unescaped; `None` for
+    /// a pseudo filesystem, an internal mount point, or a short line.
+    fn parse_mount_line(line: &str) -> Option<(String, String, &str)> {
+        let mut parts = line.split_whitespace();
+        let (dev_raw, mount_raw, fs_type) = (parts.next()?, parts.next()?, parts.next()?);
+        if is_pseudo_fs(fs_type) {
+            return None;
+        }
+        let mount_point = unescape_proc_mount_field(mount_raw);
+        if is_internal_mount_point(&mount_point) {
+            return None;
+        }
+        Some((unescape_proc_mount_field(dev_raw), mount_point, fs_type))
+    }
+
+    /// "Root" for `/`, else the disk label of `device`, else a name made from the mount point.
+    fn volume_label(
+        device: &str,
+        mount_point: &str,
+        by_label: &HashMap<PathBuf, String>,
+    ) -> String {
+        if mount_point == "/" {
+            return "Root".to_string();
+        }
+        std::fs::canonicalize(device)
+            .ok()
+            .and_then(|canon| by_label.get(&canon).cloned())
+            .unwrap_or_else(|| label_for_mount(mount_point))
+    }
+
     pub fn list_volumes() -> Result<Vec<VolumeInfo>, String> {
         let content = std::fs::read_to_string("/proc/mounts")
             .map_err(|e| format!("Cannot list drives: /proc/mounts: {e}"))?;
@@ -301,26 +331,9 @@ mod linux_impl {
         let mut volumes: Vec<VolumeInfo> = Vec::new();
 
         for line in content.lines() {
-            let mut parts = line.split_whitespace();
-            let Some(dev_raw) = parts.next() else {
+            let Some((device, mount_point, fs_type)) = parse_mount_line(line) else {
                 continue;
             };
-            let Some(mount_raw) = parts.next() else {
-                continue;
-            };
-            let Some(fs_type) = parts.next() else {
-                continue;
-            };
-
-            if is_pseudo_fs(fs_type) {
-                continue;
-            }
-
-            let device = unescape_proc_mount_field(dev_raw);
-            let mount_point = unescape_proc_mount_field(mount_raw);
-            if is_internal_mount_point(&mount_point) {
-                continue;
-            }
             // Skip duplicate bind-mounts of the same block device (keep first / root mount).
             if seen_mounts.contains(&mount_point)
                 || (device.starts_with("/dev/") && seen_devices.contains(&device))
@@ -343,24 +356,10 @@ mod linux_impl {
             }
 
             let kind = classify_linux_drive_kind(&device, &mount_point, fs_type);
-            let label = if mount_point == "/" {
-                "Root".to_string()
-            } else {
-                std::fs::canonicalize(&device)
-                    .ok()
-                    .and_then(|canon| by_label.get(&canon).cloned())
-                    .unwrap_or_else(|| label_for_mount(&mount_point))
-            };
-
-            let short_name = if mount_point == "/" {
-                "/".to_string()
-            } else {
-                mount_point.clone()
-            };
-
+            let label = volume_label(&device, &mount_point, &by_label);
             volumes.push(VolumeInfo {
                 root_path,
-                short_name,
+                short_name: mount_point,
                 label,
                 file_system: fs_type.to_ascii_uppercase(),
                 kind,
