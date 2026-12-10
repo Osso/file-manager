@@ -288,26 +288,31 @@ fn relocate(src: &Path, dst: &Path, what: &str) -> Result<(), String> {
     }
     match std::fs::rename(src, dst) {
         Ok(()) => Ok(()),
-        // Across drives: copy, then remove the original only once the copy is whole.
         Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
-            if let Err(err) = copy_tree(src, dst) {
-                if let Err(cleanup) = remove_tree(dst) {
-                    return Err(format!(
-                        "Cannot {what}: {err}; the partial copy \"{}\" could not be removed: {cleanup}",
-                        dst.display()
-                    ));
-                }
-                return Err(format!("Cannot {what}: {err}"));
-            }
-            remove_tree(src).map_err(|e| {
-                format!(
-                    "Cannot {what}: copied, but removing \"{}\" failed: {e}",
-                    src.display()
-                )
-            })
+            move_across_devices(src, dst, what)
         }
         Err(e) => Err(format!("Cannot {what} of \"{}\": {e}", src.display())),
     }
+}
+
+/// Across drives: copies `src` to `dst`, then removes the original only once the copy is
+/// whole; a failed copy is removed again.
+fn move_across_devices(src: &Path, dst: &Path, what: &str) -> Result<(), String> {
+    if let Err(err) = copy_tree(src, dst) {
+        if let Err(cleanup) = remove_tree(dst) {
+            return Err(format!(
+                "Cannot {what}: {err}; the partial copy \"{}\" could not be removed: {cleanup}",
+                dst.display()
+            ));
+        }
+        return Err(format!("Cannot {what}: {err}"));
+    }
+    remove_tree(src).map_err(|e| {
+        format!(
+            "Cannot {what}: copied, but removing \"{}\" failed: {e}",
+            src.display()
+        )
+    })
 }
 
 /// Renames every `(src, dst)` pair through unique temporary siblings, so swapped or chained
