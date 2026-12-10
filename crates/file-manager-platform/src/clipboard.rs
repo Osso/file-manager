@@ -87,25 +87,33 @@ mod linux {
         }
     }
 
+    /// The clipboard formats for `paths`. Plain text, one path per line, is offered only when
+    /// every path is UTF-8 without a line break; otherwise the text would name other files.
     fn encode_formats(
         paths: &[PathBuf],
         is_cut: bool,
-    ) -> Result<[(&'static str, String); 5], String> {
+    ) -> Result<Vec<(&'static str, String)>, String> {
         let uris = paths
             .iter()
             .map(|path| encode_uri(path))
             .collect::<Result<Vec<_>, _>>()?;
         let intent = if is_cut { "cut" } else { "copy" };
         let kde_intent = if is_cut { "1" } else { "0" };
-        let text_paths: Vec<_> = paths.iter().map(|path| path.to_string_lossy()).collect();
-        let text = text_paths.join("\n");
-        Ok([
+        let mut formats = vec![
             (GNOME_FILES, format!("{intent}\n{}", uris.join("\n"))),
             (URI_LIST, format!("{}\r\n", uris.join("\r\n"))),
             (KDE_CUT, kde_intent.to_owned()),
-            (TEXT_UTF8, text.clone()),
-            (TEXT, text),
-        ])
+        ];
+        let text_paths: Option<Vec<&str>> = paths
+            .iter()
+            .map(|path| path.to_str().filter(|text| !text.contains('\n')))
+            .collect();
+        if let Some(text_paths) = text_paths {
+            let text = text_paths.join("\n");
+            formats.push((TEXT_UTF8, text.clone()));
+            formats.push((TEXT, text));
+        }
+        Ok(formats)
     }
 
     fn encode_uri(path: &Path) -> Result<String, String> {
@@ -270,6 +278,18 @@ mod linux {
             );
             assert_eq!(copy[2].1, "0");
             assert!(encode_formats(&[PathBuf::from("relative")], false).is_err());
+            // A name that is not UTF-8, or has a line break, is offered as URIs only.
+            for odd in [
+                PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/\xff.txt".to_vec())),
+                PathBuf::from("/tmp/two\nlines"),
+            ] {
+                let mimes: Vec<_> = encode_formats(&[odd], false)
+                    .unwrap()
+                    .into_iter()
+                    .map(|(mime, _)| mime)
+                    .collect();
+                assert_eq!(mimes, [GNOME_FILES, URI_LIST, KDE_CUT]);
+            }
         }
 
         #[test]
