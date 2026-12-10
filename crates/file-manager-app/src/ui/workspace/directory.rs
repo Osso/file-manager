@@ -34,8 +34,10 @@ impl Workspace {
 
     pub(super) fn reload_pane_by_id(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
         self.entry_double_click.reset();
-        if let Some(prev_cancel) = self.folder_size_cancels.remove(&tab_id) {
-            prev_cancel.store(true, Ordering::Relaxed);
+        for cancels in [&mut self.folder_size_cancels, &mut self.listing_cancels] {
+            if let Some(prev_cancel) = cancels.remove(&tab_id) {
+                prev_cancel.store(true, Ordering::Relaxed);
+            }
         }
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
@@ -59,12 +61,15 @@ impl Workspace {
         pane.loading = true;
         pane.error = None;
         let tx = self.bg_tx.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        if matches!(location, Location::Search { .. }) {
+            self.listing_cancels.insert(tab_id, Arc::clone(&cancel));
+        }
         tokio_runtime().spawn(async move {
             let loc_clone = location.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let (mut entries, note) = match &loc_clone {
                     Location::Search { query, scope } => {
-                        let cancel = AtomicBool::new(false);
                         let outcome = execute_search(query, scope, 1_000, &cancel)?;
                         let note = search_listing_note(&outcome);
                         (outcome.entries, note)

@@ -9,8 +9,7 @@ impl Workspace {
         self.stop_video_playback();
         self.active_modal = None;
         self.modal_subs.clear();
-        self.global_search = None;
-        self.global_search_subs.clear();
+        self.drop_global_search();
         self.bulk_rename = None;
         self.bulk_rename_subs.clear();
 

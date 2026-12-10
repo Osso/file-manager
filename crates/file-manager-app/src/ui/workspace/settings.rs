@@ -63,8 +63,7 @@ impl Workspace {
         self.context_menu = None;
         self.quicklook_open = false;
         self.stop_video_playback();
-        self.global_search = None;
-        self.global_search_subs.clear();
+        self.drop_global_search();
         self.bulk_rename = None;
         self.bulk_rename_subs.clear();
         self.command_palette = None;

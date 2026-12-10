@@ -80,15 +80,14 @@ fn parallel_search(
     let mut seed_dirs: Vec<PathBuf> = Vec::new();
     let rd =
         std::fs::read_dir(&root).map_err(|e| format!("Cannot search {}: {e}", root.display()))?;
-    for item in rd.flatten() {
+    for item in rd {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let path = item.path();
-        if is_linux_virtual_pseudo_dir(&path) {
+        let Some(path) = walker.readable_item_path(item) else {
             continue;
-        }
-        if let Ok(meta) = item.metadata() {
+        };
+        if let Some(meta) = walker.item_metadata(&path) {
             walker.record(&path, &meta);
             if meta.is_dir() && !meta.file_type().is_symlink() {
                 seed_dirs.push(path);
@@ -100,7 +99,11 @@ fn parallel_search(
 
     let total_matches = walker.total_found.load(Ordering::Relaxed);
     let hit_cap_reached = walker.hit_cap_reached.load(Ordering::Relaxed);
-    let mut ranked = walker.matches.into_inner().unwrap_or_default();
+    // A poisoned lock only means a walker thread panicked; the matches it holds are whole.
+    let mut ranked = walker
+        .matches
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     ranked.sort_by(|(ra, a), (rb, b)| {
         ra.cmp(rb)
             .then_with(|| a.name.len().cmp(&b.name.len()))
@@ -147,6 +150,8 @@ impl Walker<'_> {
                 return;
             }
             if depth > 64 {
+                // Not searched, so counted with the folders that could not be read.
+                self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
             let rd = match std::fs::read_dir(&dir) {
@@ -158,21 +163,44 @@ impl Walker<'_> {
                     continue;
                 }
             };
-            for item in rd.flatten() {
+            for item in rd {
                 if self.should_stop() {
                     return;
                 }
-                let path = item.path();
-                if is_linux_virtual_pseudo_dir(&path) {
+                let Some(path) = self.readable_item_path(item) else {
                     continue;
-                }
-                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                };
+                let Some(meta) = self.item_metadata(&path) else {
                     continue;
                 };
                 self.record(&path, &meta);
                 if meta.is_dir() && !meta.file_type().is_symlink() {
                     stack.push((path, depth + 1));
                 }
+            }
+        }
+    }
+
+    /// The path of a listed item, or `None` for a pseudo folder (`/proc`…) or an item that
+    /// could not be read (counted as a folder not fully searched).
+    fn readable_item_path(&self, item: std::io::Result<std::fs::DirEntry>) -> Option<PathBuf> {
+        let Ok(item) = item else {
+            self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+        let path = item.path();
+        (!is_linux_virtual_pseudo_dir(&path)).then_some(path)
+    }
+
+    /// Metadata of `path` (not following links); `None` when it is gone, or when it cannot
+    /// be read, which is counted.
+    fn item_metadata(&self, path: &Path) -> Option<std::fs::Metadata> {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) => Some(meta),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => {
+                self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
+                None
             }
         }
     }
@@ -217,9 +245,11 @@ impl Walker<'_> {
         let rank = query.relevance_rank(&name_lower, is_dir);
         let entry = entry_from_metadata(path, name.into_owned(), meta);
 
-        if let Ok(mut guard) = self.matches.lock()
-            && guard.len() < self.collect_cap
-        {
+        let mut guard = self
+            .matches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.len() < self.collect_cap {
             guard.push((rank, entry));
         }
     }

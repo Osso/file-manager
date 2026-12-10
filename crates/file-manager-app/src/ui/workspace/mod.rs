@@ -497,12 +497,17 @@ pub struct Workspace {
     modal_subs: Vec<Subscription>,
     pub global_search: Option<GlobalSearchState>,
     global_search_subs: Vec<Subscription>,
+    /// Generation of the last search, kept across closes so a reopened search never takes a
+    /// result meant for the one before.
+    global_search_generation: u64,
     pub bulk_rename: Option<BulkRenameState>,
     bulk_rename_subs: Vec<Subscription>,
     pub command_palette: Option<CommandPaletteState>,
     command_palette_subs: Vec<Subscription>,
     folder_size_cache: HashMap<PathBuf, FolderSize>,
     folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
+    /// Stops a search tab's walk once its listing is replaced or the tab closes.
+    listing_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
     /// `preview_stamp` of the previewed item when its preview was loaded.
@@ -615,12 +620,14 @@ impl Workspace {
             modal_subs: Vec::new(),
             global_search: None,
             global_search_subs: Vec::new(),
+            global_search_generation: 0,
             bulk_rename: None,
             bulk_rename_subs: Vec::new(),
             command_palette: None,
             command_palette_subs: Vec::new(),
             folder_size_cache: HashMap::new(),
             folder_size_cancels: HashMap::new(),
+            listing_cancels: HashMap::new(),
             quicklook_open: false,
             preview_location: None,
             preview_stamp: (0, None),

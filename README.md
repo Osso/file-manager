@@ -94,14 +94,14 @@ Other workspace shortcuts:
 | :--- | :--- |
 | `word` | Names that contain `word` |
 | `!word` | Names, and paths below the searched folder, that do not contain `word` |
-| `"two words"` | One term with a space |
+| `"two words"` | One term with a space. Quoted text is always a name, never a filter: `"ext:rs"` finds a file named `ext:rs` |
 | `ext:pdf;docx` / `!ext:pdf` | Files with one of these extensions / everything else, folders included |
-| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024). Folders only with `dir:` |
+| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024). Files only; with `dir:` it is an error |
 | `path:src/ui` / `in:downloads` | Items whose full path contains the text |
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |
 
-`!` negates any term: `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else; `!size:>1mb` keeps files of 1 MB or less (folders only with `dir:`, as for `size:`). A malformed filter (for example `size:big` or `/foo(/`) shows an error instead of an empty result.
+`!` negates any term: `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else; `!size:>1mb` keeps files of 1 MB or less. A malformed filter (for example `size:big` or `/foo(/`), or filters that exclude each other (`dir: file:`), show an error instead of an empty result. Folders deeper than 64 levels, and items that cannot be read, are counted in the "could not be read" note.
 
 ## Favorites
 

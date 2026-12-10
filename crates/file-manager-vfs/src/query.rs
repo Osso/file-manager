@@ -92,8 +92,8 @@ impl ParsedQuery {
             return false;
         }
         if !self.size_filters.is_empty() {
-            // Size filters exclude directories unless `dir:` was explicitly combined.
-            if cand.is_dir && !self.only_dirs {
+            // A size filter keeps files only (`parse_query` rejects it with `dir:`).
+            if cand.is_dir {
                 return false;
             }
             for sf in &self.size_filters {
@@ -172,13 +172,22 @@ impl ParsedQuery {
 pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
     let mut q = ParsedQuery::default();
     for token in tokenize_query(raw) {
-        let (negated, body) = match token.strip_prefix('!') {
-            Some(rest) => (true, rest),
-            None => (false, token.as_str()),
-        };
-        if !body.is_empty() {
-            q.add_term(body, negated)?;
+        if token.body.is_empty() {
+            continue;
         }
+        if token.quoted {
+            // Quoted text is a name to find, never a filter: `"ext:rs"`, `"!draft"`.
+            choose(&mut q.include_terms, &mut q.exclude_terms, token.negated)
+                .push(token.body.to_lowercase());
+        } else {
+            q.add_term(&token.body, token.negated)?;
+        }
+    }
+    if q.only_dirs && q.only_files {
+        return Err("dir: and file: exclude each other: nothing can match".to_string());
+    }
+    if q.only_dirs && !q.size_filters.is_empty() {
+        return Err("size: applies to files only, so it cannot be used with dir:".to_string());
     }
     Ok(q)
 }
@@ -257,25 +266,46 @@ fn parse_regex_literal(body: &str) -> Result<Regex, String> {
         })
 }
 
-fn tokenize_query(raw: &str) -> Vec<String> {
+/// One word of a query.
+#[derive(Debug, Default)]
+struct Token {
+    body: String,
+    /// A `!` before it, outside quotes.
+    negated: bool,
+    /// Part of it was in quotes, so it is a literal name.
+    quoted: bool,
+}
+
+fn tokenize_query(raw: &str) -> Vec<Token> {
     let mut out = Vec::new();
-    let mut cur = String::new();
+    let mut cur = Token::default();
+    let mut started = false;
     let mut in_quotes = false;
 
     for ch in raw.chars() {
         match ch {
             '"' => {
                 in_quotes = !in_quotes;
+                cur.quoted = true;
+                started = true;
             }
             c if c.is_whitespace() && !in_quotes => {
-                if !cur.is_empty() {
+                if started {
                     out.push(std::mem::take(&mut cur));
+                    started = false;
                 }
             }
-            other => cur.push(other),
+            '!' if !in_quotes && !started => {
+                cur.negated = true;
+                started = true;
+            }
+            other => {
+                cur.body.push(other);
+                started = true;
+            }
         }
     }
-    if !cur.is_empty() {
+    if started {
         out.push(cur);
     }
     out
@@ -328,6 +358,27 @@ fn parse_byte_literal(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoted_text_is_a_literal_name() {
+        let q = parse_query("\"ext:rs\" !\"draft copy\" \"!important\"").unwrap();
+        assert_eq!(q.include_terms, ["ext:rs", "!important"]);
+        assert_eq!(q.exclude_terms, ["draft copy"]);
+        assert!(q.include_exts.is_empty());
+        // Unquoted, the same words are still filters.
+        let q = parse_query("ext:rs !draft").unwrap();
+        assert_eq!(q.include_exts, ["rs"]);
+        assert_eq!(q.exclude_terms, ["draft"]);
+    }
+
+    #[test]
+    fn contradictory_type_filters_are_an_error() {
+        assert!(parse_query("dir: file:").is_err());
+        assert!(parse_query("dir: !dir:").is_err());
+        assert!(parse_query("dir: size:>0").is_err());
+        assert!(parse_query("dir: report").is_ok());
+        assert!(parse_query("file: size:>1kb").is_ok());
+    }
 
     #[test]
     fn path_filter_matches_slash_separated_fragments() {

@@ -659,6 +659,7 @@ impl Workspace {
                     gs.elapsed_ms = res.elapsed_ms;
                     gs.truncated = res.truncated;
                     gs.selected_idx = 0;
+                    gs.scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
                 }
                 Err(err) => {
                     gs.results.clear();

@@ -9,6 +9,7 @@ impl Workspace {
         self.stop_video_playback();
         self.active_modal = None;
         self.modal_subs.clear();
+        self.drop_global_search();
         self.bulk_rename = None;
         self.bulk_rename_subs.clear();
         self.command_palette = None;
@@ -61,19 +62,28 @@ impl Workspace {
             unreadable_note: None,
             searching: false,
             selected_idx: 0,
-            generation: 0,
+            generation: self.global_search_generation,
             cancel_flag: Arc::new(AtomicBool::new(false)),
         });
         cx.notify();
     }
 
     pub fn close_global_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(gs) = self.global_search.take() {
-            gs.cancel_flag.store(true, Ordering::Relaxed);
-            self.global_search_subs.clear();
+        if self.drop_global_search() {
             self.focus_handle.focus(window, cx);
             cx.notify();
         }
+    }
+
+    /// Stops the running search and forgets the overlay. Returns whether one was open.
+    pub(super) fn drop_global_search(&mut self) -> bool {
+        let Some(gs) = self.global_search.take() else {
+            return false;
+        };
+        gs.cancel_flag.store(true, Ordering::Relaxed);
+        self.global_search_generation = gs.generation;
+        self.global_search_subs.clear();
+        true
     }
 
     pub fn set_global_search_scope(&mut self, scope: SearchScope, cx: &mut Context<Self>) {
