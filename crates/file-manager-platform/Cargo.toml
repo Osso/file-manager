@@ -8,6 +8,7 @@ description = "Linux desktop integration for File Manager (volumes, clipboard, t
 
 [dependencies]
 dirs.workspace = true
+glob = "0.3.4"
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true

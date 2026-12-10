@@ -1771,6 +1771,7 @@ version = "1.0.0"
 dependencies = [
  "dirs 6.0.0",
  "file-manager-core",
+ "glob",
  "image",
  "libc",
  "md-5",

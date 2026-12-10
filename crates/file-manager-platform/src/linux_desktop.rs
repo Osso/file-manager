@@ -765,49 +765,97 @@ pub fn expand_desktop_exec(app: &DesktopAppEntry, file_path: &Path) -> Vec<OsStr
     expanded
 }
 
-/// Estimates a Freedesktop MIME type for `path` from its file extension or directory status.
-pub fn guess_mime_type_for_path(path: &Path) -> &'static str {
+/// The MIME type shared-mime-info gives `path` by its name, as xdg-open and GIO do: the best
+/// match among the `mime/globs2` patterns of the XDG data folders. A folder is
+/// `inode/directory`; a name no pattern matches is `application/octet-stream`.
+pub fn mime_type_for_path(path: &Path) -> String {
     if path.is_dir() {
-        return "inode/directory";
+        return "inode/directory".to_string();
     }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
         .unwrap_or_default();
-    match ext.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        "bmp" => "image/bmp",
-        "pdf" => "application/pdf",
-        "mp4" | "m4v" => "video/mp4",
-        "mkv" => "video/x-matroska",
-        "webm" => "video/webm",
-        "avi" => "video/x-msvideo",
-        "mov" => "video/quicktime",
-        "mp3" => "audio/mpeg",
-        "flac" => "audio/flac",
-        "ogg" => "audio/ogg",
-        "wav" => "audio/wav",
-        "zip" => "application/zip",
-        "7z" => "application/x-7z-compressed",
-        "tar" => "application/x-tar",
-        "gz" | "tgz" => "application/gzip",
-        "xz" => "application/x-xz",
-        "json" => "application/json",
-        "xml" => "application/xml",
-        "html" | "htm" => "text/html",
-        "css" => "text/css",
-        "md" | "markdown" => "text/markdown",
-        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "cpp" | "h" | "hpp" | "go" | "java"
-        | "sh" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "log" | "txt" | "csv" => {
-            "text/plain"
+    let data_dirs = xdg_dirs(
+        dirs::data_dir(),
+        "XDG_DATA_DIRS",
+        "/usr/local/share:/usr/share",
+    );
+    let globs: Vec<String> = data_dirs
+        .iter()
+        .filter_map(|dir| std::fs::read_to_string(dir.join("mime/globs2")).ok())
+        .collect();
+    let rules = parse_globs2(globs.iter().map(String::as_str));
+    best_glob_match(&rules, &name)
+        .unwrap_or("application/octet-stream")
+        .to_string()
+}
+
+/// One `globs2` line: `weight:type:pattern[:flags]`.
+struct GlobRule<'a> {
+    weight: u32,
+    mime: &'a str,
+    pattern: glob::Pattern,
+    /// Flagged `cs`: the pattern never matches ignoring case.
+    case_sensitive: bool,
+}
+
+/// The rules of `files` in order. A pattern listed again for the same type keeps its first line,
+/// as in xdgmime: update-mime-database repeats each `cs` line without the flag for old readers.
+fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a>> {
+    let mut seen = HashSet::new();
+    let mut rules = Vec::new();
+    for line in files.into_iter().flat_map(str::lines) {
+        let mut fields = line.split(':');
+        // Comment lines (`#`) have no number first.
+        let (Some(Ok(weight)), Some(mime), Some(pattern)) = (
+            fields.next().map(str::parse::<u32>),
+            fields.next(),
+            fields.next(),
+        ) else {
+            continue;
+        };
+        // A pattern the glob syntax rejects cannot match any name.
+        let Ok(compiled) = glob::Pattern::new(pattern) else {
+            continue;
+        };
+        if !seen.insert((mime, pattern)) {
+            continue;
         }
-        _ => "application/octet-stream",
+        let case_sensitive = fields
+            .next()
+            .is_some_and(|flags| flags.split(',').any(|f| f == "cs"));
+        rules.push(GlobRule {
+            weight,
+            mime,
+            pattern: compiled,
+            case_sensitive,
+        });
     }
+    rules
+}
+
+/// The type of the rule that matches `name` with the highest weight, then the longest pattern;
+/// the first such rule on a tie. As in xdgmime, patterns are first compared as written; only
+/// when none matches, those not flagged `cs` are compared ignoring case (so `x.c` is C, not the
+/// C++ `*.C`).
+fn best_glob_match<'a>(rules: &[GlobRule<'a>], name: &str) -> Option<&'a str> {
+    let best_by_case = |case_sensitive: bool| {
+        let options = glob::MatchOptions {
+            case_sensitive,
+            require_literal_separator: false,
+            require_literal_leading_dot: false,
+        };
+        rules
+            .iter()
+            .filter(|rule| case_sensitive || !rule.case_sensitive)
+            .filter(|rule| rule.pattern.matches_with(name, options))
+            // `max_by_key` keeps the last of equals; the reversed scan makes that the first.
+            .rev()
+            .max_by_key(|rule| (rule.weight, rule.pattern.as_str().len()))
+            .map(|rule| rule.mime)
+    };
+    best_by_case(true).or_else(|| best_by_case(false))
 }
 
 /// The `.desktop` IDs one `mimeapps.list` file associates with a MIME type.
@@ -984,7 +1032,8 @@ fn mimeapps_files(
 /// Lists Linux `.desktop` applications capable of opening `path`, ordered by `mimeapps.list`
 /// defaults and MIME matches first. Returns an empty list on non-Linux platforms.
 pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
-    let mime = guess_mime_type_for_path(path);
+    let mime = mime_type_for_path(path);
+    let mime = mime.as_str();
     let mime_prefix = mime.split('/').next().unwrap_or("");
     let wildcard_mime = format!("{mime_prefix}/*");
 
@@ -1042,8 +1091,12 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     let mut apps: Vec<(usize, DesktopAppEntry)> = by_id.into_values().collect();
     apps.sort_by_cached_key(|(level, app)| {
         let lists_type = app.mime_types.iter().any(|m| m == mime);
-        let lists_family = app.mime_types.iter().any(|m| m == &wildcard_mime)
-            || (mime == "text/plain" && app.mime_types.iter().any(|m| m.starts_with("text/")));
+        let lists_family = app.mime_types.iter().any(|m| {
+            *m == wildcard_mime
+                // Every text/* type is a kind of text/plain, so a plain-text editor fits it.
+                || (mime.starts_with("text/") && m == "text/plain")
+                || (mime == "text/plain" && m.starts_with("text/"))
+        });
         let rank = handler_rank(&lists, &app.desktop_id, *level, lists_type, lists_family);
         (rank, app.name.to_ascii_lowercase())
     });
@@ -1364,5 +1417,51 @@ file://otherhost/srv OtherHost
 
         let kde = "[General]\nName=KDE\n[Icons]\nTheme=breeze-dark\n";
         assert_eq!(parse_kde_icon_theme(kde).as_deref(), Some("breeze-dark"));
+    }
+
+    /// Lines as /usr/share/mime/globs2 has them (update-mime-database 2.4).
+    const GLOBS2: &str = "# This file was automatically generated\n\
+        50:text/rust:*.rs\n\
+        50:text/markdown:*.md\n\
+        50:application/gzip:*.gz\n\
+        50:application/vnd.oasis.opendocument.text:*.odt\n\
+        50:application/x-compressed-tar:*.tar.gz\n\
+        50:text/x-c++src:*.C:cs\n\
+        50:text/x-c++src:*.C\n\
+        50:text/x-csrc:*.c:cs\n\
+        50:text/x-csrc:*.c\n\
+        50:application/x-core:core:cs\n\
+        50:application/x-core:core\n\
+        10:application/x-genesis-rom:*.md\n\
+        10:text/x-readme:readme*\n";
+
+    fn glob_type(name: &str) -> Option<&'static str> {
+        best_glob_match(&parse_globs2([GLOBS2]), name)
+    }
+
+    /// Open With looks types up as xdg-open does; a fixed table of 40 extensions made an
+    /// .odt (or any other unlisted type) application/octet-stream, so its defaults were missed.
+    #[test]
+    fn file_names_get_the_shared_mime_info_type() {
+        assert_eq!(
+            glob_type("Report.ODT"),
+            Some("application/vnd.oasis.opendocument.text")
+        );
+        assert_eq!(glob_type("main.rs"), Some("text/rust"));
+        // The higher weight wins over the shorter rule; the longer pattern on equal weight.
+        assert_eq!(glob_type("README.md"), Some("text/markdown"));
+        assert_eq!(glob_type("a.tar.gz"), Some("application/x-compressed-tar"));
+        assert_eq!(glob_type("readme"), Some("text/x-readme"));
+        assert_eq!(glob_type("photo.zzqq"), None);
+    }
+
+    /// A pattern as written goes first, so `x.c` is C and `x.C` C++; a `cs` pattern never
+    /// matches ignoring case, even though the file repeats it without the flag.
+    #[test]
+    fn case_sensitive_patterns_match_only_as_written() {
+        assert_eq!(glob_type("x.c"), Some("text/x-csrc"));
+        assert_eq!(glob_type("x.C"), Some("text/x-c++src"));
+        assert_eq!(glob_type("core"), Some("application/x-core"));
+        assert_eq!(glob_type("CORE"), None);
     }
 }
