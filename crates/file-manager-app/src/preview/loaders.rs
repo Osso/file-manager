@@ -36,15 +36,7 @@ pub fn load_preview_blocking(
 
     // 1. Direct local raster image decoding for crisp full-resolution preview (and animated GIF/WebP).
     if is_raster_extension(&ext) {
-        return match decode_local_image(&path, RASTER_PREVIEW_MAX_DIM) {
-            Ok((image, orig_width, orig_height, frame_count)) => PreviewPayload::Image {
-                image,
-                orig_width,
-                orig_height,
-                frame_count,
-            },
-            Err(reason) => PreviewPayload::Unsupported { reason },
-        };
+        return local_image_payload(&path);
     }
 
     // 1b. PDF page rendering (multi-page capable in QuickLook).
@@ -53,42 +45,9 @@ pub fn load_preview_blocking(
             .unwrap_or_else(|reason| PreviewPayload::Unsupported { reason });
     }
 
-    // 2. Markdown documents rendered via GPUI `TextView::markdown`.
-    if matches!(ext.as_str(), "md" | "markdown")
-        && let Some((text, truncated)) = utf8_prefix(&head, TEXT_PREVIEW_MAX_BYTES)
-    {
-        return PreviewPayload::Markdown {
-            source: text,
-            truncated,
-        };
-    }
-
-    // 3. Text & source code with lightweight, zero-latency syntax highlighting.
-    if is_text_or_code_extension(&ext)
-        && let Some((text, truncated)) = utf8_prefix(&head, TEXT_PREVIEW_MAX_BYTES)
-    {
-        let language = language_label(&ext);
-        return code_payload(
-            language,
-            &text,
-            &ext,
-            CODE_PREVIEW_MAX_LINES,
-            truncated,
-            palette,
-        );
-    }
-
-    // 4. Text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
-    // which every file has.
-    if let Some((text, truncated)) = utf8_prefix(&head, PLAIN_TEXT_MAX_BYTES) {
-        return code_payload(
-            "Plain Text",
-            &text,
-            "",
-            PLAIN_TEXT_MAX_LINES,
-            truncated,
-            palette,
-        );
+    // 2–4. Markdown, then text and source code, then text in a file of any other type.
+    if let Some(payload) = local_text_payload(&head, &ext, palette) {
+        return payload;
     }
 
     // 5. Freedesktop cached thumbnail or themed icon.
@@ -99,6 +58,63 @@ pub fn load_preview_blocking(
     PreviewPayload::Unsupported {
         reason: "Binary file — no inline preview available.".to_string(),
     }
+}
+
+/// The decoded raster image at `path` (all frames of an animated GIF/WebP), at most
+/// `RASTER_PREVIEW_MAX_DIM` on a side.
+fn local_image_payload(path: &Path) -> PreviewPayload {
+    match decode_local_image(path, RASTER_PREVIEW_MAX_DIM) {
+        Ok((image, orig_width, orig_height, frame_count)) => PreviewPayload::Image {
+            image,
+            orig_width,
+            orig_height,
+            frame_count,
+        },
+        Err(reason) => PreviewPayload::Unsupported { reason },
+    }
+}
+
+/// The text preview of a file whose first bytes are `head`: Markdown, highlighted code, or
+/// plain text; `None` when `head` is not UTF-8 text.
+fn local_text_payload(head: &[u8], ext: &str, palette: Palette) -> Option<PreviewPayload> {
+    // 2. Markdown documents rendered via GPUI `TextView::markdown`.
+    if matches!(ext, "md" | "markdown")
+        && let Some((text, truncated)) = utf8_prefix(head, TEXT_PREVIEW_MAX_BYTES)
+    {
+        return Some(PreviewPayload::Markdown {
+            source: text,
+            truncated,
+        });
+    }
+
+    // 3. Text & source code with lightweight, zero-latency syntax highlighting.
+    if is_text_or_code_extension(ext)
+        && let Some((text, truncated)) = utf8_prefix(head, TEXT_PREVIEW_MAX_BYTES)
+    {
+        let language = language_label(ext);
+        return Some(code_payload(
+            language,
+            &text,
+            ext,
+            CODE_PREVIEW_MAX_LINES,
+            truncated,
+            palette,
+        ));
+    }
+
+    // 4. Text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
+    // which every file has.
+    if let Some((text, truncated)) = utf8_prefix(head, PLAIN_TEXT_MAX_BYTES) {
+        return Some(code_payload(
+            "Plain Text",
+            &text,
+            "",
+            PLAIN_TEXT_MAX_LINES,
+            truncated,
+            palette,
+        ));
+    }
+    None
 }
 
 /// The first bytes of `path` for the text previews. Opening a FIFO waits for a writer, and a
