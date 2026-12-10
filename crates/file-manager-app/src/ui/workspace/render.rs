@@ -509,6 +509,8 @@ fn render_toast(
         .absolute()
         .right(px(16.))
         .bottom(if has_transfers { px(16.) } else { px(34.) })
+        // A long message (an error naming paths) wraps instead of running off the window.
+        .max_w(px(560.))
         .px_3()
         .py_2()
         .gap_2()
@@ -531,6 +533,7 @@ fn render_toast(
         )
         .child(
             div()
+                .min_w_0()
                 .text_xs()
                 .text_color(solid(p.text_primary))
                 .child(toast.message),
