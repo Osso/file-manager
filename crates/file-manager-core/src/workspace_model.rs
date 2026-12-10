@@ -8,6 +8,29 @@ use crate::config_toml::GroupBy;
 use crate::entry::{FileEntry, FileKind, SortSpec, ViewMode, match_key};
 use crate::location::Location;
 
+/// Sorts `filtered` (positions in `entries`) into `group_by` groups, keeping the order within a
+/// group, and returns the rows: each group's header, then its entries.
+fn grouped_rows(
+    entries: &[FileEntry],
+    filtered: &mut [usize],
+    group_by: GroupBy,
+) -> Vec<DetailsDisplayRow> {
+    let today = Local::now().date_naive();
+    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, today);
+    filtered.sort_by_key(|&idx| bucket(idx).0);
+    let mut rows = Vec::with_capacity(filtered.len() + 10);
+    let mut start = 0;
+    for group in filtered.chunk_by(|&a, &b| bucket(a).0 == bucket(b).0) {
+        rows.push(DetailsDisplayRow::GroupHeader {
+            label: bucket(group[0]).1,
+            count: group.len(),
+        });
+        rows.extend((start..start + group.len()).map(DetailsDisplayRow::Entry));
+        start += group.len();
+    }
+    rows
+}
+
 /// One virtualized row in the Details view (either a group header or an entry index into `filtered_indices`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailsDisplayRow {
@@ -507,60 +530,30 @@ impl PaneModel {
         }
     }
 
-    fn rebuild_filter_keeping(&mut self, saved: SavedSelection) {
+    /// Positions in `entries` of the items shown: hidden ones only with `show_hidden`, and
+    /// only names containing the quick filter.
+    fn visible_indices(&self) -> Vec<usize> {
         let needle = match_key(self.quick_filter.trim());
-        self.filtered_indices.clear();
-        self.filtered_indices.reserve(self.entries.len());
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| self.show_hidden || !entry.is_hidden())
+            .filter(|(_, entry)| needle.is_empty() || match_key(&entry.name).contains(&needle))
+            .map(|(idx, _)| idx)
+            .collect()
+    }
 
-        for (idx, entry) in self.entries.iter().enumerate() {
-            if !self.show_hidden && entry.is_hidden() {
-                continue;
-            }
-            if !needle.is_empty() && !match_key(&entry.name).contains(&needle) {
-                continue;
-            }
-            self.filtered_indices.push(idx);
-        }
-
-        let today = Local::now().date_naive();
-
-        self.details_rows.clear();
+    fn rebuild_filter_keeping(&mut self, saved: SavedSelection) {
+        self.filtered_indices = self.visible_indices();
         // Columns lists one folder per column, without groups.
         let columns = self.view_mode.for_location(&self.location) == ViewMode::Columns;
-        if self.group_by == GroupBy::None || columns {
-            self.details_rows.reserve(self.filtered_indices.len());
-            for vis_idx in 0..self.filtered_indices.len() {
-                self.details_rows.push(DetailsDisplayRow::Entry(vis_idx));
-            }
+        self.details_rows = if self.group_by == GroupBy::None || columns {
+            (0..self.filtered_indices.len())
+                .map(DetailsDisplayRow::Entry)
+                .collect()
         } else {
-            let group_by = self.group_by;
-            let entries = &self.entries;
-            self.filtered_indices
-                .sort_by_key(|&idx| entry_group_bucket(&entries[idx], group_by, today).0);
-
-            self.details_rows.reserve(self.filtered_indices.len() + 10);
-            let mut i = 0;
-            while i < self.filtered_indices.len() {
-                let (bucket, label) =
-                    entry_group_bucket(&self.entries[self.filtered_indices[i]], group_by, today);
-                let start = i;
-                while i < self.filtered_indices.len()
-                    && entry_group_bucket(&self.entries[self.filtered_indices[i]], group_by, today)
-                        .0
-                        == bucket
-                {
-                    i += 1;
-                }
-                self.details_rows.push(DetailsDisplayRow::GroupHeader {
-                    label,
-                    count: i - start,
-                });
-                for vis_idx in start..i {
-                    self.details_rows.push(DetailsDisplayRow::Entry(vis_idx));
-                }
-            }
-        }
-
+            grouped_rows(&self.entries, &mut self.filtered_indices, self.group_by)
+        };
         self.restore_selection(saved);
         self.select_first_column_entry();
         self.recompute_selection_bytes();
