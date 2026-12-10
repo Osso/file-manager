@@ -82,8 +82,7 @@ impl DiskAnalyzerState {
                     let val = state.read(cx).value().to_string();
                     if this.disk_analyzer.filter_query != val {
                         this.disk_analyzer.filter_query = val;
-                        let show_hidden = this.settings.show_hidden_files;
-                        this.disk_analyzer.rebuild_views(show_hidden);
+                        this.rebuild_disk_views();
                         cx.notify();
                     }
                 }

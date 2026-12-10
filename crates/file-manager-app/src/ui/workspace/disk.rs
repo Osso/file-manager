@@ -122,8 +122,7 @@ impl Workspace {
             self.disk_analyzer.sort.column = col;
             self.disk_analyzer.sort.descending = col != DiskSortColumn::Name;
         }
-        let show_hidden = self.settings.show_hidden_files;
-        self.disk_analyzer.rebuild_views(show_hidden);
+        self.rebuild_disk_views();
         cx.notify();
     }
 
@@ -134,8 +133,7 @@ impl Workspace {
 
     pub fn toggle_disk_denied_only(&mut self, cx: &mut Context<Self>) {
         self.disk_analyzer.denied_only = !self.disk_analyzer.denied_only;
-        let show_hidden = self.settings.show_hidden_files;
-        self.disk_analyzer.rebuild_views(show_hidden);
+        self.rebuild_disk_views();
         cx.notify();
     }
 
@@ -149,17 +147,21 @@ impl Workspace {
         if switch_to_files {
             self.disk_analyzer.active_tab = DiskAnalyzerTab::TopFiles;
         }
-        let show_hidden = self.settings.show_hidden_files;
-        self.disk_analyzer.rebuild_views(show_hidden);
+        self.rebuild_disk_views();
         cx.notify();
+    }
+
+    /// Rebuilds the disk analyzer's lists, with hidden items as the settings say.
+    pub(crate) fn rebuild_disk_views(&mut self) {
+        self.disk_analyzer
+            .rebuild_views(self.settings.show_hidden_files);
     }
 
     pub fn clear_disk_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disk_analyzer.filter_query.clear();
         let input = self.disk_analyzer.filter_input.clone();
         input.update(cx, |s, cx| s.set_value("", window, cx));
-        let show_hidden = self.settings.show_hidden_files;
-        self.disk_analyzer.rebuild_views(show_hidden);
+        self.rebuild_disk_views();
         cx.notify();
     }
 
@@ -167,8 +169,7 @@ impl Workspace {
         if !self.disk_analyzer.expanded.remove(&id) {
             self.disk_analyzer.expanded.insert(id);
         }
-        let show_hidden = self.settings.show_hidden_files;
-        self.disk_analyzer.rebuild_views(show_hidden);
+        self.rebuild_disk_views();
         cx.notify();
     }
 
@@ -177,8 +178,7 @@ impl Workspace {
         self.disk_analyzer.confirm_trash = None;
         if reveal_in_tree {
             self.disk_analyzer.expand_ancestors_of(id);
-            let show_hidden = self.settings.show_hidden_files;
-            self.disk_analyzer.rebuild_views(show_hidden);
+            self.rebuild_disk_views();
             if let Some(pos) = self
                 .disk_analyzer
                 .visible_rows
@@ -504,8 +504,7 @@ impl Workspace {
                 self.disk_analyzer.treemap_hovered = None;
                 self.disk_analyzer.list_hovered = None;
                 self.disk_analyzer.confirm_trash = None;
-                let show_hidden = self.settings.show_hidden_files;
-                self.disk_analyzer.rebuild_views(show_hidden);
+                self.rebuild_disk_views();
                 cx.notify();
             }
             DiskScanEvent::Cancelled => {
@@ -548,8 +547,7 @@ impl Workspace {
             Ok(()) => {
                 self.disk_analyzer
                     .forget_removed_node(tree_version, node_id);
-                let show_hidden = self.settings.show_hidden_files;
-                self.disk_analyzer.rebuild_views(show_hidden);
+                self.rebuild_disk_views();
                 if let Some(parent) = path.parent() {
                     self.refresh_panes_showing(parent, cx);
                 }
