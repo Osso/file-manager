@@ -875,9 +875,11 @@ struct Extraction<'a, 'r> {
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
     /// Where this extraction wrote each file and link, by the path the entry asked for (they
-    /// differ after "keep both"). A path the archive holds twice (a tar with an appended newer
-    /// copy) replaces its own earlier copy without asking, and a hard link links to it.
-    written_here: HashMap<PathBuf, PathBuf>,
+    /// differ after "keep both") and its archive path. A path the archive holds twice (a tar
+    /// with an appended newer copy) replaces its own earlier copy without asking, and a hard
+    /// link links to it; another entry that asks for the same path (`a/x.txt` and `b/x.txt`
+    /// extracted as a selection) is a clash.
+    written_here: HashMap<(PathBuf, String), PathBuf>,
 }
 
 /// What an extraction wrote and what it left out.
@@ -944,7 +946,8 @@ impl Extraction<'_, '_> {
         };
         self.place_content(content, reader, &chosen, rel_out)?;
         self.summary.written += 1;
-        self.written_here.insert(target, chosen);
+        self.written_here
+            .insert((target, entry.inner_path.clone()), chosen);
         Ok(())
     }
 
@@ -969,7 +972,8 @@ impl Extraction<'_, '_> {
         entry: &ArchiveRawEntry,
         exists: bool,
     ) -> Result<Option<PathBuf>, String> {
-        if let Some(earlier) = self.written_here.get(planned) {
+        let key = (planned.to_path_buf(), entry.inner_path.clone());
+        if let Some(earlier) = self.written_here.get(&key) {
             return Ok(Some(earlier.clone()));
         }
         if !exists {
@@ -1022,7 +1026,9 @@ impl Extraction<'_, '_> {
         Ok(())
     }
 
-    /// Where the earlier entry `original` (a tar hard link's target) was extracted.
+    /// Where the earlier entry `original` (a tar hard link's target) was extracted. An original
+    /// this extraction did not write (left out of the selection, skipped on a clash, or later
+    /// in the archive) is an error: linking to whatever is at its path would be another file.
     fn hard_link_original(&self, original: &Path, rel_out: &Path) -> Result<PathBuf, String> {
         let name = normalize_archive_inner(&original.to_string_lossy());
         let original_rel = match_extract_relative(&name, self.filters).ok_or_else(|| {
@@ -1033,12 +1039,15 @@ impl Extraction<'_, '_> {
         })?;
         let original_rel = real_name_path(original.as_os_str().as_bytes(), &original_rel);
         let original_path = safe_join(self.dest_dir, &original_rel)?;
-        self.refuse_linked_folders(&original_path, &original_rel)?;
-        Ok(self
-            .written_here
-            .get(&original_path)
+        self.written_here
+            .get(&(original_path, name.clone()))
             .cloned()
-            .unwrap_or(original_path))
+            .ok_or_else(|| {
+                format!(
+                    "\"{}\" links to \"{name}\", which was not extracted.",
+                    rel_out.display()
+                )
+            })
     }
 
     /// The first path between `dest_dir` and `target` that should be a folder but is a file.
@@ -1671,6 +1680,84 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// `a/x.txt` and `b/x.txt` extracted as a selection both ask for `x.txt`: the second is a
+    /// clash to resolve, not a silent replacement of the first.
+    #[test]
+    fn two_selected_entries_with_one_name_ask_before_the_second_is_written() {
+        let root = std::env::temp_dir().join(format!("file_manager_leaf_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let zip_path = root.join("two.zip");
+        {
+            let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+            for (name, text) in [("a/x.txt", "FROM-A"), ("b/x.txt", "FROM-B")] {
+                zip.start_file(name, SimpleFileOptions::default()).unwrap();
+                zip.write_all(text.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        let out = root.join("out");
+        let mut asked = Vec::new();
+        let mut keep_both = |clash: &ExtractClash<'_>| {
+            asked.push(clash.target.to_path_buf());
+            Ok(Some(clash.target.with_file_name("x (2).txt")))
+        };
+        let selection = ["a/x.txt".to_string(), "b/x.txt".to_string()];
+        extract_archive_entries(&zip_path, &selection, &out, &mut keep_both).unwrap();
+        let texts = (
+            std::fs::read_to_string(out.join("x.txt")).unwrap(),
+            std::fs::read_to_string(out.join("x (2).txt")).unwrap(),
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(asked, [out.join("x.txt")]);
+        assert_eq!(texts, ("FROM-A".to_string(), "FROM-B".to_string()));
+    }
+
+    /// A hard link whose original was skipped on a clash, or comes later in the archive, is not
+    /// linked to the file already at that path: the extraction stops and names it.
+    #[test]
+    fn a_hard_link_to_an_original_not_written_here_is_an_error() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_hard_skip_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let out = root.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("target.txt"), "PREEXISTING").unwrap();
+        let tar_of = |link_first: bool| {
+            let mut builder = tar::Builder::new(Vec::new());
+            let add_target = |builder: &mut tar::Builder<Vec<u8>>| {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(4);
+                header.set_cksum();
+                builder
+                    .append_data(&mut header, "target.txt", &b"ARCH"[..])
+                    .unwrap();
+            };
+            if !link_first {
+                add_target(&mut builder);
+            }
+            tar_link(&mut builder, tar::EntryType::Link, "link.txt", "target.txt");
+            if link_first {
+                add_target(&mut builder);
+            }
+            builder.into_inner().unwrap()
+        };
+        let tar_path = root.join("h.tar");
+        std::fs::write(&tar_path, tar_of(false)).unwrap();
+        let mut skip = |_: &ExtractClash<'_>| Ok(None);
+        let skipped = extract_archive_entries(&tar_path, &[], &out, &mut skip).unwrap_err();
+        let link_made = out.join("link.txt").exists();
+
+        let fresh = root.join("fresh");
+        std::fs::write(&tar_path, tar_of(true)).unwrap();
+        let later = extract_archive_entries(&tar_path, &[], &fresh, &mut no_clash).unwrap_err();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert!(skipped.contains("which was not extracted"), "{skipped}");
+        assert!(!link_made);
+        assert!(later.contains("which was not extracted"), "{later}");
+    }
+
     #[test]
     fn tar_and_zip_links_are_extracted_as_links() {
         let root = std::env::temp_dir().join(format!("file_manager_links_{}", std::process::id()));
@@ -1763,7 +1850,8 @@ mod tests {
         assert!(err.contains("through the link"), "{err}");
         assert!(!outside.join("pwn.txt").exists());
 
-        // A hard link may not reach its original through a linked folder either.
+        // A hard link may not reach its original through a linked folder either: it only links
+        // to what this extraction wrote.
         std::fs::write(outside.join("secret.txt"), b"secret").unwrap();
         let mut builder = tar::Builder::new(Vec::new());
         tar_link(
@@ -1782,7 +1870,7 @@ mod tests {
         std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
         let out = root.join("hard_out");
         let err = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap_err();
-        assert!(err.contains("through the link"), "{err}");
+        assert!(err.contains("which was not extracted"), "{err}");
         assert!(!out.join("copy.txt").exists());
 
         // A file replacing an existing link replaces the link, not the file it points to.
