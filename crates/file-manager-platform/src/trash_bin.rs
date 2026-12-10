@@ -162,22 +162,30 @@ pub struct EmptyTrashProgress {
 /// `.trashinfo`, data without one), so nothing hidden stays behind.
 /// Returns the number of trashed items removed.
 pub fn empty_trash(on_progress: impl FnMut(EmptyTrashProgress)) -> Result<usize, String> {
-    let items = trash::os_limited::list().map_err(|e| format!("Failed reading Trash: {e}"))?;
-    // Freedesktop Trash: the id is `<trash>/info/<name>.trashinfo`, the data is
-    // `<trash>/files/<name>`.
-    let mut trash_dirs: Vec<PathBuf> = home_trash_info_dir()
-        .and_then(|info| Some(info.parent()?.to_path_buf()))
-        .into_iter()
-        .collect();
-    for item in &items {
-        if let Some(dir) = Path::new(&item.id).parent().and_then(Path::parent)
-            && !trash_dirs.iter().any(|known| known == dir)
-        {
-            trash_dirs.push(dir.to_path_buf());
-        }
-    }
+    empty_trash_folders(&trash_folders()?, on_progress)
+}
+
+/// Every Trash folder: the home Trash and those on other mounts, also one that holds only
+/// items the listing skips. None when there is no Trash folder at all.
+fn trash_folders() -> Result<Vec<PathBuf>, String> {
+    let mut dirs: Vec<PathBuf> = match trash::os_limited::trash_folders() {
+        Ok(dirs) => dirs.into_iter().collect(),
+        // It fails when it finds no Trash folder; a failure to read the mounts fails the
+        // listing too.
+        Err(_) if trash::os_limited::list().is_ok() => Vec::new(),
+        Err(e) => return Err(format!("Failed reading Trash: {e}")),
+    };
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// Empties the Freedesktop Trash folders `dirs` (each with `files/` and `info/`).
+fn empty_trash_folders(
+    dirs: &[PathBuf],
+    on_progress: impl FnMut(EmptyTrashProgress),
+) -> Result<usize, String> {
     let mut pairs = Vec::new();
-    for dir in &trash_dirs {
+    for dir in dirs {
         pairs.extend(trash_dir_pairs(dir)?);
     }
     let failures = remove_trees_counted(&pairs, on_progress);
@@ -288,6 +296,39 @@ fn remove_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every entry of every Trash folder goes, also the ones the listing skips, and a folder
+    /// that holds only such entries (a Trash on another mount with nothing listed).
+    #[test]
+    fn emptying_trash_folders_removes_items_the_listing_skips() {
+        let root = std::env::temp_dir().join(format!("fm-trash-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, mounted) = (root.join("home-Trash"), root.join(".Trash-1000"));
+        let (files, info) = (home.join("files"), home.join("info"));
+        std::fs::create_dir_all(files.join("folder/sub")).unwrap();
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::create_dir_all(mounted.join("files")).unwrap();
+        let valid = |name: &str| {
+            format!("[Trash Info]\nPath=/tmp/{name}\nDeletionDate=2026-01-01T10:00:00\n")
+        };
+        std::fs::write(files.join("ok.txt"), "x").unwrap();
+        std::fs::write(info.join("ok.txt.trashinfo"), valid("ok.txt")).unwrap();
+        std::fs::write(files.join("folder/sub/f.txt"), "x").unwrap();
+        std::fs::write(info.join("folder.trashinfo"), valid("folder")).unwrap();
+        std::fs::write(files.join("bad-header.txt"), "x").unwrap();
+        std::fs::write(info.join("bad-header.txt.trashinfo"), "not an info file").unwrap();
+        std::fs::write(files.join("no-info.txt"), "x").unwrap();
+        std::fs::write(info.join("no-data.txt.trashinfo"), valid("no-data.txt")).unwrap();
+        std::fs::write(mounted.join("files/orphan.txt"), "x").unwrap();
+
+        let emptied = empty_trash_folders(&[home, mounted.clone()], |_| {});
+        let left = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
+        let left_over = (left(&files), left(&info), left(&mounted.join("files")));
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(emptied, Ok(6));
+        assert_eq!(left_over, (0, 0, 0));
+    }
 
     #[test]
     fn emptying_reports_every_deleted_entry_and_removes_info_files() {
