@@ -85,8 +85,6 @@ fn render_compact_rows(
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
-    let p = ws.palette();
-    let unit = ws.settings.size_unit;
     let compact_row_h = ws.compact_row_height();
     let narrow = ws.active_tab().is_some_and(|tab| {
         let pane = &tab.model.pane;
@@ -96,73 +94,88 @@ fn render_compact_rows(
     range
         .filter_map(|display_idx| {
             let model = &ws.active_tab()?.model.pane;
-            let vis_idx = match *model.details_rows.get(display_idx)? {
+            match *model.details_rows.get(display_idx)? {
                 DetailsDisplayRow::GroupHeader { label, count } => {
-                    return Some(render_group_header(ws, label, count, compact_row_h));
+                    Some(render_group_header(ws, label, count, compact_row_h))
                 }
-                DetailsDisplayRow::Entry(vis_idx) => vis_idx,
-            };
-            let entry = model.visible_entry(vis_idx)?.clone();
-            let selected = model.selection.contains(vis_idx);
-            let is_cursor = model.selection.cursor == Some(vis_idx);
-            let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
-            let size: SharedString = format_entry_size(&entry, unit).unwrap_or_default().into();
-            let drop_dir = entry
-                .location
-                .as_local_path()
-                .filter(|_| entry.is_dir())
-                .map(|path| path.to_path_buf());
-
-            let row = h_flex()
-                .id(("cmp-row", vis_idx))
-                .w_full()
-                .h_full()
-                .px_2p5()
-                .gap_2()
-                .items_center()
-                .rounded(cx.theme().radius)
-                .cursor_pointer()
-                .bg(if selected {
-                    soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-                } else {
-                    p.row_even_bg()
-                })
-                .when(is_cursor && !selected, |el| {
-                    el.border_1().border_color(solid(p.accent_primary))
-                })
-                .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-                .map(|el| entry_drag_source(el, ws, &entry, p))
-                .when_some(drop_dir, |el, dir| {
-                    folder_drop_target(
-                        el,
-                        dir,
-                        move |style| style.bg(soft_tint(p.accent_primary, 0.22)),
-                        cx,
-                    )
-                })
-                .map(|el| entry_click_handlers(el, vis_idx, cx))
-                .child(render_compact_entry_name(ws, &entry, sys_icon))
-                .when(!narrow, |el| {
-                    el.child(
-                        div()
-                            .text_size(ws.ui_px(13.))
-                            .text_color(solid(p.text_muted))
-                            .child(size),
-                    )
-                });
-
-            Some(
-                div()
-                    .w_full()
-                    .h(px(compact_row_h))
-                    .pl(px(6.))
-                    .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
-                    .bg(p.row_outer_bg())
-                    .child(row)
-                    .into_any_element(),
-            )
+                DetailsDisplayRow::Entry(vis_idx) => {
+                    render_compact_entry_row(ws, vis_idx, narrow, compact_row_h, cx)
+                }
+            }
         })
         .collect()
+}
+
+/// The row of visible entry `vis_idx`; in the Columns view (`narrow`) it has no size.
+fn render_compact_entry_row(
+    ws: &mut Workspace,
+    vis_idx: usize,
+    narrow: bool,
+    compact_row_h: f32,
+    cx: &mut Context<Workspace>,
+) -> Option<gpui_kit::AnyElement> {
+    let p = ws.palette();
+    let unit = ws.settings.size_unit;
+    let model = &ws.active_tab()?.model.pane;
+    let entry = model.visible_entry(vis_idx)?.clone();
+    let selected = model.selection.contains(vis_idx);
+    let is_cursor = model.selection.cursor == Some(vis_idx);
+    let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
+    let size: SharedString = format_entry_size(&entry, unit).unwrap_or_default().into();
+    let drop_dir = entry
+        .location
+        .as_local_path()
+        .filter(|_| entry.is_dir())
+        .map(|path| path.to_path_buf());
+
+    let row = h_flex()
+        .id(("cmp-row", vis_idx))
+        .w_full()
+        .h_full()
+        .px_2p5()
+        .gap_2()
+        .items_center()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .bg(if selected {
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+        } else {
+            p.row_even_bg()
+        })
+        .when(is_cursor && !selected, |el| {
+            el.border_1().border_color(solid(p.accent_primary))
+        })
+        .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
+        .map(|el| entry_drag_source(el, ws, &entry, p))
+        .when_some(drop_dir, |el, dir| {
+            folder_drop_target(
+                el,
+                dir,
+                move |style| style.bg(soft_tint(p.accent_primary, 0.22)),
+                cx,
+            )
+        })
+        .map(|el| entry_click_handlers(el, vis_idx, cx))
+        .child(render_compact_entry_name(ws, &entry, sys_icon))
+        .when(!narrow, |el| {
+            el.child(
+                div()
+                    .text_size(ws.ui_px(13.))
+                    .text_color(solid(p.text_muted))
+                    .child(size),
+            )
+        });
+
+    Some(
+        div()
+            .w_full()
+            .h(px(compact_row_h))
+            .pl(px(6.))
+            .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
+            .bg(p.row_outer_bg())
+            .child(row)
+            .into_any_element(),
+    )
 }
 
 pub(in crate::ui) fn render_compact_entry_name(
