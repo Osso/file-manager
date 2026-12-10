@@ -84,6 +84,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
+- [ ] QuickLook: a zoomed PDF page and a long text, code or Markdown preview scroll with the mouse only (↑/↓ change the file, PageUp/PageDown turn PDF pages); which keys should scroll was asked 2026-12-10
 
 
 - [x] Empty Trash deletes everything with no question: kept, the Trash view asks no confirmations (user decision 2026-12-10)
