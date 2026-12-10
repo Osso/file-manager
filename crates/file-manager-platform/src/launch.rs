@@ -322,20 +322,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("argv");
-        let editor = dir.join("fake-editor");
-        std::fs::write(
-            &editor,
-            format!(
-                "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}.tmp' && mv '{0}.tmp' '{0}'\n",
-                log.display()
-            ),
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // An inline `sh -c` script, not a script file: a file just written can still be open
+        // for writing in a process another test thread forks, and exec then fails (ETXTBSY).
+        let editor = format!(
+            "sh -c 'printf \"%s\\n\" \"$@\" > \"{0}.tmp\" && mv \"{0}.tmp\" \"{0}\"' fake-editor",
+            log.display()
+        );
 
         let file = dir.join("my file.txt");
-        open_in_editor(&file, &format!("{} --new-window", editor.display())).unwrap();
+        open_in_editor(&file, &format!("{editor} --new-window")).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !log.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -350,21 +345,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fm-term-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let fake_terminal = dir.join("fake-term");
         let log = dir.join("argv.txt");
-        std::fs::write(
-            &fake_terminal,
-            format!(
-                "#!/bin/sh\n{{ pwd; printf '%s\\n' \"$@\"; }} > '{0}.tmp' && mv '{0}.tmp' '{0}'\n",
-                log.display()
-            ),
-        )
-        .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Inline, like the fake editor above (a script file can fail with ETXTBSY).
+        let fake_terminal = format!(
+            "sh -c '{{ pwd; printf \"%s\\n\" \"$@\"; }} > \"{0}.tmp\" && mv \"{0}.tmp\" \"{0}\"' fake-term",
+            log.display()
+        );
 
         let command = [OsString::from("vim"), OsString::from("notes.txt")];
-        spawn_in_terminal(fake_terminal.to_str().unwrap(), &command, |cmd| {
+        spawn_in_terminal(&fake_terminal, &command, |cmd| {
             cmd.current_dir(&dir);
         })
         .unwrap();
