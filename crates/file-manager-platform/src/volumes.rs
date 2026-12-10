@@ -408,10 +408,12 @@ impl LockedLuksVolume {
 pub fn parse_lsblk_locked_luks_json(json: &str) -> Result<Vec<LockedLuksVolume>, String> {
     let root = serde_json::from_str::<serde_json::Value>(json)
         .map_err(|e| format!("Cannot list encrypted drives: lsblk output: {e}"))?;
+    let devs = root
+        .get("blockdevices")
+        .and_then(|v| v.as_array())
+        .ok_or("Cannot list encrypted drives: lsblk output has no blockdevices list")?;
     let mut out = Vec::new();
-    if let Some(devs) = root.get("blockdevices").and_then(|v| v.as_array()) {
-        collect_locked_luks_nodes(devs, &mut out);
-    }
+    collect_locked_luks_nodes(devs, &mut out);
     Ok(out)
 }
 
@@ -687,6 +689,8 @@ mod tests {
         }"#;
         let locked = parse_lsblk_locked_luks_json(json).unwrap();
         assert!(parse_lsblk_locked_luks_json("not json").is_err());
+        // JSON without the device list is an error, not "no encrypted drives".
+        assert!(parse_lsblk_locked_luks_json("{}").is_err());
         assert_eq!(locked.len(), 1);
         assert_eq!(locked[0].device, "/dev/sdb1");
         assert_eq!(locked[0].label, "Vault");
