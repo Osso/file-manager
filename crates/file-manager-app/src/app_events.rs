@@ -51,23 +51,17 @@ impl AppEventContext {
                 );
             }
             AppEvent::Command(AppCommand::SettingsSaved(settings)) => {
-                for (handle, ws) in self.window_workspaces() {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        ws.update(cx, |ws, cx| {
-                            if ws.settings != *settings {
-                                ws.adopt_settings((*settings).clone(), window, cx);
-                            }
-                        });
-                    });
-                }
+                self.update_each_workspace(cx, |ws, window, cx| {
+                    if ws.settings != *settings {
+                        ws.adopt_settings((*settings).clone(), window, cx);
+                    }
+                });
             }
             AppEvent::Command(AppCommand::ForceQuit) => {
                 // Every open window comes back at the next start.
-                for (handle, ws) in self.window_workspaces() {
-                    let _ = handle.update(cx, |_, window, cx| {
-                        ws.update(cx, |ws, cx| ws.save_session(Some(window), cx));
-                    });
-                }
+                self.update_each_workspace(cx, |ws, window, cx| {
+                    ws.save_session(Some(window), cx);
+                });
                 cx.quit();
             }
             AppEvent::ExternalIntent(intent) => {
@@ -115,21 +109,15 @@ impl AppEventContext {
             );
             theme::apply_theme(p, &loaded.settings, cx);
         }
-        let targets = self.window_workspaces();
-        for (handle, ws) in targets {
-            let loaded_clone = loaded.clone();
-            let _ = handle.update(cx, |_, window, cx| {
-                if !is_config_syntax_err {
-                    window.set_rem_size(px(theme::effective_rem_size(&loaded_clone.settings)));
-                }
-                ws.update(cx, |ws, cx| {
-                    ws.apply_reloaded_config(loaded_clone, window, cx);
-                    if let Some(err) = watch_error.clone() {
-                        ws.show_error_toast(err, cx);
-                    }
-                });
-            });
-        }
+        self.update_each_workspace(cx, |ws, window, cx| {
+            if !is_config_syntax_err {
+                window.set_rem_size(px(theme::effective_rem_size(&loaded.settings)));
+            }
+            ws.apply_reloaded_config(loaded.clone(), window, cx);
+            if let Some(err) = watch_error.clone() {
+                ws.show_error_toast(err, cx);
+            }
+        });
     }
 
     /// Watches the folder of a `theme_file` kept outside the folders already watched, and stops
@@ -206,10 +194,8 @@ impl AppEventContext {
             .last()
             .map(|w| (w.handle, w.workspace.clone()));
         if let Some((handle, ws)) = target {
-            let _ = handle.update(cx, |_, window, cx| {
-                ws.update(cx, |ws, cx| {
-                    ws.handle_external_intent(intent, window, cx);
-                });
+            update_workspace(handle, &ws, cx, |ws, window, cx| {
+                ws.handle_external_intent(intent, window, cx);
             });
         } else {
             let loaded = AppSettings::load_with_diagnostics();
@@ -226,6 +212,17 @@ impl AppEventContext {
         }
     }
 
+    /// Runs `f` on the workspace of every open window.
+    fn update_each_workspace(
+        &self,
+        cx: &mut App,
+        mut f: impl FnMut(&mut Workspace, &mut Window, &mut Context<Workspace>),
+    ) {
+        for (handle, ws) in self.window_workspaces() {
+            update_workspace(handle, &ws, cx, &mut f);
+        }
+    }
+
     fn window_workspaces(&self) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
         self.windows
             .borrow()
@@ -233,4 +230,17 @@ impl AppEventContext {
             .map(|w| (w.handle, w.workspace.clone()))
             .collect()
     }
+}
+
+/// Runs `f` on workspace `ws` of window `handle`. `dispatch` drops closed windows first, so the
+/// update fails only for a window that closed since, which has nothing left to update.
+fn update_workspace(
+    handle: AnyWindowHandle,
+    ws: &Entity<Workspace>,
+    cx: &mut App,
+    f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>),
+) {
+    let _closed = handle.update(cx, |_, window, cx| {
+        ws.update(cx, |ws, cx| f(ws, window, cx))
+    });
 }
