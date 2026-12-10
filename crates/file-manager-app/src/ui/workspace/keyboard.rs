@@ -37,11 +37,14 @@ impl Workspace {
     }
 
     /// An open modal without a text field holds the focus (see `render`); the text prompt
-    /// keeps it in its field.
+    /// keeps it in its field, and a transfer conflict prompt over the modal takes it while it
+    /// shows (its keys go through the list's focus).
     pub(super) fn modal_takes_focus(&self) -> bool {
-        self.active_modal
-            .as_ref()
-            .is_some_and(|modal| !matches!(modal, ActiveModal::TextPrompt { .. }))
+        self.conflict_queue.is_empty()
+            && self
+                .active_modal
+                .as_ref()
+                .is_some_and(|modal| !matches!(modal, ActiveModal::TextPrompt { .. }))
     }
 
     pub(crate) fn modal_focus(&self) -> &FocusHandle {

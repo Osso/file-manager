@@ -632,11 +632,7 @@ impl Workspace {
         cx.spawn_in(window, async move |weak, cx| {
             smol_sleep(Duration::from_secs(3)).await;
             let _ = weak.update_in(cx, |this, _window, cx| {
-                let before = this.transfers.len();
-                this.transfers.retain(|j| j.snapshot.job_id != job_id);
-                if this.transfers.len() != before {
-                    cx.notify();
-                }
+                this.drop_transfers(|j| j.snapshot.job_id != job_id, cx);
             });
         })
         .detach();

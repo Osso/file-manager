@@ -68,12 +68,16 @@ impl Workspace {
     }
 
     pub fn is_modal_blocking(&self) -> bool {
+        self.overlay_open() || self.transfer_cursor().is_some()
+    }
+
+    /// A dialog, menu, search, palette, bulk rename or conflict prompt is open.
+    pub(super) fn overlay_open(&self) -> bool {
         self.active_modal.is_some()
             || self.context_menu.is_some()
             || self.global_search.is_some()
             || self.bulk_rename.is_some()
             || self.command_palette.is_some()
             || !self.conflict_queue.is_empty()
-            || self.transfer_cursor().is_some()
     }
 }

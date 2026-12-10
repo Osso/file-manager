@@ -167,8 +167,7 @@ impl Workspace {
     }
 
     pub fn dismiss_transfer(&mut self, job_id: Uuid, cx: &mut Context<Self>) {
-        self.transfers.retain(|j| j.snapshot.job_id != job_id);
-        cx.notify();
+        self.drop_transfers(|j| j.snapshot.job_id != job_id, cx);
     }
 
     fn active_transfers(&self) -> impl Iterator<Item = &TransferJobState> {
@@ -195,21 +194,39 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The Transfers drawer row under the keyboard cursor, kept within the list as finished
-    /// jobs leave it; `None` when the drawer does not have the keys.
+    /// The Transfers drawer row under the keyboard cursor; `None` when the drawer does not
+    /// have the keys, or another overlay opened over it (Settings, say) and has them.
     pub fn transfer_cursor(&self) -> Option<usize> {
-        let last = self.transfers.len().checked_sub(1)?;
-        self.transfer_cursor.map(|row| row.min(last))
+        self.transfer_cursor.filter(|_| !self.overlay_open())
     }
 
     /// Ctrl+J: gives the keys to the Transfers drawer (its first job), or gives them back.
     pub(super) fn toggle_transfer_cursor(&mut self, cx: &mut Context<Self>) {
         if self.transfer_cursor.take().is_none()
             && !self.transfers.is_empty()
-            && !self.is_modal_blocking()
+            && !self.overlay_open()
         {
             self.transfer_cursor = Some(0);
         }
+        cx.notify();
+    }
+
+    /// Removes the jobs `keep` rejects; the drawer cursor stays on its row (the last one when
+    /// that row left), and gives the keys back when no job is left.
+    pub(super) fn drop_transfers(
+        &mut self,
+        keep: impl Fn(&TransferJobState) -> bool,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.transfers.len();
+        self.transfers.retain(|job| keep(job));
+        if self.transfers.len() == before {
+            return;
+        }
+        let last = self.transfers.len().checked_sub(1);
+        self.transfer_cursor = self
+            .transfer_cursor
+            .and_then(|row| last.map(|last| row.min(last)));
         cx.notify();
     }
 
@@ -225,10 +242,12 @@ impl Workspace {
         let Some(row) = self.transfer_cursor() else {
             return;
         };
+        let Some(job) = self.transfers.get(row) else {
+            return;
+        };
         if ev.keystroke.modifiers.modified() {
             return;
         }
-        let job = &self.transfers[row];
         let job_id = job.snapshot.job_id;
         let finished = job.snapshot.status.is_terminal();
         match ev.keystroke.key.as_str() {
@@ -248,8 +267,7 @@ impl Workspace {
     }
 
     pub fn clear_finished_transfers(&mut self, cx: &mut Context<Self>) {
-        self.transfers.retain(|j| !j.snapshot.status.is_terminal());
-        cx.notify();
+        self.drop_transfers(|j| !j.snapshot.status.is_terminal(), cx);
     }
 
     /// Conflict dialog keys: O overwrite, S skip, K keep both, A toggle "apply to all".
