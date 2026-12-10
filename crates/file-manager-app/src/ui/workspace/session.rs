@@ -53,8 +53,13 @@ impl Workspace {
         self.persist_session_snapshot();
     }
 
+    /// Writes the tabs to `session.json`. A file picker run never does: its one tab would
+    /// replace the main window's session.
     pub(super) fn persist_session_snapshot(&self) {
-        if !self.settings.restore_tabs_on_startup || self.tabs.is_empty() {
+        if !self.settings.restore_tabs_on_startup
+            || self.tabs.is_empty()
+            || self.file_picker.is_some()
+        {
             return;
         }
         let tabs: Vec<SavedPaneState> = self
