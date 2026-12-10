@@ -9,7 +9,7 @@ impl Workspace {
     }
 
     pub fn copy_or_cut_selected(&mut self, is_cut: bool, cx: &mut Context<Self>) {
-        let paths = self.selected_local_paths();
+        let paths = self.selected_local_paths_for(if is_cut { "Cut" } else { "Copy" }, cx);
         if paths.is_empty() {
             return;
         }

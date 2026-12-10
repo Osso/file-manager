@@ -277,8 +277,8 @@ impl Workspace {
         self.focus_handle.focus(window, cx);
     }
 
-    pub fn trash_selected(&mut self) {
-        let paths = self.selected_local_paths();
+    pub fn trash_selected(&mut self, cx: &mut Context<Self>) {
+        let paths = self.selected_local_paths_for("Move to Trash", cx);
         if paths.is_empty() {
             return;
         }
@@ -295,7 +295,7 @@ impl Workspace {
     }
 
     pub fn prompt_permanent_delete(&mut self, cx: &mut Context<Self>) {
-        let paths = self.selected_local_paths();
+        let paths = self.selected_local_paths_for("Delete", cx);
         if paths.is_empty() {
             return;
         }

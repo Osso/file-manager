@@ -538,6 +538,26 @@ impl Workspace {
             .filter_map(|e| e.location.as_local_path().map(|p| p.to_path_buf()))
             .collect()
     }
+
+    /// The selected files on disk, for `action`. Items inside an archive have no path on disk;
+    /// a selection of only those gets a toast saying `action` cannot use them.
+    pub fn selected_local_paths_for(
+        &mut self,
+        action: &str,
+        cx: &mut Context<Self>,
+    ) -> Vec<PathBuf> {
+        let paths = self.selected_local_paths();
+        if paths.is_empty()
+            && self
+                .active_tab()
+                .is_some_and(|tab| !tab.model.pane.selection.is_empty())
+        {
+            let msg =
+                format!("{action} works only on files on disk, not on items inside an archive.");
+            self.show_toast(msg, ToastKind::Info, cx);
+        }
+        paths
+    }
 }
 
 pub(super) struct MarqueeRect {

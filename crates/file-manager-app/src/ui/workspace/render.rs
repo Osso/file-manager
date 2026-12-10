@@ -292,7 +292,7 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
                 this.prompt_trash_disk_node(nid, cx);
             }
         } else {
-            this.trash_selected();
+            this.trash_selected(cx);
         }
     }))
     .on_action(unblocked::<DeletePermanent>(cx, |this, _, cx| {

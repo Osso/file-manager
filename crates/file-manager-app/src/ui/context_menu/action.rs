@@ -57,7 +57,7 @@ pub(super) fn execute_action(
             ws.run_custom_script_action(*script, cwd, selected, cx);
         }
         MenuAction::PinFolder(path) => ws.pin_folder(path, cx),
-        MenuAction::TrashSelected => ws.trash_selected(),
+        MenuAction::TrashSelected => ws.trash_selected(cx),
         MenuAction::PermanentDeleteSelected => ws.prompt_permanent_delete(cx),
         MenuAction::RefreshPane => ws.refresh_pane(cx),
         MenuAction::HideQuickAccess(kind) => ws.hide_quick_access(kind, cx),
