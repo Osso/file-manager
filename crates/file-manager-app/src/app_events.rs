@@ -45,6 +45,9 @@ pub(crate) struct AppEventContext {
     pub(crate) extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
     pub(crate) last_theme_stamp: Rc<RefCell<ThemeFileStamp>>,
     pub(crate) themes_dir_watched: bool,
+    /// The config and themes folder watchers, which stop when dropped: kept for the app's
+    /// lifetime.
+    pub(crate) _config_watchers: Vec<DirectoryWatcher>,
 }
 
 impl AppEventContext {

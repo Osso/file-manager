@@ -15,14 +15,16 @@ use crate::{
     theme,
     window_management::open_startup_windows,
 };
-use file_manager_core::{AppSettings, read_file_stamp, remember_config_stamp};
+use file_manager_core::{AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp};
 use file_manager_platform::{
-    DirectoryWatcher, LaunchIntent, ServerStart, is_app_instance_running, parse_cli_args,
-    start_single_instance_server, system_prefers_dark_mode, try_forward_to_running_instance,
+    DirectoryWatcher, LaunchIntent, ServerStart, SingleInstanceGuard, is_app_instance_running,
+    parse_cli_args, start_single_instance_server, system_prefers_dark_mode,
+    try_forward_to_running_instance,
 };
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::*;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 
 pub(crate) fn run() {
@@ -53,26 +55,10 @@ pub(crate) fn run() {
     }
 
     let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
-    let server = if standalone {
-        ServerStart::Unavailable
-    } else {
-        let ipc_ev_tx = app_ev_tx.clone();
-        start_single_instance_server(move |intent| {
-            let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
-        })
-    };
-    let _single_instance_guard = match server {
-        ServerStart::Serving(guard) => Some(guard),
-        ServerStart::Unavailable => None,
-        // Another launch started in the meantime: it gets this launch, like the forward
-        // above, with a plain launch as another window.
-        ServerStart::OtherInstance => {
-            let new_window = force_new_window || matches!(launch_intent, LaunchIntent::OpenDefault);
-            if try_forward_to_running_instance(&intent_for(&launch_intent, new_window)) {
-                return;
-            }
-            None
-        }
+    let ControlFlow::Continue(_single_instance_guard) =
+        serve_single_instance(standalone, &launch_intent, force_new_window, &app_ev_tx)
+    else {
+        return;
     };
 
     let restore_windows = initial_settings.restore_tabs_on_startup && !effective_new_window;
@@ -91,28 +77,7 @@ pub(crate) fn run() {
             );
             theme::apply_theme(initial_palette, &initial_config.settings, cx);
 
-            let ConfigWatchState {
-                guards: config_watchers,
-                themes_dir_watched,
-                errors: mut watch_errors,
-            } = start_config_watchers(&app_ev_tx);
-            remember_config_stamp(initial_config.stamp);
-            // Process-wide event loop handling IPC launches, config reloads and multi-window
-            // creation inside this single warm GPUI process.
-            let events = AppEventContext {
-                windows: Rc::default(),
-                tx: app_ev_tx.clone(),
-                extra_theme_watcher: Rc::default(),
-                last_theme_stamp: Rc::default(),
-                themes_dir_watched,
-            };
-            watch_errors.extend(events.update_external_theme_watch(&initial_config));
-            // After the watchers start, so an edit in between is not missed.
-            *events.last_theme_stamp.borrow_mut() = initial_config
-                .resolved_theme_path
-                .as_ref()
-                .map(|p| (p.clone(), read_file_stamp(p)));
-
+            let (events, watch_errors) = start_app_events(&initial_config, &app_ev_tx);
             install_command_bus(&app_ev_tx, cx);
 
             register_workspace_key_bindings(cx);
@@ -126,9 +91,9 @@ pub(crate) fn run() {
                 events.windows.clone(),
                 cx,
             );
+            // Process-wide event loop handling IPC launches, config reloads and multi-window
+            // creation inside this single warm GPUI process.
             cx.spawn(async move |cx| {
-                // The watchers stop when dropped: keep them for the app's lifetime.
-                let _config_watchers = config_watchers;
                 while let Some(event) = app_ev_rx.next().await {
                     cx.update(|cx| events.dispatch(event, cx));
                 }
@@ -224,6 +189,65 @@ fn register_workspace_key_bindings(cx: &mut App) {
             KeyBinding::new(keys, SelectTabNumber(n), Some("FileManagerWorkspace"))
         }),
     );
+}
+
+/// Serves the single-instance socket, unless `standalone`, so later launches reach this
+/// process through `app_ev_tx`. `Break` when another File Manager took the socket in the
+/// meantime and got this launch, like the forward before, with a plain launch as another
+/// window.
+fn serve_single_instance(
+    standalone: bool,
+    launch_intent: &LaunchIntent,
+    force_new_window: bool,
+    app_ev_tx: &UnboundedSender<AppEvent>,
+) -> ControlFlow<(), Option<SingleInstanceGuard>> {
+    if standalone {
+        return ControlFlow::Continue(None);
+    }
+    let ipc_ev_tx = app_ev_tx.clone();
+    let server = start_single_instance_server(move |intent| {
+        let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
+    });
+    match server {
+        ServerStart::Serving(guard) => ControlFlow::Continue(Some(guard)),
+        ServerStart::Unavailable => ControlFlow::Continue(None),
+        ServerStart::OtherInstance => {
+            let new_window = force_new_window || matches!(launch_intent, LaunchIntent::OpenDefault);
+            if try_forward_to_running_instance(&intent_for(launch_intent, new_window)) {
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(None)
+        }
+    }
+}
+
+/// The app's event context, with the config and theme folders watched, and why live reload
+/// is off for any of them.
+fn start_app_events(
+    initial_config: &ConfigLoadResult,
+    app_ev_tx: &UnboundedSender<AppEvent>,
+) -> (AppEventContext, Vec<String>) {
+    let ConfigWatchState {
+        guards,
+        themes_dir_watched,
+        mut errors,
+    } = start_config_watchers(app_ev_tx);
+    remember_config_stamp(initial_config.stamp);
+    let events = AppEventContext {
+        windows: Rc::default(),
+        tx: app_ev_tx.clone(),
+        extra_theme_watcher: Rc::default(),
+        last_theme_stamp: Rc::default(),
+        themes_dir_watched,
+        _config_watchers: guards,
+    };
+    errors.extend(events.update_external_theme_watch(initial_config));
+    // After the watchers start, so an edit in between is not missed.
+    *events.last_theme_stamp.borrow_mut() = initial_config
+        .resolved_theme_path
+        .as_ref()
+        .map(|p| (p.clone(), read_file_stamp(p)));
+    (events, errors)
 }
 
 struct ConfigWatchState {
