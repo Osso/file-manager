@@ -384,8 +384,6 @@ impl PaneModel {
         if let Some(target_name) = self.pending_select_name.take() {
             self.select_name(&target_name);
         }
-        self.select_first_column_entry();
-        self.recompute_selection_bytes();
     }
 
     /// Selects only the listed entry called `name`; returns its visible index, or `None` (and
@@ -400,9 +398,11 @@ impl PaneModel {
         Some(visible_idx)
     }
 
-    /// Gives the columns preview a cursor when a new directory has entries but no selection.
+    /// Gives the columns preview a cursor when the listed folder has entries but no selection
+    /// (a new folder, a filter cleared after it matched nothing).
     pub fn select_first_column_entry(&mut self) {
         if self.view_mode.for_location(&self.location) == ViewMode::Columns
+            && !self.loading
             && self.selection.is_empty()
             && !self.filtered_indices.is_empty()
         {
@@ -554,6 +554,7 @@ impl PaneModel {
         }
 
         self.restore_selection(saved);
+        self.select_first_column_entry();
         self.recompute_selection_bytes();
     }
 
@@ -786,6 +787,18 @@ mod tests {
         );
         let anchor = pane.selection.anchor.and_then(|i| pane.visible_entry(i));
         assert_eq!(anchor.map(|e| e.name.as_str()), Some("e"));
+    }
+
+    #[test]
+    fn columns_select_the_first_entry_again_after_a_filter_that_matched_nothing() {
+        let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Columns, false);
+        pane.set_entries(["a", "b"].map(file).to_vec());
+        pane.quick_filter = "zz".into();
+        pane.rebuild_filter();
+        assert!(pane.selection.is_empty());
+        pane.quick_filter.clear();
+        pane.rebuild_filter();
+        assert_eq!(selected_names(&pane), ["a"]);
     }
 
     #[test]

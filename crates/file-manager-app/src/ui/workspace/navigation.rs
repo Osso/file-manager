@@ -508,22 +508,26 @@ impl Workspace {
     }
 
     fn update_pane_filter(&mut self, tab_id: Uuid, query: String, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             let pane = &mut tab.model.pane;
             if pane.quick_filter != query {
                 pane.quick_filter = query;
                 pane.rebuild_filter();
+                tab.reveal_cursor(grid_cols);
                 cx.notify();
             }
         }
     }
 
     pub fn clear_pane_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         tab.model.pane.quick_filter.clear();
         tab.model.pane.rebuild_filter();
+        tab.reveal_cursor(grid_cols);
         let ui = &mut tab.ui;
         ui.filter_open = false;
         ui.filter_input
@@ -555,39 +559,36 @@ impl Workspace {
     }
 
     pub fn set_pane_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.view_mode = mode;
-            if !pane.loading {
-                pane.select_first_column_entry();
-            }
-            if mode == ViewMode::Columns
-                && let Some(index) = pane.selection.cursor
-            {
-                tab.ui
-                    .scroll_handle
-                    .scroll_to_item(index, ScrollStrategy::Nearest);
-            }
+            pane.select_first_column_entry();
+            tab.reveal_cursor(grid_cols);
             self.save_session(None, cx);
             cx.notify();
         }
     }
 
     pub fn toggle_hidden_for_pane(&mut self, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.show_hidden = !pane.show_hidden;
             pane.rebuild_filter();
+            tab.reveal_cursor(grid_cols);
             self.save_session(None, cx);
             cx.notify();
         }
     }
 
     pub fn toggle_sort_column(&mut self, column: SortColumn, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.sort.toggle_column(column);
             pane.resort();
+            tab.reveal_cursor(grid_cols);
             self.save_session(None, cx);
             cx.notify();
         }
@@ -647,8 +648,10 @@ impl Workspace {
     }
 
     pub fn set_pane_group_by(&mut self, group_by: GroupBy, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             tab.model.pane.set_group_by(group_by);
+            tab.reveal_cursor(grid_cols);
             cx.notify();
         }
     }

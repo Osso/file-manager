@@ -102,6 +102,14 @@ impl Workspace {
 impl TabUiState {
     /// Scrolls the list row holding visible entry `idx` into view; `grid_cols` is the current
     /// Grid column count ([`Workspace::grid_view_columns`]).
+    /// Scrolls the cursor item into view after the list was rebuilt (sort, filter, hidden
+    /// files, grouping, view switch).
+    pub(super) fn reveal_cursor(&self, grid_cols: usize) {
+        if let Some(idx) = self.model.pane.selection.cursor {
+            self.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Nearest);
+        }
+    }
+
     pub(super) fn scroll_selection_to_item(
         &self,
         idx: usize,
