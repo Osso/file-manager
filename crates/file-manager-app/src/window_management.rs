@@ -132,6 +132,15 @@ pub(crate) struct WorkspaceWindowRequest {
     pub(crate) startup_error: Option<String>,
 }
 
+/// A window that did not open is reported on stderr (there is no window for a toast); one
+/// being restored from the session also ends its part of the restore.
+fn report_window_open_failure(err: impl std::fmt::Display, restoring: bool, cx: &mut AsyncApp) {
+    eprintln!("Failed to open a workspace window: {err:#}");
+    if restoring && let Err(err) = cx.update(end_window_restore) {
+        eprintln!("{err}");
+    }
+}
+
 pub(crate) fn open_workspace_window(
     request: WorkspaceWindowRequest,
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
@@ -160,13 +169,7 @@ pub(crate) fn open_workspace_window(
     cx.spawn(async move |cx| {
         let (handle, workspace) = match opening.await {
             Ok(opened) => opened,
-            Err(err) => {
-                eprintln!("Failed to open a workspace window: {err:#}");
-                if restoring && let Err(err) = cx.update(end_window_restore) {
-                    eprintln!("{err}");
-                }
-                return;
-            }
+            Err(err) => return report_window_open_failure(err, restoring, cx),
         };
         if let Some(err) = startup_error {
             cx.update(|cx| {
