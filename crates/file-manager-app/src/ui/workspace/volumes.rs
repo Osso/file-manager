@@ -30,7 +30,8 @@ impl Workspace {
         });
     }
 
-    /// Sends every pane whose folder or archive is below `mount_point` Home.
+    /// Sends every pane whose folder or archive is below `mount_point` Home. A restored tab not
+    /// yet opened loads Home when it is.
     fn move_panes_off(&mut self, mount_point: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let home = Location::home();
         let mut moved = Vec::new();
@@ -52,6 +53,9 @@ impl Workspace {
             }
         }
         for tab_id in moved {
+            if self.deferred_panes.contains(&tab_id) {
+                continue;
+            }
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
         }

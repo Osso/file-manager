@@ -4,21 +4,16 @@ use super::*;
 
 impl Workspace {
     /// Reloads the panes showing `dir`, which changed: the sizes of it, its folders and its
-    /// ancestors are counted again.
+    /// ancestors are counted again. A restored tab not yet opened loads when it is.
     pub(super) fn refresh_panes_showing(&mut self, dir: &Path, cx: &mut Context<Self>) {
         self.invalidate_folder_sizes_under(dir);
-        let mut to_reload = Vec::new();
-        for tab in &self.tabs {
-            if tab
-                .model
-                .pane
-                .location
-                .as_local_path()
-                .is_some_and(|p| p == dir)
-            {
-                to_reload.push(tab.model.id);
-            }
-        }
+        let to_reload: Vec<Uuid> = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.model.pane.location.as_local_path() == Some(dir))
+            .map(|tab| tab.model.id)
+            .filter(|id| !self.deferred_panes.contains(id))
+            .collect();
         for tab_id in to_reload {
             self.reload_pane_by_id(tab_id, cx);
         }
