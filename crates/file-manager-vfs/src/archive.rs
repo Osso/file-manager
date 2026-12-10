@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use chrono::{Local, NaiveDate, TimeZone as _};
-use std::time::UNIX_EPOCH;
+use std::time::SystemTime;
 
 use file_manager_core::{
     EntryFlags, FileEntry, Location, classify_extension, location::normalize_archive_inner,
@@ -49,7 +49,9 @@ enum EntryKind {
     Special,
 }
 
-type ArchiveCacheMap = HashMap<(PathBuf, i64), Vec<ArchiveRawEntry>>;
+/// Archive listings by path and the archive's (modified time, size, inode): a replaced archive
+/// misses even within the same second.
+type ArchiveCacheMap = HashMap<(PathBuf, (SystemTime, u64, u64)), Vec<ArchiveRawEntry>>;
 
 /// An extracted file whose target path already exists.
 pub struct ExtractClash<'a> {
@@ -72,15 +74,21 @@ static ARCHIVE_INDEX_CACHE: LazyLock<Mutex<ArchiveCacheMap>> =
 static ARCHIVE_PASSWORDS: LazyLock<Mutex<HashMap<PathBuf, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Both maps stay consistent if a holder panicked (every update is one insert or remove), so a
+/// poisoned lock is used as it is rather than dropping the cache or the password.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Stores an in-memory session password for an encrypted `.zip` or `.7z` archive and clears any cached index.
 pub fn set_archive_password(archive_path: &Path, password: String) {
-    if let Ok(mut guard) = ARCHIVE_PASSWORDS.lock() {
-        if password.is_empty() {
-            guard.remove(archive_path);
-        } else {
-            guard.insert(archive_path.to_path_buf(), password);
-        }
+    let mut guard = lock(&ARCHIVE_PASSWORDS);
+    if password.is_empty() {
+        guard.remove(archive_path);
+    } else {
+        guard.insert(archive_path.to_path_buf(), password);
     }
+    drop(guard);
     invalidate_archive_cache(archive_path);
 }
 
@@ -97,10 +105,7 @@ pub fn strip_archive_password_prefix(err: &str) -> &str {
 }
 
 fn cached_archive_password(archive_path: &Path) -> Option<String> {
-    ARCHIVE_PASSWORDS
-        .lock()
-        .ok()
-        .and_then(|g| g.get(archive_path).cloned())
+    lock(&ARCHIVE_PASSWORDS).get(archive_path).cloned()
 }
 
 fn format_zip_error(archive_path: &Path, err: zip::result::ZipError) -> String {
@@ -473,9 +478,7 @@ fn write_zip(mut writer: zip::ZipWriter<File>, sources: &[PathBuf]) -> Result<Zi
 }
 
 pub fn invalidate_archive_cache(archive_path: &Path) {
-    if let Ok(mut guard) = ARCHIVE_INDEX_CACHE.lock() {
-        guard.retain(|(p, _), _| p != archive_path);
-    }
+    lock(&ARCHIVE_INDEX_CACHE).retain(|(p, _), _| p != archive_path);
 }
 
 /// Adds a file, a folder (recursively) or a symlink (stored as a link, not followed); counts
@@ -582,17 +585,18 @@ fn add_file_to_zip<W: Write + io::Seek>(
 }
 
 fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
-    let mtime = std::fs::metadata(archive_path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let key = (archive_path.to_path_buf(), mtime);
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = std::fs::metadata(archive_path)
+        .map_err(|e| format!("Cannot read {}: {e}", archive_path.display()))?;
+    let modified = meta
+        .modified()
+        .map_err(|e| format!("Cannot read {}: {e}", archive_path.display()))?;
+    let key = (
+        archive_path.to_path_buf(),
+        (modified, meta.len(), meta.ino()),
+    );
 
-    if let Ok(guard) = ARCHIVE_INDEX_CACHE.lock()
-        && let Some(cached) = guard.get(&key)
-    {
+    if let Some(cached) = lock(&ARCHIVE_INDEX_CACHE).get(&key) {
         return Ok(cached.clone());
     }
 
@@ -609,12 +613,11 @@ fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEn
         ArchiveFormat::SevenZ => index_sevenz(archive_path)?,
     };
 
-    if let Ok(mut guard) = ARCHIVE_INDEX_CACHE.lock() {
-        if guard.len() >= 16 {
-            guard.clear();
-        }
-        guard.insert(key, entries.clone());
+    let mut guard = lock(&ARCHIVE_INDEX_CACHE);
+    if guard.len() >= 16 {
+        guard.clear();
     }
+    guard.insert(key, entries.clone());
     Ok(entries)
 }
 
@@ -1231,6 +1234,49 @@ mod tests {
         assert!(compress_to_zip(&[readable], &output).is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"someone else's");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_archive_replaced_with_the_same_time_lists_its_new_contents() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_recache_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let zip_with = |names: &[&str]| {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for name in names {
+                writer
+                    .start_file(*name, SimpleFileOptions::default())
+                    .unwrap();
+            }
+            writer.finish().unwrap().into_inner()
+        };
+        let zip_path = root.join("a.zip");
+        let when = std::fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH);
+        let write = |bytes: Vec<u8>| {
+            let staged = root.join("staged.zip");
+            std::fs::write(&staged, bytes).unwrap();
+            File::options()
+                .write(true)
+                .open(&staged)
+                .unwrap()
+                .set_times(when)
+                .unwrap();
+            std::fs::rename(&staged, &zip_path).unwrap();
+        };
+        let names = || -> Vec<String> {
+            list_archive_dir(&zip_path, "")
+                .unwrap()
+                .into_iter()
+                .map(|e| e.name)
+                .collect()
+        };
+        write(zip_with(&["first.txt"]));
+        assert_eq!(names(), ["first.txt"]);
+        write(zip_with(&["second.txt"]));
+        let listed = names();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(listed, ["second.txt"]);
     }
 
     #[test]

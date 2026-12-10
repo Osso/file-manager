@@ -56,7 +56,8 @@ impl LaunchIntent {
 
 /// Parses process arguments (excluding `argv[0]`) into a `LaunchIntent` and `force_new_window`.
 /// Paths are taken byte for byte, so names that are not UTF-8, or that start or end with a
-/// space or a quote, open as given. An unknown option is an error; only the first path opens.
+/// space or a quote, open as given. An unknown option is an error; after `--` every argument is
+/// a path. Only the first path opens.
 pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String> {
     let mut force_new_window = false;
     let mut select_mode = false;
@@ -66,12 +67,18 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
     let text = |value: &OsString| value.to_string_lossy().into_owned();
 
     let mut iter = args.iter();
+    let mut paths_only = false;
     while let Some(arg) = iter.next() {
+        if paths_only {
+            add_path(&mut positional, arg);
+            continue;
+        }
         let flag = arg
             .to_str()
             .map(str::to_ascii_lowercase)
             .unwrap_or_default();
         match flag.as_str() {
+            "--" => paths_only = true,
             "--file-picker" => picker_mode = true,
             "--save-picker" => {
                 picker_mode = true;
@@ -105,12 +112,7 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
             _ if arg.as_encoded_bytes().starts_with(b"-") => {
                 return Err(format!("Unknown option: {}", arg.to_string_lossy()));
             }
-            _ if arg.is_empty() => {}
-            _ if positional.is_none() => positional = Some(PathBuf::from(arg)),
-            _ => eprintln!(
-                "Only the first path opens; ignoring {}",
-                Path::new(arg).display()
-            ),
+            _ => add_path(&mut positional, arg),
         }
     }
 
@@ -127,6 +129,20 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
         Some(path) => LaunchIntent::OpenLocation(path),
     };
     Ok((intent, force_new_window))
+}
+
+/// Keeps the first non-empty path argument; later ones are reported and ignored.
+fn add_path(positional: &mut Option<PathBuf>, arg: &OsString) {
+    if arg.is_empty() {
+        return;
+    }
+    match positional {
+        None => *positional = Some(PathBuf::from(arg)),
+        Some(_) => eprintln!(
+            "Only the first path opens; ignoring {}",
+            Path::new(arg).display()
+        ),
+    }
 }
 
 /// Starts the picker in `path`, or in its folder with its name prefilled when it is a file.
@@ -316,10 +332,14 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_option_is_an_error() {
+    fn an_unknown_option_is_an_error_but_after_double_dash_it_is_a_path() {
         assert_eq!(
             parse_cli_args(&args(&["--file-pikcer", "/tmp"])),
             Err("Unknown option: --file-pikcer".to_string())
+        );
+        assert_eq!(
+            parse(&args(&["--new-window", "--", "-photos"])),
+            (LaunchIntent::OpenLocation(PathBuf::from("-photos")), true)
         );
     }
 
