@@ -77,21 +77,12 @@ pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
             );
         }
     }
-    if target.symlink_metadata().is_ok() && !is_same_file(old_path, &target) {
+    if target.symlink_metadata().is_ok() && !file_manager_core::is_case_alias(old_path, &target) {
         return Err(format!("An item named \"{trimmed}\" already exists."));
     }
     std::fs::rename(old_path, &target)
         .map_err(|e| format!("Failed to rename to \"{trimmed}\": {e}"))?;
     Ok(target)
-}
-
-/// True when both paths name the same inode, as a case-only rename does on vfat or exfat.
-fn is_same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (a.symlink_metadata(), b.symlink_metadata()) {
-        (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
-        _ => false,
-    }
 }
 
 #[cfg(test)]
@@ -126,6 +117,25 @@ mod tests {
         );
         assert_eq!(renamed, Ok(dir.join("cafe.txt")));
         assert_eq!(names, ["cafe.txt"]);
+    }
+
+    /// Renaming `a` to `b` when `b` is a hard link to `a` is refused, not reported as done while
+    /// nothing changed.
+    #[test]
+    fn rename_refuses_a_name_that_is_a_hard_link_to_the_item() {
+        let dir = std::env::temp_dir().join(format!("fm_rename_hardlink_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a"), "x").unwrap();
+        std::fs::hard_link(dir.join("a"), dir.join("b")).unwrap();
+        let result = rename_item(&dir.join("a"), "b");
+        let both_kept = dir.join("a").exists() && dir.join("b").exists();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            result,
+            Err("An item named \"b\" already exists.".to_string())
+        );
+        assert!(both_kept);
     }
 
     #[test]

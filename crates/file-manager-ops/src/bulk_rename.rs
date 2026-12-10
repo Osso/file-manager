@@ -230,7 +230,7 @@ fn rename_conflict(
     if changed
         && destination.symlink_metadata().is_ok()
         && !source_set.contains(&destination.to_path_buf())
-        && !is_same_file(src, destination)
+        && !file_manager_core::is_case_alias(src, destination)
     {
         return Some("Target already exists on disk".to_string());
     }
@@ -376,15 +376,6 @@ fn file_modified_date_ymd(path: &Path) -> String {
     dt.format("%Y-%m-%d").to_string()
 }
 
-/// True when both paths name the same inode, as a case-only rename does on vfat or exfat.
-fn is_same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (a.symlink_metadata(), b.symlink_metadata()) {
-        (Ok(ma), Ok(mb)) => (ma.dev(), ma.ino()) == (mb.dev(), mb.ino()),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn a_target_is_taken_by_a_dangling_link_but_not_by_the_source_itself() {
+    fn a_target_is_taken_by_a_dangling_link_and_by_a_hard_link_to_the_source() {
         let root =
             std::env::temp_dir().join(format!("file_manager_bulk_taken_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -453,7 +444,8 @@ mod tests {
         std::fs::write(root.join("a.txt"), b"a").unwrap();
         std::fs::write(root.join("b.txt"), b"b").unwrap();
         std::os::unix::fs::symlink(root.join("nowhere"), root.join("A.txt")).unwrap();
-        // The same file under the target name, as vfat shows "B.txt" for "b.txt".
+        // The same file under the target name, but an entry of its own (vfat would show "B.txt"
+        // for "b.txt" without a second entry).
         std::fs::hard_link(root.join("b.txt"), root.join("B.txt")).unwrap();
 
         let spec = BulkRenameSpec {
@@ -471,7 +463,7 @@ mod tests {
             found,
             [
                 ("A.txt", Some("Target already exists on disk")),
-                ("B.txt", None)
+                ("B.txt", Some("Target already exists on disk"))
             ]
         );
     }

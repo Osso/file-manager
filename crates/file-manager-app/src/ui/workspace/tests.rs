@@ -228,6 +228,36 @@ fn groups_selected_items_into_new_folder_and_rejects_name_collisions() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Search results can hold two `notes.txt` from different folders, and an item can be deleted
+/// after it was selected: either way nothing is moved (no file replaced, none left behind
+/// silently) and the new folder is removed.
+#[test]
+fn grouping_two_items_with_one_name_or_a_gone_item_moves_nothing() {
+    let root = std::env::temp_dir().join(format!("fm_group_clash_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["one", "two"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("notes.txt"), dir).unwrap();
+    }
+    let both = [root.join("one/notes.txt"), root.join("two/notes.txt")];
+
+    let clash = group_paths_into_new_folder(&root, "Bundle", &both).unwrap_err();
+    let gone =
+        group_paths_into_new_folder(&root, "Bundle", &[both[0].clone(), root.join("gone.txt")])
+            .unwrap_err();
+    let texts: Vec<String> = both
+        .iter()
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect();
+    let bundle_left = root.join("Bundle").exists();
+    std::fs::remove_dir_all(&root).unwrap();
+
+    assert!(clash.contains("More than one item"), "{clash}");
+    assert!(gone.contains("no longer exists"), "{gone}");
+    assert_eq!(texts, ["one", "two"]);
+    assert!(!bundle_left);
+}
+
 #[test]
 fn multi_select_mouse_down_preserves_selection_for_drag_and_defers_collapse() {
     let mut sel = file_manager_core::SelectionSet::default();

@@ -145,7 +145,7 @@ impl UndoAction {
 }
 
 /// Renames `src` back or again to `dst` for `verb` ("undo"/"redo"): `src` must still exist and
-/// `dst` must still be free.
+/// `dst` must still be free, or be `src` itself (a case-only rename on vfat / exfat).
 fn rename_checked(src: &Path, dst: &Path, verb: &str) -> Result<(), String> {
     if src.symlink_metadata().is_err() {
         return Err(format!(
@@ -153,7 +153,7 @@ fn rename_checked(src: &Path, dst: &Path, verb: &str) -> Result<(), String> {
             src.display()
         ));
     }
-    if dst.symlink_metadata().is_ok() {
+    if dst.symlink_metadata().is_ok() && !file_manager_core::is_case_alias(src, dst) {
         return Err(format!(
             "Cannot {verb} rename: \"{}\" already exists.",
             dst.display()
@@ -347,18 +347,25 @@ pub fn rename_pairs_two_phase(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String
     Ok(())
 }
 
-/// Every source exists, and every target is free, renamed away in the same batch, or the source
-/// itself (a case-only rename on vfat / exfat).
+/// Every source exists, no two pairs share a target, and every target is free, renamed away in
+/// the same batch, or the source itself (a case-only rename on vfat / exfat).
 fn check_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     use std::collections::HashSet;
-    use std::os::unix::fs::MetadataExt;
     let sources: HashSet<&Path> = pairs.iter().map(|(src, _)| src.as_path()).collect();
+    let mut targets = HashSet::new();
     for (src, dst) in pairs {
-        let src_meta = std::fs::symlink_metadata(src)
-            .map_err(|_| format!("\"{}\" no longer exists.", src.display()))?;
-        if let Ok(dst_meta) = std::fs::symlink_metadata(dst)
+        if src.symlink_metadata().is_err() {
+            return Err(format!("\"{}\" no longer exists.", src.display()));
+        }
+        if !targets.insert(dst.as_path()) {
+            return Err(format!(
+                "More than one item would be named \"{}\".",
+                dst.display()
+            ));
+        }
+        if dst.symlink_metadata().is_ok()
             && !sources.contains(dst.as_path())
-            && (dst_meta.dev(), dst_meta.ino()) != (src_meta.dev(), src_meta.ino())
+            && !file_manager_core::is_case_alias(src, dst)
         {
             return Err(format!("\"{}\" already exists.", dst.display()));
         }
@@ -750,6 +757,19 @@ mod tests {
         let err = history.redo().unwrap_err();
         assert!(err.contains("no longer exists"), "{err}");
         assert_eq!(names_in(&dir), ["b", "to"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A hard link to the source is an item of its own (unlike a case variant on vfat), so it
+    /// is a taken name: nothing is renamed and both names stay.
+    #[test]
+    fn two_phase_rename_refuses_a_target_that_is_a_hard_link_to_the_source() {
+        let dir = scratch_dir("hardlink");
+        std::fs::write(dir.join("a"), "A").unwrap();
+        std::fs::hard_link(dir.join("a"), dir.join("b")).unwrap();
+        let err = rename_pairs_two_phase(&[(dir.join("a"), dir.join("b"))]).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(names_in(&dir), ["a", "b"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

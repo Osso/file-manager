@@ -460,6 +460,23 @@ const NAME_MAX: usize = 255;
 
 /// Checks a new file or folder name and returns it without surrounding spaces: not empty, not
 /// `.` or `..`, no `/` or control characters, at most 255 bytes.
+/// True when `target` reaches the very entry `source` names only because the filesystem ignores
+/// case (`a.txt` -> `A.txt` on vfat or exfat): the same inode, and no entry in the folder is
+/// spelled exactly as `target`. A hard link to `source` is an entry of its own, so it is not.
+pub fn is_case_alias(source: &std::path::Path, target: &std::path::Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(a), Ok(b)) = (source.symlink_metadata(), target.symlink_metadata()) else {
+        return false;
+    };
+    let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else {
+        return false;
+    };
+    // A folder that cannot be listed counts the target as taken.
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
+        && std::fs::read_dir(parent)
+            .is_ok_and(|mut entries| !entries.any(|e| e.is_ok_and(|e| e.file_name() == name)))
+}
+
 pub fn validate_entry_name(name: &str) -> Result<&str, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {

@@ -441,7 +441,8 @@ fn prompt_name_selection(kind: &TextPromptKind, name: &str) -> std::ops::Range<u
 }
 
 /// Creates a new folder named `folder_name` inside `parent` and atomically moves every item in
-/// `sources` into it. If any move fails, the moved items go back and the new folder is removed.
+/// `sources` into it. If a source is gone, two share a name, or any move fails, nothing stays
+/// moved and the new folder is removed.
 pub(super) fn group_paths_into_new_folder(
     parent: &Path,
     folder_name: &str,
@@ -453,8 +454,7 @@ pub(super) fn group_paths_into_new_folder(
     let folder = file_manager_vfs::create_folder(parent, folder_name)?;
     let pairs: Vec<(PathBuf, PathBuf)> = sources
         .iter()
-        // A link that points nowhere is moved too.
-        .filter(|src| **src != folder && src.symlink_metadata().is_ok())
+        .filter(|src| **src != folder)
         .filter_map(|src| Some((src.clone(), folder.join(src.file_name()?))))
         .collect();
     let moved = if pairs.is_empty() {
