@@ -2,8 +2,9 @@
 
 use super::AppSettings;
 use crate::config_toml::{
-    ConfigLoadResult, content_stamp, parse_config_toml, read_file_stamp, remember_config_stamp,
-    render_settings_preserving_comments, render_starter_config_toml, resolve_effective_colors,
+    ConfigLoadResult, content_stamp, is_known_config_stamp, parse_config_toml, read_file_stamp,
+    remember_config_stamp, render_settings_preserving_comments, render_starter_config_toml,
+    resolve_effective_colors,
 };
 use std::path::{Path, PathBuf};
 
@@ -117,6 +118,14 @@ impl AppSettings {
     /// Loads persisted settings from `config.toml` (or defaults).
     pub fn load() -> Self {
         Self::load_with_diagnostics().settings
+    }
+
+    /// Whether `config.toml` holds an edit File Manager has not loaded yet (written by hand, or
+    /// by another program, and the reload has not run): a save would write the settings in
+    /// memory over it.
+    pub fn config_changed_outside() -> bool {
+        let stamp = read_file_stamp(&Self::config_path());
+        stamp.is_some() && !is_known_config_stamp(stamp)
     }
 
     /// Saves settings to `config.toml` while preserving any user comments and hand-written layout.

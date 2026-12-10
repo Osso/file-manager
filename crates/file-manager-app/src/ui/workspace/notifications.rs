@@ -39,6 +39,19 @@ impl Workspace {
     /// Writes `config.toml` and gives the settings to the other windows; a failure is shown as
     /// an error toast instead of being dropped. Returns whether the file was written.
     pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
+        // The file wins: its edit loads now, and this change is not written over it.
+        if AppSettings::config_changed_outside() {
+            self.show_toast(
+                "config.toml was changed outside File Manager: it is loaded again, and this \
+                 change is not saved. Make the change again.",
+                ToastKind::Error,
+                cx,
+            );
+            if let Some(bus) = cx.try_global::<AppCommandBus>() {
+                let _ = bus.tx.unbounded_send(AppCommand::ReloadConfigFromDisk);
+            }
+            return false;
+        }
         match self.settings.save() {
             Ok(()) => {
                 if let Some(bus) = cx.try_global::<AppCommandBus>() {
