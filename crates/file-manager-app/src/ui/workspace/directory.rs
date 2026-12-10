@@ -184,7 +184,8 @@ impl Workspace {
         let Some(dir) = dir_opt else {
             return;
         };
-        if !dir.is_dir() {
+        // A folder that cannot be listed cannot be watched either; its listing shows the error.
+        if std::fs::read_dir(&dir).is_err() {
             return;
         }
         match DirectoryWatcher::start(dir, move |ev| {

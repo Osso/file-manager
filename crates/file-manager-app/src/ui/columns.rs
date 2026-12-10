@@ -207,6 +207,10 @@ impl Workspace {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
+        // A folder that cannot be listed cannot be watched either; the column shows the error.
+        if std::fs::read_dir(&path).is_err() {
+            return;
+        }
         let tx = self.bg_tx.clone();
         let watcher = DirectoryWatcher::start(path, move |_| {
             let _ = tx.unbounded_send(BgEvent::ColumnFolderChanged { tab_id, column });
