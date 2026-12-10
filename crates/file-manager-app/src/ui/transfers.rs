@@ -47,8 +47,9 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
                 )
                 .when(has_finished, |el| {
                     el.child(
-                        div()
-                            .id("xfer-clear-done")
+                        gpui_kit::base::Button::new("xfer-clear-done")
+                            // Button sets a line height of 1; keep the text default.
+                            .line_height(gpui_kit::phi())
                             .px_1p5()
                             .py_0p5()
                             .rounded(cx.theme().radius)
@@ -56,6 +57,9 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
                             .text_size(px(12.))
                             .text_color(solid(p.text_muted))
                             .hover(move |s| {
+                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
+                            })
+                            .focus_visible(move |s| {
                                 s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
