@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -45,11 +46,11 @@ const XDG_TERMINAL_EXEC: &str = "xdg-terminal-exec";
 
 /// The argv that starts `terminal` running `command` (a shell when `command` is empty).
 /// `xdg-terminal-exec` takes the command directly; other terminals take it after `-e`.
-fn terminal_argv(terminal: &str, command: &[String]) -> Vec<String> {
-    let mut argv = vec![terminal.to_string()];
+fn terminal_argv(terminal: &str, command: &[OsString]) -> Vec<OsString> {
+    let mut argv = vec![OsString::from(terminal)];
     if !command.is_empty() {
         if Path::new(terminal).file_name() != Some(XDG_TERMINAL_EXEC.as_ref()) {
-            argv.push("-e".to_string());
+            argv.push("-e".into());
         }
         argv.extend_from_slice(command);
     }
@@ -60,7 +61,7 @@ fn terminal_argv(terminal: &str, command: &[String]) -> Vec<String> {
 /// the working directory, environment and stdio of the terminal process.
 pub fn spawn_in_terminal(
     configured: &str,
-    command: &[String],
+    command: &[OsString],
     configure: impl Fn(&mut Command),
 ) -> Result<(), String> {
     let env_terminal = std::env::var("TERMINAL").unwrap_or_default();
@@ -226,7 +227,7 @@ mod tests {
 
     #[test]
     fn command_follows_dash_e_except_for_xdg_terminal_exec() {
-        let vim = ["vim".to_string(), "a b.txt".to_string()];
+        let vim = [OsString::from("vim"), OsString::from("a b.txt")];
         assert_eq!(
             terminal_argv("foot", &vim),
             ["foot", "-e", "vim", "a b.txt"]
@@ -256,7 +257,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake_terminal, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        let command = ["vim".to_string(), "notes.txt".to_string()];
+        let command = [OsString::from("vim"), OsString::from("notes.txt")];
         spawn_in_terminal(fake_terminal.to_str().unwrap(), &command, |cmd| {
             cmd.current_dir(&dir);
         })

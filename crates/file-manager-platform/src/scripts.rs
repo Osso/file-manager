@@ -1,5 +1,6 @@
 //! User custom script discovery (`<config_dir>/scripts/`) and execution engine.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -64,44 +65,54 @@ fn is_runnable_script_file(path: &Path) -> bool {
 
 /// Expands placeholders (`{dir}`, `{first}`, `{files}`) in `script.args`.
 /// If no placeholder references selection paths, appends `selected_paths` as trailing args.
+/// Paths are passed as they are, so names that are not UTF-8 reach the script unchanged.
 pub fn build_script_args(
     template_args: &[String],
     working_dir: &Path,
     selected_paths: &[PathBuf],
-) -> Vec<String> {
-    let dir_str = working_dir.to_string_lossy().into_owned();
-    let first_str = selected_paths
+) -> Vec<OsString> {
+    let first = selected_paths
         .first()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
-
+        .map_or(Path::new(""), PathBuf::as_path);
     let mut out = Vec::new();
     let mut used_selection_placeholder = false;
 
     for raw in template_args {
         if raw == "{files}" {
             used_selection_placeholder = true;
-            for p in selected_paths {
-                out.push(p.to_string_lossy().into_owned());
-            }
+            out.extend(selected_paths.iter().map(OsString::from));
         } else {
             if raw.contains("{first}") || raw.contains("{files}") {
                 used_selection_placeholder = true;
             }
-            let replaced = raw
-                .replace("{dir}", &dir_str)
-                .replace("{first}", &first_str);
-            out.push(replaced);
+            out.push(replace_path_placeholders(raw, working_dir, first));
         }
     }
 
     if !used_selection_placeholder {
-        for p in selected_paths {
-            out.push(p.to_string_lossy().into_owned());
-        }
+        out.extend(selected_paths.iter().map(OsString::from));
     }
 
     out
+}
+
+/// `raw` with each `{dir}` replaced by `dir` and each `{first}` by `first`.
+fn replace_path_placeholders(raw: &str, dir: &Path, first: &Path) -> OsString {
+    let mut out = OsString::new();
+    let mut rest = raw;
+    loop {
+        let next = [("{dir}", dir), ("{first}", first)]
+            .into_iter()
+            .filter_map(|(key, value)| rest.find(key).map(|at| (at, key, value)))
+            .min_by_key(|(at, _, _)| *at);
+        let Some((at, key, value)) = next else {
+            out.push(rest);
+            return out;
+        };
+        out.push(&rest[..at]);
+        out.push(value);
+        rest = &rest[at + key.len()..];
+    }
 }
 
 /// Spawns a user `CustomScript` against `working_dir` and `selected_paths`.
@@ -128,11 +139,11 @@ pub fn run_custom_script(
     };
 
     let args = build_script_args(&script.args, &resolved_dir, selected_paths);
-    let selected_env: String = selected_paths
+    let selected_env = selected_paths
         .iter()
-        .map(|p| p.to_string_lossy())
+        .map(|p| p.as_os_str())
         .collect::<Vec<_>>()
-        .join("\n");
+        .join(std::ffi::OsStr::new("\n"));
 
     let argv = script_argv(cmd_str, &args);
     let configure = |cmd: &mut Command| {
@@ -155,7 +166,7 @@ pub fn run_custom_script(
 }
 
 /// The argv for a script: `.sh` runs under `sh`, `.py` under `python3`, anything else directly.
-fn script_argv(command: &str, args: &[String]) -> Vec<String> {
+fn script_argv(command: &str, args: &[OsString]) -> Vec<OsString> {
     let lower = command.to_ascii_lowercase();
     let interpreter = if lower.ends_with(".sh") {
         Some("sh")
@@ -166,8 +177,8 @@ fn script_argv(command: &str, args: &[String]) -> Vec<String> {
     };
     interpreter
         .into_iter()
-        .map(String::from)
-        .chain(std::iter::once(command.to_string()))
+        .map(OsString::from)
+        .chain(std::iter::once(OsString::from(command)))
         .chain(args.iter().cloned())
         .collect()
 }
@@ -202,6 +213,15 @@ mod tests {
         assert_eq!(
             explicit_args,
             vec!["--cwd=/tmp/work", "--input", "/tmp/work/a.png"]
+        );
+
+        use std::os::unix::ffi::OsStrExt as _;
+        let latin1 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/work/caf\xe9.png"));
+        let args = build_script_args(&["--in={first}!".to_string()], &dir, &[latin1]);
+        assert_eq!(
+            args[0].as_bytes(),
+            b"--in=/tmp/work/caf\xe9.png!",
+            "a name that is not UTF-8 reaches the script unchanged"
         );
     }
 

@@ -2,6 +2,7 @@
 //! Freedesktop thumbnail cache / direct image thumbnails, and shared GTK3/GTK4 bookmarks.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -551,30 +552,36 @@ pub fn parse_desktop_entry(desktop_id: &str, content: &str) -> Option<DesktopApp
 /// Replaces the field codes in one `Exec` argument: `%f`/`%F` with `path`, `%u`/`%U` with
 /// `uri`, `%%` with `%`; the codes for icon, name, location etc. expand to nothing. An argument
 /// that was only such a code is dropped (`None`). Sets `used_target` when the file was inserted.
-fn expand_field_codes(tok: &str, path: &str, uri: &str, used_target: &mut bool) -> Option<String> {
-    let mut out = String::with_capacity(tok.len());
+fn expand_field_codes(
+    tok: &str,
+    path: &Path,
+    uri: &str,
+    used_target: &mut bool,
+) -> Option<OsString> {
+    let mut out = OsString::with_capacity(tok.len());
+    let mut buf = [0u8; 4];
     let mut chars = tok.chars();
     while let Some(ch) = chars.next() {
         if ch != '%' {
-            out.push(ch);
+            out.push(ch.encode_utf8(&mut buf));
             continue;
         }
         match chars.next() {
             Some('f' | 'F') => {
-                out.push_str(path);
+                out.push(path);
                 *used_target = true;
             }
             Some('u' | 'U') => {
-                out.push_str(uri);
+                out.push(uri);
                 *used_target = true;
             }
-            Some('%') => out.push('%'),
+            Some('%') => out.push("%"),
             Some('i' | 'c' | 'k' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm') => {}
             Some(other) => {
-                out.push('%');
-                out.push(other);
+                out.push("%");
+                out.push(other.encode_utf8(&mut buf));
             }
-            None => out.push('%'),
+            None => out.push("%"),
         }
     }
     (!out.is_empty()).then_some(out)
@@ -627,7 +634,7 @@ fn valid_percent_escapes(path: &str) -> bool {
     })
 }
 
-pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<String> {
+pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<OsString> {
     let mut tokens: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut in_single = false;
@@ -655,16 +662,15 @@ pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<String> {
         tokens.push(current);
     }
 
-    let path_str = file_path.to_string_lossy().into_owned();
     let uri_str = file_uri(file_path);
     let mut used_target = false;
-    let mut expanded: Vec<String> = tokens
+    let mut expanded: Vec<OsString> = tokens
         .iter()
-        .filter_map(|tok| expand_field_codes(tok, &path_str, &uri_str, &mut used_target))
+        .filter_map(|tok| expand_field_codes(tok, file_path, &uri_str, &mut used_target))
         .collect();
 
     if !used_target && !expanded.is_empty() {
-        expanded.push(path_str);
+        expanded.push(file_path.into());
     }
     expanded
 }
@@ -903,6 +909,14 @@ MimeType=text/plain;text/x-rust;application/json;
             expand_desktop_exec("sh -c 'echo 100%%'", file),
             vec!["sh", "-c", "echo 100%", "/tmp/my file#1.mp4"]
         ); // The thumbnail-spec form: unchanged so existing ~/.cache/thumbnails names still match.
+        use std::os::unix::ffi::OsStrExt as _;
+        let latin1 = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9.txt"));
+        let args = expand_desktop_exec("app --file=%f", latin1);
+        assert_eq!(
+            args[1].as_bytes(),
+            b"--file=/tmp/caf\xe9.txt",
+            "a name that is not UTF-8 reaches the app unchanged"
+        );
         assert_eq!(
             file_uri(Path::new("/home/a b/é~x.png")),
             "file:///home/a%20b/%C3%A9~x.png"
