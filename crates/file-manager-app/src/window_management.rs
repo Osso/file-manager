@@ -74,30 +74,10 @@ fn resolve_window_options(
     let (display_id, bounds) = saved_geometry
         .and_then(|saved| resolve_window_restore(saved, &display_areas))
         .map(|(idx, g)| {
-            let area = &display_areas[idx];
-            let max_x = area.visible_x + (area.visible_width - g.width).max(0.0);
-            let max_y = area.visible_y + (area.visible_height - g.height).max(0.0);
-            let x = (g.x + cascade_offset).clamp(area.visible_x, max_x);
-            let y = (g.y + cascade_offset).clamp(area.visible_y, max_y);
-            let rect = Bounds::new(point(px(x), px(y)), size(px(g.width), px(g.height)));
-            let wb = if g.maximized && cascade_offset == 0.0 {
-                WindowBounds::Maximized(rect)
-            } else {
-                WindowBounds::Windowed(rect)
-            };
-            (Some(displays[idx].id()), wb)
+            let bounds = restored_bounds(g, &display_areas[idx], cascade_offset);
+            (Some(displays[idx].id()), bounds)
         })
-        .unwrap_or_else(|| {
-            let mut b = WindowBounds::centered(None, size(px(1440.), px(900.)), cx);
-            if cascade_offset > 0.0
-                && let WindowBounds::Windowed(mut r) = b
-            {
-                r.origin.x += px(cascade_offset);
-                r.origin.y += px(cascade_offset);
-                b = WindowBounds::Windowed(r);
-            }
-            (None, b)
-        });
+        .unwrap_or_else(|| (None, default_bounds(cascade_offset, cx)));
 
     WindowOptions {
         window_bounds: Some(bounds),
@@ -118,6 +98,34 @@ fn resolve_window_options(
         app_owns_titlebar_drag: true,
         app_id: Some(APP_ID.to_string()),
         ..Default::default()
+    }
+}
+
+/// Saved window geometry `g` on `area`, moved down-right by `cascade_offset` and kept inside
+/// the visible area; maximized only when not cascaded.
+fn restored_bounds(g: WindowGeometry, area: &DisplayArea, cascade_offset: f32) -> WindowBounds {
+    let max_x = area.visible_x + (area.visible_width - g.width).max(0.0);
+    let max_y = area.visible_y + (area.visible_height - g.height).max(0.0);
+    let x = (g.x + cascade_offset).clamp(area.visible_x, max_x);
+    let y = (g.y + cascade_offset).clamp(area.visible_y, max_y);
+    let rect = Bounds::new(point(px(x), px(y)), size(px(g.width), px(g.height)));
+    if g.maximized && cascade_offset == 0.0 {
+        WindowBounds::Maximized(rect)
+    } else {
+        WindowBounds::Windowed(rect)
+    }
+}
+
+/// A centered 1440×900 window, moved down-right by `cascade_offset`.
+fn default_bounds(cascade_offset: f32, cx: &App) -> WindowBounds {
+    let bounds = WindowBounds::centered(None, size(px(1440.), px(900.)), cx);
+    match bounds {
+        WindowBounds::Windowed(mut r) if cascade_offset > 0.0 => {
+            r.origin.x += px(cascade_offset);
+            r.origin.y += px(cascade_offset);
+            WindowBounds::Windowed(r)
+        }
+        other => other,
     }
 }
 
