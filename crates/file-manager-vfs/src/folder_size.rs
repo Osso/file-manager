@@ -49,14 +49,8 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
             tally.partial = true;
             continue;
         }
-        let rd = match std::fs::read_dir(&dir) {
-            Ok(rd) => rd,
-            // Removed since it was listed: nothing was left out.
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => {
-                tally.partial = true;
-                continue;
-            }
+        let Some(rd) = tally.open(&dir) else {
+            continue;
         };
         for item in rd {
             if cancel.load(Ordering::Relaxed) {
@@ -91,6 +85,18 @@ impl SizeTally {
     fn first_visit(&mut self, meta: &std::fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt as _;
         self.seen_dirs.insert((meta.dev(), meta.ino()))
+    }
+
+    /// The entries of `dir`, or `None` when it cannot be read; that makes the size partial,
+    /// unless the folder was removed since it was listed (nothing was left out).
+    fn open(&mut self, dir: &Path) -> Option<std::fs::ReadDir> {
+        match std::fs::read_dir(dir) {
+            Ok(rd) => Some(rd),
+            Err(err) => {
+                self.partial |= err.kind() != std::io::ErrorKind::NotFound;
+                None
+            }
+        }
     }
 
     /// Counts one folder entry; returns it when it is a folder to walk. A link counts its own
