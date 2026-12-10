@@ -135,22 +135,19 @@ impl Workspace {
     }
 
     pub fn open_config_file(&mut self, cx: &mut Context<Self>) {
-        match self.settings.ensure_config_file_exists() {
-            Ok(path) => {
-                let editor = self.settings.editor_command.clone();
-                // The editor's error is shown either way; the default app is the second try.
-                if let Err(editor_err) = open_in_editor(&path, &editor) {
-                    let message = match open_item(&path, self.error_reporter()) {
-                        Ok(()) => format!("{editor_err}; opened config.toml with the default app"),
-                        Err(err) => format!("{editor_err}; opening config.toml failed too: {err}"),
-                    };
-                    self.show_toast(message, ToastKind::Error, cx);
-                }
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-            }
-        }
+        let path = match self.settings.ensure_config_file_exists() {
+            Ok(path) => path,
+            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
+        };
+        // The editor's error is shown either way; the default app is the second try.
+        let Err(editor_err) = open_in_editor(&path, &self.settings.editor_command) else {
+            return;
+        };
+        let message = match open_item(&path, self.error_reporter()) {
+            Ok(()) => format!("{editor_err}; opened config.toml with the default app"),
+            Err(err) => format!("{editor_err}; opening config.toml failed too: {err}"),
+        };
+        self.show_toast(message, ToastKind::Error, cx);
     }
 
     pub fn open_config_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
