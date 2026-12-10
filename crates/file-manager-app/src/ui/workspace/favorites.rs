@@ -25,33 +25,43 @@ impl Workspace {
     /// A folder's key opens it. ↑ / ↓ move the highlight, Enter opens the highlighted folder,
     /// Delete unpins it and Alt+↑ / Alt+↓ move it in the list. Unbound keys do nothing; Escape
     /// closes through `CancelOrDismiss`.
+    /// Alt+Up / Alt+Down in Favorites: moves the highlighted favorite one place; it stays
+    /// highlighted.
+    fn move_highlighted_favorite(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(ActiveModal::Favorites { cursor, scroll }) = &mut self.active_modal else {
+            return;
+        };
+        let count = self.settings.pinned_folders.len();
+        let neighbour = match key {
+            "up" => cursor.checked_sub(1),
+            "down" => Some(*cursor + 1).filter(|&i| i < count),
+            _ => None,
+        };
+        let highlighted = self.settings.pinned_folders.get(*cursor).cloned();
+        if let (Some(index), Some(path)) = (neighbour, highlighted) {
+            let to = self.settings.pinned_folders[index].clone();
+            *cursor = index;
+            scroll.scroll_to_item(index);
+            self.reorder_pinned_folder(path, to, cx);
+        }
+    }
+
     pub(super) fn handle_favorites_key(
         &mut self,
         ev: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mods = ev.keystroke.modifiers;
+        let key = ev.keystroke.key.as_str();
+        if mods.alt && !mods.control && !mods.platform && !mods.shift {
+            return self.move_highlighted_favorite(key, cx);
+        }
         let Some(ActiveModal::Favorites { cursor, scroll }) = &mut self.active_modal else {
             return;
         };
         let count = self.settings.pinned_folders.len();
         let highlighted = self.settings.pinned_folders.get(*cursor).cloned();
-        let mods = ev.keystroke.modifiers;
-        let key = ev.keystroke.key.as_str();
-        if mods.alt && !mods.control && !mods.platform && !mods.shift {
-            let neighbour = match key {
-                "up" => cursor.checked_sub(1),
-                "down" => Some(*cursor + 1).filter(|&i| i < count),
-                _ => None,
-            };
-            if let (Some(index), Some(path)) = (neighbour, highlighted) {
-                let to = self.settings.pinned_folders[index].clone();
-                *cursor = index;
-                scroll.scroll_to_item(index);
-                self.reorder_pinned_folder(path, to, cx);
-            }
-            return;
-        }
         if mods.modified() {
             return;
         }
