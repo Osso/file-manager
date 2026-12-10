@@ -212,38 +212,26 @@ fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> State
     .on_action(cx.listener(|this, _: &FocusTransfers, _, cx| {
         this.toggle_transfer_cursor(cx);
     }))
-    .on_action(cx.listener(|this, _: &OpenGlobalSearch, window, cx| {
-        if this.blocks_overlay_toggle() {
-            return;
-        }
-        if this.global_search.is_some() {
-            this.close_global_search(window, cx);
-        } else {
-            this.open_global_search(window, cx);
-        }
-    }))
-    .on_action(cx.listener(|this, _: &OpenCommandPalette, window, cx| {
-        if this.blocks_overlay_toggle() {
-            return;
-        }
-        if this.command_palette.is_some() {
-            this.close_command_palette(window, cx);
-        } else {
-            this.open_command_palette(window, cx);
-        }
-    }))
-    .on_action(cx.listener(|this, _: &OpenBulkRename, window, cx| {
-        if this.blocks_overlay_toggle() {
-            return;
-        }
-        if this.bulk_rename.is_some() {
-            this.close_bulk_rename(window, cx);
-        } else {
-            this.open_bulk_rename_for_pane(window, cx);
-        }
-    }))
+    .on_action(overlay_toggle::<OpenGlobalSearch>(
+        cx,
+        |this| this.global_search.is_some(),
+        Workspace::open_global_search,
+        Workspace::close_global_search,
+    ))
+    .on_action(overlay_toggle::<OpenCommandPalette>(
+        cx,
+        |this| this.command_palette.is_some(),
+        Workspace::open_command_palette,
+        Workspace::close_command_palette,
+    ))
+    .on_action(overlay_toggle::<OpenBulkRename>(
+        cx,
+        |this| this.bulk_rename.is_some(),
+        Workspace::open_bulk_rename_for_pane,
+        Workspace::close_bulk_rename,
+    ))
     .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-        // Like the overlays above: replacing an open dialog would lose what was typed in it.
+        // Like overlay_toggle: replacing an open dialog would lose what was typed in it.
         if !this.blocks_overlay_toggle() {
             this.open_settings_modal(cx);
         }
@@ -409,6 +397,29 @@ impl Workspace {
             self.trash_selected(cx);
         }
     }
+}
+
+type WorkspaceStep = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
+
+/// Listener for an overlay's shortcut: opens the overlay, or closes it when `is_open`. Does
+/// nothing while [`Workspace::blocks_overlay_toggle`]: replacing an open dialog would lose
+/// what was typed in it.
+fn overlay_toggle<A: gpui_kit::Action>(
+    cx: &Context<Workspace>,
+    is_open: fn(&Workspace) -> bool,
+    open: WorkspaceStep,
+    close: WorkspaceStep,
+) -> impl Fn(&A, &mut Window, &mut gpui_kit::App) + 'static {
+    cx.listener(move |this, _: &A, window, cx| {
+        if this.blocks_overlay_toggle() {
+            return;
+        }
+        if is_open(this) {
+            close(this, window, cx);
+        } else {
+            open(this, window, cx);
+        }
+    })
 }
 
 /// Listener for action `A` that runs `handler` unless a modal currently blocks the workspace.
