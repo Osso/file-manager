@@ -71,6 +71,21 @@ impl Workspace {
         self.overlay_open() || self.transfer_cursor().is_some()
     }
 
+    /// Closes the context menu, Quick Look (and its video), any dialog and every overlay, so
+    /// that global search, bulk rename or the palette can open alone.
+    pub(super) fn close_overlays(&mut self) {
+        self.context_menu = None;
+        self.quicklook_open = false;
+        self.stop_video_playback();
+        self.active_modal = None;
+        self.modal_subs.clear();
+        self.drop_global_search();
+        self.bulk_rename = None;
+        self.bulk_rename_subs.clear();
+        self.command_palette = None;
+        self.command_palette_subs.clear();
+    }
+
     /// A dialog, menu, search, palette, bulk rename or conflict prompt is open.
     pub(super) fn overlay_open(&self) -> bool {
         self.active_modal.is_some()

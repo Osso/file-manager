@@ -4,16 +4,7 @@ use super::*;
 
 impl Workspace {
     pub fn open_global_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.context_menu = None;
-        self.quicklook_open = false;
-        self.stop_video_playback();
-        self.active_modal = None;
-        self.modal_subs.clear();
-        self.drop_global_search();
-        self.bulk_rename = None;
-        self.bulk_rename_subs.clear();
-        self.command_palette = None;
-        self.command_palette_subs.clear();
+        self.close_overlays();
 
         let active_folder = self
             .active_tab()

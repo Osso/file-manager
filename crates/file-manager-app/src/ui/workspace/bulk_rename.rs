@@ -32,14 +32,7 @@ impl Workspace {
             return;
         }
 
-        self.context_menu = None;
-        self.quicklook_open = false;
-        self.stop_video_playback();
-        self.active_modal = None;
-        self.modal_subs.clear();
-        self.drop_global_search();
-        self.command_palette = None;
-        self.command_palette_subs.clear();
+        self.close_overlays();
 
         let find_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("Text or regex pattern..."));
@@ -65,9 +58,6 @@ impl Workspace {
             subs.push(sub);
         }
 
-        let spec = BulkRenameSpec::default();
-        let preview_rows = preview_bulk_rename(&sources, &spec).unwrap_or_default();
-
         self.bulk_rename_subs = subs;
         self.bulk_rename = Some(BulkRenameState {
             sources,
@@ -75,12 +65,12 @@ impl Workspace {
             replace_input,
             template_input,
             ext_input,
-            spec,
-            preview_rows,
+            spec: BulkRenameSpec::default(),
+            preview_rows: Vec::new(),
             regex_error: None,
             scroll_handle: UniformListScrollHandle::new(),
         });
-        cx.notify();
+        self.recompute_bulk_rename_preview(cx);
     }
 
     pub fn close_bulk_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
