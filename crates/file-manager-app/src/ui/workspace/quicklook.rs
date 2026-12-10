@@ -124,6 +124,17 @@ impl Workspace {
         }
 
         self.stop_video_playback();
+        self.start_video_playback(path, stamp, cx);
+    }
+
+    /// Plays the video at `path` (`stamp`: its time and size) in QuickLook, with the volume and
+    /// mute from the settings.
+    fn start_video_playback(
+        &mut self,
+        path: PathBuf,
+        stamp: (i64, Option<u64>),
+        cx: &mut Context<Self>,
+    ) {
         let generation = self.video_generation;
         let initial_vol = self.settings.quicklook_video_volume.min(100);
         let initial_muted = self.settings.quicklook_video_muted || initial_vol == 0;
