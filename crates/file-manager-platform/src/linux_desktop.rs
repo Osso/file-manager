@@ -839,27 +839,43 @@ fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a
     rules
 }
 
-/// The type of the rule that matches `name` with the highest weight, then the longest pattern;
-/// the first such rule on a tie. As in xdgmime, patterns are first compared as written; only
-/// when none matches, those not flagged `cs` are compared ignoring case (so `x.c` is C, not the
-/// C++ `*.C`).
+/// The type xdgmime gives `name`: a literal pattern (no wildcard) that equals it wins at once,
+/// first as written, then ignoring case. Otherwise the glob that matches with the highest
+/// weight, then the longest pattern (the first such rule on a tie); again first as written and
+/// only when none matches, ignoring case (so `x.c` is C, not the C++ `*.C`). A `cs` rule never
+/// matches ignoring case.
 fn best_glob_match<'a>(rules: &[GlobRule<'a>], name: &str) -> Option<&'a str> {
-    let best_by_case = |case_sensitive: bool| {
+    let matching = |literal: bool, case_sensitive: bool| {
         let options = glob::MatchOptions {
             case_sensitive,
             require_literal_separator: false,
             require_literal_leading_dot: false,
         };
-        rules
-            .iter()
-            .filter(|rule| case_sensitive || !rule.case_sensitive)
-            .filter(|rule| rule.pattern.matches_with(name, options))
+        rules.iter().filter(move |rule| {
+            is_literal_pattern(rule.pattern.as_str()) == literal
+                && (case_sensitive || !rule.case_sensitive)
+                && rule.pattern.matches_with(name, options)
+        })
+    };
+    let literal = |case_sensitive| matching(true, case_sensitive).next();
+    let best_glob = |case_sensitive| {
+        matching(false, case_sensitive)
             // `max_by_key` keeps the last of equals; the reversed scan makes that the first.
+            .collect::<Vec<_>>()
+            .into_iter()
             .rev()
             .max_by_key(|rule| (rule.weight, rule.pattern.as_str().len()))
-            .map(|rule| rule.mime)
     };
-    best_by_case(true).or_else(|| best_by_case(false))
+    literal(true)
+        .or_else(|| literal(false))
+        .or_else(|| best_glob(true))
+        .or_else(|| best_glob(false))
+        .map(|rule| rule.mime)
+}
+
+/// A pattern without `*`, `?` or `[`: it matches only the name it spells.
+fn is_literal_pattern(pattern: &str) -> bool {
+    !pattern.contains(['*', '?', '['])
 }
 
 /// The `.desktop` IDs one `mimeapps.list` file associates with a MIME type.
@@ -1467,5 +1483,19 @@ file://otherhost/srv OtherHost
         assert_eq!(glob_type("x.C"), Some("text/x-c++src"));
         assert_eq!(glob_type("core"), Some("application/x-core"));
         assert_eq!(glob_type("CORE"), None);
+    }
+
+    /// A literal file name pattern wins over any glob, whatever the weights (xdgmime checks
+    /// literals first), as written before ignoring case.
+    #[test]
+    fn a_literal_name_pattern_wins_over_globs() {
+        let globs = "50:text/markdown:*.md\n10:text/x-readme:README.md\n\
+                     50:text/x-makefile:makefile\n50:text/x-other:Makefile:cs\n";
+        let rules = parse_globs2([globs]);
+        assert_eq!(best_glob_match(&rules, "README.md"), Some("text/x-readme"));
+        assert_eq!(best_glob_match(&rules, "readme.MD"), Some("text/x-readme"));
+        assert_eq!(best_glob_match(&rules, "notes.md"), Some("text/markdown"));
+        assert_eq!(best_glob_match(&rules, "Makefile"), Some("text/x-other"));
+        assert_eq!(best_glob_match(&rules, "MAKEFILE"), Some("text/x-makefile"));
     }
 }
