@@ -243,7 +243,10 @@ fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> State
         }
     }))
     .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-        this.open_settings_modal(cx);
+        // Like the overlays above: replacing an open dialog would lose what was typed in it.
+        if !this.blocks_overlay_toggle() {
+            this.open_settings_modal(cx);
+        }
     }))
     .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
         this.cancel_or_dismiss(window, cx);
@@ -333,8 +336,8 @@ impl Workspace {
             .cloned()
     }
 
-    /// A dialog or a pending name clash keeps global search, the palette and bulk rename
-    /// from opening or closing.
+    /// A dialog or a pending name clash keeps global search, the palette, bulk rename and
+    /// settings from opening or closing.
     fn blocks_overlay_toggle(&self) -> bool {
         self.active_modal.is_some() || !self.conflict_queue.is_empty()
     }
