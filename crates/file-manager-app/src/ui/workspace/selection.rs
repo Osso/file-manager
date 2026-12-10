@@ -80,10 +80,11 @@ impl Workspace {
     ) {
         if ev.click_count >= 2 {
             self.column_resize = None;
-            self.settings.details_col_name = 0;
-            self.settings.details_col_modified = 164;
-            self.settings.details_col_type = 144;
-            self.settings.details_col_size = 106;
+            let defaults = AppSettings::default();
+            self.settings.details_col_name = defaults.details_col_name;
+            self.settings.details_col_modified = defaults.details_col_modified;
+            self.settings.details_col_type = defaults.details_col_type;
+            self.settings.details_col_size = defaults.details_col_size;
             self.save_settings(cx);
             cx.notify();
             return;
