@@ -79,6 +79,10 @@ pub fn render_global_search_modal(
                     this.close_global_search(window, cx);
                     cx.stop_propagation();
                 }
+                "enter" if ev.keystroke.modifiers.alt => {
+                    this.reveal_global_search_selected(window, cx);
+                    cx.stop_propagation();
+                }
                 _ => {}
             }
         }))
@@ -112,7 +116,7 @@ pub fn render_global_search_modal(
                             div()
                                 .text_size(px(13.))
                                 .text_color(solid(p.text_muted))
-                                .child("↑ / ↓ Navigate   •   Enter Open   •   Shift+Enter Open in Tab   •   Esc Close"),
+                                .child("↑ / ↓ Navigate   •   Enter Open   •   Alt+Enter Show in Folder   •   Shift+Enter Open in Tab   •   Esc Close"),
                         ),
                 ),
         )

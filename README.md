@@ -103,6 +103,8 @@ Other workspace shortcuts:
 
 `!` negates any term: `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else; `!size:>1mb` keeps files of 1 MB or less. A malformed filter (for example `size:big` or `/foo(/`), or filters that exclude each other (`dir: file:`), show an error instead of an empty result. Folders deeper than 64 levels, and items that cannot be read, are counted in the "could not be read" note.
 
+In the results, `↑`/`↓` move, `Enter` opens the hit, `Alt+Enter` shows it in its folder, and `Shift+Enter` (or `Ctrl+Enter`) opens the search as a tab.
+
 ## Favorites
 
 Favorites are the sidebar's pinned folders. Pinning a folder gives it a one-character key: the first free character of its name, then the first free letter or digit. Unpinning releases the key. `Ctrl+F` lists the favorites; press a key or click a row to open that folder in the active pane. `Escape` or a click outside closes the list. Change keys in `config.toml`:

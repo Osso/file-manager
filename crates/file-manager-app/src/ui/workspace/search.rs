@@ -222,6 +222,20 @@ impl Workspace {
         }
     }
 
+    /// Alt+Enter: shows the highlighted hit in its folder.
+    pub fn reveal_global_search_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let path = self.global_search.as_ref().and_then(|gs| {
+            gs.results
+                .get(gs.selected_idx)?
+                .location
+                .as_local_path()
+                .map(Path::to_path_buf)
+        });
+        if let Some(path) = path {
+            self.reveal_search_hit_in_pane(&path, window, cx);
+        }
+    }
+
     pub fn reveal_search_hit_in_pane(
         &mut self,
         path: &Path,
