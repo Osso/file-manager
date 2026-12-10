@@ -1,6 +1,7 @@
 //! Background folder sizes: parallel `rayon` directory summation with symlink/junction loop
 //! protection and cooperative cancellation.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -35,19 +36,14 @@ pub fn resolve_folder_sizes(
 /// `None` when `root` itself cannot be read (no size is known, so none is shown).
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
     std::fs::read_dir(root).ok()?;
-    use std::os::unix::fs::MetadataExt as _;
-    let mut total = 0u64;
-    let mut partial = false;
-    // A file with more than one name (hard links) counts once, as with `du`.
-    let mut linked_files = std::collections::HashSet::new();
+    let mut tally = SizeTally::default();
     let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
-
     while let Some((dir, depth)) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
         if depth > 64 {
-            partial = true;
+            tally.partial = true;
             continue;
         }
         let rd = match std::fs::read_dir(&dir) {
@@ -55,7 +51,7 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
             // Removed since it was listed: nothing was left out.
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => {
-                partial = true;
+                tally.partial = true;
                 continue;
             }
         };
@@ -63,31 +59,52 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            let Ok(item) = item else {
-                partial = true;
-                continue;
-            };
-            let path = item.path();
-            let meta = match std::fs::symlink_metadata(&path) {
-                Ok(meta) => meta,
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    partial = true;
-                    continue;
-                }
-            };
-            // A link counts its own length, as listed; what it leads to is not walked.
-            if meta.is_dir() {
-                stack.push((path, depth + 1));
-            } else if meta.nlink() < 2 || linked_files.insert((meta.dev(), meta.ino())) {
-                total = total.saturating_add(meta.len());
+            if let Some(folder) = tally.add(item) {
+                stack.push((folder, depth + 1));
             }
         }
     }
     Some(FolderSize {
-        bytes: total,
-        partial,
+        bytes: tally.bytes,
+        partial: tally.partial,
     })
+}
+
+/// The running total of a folder size walk.
+#[derive(Default)]
+struct SizeTally {
+    bytes: u64,
+    /// Something could not be read.
+    partial: bool,
+    /// `(device, inode)` of files with more than one name, so each counts once, as with `du`.
+    linked_files: HashSet<(u64, u64)>,
+}
+
+impl SizeTally {
+    /// Counts one folder entry; returns it when it is a folder to walk. A link counts its own
+    /// length, as listed; what it leads to is not walked. An entry removed since it was listed
+    /// is left out without making the size partial.
+    fn add(&mut self, item: std::io::Result<std::fs::DirEntry>) -> Option<PathBuf> {
+        use std::os::unix::fs::MetadataExt as _;
+        let Ok(path) = item.map(|item| item.path()) else {
+            self.partial = true;
+            return None;
+        };
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(err) => {
+                self.partial |= err.kind() != std::io::ErrorKind::NotFound;
+                return None;
+            }
+        };
+        if meta.is_dir() {
+            return Some(path);
+        }
+        if meta.nlink() < 2 || self.linked_files.insert((meta.dev(), meta.ino())) {
+            self.bytes = self.bytes.saturating_add(meta.len());
+        }
+        None
+    }
 }
 
 #[cfg(test)]

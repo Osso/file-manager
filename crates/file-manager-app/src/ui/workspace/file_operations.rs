@@ -166,7 +166,7 @@ impl Workspace {
             }
             TextPromptKind::NewFolder { parent } => {
                 file_manager_vfs::create_folder(&parent, &value)
-                    .map(|p| (p.clone(), Some(UndoAction::CreateDir { path: p }), None))
+                    .map(|p| Some((p.clone(), UndoAction::CreateDir { path: p }, None)))
             }
             TextPromptKind::GroupIntoNewFolder { parent, sources } => {
                 group_paths_into_new_folder(&parent, &value, &sources).map(|(folder, pairs)| {
@@ -175,55 +175,56 @@ impl Workspace {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| value.trim().to_string());
-                    (
+                    Some((
                         folder.clone(),
-                        Some(UndoAction::GroupIntoFolder { folder, pairs }),
+                        UndoAction::GroupIntoFolder { folder, pairs },
                         Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
-                    )
+                    ))
                 })
             }
             TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
-                .map(|p| (p.clone(), Some(UndoAction::CreateFile { path: p }), None)),
-            TextPromptKind::Rename { target } => {
-                match file_manager_vfs::rename_item(&target, &value) {
-                    // An unchanged name renames nothing: the selection stays as it was.
-                    Ok(new_p) if new_p == target => {
-                        self.close_modal(cx);
-                        self.focus_handle.focus(window, cx);
-                        return;
-                    }
-                    renamed => renamed.map(|new_p| {
+                .map(|p| Some((p.clone(), UndoAction::CreateFile { path: p }, None))),
+            // An unchanged name renames nothing.
+            TextPromptKind::Rename { target } => file_manager_vfs::rename_item(&target, &value)
+                .map(|new_p| {
+                    (new_p != target).then(|| {
                         let undo = UndoAction::Rename {
                             from: target,
                             to: new_p.clone(),
                         };
-                        (new_p, Some(undo), None)
-                    }),
-                }
-            }
+                        (new_p, undo, None)
+                    })
+                }),
         };
+        self.finish_text_prompt(outcome, window, cx);
+    }
 
-        match outcome {
-            Ok((created_path, undo_action, success_toast)) => {
-                if let Some(undo_action) = undo_action {
-                    self.undo_history.push(undo_action);
-                }
-                let name = created_path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned());
-                if let Some(tab) = self.active_tab_mut() {
-                    tab.model.pane.pending_select_name = name;
-                }
-                self.close_modal(cx);
-                self.refresh_pane(cx);
-                if let Some(msg) = success_toast {
-                    self.show_toast(msg, ToastKind::Success, cx);
-                }
-                self.focus_handle.focus(window, cx);
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-            }
+    /// Closes the prompt after its action: the item it made or renamed is selected once the
+    /// folder reloads, and the action can be undone. `Ok(None)` (nothing changed) leaves the
+    /// selection as it was; an error keeps the prompt open.
+    fn finish_text_prompt(
+        &mut self,
+        outcome: Result<Option<(PathBuf, UndoAction, Option<String>)>, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let done = match outcome {
+            Ok(done) => done,
+            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
+        };
+        self.close_modal(cx);
+        self.focus_handle.focus(window, cx);
+        let Some((path, undo_action, success_toast)) = done else {
+            return;
+        };
+        self.undo_history.push(undo_action);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        if let Some(tab) = self.active_tab_mut() {
+            tab.model.pane.pending_select_name = name;
+        }
+        self.refresh_pane(cx);
+        if let Some(msg) = success_toast {
+            self.show_toast(msg, ToastKind::Success, cx);
         }
     }
 
