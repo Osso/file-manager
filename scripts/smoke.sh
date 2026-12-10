@@ -70,6 +70,8 @@ cleanup() {
   # D-Bus-activated portal services (document portal, gvfsd-fuse) live outside the
   # process group until dbus-run-session ends; detach their FUSE mounts so rm succeeds.
   awk -v rt="$rt/" 'index($2, rt) == 1 {print $2}' /proc/mounts | xargs -r -n1 fusermount3 -uz
+  # A step may have made a folder unreadable (permission tests); rm needs it back.
+  chmod -R u+rwx "$home"
   rm -rf "$rt" "$home"
 }
 trap cleanup EXIT
