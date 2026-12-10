@@ -14,6 +14,12 @@ pub struct TrashEntry {
     pub deleted_secs: i64,
 }
 
+/// `$XDG_DATA_HOME/Trash/info`: one `.trashinfo` file per item in the home Trash, so it changes
+/// whenever an item is trashed, restored or deleted.
+pub fn home_trash_info_dir() -> Option<PathBuf> {
+    Some(dirs::data_dir()?.join("Trash").join("info"))
+}
+
 /// Lists all items currently in the Trash, newest first.
 pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
     let items =

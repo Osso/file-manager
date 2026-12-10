@@ -324,12 +324,14 @@ impl Workspace {
     pub fn refresh_trash_items(&mut self, cx: &mut Context<Self>) {
         self.trash_loading = true;
         self.trash_error = None;
+        self.trash_generation = self.trash_generation.wrapping_add(1);
+        let generation = self.trash_generation;
         let tx = self.bg_tx.clone();
         std::thread::Builder::new()
             .name("file-manager-trash-list".to_string())
             .spawn(move || {
-                let res = list_trash_items();
-                let _ = tx.unbounded_send(BgEvent::TrashLoaded(res));
+                let result = list_trash_items();
+                let _ = tx.unbounded_send(BgEvent::TrashLoaded { generation, result });
             })
             .expect("failed to spawn file-manager-trash-list thread");
         cx.notify();

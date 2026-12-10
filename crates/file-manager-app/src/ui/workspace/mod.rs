@@ -62,12 +62,12 @@ use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
     LockedLuksVolume, ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle, VideoStartOptions,
     clear_clipboard, create_hardlink, create_symlink, delete_permanently_batch,
-    discover_directory_scripts, empty_trash, get_clipboard_files, launch_with_desktop_app,
-    list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
-    list_trash_items, list_volumes, move_to_trash, open_in_editor, open_item, open_terminal_here,
-    pick_folder_dialog, purge_trash_items, restore_all_trash_items, restore_trash_items,
-    run_custom_script, set_clipboard_files, set_linux_icon_theme, spawn_video_player,
-    system_prefers_dark_mode, unlock_and_mount_luks,
+    discover_directory_scripts, empty_trash, get_clipboard_files, home_trash_info_dir,
+    launch_with_desktop_app, list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes,
+    list_open_with_apps, list_trash_items, list_volumes, move_to_trash, open_in_editor, open_item,
+    open_terminal_here, pick_folder_dialog, purge_trash_items, restore_all_trash_items,
+    restore_trash_items, run_custom_script, set_clipboard_files, set_linux_icon_theme,
+    spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
     ExtractClash, ExtractSummary, compress_to_zip, extract_archive_entries,
@@ -223,7 +223,10 @@ enum BgEvent {
     },
     /// The mountpoint, or why unlocking or mounting failed.
     LuksUnlockFinished(Result<PathBuf, String>),
-    TrashLoaded(Result<Vec<TrashEntry>, String>),
+    TrashLoaded {
+        generation: u64,
+        result: Result<Vec<TrashEntry>, String>,
+    },
     /// Empty Trash progress, at most every 50 ms.
     TrashEmptyProgress(EmptyTrashProgress),
     TrashActionDone {
@@ -471,6 +474,8 @@ pub struct Workspace {
     pub discovered_scripts: Vec<CustomScript>,
     pub trash_items: Vec<TrashEntry>,
     pub trash_loading: bool,
+    /// Bumped by each Trash listing; an older listing that arrives late is dropped.
+    trash_generation: u64,
     /// Keyboard-highlighted row in the Trash view.
     pub trash_cursor: usize,
     pub trash_scroll: ScrollHandle,
@@ -590,6 +595,7 @@ impl Workspace {
             trash_cursor: 0,
             trash_scroll: ScrollHandle::new(),
             trash_loading: false,
+            trash_generation: 0,
             trash_error: None,
             trash_emptying: None,
             tabs: Vec::new(),

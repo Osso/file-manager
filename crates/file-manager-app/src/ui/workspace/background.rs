@@ -55,9 +55,12 @@ impl Workspace {
             BgEvent::LuksUnlockFinished(result) => {
                 self.apply_luks_unlock_result(result, window, cx)
             }
-            BgEvent::TrashLoaded(res) => {
+            BgEvent::TrashLoaded { generation, result } => {
+                if generation != self.trash_generation {
+                    return;
+                }
                 self.trash_loading = false;
-                match res {
+                match result {
                     Ok(items) => {
                         self.trash_cursor = self.trash_cursor.min(items.len().saturating_sub(1));
                         self.trash_items = items;
@@ -248,14 +251,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.invalidate_folder_sizes_under(&directory);
-        let should_reload = self
+        let Some(location) = self
             .tabs
             .iter()
             .find(|t| t.model.id == tab_id)
-            .is_some_and(|tab| {
-                tab.model.pane.location.as_local_path() == Some(directory.as_path())
-            });
-        if should_reload {
+            .map(|tab| &tab.model.pane.location)
+        else {
+            return;
+        };
+        if *location == Location::Trash {
+            self.refresh_trash_items(cx);
+        } else if location.as_local_path() == Some(directory.as_path()) {
             self.reload_pane_by_id(tab_id, cx);
         }
     }

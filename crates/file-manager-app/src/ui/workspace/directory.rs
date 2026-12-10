@@ -135,8 +135,13 @@ impl Workspace {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        let pane = &mut tab.model.pane;
-        let dir_opt = pane.location.as_local_path().map(|p| p.to_path_buf());
+        // The Trash view follows the home Trash, which changes when this or another window, or
+        // another app, trashes, restores or deletes an item. Trash folders on other drives, and a
+        // home Trash not made yet (nothing ever trashed), are not followed: F5 reloads them.
+        let dir_opt = match &tab.model.pane.location {
+            Location::Trash => home_trash_info_dir(),
+            location => location.as_local_path().map(Path::to_path_buf),
+        };
         let ui = &mut tab.ui;
         ui.watcher = None;
         let Some(dir) = dir_opt else {

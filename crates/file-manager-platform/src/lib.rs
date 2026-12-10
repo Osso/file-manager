@@ -33,8 +33,8 @@ pub use single_instance::{
 };
 pub use theme_detect::system_prefers_dark_mode;
 pub use trash_bin::{
-    EmptyTrashProgress, TrashEntry, empty_trash, list_trash_items, purge_trash_items,
-    restore_all_trash_items, restore_trash_items,
+    EmptyTrashProgress, TrashEntry, empty_trash, home_trash_info_dir, list_trash_items,
+    purge_trash_items, restore_all_trash_items, restore_trash_items,
 };
 pub use video_player::{
     VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle, VideoStartOptions,
