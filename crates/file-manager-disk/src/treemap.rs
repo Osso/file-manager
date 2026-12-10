@@ -149,17 +149,10 @@ impl TreemapLayout {
             return;
         }
 
-        let mut items: Vec<(NodeId, u64)> = tree
-            .children(dir_id)
-            .filter_map(|cid| {
-                let n = tree.get(cid)?;
-                is_laid_out(n, show_hidden).then_some((cid, n.logical_size))
-            })
-            .collect();
+        let items = sized_children(tree, dir_id, show_hidden);
         if items.is_empty() {
             return;
         }
-        items.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
         // Saturating like the rollups: sparse files can claim sizes that add up past u64.
         let total_size = items
             .iter()
@@ -179,14 +172,7 @@ impl TreemapLayout {
             let Some(node) = tree.get(cid) else {
                 continue;
             };
-            let nests = node.is_dir()
-                && child_depth < MAX_RENDER_DEPTH
-                && tile.w >= MIN_SPLIT_SIDE
-                && tile.h >= MIN_SPLIT_SIDE
-                && tree
-                    .children(cid)
-                    .any(|gc| is_laid_out(&tree.nodes[gc as usize], show_hidden));
-            if nests {
+            if node.is_dir() && opens_inside(tree, cid, tile, child_depth, show_hidden) {
                 self.layout_subdir(tree, cid, tile, child_depth, show_hidden);
             } else {
                 self.leaves.push(TreemapRect {
@@ -267,6 +253,30 @@ impl TreemapLayout {
             });
         }
     }
+}
+
+/// Whether folder `dir_id`, given `tile` at `depth`, shows its children instead of one tile:
+/// not too deep, large enough to split, and with a child that gets a tile.
+fn opens_inside(tree: &DiskTree, dir_id: NodeId, tile: Area, depth: u8, show_hidden: bool) -> bool {
+    depth < MAX_RENDER_DEPTH
+        && tile.w >= MIN_SPLIT_SIDE
+        && tile.h >= MIN_SPLIT_SIDE
+        && tree
+            .children(dir_id)
+            .any(|cid| is_laid_out(&tree.nodes[cid as usize], show_hidden))
+}
+
+/// The children of `dir_id` that get a tile, with their sizes, largest first.
+fn sized_children(tree: &DiskTree, dir_id: NodeId, show_hidden: bool) -> Vec<(NodeId, u64)> {
+    let mut items: Vec<(NodeId, u64)> = tree
+        .children(dir_id)
+        .filter_map(|cid| {
+            let n = tree.get(cid)?;
+            is_laid_out(n, show_hidden).then_some((cid, n.logical_size))
+        })
+        .collect();
+    items.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
+    items
 }
 
 /// Whether node `n` gets a tile: present, non-empty, and visible under `show_hidden`.
