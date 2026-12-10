@@ -175,16 +175,9 @@ impl TreemapLayout {
             if node.is_dir() && opens_inside(tree, cid, tile, child_depth, show_hidden) {
                 self.layout_subdir(tree, cid, tile, child_depth, show_hidden);
             } else {
-                self.leaves.push(TreemapRect {
-                    node_id: cid,
-                    x: tile.x,
-                    y: tile.y,
-                    w: tile.w,
-                    h: tile.h,
-                    color_hex: color_for_node(tree, cid),
-                    depth: child_depth,
-                    is_dir: node.is_dir(),
-                });
+                let color = color_for_node(tree, cid);
+                self.leaves
+                    .push(tile.rect(cid, color, child_depth, node.is_dir()));
             }
         }
     }
@@ -203,16 +196,8 @@ impl TreemapLayout {
         let has_header = depth == 1 && tile.w >= MIN_HEADER_W && tile.h >= MIN_HEADER_CONTAINER_H;
 
         if depth <= 2 {
-            self.frames.push(TreemapRect {
-                node_id: dir_id,
-                x: tile.x,
-                y: tile.y,
-                w: tile.w,
-                h: tile.h,
-                color_hex: if depth == 1 { 0x131317 } else { 0x19191f },
-                depth,
-                is_dir: true,
-            });
+            let color = if depth == 1 { 0x131317 } else { 0x19191f };
+            self.frames.push(tile.rect(dir_id, color, depth, true));
         }
 
         if has_header {
@@ -229,16 +214,13 @@ impl TreemapLayout {
         let before_leaves = self.leaves.len();
         self.layout_dir(tree, dir_id, inner, depth, show_hidden);
         if self.leaves.len() == before_leaves {
-            self.leaves.push(TreemapRect {
-                node_id: dir_id,
-                x: inner.x,
-                y: inner.y,
+            let tile = Area {
                 w: inner.w.max(1.0),
                 h: inner.h.max(1.0),
-                color_hex: color_for_node(tree, dir_id),
-                depth,
-                is_dir: true,
-            });
+                ..inner
+            };
+            let color = color_for_node(tree, dir_id);
+            self.leaves.push(tile.rect(dir_id, color, depth, true));
         }
     }
 }
@@ -299,6 +281,22 @@ struct Area {
     y: f32,
     w: f32,
     h: f32,
+}
+
+impl Area {
+    /// A drawn tile of node `node_id` covering this area.
+    fn rect(self, node_id: NodeId, color_hex: u32, depth: u8, is_dir: bool) -> TreemapRect {
+        TreemapRect {
+            node_id,
+            x: self.x,
+            y: self.y,
+            w: self.w,
+            h: self.h,
+            color_hex,
+            depth,
+            is_dir,
+        }
+    }
 }
 
 /// Squarified layout of `items` (sorted largest first, sizes summing to `total_size`) inside
