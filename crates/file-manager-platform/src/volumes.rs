@@ -557,15 +557,18 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, 
     key_written.map_err(|e| format!("Failed to pass the passphrase to udisksctl: {e}"))?;
 
     let unlock_stdout = String::from_utf8_lossy(&unlock_out.stdout);
+    // Without the unlocked device it cannot be mounted, so it is locked again like a failed mount.
     let Some(mapped_dev) = parse_udisksctl_unlocked_device(&unlock_stdout) else {
         return Err(format!(
-            "Unlocked {device}, but udisksctl did not name the unlocked device: {}",
-            unlock_stdout.trim()
+            "Unlocked {device}, but udisksctl did not name the unlocked device: {}. {}",
+            unlock_stdout.trim(),
+            lock_luks(device)
         ));
     };
 
     // An unlocked drive that is not mounted is listed nowhere, so a failed mount locks it again
-    // and the unlock can be tried once more.
+    // and the unlock can be tried once more. A mounted one shows in Drives even when its
+    // mountpoint cannot be read from the reply below.
     let mount_out = match Command::new("udisksctl")
         .env("LC_ALL", "C")
         .args(["mount", "--no-user-interaction", "-b", &mapped_dev])
