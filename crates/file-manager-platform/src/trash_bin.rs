@@ -1,12 +1,14 @@
 //! Freedesktop Trash inspection, item restoration, and permanent purging via `trash::os_limited`.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// Lightweight display entry representing one item currently in the Trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashEntry {
-    /// Platform-specific opaque identifier used to target exact items for restore/purge.
-    pub id: String,
+    /// Platform-specific opaque identifier used to target exact items for restore/purge, kept
+    /// byte for byte: two names that differ only in bytes that are not UTF-8 stay apart.
+    pub id: OsString,
     pub name: String,
     pub original_parent: PathBuf,
     pub original_path: PathBuf,
@@ -29,7 +31,7 @@ pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
         .map(|item| {
             let original_path = item.original_path();
             TrashEntry {
-                id: item.id.to_string_lossy().into_owned(),
+                id: item.id.clone(),
                 name: item.name.to_string_lossy().into_owned(),
                 original_parent: item.original_parent,
                 original_path,
@@ -42,7 +44,7 @@ pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
 }
 
 /// Restores matching Trash entries by their `id` back to their original locations.
-pub fn restore_trash_items(ids: &[String]) -> Result<usize, String> {
+pub fn restore_trash_items(ids: &[OsString]) -> Result<usize, String> {
     restore_each(trash_items_with_ids(ids, "restore")?)
 }
 
@@ -81,20 +83,24 @@ pub(crate) fn describe_trash_error(err: &trash::Error) -> String {
     }
 }
 
-/// The Trash items whose `id` is in `ids`; `verb` names the action in the read error.
-fn trash_items_with_ids(ids: &[String], verb: &str) -> Result<Vec<trash::TrashItem>, String> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
+/// The Trash items whose `id` is in `ids`; `verb` names the action in the errors. An id no
+/// longer in the Trash (restored or deleted since, maybe by another program) is an error, so
+/// the action is not reported as done.
+fn trash_items_with_ids(ids: &[OsString], verb: &str) -> Result<Vec<trash::TrashItem>, String> {
     let items =
         trash::os_limited::list().map_err(|e| format!("Failed reading Trash for {verb}: {e}"))?;
-    Ok(items
+    let found: Vec<trash::TrashItem> = items
         .into_iter()
-        .filter(|it| {
-            let id = it.id.to_string_lossy();
-            ids.iter().any(|wanted| *wanted == id)
-        })
-        .collect())
+        .filter(|item| ids.contains(&item.id))
+        .collect();
+    if found.len() < ids.len() {
+        return Err(format!(
+            "Cannot {verb}: {} of {} item(s) are no longer in the Trash.",
+            ids.len() - found.len(),
+            ids.len()
+        ));
+    }
+    Ok(found)
 }
 
 /// Restores each of `paths` that was moved to the Trash at or after `since_secs` (Unix
@@ -136,12 +142,9 @@ pub fn restore_all_trash_items() -> Result<usize, String> {
 }
 
 /// Permanently deletes matching Trash entries by their `id`.
-pub fn purge_trash_items(ids: &[String]) -> Result<usize, String> {
-    let matched = trash_items_with_ids(ids, "purge")?;
+pub fn purge_trash_items(ids: &[OsString]) -> Result<usize, String> {
+    let matched = trash_items_with_ids(ids, "delete")?;
     let count = matched.len();
-    if count == 0 {
-        return Ok(0);
-    }
     trash::os_limited::purge_all(matched)
         .map_err(|e| format!("Failed purging Trash item(s): {}", describe_trash_error(&e)))?;
     Ok(count)

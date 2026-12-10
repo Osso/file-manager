@@ -357,7 +357,7 @@ impl Workspace {
             .expect("failed to spawn a Trash thread");
     }
 
-    pub fn restore_trash_item(&self, id: String, name: String) {
+    pub fn restore_trash_item(&self, id: std::ffi::OsString, name: String) {
         self.spawn_trash_action("restore", move || {
             restore_trash_items(&[id]).map(|_| format!("Restored \"{name}\""))
         });
@@ -369,7 +369,7 @@ impl Workspace {
         });
     }
 
-    pub fn purge_trash_item(&self, id: String, name: String) {
+    pub fn purge_trash_item(&self, id: std::ffi::OsString, name: String) {
         self.spawn_trash_action("purge", move || {
             purge_trash_items(&[id]).map(|_| format!("Permanently deleted \"{name}\""))
         });

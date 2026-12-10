@@ -46,7 +46,7 @@ fn restoring_twins_brings_back_the_newest_and_the_others_and_names_what_stayed()
         "2026-01-15T10:00:00",
         "o",
     );
-    let ids: Vec<String> = file_manager_platform::list_trash_items()
+    let ids: Vec<std::ffi::OsString> = file_manager_platform::list_trash_items()
         .unwrap()
         .into_iter()
         .filter(|item| item.original_parent == orig)
