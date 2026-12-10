@@ -49,6 +49,12 @@ Declined (2026-12-09): palette entries for custom scripts, paste as link, Group 
 
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
 
+## Known keyboard gaps (open)
+
+- [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
+- [ ] Settings: sidebar sections and Quick Access rows reorder only by drag (Favorites modal has Alt+↑/↓)
+- [ ] Sidebar rows are mouse-only (Ctrl+F Favorites and Ctrl+L cover folders; drives were declined above)
+
 ## Blocked
 
 - aso unreachable (DNS); deploy there when it resolves
