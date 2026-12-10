@@ -33,6 +33,8 @@ struct ArchiveRawEntry {
     kind: EntryKind,
     size: u64,
     modified_secs: i64,
+    /// Unix permission bits, when the archive stores them.
+    mode: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -648,6 +650,7 @@ fn zip_raw_entry<R: Read>(
             .last_modified()
             .and_then(zip_datetime_to_unix)
             .unwrap_or(0),
+        mode: entry.unix_mode(),
     })
 }
 
@@ -706,6 +709,7 @@ fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, 
         kind,
         size: header.size().unwrap_or(0),
         modified_secs: header.mtime().unwrap_or(0) as i64,
+        mode: header.mode().ok(),
     })
 }
 
@@ -744,6 +748,7 @@ fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
         kind,
         size: entry.size(),
         modified_secs,
+        mode: unix_mode,
     }
 }
 
@@ -855,7 +860,7 @@ impl Extraction<'_, '_> {
                 self.summary.special_left_out += 1;
                 return Ok(());
             }
-            EntryKind::File => Content::File,
+            EntryKind::File => Content::File { mode: entry.mode },
             EntryKind::Symlink(Some(stored)) => Content::Link(stored.clone()),
             EntryKind::Symlink(None) => Content::Link(read_link_body(reader, rel_out)?),
             EntryKind::HardLink(original) => {
@@ -950,8 +955,10 @@ impl Extraction<'_, '_> {
 
 /// What an extracted file, link or hard link is made from.
 enum Content {
-    /// The entry's data.
-    File,
+    /// The entry's data, with the stored permission bits (else read-write).
+    File {
+        mode: Option<u32>,
+    },
     Link(PathBuf),
     HardLink(PathBuf),
 }
@@ -959,7 +966,16 @@ enum Content {
 impl Content {
     fn create(&self, path: &Path, reader: &mut dyn Read) -> io::Result<()> {
         match self {
-            Content::File => io::copy(reader, &mut File::create_new(path)?).map(drop),
+            Content::File { mode } => {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                // Without set-id bits, and narrowed by the umask as `tar` does for a user.
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(mode.map_or(0o666, |mode| mode & 0o777))
+                    .open(path)?;
+                io::copy(reader, &mut file).map(drop)
+            }
             Content::Link(to) => std::os::unix::fs::symlink(to, path),
             Content::HardLink(original) => std::fs::hard_link(original, path),
         }
@@ -1199,6 +1215,39 @@ mod tests {
         std::fs::write(&output, b"someone else's").unwrap();
         assert!(compress_to_zip(&[readable], &output).is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"someone else's");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn extracted_files_keep_their_stored_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("file_manager_modes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default();
+        writer
+            .start_file("run.sh", options.unix_permissions(0o755))
+            .unwrap();
+        writer.write_all(b"#!/bin/sh\n").unwrap();
+        writer
+            .start_file("id_key", options.unix_permissions(0o600))
+            .unwrap();
+        writer.write_all(b"secret").unwrap();
+        let zip_path = root.join("modes.zip");
+        std::fs::write(&zip_path, writer.finish().unwrap().into_inner()).unwrap();
+
+        let out = root.join("out");
+        extract_archive_entries(&zip_path, &[], &out, &mut no_clash).unwrap();
+
+        let mode = |name: &str| {
+            std::fs::metadata(out.join(name))
+                .unwrap()
+                .permissions()
+                .mode()
+        };
+        assert_ne!(mode("run.sh") & 0o100, 0, "the script stays executable");
+        assert_eq!(mode("id_key") & 0o077, 0, "the key stays private");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
