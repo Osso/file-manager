@@ -251,38 +251,49 @@ impl Workspace {
     /// An unmodified key (Shift aside) in the list or in QuickLook.
     fn handle_list_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = ev.keystroke.key.as_str();
-        let mods = ev.keystroke.modifiers;
-        let grid = !self.quicklook_open && self.active_view_mode() == Some(ViewMode::Grid);
+        let shift = ev.keystroke.modifiers.shift;
+        if self.quicklook_open {
+            return self.handle_quicklook_key(key, shift, window, cx);
+        }
+        let grid = self.active_view_mode() == Some(ViewMode::Grid);
         match key {
-            "up" | "down" | "pageup" | "pagedown"
-                if mods.shift && self.quicklook_open && self.quicklook_preview_scrolls() =>
-            {
-                self.scroll_quicklook(key, window, cx);
-            }
             "up" | "down" | "pageup" | "pagedown" if grid => {
-                self.move_grid_cursor(grid_rows_for_key(key), mods.shift, cx);
+                self.move_grid_cursor(grid_rows_for_key(key), shift, cx);
             }
             "left" | "right" if grid => {
-                self.move_keyboard_cursor(if key == "left" { -1 } else { 1 }, mods.shift, cx);
+                self.move_keyboard_cursor(if key == "left" { -1 } else { 1 }, shift, cx);
             }
-            "up" | "down" => {
-                let delta = if key == "up" { -1 } else { 1 };
-                let extend = mods.shift && !self.quicklook_open;
-                self.move_keyboard_cursor(delta, extend, cx);
-            }
-            "home" | "end" if !self.quicklook_open => {
-                self.select_keyboard_boundary(key == "end", mods.shift, cx);
-            }
+            "up" | "down" => self.move_keyboard_cursor(if key == "up" { -1 } else { 1 }, shift, cx),
+            "home" | "end" => self.select_keyboard_boundary(key == "end", shift, cx),
             "pageup" | "pagedown" => {
-                let delta = if key == "pageup" { -1 } else { 1 };
-                self.step_keyboard_page(delta, mods.shift, cx);
+                let page = crate::ui::PAGE_STEP as isize;
+                self.move_keyboard_cursor(if key == "pageup" { -page } else { page }, shift, cx);
             }
             "enter" => self.open_keyboard_selection(window, cx),
-            "right" if !self.quicklook_open && self.columns_active() => {
-                self.open_keyboard_selection(window, cx);
-            }
-            _ if self.quicklook_open => self.dispatch_quicklook_key(key, cx),
+            "right" if self.columns_active() => self.open_keyboard_selection(window, cx),
             _ => self.dispatch_pane_key(ev, window, cx),
+        }
+    }
+
+    /// QuickLook: ↑ / ↓ change the file, Shift scrolls a scrollable preview, PageUp / PageDown
+    /// turn PDF pages.
+    fn handle_quicklook_key(
+        &mut self,
+        key: &str,
+        shift: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match key {
+            "up" | "down" | "pageup" | "pagedown" if shift && self.quicklook_preview_scrolls() => {
+                self.scroll_quicklook(key, window, cx);
+            }
+            "up" | "down" => self.move_keyboard_cursor(if key == "up" { -1 } else { 1 }, false, cx),
+            "pageup" | "pagedown" if self.pdf_has_pages() => {
+                self.pdf_step_page(if key == "pageup" { -1 } else { 1 }, cx);
+            }
+            "enter" => self.open_keyboard_selection(window, cx),
+            _ => self.dispatch_quicklook_key(key, cx),
         }
     }
 
@@ -400,16 +411,9 @@ impl Workspace {
         cx.notify();
     }
 
-    fn step_keyboard_page(&mut self, delta: i32, extend: bool, cx: &mut Context<Self>) {
-        if self.quicklook_open {
-            if matches!(self.preview_payload, PreviewPayload::Pdf { page_count, .. } if page_count > 1)
-            {
-                self.pdf_step_page(delta, cx);
-            }
-        } else {
-            let page = crate::ui::PAGE_STEP as isize;
-            self.move_keyboard_cursor((delta as isize) * page, extend, cx);
-        }
+    /// The QuickLook preview is a PDF of more than one page.
+    fn pdf_has_pages(&self) -> bool {
+        matches!(self.preview_payload, PreviewPayload::Pdf { page_count, .. } if page_count > 1)
     }
 
     fn open_keyboard_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -445,8 +449,7 @@ impl Workspace {
                 if self.video_playback.is_some() {
                     const SEEK_SECONDS: f64 = 5.0;
                     self.video_seek_relative(f64::from(delta) * SEEK_SECONDS, cx);
-                } else if matches!(self.preview_payload, PreviewPayload::Pdf { page_count, .. } if page_count > 1)
-                {
+                } else if self.pdf_has_pages() {
                     self.pdf_step_page(delta, cx);
                 }
             }
