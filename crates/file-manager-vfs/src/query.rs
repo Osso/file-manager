@@ -350,10 +350,14 @@ fn parse_byte_literal(s: &str) -> Option<u64> {
     let number = &s[..split_at];
     let mult: u64 = match s[split_at..].trim() {
         "" | "b" => 1,
-        "k" | "kb" | "kib" => 1 << 10,
-        "m" | "mb" | "mib" => 1 << 20,
-        "g" | "gb" | "gib" => 1 << 30,
-        "t" | "tb" | "tib" => 1 << 40,
+        "k" | "kb" => 1_000,
+        "m" | "mb" => 1_000_000,
+        "g" | "gb" => 1_000_000_000,
+        "t" | "tb" => 1_000_000_000_000,
+        "kib" => 1 << 10,
+        "mib" => 1 << 20,
+        "gib" => 1 << 30,
+        "tib" => 1 << 40,
         _ => return None,
     };
     // A size past u64 is malformed like any other. Whole numbers are exact up to u64::MAX;
@@ -368,6 +372,27 @@ fn parse_byte_literal(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kb_mb_gb_are_powers_of_1000_and_kib_mib_gib_of_1024() {
+        let bytes = |query: &str| parse_query(query).unwrap().size_filters[0].bytes;
+        assert_eq!(bytes("size:>1.5mb"), 1_500_000);
+        assert_eq!(bytes("size:>2k"), 2_000);
+        assert_eq!(bytes("size:>3gb"), 3_000_000_000);
+        assert_eq!(bytes("size:>1tb"), 1_000_000_000_000);
+        assert_eq!(bytes("size:>1.5mib"), 1_572_864);
+        assert_eq!(bytes("size:>2kib"), 2_048);
+        assert_eq!(bytes("size:>1gib"), 1 << 30);
+        assert_eq!(bytes("size:>1tib"), 1 << 40);
+
+        let over = parse_query("size:>1.5mb").unwrap();
+        assert!(over.matches_fast(QueryCandidate {
+            name: "a.bin",
+            name_lower: "a.bin",
+            is_dir: false,
+            size: 1_550_000,
+        }));
+    }
 
     #[test]
     fn quoted_text_is_a_literal_name() {
@@ -405,7 +430,7 @@ mod tests {
         assert_eq!(q.include_exts, vec!["pdf", "docx"]);
         assert_eq!(q.path_filters, vec!["finance"]);
         assert_eq!(q.size_filters.len(), 1);
-        assert_eq!(q.size_filters[0].bytes, 1024 * 1024);
+        assert_eq!(q.size_filters[0].bytes, 1_000_000);
 
         assert!(q.matches_fast(QueryCandidate {
             name: "invoice_2026.pdf",
@@ -514,8 +539,13 @@ mod tests {
         // unit, is invalid. A fraction still works.
         assert_eq!(parse_byte_literal("18446744073709551615"), Some(u64::MAX));
         assert_eq!(parse_byte_literal("18446744073709551616"), None);
-        assert_eq!(parse_byte_literal("16777216tb"), None);
-        assert_eq!(parse_byte_literal("16777215tb"), Some(16_777_215 << 40));
-        assert_eq!(parse_byte_literal("1.5kb"), Some(1536));
+        assert_eq!(parse_byte_literal("16777216tib"), None);
+        assert_eq!(parse_byte_literal("16777215tib"), Some(16_777_215 << 40));
+        assert_eq!(parse_byte_literal("18446745tb"), None);
+        assert_eq!(
+            parse_byte_literal("18446744tb"),
+            Some(18_446_744_000_000_000_000)
+        );
+        assert_eq!(parse_byte_literal("1.5kib"), Some(1536));
     }
 }

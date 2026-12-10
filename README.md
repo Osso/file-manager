@@ -101,7 +101,7 @@ Other workspace shortcuts:
 | `!word` | Names, and paths below the searched folder, that do not contain `word` |
 | `"two words"` | One term with a space. Quoted text is always a name, never a filter: `"ext:rs"` finds a file named `ext:rs` |
 | `ext:pdf;docx` / `!ext:pdf` | Files with one of these extensions / everything else, folders included |
-| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1024). Files only; with `dir:` it is an error |
+| `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1000; `k`, `m`, `g`, `t` alike) and `kib`, `mib`, `gib`, `tib` (powers of 1024). Files only; with `dir:` it is an error |
 | `path:src/ui` / `in:downloads` | Items whose full path contains the text |
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |

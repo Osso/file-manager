@@ -58,6 +58,13 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Ctrl+K search: Tab switches the scope (Everywhere / the folder it was opened from)
 - [x] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
 - [x] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
+- [x] Search: `kb`/`mb`/`gb`/`tb` (and `k`/`m`/`g`/`t`) are powers of 1000, `kib`/`mib`/`gib`/`tib` powers of 1024 (user-approved 2026-12-10)
+- [ ] Ctrl+Space toggles the item under the cursor, in the picker and the normal window (user-approved 2026-12-10)
+- [ ] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
+- [ ] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10)
+- [ ] Transfers drawer: a keyboard cursor over jobs with keys to pause/resume and cancel the job under it (user-approved 2026-12-10)
+- [ ] Disk analyzer: ←/→ switch tabs; the keyboard selection highlights its treemap cell (user-approved 2026-12-10)
+- [ ] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
 - [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
