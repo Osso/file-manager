@@ -243,6 +243,10 @@ impl Workspace {
                 apply_to_all: self.conflict_apply_to_all,
             });
             self.conflict_apply_to_all = false;
+            // The next job's prompt appears now: keys meant for this one do not answer it.
+            if !self.conflict_queue.is_empty() {
+                self.conflict_shown_at = Instant::now();
+            }
             cx.notify();
         }
     }
