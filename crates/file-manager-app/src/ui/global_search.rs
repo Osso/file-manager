@@ -48,6 +48,30 @@ pub struct GlobalSearchState {
     pub cancel_flag: Arc<AtomicBool>,
 }
 
+impl GlobalSearchState {
+    /// No query yet, searching `active_folder` when there is one, else everywhere.
+    pub fn new(input: Entity<InputState>, active_folder: Option<PathBuf>, generation: u64) -> Self {
+        Self {
+            input,
+            scroll_handle: UniformListScrollHandle::new(),
+            scope: active_folder
+                .clone()
+                .map_or(SearchScope::Global, SearchScope::Folder),
+            active_folder,
+            query_text: String::new(),
+            results: Vec::new(),
+            total_text: String::new(),
+            elapsed_ms: 0,
+            truncated: false,
+            unreadable_note: None,
+            searching: false,
+            selected_idx: 0,
+            generation,
+            cancel_flag: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
 /// Renders the Everything-style `Ctrl+K` Global Search modal with scope switching and
 /// virtualized hit rows.
 pub fn render_global_search_modal(

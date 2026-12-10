@@ -10,53 +10,45 @@ impl Workspace {
             .active_tab()
             .and_then(|t| t.model.pane.location.as_local_path())
             .map(|p| p.to_path_buf());
-        let initial_scope = active_folder
-            .clone()
-            .map_or(SearchScope::Global, SearchScope::Folder);
-
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder("Search files... (ext:rs;toml, size:>10mb, dir:, !target, /regex/)")
         });
         input.update(cx, |s, cx| s.focus(window, cx));
 
-        let sub = cx.subscribe_in(
-            &input,
-            window,
-            |this, state, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => {
-                    let query = state.read(cx).value().to_string();
-                    this.schedule_global_search(query, window, cx);
-                }
-                InputEvent::PressEnter { secondary, shift } => {
-                    if *shift || *secondary {
-                        this.open_global_search_in_tab(window, cx);
-                    } else {
-                        this.open_global_search_selected(window, cx);
-                    }
-                }
-                _ => {}
-            },
-        );
-
+        let sub = cx.subscribe_in(&input, window, Self::on_global_search_input);
         self.global_search_subs = vec![sub];
-        self.global_search = Some(GlobalSearchState {
+        self.global_search = Some(GlobalSearchState::new(
             input,
-            scroll_handle: UniformListScrollHandle::new(),
-            scope: initial_scope,
             active_folder,
-            query_text: String::new(),
-            results: Vec::new(),
-            total_text: String::new(),
-            elapsed_ms: 0,
-            truncated: false,
-            unreadable_note: None,
-            searching: false,
-            selected_idx: 0,
-            generation: self.global_search_generation,
-            cancel_flag: Arc::new(AtomicBool::new(false)),
-        });
+            self.global_search_generation,
+        ));
         cx.notify();
+    }
+
+    /// Typing searches again; Enter opens the selected hit, Shift+Enter or Ctrl+Enter the
+    /// results in a tab.
+    fn on_global_search_input(
+        &mut self,
+        state: &Entity<InputState>,
+        ev: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ev {
+            InputEvent::Change => {
+                let query = state.read(cx).value().to_string();
+                self.schedule_global_search(query, window, cx);
+            }
+            InputEvent::PressEnter { secondary, shift } => {
+                if *shift || *secondary {
+                    self.open_global_search_in_tab(window, cx);
+                } else {
+                    self.open_global_search_selected(window, cx);
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn close_global_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
