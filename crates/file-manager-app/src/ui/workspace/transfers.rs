@@ -208,13 +208,15 @@ impl Workspace {
     }
 
     /// Ctrl+J: gives the keys to the Transfers drawer (its first job), or gives them back.
+    /// Nothing changes while another overlay has the keys.
     pub(super) fn toggle_transfer_cursor(&mut self, cx: &mut Context<Self>) {
-        if self.transfer_cursor.take().is_none()
-            && !self.transfers.is_empty()
-            && !self.overlay_open()
-        {
-            self.transfer_cursor = Some(0);
+        if self.overlay_open() {
+            return;
         }
+        self.transfer_cursor = match self.transfer_cursor {
+            Some(_) => None,
+            None => (!self.transfers.is_empty()).then_some(0),
+        };
         cx.notify();
     }
 
