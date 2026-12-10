@@ -120,21 +120,11 @@ impl Workspace {
         let (job_id, control) =
             spawn_transfer_job(kind, sources.clone(), dest_dir.clone(), xfer_tx);
 
-        let title = if sources.len() == 1 {
-            let name = sources[0]
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            format!("{} \"{name}\"", kind.verb_present())
-        } else {
-            format!("{} {} items", kind.verb_present(), sources.len())
-        };
-
         self.transfers.push(TransferJobState {
             snapshot: TransferSnapshot {
                 job_id,
                 kind,
-                title,
+                title: transfer_title(kind, &sources),
                 target_dir: dest_dir,
                 status: TransferStatus::Queued,
                 files_done: 0,
@@ -454,6 +444,20 @@ impl Workspace {
                 self.show_toast(msg, ToastKind::Error, cx);
             }
         }
+    }
+}
+
+/// "Copying \"a.txt\"" for one source, "Moving 3 items" for more.
+fn transfer_title(kind: TransferKind, sources: &[PathBuf]) -> String {
+    match sources {
+        [one] => {
+            let name = one
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            format!("{} \"{name}\"", kind.verb_present())
+        }
+        _ => format!("{} {} items", kind.verb_present(), sources.len()),
     }
 }
 
