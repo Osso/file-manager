@@ -216,92 +216,109 @@ pub struct KnownFolder {
     pub path: PathBuf,
 }
 
+/// Known extensions (lowercase), with their kind and type label.
+const EXTENSION_TYPES: &[(&[&str], FileKind, &str)] = &[
+    (&["png"], FileKind::Image, "PNG Image"),
+    (&["jpg", "jpeg"], FileKind::Image, "JPEG Image"),
+    (&["webp"], FileKind::Image, "WebP Image"),
+    (&["gif"], FileKind::Image, "GIF Image"),
+    (&["bmp"], FileKind::Image, "BMP Image"),
+    (&["svg"], FileKind::Image, "SVG Vector"),
+    (&["ico"], FileKind::Image, "Icon File"),
+    (
+        &["avif", "heic", "tiff", "tif"],
+        FileKind::Image,
+        "Image File",
+    ),
+    (
+        &["mp4", "mkv", "mov", "avi", "webm", "wmv", "flv"],
+        FileKind::Video,
+        "Video File",
+    ),
+    (
+        &["mp3", "wav", "flac", "ogg", "m4a", "aac", "opus"],
+        FileKind::Audio,
+        "Audio File",
+    ),
+    (&["rs"], FileKind::Code, "Rust Source"),
+    (&["toml"], FileKind::Code, "TOML Config"),
+    (&["json", "jsonc"], FileKind::Code, "JSON File"),
+    (&["yaml", "yml"], FileKind::Code, "YAML File"),
+    (&["js", "mjs", "cjs"], FileKind::Code, "JavaScript"),
+    (&["ts", "mts"], FileKind::Code, "TypeScript"),
+    (&["tsx", "jsx"], FileKind::Code, "React Source"),
+    (&["py"], FileKind::Code, "Python Script"),
+    (&["c", "h"], FileKind::Code, "C Source"),
+    (&["cpp", "cc", "cxx", "hpp"], FileKind::Code, "C++ Source"),
+    (&["cs"], FileKind::Code, "C# Source"),
+    (&["go"], FileKind::Code, "Go Source"),
+    (&["java"], FileKind::Code, "Java Source"),
+    (&["html", "htm"], FileKind::Code, "HTML Document"),
+    (&["css", "scss"], FileKind::Code, "Stylesheet"),
+    (&["sql"], FileKind::Code, "SQL Script"),
+    (
+        &["sh", "bash", "zsh", "ps1", "bat", "cmd"],
+        FileKind::Code,
+        "Shell Script",
+    ),
+    (
+        &["xml", "ini", "cfg", "conf", "env"],
+        FileKind::Code,
+        "Config File",
+    ),
+    (
+        &["lua", "zig", "rb", "php", "swift", "kt"],
+        FileKind::Code,
+        "Source Code",
+    ),
+    (&["md", "markdown"], FileKind::Document, "Markdown"),
+    (&["txt", "log", "csv"], FileKind::Document, "Text Document"),
+    (&["pdf"], FileKind::Document, "PDF Document"),
+    (&["doc", "docx"], FileKind::Document, "Word Document"),
+    (&["xls", "xlsx"], FileKind::Document, "Spreadsheet"),
+    (&["ppt", "pptx"], FileKind::Document, "Presentation"),
+    (&["zip"], FileKind::Archive, "ZIP Archive"),
+    (&["7z"], FileKind::Archive, "7-Zip Archive"),
+    (
+        &["tar", "gz", "tgz", "bz2", "xz", "zst"],
+        FileKind::Archive,
+        "TAR Archive",
+    ),
+    (&["rar"], FileKind::Archive, "RAR Archive"),
+    (&["iso"], FileKind::Archive, "Disk Image"),
+    (&["exe"], FileKind::Executable, "Application"),
+    (&["msi", "msix"], FileKind::Executable, "Installer"),
+    (&["dll", "sys"], FileKind::Executable, "System Library"),
+    (&["lnk"], FileKind::Symlink, "Shortcut"),
+];
+
 /// Classifies a lowercase file extension into a semantic `FileKind` and human-readable type label.
 pub fn classify_extension(ext: &str, is_dir: bool, is_symlink: bool) -> (FileKind, String) {
     if is_dir {
-        return (
-            FileKind::Folder,
-            if is_symlink {
-                "Folder Link".to_string()
-            } else {
-                "File Folder".to_string()
-            },
-        );
-    }
-
-    let lower = ext.to_ascii_lowercase();
-    let (kind, label) = match lower.as_str() {
-        "png" => (FileKind::Image, "PNG Image"),
-        "jpg" | "jpeg" => (FileKind::Image, "JPEG Image"),
-        "webp" => (FileKind::Image, "WebP Image"),
-        "gif" => (FileKind::Image, "GIF Image"),
-        "bmp" => (FileKind::Image, "BMP Image"),
-        "svg" => (FileKind::Image, "SVG Vector"),
-        "ico" => (FileKind::Image, "Icon File"),
-        "avif" | "heic" | "tiff" | "tif" => (FileKind::Image, "Image File"),
-
-        "mp4" | "mkv" | "mov" | "avi" | "webm" | "wmv" | "flv" => (FileKind::Video, "Video File"),
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => (FileKind::Audio, "Audio File"),
-
-        "rs" => (FileKind::Code, "Rust Source"),
-        "toml" => (FileKind::Code, "TOML Config"),
-        "json" | "jsonc" => (FileKind::Code, "JSON File"),
-        "yaml" | "yml" => (FileKind::Code, "YAML File"),
-        "js" | "mjs" | "cjs" => (FileKind::Code, "JavaScript"),
-        "ts" | "mts" => (FileKind::Code, "TypeScript"),
-        "tsx" | "jsx" => (FileKind::Code, "React Source"),
-        "py" => (FileKind::Code, "Python Script"),
-        "c" | "h" => (FileKind::Code, "C Source"),
-        "cpp" | "cc" | "cxx" | "hpp" => (FileKind::Code, "C++ Source"),
-        "cs" => (FileKind::Code, "C# Source"),
-        "go" => (FileKind::Code, "Go Source"),
-        "java" => (FileKind::Code, "Java Source"),
-        "html" | "htm" => (FileKind::Code, "HTML Document"),
-        "css" | "scss" => (FileKind::Code, "Stylesheet"),
-        "sql" => (FileKind::Code, "SQL Script"),
-        "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" => (FileKind::Code, "Shell Script"),
-        "xml" | "ini" | "cfg" | "conf" | "env" => (FileKind::Code, "Config File"),
-        "lua" | "zig" | "rb" | "php" | "swift" | "kt" => (FileKind::Code, "Source Code"),
-
-        "md" | "markdown" => (FileKind::Document, "Markdown"),
-        "txt" | "log" | "csv" => (FileKind::Document, "Text Document"),
-        "pdf" => (FileKind::Document, "PDF Document"),
-        "doc" | "docx" => (FileKind::Document, "Word Document"),
-        "xls" | "xlsx" => (FileKind::Document, "Spreadsheet"),
-        "ppt" | "pptx" => (FileKind::Document, "Presentation"),
-
-        "zip" => (FileKind::Archive, "ZIP Archive"),
-        "7z" => (FileKind::Archive, "7-Zip Archive"),
-        "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" => (FileKind::Archive, "TAR Archive"),
-        "rar" => (FileKind::Archive, "RAR Archive"),
-        "iso" => (FileKind::Archive, "Disk Image"),
-
-        "exe" => (FileKind::Executable, "Application"),
-        "msi" | "msix" => (FileKind::Executable, "Installer"),
-        "dll" | "sys" => (FileKind::Executable, "System Library"),
-        "lnk" => (FileKind::Symlink, "Shortcut"),
-
-        "" => (FileKind::Other, "File"),
-        _ => {
-            return (
-                if is_symlink {
-                    FileKind::Symlink
-                } else {
-                    FileKind::Other
-                },
-                format!("{} File", lower.to_ascii_uppercase()),
-            );
-        }
-    };
-
-    (
-        if is_symlink && kind == FileKind::Other {
-            FileKind::Symlink
+        let label = if is_symlink {
+            "Folder Link"
         } else {
-            kind
-        },
-        label.to_string(),
-    )
+            "File Folder"
+        };
+        return (FileKind::Folder, label.to_string());
+    }
+    let lower = ext.to_ascii_lowercase();
+    let known = EXTENSION_TYPES
+        .iter()
+        .find(|(exts, _, _)| exts.contains(&lower.as_str()));
+    let (kind, label) = match known {
+        Some(&(_, kind, label)) => (kind, label.to_string()),
+        None if lower.is_empty() => (FileKind::Other, "File".to_string()),
+        None => (
+            FileKind::Other,
+            format!("{} File", lower.to_ascii_uppercase()),
+        ),
+    };
+    if is_symlink && kind == FileKind::Other {
+        (FileKind::Symlink, label)
+    } else {
+        (kind, label)
+    }
 }
 
 /// The name as sorting sees it: accents removed and letters lowercased (`Été` → `ete`), so
