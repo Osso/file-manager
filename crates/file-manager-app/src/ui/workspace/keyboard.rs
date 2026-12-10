@@ -66,55 +66,84 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.focus_handle.is_focused(window) {
+        if !self.focus_handle.is_focused(window) || self.route_key_to_modal(ev, window, cx) {
             return;
         }
+        self.pending_collapse_selection = None;
+        if self.active_tab().is_none()
+            || self.route_key_to_special_pane(ev, window, cx)
+            || self.handle_modified_key(ev, cx)
+        {
+            return;
+        }
+        self.handle_list_key(ev, window, cx);
+    }
+
+    /// Gives the key to the conflict prompt, Favorites, Open With, Settings or a pending
+    /// confirmation; returns whether one took it, or another modal blocks the list.
+    fn route_key_to_modal(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // The conflict prompt draws over every modal, so its keys come first.
         if !self.conflict_queue.is_empty() {
             self.handle_conflict_key(ev, cx);
-            return;
+            return true;
         }
-        if matches!(self.active_modal, Some(ActiveModal::Favorites { .. })) {
-            self.handle_favorites_key(ev, window, cx);
-            return;
-        }
-        if matches!(self.active_modal, Some(ActiveModal::OpenWithPicker { .. })) {
-            self.handle_open_with_key(ev, cx);
-            return;
-        }
-        if matches!(self.active_modal, Some(ActiveModal::Settings)) {
-            self.handle_settings_key(ev, cx);
-            return;
+        match self.active_modal {
+            Some(ActiveModal::Favorites { .. }) => {
+                self.handle_favorites_key(ev, window, cx);
+                return true;
+            }
+            Some(ActiveModal::OpenWithPicker { .. }) => {
+                self.handle_open_with_key(ev, cx);
+                return true;
+            }
+            Some(ActiveModal::Settings) => {
+                self.handle_settings_key(ev, cx);
+                return true;
+            }
+            _ => {}
         }
         if ev.keystroke.key == "enter"
             && !ev.keystroke.modifiers.modified()
             && self.confirm_pending_prompt(cx)
         {
-            return;
+            return true;
         }
-        if self.is_modal_blocking() {
-            return;
-        }
-        self.pending_collapse_selection = None;
+        self.is_modal_blocking()
+    }
+
+    /// The disk analyzer and the Trash take their own keys; a Columns folder that is loading
+    /// takes none but a few. Returns whether the key was taken.
+    fn route_key_to_special_pane(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let key = ev.keystroke.key.as_str();
         let mods = ev.keystroke.modifiers;
-        if self.active_tab().is_none() {
-            return;
-        }
         if self.is_disk_analyzer_active() {
             self.handle_disk_analyzer_key(ev, window, cx);
-            return;
+            return true;
         }
         if self.is_trash_active() {
             if !(mods.control || mods.alt || mods.platform) {
                 self.handle_trash_key(key, cx);
             }
-            return;
+            return true;
         }
-        if self.blocks_key_while_columns_load(key) {
-            return;
-        }
+        self.blocks_key_while_columns_load(key)
+    }
 
+    /// Ctrl+Home/End, Ctrl+Shift+Up/Down, Ctrl+Enter in the picker, and Space; any other key
+    /// with Ctrl, Alt or Super does nothing here. Returns whether the key was taken.
+    fn handle_modified_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let key = ev.keystroke.key.as_str();
+        let mods = ev.keystroke.modifiers;
         // Ctrl+Shift+Up/Down extends the selection to the first/last entry; Ctrl+Home/End go
         // there, and extend with Shift.
         let to_boundary = mods.control && !mods.alt && !mods.platform && !self.quicklook_open;
@@ -122,23 +151,29 @@ impl Workspace {
             && (mods.shift && matches!(key, "up" | "down") || matches!(key, "home" | "end"))
         {
             self.select_keyboard_boundary(matches!(key, "down" | "end"), mods.shift, cx);
-            return;
+            return true;
         }
         if key == "enter" && mods.control && self.file_picker.is_some() {
             self.confirm_file_picker(cx);
-            return;
+            return true;
         }
         if mods.control || mods.alt || mods.platform {
-            return;
+            return true;
         }
         if key == "space" {
             // A held key repeats: QuickLook would flicker open and shut, loading each time.
             if !ev.is_held {
                 self.toggle_quicklook(cx);
             }
-            return;
+            return true;
         }
+        false
+    }
 
+    /// An unmodified key (Shift aside) in the list or in QuickLook.
+    fn handle_list_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = ev.keystroke.key.as_str();
+        let mods = ev.keystroke.modifiers;
         let grid = !self.quicklook_open && self.active_view_mode() == Some(ViewMode::Grid);
         match key {
             "up" | "down" | "pageup" | "pagedown" if grid => {
