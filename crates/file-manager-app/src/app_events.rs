@@ -4,8 +4,7 @@ use crate::{
     theme,
     ui::workspace::{AppCommand, Workspace},
     window_management::{
-        ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_startup_windows,
-        open_workspace_window,
+        ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_workspace_window,
     },
 };
 use file_manager_core::{
@@ -163,53 +162,41 @@ impl AppEventContext {
         }
     }
 
+    /// Another launch's intent: `OpenNewWindow` opens a window; anything else goes to the most
+    /// recent window as a tab or navigation. With no window yet (the startup windows open
+    /// asynchronously), the intent opens its own window; restoring saved windows is startup's
+    /// job, and doing it again here opened every saved window twice.
     fn route_external_intent(&self, intent: LaunchIntent, cx: &mut App) {
-        let window_count = self.windows.borrow().len();
-
-        // Open an additional window inside this same warm GPUI process.
-        if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
-            let loaded = AppSettings::load_with_diagnostics();
-            let offset = (window_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
-            let geom = latest_window_geometry(&self.windows, cx);
-            open_workspace_window(
-                WorkspaceWindowRequest {
-                    config_load: loaded,
-                    system_is_dark: system_prefers_dark_mode(),
-                    intent,
-                    session: None,
-                    startup_error: None,
-                    saved_geometry: geom,
-                    cascade_offset: offset,
-                },
-                self.windows.clone(),
-                cx,
-            );
-            return;
-        }
-
-        // Forward into the most recent window as a tab/navigation.
-        let target = self
-            .windows
-            .borrow()
-            .last()
-            .map(|w| (w.handle, w.workspace.clone()));
+        let target = if matches!(intent, LaunchIntent::OpenNewWindow { .. }) {
+            None
+        } else {
+            self.windows
+                .borrow()
+                .last()
+                .map(|w| (w.handle, w.workspace.clone()))
+        };
         if let Some((handle, ws)) = target {
             update_workspace(handle, &ws, cx, |ws, window, cx| {
                 ws.handle_external_intent(intent, window, cx);
             });
-        } else {
-            let loaded = AppSettings::load_with_diagnostics();
-            let restore = loaded.settings.restore_tabs_on_startup;
-            open_startup_windows(
-                loaded,
-                system_prefers_dark_mode(),
-                intent,
-                restore,
-                Vec::new(),
-                self.windows.clone(),
-                cx,
-            );
+            return;
         }
+        // Open an additional window inside this same warm GPUI process.
+        let window_count = self.windows.borrow().len();
+        let offset = (window_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
+        open_workspace_window(
+            WorkspaceWindowRequest {
+                config_load: AppSettings::load_with_diagnostics(),
+                system_is_dark: system_prefers_dark_mode(),
+                intent,
+                session: None,
+                startup_error: None,
+                saved_geometry: latest_window_geometry(&self.windows, cx),
+                cascade_offset: offset,
+            },
+            self.windows.clone(),
+            cx,
+        );
     }
 
     /// Runs `f` on the workspace of every open window.
