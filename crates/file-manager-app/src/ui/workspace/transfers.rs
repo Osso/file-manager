@@ -382,22 +382,8 @@ impl Workspace {
             return;
         };
         let suffix = if hardlink { "hardlink" } else { "symlink" };
-        let stem = target
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("link");
-        let ext = target.extension().and_then(|e| e.to_str());
-        let candidate_name = match ext {
-            Some(e) if !target.is_dir() => format!("{stem} - {suffix}.{e}"),
-            _ => format!("{stem} - {suffix}"),
-        };
-        let dest = unique_keep_both_path(&parent.join(candidate_name));
-        let res = if hardlink {
-            create_hardlink(&target, &dest)
-        } else {
-            create_symlink(&target, &dest)
-        };
-        match res {
+        let dest = unique_keep_both_path(&parent.join(link_name_beside(&target, suffix)));
+        match make_link(&target, &dest, hardlink) {
             Ok(()) => {
                 let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
                 self.show_toast(
@@ -453,24 +439,7 @@ impl Workspace {
             }
         };
         let total = clip.paths.len();
-        let mut created = Vec::new();
-        let mut failures = Vec::new();
-        for src in clip.paths {
-            let Some(name) = src.file_name() else {
-                failures.push(format!("\"{}\" has no file name", src.display()));
-                continue;
-            };
-            let dest = unique_keep_both_path(&dest_dir.join(name));
-            let res = if hardlink {
-                create_hardlink(&src, &dest)
-            } else {
-                create_symlink(&src, &dest)
-            };
-            match res {
-                Ok(()) => created.push(dest),
-                Err(err) => failures.push(err),
-            }
-        }
+        let (created, failures) = link_into(clip.paths, &dest_dir, hardlink);
         let created_count = created.len();
         let label = if hardlink { "hardlink" } else { "symlink" };
         self.finish_created_links(&dest_dir, created, cx);
@@ -486,6 +455,50 @@ impl Workspace {
             }
         }
     }
+}
+
+/// "photo - symlink.jpg" for `target` photo.jpg and `suffix` "symlink" (a folder keeps no
+/// extension).
+fn link_name_beside(target: &Path, suffix: &str) -> String {
+    let stem = target
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("link");
+    match target.extension().and_then(|e| e.to_str()) {
+        Some(ext) if !target.is_dir() => format!("{stem} - {suffix}.{ext}"),
+        _ => format!("{stem} - {suffix}"),
+    }
+}
+
+fn make_link(target: &Path, dest: &Path, hardlink: bool) -> Result<(), String> {
+    if hardlink {
+        create_hardlink(target, dest)
+    } else {
+        create_symlink(target, dest)
+    }
+}
+
+/// Links each of `sources` into `dest_dir` under its own name (a free one when it is taken).
+/// Returns the links made and the errors.
+fn link_into(
+    sources: Vec<PathBuf>,
+    dest_dir: &Path,
+    hardlink: bool,
+) -> (Vec<PathBuf>, Vec<String>) {
+    let mut created = Vec::new();
+    let mut failures = Vec::new();
+    for src in sources {
+        let Some(name) = src.file_name() else {
+            failures.push(format!("\"{}\" has no file name", src.display()));
+            continue;
+        };
+        let dest = unique_keep_both_path(&dest_dir.join(name));
+        match make_link(&src, &dest, hardlink) {
+            Ok(()) => created.push(dest),
+            Err(err) => failures.push(err),
+        }
+    }
+    (created, failures)
 }
 
 /// Sources that one drop moves, or copies.
