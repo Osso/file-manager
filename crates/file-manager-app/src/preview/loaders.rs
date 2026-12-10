@@ -253,10 +253,7 @@ fn load_archive_text(
         Ok(result) => result,
         Err(reason) => return Some(PreviewPayload::Unsupported { reason }),
     };
-    if bytes.contains(&0) {
-        return None;
-    }
-    let text = String::from_utf8(bytes).ok()?;
+    let text = utf8_text(&bytes, truncated)?;
     if matches!(ext, "md" | "markdown") {
         return Some(PreviewPayload::Markdown {
             source: text,
@@ -323,18 +320,23 @@ fn read_head(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
 /// (NUL byte) or non-UTF-8 content.
 fn utf8_prefix(head: &[u8], max_bytes: usize) -> Option<(String, bool)> {
     let truncated = head.len() > max_bytes;
-    let bytes = &head[..head.len().min(max_bytes)];
+    let text = utf8_text(&head[..head.len().min(max_bytes)], truncated)?;
+    Some((text, truncated))
+}
+
+/// `bytes` as text, or `None` for binary (NUL byte) or non-UTF-8 content. When `truncated`, the
+/// cut may split the last character; the text before it is kept.
+fn utf8_text(bytes: &[u8], truncated: bool) -> Option<String> {
     if bytes.contains(&0) {
         return None;
     }
     match String::from_utf8(bytes.to_vec()) {
-        Ok(text) => Some((text, truncated)),
-        // The cut at `max_bytes` can split the last character; keep the text before it.
+        Ok(text) => Some(text),
         Err(err) if truncated && err.utf8_error().error_len().is_none() => {
             let valid = err.utf8_error().valid_up_to();
             let mut bytes = err.into_bytes();
             bytes.truncate(valid);
-            String::from_utf8(bytes).ok().map(|text| (text, true))
+            String::from_utf8(bytes).ok()
         }
         Err(_) => None,
     }
@@ -441,6 +443,36 @@ mod tests {
             Some(("aaaaaaaaaé and more".to_string(), false))
         );
         assert_eq!(utf8_prefix(b"ab\0cd", 100), None);
+    }
+
+    #[test]
+    fn archive_text_cut_inside_a_character_is_text() {
+        let dir = std::env::temp_dir().join(format!("fm-archive-text-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 'é' is two bytes; the preview limit falls between them.
+        let mut text = "a".repeat(TEXT_PREVIEW_MAX_BYTES - 1);
+        text.push_str("é and more");
+        let file = dir.join("long.txt");
+        std::fs::write(&file, &text).unwrap();
+        let zip = dir.join("t.zip");
+        file_manager_vfs::archive::compress_to_zip(&[file], &zip).unwrap();
+        let palette = crate::theme::resolve_palette(
+            file_manager_core::ThemePreset::FilesDark,
+            file_manager_core::AccentPreset::default(),
+            true,
+        );
+        let payload = load_archive_text(&zip, "long.txt", "txt", palette);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            matches!(
+                payload,
+                Some(PreviewPayload::Code {
+                    truncated: true,
+                    ..
+                })
+            ),
+            "a text preview, not binary"
+        );
     }
 
     #[test]
