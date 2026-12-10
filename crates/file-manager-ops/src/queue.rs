@@ -771,10 +771,10 @@ fn child_target(
     src: &Path,
     planned: PathBuf,
 ) -> Result<Option<PathBuf>, WorkerStop> {
+    let is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
     if fs::symlink_metadata(&planned).is_err() {
         return Ok(Some(planned));
     }
-    let is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
     if is_folder != planned.is_dir() {
         state.leave_type_clash(src, &planned);
         return Ok(None);
