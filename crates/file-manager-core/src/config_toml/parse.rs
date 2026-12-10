@@ -199,14 +199,23 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
         favorite_keys: parse_favorite_keys(favorite_keys)?,
     };
     settings.clamp_values();
-    settings.normalize_favorite_keys();
+    let unpinned_keys = settings.normalize_favorite_keys();
     ignored_sections.dedup();
-    let notice = (!ignored_sections.is_empty()).then(|| {
-        format!(
+    let mut notices = Vec::new();
+    if !ignored_sections.is_empty() {
+        notices.push(format!(
             "ignored unknown sidebar sections: {}",
             ignored_sections.join(", ")
-        )
-    });
+        ));
+    }
+    if !unpinned_keys.is_empty() {
+        let keys: Vec<String> = unpinned_keys.iter().map(char::to_string).collect();
+        notices.push(format!(
+            "ignored favorite_keys {} (their folders are not in pinned_folders)",
+            keys.join(", ")
+        ));
+    }
+    let notice = (!notices.is_empty()).then(|| notices.join("; "));
     Ok(ParsedConfig { settings, notice })
 }
 
@@ -374,6 +383,23 @@ terminal = true
         assert_eq!(
             parsed.notice.as_deref(),
             Some("ignored unknown sidebar sections: linux_wsl")
+        );
+    }
+
+    #[test]
+    fn a_favorite_key_for_an_unpinned_folder_is_dropped_and_named() {
+        let parsed = parse_config_toml(
+            "[layout]\npinned_folders = [\"/srv/a\"]\n[favorite_keys]\na = \"/srv/a\"\nz = \"/srv/gone\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.settings.favorite_for_key('a'),
+            Some(std::path::Path::new("/srv/a"))
+        );
+        assert_eq!(parsed.settings.favorite_for_key('z'), None);
+        assert_eq!(
+            parsed.notice.as_deref(),
+            Some("ignored favorite_keys z (their folders are not in pinned_folders)")
         );
     }
 

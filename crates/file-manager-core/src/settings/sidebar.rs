@@ -37,13 +37,22 @@ impl AppSettings {
         self.favorite_keys.get(&key).map(PathBuf::as_path)
     }
 
-    /// Drops keys of folders that are not pinned and gives every pinned folder a key.
-    pub fn normalize_favorite_keys(&mut self) {
+    /// Drops keys of folders that are not pinned and gives every pinned folder a key. Returns
+    /// the dropped keys.
+    pub fn normalize_favorite_keys(&mut self) -> Vec<char> {
         let pinned = &self.pinned_folders;
-        self.favorite_keys.retain(|_, p| pinned.contains(p));
+        let mut dropped = Vec::new();
+        self.favorite_keys.retain(|key, p| {
+            let keep = pinned.contains(p);
+            if !keep {
+                dropped.push(*key);
+            }
+            keep
+        });
         for path in self.pinned_folders.clone() {
             self.assign_favorite_key(&path);
         }
+        dropped
     }
 
     /// Binds the first free character of the folder name, then the first free letter or digit.
