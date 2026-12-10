@@ -32,13 +32,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A zoomed PDF page, Markdown and code scroll in QuickLook ([`Workspace::quicklook_scroll`]).
+    /// A zoomed PDF page, Markdown and code scroll in QuickLook ([`Workspace::quicklook_scroll`])
+    /// when they do not fit.
     fn quicklook_preview_scrolls(&self) -> bool {
-        match &self.preview_payload {
+        let scrollable = match &self.preview_payload {
             PreviewPayload::Markdown { .. } | PreviewPayload::Code { .. } => true,
             PreviewPayload::Pdf { .. } => !crate::ui::quicklook::is_fit_zoom(self.pdf_zoom),
             _ => false,
-        }
+        };
+        scrollable && self.quicklook_scroll.max_offset().y > px(0.)
     }
 
     /// Shift+↑ / ↓ scroll the QuickLook preview by a line, Shift+PageUp / PageDown by 90% of
