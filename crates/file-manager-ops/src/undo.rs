@@ -53,13 +53,13 @@ impl UndoAction {
     fn execute_undo(&self) -> Result<Option<Self>, String> {
         match self {
             Self::Rename { from, to } => {
-                if !to.exists() {
+                if to.symlink_metadata().is_err() {
                     return Err(format!(
                         "Cannot undo rename: \"{}\" no longer exists.",
                         to.display()
                     ));
                 }
-                if from.exists() {
+                if from.symlink_metadata().is_ok() {
                     return Err(format!(
                         "Cannot undo rename: \"{}\" already exists.",
                         from.display()
@@ -124,13 +124,13 @@ impl UndoAction {
     fn execute_redo(&self) -> Result<Self, String> {
         match self {
             Self::Rename { from, to } => {
-                if !from.exists() {
+                if from.symlink_metadata().is_err() {
                     return Err(format!(
                         "Cannot redo rename: \"{}\" no longer exists.",
                         from.display()
                     ));
                 }
-                if to.exists() {
+                if to.symlink_metadata().is_ok() {
                     return Err(format!(
                         "Cannot redo rename: \"{}\" already exists.",
                         to.display()
@@ -406,6 +406,25 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn rename_undo_and_redo_handle_a_link_that_points_nowhere() {
+        let dir = scratch_dir("dangling");
+        std::os::unix::fs::symlink("missing-target", dir.join("b")).unwrap();
+        let mut history = UndoHistory::default();
+        history.push(UndoAction::Rename {
+            from: dir.join("a"),
+            to: dir.join("b"),
+        });
+        history.undo().unwrap();
+        assert_eq!(names_in(&dir), ["a"]);
+        history.redo().unwrap();
+        assert_eq!(names_in(&dir), ["b"]);
+        // A dangling link in the way is still in the way.
+        std::os::unix::fs::symlink("missing-target", dir.join("a")).unwrap();
+        assert!(history.undo().is_err());
+        assert_eq!(names_in(&dir), ["a", "b"]);
     }
 
     #[test]

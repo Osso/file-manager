@@ -428,9 +428,47 @@ pub fn sort_entries(entries: &mut [FileEntry], spec: SortSpec) {
     });
 }
 
+/// The longest name Linux file systems take, in bytes (`NAME_MAX`).
+const NAME_MAX: usize = 255;
+
+/// Checks a new file or folder name and returns it without surrounding spaces: not empty, not
+/// `.` or `..`, no `/` or control characters, at most 255 bytes.
+pub fn validate_entry_name(name: &str) -> Result<&str, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return Err("Name cannot be empty or relative.".to_string());
+    }
+    if trimmed.chars().any(|c| c == '/' || c.is_control()) {
+        return Err("Name cannot contain \"/\" or control characters.".to_string());
+    }
+    if trimmed.len() > NAME_MAX {
+        return Err(format!(
+            "Name is {} bytes long; the most is {NAME_MAX}.",
+            trimmed.len()
+        ));
+    }
+    Ok(trimmed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_invalid_filenames() {
+        assert!(validate_entry_name("").is_err());
+        assert!(validate_entry_name("..").is_err());
+        assert!(validate_entry_name("bad/name").is_err());
+        assert!(validate_entry_name("tab\tname").is_err());
+        assert_eq!(validate_entry_name("a: b?*.txt").unwrap(), "a: b?*.txt");
+        assert_eq!(validate_entry_name("  Cargo.toml  ").unwrap(), "Cargo.toml");
+        // Bytes are counted, not letters: 255 bytes fit (é is 2, € is 3), 258 do not.
+        assert!(validate_entry_name(&"é€".repeat(51)).is_ok());
+        assert_eq!(
+            validate_entry_name(&"€".repeat(86)),
+            Err("Name is 258 bytes long; the most is 255.".to_string())
+        );
+    }
 
     fn dummy_entry(name: &str, is_dir: bool, size: Option<u64>, mtime: i64) -> FileEntry {
         let ext = if is_dir {

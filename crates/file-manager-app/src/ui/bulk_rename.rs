@@ -51,10 +51,15 @@ pub fn render_bulk_rename_modal(
         .justify_center()
         .occlude()
         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-            if ev.keystroke.key.as_str() == "escape" {
-                this.close_bulk_rename(window, cx);
-                cx.stop_propagation();
+            let alt = ev.keystroke.modifiers.alt;
+            match ev.keystroke.key.as_str() {
+                "escape" => this.close_bulk_rename(window, cx),
+                "r" if alt => this.toggle_bulk_rename_regex(cx),
+                "c" if alt => this.toggle_bulk_rename_case(cx),
+                "t" if alt => this.cycle_bulk_rename_casing(cx),
+                _ => return,
             }
+            cx.stop_propagation();
         }))
         .child(modal_backdrop(
             "bulk-rename-backdrop",
@@ -139,7 +144,7 @@ fn render_rule_controls(
     let options = v_flex()
         .flex_shrink_0()
         .gap_1()
-        .child(field_label("Options", p))
+        .child(field_label("Options (Alt+R, Alt+C)", p))
         .child(
             h_flex()
                 .gap_1()
@@ -222,7 +227,7 @@ fn render_rule_controls(
                         .text_size(px(13.))
                         .font_medium()
                         .text_color(solid(p.text_secondary))
-                        .child("Casing:"),
+                        .child("Casing (Alt+T):"),
                 )
                 .child(h_flex().flex_wrap().gap_1().children(casing_pills)),
         )

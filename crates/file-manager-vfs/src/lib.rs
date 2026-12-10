@@ -9,7 +9,7 @@ pub mod search;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use file_manager_core::{FileEntry, Location};
+use file_manager_core::{FileEntry, Location, validate_entry_name};
 
 /// Lists all entries for `location`. Disk Analyzer and Trash render their own views.
 pub fn list_location(location: &Location) -> Result<Vec<FileEntry>, String> {
@@ -94,18 +94,6 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Validates a filename: no path separator and no control characters.
-pub fn validate_entry_name(name: &str) -> Result<&str, String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
-        return Err("Name cannot be empty or relative.".to_string());
-    }
-    if trimmed.chars().any(|c| c == '/' || c.is_control()) {
-        return Err("Name cannot contain \"/\" or control characters.".to_string());
-    }
-    Ok(trimmed)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,15 +172,5 @@ mod tests {
 
         assert_eq!(dir, root.join("Alpha"));
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn rejects_invalid_filenames() {
-        assert!(validate_entry_name("").is_err());
-        assert!(validate_entry_name("..").is_err());
-        assert!(validate_entry_name("bad/name").is_err());
-        assert!(validate_entry_name("tab\tname").is_err());
-        assert_eq!(validate_entry_name("a: b?*.txt").unwrap(), "a: b?*.txt");
-        assert_eq!(validate_entry_name("  Cargo.toml  ").unwrap(), "Cargo.toml");
     }
 }

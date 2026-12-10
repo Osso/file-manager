@@ -10,5 +10,6 @@ description = "Asynchronous file operations engine, conflict resolution, Bulk Re
 chrono.workspace = true
 futures-channel.workspace = true
 regex.workspace = true
+file-manager-core = { path = "../file-manager-core" }
 file-manager-platform = { path = "../file-manager-platform" }
 uuid.workspace = true

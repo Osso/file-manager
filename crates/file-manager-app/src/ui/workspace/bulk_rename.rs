@@ -152,6 +152,16 @@ impl Workspace {
         self.recompute_bulk_rename_preview(cx);
     }
 
+    /// Alt+T: the next casing rule, wrapping around.
+    pub fn cycle_bulk_rename_casing(&mut self, cx: &mut Context<Self>) {
+        let Some(current) = self.bulk_rename.as_ref().map(|br| br.spec.casing) else {
+            return;
+        };
+        let all = RenameCasing::ALL;
+        let index = all.iter().position(|c| *c == current).unwrap_or_default();
+        self.set_bulk_rename_casing(all[(index + 1) % all.len()], cx);
+    }
+
     pub fn apply_bulk_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((rows, has_regex_err)) = self
             .bulk_rename

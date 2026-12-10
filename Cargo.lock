@@ -1758,6 +1758,7 @@ name = "file-manager-ops"
 version = "1.0.0"
 dependencies = [
  "chrono",
+ "file-manager-core",
  "file-manager-platform",
  "futures-channel",
  "regex",

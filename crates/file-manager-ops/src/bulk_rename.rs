@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use chrono::{DateTime, Local};
+use file_manager_core::validate_entry_name;
 use regex::RegexBuilder;
 
 use crate::undo::{UndoAction, rename_pairs_two_phase};
@@ -164,10 +165,15 @@ pub fn preview_bulk_rename(
             ext = orig_ext;
         }
 
-        let new_name = if !is_dir && !ext.is_empty() {
+        let raw_name = if !is_dir && !ext.is_empty() {
             format!("{stem}.{ext}")
         } else {
             stem
+        };
+        // The same rule as a single rename: surrounding spaces go.
+        let (new_name, mut conflict) = match validate_entry_name(&raw_name) {
+            Ok(name) => (name.to_string(), None),
+            Err(err) => (raw_name, Some(err)),
         };
 
         let parent = src.parent().unwrap_or_else(|| Path::new(""));
@@ -175,7 +181,6 @@ pub fn preview_bulk_rename(
         let changed = new_name != old_name;
         *target_counts.entry(destination.clone()).or_insert(0) += 1;
 
-        let mut conflict = validate_filename(&new_name).err();
         // The rules see U+FFFD for bytes a name has that are not UTF-8; writing that back
         // would replace those bytes.
         if conflict.is_none() && changed && src.file_name().is_some_and(|n| n.to_str().is_none()) {
@@ -349,17 +354,6 @@ fn file_modified_date_ymd(path: &Path) -> String {
     dt.format("%Y-%m-%d").to_string()
 }
 
-fn validate_filename(name: &str) -> Result<(), String> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
-        return Err("Resulting filename is empty".to_string());
-    }
-    if trimmed.chars().any(|c| c == '/' || c.is_control()) {
-        return Err("Contains \"/\" or control characters".to_string());
-    }
-    Ok(())
-}
-
 /// True when both paths name the same inode, as a case-only rename does on vfat or exfat.
 fn is_same_file(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -398,6 +392,33 @@ mod tests {
         assert_eq!(
             rows[1].conflict.as_deref(),
             Some("Name is not valid UTF-8; rename it on its own")
+        );
+    }
+
+    #[test]
+    fn new_names_lose_surrounding_spaces_and_may_not_pass_255_bytes() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_bulk_trim_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), b"a").unwrap();
+        std::fs::write(root.join("b.txt"), b"b").unwrap();
+
+        let spec = |template: &str| BulkRenameSpec {
+            template: template.to_string(),
+            ..Default::default()
+        };
+        let spaced = preview_bulk_rename(&[root.join("a.txt")], &spec("  {name}x")).unwrap();
+        let long = "\u{20ac}".repeat(85);
+        let too_long =
+            preview_bulk_rename(&[root.join("b.txt")], &spec(&format!("{long}{{name}}"))).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(spaced[0].new_name, "ax.txt");
+        assert_eq!(spaced[0].destination, root.join("ax.txt"));
+        assert_eq!(spaced[0].conflict, None);
+        assert_eq!(
+            too_long[0].conflict.as_deref(),
+            Some("Name is 260 bytes long; the most is 255.")
         );
     }
 
