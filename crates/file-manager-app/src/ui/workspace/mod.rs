@@ -60,13 +60,13 @@ use file_manager_ops::{
 use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, LaunchIntent,
     LockedLuksVolume, ShellWorker, TrashEntry, VideoNotify, VideoPlayerHandle, VideoStartOptions,
-    create_hardlink, create_symlink, delete_permanently_batch, discover_directory_scripts,
-    empty_trash, get_clipboard_files, launch_with_desktop_app, list_gtk_bookmarks,
-    list_known_folders, list_locked_luks_volumes, list_open_with_apps, list_trash_items,
-    list_volumes, move_to_trash, open_in_editor, open_item, open_terminal_here, pick_folder_dialog,
-    purge_trash_items, restore_all_trash_items, restore_trash_items, run_custom_script,
-    set_clipboard_files, set_linux_icon_theme, spawn_video_player, system_prefers_dark_mode,
-    unlock_and_mount_luks,
+    clear_clipboard, create_hardlink, create_symlink, delete_permanently_batch,
+    discover_directory_scripts, empty_trash, get_clipboard_files, launch_with_desktop_app,
+    list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes, list_open_with_apps,
+    list_trash_items, list_volumes, move_to_trash, open_in_editor, open_item, open_terminal_here,
+    pick_folder_dialog, purge_trash_items, restore_all_trash_items, restore_trash_items,
+    run_custom_script, set_clipboard_files, set_linux_icon_theme, spawn_video_player,
+    system_prefers_dark_mode, unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
     ExtractClash, compress_to_zip, extract_archive_entries, is_archive_password_error,

@@ -9,7 +9,7 @@ pub struct ClipboardFiles {
     pub is_cut: bool,
 }
 
-pub use linux::{get_clipboard_files, set_clipboard_files};
+pub use linux::{clear_clipboard, get_clipboard_files, set_clipboard_files};
 
 mod linux {
     use super::ClipboardFiles;
@@ -47,6 +47,18 @@ mod linux {
             copy::Options::new()
                 .copy_multi(sources)
                 .map_err(|err| format!("Cannot write Wayland file clipboard: {err}"))
+        })
+    }
+
+    /// Empties the clipboard, as after cut files are pasted.
+    pub fn clear_clipboard() -> Result<(), String> {
+        let deadline = Instant::now() + CLIPBOARD_TIMEOUT;
+        run_with_deadline("file-clipboard-clear", deadline, move || {
+            let Ok(_guard) = WRITE_LOCK.try_lock() else {
+                return Err("A Wayland clipboard write is still in progress".into());
+            };
+            copy::clear(copy::ClipboardType::Regular, copy::Seat::All)
+                .map_err(|err| format!("Cannot empty the Wayland clipboard: {err}"))
         })
     }
 

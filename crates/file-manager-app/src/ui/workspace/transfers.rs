@@ -35,16 +35,19 @@ impl Workspace {
                 } else {
                     TransferKind::Copy
                 };
+                if clip.is_cut {
+                    // Cut files are pasted once, as in Nautilus: a second paste finds nothing.
+                    self.cut_paths.clear();
+                    cx.notify();
+                    if let Err(err) = clear_clipboard() {
+                        self.show_toast(err, ToastKind::Error, cx);
+                    }
+                }
                 let effective =
                     filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
-                if effective.is_empty() {
-                    if clip.is_cut && !self.cut_paths.is_empty() {
-                        self.cut_paths.clear();
-                        cx.notify();
-                    }
-                    return;
+                if !effective.is_empty() {
+                    self.enqueue_transfer(kind, effective, dest_dir, cx);
                 }
-                self.enqueue_transfer(kind, effective, dest_dir, cx);
             }
             Ok(None) => {
                 self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);

@@ -14,7 +14,7 @@ pub mod video_player;
 pub mod volumes;
 pub mod watcher;
 
-pub use clipboard::{ClipboardFiles, get_clipboard_files, set_clipboard_files};
+pub use clipboard::{ClipboardFiles, clear_clipboard, get_clipboard_files, set_clipboard_files};
 pub use dialogs::pick_folder_dialog;
 pub use launch::{
     create_hardlink, create_symlink, delete_permanently_batch, move_to_trash, open_in_editor,
