@@ -473,16 +473,14 @@ impl PaneModel {
                 find(&saved.cursor).or_else(|| self.selection.selected.last().copied());
             self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
         }
-        if self.selection.cursor.is_none()
-            && let Some(index) = saved.cursor_index
-            && total > 0
-        {
-            let index = index.min(total - 1);
-            if had_selection {
-                self.selection.select_only(index);
-            } else {
-                self.selection.cursor = Some(index);
-            }
+        let Some(index) = saved.cursor_index.filter(|_| total > 0) else {
+            return;
+        };
+        let index = index.min(total - 1);
+        if had_selection && self.selection.is_empty() {
+            self.selection.select_only(index);
+        } else if self.selection.cursor.is_none() {
+            self.selection.cursor = Some(index);
         }
     }
 
@@ -738,6 +736,18 @@ mod tests {
             selected_names(&pane),
             ["d"],
             "once it is gone, the item now in its place is selected"
+        );
+
+        // The cursor can rest on an item that is not selected (Ctrl-click twice).
+        pane.selection.select_only(0);
+        pane.selection.toggle(1);
+        pane.selection.toggle(1);
+        assert_eq!(selected_names(&pane), ["a"]);
+        pane.set_entries(["b", "d"].map(file).to_vec());
+        assert_eq!(
+            selected_names(&pane),
+            ["d"],
+            "a vanished selection is replaced"
         );
     }
 
