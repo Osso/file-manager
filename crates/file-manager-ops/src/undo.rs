@@ -150,9 +150,8 @@ impl UndoAction {
                 )?;
                 Ok(self.clone())
             }
-            Self::GroupIntoFolder { folder, pairs } => {
-                std::fs::create_dir_all(folder)
-                    .map_err(|e| format!("Failed to recreate folder for redo: {e}"))?;
+            Self::GroupIntoFolder { pairs, .. } => {
+                // `relocate` recreates the folder as the first item's parent, after the checks.
                 relocate_all(
                     pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
                     "redo grouping",

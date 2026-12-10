@@ -371,18 +371,12 @@ fn transfer_sources(
     }
     let kind = state.kind;
     for src in sources {
-        let Some((final_dest, needs_dir_remove)) =
-            resolve_transfer_target(state, kind, src, dest_dir)?
+        let Some((final_dest, remove_first)) = resolve_transfer_target(state, kind, src, dest_dir)?
         else {
             continue;
         };
-        if needs_dir_remove {
-            fs::remove_dir_all(&final_dest).map_err(|e| {
-                WorkerStop::Failed(format!(
-                    "Failed replacing \"{}\": {e}",
-                    final_dest.display()
-                ))
-            })?;
+        if remove_first {
+            remove_existing(&final_dest)?;
         }
         match kind {
             TransferKind::Move => move_entry(state, src, &final_dest, done)?,
@@ -392,39 +386,70 @@ fn transfer_sources(
     Ok(())
 }
 
-/// Moves `src` to `dest`: an atomic rename when `dest` is free and on the same filesystem,
-/// otherwise copy then delete the source. Records what it wrote in `written`.
+/// Moves `src` to `dest` and records each `(source, target)` moved in `written`. A folder
+/// moved onto a folder is merged item by item, so what is skipped stays in the source; else
+/// one rename, or (across filesystems) a copy, then the source is deleted.
 fn move_entry(
     state: &mut WorkerState,
     src: &Path,
     dest: &Path,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
-    if !dest.exists() {
-        match fs::rename(src, dest) {
-            Ok(()) => {
-                written.push((src.to_path_buf(), dest.to_path_buf()));
-                let (sub_files, sub_bytes) = estimate_totals(&[dest.to_path_buf()]);
-                state.files_done = state.files_done.saturating_add(sub_files.max(1));
-                state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
-                state.current_item = src
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                state.emit_progress(TransferStatus::Running, false);
-                return Ok(());
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                return Err(WorkerStop::Failed(format!(
-                    "Failed moving \"{}\": {e}",
-                    src.display()
-                )));
-            }
-            Err(_) => {}
-        }
+    let src_is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
+    if src_is_folder && dest.is_dir() {
+        transfer_dir_contents(state, TransferKind::Move, src, dest, written)?;
+        return remove_emptied_source(src);
     }
-    copy_entry(state, src, dest, written)?;
-    remove_source_after_move(src)
+    match fs::rename(src, dest) {
+        Ok(()) => {
+            written.push((src.to_path_buf(), dest.to_path_buf()));
+            let (sub_files, sub_bytes) = estimate_totals(&[dest.to_path_buf()]);
+            state.files_done = state.files_done.saturating_add(sub_files.max(1));
+            state.bytes_done = state.bytes_done.saturating_add(sub_bytes);
+            state.current_item = src
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            state.emit_progress(TransferStatus::Running, false);
+            return Ok(());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Err(WorkerStop::Failed(format!(
+                "Failed moving \"{}\": {e}",
+                src.display()
+            )));
+        }
+        Err(_) => {}
+    }
+    // Recorded once the source is gone: until then this is a copy, not a move.
+    copy_entry(state, src, dest, &mut Vec::new())?;
+    remove_source_after_move(src)?;
+    written.push((src.to_path_buf(), dest.to_path_buf()));
+    Ok(())
+}
+
+/// Removes a source folder whose items were all merged into the target; one that still holds
+/// skipped items stays.
+fn remove_emptied_source(src: &Path) -> Result<(), WorkerStop> {
+    match fs::remove_dir(src) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => Ok(()),
+        Err(e) => Err(WorkerStop::Failed(format!(
+            "Moved the contents of \"{}\", but removing the folder failed: {e}",
+            src.display()
+        ))),
+    }
+}
+
+/// Removes the item at `path` (a folder with its contents, a file or a link) before it is
+/// replaced.
+fn remove_existing(path: &Path) -> Result<(), WorkerStop> {
+    let removed = if fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    };
+    removed.map_err(|e| WorkerStop::Failed(format!("Failed replacing \"{}\": {e}", path.display())))
 }
 
 fn undo_for_transfer(kind: TransferKind, done: Vec<(PathBuf, PathBuf)>) -> Option<UndoAction> {
@@ -488,7 +513,11 @@ fn resolve_transfer_target(
         } else {
             match state.resolve_conflict(src, &target_dest, is_dir)? {
                 ConflictResolution::Overwrite => {
-                    Ok(Some((target_dest.clone(), target_dest.is_dir())))
+                    // A file replaces a file or link in one rename once it is complete; a
+                    // folder, or anything replacing one, needs the old item gone first.
+                    let target_is_folder =
+                        fs::symlink_metadata(&target_dest).is_ok_and(|m| m.is_dir());
+                    Ok(Some((target_dest, is_dir || target_is_folder)))
                 }
                 ConflictResolution::Skip => {
                     state.count_skipped(src);
@@ -531,12 +560,11 @@ fn copy_entry(
             WorkerStop::Failed(format!("Failed creating folder \"{}\": {e}", dst.display()))
         })?;
         if merging {
-            return copy_dir_contents(state, src, dst, written);
+            return transfer_dir_contents(state, TransferKind::Copy, src, dst, written);
         }
-        // A new folder is recorded as a whole, once it is complete.
-        copy_dir_contents(state, src, dst, &mut Vec::new())?;
+        // A new folder is recorded as a whole, even when the copy stops part way.
         written.push((src.to_path_buf(), dst.to_path_buf()));
-        Ok(())
+        transfer_dir_contents(state, TransferKind::Copy, src, dst, &mut Vec::new())
     } else {
         copy_file_chunked(state, src, dst)?;
         written.push((src.to_path_buf(), dst.to_path_buf()));
@@ -544,14 +572,22 @@ fn copy_entry(
     }
 }
 
-/// Copies the entries of folder `src` into the existing folder `dst`, asking about each file
-/// that is already there.
-fn copy_dir_contents(
+/// Copies or moves the entries of folder `src` into the existing folder `dst`, asking about
+/// each file that is already there.
+fn transfer_dir_contents(
     state: &mut WorkerState,
+    kind: TransferKind,
     src: &Path,
     dst: &Path,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
+    let transfer = |state: &mut WorkerState,
+                    from: &Path,
+                    to: &Path,
+                    written: &mut Vec<(PathBuf, PathBuf)>| match kind {
+        TransferKind::Copy => copy_entry(state, from, to, written),
+        TransferKind::Move => move_entry(state, from, to, written),
+    };
     let entries = fs::read_dir(src).map_err(|e| {
         WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
     })?;
@@ -567,19 +603,17 @@ fn copy_dir_contents(
         if fs::symlink_metadata(&child_dst).is_ok() && !child_src.is_dir() {
             match state.resolve_conflict(&child_src, &child_dst, false)? {
                 ConflictResolution::Overwrite => {
-                    copy_file_chunked(state, &child_src, &child_dst)?;
-                    written.push((child_src, child_dst));
+                    transfer(state, &child_src, &child_dst, written)?;
                 }
                 ConflictResolution::Skip => state.count_skipped(&child_src),
                 ConflictResolution::KeepBoth => {
                     let unique = unique_keep_both_path(&child_dst);
-                    copy_file_chunked(state, &child_src, &unique)?;
-                    written.push((child_src, unique));
+                    transfer(state, &child_src, &unique, written)?;
                 }
                 ConflictResolution::Cancel => return Err(WorkerStop::Cancelled),
             }
         } else {
-            copy_entry(state, &child_src, &child_dst, written)?;
+            transfer(state, &child_src, &child_dst, written)?;
         }
     }
     Ok(())
@@ -595,25 +629,46 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
 
     let mut reader = File::open(src)
         .map_err(|e| WorkerStop::Failed(format!("Failed opening \"{}\": {e}", src.display())))?;
-    // Replace a link at the target instead of writing through it to wherever it points.
-    if fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_symlink()) {
-        fs::remove_file(dst).map_err(|e| {
-            WorkerStop::Failed(format!("Failed replacing link \"{}\": {e}", dst.display()))
-        })?;
-    }
-    let mut writer = File::create(dst)
+    // Written beside the target, then renamed over it: a file or link already there stays
+    // untouched until the copy is complete (a link is replaced, not written through).
+    let part = partial_path(dst);
+    let mut writer = File::create(&part)
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
-    let copied = stream_file(state, src, dst, &mut reader, &mut writer);
+    let copied = stream_file(state, src, dst, &mut reader, &mut writer)
+        .and_then(|()| keep_permissions(&reader, &writer, dst))
+        .and_then(|()| {
+            fs::rename(&part, dst).map_err(|e| {
+                WorkerStop::Failed(format!("Failed writing \"{}\": {e}", dst.display()))
+            })
+        });
     if copied.is_err() {
-        // A partial file is not a copy of anything.
         drop(writer);
-        if let Err(err) = fs::remove_file(dst) {
-            eprintln!("Cannot remove the partial copy {}: {err}", dst.display());
+        if let Err(err) = fs::remove_file(&part) {
+            eprintln!("Cannot remove the partial copy {}: {err}", part.display());
         }
     }
     copied?;
     state.files_done = state.files_done.saturating_add(1);
     state.emit_progress(TransferStatus::Running, false);
+    Ok(())
+}
+
+/// A hidden sibling of `dst` that a copy is written to before it replaces `dst`.
+fn partial_path(dst: &Path) -> PathBuf {
+    let name = dst.file_name().unwrap_or_default().to_string_lossy();
+    dst.with_file_name(format!(".{name}.{}.part", Uuid::new_v4().simple()))
+}
+
+/// Gives the copy the source's permission bits (an executable stays executable). A filesystem
+/// without Unix permissions (vfat, exfat) refuses that; the copy is kept and it is logged.
+fn keep_permissions(reader: &File, writer: &File, dst: &Path) -> Result<(), WorkerStop> {
+    let permissions = reader
+        .metadata()
+        .map_err(|e| WorkerStop::Failed(format!("Failed reading \"{}\": {e}", dst.display())))?
+        .permissions();
+    if let Err(err) = writer.set_permissions(permissions) {
+        eprintln!("Cannot copy permissions to {}: {err}", dst.display());
+    }
     Ok(())
 }
 
@@ -853,6 +908,101 @@ mod tests {
         };
         assert!(err.contains("into itself"), "{err}");
         assert_eq!(left, 0);
+    }
+
+    /// The report: a move into an existing folder deleted the source file the user chose to
+    /// skip.
+    #[test]
+    fn a_move_merge_leaves_skipped_files_in_the_source() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_skip_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("folder")).unwrap();
+        fs::create_dir_all(dst.join("folder")).unwrap();
+        fs::write(src.join("folder/report.txt"), b"new report").unwrap();
+        fs::write(src.join("folder/other.txt"), b"other").unwrap();
+        fs::write(dst.join("folder/report.txt"), b"old report").unwrap();
+
+        let (tx, mut rx) = unbounded();
+        spawn_transfer_job(
+            TransferKind::Move,
+            vec![src.join("folder")],
+            dst.clone(),
+            tx,
+        );
+        let mut finished = None;
+        while let Ok(Some(ev)) = wait_event(&mut rx) {
+            match ev {
+                TransferEvent::Conflict(mut prompt) => prompt.respond(ConflictDecision {
+                    resolution: ConflictResolution::Skip,
+                    apply_to_all: false,
+                }),
+                TransferEvent::Finished {
+                    snapshot,
+                    undo_action,
+                } => {
+                    finished = Some((snapshot.status, undo_action));
+                    break;
+                }
+                TransferEvent::Progress(_) => {}
+            }
+        }
+        let contents = |p: PathBuf| fs::read(p).ok();
+        let result = (
+            contents(src.join("folder/report.txt")),
+            contents(dst.join("folder/report.txt")),
+            contents(dst.join("folder/other.txt")),
+            src.join("folder/other.txt").exists(),
+        );
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(
+            finished,
+            Some((
+                TransferStatus::Completed,
+                Some(UndoAction::Move {
+                    pairs: vec![(src.join("folder/other.txt"), dst.join("folder/other.txt"))]
+                })
+            ))
+        );
+        assert_eq!(
+            result,
+            (
+                Some(b"new report".to_vec()),
+                Some(b"old report".to_vec()),
+                Some(b"other".to_vec()),
+                false
+            )
+        );
+    }
+
+    #[test]
+    fn a_copied_file_keeps_its_permission_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_mode_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("run.sh"), b"#!/bin/sh\n").unwrap();
+        fs::set_permissions(src.join("run.sh"), fs::Permissions::from_mode(0o750)).unwrap();
+
+        let (snapshot, _) =
+            run_to_finish(TransferKind::Copy, vec![src.join("run.sh")], dst.clone());
+        let mode = fs::metadata(dst.join("run.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        let leftovers: Vec<_> = fs::read_dir(&dst)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(mode, 0o750);
+        assert_eq!(leftovers, ["run.sh"]);
     }
 
     #[test]
