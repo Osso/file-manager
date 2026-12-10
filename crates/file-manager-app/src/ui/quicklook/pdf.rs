@@ -164,6 +164,7 @@ fn render_pdf_page_controls(
         .gap_1p5()
         .child(
             Button::new("ql-pdf-prev")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .ghost()
                 .icon(LucideIcon::ChevronLeft)
@@ -188,6 +189,7 @@ fn render_pdf_page_controls(
         )
         .child(
             Button::new("ql-pdf-next")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .ghost()
                 .icon(LucideIcon::ChevronRight)
@@ -216,6 +218,7 @@ fn render_pdf_zoom_controls(
         .gap_1()
         .child(
             Button::new("ql-pdf-zoom-fit")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .secondary()
                 .label("Fit")
@@ -226,6 +229,7 @@ fn render_pdf_zoom_controls(
         )
         .child(
             Button::new("ql-pdf-zoom-out")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .secondary()
                 .label("−")
@@ -246,6 +250,7 @@ fn render_pdf_zoom_controls(
         )
         .child(
             Button::new("ql-pdf-zoom-in")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .secondary()
                 .label("+")

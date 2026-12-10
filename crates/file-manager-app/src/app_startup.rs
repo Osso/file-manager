@@ -147,6 +147,10 @@ fn register_workspace_key_bindings(cx: &mut App) {
         // Registered after the input defaults, so it wins over their Tab (IndentInline).
         KeyBinding::new("tab", CompleteAddress, Some("AddressBar > Input")),
         KeyBinding::new("tab", ToggleSearchScope, Some("GlobalSearch")),
+        // QuickLook has no tab stops: Tab must not move focus to the list behind it, where
+        // its keys stop working.
+        KeyBinding::new("tab", NoAction, Some("QuickLook")),
+        KeyBinding::new("shift-tab", NoAction, Some("QuickLook")),
         KeyBinding::new("right", AcceptAddressSuggestion, Some("AddressBar > Input")),
         KeyBinding::new("end", AcceptAddressSuggestion, Some("AddressBar > Input")),
         KeyBinding::new("alt-d", FocusAddressBar, Some("FileManagerWorkspace")),

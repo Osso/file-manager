@@ -179,6 +179,7 @@ fn render_quicklook_header(
                 .when(can_open, |el| {
                     el.child(
                         Button::new("ql-open")
+                            .tab_stop(false)
                             .with_size(Size::XSmall)
                             .primary()
                             .label("Open")
@@ -190,6 +191,7 @@ fn render_quicklook_header(
                 })
                 .child(
                     Button::new("ql-close")
+                        .tab_stop(false)
                         .with_size(Size::XSmall)
                         .ghost()
                         .icon(LucideIcon::X)

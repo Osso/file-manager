@@ -109,6 +109,7 @@ fn render_video_transport(
         .border_color(solid(p.border_subtle))
         .child(
             Button::new("ql-video-play-toggle")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .ghost()
                 .icon(if video.playing {
@@ -206,6 +207,7 @@ fn render_video_volume(
         }))
         .child(
             Button::new("ql-video-mute-toggle")
+                .tab_stop(false)
                 .with_size(Size::XSmall)
                 .ghost()
                 .icon(vol_icon)

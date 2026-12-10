@@ -30,9 +30,14 @@ impl Render for Workspace {
         let quicklook_payload = self.preview_payload.clone();
         let has_transfers = !self.transfers.is_empty();
 
+        let mut key_context = gpui_kit::KeyContext::default();
+        key_context.add("FileManagerWorkspace");
+        if self.quicklook_open && !self.is_modal_blocking() {
+            key_context.add("QuickLook");
+        }
         v_flex()
             .id("file-manager-workspace")
-            .key_context("FileManagerWorkspace")
+            .key_context(key_context)
             .track_focus(&self.focus_handle)
             .size_full()
             .relative()

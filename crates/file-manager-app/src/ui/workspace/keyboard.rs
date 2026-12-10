@@ -129,7 +129,10 @@ impl Workspace {
             return;
         }
         if key == "space" {
-            self.toggle_quicklook(cx);
+            // A held key repeats: QuickLook would flicker open and shut, loading each time.
+            if !ev.is_held {
+                self.toggle_quicklook(cx);
+            }
             return;
         }
 
