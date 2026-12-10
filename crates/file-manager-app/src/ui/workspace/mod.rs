@@ -31,7 +31,7 @@ mod transfers;
 
 pub(crate) use context_actions::new_tab_target;
 use session::forget_all_window_sessions;
-pub(crate) use session::forget_window_session;
+pub(crate) use session::{begin_window_restore, end_window_restore, forget_window_session};
 pub use transfers::is_valid_internal_drop_target;
 
 #[path = "../columns.rs"]
@@ -681,6 +681,7 @@ impl Workspace {
         })
         .detach();
 
+        let opened_from_session = initial_session.is_some();
         let restored = if ws.settings.restore_tabs_on_startup
             && let Some(session) = initial_session
             && !session.tabs.is_empty()
@@ -695,6 +696,14 @@ impl Workspace {
             ws.open_tab_with_selection(loc, pending_select, window, cx);
         } else if !restored {
             ws.open_tab_with_selection(Location::home(), None, window, cx);
+        }
+        if opened_from_session {
+            // Into the shared session at once, so this window is kept even if another closes
+            // first; the file is written once every saved window is open.
+            ws.record_session_snapshot(cx);
+            if let Err(err) = end_window_restore(cx) {
+                ws.show_toast(err, ToastKind::Error, cx);
+            }
         }
 
         if let Some(err) = ws.config_error.clone() {

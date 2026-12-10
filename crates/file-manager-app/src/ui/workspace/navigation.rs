@@ -159,9 +159,6 @@ impl Workspace {
             self.reload_pane_by_id(active_tab_id, cx);
             self.rebind_watcher(active_tab_id);
         }
-        // Into the shared session at once, so this window is kept even if it closes or the
-        // app is killed before anything in it changes.
-        self.save_session(None, cx);
     }
 
     pub(super) fn ensure_active_tab_loaded(&mut self, cx: &mut Context<Self>) {

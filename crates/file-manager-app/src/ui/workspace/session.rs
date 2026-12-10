@@ -53,14 +53,24 @@ impl Workspace {
         self.persist_session_snapshot(cx);
     }
 
-    /// Writes this window's tabs, with those of the other open windows, to `session.json`. A
-    /// file picker run never does: its one tab would replace the main windows' session.
+    /// Writes this window's tabs, with those of the other open windows, to `session.json`.
     fn persist_session_snapshot(&mut self, cx: &mut Context<Self>) {
+        if self.record_session_snapshot(cx)
+            && let Err(err) = write_open_window_sessions(cx)
+        {
+            self.show_toast(err, ToastKind::Error, cx);
+        }
+    }
+
+    /// Puts this window's tabs in the shared session without writing it; `false` when this
+    /// window is not saved. A file picker run never is: its one tab would replace the main
+    /// windows' session.
+    pub(super) fn record_session_snapshot(&mut self, cx: &mut App) -> bool {
         if !self.settings.restore_tabs_on_startup
             || self.tabs.is_empty()
             || self.file_picker.is_some()
         {
-            return;
+            return false;
         }
         let tabs: Vec<SavedPaneState> = self
             .tabs
@@ -77,14 +87,12 @@ impl Workspace {
             tabs,
             window: self.last_window_geometry,
         };
-        let open = &mut cx.default_global::<OpenWindowSessions>().0;
+        let open = &mut cx.default_global::<OpenWindowSessions>().windows;
         match open.iter_mut().find(|(id, _)| *id == self.window_id) {
             Some((_, entry)) => *entry = saved,
             None => open.push((self.window_id, saved)),
         }
-        if let Err(err) = write_open_window_sessions(cx) {
-            self.show_toast(err, ToastKind::Error, cx);
-        }
+        true
     }
 
     pub fn toggle_restore_tabs_on_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -105,15 +113,23 @@ impl Workspace {
 
 /// The saved tabs of every open window, oldest window first: `session.json` holds them all.
 #[derive(Default)]
-pub(crate) struct OpenWindowSessions(Vec<(WindowId, SavedWindow)>);
+pub(crate) struct OpenWindowSessions {
+    windows: Vec<(WindowId, SavedWindow)>,
+    /// Saved windows still opening at startup. Until they are all open the file is not
+    /// written: it holds them, and a write without them would lose them if the app were killed.
+    restoring: usize,
+}
 
 impl Global for OpenWindowSessions {}
 
 fn write_open_window_sessions(cx: &App) -> Result<(), String> {
+    let open = cx.global::<OpenWindowSessions>();
+    if open.restoring > 0 {
+        return Ok(());
+    }
     let session = AppSession {
-        windows: cx
-            .global::<OpenWindowSessions>()
-            .0
+        windows: open
+            .windows
             .iter()
             .map(|(_, saved)| saved.clone())
             .collect(),
@@ -124,13 +140,29 @@ fn write_open_window_sessions(cx: &App) -> Result<(), String> {
 
 /// Drops every window's entry: with restore off, nothing may write the session.
 pub(super) fn forget_all_window_sessions(cx: &mut App) {
-    cx.default_global::<OpenWindowSessions>().0.clear();
+    cx.default_global::<OpenWindowSessions>().windows.clear();
+}
+
+/// Startup is about to open `count` saved windows.
+pub(crate) fn begin_window_restore(count: usize, cx: &mut App) {
+    cx.default_global::<OpenWindowSessions>().restoring = count;
+}
+
+/// One saved window has opened (or failed to). After the last one, the session is written with
+/// every window, and any change made meanwhile.
+pub(crate) fn end_window_restore(cx: &mut App) -> Result<(), String> {
+    let open = cx.default_global::<OpenWindowSessions>();
+    open.restoring = open.restoring.saturating_sub(1);
+    if open.restoring > 0 || open.windows.is_empty() {
+        return Ok(());
+    }
+    write_open_window_sessions(cx)
 }
 
 /// Drops a window the user closed while others stay open, so it does not come back at the next
 /// start.
 pub(crate) fn forget_window_session(window_id: WindowId, cx: &mut App) {
-    let open = &mut cx.default_global::<OpenWindowSessions>().0;
+    let open = &mut cx.default_global::<OpenWindowSessions>().windows;
     let before = open.len();
     open.retain(|(id, _)| *id != window_id);
     // Its window is closing, so no toast could show.

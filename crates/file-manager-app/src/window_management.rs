@@ -1,6 +1,6 @@
 //! Workspace window creation, restoration and background visibility.
 
-use crate::ui::workspace::forget_window_session;
+use crate::ui::workspace::{begin_window_restore, end_window_restore, forget_window_session};
 use crate::{theme, ui::workspace::Workspace};
 use file_manager_core::{
     AppSession, ConfigLoadResult, DisplayArea, SavedWindow, WindowGeometry, resolve_window_restore,
@@ -138,6 +138,7 @@ pub(crate) fn open_workspace_window(
     } = request;
     let initial_rem = theme::effective_rem_size(&config_load.settings);
     let resolved_geom = saved_geometry.or_else(|| session.as_ref().and_then(|s| s.window));
+    let restoring = session.is_some();
     let options = resolve_window_options(resolved_geom, cascade_offset, cx);
 
     let opening = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -151,6 +152,9 @@ pub(crate) fn open_workspace_window(
             Ok(opened) => opened,
             Err(err) => {
                 eprintln!("Failed to open a workspace window: {err:#}");
+                if restoring && let Err(err) = cx.update(end_window_restore) {
+                    eprintln!("{err}");
+                }
                 return;
             }
         };
@@ -175,6 +179,9 @@ pub(crate) fn open_startup_windows(
 ) {
     let saved = AppSession::load().map(|s| s.windows).unwrap_or_default();
     let saved_geometry = saved.first().and_then(|w| w.window);
+    if restore {
+        begin_window_restore(saved.len(), cx);
+    }
     let mut restored = saved.into_iter().filter(|_| restore);
     open_workspace_window(
         WorkspaceWindowRequest {
