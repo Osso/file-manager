@@ -40,6 +40,7 @@ impl Workspace {
         self.replace_preview_payload(PreviewPayload::Loading);
         self.clear_pdf_page_cache();
         self.pdf_zoom = 1.0;
+        self.quicklook_scroll.set_offset(gpui_kit::Point::default());
 
         let worker = self.shell_worker.clone();
         let palette = self.palette();

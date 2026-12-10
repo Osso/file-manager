@@ -19,19 +19,19 @@ pub(super) fn render_pdf_preview_body(
         .flex_1()
         .size_full()
         .bg(solid(p.bg_base))
-        .child(render_pdf_stage(pdf, zoom, img_id, p, cx))
+        .child(render_pdf_stage(ws, pdf, img_id, p, cx))
         .child(toolbar)
 }
 
 /// Zoom 1.0 fits the whole page; anything else is a fixed-width, scrollable page.
-fn is_fit_zoom(zoom: f32) -> bool {
+pub(crate) fn is_fit_zoom(zoom: f32) -> bool {
     (zoom - 1.0).abs() < 0.01
 }
 
 /// The page image: fitted (wheel flips pages) or zoomed (wheel scrolls).
 fn render_pdf_stage(
+    ws: &Workspace,
     pdf: PdfViewData,
-    zoom: f32,
     img_id: (&'static str, u64),
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -43,6 +43,7 @@ fn render_pdf_stage(
         page_height,
         ..
     } = pdf;
+    let zoom = ws.pdf_zoom;
     if is_fit_zoom(zoom) {
         div()
             .id("ql-pdf-stage-fit")
@@ -93,7 +94,8 @@ fn render_pdf_stage(
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scrollbar()
+            .track_scroll(&ws.quicklook_scroll)
+            .overflow_y_scroll()
             .p_4()
             .items_center()
             .bg(solid(p.bg_base))
@@ -114,6 +116,7 @@ fn render_pdf_stage(
                             .object_fit(ObjectFit::Contain),
                     ),
             )
+            .vertical_scrollbar(&ws.quicklook_scroll)
             .into_any_element()
     }
 }

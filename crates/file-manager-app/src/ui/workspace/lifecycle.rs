@@ -47,6 +47,7 @@ impl Workspace {
             focus_handle: cx.focus_handle(),
             modal_focus: cx.focus_handle(),
             settings_scroll: ScrollHandle::new(),
+            quicklook_scroll: ScrollHandle::new(),
             settings,
             effective_colors,
             theme_mode_override,

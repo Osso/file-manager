@@ -28,11 +28,29 @@ impl Workspace {
     /// Scrolls the Settings content by 90% of its height, up (`-1.0`) or down (`1.0`).
     fn scroll_settings_page(&mut self, direction: f32, cx: &mut Context<Self>) {
         let scroll = &self.settings_scroll;
-        let step = scroll.bounds().size.height * 0.9 * direction;
-        let lowest = -scroll.max_offset().y;
-        let mut offset = scroll.offset();
-        offset.y = (offset.y - step).max(lowest).min(px(0.));
-        scroll.set_offset(offset);
+        scroll_down_by(scroll, scroll.bounds().size.height * 0.9 * direction);
+        cx.notify();
+    }
+
+    /// A zoomed PDF page, Markdown and code scroll in QuickLook ([`Workspace::quicklook_scroll`]).
+    fn quicklook_preview_scrolls(&self) -> bool {
+        match &self.preview_payload {
+            PreviewPayload::Markdown { .. } | PreviewPayload::Code { .. } => true,
+            PreviewPayload::Pdf { .. } => !crate::ui::quicklook::is_fit_zoom(self.pdf_zoom),
+            _ => false,
+        }
+    }
+
+    /// Shift+↑ / ↓ scroll the QuickLook preview by a line, Shift+PageUp / PageDown by 90% of
+    /// its height.
+    fn scroll_quicklook(&mut self, key: &str, window: &Window, cx: &mut Context<Self>) {
+        let scroll = &self.quicklook_scroll;
+        let step = match key {
+            "up" | "down" => window.line_height(),
+            _ => scroll.bounds().size.height * 0.9,
+        };
+        let up = matches!(key, "up" | "pageup");
+        scroll_down_by(scroll, if up { -step } else { step });
         cx.notify();
     }
 
@@ -236,6 +254,11 @@ impl Workspace {
         let mods = ev.keystroke.modifiers;
         let grid = !self.quicklook_open && self.active_view_mode() == Some(ViewMode::Grid);
         match key {
+            "up" | "down" | "pageup" | "pagedown"
+                if mods.shift && self.quicklook_open && self.quicklook_preview_scrolls() =>
+            {
+                self.scroll_quicklook(key, window, cx);
+            }
             "up" | "down" | "pageup" | "pagedown" if grid => {
                 self.move_grid_cursor(grid_rows_for_key(key), mods.shift, cx);
             }
@@ -547,4 +570,12 @@ fn typed_character(ev: &KeyDownEvent) -> Option<&str> {
         (Some(c), None) if !c.is_control() => Some(ch),
         _ => None,
     }
+}
+
+/// Moves `scroll` down by `dy` (up when negative), within its content.
+fn scroll_down_by(scroll: &ScrollHandle, dy: Pixels) {
+    let lowest = -scroll.max_offset().y;
+    let mut offset = scroll.offset();
+    offset.y = (offset.y - dy).max(lowest).min(px(0.));
+    scroll.set_offset(offset);
 }

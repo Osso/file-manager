@@ -173,14 +173,16 @@ pub(super) fn render_preview_body(
             .id("quicklook-markdown-scroll")
             .flex_1()
             .size_full()
-            .overflow_y_scrollbar()
+            .track_scroll(&ws.quicklook_scroll)
+            .overflow_y_scroll()
             .p_5()
             .bg(solid(p.bg_base))
             .child(TextView::markdown("quicklook-md-view", source.clone()))
+            .vertical_scrollbar(&ws.quicklook_scroll)
             .into_any_element(),
         PreviewPayload::Code {
             lines, truncated, ..
-        } => render_code_body(lines, *truncated, p, cx).into_any_element(),
+        } => render_code_body(lines, *truncated, &ws.quicklook_scroll, p, cx).into_any_element(),
         PreviewPayload::FolderSummary {
             total_items,
             files,
@@ -272,6 +274,7 @@ fn render_unsupported_body(entry: &FileEntry, reason: &str, p: Palette) -> impl 
 fn render_code_body(
     lines: &[HighlightedLine],
     truncated: bool,
+    scroll: &ScrollHandle,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -279,7 +282,8 @@ fn render_code_body(
         .id("quicklook-code-scroll")
         .flex_1()
         .size_full()
-        .overflow_y_scrollbar()
+        .track_scroll(scroll)
+        .overflow_y_scroll()
         .p_3()
         .bg(solid(p.bg_base))
         .font_family(cx.theme().mono_font_family.clone())
@@ -320,6 +324,7 @@ fn render_code_body(
                     )),
             )
         })
+        .vertical_scrollbar(scroll)
 }
 
 fn render_folder_summary(

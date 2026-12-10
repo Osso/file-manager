@@ -514,6 +514,9 @@ pub struct Workspace {
     modal_focus: FocusHandle,
     /// Scroll position of the Settings content pane (PageUp / PageDown).
     pub settings_scroll: ScrollHandle,
+    /// Scroll position of a scrollable QuickLook preview: a zoomed PDF page, Markdown or code
+    /// (Shift+↑ / ↓ by a line, Shift+PageUp / PageDown by a screen).
+    pub quicklook_scroll: ScrollHandle,
     pub settings: AppSettings,
     pub effective_colors: ColorOverrides,
     pub theme_mode_override: Option<bool>,

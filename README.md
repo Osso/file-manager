@@ -53,6 +53,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Space` | Toggle QuickLook |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
+| `Shift+↑` / `Shift+↓` / `Shift+Page Up` / `Shift+Page Down` | QuickLook text, code, Markdown or zoomed PDF: scroll a line / a screen |
 | `K` or `P` / `M` / `+` `-` / `Left` / `Right` | QuickLook video: play or pause / mute / volume up or down 5% / seek 5 s back / forward |
 | Trash view: `↑` `↓` `Home` `End` (`Shift` extends, `Ctrl+↑` `Ctrl+↓` move only the cursor, `Ctrl+A` selects all) / `Ctrl+Space` / `Enter` / `Delete` | Select items / select or unselect the cursor item / restore the selected items / delete them permanently (Restore All and Empty Trash are in the command palette) |
 | Command palette `Sort by …` | Sort the file list by Name, Date Modified, Type or Size (again: reverse) |

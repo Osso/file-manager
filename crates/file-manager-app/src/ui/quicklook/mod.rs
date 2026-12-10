@@ -4,7 +4,7 @@ use crate::ui::modals::{modal_backdrop, modal_card};
 use file_manager_core::{FileEntry, SizeUnit};
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, ObjectFit, ScrollDelta, ScrollEvent,
-    SharedString, StyledText,
+    ScrollHandle, SharedString, StyledText,
     assets::IconName as LucideIcon,
     base::TextView,
     canvas,
@@ -32,6 +32,7 @@ mod video;
 
 use gpui_kit::component::ActiveTheme as _;
 use payloads::{preview_badge, render_preview_body};
+pub(crate) use pdf::is_fit_zoom;
 use pdf::render_pdf_preview_body;
 pub use video::format_media_time;
 use video::render_video_player_body;
@@ -65,6 +66,11 @@ pub fn render_quicklook_modal(
         } else {
             "+ / − / 0 Zoom   •   ↑ / ↓ Files   •   Enter Open   •   Space / Esc Close"
         }
+    } else if matches!(
+        payload,
+        PreviewPayload::Markdown { .. } | PreviewPayload::Code { .. }
+    ) {
+        "Shift+↑ / ↓ / PgUp / PgDn Scroll   •   ↑ / ↓ Files   •   Enter Open   •   Space / Esc Close"
     } else {
         "↑ / ↓ Navigate files   •   Enter Open   •   Space / Esc Close"
     };
