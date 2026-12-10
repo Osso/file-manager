@@ -418,50 +418,43 @@ pub fn parse_lsblk_locked_luks_json(json: &str) -> Result<Vec<LockedLuksVolume>,
 
 fn collect_locked_luks_nodes(nodes: &[serde_json::Value], out: &mut Vec<LockedLuksVolume>) {
     for node in nodes {
-        let fstype = node
-            .get("fstype")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default();
         let children = node.get("children").and_then(|v| v.as_array());
-        let has_children = children.is_some_and(|c| !c.is_empty());
-
-        if fstype.eq_ignore_ascii_case("crypto_LUKS") && !has_children {
-            let name = node
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-            let device = node
-                .get("path")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("/dev/{name}"));
-            let label = node
-                .get("label")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string();
-            let size_bytes = node
-                .get("size")
-                .and_then(|v| {
-                    v.as_u64()
-                        .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-                })
-                .unwrap_or(0);
-            if !device.is_empty() {
-                out.push(LockedLuksVolume {
-                    device,
-                    name,
-                    label,
-                    size_bytes,
-                });
-            }
+        // An unlocked one has its mapping as a child.
+        if children.is_none_or(|c| c.is_empty())
+            && let Some(volume) = locked_luks_volume(node)
+        {
+            out.push(volume);
         }
-
         if let Some(kids) = children {
             collect_locked_luks_nodes(kids, out);
         }
     }
+}
+
+/// The LUKS volume an lsblk `node` describes, when it is one.
+fn locked_luks_volume(node: &serde_json::Value) -> Option<LockedLuksVolume> {
+    let text = |key: &str| node.get(key).and_then(|v| v.as_str());
+    if !text("fstype")
+        .unwrap_or_default()
+        .eq_ignore_ascii_case("crypto_LUKS")
+    {
+        return None;
+    }
+    let name = text("name").unwrap_or_default().to_string();
+    let device = text("path").map_or_else(|| format!("/dev/{name}"), str::to_string);
+    if device.is_empty() {
+        return None;
+    }
+    let size_bytes = node
+        .get("size")
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()))
+        .unwrap_or(0);
+    Some(LockedLuksVolume {
+        device,
+        name,
+        label: text("label").unwrap_or_default().to_string(),
+        size_bytes,
+    })
 }
 
 /// Parses the mapped `/dev/dm-*` path printed by `udisksctl unlock`.

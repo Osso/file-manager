@@ -93,6 +93,14 @@ fn parses_lsblk_luks_and_udisksctl_output() {
     assert_eq!(locked[0].label, "Vault");
     assert_eq!(locked[0].size_bytes, 500_000_000);
 
+    // Older lsblk: no PATH column and SIZE as a string.
+    let old = parse_lsblk_locked_luks_json(
+        r#"{"blockdevices": [{"name": "sdc1", "fstype": "crypto_LUKS", "size": "4096"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(old[0].device, "/dev/sdc1");
+    assert_eq!((old[0].label.as_str(), old[0].size_bytes), ("", 4096));
+
     assert_eq!(
         parse_udisksctl_unlocked_device("Unlocked /dev/sdb1 as /dev/dm-0.\n").as_deref(),
         Some("/dev/dm-0")
