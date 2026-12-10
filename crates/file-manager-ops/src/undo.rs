@@ -76,50 +76,18 @@ impl UndoAction {
 
     fn execute_undo(&self) -> Result<Option<Self>, String> {
         match self {
-            Self::Rename { from, to } => {
-                if to.symlink_metadata().is_err() {
-                    return Err(format!(
-                        "Cannot undo rename: \"{}\" no longer exists.",
-                        to.display()
-                    ));
-                }
-                if from.symlink_metadata().is_ok() {
-                    return Err(format!(
-                        "Cannot undo rename: \"{}\" already exists.",
-                        from.display()
-                    ));
-                }
-                std::fs::rename(to, from).map_err(|e| format!("Failed to undo rename: {e}"))?;
-                Ok(Some(Self::Rename {
-                    from: from.clone(),
-                    to: to.clone(),
-                }))
-            }
+            Self::Rename { from, to } => rename_checked(to, from, "undo")?,
             Self::BulkRename { pairs } => {
                 let reversed: Vec<(PathBuf, PathBuf)> = pairs
                     .iter()
                     .map(|(from, to)| (to.clone(), from.clone()))
                     .collect();
                 rename_pairs_two_phase(&reversed)?;
-                Ok(Some(Self::BulkRename {
-                    pairs: pairs.clone(),
-                }))
             }
-            Self::Move { pairs } => {
-                move_pairs_back(pairs, "undo move")?;
-                Ok(Some(self.clone()))
-            }
+            Self::Move { pairs } => move_pairs_back(pairs, "undo move")?,
             Self::GroupIntoFolder { folder, pairs } => {
                 move_pairs_back(pairs, "undo grouping")?;
-                // Remove the created folder only if it is now empty (never delete newly added user
-                // files). The files are back, so a folder that cannot go is only logged.
-                if folder.is_dir()
-                    && let Err(err) = std::fs::remove_dir(folder)
-                    && err.kind() != std::io::ErrorKind::DirectoryNotEmpty
-                {
-                    eprintln!("Undo grouping: cannot remove {}: {err}", folder.display());
-                }
-                Ok(Some(self.clone()))
+                remove_group_folder(folder);
             }
             Self::Copy { created } => {
                 // A copied link counts even when it points nowhere.
@@ -132,100 +100,106 @@ impl UndoAction {
                     move_to_trash(&existing)?;
                 }
                 // Copy undo moves copies to Trash and is not directly redoable.
-                Ok(None)
+                return Ok(None);
             }
-            Self::CreateDir { path } => {
-                check_still_created(path, std::fs::FileType::is_dir, "folder")?;
-                // A folder the user has put files in since goes to Trash, not away for good.
-                match std::fs::remove_dir(path) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
-                        move_to_trash(std::slice::from_ref(path))?;
-                    }
-                    Err(e) => return Err(format!("Failed to undo folder creation: {e}")),
-                }
-                Ok(Some(self.clone()))
-            }
+            Self::CreateDir { path } => undo_create_dir(path)?,
             Self::CreateFile { path } => {
                 check_still_created(path, std::fs::FileType::is_file, "file")?;
                 move_to_trash(std::slice::from_ref(path))?;
-                Ok(Some(self.clone()))
             }
             Self::Trash { paths, since_secs } => {
                 restore_trashed_since(paths, *since_secs)?;
-                Ok(Some(self.clone()))
             }
         }
+        Ok(Some(self.clone()))
     }
 
     fn execute_redo(&self) -> Result<Self, String> {
         match self {
-            Self::Rename { from, to } => {
-                if from.symlink_metadata().is_err() {
-                    return Err(format!(
-                        "Cannot redo rename: \"{}\" no longer exists.",
-                        from.display()
-                    ));
-                }
-                if to.symlink_metadata().is_ok() {
-                    return Err(format!(
-                        "Cannot redo rename: \"{}\" already exists.",
-                        to.display()
-                    ));
-                }
-                std::fs::rename(from, to).map_err(|e| format!("Failed to redo rename: {e}"))?;
-                Ok(self.clone())
-            }
-            Self::BulkRename { pairs } => {
-                rename_pairs_two_phase(pairs)?;
-                Ok(self.clone())
-            }
-            Self::Move { pairs } => {
-                relocate_all(
-                    pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
-                    "redo move",
-                )?;
-                Ok(self.clone())
-            }
-            Self::GroupIntoFolder { pairs, .. } => {
-                // `relocate` recreates the folder as the first item's parent, after the checks.
-                relocate_all(
-                    pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
-                    "redo grouping",
-                )?;
-                Ok(self.clone())
-            }
-            Self::CreateDir { path } => {
-                // A new folder: something there since (a link to a folder too) is an error.
-                std::fs::create_dir(path)
-                    .map_err(|e| format!("Failed to redo folder creation: {e}"))?;
-                Ok(self.clone())
-            }
+            Self::Rename { from, to } => rename_checked(from, to, "redo")?,
+            Self::BulkRename { pairs } => rename_pairs_two_phase(pairs)?,
+            Self::Move { pairs } => relocate_all(
+                pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
+                "redo move",
+            )?,
+            // `relocate` recreates the folder as the first item's parent, after the checks.
+            Self::GroupIntoFolder { pairs, .. } => relocate_all(
+                pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
+                "redo grouping",
+            )?,
+            // A new folder: something there since (a link to a folder too) is an error.
+            Self::CreateDir { path } => std::fs::create_dir(path)
+                .map_err(|e| format!("Failed to redo folder creation: {e}"))?,
             Self::CreateFile { path } => {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(path)
                     .map_err(|e| format!("Failed to redo file creation: {e}"))?;
-                Ok(self.clone())
             }
-            Self::Copy { .. } => Err("Redoing an undone copy is not supported.".to_string()),
-            // All or nothing, like the other redos: an item gone since the undo stops it
-            // before anything moves (a failure part way would leave moved items without undo).
-            Self::Trash { paths, .. } => {
-                if let Some(gone) = paths.iter().find(|p| p.symlink_metadata().is_err()) {
-                    return Err(format!(
-                        "Cannot redo: \"{}\" no longer exists.",
-                        gone.display()
-                    ));
-                }
-                match trash_with_undo(paths) {
-                    (Some(undo), Ok(())) => Ok(undo),
-                    (_, Err(err)) => Err(err),
-                    (None, Ok(())) => Err("Nothing was moved to the Trash.".to_string()),
-                }
-            }
+            Self::Copy { .. } => return Err("Redoing an undone copy is not supported.".to_string()),
+            Self::Trash { paths, .. } => return redo_trash(paths),
         }
+        Ok(self.clone())
+    }
+}
+
+/// Renames `src` back or again to `dst` for `verb` ("undo"/"redo"): `src` must still exist and
+/// `dst` must still be free.
+fn rename_checked(src: &Path, dst: &Path, verb: &str) -> Result<(), String> {
+    if src.symlink_metadata().is_err() {
+        return Err(format!(
+            "Cannot {verb} rename: \"{}\" no longer exists.",
+            src.display()
+        ));
+    }
+    if dst.symlink_metadata().is_ok() {
+        return Err(format!(
+            "Cannot {verb} rename: \"{}\" already exists.",
+            dst.display()
+        ));
+    }
+    std::fs::rename(src, dst).map_err(|e| format!("Failed to {verb} rename: {e}"))
+}
+
+/// Removes the folder a grouping created, only if it is now empty (never delete newly added
+/// user files). The files are back, so a folder that cannot go is only logged.
+fn remove_group_folder(folder: &Path) {
+    if folder.is_dir()
+        && let Err(err) = std::fs::remove_dir(folder)
+        && err.kind() != std::io::ErrorKind::DirectoryNotEmpty
+    {
+        eprintln!("Undo grouping: cannot remove {}: {err}", folder.display());
+    }
+}
+
+/// Removes a created folder; one the user has put files in since goes to Trash, not away for
+/// good.
+fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
+    check_still_created(path, std::fs::FileType::is_dir, "folder")?;
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+            move_to_trash(std::slice::from_ref(path))
+        }
+        Err(e) => Err(format!("Failed to undo folder creation: {e}")),
+    }
+}
+
+/// Moves `paths` to the Trash again. All or nothing, like the other redos: an item gone since
+/// the undo stops it before anything moves (a failure part way would leave moved items without
+/// undo).
+fn redo_trash(paths: &[PathBuf]) -> Result<UndoAction, String> {
+    if let Some(gone) = paths.iter().find(|p| p.symlink_metadata().is_err()) {
+        return Err(format!(
+            "Cannot redo: \"{}\" no longer exists.",
+            gone.display()
+        ));
+    }
+    match trash_with_undo(paths) {
+        (Some(undo), Ok(())) => Ok(undo),
+        (_, Err(err)) => Err(err),
+        (None, Ok(())) => Err("Nothing was moved to the Trash.".to_string()),
     }
 }
 
