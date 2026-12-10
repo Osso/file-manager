@@ -65,7 +65,37 @@ fn set_opt_hex(table: &mut Table, key: &str, value: Option<u32>) {
     }
 }
 
+/// Older names `parse` still accepts for a key, by table. A save writes the current name, so it
+/// removes these: with both present the next load fails on a duplicate key.
+const KEY_ALIASES: &[(&str, &[&str])] = &[
+    ("appearance", &["font_size", "mono_font_size"]),
+    ("layout", &["view_mode", "group_by"]),
+    ("tools", &["terminal", "editor"]),
+    (
+        "colors",
+        &[
+            "accent_primary",
+            "success",
+            "warning",
+            "error",
+            "info",
+            "violet",
+        ],
+    ),
+];
+
+fn remove_key_aliases(doc: &mut DocumentMut) {
+    for (table, aliases) in KEY_ALIASES {
+        if let Some(table) = doc.get_mut(table).and_then(Item::as_table_mut) {
+            for alias in *aliases {
+                table.remove(alias);
+            }
+        }
+    }
+}
+
 fn apply_settings_to_toml_doc(doc: &mut DocumentMut, settings: &AppSettings) {
+    remove_key_aliases(doc);
     update_appearance(doc, settings);
     update_colors(doc, settings);
     update_layout(doc, settings);
@@ -200,21 +230,25 @@ fn update_tools(doc: &mut DocumentMut, settings: &AppSettings) {
     table["quicklook_video_volume"] = toml_edit::value(i64::from(settings.quicklook_video_volume));
 }
 
+/// Patches `[favorite_keys]` in place, so comments on the keys that stay are kept.
 fn update_favorite_keys(doc: &mut DocumentMut, settings: &AppSettings) {
-    if settings.favorite_keys.is_empty() {
-        doc.remove("favorite_keys");
+    if settings.favorite_keys.is_empty() && !doc.contains_key("favorite_keys") {
         return;
     }
-    let mut table = Table::new();
+    let table = ensure_table(doc, "favorite_keys");
+    table.retain(|key, _| {
+        let mut chars = key.chars();
+        matches!((chars.next(), chars.next()), (Some(c), None) if settings.favorite_keys.contains_key(&c))
+    });
     for (key, path) in &settings.favorite_keys {
         table[key.to_string().as_str()] = toml_edit::value(path.to_string_lossy().into_owned());
     }
-    doc["favorite_keys"] = Item::Table(table);
 }
 
+/// Writes `[[scripts]]` only into a document that has none. The GUI never changes scripts, so
+/// the ones a user wrote stay exactly as written, comments included.
 fn update_scripts(doc: &mut DocumentMut, settings: &AppSettings) {
-    if settings.scripts.is_empty() {
-        doc.remove("scripts");
+    if settings.scripts.is_empty() || doc.contains_key("scripts") {
         return;
     }
     let mut scripts = ArrayOfTables::new();
@@ -267,6 +301,76 @@ mod tests {
             ViewMode::Columns.for_location(&crate::Location::Trash),
             ViewMode::Details
         );
+    }
+
+    #[test]
+    fn a_save_replaces_older_key_names_so_the_config_still_loads() {
+        let initial = r##"
+[appearance]
+font_size = 18
+mono_font_size = 15
+
+[layout]
+view_mode = "grid"
+group_by = "type"
+
+[tools]
+terminal = "foot"
+editor = "nvim"
+
+[colors]
+accent_primary = "#112233"
+success = "#00ff00"
+"##;
+        let settings = parse_config_toml(initial).unwrap().settings;
+        let updated = render_settings_preserving_comments(Some(initial), &settings);
+        let reloaded = parse_config_toml(&updated)
+            .unwrap_or_else(|err| panic!("{err}\n{updated}"))
+            .settings;
+        assert_eq!(reloaded, settings);
+        assert_eq!(reloaded.font_size_px, 18);
+        assert_eq!(reloaded.default_view_mode, ViewMode::Grid);
+        assert_eq!(reloaded.terminal_command, "foot");
+        assert_eq!(reloaded.colors.accent, Some(0x112233));
+    }
+
+    #[test]
+    fn a_save_keeps_scripts_as_written() {
+        let initial = r##"
+# Shrink images for the web
+[[scripts]]
+name = "Shrink"   # keep it short
+command = "magick"
+args = ["{path}", "-resize", "50%", "{path}"]
+"##;
+        let mut settings = parse_config_toml(initial).unwrap().settings;
+        settings.show_sidebar = false;
+        let updated = render_settings_preserving_comments(Some(initial), &settings);
+        assert!(updated.contains(initial.trim()), "{updated}");
+        assert_eq!(parse_config_toml(&updated).unwrap().settings, settings);
+    }
+
+    #[test]
+    fn a_save_keeps_comments_in_favorite_keys() {
+        let initial = r##"
+[layout]
+pinned_folders = ["/srv/media", "/srv/work"]
+
+[favorite_keys]
+# Media library
+m = "/srv/media"
+# Work tree
+w = "/srv/work"
+"##;
+        let mut settings = parse_config_toml(initial).unwrap().settings;
+        assert!(settings.unpin_folder(std::path::Path::new("/srv/work")));
+        let updated = render_settings_preserving_comments(Some(initial), &settings);
+        assert!(
+            updated.contains("# Media library\nm = \"/srv/media\""),
+            "{updated}"
+        );
+        assert!(!updated.contains("/srv/work"), "{updated}");
+        assert_eq!(parse_config_toml(&updated).unwrap().settings, settings);
     }
 
     #[test]

@@ -4,8 +4,29 @@ use super::*;
 
 impl Workspace {
     pub fn pin_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.settings.pin_folder(path) && self.save_settings(cx) {
+        // config.toml is UTF-8 text: such a path would be saved with its bad bytes replaced.
+        if path.to_str().is_none() {
+            self.show_toast(
+                format!(
+                    "Cannot pin {}: its name is not valid UTF-8, which config.toml cannot store",
+                    path.display()
+                ),
+                ToastKind::Error,
+                cx,
+            );
+            return;
+        }
+        if !self.settings.pin_folder(path.clone()) || !self.save_settings(cx) {
+            return;
+        }
+        if self.settings.favorite_key(&path).is_some() {
             self.show_toast("Pinned folder to sidebar", ToastKind::Success, cx);
+        } else {
+            self.show_toast(
+                "Pinned folder to sidebar. Every Favorites key is taken, so it has none",
+                ToastKind::Info,
+                cx,
+            );
         }
     }
 
