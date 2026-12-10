@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::Instant;
 
 use super::{DiskScanEvent, DiskScanProgress, folder_display_name, scan_io_pool};
@@ -49,16 +49,24 @@ impl WalkCounters {
         {
             return;
         }
-        if let Some(p) = path_hint
-            && let Ok(mut guard) = self.current_path.try_lock()
-        {
-            *guard = p.to_string_lossy().into_owned();
+        // A poisoned lock still holds a whole path (each update is one assignment), so it is
+        // used as it is.
+        if let Some(p) = path_hint {
+            let guard = match self.current_path.try_lock() {
+                Ok(guard) => Some(guard),
+                Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+                // Another thread is writing its own path, which shows instead.
+                Err(TryLockError::WouldBlock) => None,
+            };
+            if let Some(mut guard) = guard {
+                *guard = p.to_string_lossy().into_owned();
+            }
         }
         let cur = self
             .current_path
             .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         on_event(DiskScanEvent::Progress(DiskScanProgress {
             files_scanned: self.files.load(Ordering::Relaxed),
             dirs_scanned: self.dirs.load(Ordering::Relaxed),
