@@ -57,20 +57,10 @@ impl Workspace {
             .and_then(|picker| picker.save_input.as_ref())
             .map(|inp| inp.read(cx).value().to_string())
             .unwrap_or_default();
-        let trimmed = raw_name.trim();
-        if trimmed.is_empty() {
-            self.show_toast("Enter a file name to save.", ToastKind::Error, cx);
-            return;
-        }
-        // A name, not a path: the file goes in the folder shown.
-        if trimmed.contains('/') || trimmed == "." || trimmed == ".." {
-            self.show_toast(
-                "A file name cannot contain / or be . or ..",
-                ToastKind::Error,
-                cx,
-            );
-            return;
-        }
+        let trimmed = match save_file_name(&raw_name) {
+            Ok(name) => name,
+            Err(message) => return self.show_toast(message, ToastKind::Error, cx),
+        };
         let path = dir.join(trimmed);
         // Checked again on the answer: the name can have become a folder meanwhile.
         if path.is_dir() {
@@ -165,9 +155,36 @@ fn picker_choice(
     }
 }
 
+/// The name typed in the save picker, trimmed. It is a name, not a path: the file goes in the
+/// folder shown.
+fn save_file_name(raw: &str) -> Result<&str, &'static str> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Err("Enter a file name to save.");
+    }
+    if name.contains('/') || name == "." || name == ".." {
+        return Err("A file name cannot contain / or be . or ..");
+    }
+    Ok(name)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::picker_choice;
+    use super::{picker_choice, save_file_name};
+
+    #[test]
+    fn a_save_name_is_trimmed_and_must_be_a_plain_name() {
+        assert_eq!(save_file_name("  notes.txt "), Ok("notes.txt"));
+        assert_eq!(save_file_name(".hidden"), Ok(".hidden"));
+        assert_eq!(save_file_name("   "), Err("Enter a file name to save."));
+        for bad in ["a/b.txt", "/etc/passwd", ".", " .. "] {
+            assert_eq!(
+                save_file_name(bad),
+                Err("A file name cannot contain / or be . or .."),
+                "{bad}"
+            );
+        }
+    }
     use std::path::PathBuf;
 
     #[test]
