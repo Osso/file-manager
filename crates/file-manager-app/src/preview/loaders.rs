@@ -23,27 +23,9 @@ pub fn load_preview_blocking(
     if path.is_dir() || kind == FileKind::Folder {
         return load_folder_summary(&path);
     }
-    // Opening a FIFO waits for a writer, and a device can be endless: only files are read.
-    match std::fs::metadata(&path) {
-        Ok(meta) if meta.is_file() => {}
-        Ok(_) => {
-            return PreviewPayload::Unsupported {
-                reason: "Pipes, sockets and devices have no preview.".to_string(),
-            };
-        }
-        Err(err) => {
-            return PreviewPayload::Unsupported {
-                reason: format!("Cannot read file: {err}"),
-            };
-        }
-    }
-    let head = match read_head(&path, TEXT_PREVIEW_MAX_BYTES) {
+    let head = match read_file_head(&path) {
         Ok(head) => head,
-        Err(err) => {
-            return PreviewPayload::Unsupported {
-                reason: format!("Cannot read file: {err}"),
-            };
-        }
+        Err(reason) => return PreviewPayload::Unsupported { reason },
     };
 
     let ext = path
@@ -67,10 +49,8 @@ pub fn load_preview_blocking(
 
     // 1b. PDF page rendering (multi-page capable in QuickLook).
     if ext == "pdf" {
-        match decode_pdf_page_from_path(&path, 0) {
-            Ok(payload) => return payload,
-            Err(reason) => return PreviewPayload::Unsupported { reason },
-        }
+        return decode_pdf_page_from_path(&path, 0)
+            .unwrap_or_else(|reason| PreviewPayload::Unsupported { reason });
     }
 
     // 2. Markdown documents rendered via GPUI `TextView::markdown`.
@@ -119,6 +99,16 @@ pub fn load_preview_blocking(
     PreviewPayload::Unsupported {
         reason: "Binary file — no inline preview available.".to_string(),
     }
+}
+
+/// The first bytes of `path` for the text previews. Opening a FIFO waits for a writer, and a
+/// device can be endless: only regular files are read.
+fn read_file_head(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(path).map_err(|err| format!("Cannot read file: {err}"))?;
+    if !meta.is_file() {
+        return Err("Pipes, sockets and devices have no preview.".to_string());
+    }
+    read_head(path, TEXT_PREVIEW_MAX_BYTES).map_err(|err| format!("Cannot read file: {err}"))
 }
 
 fn load_shell_thumbnail(
