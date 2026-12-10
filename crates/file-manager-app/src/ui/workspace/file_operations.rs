@@ -374,24 +374,11 @@ impl Workspace {
         });
     }
 
-    /// Asks before deleting trashed `items` (id, name) permanently.
-    pub fn prompt_purge_trash_entries(
-        &mut self,
-        items: Vec<(OsString, String)>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Deletes trashed `items` (id, name) permanently.
+    pub fn purge_trash_entries(&self, items: Vec<(OsString, String)>) {
         if items.is_empty() {
             return;
         }
-        self.active_modal = Some(ActiveModal::ConfirmPurgeTrash { items });
-        cx.notify();
-    }
-
-    pub fn confirm_purge_trash(&mut self, cx: &mut Context<Self>) {
-        let Some(ActiveModal::ConfirmPurgeTrash { items }) = self.active_modal.take() else {
-            return;
-        };
-        cx.notify();
         let done = trash_done_message("Permanently deleted", &items);
         let ids: Vec<OsString> = items.into_iter().map(|(id, _)| id).collect();
         self.spawn_trash_action("purge", move || purge_trash_items(&ids).map(|_| done));

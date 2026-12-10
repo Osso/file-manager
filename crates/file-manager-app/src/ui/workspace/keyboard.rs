@@ -272,12 +272,6 @@ impl Workspace {
         ) {
             self.confirm_permanent_delete(cx);
             true
-        } else if matches!(
-            self.active_modal,
-            Some(ActiveModal::ConfirmPurgeTrash { .. })
-        ) {
-            self.confirm_purge_trash(cx);
-            true
         } else if matches!(self.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
             self.confirm_file_picker(cx);
             true

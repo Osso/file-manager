@@ -295,12 +295,10 @@ pub(super) fn render_replace_confirm_card(
         )
 }
 
-/// Asks before deleting `count` items, the first named `first`, permanently; Delete Forever
-/// runs `confirm`.
+/// Asks before deleting `count` items, the first named `first`, permanently.
 pub(super) fn render_delete_confirm_card(
     first: &str,
     count: usize,
-    confirm: fn(&mut Workspace, &mut Context<Workspace>),
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
@@ -339,7 +337,9 @@ pub(super) fn render_delete_confirm_card(
                                 .with_size(Size::Small)
                                 .danger()
                                 .label("Delete Forever")
-                                .on_click(cx.listener(move |this, _, _, cx| confirm(this, cx))),
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.confirm_permanent_delete(cx)),
+                                ),
                         ),
                 ),
         )

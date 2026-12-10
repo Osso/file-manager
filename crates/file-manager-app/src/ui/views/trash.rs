@@ -257,9 +257,9 @@ fn render_trash_row(
                         .with_size(Size::XSmall)
                         .danger()
                         .label("Delete")
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, _| {
                             let item = (purge_id.clone(), purge_name.clone());
-                            this.prompt_purge_trash_entries(vec![item], cx);
+                            this.purge_trash_entries(vec![item]);
                         })),
                 ),
         )

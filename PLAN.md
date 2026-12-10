@@ -70,7 +70,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
 
 - [x] Password prompts (archive, LUKS): Alt+V shows or hides the password; the eye button is not in the Tab order (user-approved 2026-12-10)
-- [x] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete asks before it removes them permanently (user-approved 2026-12-10)
+- [x] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete removes them permanently at once, with no question (user decision 2026-12-10)
 - [x] Bulk Rename: the renamed items stay selected, the cursor on the first one, scrolled into view (user-approved 2026-12-10, hunt prompts-rename #5)
 - [x] Create Symlink/Hardlink Here and Paste as Link: Ctrl+Z moves the created links to the Trash (as for copies); the new link is selected (user-approved 2026-12-10, hunt #6)
 - [x] A new or renamed item that is not listed (hidden dotfile, or the quick filter excludes it): nothing is selected, instead of the item at the old cursor position (user-approved 2026-12-10, hunt #4)
@@ -86,7 +86,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
 
 
-- [ ] Empty Trash deletes everything with no question (asked the user 2026-12-10)
+- [x] Empty Trash deletes everything with no question: kept, the Trash view asks no confirmations (user decision 2026-12-10)
 
 ## Deferred (low value)
 

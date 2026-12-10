@@ -57,10 +57,6 @@ pub enum ActiveModal {
     ConfirmPermanentDelete {
         paths: Vec<PathBuf>,
     },
-    /// Trashed items (id, name) to delete permanently.
-    ConfirmPurgeTrash {
-        items: Vec<(std::ffi::OsString, String)>,
-    },
     /// Save picker: the chosen name exists in the folder.
     ConfirmReplace {
         path: PathBuf,
