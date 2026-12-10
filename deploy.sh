@@ -1,11 +1,17 @@
-#!/bin/sh
+#!/bin/bash
 # Build file-manager and install the binary, desktop entry and icon for the
 # current user. The desktop entry uses the absolute binary path, so the
 # position of ~/.local/bin in PATH does not matter for launchers.
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")"
 
-cargo build --release --locked -p file-manager-app
+# Build times, one line per run: epoch start, cargo seconds, total seconds, rebuilt crates.
+time_log="${XDG_STATE_HOME:-$HOME/.local/state}/file-manager/deploy-times.log"
+start=$(date +%s.%N)
+cargo_out=$(mktemp)
+trap 'rm -f "$cargo_out"' EXIT
+cargo build --release --locked -p file-manager-app 2> >(tee "$cargo_out" >&2)
+cargo_end=$(date +%s.%N)
 
 bin="$HOME/.local/bin/file-manager"
 apps="$HOME/.local/share/applications"
@@ -23,3 +29,9 @@ update-desktop-database "$apps"
 echo "installed $(stat -c %s "$bin") bytes to $bin"
 # Each rebuild leaves a new build-hash folder per changed crate; drop the stale ones.
 python3 scripts/prune-stale-build-dirs.py target
+
+end=$(date +%s.%N)
+crates=$(awk '/^ *Compiling /{printf "%s%s", sep, $2; sep=","}' "$cargo_out")
+mkdir -p "$(dirname "$time_log")"
+awk -v s="$start" -v c="$cargo_end" -v e="$end" -v k="${crates:--}" \
+    'BEGIN{printf "%d %.1f %.1f %s\n", s, c-s, e-s, k}' >>"$time_log"
