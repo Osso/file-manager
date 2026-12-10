@@ -96,12 +96,8 @@ pub fn load_preview_blocking(
         };
     }
 
-    // 4. Freedesktop cached thumbnail or themed icon.
-    if let Some(payload) = load_shell_thumbnail(path.clone(), &ext, &shell_worker) {
-        return payload;
-    }
-
-    // 5. Fallback heuristic: attempt UTF-8 text preview for extensionless small text files (e.g. LICENSE, Dockerfile).
+    // 4. Text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
+    // which every file has.
     if let Some((text, truncated)) = utf8_prefix(&head, PLAIN_TEXT_MAX_BYTES) {
         let lines = highlight_code_lines(&text, "", PLAIN_TEXT_MAX_LINES, palette);
         return PreviewPayload::Code {
@@ -109,6 +105,11 @@ pub fn load_preview_blocking(
             lines,
             truncated,
         };
+    }
+
+    // 5. Freedesktop cached thumbnail or themed icon.
+    if let Some(payload) = load_shell_thumbnail(path.clone(), &ext, &shell_worker) {
+        return payload;
     }
 
     PreviewPayload::Unsupported {
