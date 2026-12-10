@@ -4,20 +4,43 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Opens a file or folder with the OS default handler (safe to invoke from background threads).
-pub fn open_item(path: &Path) -> Result<(), String> {
-    spawn_detached(Command::new("xdg-open").arg(path))
+/// `xdg-open` runs the chosen app and may exit long after; when it fails (no app for the type,
+/// a missing file), `on_failure` gets the reason.
+pub fn open_item(
+    path: &Path,
+    on_failure: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
+    let name = path.display().to_string();
+    let report = move |status: std::process::ExitStatus| {
+        on_failure(match status.code() {
+            Some(2) => format!("Cannot open \"{name}\": it does not exist"),
+            Some(3) => format!("No application is set to open \"{name}\""),
+            _ => format!("Opening \"{name}\" failed: xdg-open {status}"),
+        });
+    };
+    spawn_reaped(Command::new("xdg-open").arg(path), report)
         .map_err(|e| format!("Failed to open item: {e}"))
 }
 
 /// Starts `cmd` without waiting for it. A thread reaps the child when it exits, so launched
-/// helpers such as `xdg-open` do not stay behind as zombie processes.
+/// helpers such as `xdg-open` do not stay behind as zombie processes; a failed exit goes to
+/// stderr.
 pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    spawn_reaped(cmd, move |status| eprintln!("{program} {status}"))
+}
+
+/// Like [`spawn_detached`]; a failed exit goes to `on_failure`.
+fn spawn_reaped(
+    cmd: &mut Command,
+    on_failure: impl FnOnce(std::process::ExitStatus) + Send + 'static,
+) -> std::io::Result<()> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd.spawn()?;
     let reaper = std::thread::Builder::new()
         .name("file-manager-reap".to_string())
         .spawn(move || match child.wait() {
-            Ok(status) if !status.success() => eprintln!("{program} {status}"),
+            Ok(status) if !status.success() => on_failure(status),
             Ok(_) => {}
             Err(err) => eprintln!("Failed to wait for {program} ({}): {err}", child.id()),
         });
@@ -230,6 +253,15 @@ fn delete_permanently_local(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_xdg_open_is_reported() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let missing = std::env::temp_dir().join("file-manager-no-such-file.txt");
+        open_item(&missing, move |err| tx.send(err).unwrap()).unwrap();
+        let err = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert!(err.contains("does not exist"), "{err}");
+    }
 
     #[test]
     fn creates_hardlink_for_file_and_rejects_folder() {

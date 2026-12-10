@@ -358,7 +358,7 @@ impl Workspace {
         let is_dir = tree.get(id).is_some_and(|n| n.is_dir());
         if is_dir {
             self.show_disk_node_in_pane(id, window, cx);
-        } else if let Err(err) = open_item(&path) {
+        } else if let Err(err) = open_item(&path, self.error_reporter()) {
             self.show_toast(err, ToastKind::Error, cx);
         }
     }

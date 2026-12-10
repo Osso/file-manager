@@ -142,9 +142,21 @@ impl Workspace {
     }
 
     pub fn open_item_local(&self, path: PathBuf) {
+        let report = self.error_reporter();
         self.spawn_shell_op("Failed opening item", false, move || {
-            open_item(&path).map(|()| None)
+            open_item(&path, report).map(|()| None)
         });
+    }
+
+    /// Shows an error that a background thread reports later as an error toast.
+    pub(super) fn error_reporter(&self) -> impl FnOnce(String) + Send + 'static {
+        let tx = self.bg_tx.clone();
+        move |err| {
+            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                result: Err(err),
+                refresh: false,
+            });
+        }
     }
 
     /// The file Alt+Enter offers Open With for: the selected file, or in the disk analyzer the

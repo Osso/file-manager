@@ -140,7 +140,7 @@ impl Workspace {
                 let editor = self.settings.editor_command.clone();
                 // The editor's error is shown either way; the default app is the second try.
                 if let Err(editor_err) = open_in_editor(&path, &editor) {
-                    let message = match open_item(&path) {
+                    let message = match open_item(&path, self.error_reporter()) {
                         Ok(()) => format!("{editor_err}; opened config.toml with the default app"),
                         Err(err) => format!("{editor_err}; opening config.toml failed too: {err}"),
                     };
