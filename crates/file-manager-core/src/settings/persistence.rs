@@ -73,46 +73,27 @@ impl AppSettings {
     /// Loads `config.toml` + optional `theme_file` with full diagnostics (never silently clobbering
     /// user syntax errors).
     pub fn load_with_diagnostics() -> ConfigLoadResult {
-        let dir = Self::config_dir();
         let toml_path = Self::config_path();
-
         match std::fs::read_to_string(&toml_path) {
             Ok(raw) => {
-                let mut result = match parse_config_toml(&raw) {
-                    Ok(parsed) => {
-                        let mut result = load_theme_diagnostics(parsed.settings, &dir);
-                        if let Some(notice) = parsed.notice {
-                            // Not "config.toml: …": that prefix marks a file that did not parse.
-                            let notice = format!("Config: {notice}");
-                            result.error = Some(match result.error {
-                                Some(theme_error) => format!("{notice}; {theme_error}"),
-                                None => notice,
-                            });
-                        }
-                        result
-                    }
-                    Err(err) => {
-                        default_diagnostics(Self::default(), Some(format!("config.toml: {err}")))
-                    }
-                };
+                let mut result = load_config_text(&raw, &Self::config_dir());
                 result.stamp = Some(content_stamp(raw.as_bytes()));
-                return result;
+                result
             }
-            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-                return default_diagnostics(
-                    Self::default(),
-                    Some(format!("config.toml: cannot read: {err}")),
-                );
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => default_diagnostics(
+                Self::default(),
+                Some(format!("config.toml: cannot read: {err}")),
+            ),
+            Err(_) => {
+                // Fresh install: create starter commented `config.toml` so Linux/Arch users find
+                // it right away.
+                let defaults = Self::default();
+                let error = defaults.ensure_config_file_exists().err();
+                let mut result = default_diagnostics(defaults, error);
+                result.stamp = read_file_stamp(&toml_path);
+                result
             }
-            Err(_) => {}
         }
-
-        // Fresh install: create starter commented `config.toml` so Linux/Arch users find it right away.
-        let defaults = Self::default();
-        let error = defaults.ensure_config_file_exists().err();
-        let mut result = default_diagnostics(defaults, error);
-        result.stamp = read_file_stamp(&toml_path);
-        result
     }
 
     /// Loads persisted settings from `config.toml` (or defaults).
@@ -160,6 +141,30 @@ fn render_config_update(existing: Option<&str>, settings: &AppSettings) -> Resul
         parse_config_toml(text).map_err(|e| format!("Not saving: fix config.toml first ({e})"))?;
     }
     Ok(render_settings_preserving_comments(existing, settings))
+}
+
+/// The settings in config.toml text `raw` with the theme file in `dir`; defaults when it does not
+/// parse. Notices about dropped or changed values come before any theme error.
+fn load_config_text(raw: &str, dir: &Path) -> ConfigLoadResult {
+    let parsed = match parse_config_toml(raw) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            return default_diagnostics(
+                AppSettings::default(),
+                Some(format!("config.toml: {err}")),
+            );
+        }
+    };
+    let mut result = load_theme_diagnostics(parsed.settings, dir);
+    if let Some(notice) = parsed.notice {
+        // Not "config.toml: …": that prefix marks a file that did not parse.
+        let notice = format!("Config: {notice}");
+        result.error = Some(match result.error {
+            Some(theme_error) => format!("{notice}; {theme_error}"),
+            None => notice,
+        });
+    }
+    result
 }
 
 fn load_theme_diagnostics(settings: AppSettings, dir: &Path) -> ConfigLoadResult {
