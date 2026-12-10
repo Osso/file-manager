@@ -314,18 +314,22 @@ impl Workspace {
         hardlink: bool,
         cx: &mut Context<Self>,
     ) {
-        let Ok(Some(clip)) = get_clipboard_files() else {
-            self.show_toast(
-                "Clipboard does not contain local files.",
-                ToastKind::Error,
-                cx,
-            );
-            return;
+        let clip = match get_clipboard_files() {
+            Ok(Some(clip)) => clip,
+            Ok(None) => {
+                self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);
+                return;
+            }
+            Err(err) => {
+                self.show_toast(err, ToastKind::Error, cx);
+                return;
+            }
         };
-        let mut created = 0usize;
-        let mut first_err = None;
+        let total = clip.paths.len();
+        let mut failures = Vec::new();
         for src in clip.paths {
             let Some(name) = src.file_name() else {
+                failures.push(format!("\"{}\" has no file name", src.display()));
                 continue;
             };
             let dest = unique_keep_both_path(&dest_dir.join(name));
@@ -334,21 +338,24 @@ impl Workspace {
             } else {
                 create_symlink(&src, &dest)
             };
-            match res {
-                Ok(()) => created += 1,
-                Err(err) => {
-                    if first_err.is_none() {
-                        first_err = Some(err);
-                    }
-                }
+            if let Err(err) = res {
+                failures.push(err);
             }
         }
+        let created = total - failures.len();
+        let label = if hardlink { "hardlink" } else { "symlink" };
         if created > 0 {
-            let label = if hardlink { "hardlink" } else { "symlink" };
-            self.show_toast(format!("Created {created} {label}(s)"), ToastKind::Info, cx);
             self.refresh_pane(cx);
-        } else if let Some(err) = first_err {
-            self.show_toast(err, ToastKind::Error, cx);
+        }
+        match failures.first() {
+            None => {
+                let msg = format!("Created {}", count_noun(created, label));
+                self.show_toast(msg, ToastKind::Info, cx);
+            }
+            Some(first) => {
+                let msg = format!("Created {created} of {total} {label}s. First error: {first}");
+                self.show_toast(msg, ToastKind::Error, cx);
+            }
         }
     }
 }
