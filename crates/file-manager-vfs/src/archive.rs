@@ -908,15 +908,7 @@ impl Extraction<'_, '_> {
         let target = safe_join(self.dest_dir, rel_out)?;
         self.refuse_linked_folders(&target, rel_out)?;
         if let Some(file) = self.file_among_folders(&target) {
-            // The entry belongs in a folder that is a file here: left out, like that folder.
-            let rel = file
-                .strip_prefix(self.dest_dir)
-                .unwrap_or(&file)
-                .to_string_lossy()
-                .into_owned();
-            if !self.summary.type_clashes.contains(&rel) {
-                self.summary.type_clashes.push(rel);
-            }
+            self.note_folder_file_clash(&file);
             return Ok(());
         }
         // Whether something is at the target, and if so whether it is a folder (not a link).
@@ -947,22 +939,59 @@ impl Extraction<'_, '_> {
             self.summary.type_clashes.push(rel_text(rel_out));
             return Ok(());
         }
-        let planned = target.clone();
-        let target = if let Some(earlier) = self.written_here.get(&planned) {
-            earlier.clone()
-        } else if existing_is_dir.is_some() {
-            let clash = ExtractClash {
-                target: &target,
-                size: entry.size,
-                modified_secs: entry.modified_secs,
-            };
-            match (self.resolve)(&clash)? {
-                Some(path) => path,
-                None => return Ok(()),
-            }
-        } else {
-            target
+        let Some(chosen) = self.choose_target(&target, entry, existing_is_dir.is_some())? else {
+            return Ok(());
         };
+        self.place_content(content, reader, &chosen, rel_out)?;
+        self.summary.written += 1;
+        self.written_here.insert(target, chosen);
+        Ok(())
+    }
+
+    /// The entry belongs in a folder that is a file here (`file`): left out, like that folder,
+    /// and the file named once.
+    fn note_folder_file_clash(&mut self, file: &Path) {
+        let rel = file
+            .strip_prefix(self.dest_dir)
+            .unwrap_or(file)
+            .to_string_lossy()
+            .into_owned();
+        if !self.summary.type_clashes.contains(&rel) {
+            self.summary.type_clashes.push(rel);
+        }
+    }
+
+    /// Where an entry planned for `planned` goes: where an earlier entry with that path went, or
+    /// where `resolve` says when something is already there (`None`: skipped), else `planned`.
+    fn choose_target(
+        &mut self,
+        planned: &Path,
+        entry: &ArchiveRawEntry,
+        exists: bool,
+    ) -> Result<Option<PathBuf>, String> {
+        if let Some(earlier) = self.written_here.get(planned) {
+            return Ok(Some(earlier.clone()));
+        }
+        if !exists {
+            return Ok(Some(planned.to_path_buf()));
+        }
+        let clash = ExtractClash {
+            target: planned,
+            size: entry.size,
+            modified_secs: entry.modified_secs,
+        };
+        (self.resolve)(&clash)
+    }
+
+    /// Writes `content` beside `target` and renames it over `target` once complete; a failed
+    /// write leaves `target` as it was and removes the partial file.
+    fn place_content(
+        &self,
+        content: Content,
+        reader: &mut dyn Read,
+        target: &Path,
+        rel_out: &Path,
+    ) -> Result<(), String> {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 format!(
@@ -971,11 +1000,11 @@ impl Extraction<'_, '_> {
                 )
             })?;
         }
-        self.refuse_linked_folders(&target, rel_out)?;
-        let part = partial_sibling(&target);
+        self.refuse_linked_folders(target, rel_out)?;
+        let part = partial_sibling(target);
         let written = content
             .create(&part, reader)
-            .and_then(|()| std::fs::rename(&part, &target));
+            .and_then(|()| std::fs::rename(&part, target));
         if let Err(err) = written {
             if let Err(cleanup) = std::fs::remove_file(&part)
                 && cleanup.kind() != io::ErrorKind::NotFound
@@ -990,8 +1019,6 @@ impl Extraction<'_, '_> {
                 rel_out.display()
             ));
         }
-        self.summary.written += 1;
-        self.written_here.insert(planned, target);
         Ok(())
     }
 
