@@ -27,7 +27,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 pub(crate) fn run() {
-    let mut raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let mut standalone = take_standalone_arg(&mut raw_args);
 
     let (launch_intent, force_new_window) = parse_cli_args(&raw_args);

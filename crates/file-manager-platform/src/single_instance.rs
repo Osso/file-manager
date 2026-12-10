@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,17 +54,23 @@ impl LaunchIntent {
 }
 
 /// Parses process arguments (excluding `argv[0]`) into a `LaunchIntent` and `force_new_window`.
-pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
+/// Paths are taken byte for byte, so names that are not UTF-8, or that start or end with a
+/// space or a quote, open as given.
+pub fn parse_cli_args(args: &[OsString]) -> (LaunchIntent, bool) {
     let mut force_new_window = false;
     let mut select_mode = false;
     let mut picker_mode = false;
     let mut picker_opts = FilePickerOptions::default();
-    let mut positional: Option<String> = None;
+    let mut positional: Option<PathBuf> = None;
+    let text = |value: &OsString| value.to_string_lossy().into_owned();
 
     let mut iter = args.iter();
-    while let Some(raw) = iter.next() {
-        let arg = raw.trim();
-        match arg.to_ascii_lowercase().as_str() {
+    while let Some(arg) = iter.next() {
+        let flag = arg
+            .to_str()
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        match flag.as_str() {
             "--file-picker" => picker_mode = true,
             "--save-picker" => {
                 picker_mode = true;
@@ -81,27 +88,30 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
             }
             "--initial-name" => {
                 let earlier = picker_opts.initial_name.take();
-                picker_opts.initial_name = iter.next().cloned().or(earlier);
+                picker_opts.initial_name = iter.next().map(text).or(earlier);
             }
             "--title" => {
                 let earlier = picker_opts.title.take();
-                picker_opts.title = iter.next().cloned().or(earlier);
+                picker_opts.title = iter.next().map(text).or(earlier);
             }
             "--new-window" | "-n" => force_new_window = true,
             "--select" => {
                 select_mode = true;
                 if let Some(next) = iter.next() {
-                    positional = Some(next.clone());
+                    positional = Some(PathBuf::from(next));
                 }
             }
-            _ if !arg.starts_with('-') && positional.is_none() => {
-                positional = Some(arg.to_string());
+            _ if !arg.as_encoded_bytes().starts_with(b"-")
+                && !arg.is_empty()
+                && positional.is_none() =>
+            {
+                positional = Some(PathBuf::from(arg));
             }
             _ => {}
         }
     }
 
-    let path = positional.as_deref().and_then(clean_path_arg);
+    let path = positional.filter(|path| !path.as_os_str().is_empty());
     if picker_mode {
         if let Some(path) = path {
             set_picker_start(&mut picker_opts, path);
@@ -114,12 +124,6 @@ pub fn parse_cli_args(args: &[String]) -> (LaunchIntent, bool) {
         Some(path) => LaunchIntent::OpenLocation(path),
     };
     (intent, force_new_window)
-}
-
-/// A path argument without surrounding whitespace or quotes; `None` when nothing is left.
-fn clean_path_arg(raw: &str) -> Option<PathBuf> {
-    let cleaned = raw.trim().trim_matches('"');
-    (!cleaned.is_empty()).then(|| PathBuf::from(cleaned))
 }
 
 /// Starts the picker in `path`, or in its folder with its name prefilled when it is a file.
@@ -162,11 +166,22 @@ pub fn try_forward_to_running_instance(intent: &LaunchIntent) -> bool {
     let Ok(mut stream) = UnixStream::connect(&path) else {
         return false;
     };
-    let Ok(mut payload) = serde_json::to_vec(intent) else {
-        return false;
+    // JSON holds UTF-8 only: a path that is not opens in a window of its own.
+    let mut payload = match serde_json::to_vec(intent) {
+        Ok(payload) => payload,
+        Err(err) => {
+            eprintln!("Cannot pass this request to the running File Manager: {err}");
+            return false;
+        }
     };
     payload.push(b'\n');
-    stream.write_all(&payload).is_ok() && stream.flush().is_ok()
+    match stream.write_all(&payload).and_then(|()| stream.flush()) {
+        Ok(()) => true,
+        Err(err) => {
+            eprintln!("Cannot pass this request to the running File Manager: {err}");
+            false
+        }
+    }
 }
 
 /// Returns `true` if another File Manager instance is listening on the single-instance socket.
@@ -275,8 +290,18 @@ pub fn start_single_instance_server(
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_path_argument_is_taken_byte_for_byte() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let odd = OsString::from_vec(b"/srv/caf\xe9 ".to_vec());
+        assert_eq!(
+            parse_cli_args(std::slice::from_ref(&odd)),
+            (LaunchIntent::OpenLocation(PathBuf::from(odd)), false)
+        );
     }
 
     #[test]
