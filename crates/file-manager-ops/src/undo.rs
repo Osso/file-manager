@@ -210,11 +210,21 @@ impl UndoAction {
                 Ok(self.clone())
             }
             Self::Copy { .. } => Err("Redoing an undone copy is not supported.".to_string()),
-            Self::Trash { paths, .. } => match trash_with_undo(paths) {
-                (Some(undo), Ok(())) => Ok(undo),
-                (_, Err(err)) => Err(err),
-                (None, Ok(())) => Err("Nothing was moved to the Trash.".to_string()),
-            },
+            // All or nothing, like the other redos: an item gone since the undo stops it
+            // before anything moves (a failure part way would leave moved items without undo).
+            Self::Trash { paths, .. } => {
+                if let Some(gone) = paths.iter().find(|p| p.symlink_metadata().is_err()) {
+                    return Err(format!(
+                        "Cannot redo: \"{}\" no longer exists.",
+                        gone.display()
+                    ));
+                }
+                match trash_with_undo(paths) {
+                    (Some(undo), Ok(())) => Ok(undo),
+                    (_, Err(err)) => Err(err),
+                    (None, Ok(())) => Err("Nothing was moved to the Trash.".to_string()),
+                }
+            }
         }
     }
 }
@@ -539,6 +549,13 @@ mod tests {
         assert_eq!(in_trash(), 3);
         history.undo().unwrap();
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+        assert_eq!(in_trash(), 1);
+
+        // Redo with an item gone moves nothing, so nothing is trashed without an undo.
+        std::fs::remove_file(&b).unwrap();
+        let err = history.redo().unwrap_err();
+        assert!(err.contains("no longer exists"), "{err}");
+        assert!(a.exists());
         assert_eq!(in_trash(), 1);
     }
 
