@@ -87,51 +87,54 @@ impl ParsedQuery {
 
     /// Fast pre-filter evaluated strictly on name, directory flag, and size before reconstructing full path.
     pub fn matches_fast(&self, cand: QueryCandidate<'_>) -> bool {
-        if self.only_dirs && !cand.is_dir {
-            return false;
+        self.matches_kind(cand.is_dir)
+            && self.matches_size(cand)
+            && self.matches_extension(cand)
+            && self.matches_name_terms(cand.name_lower)
+            && self.matches_regexes(cand.name)
+    }
+
+    /// `dir:` / `file:`.
+    fn matches_kind(&self, is_dir: bool) -> bool {
+        !(self.only_dirs && !is_dir) && !(self.only_files && is_dir)
+    }
+
+    /// Every `size:`; a size filter keeps files only (`parse_query` rejects it with `dir:`).
+    fn matches_size(&self, cand: QueryCandidate<'_>) -> bool {
+        self.size_filters.is_empty()
+            || (!cand.is_dir && self.size_filters.iter().all(|sf| sf.matches(cand.size)))
+    }
+
+    /// `ext:` and `!ext:`; a folder has no extension.
+    fn matches_extension(&self, cand: QueryCandidate<'_>) -> bool {
+        if self.include_exts.is_empty() && self.exclude_exts.is_empty() {
+            return true;
         }
-        if self.only_files && cand.is_dir {
-            return false;
-        }
-        if !self.size_filters.is_empty() {
-            // A size filter keeps files only (`parse_query` rejects it with `dir:`).
-            if cand.is_dir {
-                return false;
-            }
-            for sf in &self.size_filters {
-                if !sf.matches(cand.size) {
-                    return false;
-                }
-            }
-        }
-        if !self.include_exts.is_empty() || !self.exclude_exts.is_empty() {
-            let ext = if cand.is_dir {
-                ""
-            } else {
-                crate::local::extension_of(cand.name_lower)
-            };
-            if !self.include_exts.is_empty() && !self.include_exts.iter().any(|e| e == ext) {
-                return false;
-            }
-            if !self.exclude_exts.is_empty() && self.exclude_exts.iter().any(|e| e == ext) {
-                return false;
-            }
-        }
-        for term in &self.include_terms {
-            if !cand.name_lower.contains(term.as_str()) {
-                return false;
-            }
-        }
-        for term in &self.exclude_terms {
-            if cand.name_lower.contains(term.as_str()) {
-                return false;
-            }
-        }
-        // On the real name: lowercased, `[A-Z]` or `(?-i)` would match the wrong names.
-        if !self.regexes.iter().all(|re| re.is_match(cand.name)) {
-            return false;
-        }
-        !self.exclude_regexes.iter().any(|re| re.is_match(cand.name))
+        let ext = if cand.is_dir {
+            ""
+        } else {
+            crate::local::extension_of(cand.name_lower)
+        };
+        (self.include_exts.is_empty() || self.include_exts.iter().any(|e| e == ext))
+            && !self.exclude_exts.iter().any(|e| e == ext)
+    }
+
+    /// Every plain term in the name, no `!term` in it.
+    fn matches_name_terms(&self, name_lower: &str) -> bool {
+        self.include_terms
+            .iter()
+            .all(|term| name_lower.contains(term.as_str()))
+            && !self
+                .exclude_terms
+                .iter()
+                .any(|term| name_lower.contains(term.as_str()))
+    }
+
+    /// Every `/regex/` matches, no negated one does. On the real name: lowercased, `[A-Z]` or
+    /// `(?-i)` would match the wrong names.
+    fn matches_regexes(&self, name: &str) -> bool {
+        self.regexes.iter().all(|re| re.is_match(name))
+            && !self.exclude_regexes.iter().any(|re| re.is_match(name))
     }
 
     /// Evaluates path-level predicates: `path:` / `in:` against the full path; `!term`,
