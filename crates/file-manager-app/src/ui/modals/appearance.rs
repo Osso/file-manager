@@ -237,22 +237,8 @@ fn render_theme_palette(
                 .gap_1p5()
                 .children(ThemePreset::ALL.into_iter().map(|preset| {
                     let active = ws.settings.theme == preset;
-                    let (swatch_bg, swatch_border) = match preset {
-                        ThemePreset::FilesSystem => (
-                            if ws.system_is_dark {
-                                0x111111
-                            } else {
-                                0xfafafa
-                            },
-                            p.accent_primary,
-                        ),
-                        ThemePreset::FilesDark => (0x111111, 0x50c0ff),
-                        ThemePreset::FilesLight => (0xfafafa, 0x0070cb),
-                        ThemePreset::ObsidianDark => (0x09090b, 0x34d399),
-                        ThemePreset::PiDark => {
-                            (pi_theme::colors::BACKGROUND, pi_theme::colors::PRIMARY)
-                        }
-                    };
+                    let (swatch_bg, swatch_border) =
+                        theme_swatch_colors(preset, ws.system_is_dark, p.accent_primary);
 
                     gpui_kit::base::Button::new(preset.label())
                         .px_2p5()
@@ -301,6 +287,19 @@ fn render_theme_palette(
                         )
                 })),
         )
+}
+
+/// The `(background, border)` of the dot beside a theme's name: its background and accent.
+/// System follows the desktop's light or dark, with the current accent.
+fn theme_swatch_colors(preset: ThemePreset, system_is_dark: bool, accent: u32) -> (u32, u32) {
+    match preset {
+        ThemePreset::FilesSystem if system_is_dark => (0x111111, accent),
+        ThemePreset::FilesSystem => (0xfafafa, accent),
+        ThemePreset::FilesDark => (0x111111, 0x50c0ff),
+        ThemePreset::FilesLight => (0xfafafa, 0x0070cb),
+        ThemePreset::ObsidianDark => (0x09090b, 0x34d399),
+        ThemePreset::PiDark => (pi_theme::colors::BACKGROUND, pi_theme::colors::PRIMARY),
+    }
 }
 
 fn render_accent_palette(
