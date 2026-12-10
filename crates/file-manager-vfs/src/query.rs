@@ -62,6 +62,8 @@ pub struct ParsedQuery {
 /// Lightweight view of an indexed or walked filesystem entry evaluated against a `ParsedQuery`.
 #[derive(Debug, Clone, Copy)]
 pub struct QueryCandidate<'a> {
+    /// The name as it is, for `/regex/` (which is case-insensitive itself).
+    pub name: &'a str,
     pub name_lower: &'a str,
     pub is_dir: bool,
     pub size: u64,
@@ -106,10 +108,7 @@ impl ParsedQuery {
             let ext = if cand.is_dir {
                 ""
             } else {
-                cand.name_lower
-                    .rsplit_once('.')
-                    .map(|(_, e)| e)
-                    .unwrap_or("")
+                crate::local::extension_of(cand.name_lower)
             };
             if !self.include_exts.is_empty() && !self.include_exts.iter().any(|e| e == ext) {
                 return false;
@@ -128,13 +127,11 @@ impl ParsedQuery {
                 return false;
             }
         }
-        if !self.regexes.iter().all(|re| re.is_match(cand.name_lower)) {
+        // On the real name: lowercased, `[A-Z]` or `(?-i)` would match the wrong names.
+        if !self.regexes.iter().all(|re| re.is_match(cand.name)) {
             return false;
         }
-        !self
-            .exclude_regexes
-            .iter()
-            .any(|re| re.is_match(cand.name_lower))
+        !self.exclude_regexes.iter().any(|re| re.is_match(cand.name))
     }
 
     /// Evaluates path-level predicates: `path:` / `in:` against the full path; `!term`,
@@ -398,16 +395,19 @@ mod tests {
         assert_eq!(q.size_filters[0].bytes, 1024 * 1024);
 
         assert!(q.matches_fast(QueryCandidate {
+            name: "invoice_2026.pdf",
             name_lower: "invoice_2026.pdf",
             is_dir: false,
             size: 2 * 1024 * 1024,
         }));
         assert!(!q.matches_fast(QueryCandidate {
+            name: "invoice_draft.pdf",
             name_lower: "invoice_draft.pdf",
             is_dir: false,
             size: 2 * 1024 * 1024,
         }));
         assert!(!q.matches_fast(QueryCandidate {
+            name: "invoice_2026.pdf",
             name_lower: "invoice_2026.pdf",
             is_dir: false,
             size: 512,
@@ -430,11 +430,13 @@ mod tests {
     fn supports_dir_file_and_regex_filters() {
         let q_dir = parse_query("dir: src").unwrap();
         assert!(q_dir.matches_fast(QueryCandidate {
+            name: "src",
             name_lower: "src",
             is_dir: true,
             size: 0,
         }));
         assert!(!q_dir.matches_fast(QueryCandidate {
+            name: "src.rs",
             name_lower: "src.rs",
             is_dir: false,
             size: 100,
@@ -442,15 +444,38 @@ mod tests {
 
         let q_re = parse_query(r"/^cargo\.(toml|lock)$/").unwrap();
         assert!(q_re.matches_fast(QueryCandidate {
+            name: "cargo.toml",
             name_lower: "cargo.toml",
             is_dir: false,
             size: 100,
         }));
         assert!(!q_re.matches_fast(QueryCandidate {
+            name: "my_cargo.toml",
             name_lower: "my_cargo.toml",
             is_dir: false,
             size: 100,
         }));
+    }
+
+    #[test]
+    fn regex_sees_the_real_name_and_a_dotfile_has_no_extension() {
+        let matches = |query: &str, name: &str| {
+            parse_query(query).unwrap().matches_fast(QueryCandidate {
+                name,
+                name_lower: &name.to_lowercase(),
+                is_dir: false,
+                size: 1,
+            })
+        };
+        // Case-insensitive as before...
+        assert!(matches("/^CARGO/", "Cargo.toml"));
+        // ...but a case class or (?-i) sees the real letters.
+        assert!(matches("/^[A-Z]/", "Cargo.toml"));
+        assert!(!matches("/(?-i)^[A-Z]/", "cargo.toml"));
+        assert!(matches("/(?-i)^Cargo/", "Cargo.toml"));
+        // As in folder listings: ".bashrc" has no extension, "a.tar.gz" has "gz".
+        assert!(!matches("ext:bashrc", ".bashrc"));
+        assert!(matches("ext:gz", "a.tar.gz"));
     }
 
     #[test]

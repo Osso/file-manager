@@ -64,8 +64,14 @@ fn unix_secs(time: std::io::Result<SystemTime>) -> Option<i64> {
 }
 
 fn extract_extension(name: &str) -> String {
+    extension_of(name).to_ascii_lowercase()
+}
+
+/// The text after the last dot of `name`, or "" when there is none or the name starts with its
+/// only dot (".bashrc" has no extension). Listings and `ext:` in search use this one rule.
+pub(crate) fn extension_of(name: &str) -> &str {
     match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => ext.to_ascii_lowercase(),
-        _ => String::new(),
+        Some((stem, ext)) if !stem.is_empty() => ext,
+        _ => "",
     }
 }

@@ -229,6 +229,7 @@ impl Walker<'_> {
         let size = if is_dir { 0 } else { meta.len() };
 
         if !query.matches_fast(QueryCandidate {
+            name: &name,
             name_lower: &name_lower,
             is_dir,
             size,
