@@ -9,32 +9,14 @@ impl Render for Workspace {
         for stale in self.stale_gpu_images.drain(..) {
             release_gpu_image(window, stale);
         }
-        // A button or field that had the focus went away (a dialog closed by its Cancel button
-        // or a click outside): the list takes it back, so the keys keep working.
-        // The same when a modal that held the focus closed.
-        if window.focused(cx).is_none()
-            || (self.active_modal.is_none() && self.modal_focus.is_focused(window))
-        {
-            self.focus_handle.focus(window, cx);
-        }
-        // A modal without a text field takes the focus when it opens (or when the list took it
-        // back, as for a transfer conflict), so Tab stays inside it.
-        if self.modal_takes_focus() && !self.modal_focus.contains_focused(window, cx) {
-            self.modal_focus.focus(window, cx);
-        }
+        self.settle_focus(window, cx);
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);
         self.sync_columns(cx);
         let p = self.palette();
         let body = render_body(self, cx);
 
-        let quicklook_entry = if self.quicklook_open {
-            self.active_tab()
-                .and_then(|t| t.model.pane.primary_selected_entry())
-                .cloned()
-        } else {
-            None
-        };
+        let quicklook_entry = self.quicklook_entry();
         let quicklook_payload = self.preview_payload.clone();
         let has_transfers = !self.transfers.is_empty();
 
@@ -324,6 +306,33 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
 }
 
 impl Workspace {
+    /// Puts the focus back where the keys must go before a frame is drawn.
+    fn settle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A button or field that had the focus went away (a dialog closed by its Cancel button
+        // or a click outside): the list takes it back, so the keys keep working.
+        // The same when a modal that held the focus closed.
+        if window.focused(cx).is_none()
+            || (self.active_modal.is_none() && self.modal_focus.is_focused(window))
+        {
+            self.focus_handle.focus(window, cx);
+        }
+        // A modal without a text field takes the focus when it opens (or when the list took it
+        // back, as for a transfer conflict), so Tab stays inside it.
+        if self.modal_takes_focus() && !self.modal_focus.contains_focused(window, cx) {
+            self.modal_focus.focus(window, cx);
+        }
+    }
+
+    /// The entry Quick Look shows while it is open: the primary selected one.
+    fn quicklook_entry(&self) -> Option<file_manager_core::FileEntry> {
+        if !self.quicklook_open {
+            return None;
+        }
+        self.active_tab()
+            .and_then(|t| t.model.pane.primary_selected_entry())
+            .cloned()
+    }
+
     /// A dialog or a pending name clash keeps global search, the palette and bulk rename
     /// from opening or closing.
     fn blocks_overlay_toggle(&self) -> bool {
