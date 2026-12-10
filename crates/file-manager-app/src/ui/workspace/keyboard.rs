@@ -115,10 +115,13 @@ impl Workspace {
             return;
         }
 
-        // Ctrl+Shift+Up/Down extends selection to the first/last entry.
-        let extend_to_boundary = mods.control && mods.shift && !mods.alt && !mods.platform;
-        if extend_to_boundary && !self.quicklook_open && matches!(key, "up" | "down") {
-            self.select_keyboard_boundary(key == "down", true, cx);
+        // Ctrl+Shift+Up/Down extends the selection to the first/last entry; Ctrl+Home/End go
+        // there, and extend with Shift.
+        let to_boundary = mods.control && !mods.alt && !mods.platform && !self.quicklook_open;
+        if to_boundary
+            && (mods.shift && matches!(key, "up" | "down") || matches!(key, "home" | "end"))
+        {
+            self.select_keyboard_boundary(matches!(key, "down" | "end"), mods.shift, cx);
             return;
         }
         if key == "enter" && mods.control && self.file_picker.is_some() {
@@ -347,15 +350,26 @@ impl Workspace {
         }
         self.type_ahead_at = Instant::now();
         self.type_ahead_buf.push_str(ch);
-        let prefix = self.type_ahead_buf.clone();
+        let Some(pane) = self.active_tab().map(|t| &t.model.pane) else {
+            return;
+        };
+        // A character that matches nothing starts the search again, so the rest of the burst
+        // is not lost to a typo.
+        let (found, restarted) = match pane.find_type_ahead(&self.type_ahead_buf) {
+            Some(vis_idx) => (Some(vis_idx), false),
+            None => (pane.find_type_ahead(ch), true),
+        };
+        if restarted {
+            self.type_ahead_buf = ch.to_string();
+        }
+        let Some(vis_idx) = found else {
+            return;
+        };
         let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let pane = &mut tab.model.pane;
-        let Some(vis_idx) = pane.find_type_ahead(&prefix) else {
-            return;
-        };
         pane.selection.select_only(vis_idx);
         pane.recompute_selection_bytes();
         let hit = pane.visible_entry(vis_idx).map(|e| e.location.clone());

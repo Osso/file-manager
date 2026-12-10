@@ -456,7 +456,8 @@ impl PaneModel {
         }
     }
 
-    /// Puts `saved` back on the same files at their new visible positions. When none of the
+    /// Puts `saved` back on the same files at their new visible positions. A cursor file that is
+    /// gone moves the cursor to the selected file nearest its old position. When none of the
     /// selected files is still visible (deleted, filtered out), the item now at the cursor's old
     /// position is selected, so the keyboard carries on from the same place.
     fn restore_selection(&mut self, saved: SavedSelection) {
@@ -478,8 +479,15 @@ impl PaneModel {
                 .iter()
                 .filter_map(|l| position.get(l).copied())
                 .collect();
-            self.selection.cursor =
-                find(&saved.cursor).or_else(|| self.selection.selected.last().copied());
+            let selected = &self.selection.selected;
+            let old = saved.cursor_index.unwrap_or(usize::MAX);
+            self.selection.cursor = find(&saved.cursor).or_else(|| {
+                selected
+                    .range(old..)
+                    .next()
+                    .or_else(|| selected.range(..old).next_back())
+                    .copied()
+            });
             self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
         }
         let Some(index) = saved.cursor_index.filter(|_| total > 0) else {
@@ -758,6 +766,26 @@ mod tests {
             ["d"],
             "a vanished selection is replaced"
         );
+    }
+
+    #[test]
+    fn a_gone_cursor_file_moves_the_cursor_to_the_nearest_selected_file() {
+        let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
+        pane.set_entries(["a", "b", "c", "d", "e", "f"].map(file).to_vec());
+        // Shift+Up from e to b: anchor e, cursor b.
+        pane.selection.select_only(4);
+        pane.selection.select_range(1, false);
+        pane.set_entries(["a", "c", "d", "e", "f"].map(file).to_vec());
+
+        assert_eq!(selected_names(&pane), ["c", "d", "e"]);
+        let cursor = pane.selection.cursor.and_then(|i| pane.visible_entry(i));
+        assert_eq!(
+            cursor.map(|e| e.name.as_str()),
+            Some("c"),
+            "not the last, e"
+        );
+        let anchor = pane.selection.anchor.and_then(|i| pane.visible_entry(i));
+        assert_eq!(anchor.map(|e| e.name.as_str()), Some("e"));
     }
 
     #[test]
