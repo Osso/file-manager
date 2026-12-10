@@ -509,33 +509,10 @@ impl Workspace {
         }
     }
 
+    /// Type-ahead: selects the first item whose name starts with the characters typed in a
+    /// quick burst.
     fn jump_to_typed_prefix(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let Some(ch) = typed_character(ev) else {
-            return;
-        };
-        const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(750);
-        let selected = self
-            .active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
-            .map(|e| e.location.clone());
-        if self.type_ahead_at.elapsed() > TYPE_AHEAD_TIMEOUT || selected != self.type_ahead_hit {
-            self.type_ahead_buf.clear();
-        }
-        self.type_ahead_at = Instant::now();
-        self.type_ahead_buf.push_str(ch);
-        let Some(pane) = self.active_tab().map(|t| &t.model.pane) else {
-            return;
-        };
-        // A character that matches nothing starts the search again, so the rest of the burst
-        // is not lost to a typo.
-        let (found, restarted) = match pane.find_type_ahead(&self.type_ahead_buf) {
-            Some(vis_idx) => (Some(vis_idx), false),
-            None => (pane.find_type_ahead(ch), true),
-        };
-        if restarted {
-            self.type_ahead_buf = ch.to_string();
-        }
-        let Some(vis_idx) = found else {
+        let Some(vis_idx) = typed_character(ev).and_then(|ch| self.extend_type_ahead(ch)) else {
             return;
         };
         let grid_cols = self.grid_view_columns();
@@ -550,6 +527,30 @@ impl Workspace {
         self.type_ahead_hit = hit;
         self.sync_preview_for_selection(cx);
         cx.notify();
+    }
+
+    /// Adds `ch` to the type-ahead text (a new text after a pause or a move away from the last
+    /// hit) and returns the item it matches.
+    fn extend_type_ahead(&mut self, ch: &str) -> Option<usize> {
+        const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(750);
+        let selected = self
+            .active_tab()
+            .and_then(|t| t.model.pane.primary_selected_entry())
+            .map(|e| e.location.clone());
+        if self.type_ahead_at.elapsed() > TYPE_AHEAD_TIMEOUT || selected != self.type_ahead_hit {
+            self.type_ahead_buf.clear();
+        }
+        self.type_ahead_at = Instant::now();
+        self.type_ahead_buf.push_str(ch);
+        let pane = &self.active_tab()?.model.pane;
+        // A character that matches nothing starts the search again, so the rest of the burst
+        // is not lost to a typo.
+        if let Some(vis_idx) = pane.find_type_ahead(&self.type_ahead_buf) {
+            return Some(vis_idx);
+        }
+        let found = pane.find_type_ahead(ch);
+        self.type_ahead_buf = ch.to_string();
+        found
     }
 }
 
