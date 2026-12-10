@@ -371,6 +371,8 @@ struct Playback {
     muted: bool,
     volume: f64,
     stream: Option<Child>,
+    /// Frames read from `stream` since it started.
+    stream_frames: u64,
     next_frame_due: Instant,
     has_audio: bool,
     audio: Option<Child>,
@@ -439,6 +441,7 @@ impl Playback {
             self.out_w,
             self.out_h,
         )?);
+        self.stream_frames = 0;
         self.next_frame_due = Instant::now();
         self.restart_audio();
         Ok(())
@@ -541,11 +544,30 @@ impl Playback {
         Ok(true)
     }
 
+    /// The decoder has no more frames: play again from the start when looping, else stop. A
+    /// stream from the start that gave no frame at all is an error; looping it would start a
+    /// new ffmpeg every few milliseconds, forever.
+    fn finish_stream(&mut self) -> Result<(), String> {
+        let decoded_nothing = self.stream_frames == 0 && self.position_secs == 0.0;
+        self.stop_stream();
+        if decoded_nothing {
+            self.playing = false;
+            return Err("ffmpeg decoded no frames of this video.".to_string());
+        }
+        if self.loop_playback && self.duration_secs > 0.0 {
+            self.position_secs = 0.0;
+            return self.restart_stream();
+        }
+        self.playing = false;
+        Ok(())
+    }
+
     /// Reads the next streamed frame, advancing the position; `None` at end of stream.
     fn read_next_frame(&mut self, frame_bytes: usize) -> Option<Vec<u8>> {
         let stdout = self.stream.as_mut()?.stdout.as_mut()?;
         let mut buf = vec![0u8; frame_bytes];
         stdout.read_exact(&mut buf).ok()?;
+        self.stream_frames += 1;
         self.position_secs += 1.0 / PLAYBACK_FPS;
         if self.duration_secs > 0.0 && self.position_secs > self.duration_secs {
             self.position_secs = self.duration_secs;
@@ -579,6 +601,7 @@ fn run_video_loop(
         muted: options.initial_muted,
         volume: options.initial_volume.clamp(0.0, 1.0),
         stream: None,
+        stream_frames: 0,
         next_frame_due: Instant::now(),
         has_audio,
         audio: None,
@@ -645,13 +668,11 @@ fn run_video_loop(
         if let Some(bgra) = pb.read_next_frame(frame_bytes) {
             push_frame(pb.snapshot(bgra));
             pb.next_frame_due = Instant::now() + frame_interval;
-        } else if pb.loop_playback && duration_secs > 0.0 {
-            pb.position_secs = 0.0;
-            pb.restart_stream().inspect_err(|_| pb.stop_stream())?;
         } else {
-            pb.stop_stream();
-            pb.playing = false;
-            on_notify(VideoNotify::StatusChanged(pb.status()));
+            pb.finish_stream()?;
+            if !pb.playing {
+                on_notify(VideoNotify::StatusChanged(pb.status()));
+            }
         }
     }
 
@@ -718,6 +739,7 @@ mod tests {
             muted: false,
             volume: 1.0,
             stream: None,
+            stream_frames: 0,
             next_frame_due: Instant::now(),
             has_audio: true,
             audio: Some(Command::new("sleep").arg("30").spawn().unwrap()),
@@ -738,6 +760,19 @@ mod tests {
             // Reaped by `end_child`, so the pid no longer exists.
             assert!(!Path::new(&format!("/proc/{pid}")).exists());
         }
+    }
+
+    #[test]
+    fn a_looping_stream_that_decodes_nothing_stops_with_an_error() {
+        let mut pb = playing_with_sound();
+        pb.loop_playback = true;
+        // A decoder that ends at once without a frame.
+        let decoder = Command::new("true").stdout(Stdio::piped()).spawn().unwrap();
+        pb.stream = Some(decoder);
+        assert!(pb.read_next_frame(16).is_none());
+        assert!(pb.finish_stream().is_err());
+        assert!(!pb.playing);
+        assert!(pb.stream.is_none() && pb.audio.is_none());
     }
 
     #[test]
