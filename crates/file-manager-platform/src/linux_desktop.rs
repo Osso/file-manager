@@ -511,17 +511,26 @@ pub fn extract_linux_thumbnail(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopAppEntry {
     pub desktop_id: String,
+    /// The `.desktop` file, for the `%k` field code.
+    pub location: PathBuf,
     pub name: String,
+    /// The `Icon` key, for the `%i` field code.
+    pub icon: Option<String>,
     pub exec: String,
     pub mime_types: Vec<String>,
     pub terminal: bool,
 }
 
 /// Parses a Freedesktop `.desktop` file into a `DesktopAppEntry` if it is a launchable Application.
-pub fn parse_desktop_entry(desktop_id: &str, content: &str) -> Option<DesktopAppEntry> {
+pub fn parse_desktop_entry(
+    desktop_id: &str,
+    location: &Path,
+    content: &str,
+) -> Option<DesktopAppEntry> {
     let mut in_entry = false;
     let mut entry_type = String::new();
     let mut name = String::new();
+    let mut icon = None;
     let mut exec = String::new();
     let mut mime_types = Vec::new();
     let mut terminal = false;
@@ -548,6 +557,7 @@ pub fn parse_desktop_entry(desktop_id: &str, content: &str) -> Option<DesktopApp
         match key {
             "Type" => entry_type = val.to_string(),
             "Name" if name.is_empty() => name = val.to_string(),
+            "Icon" if !val.is_empty() => icon = Some(val.to_string()),
             "Exec" => exec = val.to_string(),
             "Terminal" => terminal = val.eq_ignore_ascii_case("true"),
             "NoDisplay" => no_display = val.eq_ignore_ascii_case("true"),
@@ -567,25 +577,30 @@ pub fn parse_desktop_entry(desktop_id: &str, content: &str) -> Option<DesktopApp
 
     Some(DesktopAppEntry {
         desktop_id: desktop_id.to_string(),
+        location: location.to_path_buf(),
         name,
+        icon,
         exec,
         mime_types,
         terminal,
     })
 }
 
-/// Splits a `.desktop` `Exec=` line respecting quotes and expands `%f`/`%F`/`%u`/`%U` placeholders.
 /// Replaces the field codes in one `Exec` argument: `%f`/`%F` with `path`, `%u`/`%U` with
-/// `uri`, `%%` with `%`; the codes for icon, name, location etc. expand to nothing. An argument
-/// that was only such a code is dropped (`None`). Sets `used_target` when the file was inserted.
+/// `uri`, `%c` with the app name, `%k` with its `.desktop` file, `%%` with `%`; the deprecated
+/// codes expand to nothing. `%i` stands alone and is handled by the caller. An argument that
+/// was only an empty code is dropped (`None`); `""` stays an empty argument. Sets
+/// `used_target` when the file was inserted.
 fn expand_field_codes(
     tok: &str,
+    app: &DesktopAppEntry,
     path: &Path,
     uri: &str,
     used_target: &mut bool,
 ) -> Option<OsString> {
     let mut out = OsString::with_capacity(tok.len());
     let mut buf = [0u8; 4];
+    let mut emptied_by_code = false;
     let mut chars = tok.chars();
     while let Some(ch) = chars.next() {
         if ch != '%' {
@@ -601,8 +616,10 @@ fn expand_field_codes(
                 out.push(uri);
                 *used_target = true;
             }
+            Some('c') => out.push(&app.name),
+            Some('k') => out.push(&app.location),
             Some('%') => out.push("%"),
-            Some('i' | 'c' | 'k' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm') => {}
+            Some('i' | 'd' | 'D' | 'n' | 'N' | 'v' | 'm') => emptied_by_code = true,
             Some(other) => {
                 out.push("%");
                 out.push(other.encode_utf8(&mut buf));
@@ -610,7 +627,51 @@ fn expand_field_codes(
             None => out.push("%"),
         }
     }
-    (!out.is_empty()).then_some(out)
+    (!(out.is_empty() && emptied_by_code)).then_some(out)
+}
+
+/// Splits an `Exec` value into arguments the way GLib does (`g_shell_parse_argv`): double and
+/// single quotes group, a backslash escapes the next character outside single quotes, and a
+/// quoted empty string is an empty argument.
+fn split_exec(exec: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_token = false;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = exec.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' if !in_single => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+                in_token = true;
+            }
+            '\'' if !in_double => {
+                in_single = !in_single;
+                in_token = true;
+            }
+            '"' if !in_single => {
+                in_double = !in_double;
+                in_token = true;
+            }
+            c if c.is_whitespace() && !in_single && !in_double => {
+                if in_token {
+                    tokens.push(std::mem::take(&mut current));
+                    in_token = false;
+                }
+            }
+            other => {
+                current.push(other);
+                in_token = true;
+            }
+        }
+    }
+    if in_token {
+        tokens.push(current);
+    }
+    tokens
 }
 
 /// The `file://` URI of `path` with every byte outside `A-Za-z0-9-._~/` percent-encoded: the
@@ -664,40 +725,29 @@ fn valid_percent_escapes(path: &str) -> bool {
     })
 }
 
-pub fn expand_desktop_exec(exec: &str, file_path: &Path) -> Vec<OsString> {
-    let mut tokens: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut in_single = false;
-    let mut in_double = false;
-    let mut chars = exec.chars().peekable();
-
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' if in_double => {
-                if let Some(next) = chars.next() {
-                    current.push(next);
-                }
-            }
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
-            c if c.is_whitespace() && !in_single && !in_double => {
-                if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
-                }
-            }
-            other => current.push(other),
-        }
-    }
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-
+/// The argv that opens `file_path` with `app`: its `Exec` split into arguments with the field
+/// codes expanded, and the file appended when `Exec` has no file code.
+pub fn expand_desktop_exec(app: &DesktopAppEntry, file_path: &Path) -> Vec<OsString> {
     let uri_str = file_uri(file_path);
     let mut used_target = false;
-    let mut expanded: Vec<OsString> = tokens
-        .iter()
-        .filter_map(|tok| expand_field_codes(tok, file_path, &uri_str, &mut used_target))
-        .collect();
+    let mut expanded: Vec<OsString> = Vec::new();
+    for tok in split_exec(&app.exec) {
+        // `%i` is two arguments, `--icon <Icon>`, or none without an icon.
+        if tok == "%i" {
+            if let Some(icon) = &app.icon {
+                expanded.push("--icon".into());
+                expanded.push(icon.into());
+            }
+            continue;
+        }
+        expanded.extend(expand_field_codes(
+            &tok,
+            app,
+            file_path,
+            &uri_str,
+            &mut used_target,
+        ));
+    }
 
     if !used_target && !expanded.is_empty() {
         expanded.push(file_path.into());
@@ -835,7 +885,7 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
                 continue;
             }
             if let Ok(content) = std::fs::read_to_string(&entry_path)
-                && let Some(app) = parse_desktop_entry(&id, &content)
+                && let Some(app) = parse_desktop_entry(&id, &entry_path, &content)
             {
                 by_id.insert(id, app);
             }
@@ -867,7 +917,7 @@ pub fn launch_with_desktop_app(
     path: &Path,
     terminal_command: &str,
 ) -> Result<(), String> {
-    let args = expand_desktop_exec(&app.exec, path);
+    let args = expand_desktop_exec(app, path);
     if args.is_empty() {
         return Err(format!(
             "Application \"{}\" has an empty Exec command.",
@@ -926,12 +976,13 @@ Exec=nvim %F
 Terminal=true
 MimeType=text/plain;text/x-rust;application/json;
 "#;
-        let app = parse_desktop_entry("nvim.desktop", desktop).unwrap();
+        let app =
+            parse_desktop_entry("nvim.desktop", Path::new("/a/nvim.desktop"), desktop).unwrap();
         assert_eq!(app.name, "Neovim");
         assert!(app.terminal);
         assert!(app.mime_types.contains(&"text/plain".to_string()));
 
-        let expanded = expand_desktop_exec(&app.exec, Path::new("/tmp/hello world.rs"));
+        let expanded = expand_desktop_exec(&app, Path::new("/tmp/hello world.rs"));
         assert_eq!(expanded, vec!["nvim", "/tmp/hello world.rs"]);
 
         let mimeapps = "[Default Applications]\ntext/plain=code.desktop;nvim.desktop;\n";
@@ -944,25 +995,53 @@ MimeType=text/plain;text/x-rust;application/json;
     #[test]
     fn exec_field_codes_encode_uris_and_unescape_percent() {
         let file = Path::new("/tmp/my file#1.mp4");
+        let app = |exec: &str, icon: Option<&str>| DesktopAppEntry {
+            desktop_id: "app.desktop".into(),
+            location: "/usr/share/applications/app.desktop".into(),
+            name: "My App".into(),
+            icon: icon.map(String::from),
+            exec: exec.into(),
+            mime_types: Vec::new(),
+            terminal: false,
+        };
+        let expand = |exec: &str| expand_desktop_exec(&app(exec, Some("app-icon")), file);
         assert_eq!(
-            expand_desktop_exec("vlc --started-from-file %U", file),
+            expand("vlc --started-from-file %U"),
             vec![
                 "vlc",
                 "--started-from-file",
                 "file:///tmp/my%20file%231.mp4"
             ]
         );
+        // %i is `--icon <Icon>` (nothing without one), %c the name, %k the .desktop file.
         assert_eq!(
-            expand_desktop_exec("app --icon %i --title=%c %f", file),
-            vec!["app", "--icon", "--title=", "/tmp/my file#1.mp4"]
+            expand("app %i --title=%c -k %k %f"),
+            vec![
+                "app",
+                "--icon",
+                "app-icon",
+                "--title=My App",
+                "-k",
+                "/usr/share/applications/app.desktop",
+                "/tmp/my file#1.mp4"
+            ]
         );
         assert_eq!(
-            expand_desktop_exec("sh -c 'echo 100%%'", file),
+            expand_desktop_exec(&app("app %i %f", None), file),
+            vec!["app", "/tmp/my file#1.mp4"]
+        );
+        assert_eq!(
+            expand("sh -c 'echo 100%%'"),
             vec!["sh", "-c", "echo 100%", "/tmp/my file#1.mp4"]
+        );
+        // A backslash escapes outside quotes too; a quoted empty string is an argument.
+        assert_eq!(
+            expand(r#"app a\ b "" "x\"y" %f"#),
+            vec!["app", "a b", "", "x\"y", "/tmp/my file#1.mp4"]
         ); // The thumbnail-spec form: unchanged so existing ~/.cache/thumbnails names still match.
         use std::os::unix::ffi::OsStrExt as _;
         let latin1 = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9.txt"));
-        let args = expand_desktop_exec("app --file=%f", latin1);
+        let args = expand_desktop_exec(&app("app --file=%f", None), latin1);
         assert_eq!(
             args[1].as_bytes(),
             b"--file=/tmp/caf\xe9.txt",
