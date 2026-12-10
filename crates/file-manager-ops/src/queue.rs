@@ -311,6 +311,7 @@ fn run_transfer_worker(
     control: Arc<TransferControl>,
     tx: UnboundedSender<TransferEvent>,
 ) {
+    let sources = without_nested_sources(sources);
     let (total_files, total_bytes) = estimate_totals(&sources);
     let mut state = WorkerState {
         job_id,
@@ -353,6 +354,19 @@ fn run_transfer_worker(
         snapshot: final_snap,
         undo_action,
     });
+}
+
+/// `sources` without repeats and without any path inside another source (a search listing can
+/// hold a folder and a file in it): the folder already brings the file along, and moving the
+/// folder first would leave the file's own source missing.
+fn without_nested_sources(sources: Vec<PathBuf>) -> Vec<PathBuf> {
+    let all: std::collections::HashSet<PathBuf> = sources.iter().cloned().collect();
+    let mut seen = std::collections::HashSet::new();
+    sources
+        .into_iter()
+        .filter(|src| !src.ancestors().skip(1).any(|dir| all.contains(dir)))
+        .filter(|src| seen.insert(src.clone()))
+        .collect()
 }
 
 /// Copies or moves each source into `dest_dir`, recording the `(source, target)` pairs it wrote
@@ -818,6 +832,33 @@ mod tests {
             }
         }
         panic!("transfer did not finish");
+    }
+
+    #[test]
+    fn a_source_inside_another_source_moves_once_with_its_folder() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_nested_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (src, dst) = (root.join("src"), root.join("dst"));
+        fs::create_dir_all(src.join("folder")).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        fs::write(src.join("folder/inner.txt"), b"in").unwrap();
+        fs::write(src.join("after.txt"), b"after").unwrap();
+
+        let sources = vec![
+            src.join("folder"),
+            src.join("folder/inner.txt"),
+            src.join("after.txt"),
+            src.join("after.txt"),
+        ];
+        let (snapshot, _) = run_to_finish(TransferKind::Move, sources, dst.clone());
+
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(fs::read(dst.join("folder/inner.txt")).unwrap(), b"in");
+        assert_eq!(fs::read(dst.join("after.txt")).unwrap(), b"after");
+        assert!(!dst.join("inner.txt").exists());
+        assert_eq!(fs::read_dir(&src).unwrap().count(), 0);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
