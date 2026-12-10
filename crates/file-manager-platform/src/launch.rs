@@ -11,15 +11,20 @@ pub fn open_item(path: &Path) -> Result<(), String> {
 /// Starts `cmd` without waiting for it. A thread reaps the child when it exits, so launched
 /// helpers such as `xdg-open` do not stay behind as zombie processes.
 pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
+    let program = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd.spawn()?;
-    std::thread::Builder::new()
+    let reaper = std::thread::Builder::new()
         .name("file-manager-reap".to_string())
-        .spawn(move || {
-            if let Err(err) = child.wait() {
-                eprintln!("Failed to wait for launched process {}: {err}", child.id());
-            }
-        })
-        .expect("failed to spawn file-manager-reap thread");
+        .spawn(move || match child.wait() {
+            Ok(status) if !status.success() => eprintln!("{program} {status}"),
+            Ok(_) => {}
+            Err(err) => eprintln!("Failed to wait for {program} ({}): {err}", child.id()),
+        });
+    // The program is running either way, so this is no launch failure: without a reaper it
+    // only stays a zombie after it exits.
+    if let Err(err) = reaper {
+        eprintln!("Cannot start a thread to wait for a launched program: {err}");
+    }
     Ok(())
 }
 
