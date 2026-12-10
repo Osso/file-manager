@@ -1,10 +1,8 @@
 //! Deserialize and apply the sectioned TOML configuration.
 
 use super::{ColorOverrides, CustomScript, GroupBy};
-use crate::entry::{KnownFolderKind, ViewMode};
-use crate::settings::{
-    AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
-};
+use crate::entry::ViewMode;
+use crate::settings::{AccentPreset, AppSettings, IconStyle, InterfaceSize, SizeUnit, ThemePreset};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -56,8 +54,8 @@ struct TomlLayout {
     sidebar_section_order: Option<Vec<String>>,
     hidden_sidebar_sections: Option<Vec<String>>,
     collapsed_sidebar_sections: Option<Vec<String>>,
-    quick_access_order: Option<Vec<KnownFolderKind>>,
-    hidden_quick_access: Option<Vec<KnownFolderKind>>,
+    quick_access_order: Option<Vec<String>>,
+    hidden_quick_access: Option<Vec<String>>,
     pinned_folders: Option<Vec<PathBuf>>,
     details_col_name: Option<u16>,
     details_col_modified: Option<u16>,
@@ -105,6 +103,7 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     }
     let defaults = AppSettings::default();
     let mut ignored_sections = Vec::new();
+    let mut ignored_folders = Vec::new();
     let TomlConfigDocument {
         appearance,
         layout,
@@ -154,21 +153,23 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
         show_sidebar: layout.show_sidebar.unwrap_or(defaults.show_sidebar),
         sidebar_section_order: layout
             .sidebar_section_order
-            .map(|names| known_sidebar_sections(names, &mut ignored_sections))
+            .map(|names| known_names(names, &mut ignored_sections))
             .unwrap_or(defaults.sidebar_section_order),
         hidden_sidebar_sections: layout
             .hidden_sidebar_sections
-            .map(|names| known_sidebar_sections(names, &mut ignored_sections))
+            .map(|names| known_names(names, &mut ignored_sections))
             .unwrap_or(defaults.hidden_sidebar_sections),
         collapsed_sidebar_sections: layout
             .collapsed_sidebar_sections
-            .map(|names| known_sidebar_sections(names, &mut ignored_sections))
+            .map(|names| known_names(names, &mut ignored_sections))
             .unwrap_or(defaults.collapsed_sidebar_sections),
         quick_access_order: layout
             .quick_access_order
+            .map(|names| known_names(names, &mut ignored_folders))
             .unwrap_or(defaults.quick_access_order),
         hidden_quick_access: layout
             .hidden_quick_access
+            .map(|names| known_names(names, &mut ignored_folders))
             .unwrap_or(defaults.hidden_quick_access),
         pinned_folders: layout.pinned_folders.unwrap_or(defaults.pinned_folders),
         details_col_name: layout.details_col_name.unwrap_or(defaults.details_col_name),
@@ -200,13 +201,15 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     };
     settings.clamp_values();
     let unpinned_keys = settings.normalize_favorite_keys();
-    ignored_sections.dedup();
     let mut notices = Vec::new();
-    if !ignored_sections.is_empty() {
-        notices.push(format!(
-            "ignored unknown sidebar sections: {}",
-            ignored_sections.join(", ")
-        ));
+    for (mut ignored, what) in [
+        (ignored_sections, "sidebar sections"),
+        (ignored_folders, "Quick Access folders"),
+    ] {
+        ignored.dedup();
+        if !ignored.is_empty() {
+            notices.push(format!("ignored unknown {what}: {}", ignored.join(", ")));
+        }
     }
     if !unpinned_keys.is_empty() {
         let keys: Vec<String> = unpinned_keys.iter().map(char::to_string).collect();
@@ -233,20 +236,23 @@ fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, 
         .collect()
 }
 
-/// The sections named in `names`; names of sections that no longer exist go to `ignored`, so a
-/// stale entry does not reject the whole config.
-fn known_sidebar_sections(names: Vec<String>, ignored: &mut Vec<String>) -> Vec<SidebarSection> {
+/// The values named in `names` (sidebar sections, Quick Access folders); names that no longer
+/// exist go to `ignored`, so a stale entry does not reject the whole config.
+fn known_names<T: serde::de::DeserializeOwned>(
+    names: Vec<String>,
+    ignored: &mut Vec<String>,
+) -> Vec<T> {
     use serde::de::IntoDeserializer;
     names
         .into_iter()
         .filter_map(|name| {
             let de: serde::de::value::StrDeserializer<'_, serde::de::value::Error> =
                 name.as_str().into_deserializer();
-            let section = SidebarSection::deserialize(de).ok();
-            if section.is_none() {
+            let value = T::deserialize(de).ok();
+            if value.is_none() {
                 ignored.push(name);
             }
-            section
+            value
         })
         .collect()
 }
@@ -258,6 +264,8 @@ fn nonblank_string(value: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entry::KnownFolderKind;
+    use crate::settings::SidebarSection;
 
     #[test]
     fn sectioned_values_are_clamped_and_blank_strings_unset() {
@@ -383,6 +391,24 @@ terminal = true
         assert_eq!(
             parsed.notice.as_deref(),
             Some("ignored unknown sidebar sections: linux_wsl")
+        );
+    }
+
+    #[test]
+    fn unknown_quick_access_folders_are_dropped_and_named() {
+        let parsed = parse_config_toml(
+            "[layout]\nquick_access_order = [\"Music\", \"Templates\", \"Desktop\"]\n\
+             hidden_quick_access = [\"Public\"]\n",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.settings.quick_access_order,
+            [KnownFolderKind::Music, KnownFolderKind::Desktop]
+        );
+        assert!(parsed.settings.hidden_quick_access.is_empty());
+        assert_eq!(
+            parsed.notice.as_deref(),
+            Some("ignored unknown Quick Access folders: Templates, Public")
         );
     }
 
