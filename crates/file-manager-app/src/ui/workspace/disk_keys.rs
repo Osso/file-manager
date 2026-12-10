@@ -29,15 +29,18 @@ impl Workspace {
             return;
         }
         if mods.control {
-            let delta = match key {
-                "pageup" => -1,
-                "pagedown" => 1,
-                _ => return,
-            };
-            let tab = step_wrapping(DiskAnalyzerTab::ALL, self.disk_analyzer.active_tab, delta);
-            self.set_disk_analyzer_tab(tab, cx);
+            match key {
+                "pageup" => self.step_disk_analyzer_tab(-1, cx),
+                "pagedown" => self.step_disk_analyzer_tab(1, cx),
+                _ => {}
+            }
             return;
         }
+        self.handle_plain_disk_key(key, window, cx);
+    }
+
+    /// A disk analyzer key pressed without modifiers.
+    fn handle_plain_disk_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.disk_analyzer.active_tab;
         match key {
             "backspace" => self.disk_treemap_zoom_up(cx),
@@ -51,11 +54,8 @@ impl Workspace {
             }
             "right" if tab == DiskAnalyzerTab::Tree => self.expand_or_enter_disk_node(cx),
             "left" if tab == DiskAnalyzerTab::Tree => self.collapse_or_leave_disk_node(cx),
-            "left" | "right" => {
-                let delta = if key == "left" { -1 } else { 1 };
-                let next = step_wrapping(DiskAnalyzerTab::ALL, tab, delta);
-                self.set_disk_analyzer_tab(next, cx);
-            }
+            "left" => self.step_disk_analyzer_tab(-1, cx),
+            "right" => self.step_disk_analyzer_tab(1, cx),
             "enter" if tab == DiskAnalyzerTab::Extensions => self.filter_by_ext_under_cursor(cx),
             "enter" => {
                 if let Some(id) = self.disk_analyzer.selected_node {
@@ -64,6 +64,12 @@ impl Workspace {
             }
             _ => {}
         }
+    }
+
+    /// Shows the next (`delta` 1) or previous (-1) tab, wrapping around.
+    fn step_disk_analyzer_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let tab = step_wrapping(DiskAnalyzerTab::ALL, self.disk_analyzer.active_tab, delta);
+        self.set_disk_analyzer_tab(tab, cx);
     }
 
     /// Enter on the Extensions tab: shows only the files with the extension under the cursor
