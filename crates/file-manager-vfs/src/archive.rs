@@ -499,6 +499,19 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSumm
     if sources.is_empty() {
         return Err("No items selected to compress.".to_string());
     }
+    // Each item is stored under its own name, so two with one name (search results from
+    // different folders) cannot both go in.
+    let mut names = HashMap::new();
+    for src in sources {
+        let name = src.file_name().unwrap_or(src.as_os_str());
+        if let Some(other) = names.insert(name, src) {
+            return Err(format!(
+                "\"{}\" and \"{}\" have the same name; a ZIP can hold only one of them at its top level.",
+                other.display(),
+                src.display()
+            ));
+        }
+    }
     // A new file only: something that appeared at this name since it was chosen is kept.
     let out_file = File::create_new(output_zip)
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
@@ -1792,6 +1805,28 @@ mod tests {
         assert!(!row("photo.PNG").is_hidden());
         assert!(row("latest").is_symlink());
         assert_eq!(row("latest").kind, file_manager_core::FileKind::Symlink);
+    }
+
+    /// Two selected items with one name are named, and no ZIP is left behind.
+    #[test]
+    fn compressing_two_items_with_one_name_names_both() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_zip_dup_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["d1", "d2"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join("same.txt"), dir).unwrap();
+        }
+        let out = root.join("out.zip");
+        let sources = [root.join("d1/same.txt"), root.join("d2/same.txt")];
+        let err = compress_to_zip(&sources, &out).unwrap_err();
+        let zip_left = out.exists();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(
+            err.contains("d1/same.txt") && err.contains("d2/same.txt"),
+            "{err}"
+        );
+        assert!(!zip_left);
     }
 
     #[test]
