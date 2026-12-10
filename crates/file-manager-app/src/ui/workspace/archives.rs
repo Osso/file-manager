@@ -144,12 +144,9 @@ impl Workspace {
         tokio_runtime().spawn(async move {
             let mut resolve = ask_conflict_dialog(tx.clone());
             let result = tokio::task::spawn_blocking(move || {
-                let count =
+                let summary =
                     extract_archive_entries(&archive_path, &inner_paths, &dest_dir, &mut resolve)?;
-                Ok((
-                    format!("Extracted {count} file(s) into \"{dest_label}\""),
-                    dest_dir,
-                ))
+                Ok((extraction_message(&summary, &dest_label), dest_dir))
             })
             .await
             .unwrap_or_else(|e| Err(format!("Extraction task failed: {e}")));
@@ -213,4 +210,25 @@ fn archive_stem_name(path: &Path) -> String {
         .map(|s| s.to_string_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "Extracted".to_string())
+}
+
+/// The toast after an extraction: what was written, and what was left out and why.
+fn extraction_message(summary: &ExtractSummary, dest_label: &str) -> String {
+    let mut message = format!(
+        "Extracted {} file(s) into \"{dest_label}\"",
+        summary.written
+    );
+    if summary.special_left_out > 0 {
+        message.push_str(&format!(
+            "; {} device(s) or pipe(s) left out",
+            summary.special_left_out
+        ));
+    }
+    if !summary.type_clashes.is_empty() {
+        message.push_str(&format!(
+            "; not replaced, because a folder and a file have the same name: {}",
+            summary.type_clashes.join(", ")
+        ));
+    }
+    message
 }

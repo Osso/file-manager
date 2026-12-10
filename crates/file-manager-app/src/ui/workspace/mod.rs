@@ -69,8 +69,9 @@ use file_manager_platform::{
     system_prefers_dark_mode, unlock_and_mount_luks,
 };
 use file_manager_vfs::archive::{
-    ExtractClash, compress_to_zip, extract_archive_entries, is_archive_password_error,
-    is_supported_archive, set_archive_password, strip_archive_password_prefix,
+    ExtractClash, ExtractSummary, compress_to_zip, extract_archive_entries,
+    is_archive_password_error, is_supported_archive, set_archive_password,
+    strip_archive_password_prefix,
 };
 use file_manager_vfs::folder_size::{FolderSize, resolve_folder_sizes};
 use file_manager_vfs::search::{SearchOutcome, execute_search};

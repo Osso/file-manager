@@ -332,13 +332,13 @@ pub fn read_archive_entry_bytes(
 
 /// Extracts either all entries (when `inner_paths` is empty) or only matching files/subfolders
 /// from `archive_path` into `dest_dir`, Zip-Slip safe. `resolve` decides about each file whose
-/// target already exists. Returns the number of files written.
+/// target already exists.
 pub fn extract_archive_entries(
     archive_path: &Path,
     inner_paths: &[String],
     dest_dir: &Path,
     resolve: &mut ResolveClash<'_>,
-) -> Result<usize, String> {
+) -> Result<ExtractSummary, String> {
     let format = detect_archive_format(archive_path)
         .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
     std::fs::create_dir_all(dest_dir)
@@ -353,7 +353,7 @@ pub fn extract_archive_entries(
         dest_dir,
         filters: &filters,
         resolve,
-        files_written: 0,
+        summary: ExtractSummary::default(),
     };
 
     match format {
@@ -402,7 +402,7 @@ pub fn extract_archive_entries(
                 .map_err(|e| format_sevenz_error(archive_path, e))?;
         }
     }
-    Ok(extraction.files_written)
+    Ok(extraction.summary)
 }
 
 /// What [`compress_to_zip`] stored and what it could not.
@@ -778,14 +778,28 @@ struct Extraction<'a, 'r> {
     /// The extracted archive paths (empty: everything), to place hard-link targets.
     filters: &'a [String],
     resolve: &'a mut ResolveClash<'r>,
-    files_written: usize,
+    summary: ExtractSummary,
+}
+
+/// What an extraction wrote and what it left out.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ExtractSummary {
+    /// Files and links written (folders not counted).
+    pub written: usize,
+    /// Devices and pipes, which extraction does not create.
+    pub special_left_out: usize,
+    /// Archive paths whose target is a folder while the entry is not, or the other way round.
+    pub type_clashes: Vec<String>,
 }
 
 impl Extraction<'_, '_> {
     /// Writes `entry` at `rel_out` (Zip-Slip safe): a folder, a file or a link, with its parent
     /// folders. Nothing is written through a link: a path whose folders include a link is an
     /// error, and an existing file or link at the target is replaced, not written into.
-    /// An entry whose target exists goes where `resolve` says, or is skipped.
+    /// An entry whose target exists goes where `resolve` says, or is skipped. Like `cp`, a
+    /// folder never replaces a file nor a file a folder; such entries, and devices and pipes,
+    /// are left out and counted. The new item is made beside its target and renamed over it
+    /// once complete, so a failed entry leaves an overwritten file as it was.
     fn write(
         &mut self,
         entry: &ArchiveRawEntry,
@@ -794,19 +808,47 @@ impl Extraction<'_, '_> {
     ) -> Result<(), String> {
         let target = safe_join(self.dest_dir, rel_out)?;
         self.refuse_linked_folders(&target, rel_out)?;
-        match &entry.kind {
+        if let Some(file) = self.file_among_folders(&target) {
+            // The entry belongs in a folder that is a file here: left out, like that folder.
+            let rel = file
+                .strip_prefix(self.dest_dir)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .into_owned();
+            if !self.summary.type_clashes.contains(&rel) {
+                self.summary.type_clashes.push(rel);
+            }
+            return Ok(());
+        }
+        // Whether something is at the target, and if so whether it is a folder (not a link).
+        let existing_is_dir = std::fs::symlink_metadata(&target)
+            .ok()
+            .map(|meta| meta.is_dir());
+        let content = match &entry.kind {
             EntryKind::Dir => {
+                if existing_is_dir == Some(false) {
+                    self.summary.type_clashes.push(rel_out.to_string());
+                    return Ok(());
+                }
                 return std::fs::create_dir_all(&target)
                     .map_err(|e| format!("Failed creating folder \"{rel_out}\": {e}"));
             }
             EntryKind::Special => {
-                return Err(format!(
-                    "\"{rel_out}\" is a device or pipe; extraction does not create those."
-                ));
+                self.summary.special_left_out += 1;
+                return Ok(());
             }
-            EntryKind::File | EntryKind::Symlink(_) | EntryKind::HardLink(_) => {}
+            EntryKind::File => Content::File,
+            EntryKind::Symlink(Some(stored)) => Content::Link(stored.clone()),
+            EntryKind::Symlink(None) => Content::Link(read_link_body(reader, rel_out)?),
+            EntryKind::HardLink(original) => {
+                Content::HardLink(self.hard_link_original(original, rel_out)?)
+            }
+        };
+        if existing_is_dir == Some(true) {
+            self.summary.type_clashes.push(rel_out.to_string());
+            return Ok(());
         }
-        let target = if std::fs::symlink_metadata(&target).is_ok() {
+        let target = if existing_is_dir.is_some() {
             let clash = ExtractClash {
                 target: &target,
                 size: entry.size,
@@ -823,45 +865,49 @@ impl Extraction<'_, '_> {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Failed creating parent folder of \"{rel_out}\": {e}"))?;
         }
-        if std::fs::symlink_metadata(&target).is_ok() {
-            std::fs::remove_file(&target)
-                .map_err(|e| format!("Failed replacing \"{rel_out}\": {e}"))?;
+        self.refuse_linked_folders(&target, rel_out)?;
+        let part = partial_sibling(&target);
+        let written = content
+            .create(&part, reader)
+            .and_then(|()| std::fs::rename(&part, &target));
+        if let Err(err) = written {
+            if let Err(cleanup) = std::fs::remove_file(&part)
+                && cleanup.kind() != io::ErrorKind::NotFound
+            {
+                eprintln!(
+                    "Cannot remove the partial file {}: {cleanup}",
+                    part.display()
+                );
+            }
+            return Err(format!("Failed extracting \"{rel_out}\": {err}"));
         }
-        match &entry.kind {
-            EntryKind::Symlink(stored) => {
-                let link_to = match stored {
-                    Some(path) => path.clone(),
-                    None => {
-                        let mut text = String::new();
-                        reader
-                            .read_to_string(&mut text)
-                            .map_err(|e| format!("Failed reading link \"{rel_out}\": {e}"))?;
-                        PathBuf::from(text)
-                    }
-                };
-                std::os::unix::fs::symlink(&link_to, &target)
-                    .map_err(|e| format!("Failed creating link \"{rel_out}\": {e}"))?;
-            }
-            EntryKind::HardLink(original) => {
-                let original = normalize_archive_inner(&original.to_string_lossy());
-                let original_rel =
-                    match_extract_relative(&original, self.filters).ok_or_else(|| {
-                        format!("\"{rel_out}\" links to \"{original}\", which is not extracted.")
-                    })?;
-                let original_path = safe_join(self.dest_dir, &original_rel)?;
-                self.refuse_linked_folders(&original_path, &original_rel)?;
-                std::fs::hard_link(&original_path, &target)
-                    .map_err(|e| format!("Failed linking \"{rel_out}\" to \"{original}\": {e}"))?;
-            }
-            _ => {
-                let mut out_file = File::create(&target)
-                    .map_err(|e| format!("Failed creating extracted file \"{rel_out}\": {e}"))?;
-                io::copy(reader, &mut out_file)
-                    .map_err(|e| format!("Failed extracting \"{rel_out}\": {e}"))?;
-            }
-        }
-        self.files_written += 1;
+        self.summary.written += 1;
         Ok(())
+    }
+
+    /// Where the earlier entry `original` (a tar hard link's target) was extracted.
+    fn hard_link_original(&self, original: &Path, rel_out: &str) -> Result<PathBuf, String> {
+        let original = normalize_archive_inner(&original.to_string_lossy());
+        let original_rel = match_extract_relative(&original, self.filters).ok_or_else(|| {
+            format!("\"{rel_out}\" links to \"{original}\", which is not extracted.")
+        })?;
+        let original_path = safe_join(self.dest_dir, &original_rel)?;
+        self.refuse_linked_folders(&original_path, &original_rel)?;
+        Ok(original_path)
+    }
+
+    /// The first path between `dest_dir` and `target` that should be a folder but is a file.
+    fn file_among_folders(&self, target: &Path) -> Option<PathBuf> {
+        let folders: Vec<&Path> = target
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| *folder != self.dest_dir)
+            .collect();
+        folders
+            .into_iter()
+            .rev()
+            .find(|folder| std::fs::symlink_metadata(folder).is_ok_and(|m| !m.is_dir()))
+            .map(Path::to_path_buf)
     }
 
     /// Errors when a folder between `dest_dir` and `target` is a link, so an archive cannot
@@ -882,6 +928,47 @@ impl Extraction<'_, '_> {
             None => Ok(()),
         }
     }
+}
+
+/// What an extracted file, link or hard link is made from.
+enum Content {
+    /// The entry's data.
+    File,
+    Link(PathBuf),
+    HardLink(PathBuf),
+}
+
+impl Content {
+    fn create(&self, path: &Path, reader: &mut dyn Read) -> io::Result<()> {
+        match self {
+            Content::File => io::copy(reader, &mut File::create_new(path)?).map(drop),
+            Content::Link(to) => std::os::unix::fs::symlink(to, path),
+            Content::HardLink(original) => std::fs::hard_link(original, path),
+        }
+    }
+}
+
+/// A zip or 7z link entry's data: the link target. Bounded, so a crafted entry cannot fill memory.
+fn read_link_body(reader: &mut dyn Read, rel_out: &str) -> Result<PathBuf, String> {
+    const PATH_MAX: usize = 4096;
+    let (bytes, truncated) = read_bounded(reader, PATH_MAX)
+        .map_err(|e| format!("Failed reading link \"{rel_out}\": {e}"))?;
+    if truncated {
+        return Err(format!(
+            "The link \"{rel_out}\" has a target longer than {PATH_MAX} bytes."
+        ));
+    }
+    use std::os::unix::ffi::OsStringExt as _;
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+}
+
+/// A hidden sibling of `target` that an extracted item is made at before it replaces `target`.
+fn partial_sibling(target: &Path) -> PathBuf {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    target.with_file_name(format!(".{name}.{}-{unique}.part", std::process::id()))
 }
 
 /// Opens a 7z archive with the cached password for it, if any.
@@ -994,7 +1081,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(written, 2);
+        assert_eq!(written.written, 2);
         assert_eq!(asked, ["a.txt", "b.txt", "c.txt"]);
         assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"old");
         assert_eq!(std::fs::read(dest.join("b.txt")).unwrap(), b"new b");
@@ -1029,6 +1116,80 @@ mod tests {
 
         let err = list_archive_dir(&archive, "").unwrap_err();
         assert!(err.contains("checksum"), "{err}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_failed_overwrite_keeps_the_original_and_leaves_no_partial_file() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_bad_crc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("dest")).unwrap();
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        writer.start_file("a.txt", options).unwrap();
+        writer.write_all(b"the new contents").unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        let data = bytes.windows(3).position(|w| w == b"new").unwrap();
+        bytes[data] ^= 0x01; // The checksum no longer matches.
+        let zip_path = root.join("bad.zip");
+        std::fs::write(&zip_path, &bytes).unwrap();
+        let dest = root.join("dest");
+        std::fs::write(dest.join("a.txt"), b"old").unwrap();
+
+        let result = extract_archive_entries(&zip_path, &[], &dest, &mut |clash| {
+            Ok(Some(clash.target.to_path_buf()))
+        });
+
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read_dir(&dest).unwrap().count(),
+            1,
+            "no partial file is left"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn folders_and_files_never_replace_each_other_and_devices_are_left_out() {
+        let root = std::env::temp_dir().join(format!("file_manager_kinds_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dest = root.join("dest");
+        std::fs::create_dir_all(dest.join("y")).unwrap();
+        std::fs::write(dest.join("x"), b"a file").unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut add = |kind: tar::EntryType, name: &str, data: &[u8]| {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(kind);
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, name, data).unwrap();
+        };
+        add(tar::EntryType::Directory, "x/", b"");
+        add(tar::EntryType::Regular, "x/inner.txt", b"in");
+        add(tar::EntryType::Regular, "y", b"a file named y");
+        add(tar::EntryType::Fifo, "pipe", b"");
+        add(tar::EntryType::Regular, "ok.txt", b"ok");
+        let tar_path = root.join("kinds.tar");
+        std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+
+        let summary = extract_archive_entries(&tar_path, &[], &dest, &mut no_clash).unwrap();
+
+        assert_eq!(
+            summary,
+            ExtractSummary {
+                written: 1,
+                special_left_out: 1,
+                type_clashes: vec!["x".to_string(), "y".to_string()],
+            }
+        );
+        assert_eq!(std::fs::read(dest.join("x")).unwrap(), b"a file");
+        assert!(dest.join("y").is_dir());
+        assert_eq!(std::fs::read(dest.join("ok.txt")).unwrap(), b"ok");
+        assert!(std::fs::symlink_metadata(dest.join("pipe")).is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1068,7 +1229,9 @@ mod tests {
 
         let out = root.join("out");
         assert_eq!(
-            extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap(),
+            extract_archive_entries(&tar_path, &[], &out, &mut no_clash)
+                .unwrap()
+                .written,
             3
         );
         assert_eq!(
@@ -1317,7 +1480,9 @@ mod tests {
 
         let out = root.join("out");
         assert_eq!(
-            extract_archive_entries(&path, &[], &out, &mut no_clash).unwrap(),
+            extract_archive_entries(&path, &[], &out, &mut no_clash)
+                .unwrap()
+                .written,
             2
         );
         assert_eq!(
@@ -1429,7 +1594,7 @@ mod tests {
             &mut no_clash,
         )
         .unwrap();
-        assert_eq!(extracted, 1);
+        assert_eq!(extracted.written, 1);
         assert_eq!(
             std::fs::read_to_string(extract_dir.join("nested").join("code.rs")).unwrap(),
             "fn ok() {}"
@@ -1462,7 +1627,9 @@ mod tests {
 
         let all = root.join("all");
         assert_eq!(
-            extract_archive_entries(&archive, &[], &all, &mut no_clash).unwrap(),
+            extract_archive_entries(&archive, &[], &all, &mut no_clash)
+                .unwrap()
+                .written,
             2
         );
         assert_eq!(
@@ -1474,7 +1641,7 @@ mod tests {
         let some = root.join("some");
         let extracted =
             extract_archive_entries(&archive, &["docs".to_string()], &some, &mut no_clash).unwrap();
-        assert_eq!(extracted, 1);
+        assert_eq!(extracted.written, 1);
         assert_eq!(
             std::fs::read(some.join("docs/readme.txt")).unwrap(),
             b"read me"
@@ -1564,7 +1731,7 @@ mod tests {
         let extract_dir = root.join("out");
         let extracted =
             extract_archive_entries(&zip_path, &[], &extract_dir, &mut no_clash).unwrap();
-        assert_eq!(extracted, 1);
+        assert_eq!(extracted.written, 1);
         assert_eq!(
             std::fs::read_to_string(extract_dir.join("notes").join("secret.txt")).unwrap(),
             "top secret payload"
