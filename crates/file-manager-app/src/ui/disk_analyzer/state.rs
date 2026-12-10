@@ -127,6 +127,27 @@ impl DiskAnalyzerState {
         }
     }
 
+    /// Drops the node `node_id`, deleted or trashed, from the tree scanned as `tree_version`; a
+    /// selection or treemap root on it moves to the root. A scan finished since then numbers its
+    /// nodes anew, so `node_id` may be another item there: that tree stays as it is.
+    pub fn forget_removed_node(&mut self, tree_version: u64, node_id: NodeId) {
+        if tree_version == self.tree_version
+            && let Some(ref mut tree_arc) = self.tree
+        {
+            let tree_mut = Arc::make_mut(tree_arc);
+            tree_mut.remove_subtree_soft(node_id);
+            self.tree_version = self.tree_version.wrapping_add(1);
+            if self.selected_node == Some(node_id) {
+                self.selected_node = Some(tree_mut.root);
+            }
+            if self.treemap_root == Some(node_id) {
+                self.treemap_root = Some(tree_mut.root);
+            }
+        }
+        self.treemap_hovered = None;
+        self.list_hovered = None;
+    }
+
     pub fn rebuild_views(&mut self, show_hidden: bool) {
         let Some(tree) = &self.tree else {
             self.visible_rows.clear();

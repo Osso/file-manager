@@ -792,26 +792,10 @@ impl Workspace {
     ) {
         self.disk_analyzer.trashing = false;
         self.disk_analyzer.confirm_trash = None;
-        let trash_dest = "Trash";
         match result {
             Ok(()) => {
-                // A scan finished since then numbers its nodes anew: `node_id` may be another item.
-                if tree_version == self.disk_analyzer.tree_version
-                    && let Some(ref mut tree_arc) = self.disk_analyzer.tree
-                {
-                    let tree_mut = Arc::make_mut(tree_arc);
-                    tree_mut.remove_subtree_soft(node_id);
-                    self.disk_analyzer.tree_version =
-                        self.disk_analyzer.tree_version.wrapping_add(1);
-                    if self.disk_analyzer.selected_node == Some(node_id) {
-                        self.disk_analyzer.selected_node = Some(tree_mut.root);
-                    }
-                    if self.disk_analyzer.treemap_root == Some(node_id) {
-                        self.disk_analyzer.treemap_root = Some(tree_mut.root);
-                    }
-                }
-                self.disk_analyzer.treemap_hovered = None;
-                self.disk_analyzer.list_hovered = None;
+                self.disk_analyzer
+                    .forget_removed_node(tree_version, node_id);
                 let show_hidden = self.settings.show_hidden_files;
                 self.disk_analyzer.rebuild_views(show_hidden);
                 if let Some(parent) = path.parent() {
@@ -820,7 +804,7 @@ impl Workspace {
                 let msg = if permanent {
                     format!("Permanently deleted \"{name}\"")
                 } else {
-                    format!("Moved \"{name}\" to {trash_dest}")
+                    format!("Moved \"{name}\" to Trash")
                 };
                 self.show_toast(msg, ToastKind::Success, cx);
             }
@@ -828,7 +812,7 @@ impl Workspace {
                 let msg = if permanent {
                     format!("Failed permanently deleting \"{name}\": {err}")
                 } else {
-                    format!("Failed moving \"{name}\" to {trash_dest}: {err}")
+                    format!("Failed moving \"{name}\" to Trash: {err}")
                 };
                 self.show_toast(msg, ToastKind::Error, cx);
             }
