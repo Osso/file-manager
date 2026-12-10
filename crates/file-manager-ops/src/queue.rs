@@ -756,28 +756,33 @@ fn transfer_dir_contents(
             ))
         })?;
         let child_src = entry.path();
-        let child_dst = dst.join(entry.file_name());
-        let child_is_folder = fs::symlink_metadata(&child_src).is_ok_and(|m| m.is_dir());
-        let child_dst_taken = fs::symlink_metadata(&child_dst).is_ok();
-        if child_dst_taken && child_is_folder != child_dst.is_dir() {
-            state.leave_type_clash(&child_src, &child_dst);
-        } else if child_dst_taken && !child_is_folder {
-            match state.resolve_conflict(&child_src, &child_dst, false)? {
-                ConflictResolution::Overwrite => {
-                    transfer(state, &child_src, &child_dst, written)?;
-                }
-                ConflictResolution::Skip => state.count_skipped(&child_src),
-                ConflictResolution::KeepBoth => {
-                    let unique = unique_keep_both_path(&child_dst);
-                    transfer(state, &child_src, &unique, written)?;
-                }
-                ConflictResolution::Cancel => return Err(WorkerStop::Cancelled),
-            }
-        } else {
-            transfer(state, &child_src, &child_dst, written)?;
+        if let Some(target) = child_target(state, &child_src, dst.join(entry.file_name()))? {
+            transfer(state, &child_src, &target, written)?;
         }
     }
     Ok(())
+}
+
+/// Where a folder's child `src` goes when the folder is merged into one at `planned`'s
+/// parent: `planned` when free or a folder to merge into, the conflict prompt's answer for a
+/// file there, `None` (left out) for a file/folder mismatch or a skip.
+fn child_target(
+    state: &mut WorkerState,
+    src: &Path,
+    planned: PathBuf,
+) -> Result<Option<PathBuf>, WorkerStop> {
+    if fs::symlink_metadata(&planned).is_err() {
+        return Ok(Some(planned));
+    }
+    let is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
+    if is_folder != planned.is_dir() {
+        state.leave_type_clash(src, &planned);
+        return Ok(None);
+    }
+    if is_folder {
+        return Ok(Some(planned));
+    }
+    resolve_file_clash(state, src, planned)
 }
 
 /// Copies one file; on failure or cancel the partial target is removed.
