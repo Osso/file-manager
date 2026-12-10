@@ -111,16 +111,21 @@ impl UndoAction {
                 Ok(None)
             }
             Self::CreateDir { path } => {
-                if path.is_dir() && std::fs::remove_dir(path).is_err() {
-                    move_to_trash(std::slice::from_ref(path))?;
+                check_still_created(path, std::fs::FileType::is_dir, "folder")?;
+                // A folder the user has put files in since goes to Trash, not away for good.
+                match std::fs::remove_dir(path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+                        move_to_trash(std::slice::from_ref(path))?;
+                    }
+                    Err(e) => return Err(format!("Failed to undo folder creation: {e}")),
                 }
-                Ok(Some(Self::CreateDir { path: path.clone() }))
+                Ok(Some(self.clone()))
             }
             Self::CreateFile { path } => {
-                if path.is_file() {
-                    move_to_trash(std::slice::from_ref(path))?;
-                }
-                Ok(Some(Self::CreateFile { path: path.clone() }))
+                check_still_created(path, std::fs::FileType::is_file, "file")?;
+                move_to_trash(std::slice::from_ref(path))?;
+                Ok(Some(self.clone()))
             }
         }
     }
@@ -163,7 +168,8 @@ impl UndoAction {
                 Ok(self.clone())
             }
             Self::CreateDir { path } => {
-                std::fs::create_dir_all(path)
+                // A new folder: something there since (a link to a folder too) is an error.
+                std::fs::create_dir(path)
                     .map_err(|e| format!("Failed to redo folder creation: {e}"))?;
                 Ok(self.clone())
             }
@@ -177,6 +183,26 @@ impl UndoAction {
             }
             Self::Copy { .. } => Err("Redoing an undone copy is not supported.".to_string()),
         }
+    }
+}
+
+/// Undo of a creation acts only on what was created: `path` must still be a `kind` (a link is
+/// not followed), else the user has replaced or removed it and undo refuses.
+fn check_still_created(
+    path: &Path,
+    is_kind: fn(&std::fs::FileType) -> bool,
+    kind: &str,
+) -> Result<(), String> {
+    match path.symlink_metadata() {
+        Ok(meta) if is_kind(&meta.file_type()) => Ok(()),
+        Ok(_) => Err(format!(
+            "Cannot undo: \"{}\" is no longer the {kind} that was created.",
+            path.display()
+        )),
+        Err(_) => Err(format!(
+            "Cannot undo: \"{}\" no longer exists.",
+            path.display()
+        )),
     }
 }
 
@@ -531,6 +557,43 @@ mod tests {
         std::os::unix::fs::symlink("missing-target", dir.join("a")).unwrap();
         assert!(history.undo().is_err());
         assert_eq!(names_in(&dir), ["a", "b"]);
+    }
+
+    #[test]
+    fn undoing_a_creation_refuses_what_replaced_or_removed_it() {
+        let dir = std::env::temp_dir().join(format!("fm-undo-create-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+
+        // A created folder replaced by a link to a folder: the link stays.
+        let folder = dir.join("made");
+        std::os::unix::fs::symlink(dir.join("elsewhere"), &folder).unwrap();
+        let err = UndoAction::CreateDir {
+            path: folder.clone(),
+        }
+        .execute_undo()
+        .unwrap_err();
+        let link_kept = folder.symlink_metadata().unwrap().file_type().is_symlink();
+
+        // A created file that is gone: an error, not "undone".
+        let file = dir.join("gone.txt");
+        let gone = UndoAction::CreateFile { path: file }.execute_undo();
+
+        // An empty created folder is removed.
+        let empty = dir.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        let undone = UndoAction::CreateDir {
+            path: empty.clone(),
+        }
+        .execute_undo();
+        let empty_removed = !empty.exists();
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(err.contains("no longer the folder"), "{err}");
+        assert!(link_kept);
+        assert!(gone.unwrap_err().contains("no longer exists"));
+        assert!(undone.is_ok());
+        assert!(empty_removed);
     }
 
     #[test]
