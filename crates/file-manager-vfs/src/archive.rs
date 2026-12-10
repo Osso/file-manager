@@ -666,6 +666,22 @@ fn add_file_to_zip<W: Write + io::Seek>(
     Ok(())
 }
 
+/// Every entry of the archive, read from the file.
+fn index_archive(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
+    let format = detect_archive_format(archive_path)
+        .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
+    match format {
+        ArchiveFormat::Zip => index_zip(archive_path),
+        ArchiveFormat::Tar => index_tar_stream(
+            File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?,
+        ),
+        ArchiveFormat::TarGz => index_tar_stream(MultiGzDecoder::new(
+            File::open(archive_path).map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?,
+        )),
+        ArchiveFormat::SevenZ => index_sevenz(archive_path),
+    }
+}
+
 fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     use std::os::unix::fs::MetadataExt as _;
     let meta = std::fs::metadata(archive_path)
@@ -682,19 +698,7 @@ fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEn
         return Ok(cached.clone());
     }
 
-    let format = detect_archive_format(archive_path)
-        .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
-    let entries = match format {
-        ArchiveFormat::Zip => index_zip(archive_path)?,
-        ArchiveFormat::Tar => index_tar_stream(
-            File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?,
-        )?,
-        ArchiveFormat::TarGz => index_tar_stream(MultiGzDecoder::new(
-            File::open(archive_path).map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?,
-        ))?,
-        ArchiveFormat::SevenZ => index_sevenz(archive_path)?,
-    };
-
+    let entries = index_archive(archive_path)?;
     let mut guard = lock(&ARCHIVE_INDEX_CACHE);
     if guard.len() >= 16 {
         guard.clear();
@@ -830,8 +834,11 @@ fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
     } else {
         0
     };
-    // With the 0x8000 flag, the high 16 bits of the attributes are the Unix mode.
-    let unix_mode = (entry.has_windows_attributes && entry.windows_attributes & 0x8000 != 0)
+    // With this flag, the high 16 bits of the attributes are the Unix mode (p7zip's
+    // FILE_ATTRIBUTE_UNIX_EXTENSION).
+    const UNIX_EXTENSION: u32 = 0x8000;
+    let unix_mode = (entry.has_windows_attributes
+        && entry.windows_attributes & UNIX_EXTENSION != 0)
         .then_some(entry.windows_attributes >> 16);
     let kind = if entry.is_directory() {
         EntryKind::Dir
