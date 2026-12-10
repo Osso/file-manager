@@ -162,22 +162,28 @@ impl ThumbnailCache {
         true
     }
 
-    /// Stores a completed lookup result and evicts the oldest entry when full.
-    pub fn insert(&mut self, key: ThumbnailKey, image: Option<Arc<RenderImage>>) {
+    /// Stores a completed lookup result, evicting the oldest entries when full. Returns the
+    /// images it replaced or evicted so the caller can release their GPU textures with
+    /// `window.drop_image`.
+    pub fn insert(
+        &mut self,
+        key: ThumbnailKey,
+        image: Option<Arc<RenderImage>>,
+    ) -> Vec<Arc<RenderImage>> {
         self.in_flight.remove(&key);
         if let Some(slot) = self.entries.get_mut(&key) {
-            *slot = image;
-            return;
+            return std::mem::replace(slot, image).into_iter().collect();
         }
+        let mut released = Vec::new();
         while self.entries.len() >= self.max_entries {
-            if let Some(oldest) = self.order.pop_front() {
-                self.entries.remove(&oldest);
-            } else {
+            let Some(oldest) = self.order.pop_front() else {
                 break;
-            }
+            };
+            released.extend(self.entries.remove(&oldest).flatten());
         }
         self.order.push_back(key.clone());
         self.entries.insert(key, image);
+        released
     }
 
     /// Clears cached and in-flight entries that allowed Shell icon fallback (preserving pure

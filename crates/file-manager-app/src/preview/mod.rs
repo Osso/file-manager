@@ -94,6 +94,18 @@ pub enum PreviewPayload {
     },
 }
 
+impl PreviewPayload {
+    /// The image this preview shows, if any.
+    pub fn image(&self) -> Option<&Arc<RenderImage>> {
+        match self {
+            Self::Image { image, .. }
+            | Self::Pdf { image, .. }
+            | Self::ShellThumbnail { image, .. } => Some(image),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

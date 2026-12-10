@@ -19,8 +19,8 @@ impl Workspace {
 
         let Some((location, kind, stamp)) = target else {
             self.preview_location = None;
-            self.preview_payload = PreviewPayload::Loading;
-            self.pdf_page_cache.clear();
+            self.replace_preview_payload(PreviewPayload::Loading);
+            self.clear_pdf_page_cache();
             self.pdf_zoom = 1.0;
             return;
         };
@@ -35,8 +35,8 @@ impl Workspace {
         self.preview_generation = self.preview_generation.wrapping_add(1);
         let generation = self.preview_generation;
         self.preview_location = Some(location.clone());
-        self.preview_payload = PreviewPayload::Loading;
-        self.pdf_page_cache.clear();
+        self.replace_preview_payload(PreviewPayload::Loading);
+        self.clear_pdf_page_cache();
         self.pdf_zoom = 1.0;
 
         let worker = self.shell_worker.clone();
@@ -65,6 +65,25 @@ impl Workspace {
             });
         });
         cx.notify();
+    }
+
+    /// Shows `payload`, releasing the GPU texture of the image it replaces.
+    pub(super) fn replace_preview_payload(&mut self, payload: PreviewPayload) {
+        let old = std::mem::replace(&mut self.preview_payload, payload);
+        if let Some(image) = old.image()
+            && !self
+                .preview_payload
+                .image()
+                .is_some_and(|new| Arc::ptr_eq(new, image))
+        {
+            self.stale_gpu_images.push(image.clone());
+        }
+    }
+
+    /// Forgets the rendered PDF pages, releasing their GPU textures.
+    pub(super) fn clear_pdf_page_cache(&mut self) {
+        self.stale_gpu_images
+            .extend(self.pdf_page_cache.drain().map(|(_, (image, _, _))| image));
     }
 
     pub(super) fn stop_video_playback(&mut self) {
@@ -324,14 +343,14 @@ impl Workspace {
         }
 
         if let Some((cached_img, w, h)) = self.pdf_page_cache.get(&target_page).cloned() {
-            self.preview_payload = PreviewPayload::Pdf {
+            self.replace_preview_payload(PreviewPayload::Pdf {
                 image: cached_img,
                 page_index: target_page,
                 page_count,
                 page_width: w,
                 page_height: h,
                 loading_page: None,
-            };
+            });
             cx.notify();
             return;
         }

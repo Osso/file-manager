@@ -236,9 +236,7 @@ impl Workspace {
         window.set_rem_size(px(effective_rem_size(&self.settings)));
         if icons_changed {
             set_linux_icon_theme(&self.settings.icon_theme);
-            self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
-            self.stale_gpu_images
-                .extend(self.system_icons.clear_and_drain_images());
+            self.invalidate_system_icons(cx);
         }
         if self.quicklook_open {
             self.preview_location = None;

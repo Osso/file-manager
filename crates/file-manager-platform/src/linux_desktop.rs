@@ -436,11 +436,37 @@ fn freedesktop_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
     } else {
         &["normal", "large"]
     };
-    for bucket in buckets {
-        let candidate = cache_dir.join(bucket).join(format!("{digest}.png"));
-        if candidate.is_file() {
-            return Some(candidate);
+    // A thumbnail made before the file last changed is stale (Thumb::MTime, as the spec asks).
+    let mtime = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .to_string();
+    buckets
+        .iter()
+        .map(|bucket| cache_dir.join(bucket).join(format!("{digest}.png")))
+        .find(|candidate| {
+            std::fs::read(candidate)
+                .is_ok_and(|png| png_text(&png, "Thumb::MTime") == Some(mtime.as_str()))
+        })
+}
+
+/// The value of the PNG `tEXt` chunk named `key`.
+fn png_text<'a>(png: &'a [u8], key: &str) -> Option<&'a str> {
+    let mut rest = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+    while rest.len() >= 12 {
+        let len = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
+        let kind = &rest[4..8];
+        let data = rest.get(8..8 + len)?;
+        if kind == b"tEXt"
+            && let Some((name, value)) = data.split_at_checked(key.len())
+            && name == key.as_bytes()
+        {
+            return std::str::from_utf8(value.strip_prefix(b"\0")?).ok();
         }
+        rest = rest.get(8 + len + 4..)?;
     }
     None
 }
@@ -468,8 +494,8 @@ pub fn extract_linux_thumbnail(
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico"
     ) && std::fs::metadata(path)
-        .map(|m| m.len() <= 24 * 1024 * 1024)
-        .unwrap_or(false)
+        // Opening a FIFO named like an image would wait for a writer and stall every thumbnail.
+        .is_ok_and(|m| m.is_file() && m.len() <= 24 * 1024 * 1024)
         && let Some(img) = decode_image_file_to_bgra(path, max_px)
     {
         return Some(img);
@@ -864,6 +890,27 @@ pub fn launch_with_desktop_app(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_png_text_chunk_by_name() {
+        fn chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
+            let mut out = (data.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0; 4]);
+            out
+        }
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(chunk(b"IHDR", &[0; 13]));
+        png.extend(chunk(b"tEXt", b"Thumb::URI\0file:///tmp/a.png"));
+        png.extend(chunk(b"IDAT", &[1, 2, 3]));
+        png.extend(chunk(b"tEXt", b"Thumb::MTime\x001733800000"));
+        png.extend(chunk(b"IEND", &[]));
+        assert_eq!(png_text(&png, "Thumb::MTime"), Some("1733800000"));
+        assert_eq!(png_text(&png, "Thumb::URI"), Some("file:///tmp/a.png"));
+        assert_eq!(png_text(&png, "Thumb::Size"), None);
+        assert_eq!(png_text(&png[..40], "Thumb::MTime"), None);
+    }
 
     #[test]
     fn parses_desktop_entries_exec_and_mimeapps() {

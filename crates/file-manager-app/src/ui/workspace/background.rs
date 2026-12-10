@@ -98,7 +98,9 @@ impl Workspace {
                     }
                     return;
                 }
-                self.thumbnails.insert(key, image);
+                for released in self.thumbnails.insert(key, image) {
+                    let _ = window.drop_image(released);
+                }
                 cx.notify();
             }
             BgEvent::SystemIconReady {
@@ -302,7 +304,7 @@ impl Workspace {
                     .insert(page_index, (image.clone(), page_width, page_height));
             }
             self.preview_location = Some(location);
-            self.preview_payload = payload;
+            self.replace_preview_payload(payload);
             if let Some(archive_path) = unlock_archive {
                 self.open_archive_password_prompt(
                     archive_path,
@@ -336,18 +338,27 @@ impl Workspace {
                     ..
                 }) => {
                     if self.pdf_page_cache.len() >= 16 {
-                        self.pdf_page_cache.clear();
+                        self.clear_pdf_page_cache();
                     }
                     self.pdf_page_cache
                         .insert(rendered_idx, (image.clone(), page_width, page_height));
-                    self.preview_payload = PreviewPayload::Pdf {
+                    // A slow page that lands after a later page turn is only cached.
+                    let requested = match &self.preview_payload {
+                        PreviewPayload::Pdf { loading_page, .. } => *loading_page,
+                        _ => None,
+                    };
+                    if requested != Some(rendered_idx) {
+                        cx.notify();
+                        return;
+                    }
+                    self.replace_preview_payload(PreviewPayload::Pdf {
                         image,
                         page_index: rendered_idx,
                         page_count,
                         page_width,
                         page_height,
                         loading_page: None,
-                    };
+                    });
                 }
                 Ok(_) => {}
                 Err(err) => {

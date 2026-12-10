@@ -23,6 +23,20 @@ pub fn load_preview_blocking(
     if path.is_dir() || kind == FileKind::Folder {
         return load_folder_summary(&path);
     }
+    // Opening a FIFO waits for a writer, and a device can be endless: only files are read.
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => {
+            return PreviewPayload::Unsupported {
+                reason: "Pipes, sockets and devices have no preview.".to_string(),
+            };
+        }
+        Err(err) => {
+            return PreviewPayload::Unsupported {
+                reason: format!("Cannot read file: {err}"),
+            };
+        }
+    }
     let head = match read_head(&path, TEXT_PREVIEW_MAX_BYTES) {
         Ok(head) => head,
         Err(err) => {
