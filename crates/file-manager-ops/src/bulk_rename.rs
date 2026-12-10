@@ -96,39 +96,19 @@ pub fn preview_bulk_rename(
 ) -> Result<Vec<BulkRenamePreviewRow>, String> {
     let compiled_find = compile_find(spec)?;
     let source_set: HashSet<&PathBuf> = sources.iter().collect();
-
-    let mut rows = Vec::with_capacity(sources.len());
-    let mut target_counts: HashMap<PathBuf, usize> = HashMap::with_capacity(sources.len());
-
-    for (idx, src) in sources.iter().enumerate() {
-        let old_name = src
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let counter_val = spec
-            .counter_start
-            .saturating_add(idx.saturating_mul(spec.counter_step.max(1)));
-        let raw_name = renamed_name(src, &old_name, spec, compiled_find.as_ref(), counter_val);
-        // The same rule as a single rename: surrounding spaces go.
-        let (new_name, invalid) = match validate_entry_name(&raw_name) {
-            Ok(name) => (name.to_string(), None),
-            Err(err) => (raw_name, Some(err)),
-        };
-
-        let parent = src.parent().unwrap_or_else(|| Path::new(""));
-        let destination = parent.join(&new_name);
-        let changed = new_name != old_name;
-        *target_counts.entry(destination.clone()).or_insert(0) += 1;
-        let conflict = invalid.or_else(|| rename_conflict(src, &destination, changed, &source_set));
-
-        rows.push(BulkRenamePreviewRow {
-            source: src.clone(),
-            destination,
-            old_name,
-            new_name,
-            changed,
-            conflict,
-        });
+    let mut rows: Vec<BulkRenamePreviewRow> = sources
+        .iter()
+        .enumerate()
+        .map(|(idx, src)| {
+            let counter_val = spec
+                .counter_start
+                .saturating_add(idx.saturating_mul(spec.counter_step.max(1)));
+            preview_row(src, counter_val, spec, compiled_find.as_ref(), &source_set)
+        })
+        .collect();
+    let mut target_counts: HashMap<PathBuf, usize> = HashMap::with_capacity(rows.len());
+    for row in &rows {
+        *target_counts.entry(row.destination.clone()).or_insert(0) += 1;
     }
 
     // Mark duplicate destination names inside the same batch.
@@ -139,6 +119,39 @@ pub fn preview_bulk_rename(
     }
 
     Ok(rows)
+}
+
+/// The preview of renaming `src` by `spec`, with `counter_val` for its counter token; a
+/// name that is not valid, or a target taken by an item outside `source_set`, is its conflict.
+fn preview_row(
+    src: &Path,
+    counter_val: usize,
+    spec: &BulkRenameSpec,
+    compiled_find: Option<&regex::Regex>,
+    source_set: &HashSet<&PathBuf>,
+) -> BulkRenamePreviewRow {
+    let old_name = src
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let raw_name = renamed_name(src, &old_name, spec, compiled_find, counter_val);
+    // The same rule as a single rename: surrounding spaces go.
+    let (new_name, invalid) = match validate_entry_name(&raw_name) {
+        Ok(name) => (name.to_string(), None),
+        Err(err) => (raw_name, Some(err)),
+    };
+    let parent = src.parent().unwrap_or_else(|| Path::new(""));
+    let destination = parent.join(&new_name);
+    let changed = new_name != old_name;
+    let conflict = invalid.or_else(|| rename_conflict(src, &destination, changed, source_set));
+    BulkRenamePreviewRow {
+        source: src.to_path_buf(),
+        destination,
+        old_name,
+        new_name,
+        changed,
+        conflict,
+    }
 }
 
 /// The Find pattern as a regex; plain text is matched as an escaped regex, so "ignore case"
