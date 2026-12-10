@@ -433,12 +433,22 @@ impl Workspace {
             return;
         }
         self.disk_analyzer.trashing = true;
+        self.spawn_disk_delete(confirm);
+        cx.notify();
+    }
+
+    /// Trashes, or deletes for good, the confirmed item off the UI thread; the result arrives
+    /// as `DiskTrashFinished`.
+    fn spawn_disk_delete(&self, confirm: DiskTrashConfirm) {
         let tx = self.bg_tx.clone();
-        let node_id = confirm.node_id;
         let tree_version = self.disk_analyzer.tree_version;
-        let path = confirm.path.clone();
-        let name = confirm.name.clone();
-        let permanent = confirm.permanent;
+        let DiskTrashConfirm {
+            node_id,
+            path,
+            name,
+            permanent,
+            ..
+        } = confirm;
         tokio_runtime().spawn(async move {
             let path_for_op = path.clone();
             let result = tokio::task::spawn_blocking(move || {
@@ -459,7 +469,6 @@ impl Workspace {
                 result,
             });
         });
-        cx.notify();
     }
 }
 
