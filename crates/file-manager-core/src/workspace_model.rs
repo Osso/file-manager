@@ -293,8 +293,14 @@ impl PaneModel {
         self.error = None;
         self.rebuild_filter_keeping(saved);
 
-        if let Some(target_name) = self.pending_select_name.take() {
-            self.select_name(&target_name);
+        // A new or renamed item that is not listed (hidden, or the filter leaves it out) leaves
+        // nothing selected: no other item stands in for it.
+        if let Some(target_name) = self.pending_select_name.take()
+            && self.select_name(&target_name).is_none()
+        {
+            self.selection.clear();
+            self.select_first_column_entry();
+            self.recompute_selection_bytes();
         }
     }
 

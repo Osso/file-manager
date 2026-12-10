@@ -92,6 +92,35 @@ fn the_selection_stays_on_its_file_when_the_list_around_it_changes() {
 }
 
 #[test]
+fn an_unlisted_item_to_select_leaves_nothing_selected() {
+    let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
+    pane.set_entries(["a", "b", "c"].map(file).to_vec());
+    pane.selection.select_only(1);
+
+    // `b` renamed to `.b` with hidden files off.
+    pane.pending_select_name = Some(".b".into());
+    let mut hidden = file(".b");
+    hidden.flags.insert(crate::entry::EntryFlags::IS_HIDDEN);
+    pane.set_entries(vec![file("a"), hidden, file("c")]);
+    assert!(selected_names(&pane).is_empty());
+    assert_eq!(pane.selection.cursor, None);
+    assert_eq!(pane.selected_bytes, 0);
+
+    // The quick filter leaves a new item out.
+    pane.selection.select_only(0);
+    pane.quick_filter = "c".into();
+    pane.rebuild_filter();
+    pane.pending_select_name = Some("new".into());
+    pane.set_entries(["a", "c", "new"].map(file).to_vec());
+    assert!(selected_names(&pane).is_empty());
+
+    // A listed one is selected.
+    pane.pending_select_name = Some("c".into());
+    pane.set_entries(["a", "c", "new"].map(file).to_vec());
+    assert_eq!(selected_names(&pane), ["c"]);
+}
+
+#[test]
 fn a_gone_cursor_file_moves_the_cursor_to_the_nearest_selected_file() {
     let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
     pane.set_entries(["a", "b", "c", "d", "e", "f"].map(file).to_vec());
