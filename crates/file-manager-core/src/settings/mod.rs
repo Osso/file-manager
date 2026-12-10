@@ -106,17 +106,53 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
-    /// Clamps numeric ricing/UI fields into safe bounds after parsing user-edited TOML.
-    pub fn clamp_values(&mut self) {
-        self.font_size_px = self.font_size_px.clamp(11, 24);
-        self.mono_font_size_px = self.mono_font_size_px.clamp(10, 22);
-        self.grid_item_size = self.grid_item_size.clamp(80, 180);
-        self.radius = self.radius.min(16);
-        self.row_radius = self.row_radius.min(20);
-        self.quicklook_video_volume = self.quicklook_video_volume.min(100);
+    /// Clamps numeric ricing/UI fields into safe bounds after parsing user-edited TOML; returns
+    /// what was changed ("font_size_px 40 → 24").
+    pub fn clamp_values(&mut self) -> Vec<String> {
+        let mut changed = Vec::new();
+        clamp_into("font_size_px", &mut self.font_size_px, 11, 24, &mut changed);
+        clamp_into(
+            "mono_font_size_px",
+            &mut self.mono_font_size_px,
+            10,
+            22,
+            &mut changed,
+        );
+        clamp_into(
+            "grid_item_size",
+            &mut self.grid_item_size,
+            80,
+            180,
+            &mut changed,
+        );
+        clamp_into("radius", &mut self.radius, 0, 16, &mut changed);
+        clamp_into("row_radius", &mut self.row_radius, 0, 20, &mut changed);
+        clamp_into(
+            "quicklook_video_volume",
+            &mut self.quicklook_video_volume,
+            0,
+            100,
+            &mut changed,
+        );
         if self.icon_theme.trim().is_empty() {
             self.icon_theme = "auto".to_string();
         }
+        changed
+    }
+}
+
+/// Clamps `value` into `min..=max`; a change is noted in `changed`.
+fn clamp_into<T: Ord + Copy + std::fmt::Display>(
+    name: &str,
+    value: &mut T,
+    min: T,
+    max: T,
+    changed: &mut Vec<String>,
+) {
+    let clamped = (*value).clamp(min, max);
+    if clamped != *value {
+        changed.push(format!("{name} {value} → {clamped}"));
+        *value = clamped;
     }
 }
 

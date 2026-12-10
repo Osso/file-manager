@@ -199,9 +199,12 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
         scripts,
         favorite_keys: parse_favorite_keys(favorite_keys)?,
     };
-    settings.clamp_values();
+    let clamped = settings.clamp_values();
     let unpinned_keys = settings.normalize_favorite_keys();
     let mut notices = Vec::new();
+    if !clamped.is_empty() {
+        notices.push(format!("out of range, using {}", clamped.join(", ")));
+    }
     for (mut ignored, what) in [
         (ignored_sections, "sidebar sections"),
         (ignored_folders, "Quick Access folders"),
@@ -391,6 +394,18 @@ terminal = true
         assert_eq!(
             parsed.notice.as_deref(),
             Some("ignored unknown sidebar sections: linux_wsl")
+        );
+    }
+
+    #[test]
+    fn values_out_of_range_are_clamped_and_named() {
+        let parsed =
+            parse_config_toml("[appearance]\nfont_size_px = 40\ngrid_item_size = 120\n").unwrap();
+        assert_eq!(parsed.settings.font_size_px, 24);
+        assert_eq!(parsed.settings.grid_item_size, 120);
+        assert_eq!(
+            parsed.notice.as_deref(),
+            Some("out of range, using font_size_px 40 → 24")
         );
     }
 
