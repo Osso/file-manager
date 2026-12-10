@@ -1,0 +1,242 @@
+//! The lists the analyzer shows from a tree: the visible tree rows, the largest files and the
+//! extension totals, each sorted.
+
+use super::*;
+
+/// The filters of [`DiskTree::top_files`].
+struct TopFilesFilter {
+    /// Lower-case name part; empty matches every name.
+    needle: String,
+    /// Lower-case extension without the dot.
+    ext: Option<String>,
+    /// Only items that could not be read: denied folders and denied files.
+    denied_only: bool,
+}
+
+impl TopFilesFilter {
+    fn matches_name(&self, node: &FileNode) -> bool {
+        self.needle.is_empty() || node.name.to_lowercase().contains(&self.needle)
+    }
+
+    /// Whether `node` (not the root) is listed: a file that passes every filter, or with
+    /// `denied_only` a denied folder whose name matches.
+    fn keeps(&self, tree: &DiskTree, node: &FileNode) -> bool {
+        if node.is_dir() {
+            return self.denied_only && node.is_access_denied() && self.matches_name(node);
+        }
+        if self.denied_only && !node.is_access_denied() {
+            return false;
+        }
+        if let Some(ext) = &self.ext
+            && tree.extensions.resolve(node.ext_id) != ext.as_str()
+        {
+            return false;
+        }
+        self.matches_name(node)
+    }
+}
+
+impl DiskTree {
+    /// Flattens expanded nodes into display rows sorted per `sort`, honoring hidden/filter options.
+    pub fn flatten_visible(
+        &self,
+        expanded: &HashSet<NodeId>,
+        sort: DiskSortSpec,
+        show_hidden: bool,
+        filter_query: &str,
+        denied_only: bool,
+    ) -> Vec<VisibleRow> {
+        let needle = filter_query.trim().to_lowercase();
+        if !needle.is_empty() || denied_only {
+            return self.flatten_filtered(&needle, denied_only, show_hidden, sort);
+        }
+
+        let mut rows = Vec::with_capacity(512);
+        let mut stack: Vec<(NodeId, u16)> = vec![(self.root, 0)];
+
+        while let Some((id, depth)) = stack.pop() {
+            let Some(node) = self.shown_node(id, show_hidden) else {
+                continue;
+            };
+            let has_children =
+                node.is_dir() && self.shown_children(id, show_hidden).next().is_some();
+            let is_expanded = has_children && expanded.contains(&id);
+
+            rows.push(VisibleRow {
+                id,
+                depth,
+                has_children,
+                is_expanded,
+                percent_of_parent: self.percent_of_parent(id),
+            });
+
+            if is_expanded {
+                let mut kids: Vec<NodeId> = self.shown_children(id, show_hidden).collect();
+                self.sort_ids(&mut kids, sort);
+                for &cid in kids.iter().rev() {
+                    stack.push((cid, depth.saturating_add(1)));
+                }
+            }
+        }
+
+        rows
+    }
+
+    fn flatten_filtered(
+        &self,
+        needle: &str,
+        denied_only: bool,
+        show_hidden: bool,
+        sort: DiskSortSpec,
+    ) -> Vec<VisibleRow> {
+        let mut matched: Vec<NodeId> = Vec::with_capacity(256);
+        let mut stack = vec![self.root];
+
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.shown_node(id, show_hidden) else {
+                continue;
+            };
+            let passes = (!denied_only || node.is_access_denied())
+                && (needle.is_empty() || node.name.to_lowercase().contains(needle));
+            if id != self.root && passes {
+                matched.push(id);
+            }
+            if node.is_dir() {
+                stack.extend(self.children(id));
+            }
+        }
+
+        self.sort_ids(&mut matched, sort);
+        matched.truncate(20_000);
+        matched
+            .into_iter()
+            .map(|id| VisibleRow {
+                id,
+                depth: 0,
+                has_children: false,
+                is_expanded: false,
+                percent_of_parent: self.percent_of_parent(id),
+            })
+            .collect()
+    }
+
+    /// Returns up to `limit` largest files matching optional substring, extension, and denied filters.
+    pub fn top_files(
+        &self,
+        limit: usize,
+        show_hidden: bool,
+        filter_query: &str,
+        ext_filter: Option<&str>,
+        denied_only: bool,
+    ) -> Vec<NodeId> {
+        let filter = TopFilesFilter {
+            needle: filter_query.trim().to_lowercase(),
+            ext: ext_filter
+                .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+                .filter(|e| !e.is_empty()),
+            denied_only,
+        };
+
+        let mut files: Vec<NodeId> = Vec::with_capacity(limit.min(4096));
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.shown_node(id, show_hidden) else {
+                continue;
+            };
+            if node.is_dir() {
+                stack.extend(self.children(id));
+            }
+            if id != self.root && filter.keeps(self, node) {
+                files.push(id);
+            }
+        }
+
+        let largest_first = |&a: &NodeId, &b: &NodeId| {
+            let (a, b) = (&self.nodes[a as usize], &self.nodes[b as usize]);
+            b.logical_size
+                .cmp(&a.logical_size)
+                .then_with(|| a.name.cmp(&b.name))
+        };
+        if files.len() > limit {
+            files.select_nth_unstable_by(limit, largest_first);
+            files.truncate(limit);
+        }
+        files.sort_unstable_by(largest_first);
+        files
+    }
+
+    /// Computes per-extension disk usage sorted by descending logical size.
+    pub fn extension_stats(&self, show_hidden: bool) -> Vec<ExtensionStat> {
+        let mut buckets: HashMap<u16, (u64, u64, u64)> = HashMap::new();
+        let mut total_bytes = 0u64;
+        let mut stack = vec![self.root];
+
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.shown_node(id, show_hidden) else {
+                continue;
+            };
+            if node.is_dir() {
+                stack.extend(self.children(id));
+            } else {
+                let entry = buckets.entry(node.ext_id).or_insert((0, 0, 0));
+                entry.0 = entry.0.saturating_add(node.logical_size);
+                entry.1 = entry.1.saturating_add(node.allocated_size);
+                entry.2 = entry.2.saturating_add(1);
+                total_bytes = total_bytes.saturating_add(node.logical_size);
+            }
+        }
+
+        let mut stats: Vec<ExtensionStat> = buckets
+            .into_iter()
+            .map(|(ext_id, (logical_size, allocated_size, file_count))| {
+                let raw = self.extensions.resolve(ext_id);
+                let ext = if raw.is_empty() {
+                    "(no extension)".to_string()
+                } else {
+                    format!(".{raw}")
+                };
+                let percent_of_total = if total_bytes == 0 {
+                    0.0
+                } else {
+                    (logical_size as f64 / total_bytes as f64 * 100.0).clamp(0.0, 100.0) as f32
+                };
+                ExtensionStat {
+                    ext,
+                    logical_size,
+                    allocated_size,
+                    file_count,
+                    percent_of_total,
+                }
+            })
+            .collect();
+
+        stats.sort_unstable_by(|a, b| {
+            b.logical_size
+                .cmp(&a.logical_size)
+                .then_with(|| b.file_count.cmp(&a.file_count))
+                .then_with(|| a.ext.cmp(&b.ext))
+        });
+        stats
+    }
+
+    pub fn sort_ids(&self, ids: &mut [NodeId], sort: DiskSortSpec) {
+        ids.sort_unstable_by(|&a, &b| {
+            let na = &self.nodes[a as usize];
+            let nb = &self.nodes[b as usize];
+
+            let ord = match sort.column {
+                DiskSortColumn::Name => file_manager_core::cmp_names(&na.name, &nb.name),
+                DiskSortColumn::LogicalSize | DiskSortColumn::PercentOfParent => {
+                    na.logical_size.cmp(&nb.logical_size)
+                }
+                DiskSortColumn::AllocatedSize => na.allocated_size.cmp(&nb.allocated_size),
+                DiskSortColumn::ItemCount => na.total_items().cmp(&nb.total_items()),
+                DiskSortColumn::Modified => na.modified_ts.cmp(&nb.modified_ts),
+            };
+
+            let ord = if sort.descending { ord.reverse() } else { ord };
+            ord.then_with(|| nb.logical_size.cmp(&na.logical_size))
+                .then_with(|| file_manager_core::cmp_names(&na.name, &nb.name))
+        });
+    }
+}
