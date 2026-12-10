@@ -866,22 +866,22 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
             if !send_volumes() {
                 return;
             }
+            let stopped = |err: String| {
+                let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                    result: Err(format!("Drives mounted later will not show: {err}")),
+                    refresh: false,
+                });
+            };
             let watcher = match watcher {
                 Ok(watcher) => watcher,
-                Err(err) => {
-                    eprintln!("Drives mounted later will not show: /proc/self/mounts: {err}");
-                    return;
-                }
+                Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
             };
             // The timeout only notices a closed window.
             while !tx.is_closed() {
                 match watcher.wait(Duration::from_secs(2)) {
                     Ok(true) if !send_volumes() => return,
                     Ok(_) => {}
-                    Err(err) => {
-                        eprintln!("Drives mounted later will not show: {err}");
-                        return;
-                    }
+                    Err(err) => return stopped(err.to_string()),
                 }
             }
         })
