@@ -413,56 +413,69 @@ fn extract_entries(
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
     match format {
-        ArchiveFormat::Zip => {
-            let file =
-                File::open(archive_path).map_err(|e| format!("Failed opening ZIP archive: {e}"))?;
-            let mut zip = zip::ZipArchive::new(file)
-                .map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
-            let pw = cached_archive_password(archive_path);
-            for i in 0..zip.len() {
-                let raw = zip
-                    .by_index_raw(i)
-                    .map_err(|e| format_zip_error(archive_path, e))?;
-                let norm = zip_entry_name(&raw, archive_path)?;
-                drop(raw);
-                let Some(rel_out) = match_extract_relative(&norm, filters) else {
-                    continue;
-                };
-                let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
-                let raw = zip_raw_entry(&entry, archive_path)?;
-                extraction.write(&raw, Path::new(&rel_out), &mut entry)?;
-            }
-        }
+        ArchiveFormat::Zip => extract_zip_entries(archive_path, filters, extraction),
         ArchiveFormat::Tar => {
             let file =
                 File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
-            extract_tar_stream(file, filters, extraction)?;
+            extract_tar_stream(file, filters, extraction)
         }
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
-            extract_tar_stream(MultiGzDecoder::new(file), filters, extraction)?;
+            extract_tar_stream(MultiGzDecoder::new(file), filters, extraction)
         }
-        ArchiveFormat::SevenZ => {
-            let mut reader = open_sevenz(archive_path)?;
-            reader
-                .for_each_entries(|entry, r| {
-                    // An anti-item marks a deletion in an updated archive; it holds no file.
-                    if entry.is_anti_item() {
-                        return Ok(true);
-                    }
-                    let raw = sevenz_raw_entry(entry);
-                    if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
-                        extraction
-                            .write(&raw, Path::new(&rel_out), r)
-                            .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
-                    }
-                    Ok(true)
-                })
-                .map_err(|e| format_sevenz_error(archive_path, e))?;
-        }
+        ArchiveFormat::SevenZ => extract_sevenz_entries(archive_path, filters, extraction),
+    }
+}
+
+/// [`extract_entries`] for a ZIP archive.
+fn extract_zip_entries(
+    archive_path: &Path,
+    filters: &[String],
+    extraction: &mut Extraction<'_, '_>,
+) -> Result<(), String> {
+    let file = File::open(archive_path).map_err(|e| format!("Failed opening ZIP archive: {e}"))?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
+    let pw = cached_archive_password(archive_path);
+    for i in 0..zip.len() {
+        let raw = zip
+            .by_index_raw(i)
+            .map_err(|e| format_zip_error(archive_path, e))?;
+        let norm = zip_entry_name(&raw, archive_path)?;
+        drop(raw);
+        let Some(rel_out) = match_extract_relative(&norm, filters) else {
+            continue;
+        };
+        let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
+        let raw = zip_raw_entry(&entry, archive_path)?;
+        extraction.write(&raw, Path::new(&rel_out), &mut entry)?;
     }
     Ok(())
+}
+
+/// [`extract_entries`] for a 7z archive.
+fn extract_sevenz_entries(
+    archive_path: &Path,
+    filters: &[String],
+    extraction: &mut Extraction<'_, '_>,
+) -> Result<(), String> {
+    let mut reader = open_sevenz(archive_path)?;
+    reader
+        .for_each_entries(|entry, r| {
+            // An anti-item marks a deletion in an updated archive; it holds no file.
+            if entry.is_anti_item() {
+                return Ok(true);
+            }
+            let raw = sevenz_raw_entry(entry);
+            if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
+                extraction
+                    .write(&raw, Path::new(&rel_out), r)
+                    .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
+            }
+            Ok(true)
+        })
+        .map_err(|e| format_sevenz_error(archive_path, e))
 }
 
 /// What [`compress_to_zip`] stored and what it could not.
