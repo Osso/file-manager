@@ -203,18 +203,44 @@ impl Extraction<'_, '_> {
         let existing_is_dir = std::fs::symlink_metadata(&target)
             .ok()
             .map(|meta| meta.is_dir());
+        let Some(content) = self.content_for(entry, &target, existing_is_dir, rel_out, reader)?
+        else {
+            return Ok(());
+        };
+        let Some(chosen) = self.choose_target(&target, entry, existing_is_dir.is_some())? else {
+            return Ok(());
+        };
+        self.place_content(content, reader, &chosen, rel_out)?;
+        self.summary.written += 1;
+        self.written_here
+            .insert((target, entry.inner_path.clone()), chosen);
+        Ok(())
+    }
+
+    /// What `entry` writes at `target` (`existing_is_dir`: whether something is there, and if
+    /// so whether it is a folder). `None` when nothing is left to do: a folder entry, made here,
+    /// or an entry left out (a device or pipe, or a folder/file clash).
+    fn content_for(
+        &mut self,
+        entry: &ArchiveRawEntry,
+        target: &Path,
+        existing_is_dir: Option<bool>,
+        rel_out: &Path,
+        reader: &mut dyn Read,
+    ) -> Result<Option<Content>, String> {
         let content = match &entry.kind {
             EntryKind::Dir => {
                 if existing_is_dir == Some(false) {
                     self.summary.type_clashes.push(rel_text(rel_out));
-                    return Ok(());
+                    return Ok(None);
                 }
-                return std::fs::create_dir_all(&target)
+                return std::fs::create_dir_all(target)
+                    .map(|()| None)
                     .map_err(|e| format!("Failed creating folder \"{}\": {e}", rel_out.display()));
             }
             EntryKind::Special => {
                 self.summary.special_left_out += 1;
-                return Ok(());
+                return Ok(None);
             }
             EntryKind::File => Content::File { mode: entry.mode },
             EntryKind::Symlink(Some(stored)) => Content::Link(stored.clone()),
@@ -225,16 +251,9 @@ impl Extraction<'_, '_> {
         };
         if existing_is_dir == Some(true) {
             self.summary.type_clashes.push(rel_text(rel_out));
-            return Ok(());
+            return Ok(None);
         }
-        let Some(chosen) = self.choose_target(&target, entry, existing_is_dir.is_some())? else {
-            return Ok(());
-        };
-        self.place_content(content, reader, &chosen, rel_out)?;
-        self.summary.written += 1;
-        self.written_here
-            .insert((target, entry.inner_path.clone()), chosen);
-        Ok(())
+        Ok(Some(content))
     }
 
     /// The entry belongs in a folder that is a file here (`file`): left out, like that folder,
