@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{Local, NaiveDate, TimeZone as _};
 
@@ -183,21 +183,15 @@ impl SelectionSet {
         }
         Some(target)
     }
+}
 
-    /// Ensures indices stay valid after the visible list shrinks or reloads.
-    pub fn clamp_to(&mut self, total: usize) {
-        self.selected.retain(|&idx| idx < total);
-        if let Some(a) = self.anchor
-            && a >= total
-        {
-            self.anchor = total.checked_sub(1);
-        }
-        if let Some(c) = self.cursor
-            && c >= total
-        {
-            self.cursor = total.checked_sub(1);
-        }
-    }
+/// The files a selection names, kept across a change to the visible list (reload, filter,
+/// sort, hidden toggle) so it can be put back on the same files at their new positions.
+struct SavedSelection {
+    selected: HashSet<Location>,
+    anchor: Option<Location>,
+    cursor: Option<Location>,
+    cursor_index: Option<usize>,
 }
 
 /// Pure navigation and listing model for a single explorer pane.
@@ -379,10 +373,11 @@ impl PaneModel {
 
     /// Replaces the raw entries assuming they were already sorted off the UI thread by `self.sort`.
     pub fn set_presorted_entries(&mut self, entries: Vec<FileEntry>) {
+        let saved = self.save_selection();
         self.entries = entries;
         self.loading = false;
         self.error = None;
-        self.rebuild_filter();
+        self.rebuild_filter_keeping(saved);
 
         if let Some(target_name) = self.pending_select_name.take()
             && let Some(visible_idx) = self
@@ -422,32 +417,76 @@ impl PaneModel {
 
     /// Re-sorts existing entries in place and refreshes the filtered view in O(N log N) time.
     pub fn resort(&mut self) {
-        let previously_selected: HashSet<Location> = self
-            .selected_entries()
-            .into_iter()
-            .map(|e| e.location.clone())
-            .collect();
-
+        let saved = self.save_selection();
         crate::entry::sort_entries(&mut self.entries, self.sort);
-        self.rebuild_filter();
-
-        self.selection.clear();
-        if !previously_selected.is_empty() {
-            for (vis_idx, &entry_idx) in self.filtered_indices.iter().enumerate() {
-                if previously_selected.contains(&self.entries[entry_idx].location) {
-                    self.selection.selected.insert(vis_idx);
-                    if self.selection.anchor.is_none() {
-                        self.selection.anchor = Some(vis_idx);
-                    }
-                    self.selection.cursor = Some(vis_idx);
-                }
-            }
-        }
-        self.recompute_selection_bytes();
+        self.rebuild_filter_keeping(saved);
     }
 
-    /// Rebuilds `filtered_indices` and `details_rows` using `show_hidden`, `quick_filter`, and `group_by`.
+    /// Rebuilds `filtered_indices` and `details_rows` using `show_hidden`, `quick_filter`, and
+    /// `group_by`. The selection stays on the same files.
     pub fn rebuild_filter(&mut self) {
+        let saved = self.save_selection();
+        self.rebuild_filter_keeping(saved);
+    }
+
+    fn save_selection(&self) -> SavedSelection {
+        let location_at = |vis_idx: Option<usize>| {
+            vis_idx
+                .and_then(|idx| self.visible_entry(idx))
+                .map(|entry| entry.location.clone())
+        };
+        SavedSelection {
+            selected: self
+                .selected_entries()
+                .into_iter()
+                .map(|entry| entry.location.clone())
+                .collect(),
+            anchor: location_at(self.selection.anchor),
+            cursor: location_at(self.selection.cursor),
+            cursor_index: self.selection.cursor,
+        }
+    }
+
+    /// Puts `saved` back on the same files at their new visible positions. When none of the
+    /// selected files is still visible (deleted, filtered out), the item now at the cursor's old
+    /// position is selected, so the keyboard carries on from the same place.
+    fn restore_selection(&mut self, saved: SavedSelection) {
+        let total = self.filtered_indices.len();
+        let had_selection = !saved.selected.is_empty();
+        self.selection.clear();
+        if had_selection || saved.cursor.is_some() {
+            let position: HashMap<&Location, usize> = self
+                .filtered_indices
+                .iter()
+                .enumerate()
+                .map(|(vis_idx, &entry_idx)| (&self.entries[entry_idx].location, vis_idx))
+                .collect();
+            let find = |location: &Option<Location>| {
+                location.as_ref().and_then(|l| position.get(l).copied())
+            };
+            self.selection.selected = saved
+                .selected
+                .iter()
+                .filter_map(|l| position.get(l).copied())
+                .collect();
+            self.selection.cursor =
+                find(&saved.cursor).or_else(|| self.selection.selected.last().copied());
+            self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
+        }
+        if self.selection.cursor.is_none()
+            && let Some(index) = saved.cursor_index
+            && total > 0
+        {
+            let index = index.min(total - 1);
+            if had_selection {
+                self.selection.select_only(index);
+            } else {
+                self.selection.cursor = Some(index);
+            }
+        }
+    }
+
+    fn rebuild_filter_keeping(&mut self, saved: SavedSelection) {
         let needle = self.quick_filter.trim().to_lowercase();
         self.filtered_indices.clear();
         self.filtered_indices.reserve(self.entries.len());
@@ -499,7 +538,7 @@ impl PaneModel {
             }
         }
 
-        self.selection.clamp_to(self.filtered_indices.len());
+        self.restore_selection(saved);
         self.recompute_selection_bytes();
     }
 
@@ -652,6 +691,55 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
+
+    fn file(name: &str) -> FileEntry {
+        FileEntry {
+            name: name.into(),
+            extension: String::new(),
+            location: Location::local(format!("/tmp/sel/{name}")),
+            kind: FileKind::Other,
+            size: Some(1),
+            modified_secs: 0,
+            created_secs: 0,
+            type_label: "File".into(),
+            flags: crate::entry::EntryFlags::empty(),
+        }
+    }
+
+    fn selected_names(pane: &PaneModel) -> Vec<&str> {
+        pane.selected_entries()
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn the_selection_stays_on_its_file_when_the_list_around_it_changes() {
+        let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
+        pane.show_hidden = true;
+        pane.set_entries(["b", ".hidden", "c", "d"].map(file).to_vec());
+        pane.selection.select_only(2); // .hidden, b, [c], d
+        assert_eq!(selected_names(&pane), ["c"]);
+
+        pane.show_hidden = false;
+        pane.rebuild_filter();
+        assert_eq!(selected_names(&pane), ["c"], "hiding a file above it");
+
+        pane.set_entries(["a", "b", "c", "d"].map(file).to_vec());
+        assert_eq!(
+            selected_names(&pane),
+            ["c"],
+            "a reload adds a file above it"
+        );
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "c");
+
+        pane.set_entries(["a", "b", "d"].map(file).to_vec());
+        assert_eq!(
+            selected_names(&pane),
+            ["d"],
+            "once it is gone, the item now in its place is selected"
+        );
+    }
 
     #[test]
     fn date_groups_follow_local_calendar_days() {
