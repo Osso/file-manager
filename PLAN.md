@@ -16,6 +16,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Keyboard: disk analyzer navigation (arrows, →/← expand, Enter, Backspace zoom out, Ctrl+PageUp/Down tabs, / filter; F5 rescans)
 - [x] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
 - [x] Keyboard: disk analyzer scan targets (palette: Analyze Space: All Drives / each drive / Choose Folder...)
+- [x] Ctrl+Z after Delete restores the trashed items (the newest Trash item from each path, trashed at or after the delete); Ctrl+Y moves them to the Trash again
 - [x] QuickLook video: audio playback via ffmpeg -f pulse (mute button, volume slider, M key); process lifecycle smoke-tested, sound not heard (agent-server has no audio server)
 
 - [x] Ctrl+1–9 jumps to window tab N

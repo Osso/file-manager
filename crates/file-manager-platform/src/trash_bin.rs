@@ -97,6 +97,37 @@ fn trash_items_with_ids(ids: &[String], verb: &str) -> Result<Vec<trash::TrashIt
         .collect())
 }
 
+/// Restores each of `paths` that was moved to the Trash at or after `since_secs` (Unix
+/// seconds): the newest such Trash item whose original path is that path, so an older item
+/// trashed from the same place stays. A path with no such item (restored or deleted from the
+/// Trash since) is named in the error; the others are still restored.
+pub fn restore_trashed_since(paths: &[PathBuf], since_secs: i64) -> Result<usize, String> {
+    let mut items =
+        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for undo: {e}"))?;
+    items.sort_by_key(|item| std::cmp::Reverse(item.time_deleted));
+    let mut chosen = Vec::new();
+    let mut gone = Vec::new();
+    for path in paths {
+        let found = items
+            .iter()
+            .position(|item| item.time_deleted >= since_secs && item.original_path() == *path);
+        match found {
+            // Removed, so a path listed twice takes the next older item, not the same one.
+            Some(index) => chosen.push(items.remove(index)),
+            None => gone.push(format!("\"{}\"", path.display())),
+        }
+    }
+    let restored = restore_each(chosen);
+    if gone.is_empty() {
+        return restored;
+    }
+    let gone = format!("No longer in the Trash: {}", gone.join(", "));
+    Err(match restored {
+        Ok(count) => format!("Restored {count} of {} item(s). {gone}", paths.len()),
+        Err(err) => format!("{err}. {gone}"),
+    })
+}
+
 /// Restores all items currently in the Trash.
 pub fn restore_all_trash_items() -> Result<usize, String> {
     restore_each(

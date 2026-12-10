@@ -283,14 +283,19 @@ impl Workspace {
             return;
         }
         let count = paths.len();
-        self.spawn_shell_op("Trash worker failed", true, move || {
-            move_to_trash(&paths).map(|()| {
-                Some(if count == 1 {
-                    "Moved item to Trash".to_string()
-                } else {
-                    format!("Moved {count} items to Trash")
-                })
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            let (undo, result) = tokio::task::spawn_blocking(move || {
+                let (undo, result) = file_manager_ops::trash_with_undo(&paths);
+                let message = match count {
+                    1 => "Moved item to Trash (Ctrl+Z restores it)".to_string(),
+                    _ => format!("Moved {count} items to Trash (Ctrl+Z restores them)"),
+                };
+                (undo, result.map(|()| message))
             })
+            .await
+            .unwrap_or_else(|e| (None, Err(format!("Trash worker failed: {e}"))));
+            let _ = tx.unbounded_send(BgEvent::TrashFinished { undo, result });
         });
     }
 

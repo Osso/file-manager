@@ -134,27 +134,40 @@ pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
 /// Moves files and folders to the Trash one at a time, so one that cannot go does not stop the
 /// rest. The error names every item that stayed.
 pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
-    let failures: Vec<String> = paths
-        .iter()
-        .filter_map(|path| {
-            trash::delete(path).err().map(|err| {
-                format!(
-                    "\"{}\" ({})",
-                    path.display(),
-                    crate::trash_bin::describe_trash_error(&err)
-                )
-            })
-        })
-        .collect();
-    if failures.is_empty() {
-        return Ok(());
+    move_to_trash_recorded(paths).1
+}
+
+/// Moves `paths` to the Trash one at a time, going on past failures. Returns the paths that
+/// moved, as the Trash records them (the folder with links resolved), and an error naming
+/// every item that did not.
+pub fn move_to_trash_recorded(paths: &[PathBuf]) -> (Vec<PathBuf>, Result<(), String>) {
+    let mut moved = Vec::new();
+    let mut failures = Vec::new();
+    for path in paths {
+        // The Trash records the canonical folder; a restore must name the item the same way.
+        let recorded = path
+            .parent()
+            .zip(path.file_name())
+            .and_then(|(parent, name)| Some(parent.canonicalize().ok()?.join(name)));
+        match trash::delete(path) {
+            Ok(()) => moved.push(recorded.unwrap_or_else(|| path.clone())),
+            Err(err) => failures.push(format!(
+                "\"{}\" ({})",
+                path.display(),
+                crate::trash_bin::describe_trash_error(&err)
+            )),
+        }
     }
-    Err(format!(
+    if failures.is_empty() {
+        return (moved, Ok(()));
+    }
+    let message = format!(
         "Moved {} of {} item(s) to Trash. Not moved: {}",
-        paths.len() - failures.len(),
+        moved.len(),
         paths.len(),
         failures.join("; ")
-    ))
+    );
+    (moved, Err(message))
 }
 
 /// Permanently removes a batch of local paths, continuing past failures and returning the first

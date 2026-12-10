@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use file_manager_platform::move_to_trash;
+use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_trashed_since};
 use uuid::Uuid;
 
 /// Reversible filesystem transaction recorded for `Ctrl+Z` / `Ctrl+Y`.
@@ -29,6 +29,26 @@ pub enum UndoAction {
     CreateFile {
         path: PathBuf,
     },
+    /// Items moved to the Trash at or after `since_secs` (Unix seconds); undo restores them.
+    Trash {
+        paths: Vec<PathBuf>,
+        since_secs: i64,
+    },
+}
+
+/// Moves `paths` to the Trash. Returns the undo action for the items that moved (`None` when
+/// none did) and the error for those that did not.
+pub fn trash_with_undo(paths: &[PathBuf]) -> (Option<UndoAction>, Result<(), String>) {
+    // The Trash keeps whole seconds; anything trashed in this second or later is a candidate.
+    let since_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let (moved, result) = move_to_trash_recorded(paths);
+    let undo = (!moved.is_empty()).then_some(UndoAction::Trash {
+        paths: moved,
+        since_secs,
+    });
+    (undo, result)
 }
 
 impl UndoAction {
@@ -47,6 +67,10 @@ impl UndoAction {
             Self::Copy { created } => format!("Copy {} item(s)", created.len()),
             Self::CreateDir { path } => format!("Create folder \"{}\"", file_name_of(path)),
             Self::CreateFile { path } => format!("Create file \"{}\"", file_name_of(path)),
+            Self::Trash { paths, .. } => match paths.as_slice() {
+                [one] => format!("Move \"{}\" to Trash", file_name_of(one)),
+                many => format!("Move {} item(s) to Trash", many.len()),
+            },
         }
     }
 
@@ -127,6 +151,10 @@ impl UndoAction {
                 move_to_trash(std::slice::from_ref(path))?;
                 Ok(Some(self.clone()))
             }
+            Self::Trash { paths, since_secs } => {
+                restore_trashed_since(paths, *since_secs)?;
+                Ok(Some(self.clone()))
+            }
         }
     }
 
@@ -182,6 +210,11 @@ impl UndoAction {
                 Ok(self.clone())
             }
             Self::Copy { .. } => Err("Redoing an undone copy is not supported.".to_string()),
+            Self::Trash { paths, .. } => match trash_with_undo(paths) {
+                (Some(undo), Ok(())) => Ok(undo),
+                (_, Err(err)) => Err(err),
+                (None, Ok(())) => Err("Nothing was moved to the Trash.".to_string()),
+            },
         }
     }
 }
@@ -464,6 +497,56 @@ impl UndoHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs in a child process whose `XDG_DATA_HOME` is a scratch folder, so the test Trash is
+    /// not the user's.
+    #[test]
+    fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
+        let Some(root) = std::env::var_os("FM_TRASH_UNDO_ROOT").map(PathBuf::from) else {
+            let root = scratch_dir("trash-undo");
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "undo::tests::undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again",
+                    "--nocapture",
+                ])
+                .env("FM_TRASH_UNDO_ROOT", &root)
+                .env("XDG_DATA_HOME", root.join("data"))
+                .status()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            assert!(status.success());
+            return;
+        };
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let (a, b) = (work.join("a.txt"), work.join("b.txt"));
+        // An older a.txt in the Trash, from a delete before this one: undo leaves it there.
+        std::fs::write(&a, "old").unwrap();
+        move_to_trash(std::slice::from_ref(&a)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+
+        std::fs::write(&a, "new").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        let (undo, result) = trash_with_undo(&[a.clone(), b.clone()]);
+        result.unwrap();
+        assert!(!a.exists() && !b.exists());
+        let mut history = UndoHistory::default();
+        history.push(undo.unwrap());
+
+        assert_eq!(history.undo().unwrap(), "Undid Move 2 item(s) to Trash");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+        assert!(b.exists());
+        let in_trash = || file_manager_platform::list_trash_items().unwrap().len();
+        assert_eq!(in_trash(), 1, "the older a.txt stays in the Trash");
+
+        history.redo().unwrap();
+        assert!(!a.exists() && !b.exists());
+        assert_eq!(in_trash(), 3);
+        history.undo().unwrap();
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+        assert_eq!(in_trash(), 1);
+    }
 
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("fm-two-phase-{name}-{}", std::process::id()));

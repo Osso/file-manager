@@ -300,6 +300,11 @@ enum BgEvent {
         generation: u64,
         event: DiskScanEvent,
     },
+    /// Delete finished: the undo for what moved to the Trash, and the message to show.
+    TrashFinished {
+        undo: Option<UndoAction>,
+        result: Result<String, String>,
+    },
     DiskPickedFolder {
         /// The scan generation when the picker opened.
         generation: u64,

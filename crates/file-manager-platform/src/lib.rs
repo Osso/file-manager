@@ -17,8 +17,8 @@ pub mod watcher;
 pub use clipboard::{ClipboardFiles, clear_clipboard, get_clipboard_files, set_clipboard_files};
 pub use dialogs::pick_folder_dialog;
 pub use launch::{
-    create_hardlink, create_symlink, delete_permanently_batch, move_to_trash, open_in_editor,
-    open_item, open_terminal_here,
+    create_hardlink, create_symlink, delete_permanently_batch, move_to_trash,
+    move_to_trash_recorded, open_in_editor, open_item, open_terminal_here,
 };
 pub use linux_desktop::{
     DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
@@ -34,7 +34,7 @@ pub use single_instance::{
 pub use theme_detect::system_prefers_dark_mode;
 pub use trash_bin::{
     EmptyTrashProgress, TrashEntry, empty_trash, home_trash_info_dir, list_trash_items,
-    purge_trash_items, restore_all_trash_items, restore_trash_items,
+    purge_trash_items, restore_all_trash_items, restore_trash_items, restore_trashed_since,
 };
 pub use video_player::{
     VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle, VideoStartOptions,

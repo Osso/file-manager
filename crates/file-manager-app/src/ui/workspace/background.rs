@@ -155,6 +155,16 @@ impl Workspace {
                     Err(err) => self.show_toast(err, ToastKind::Error, cx),
                 }
             }
+            BgEvent::TrashFinished { undo, result } => {
+                if let Some(undo) = undo {
+                    self.undo_history.push(undo);
+                }
+                self.refresh_pane(cx);
+                match result {
+                    Ok(msg) => self.show_toast(msg, ToastKind::Success, cx),
+                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
+                }
+            }
             BgEvent::FolderSizesReady {
                 tab_id,
                 generation,
