@@ -176,6 +176,49 @@ pub struct DiskTree {
     pub extensions: ExtInterner,
 }
 
+/// What [`DiskTree::sum_children`] adds up for one folder.
+#[derive(Default)]
+struct ChildSums {
+    logical_size: u64,
+    allocated_size: u64,
+    file_count: u32,
+    dir_count: u32,
+    modified_ts: i64,
+}
+
+/// The filters of [`DiskTree::top_files`].
+struct TopFilesFilter {
+    /// Lower-case name part; empty matches every name.
+    needle: String,
+    /// Lower-case extension without the dot.
+    ext: Option<String>,
+    /// Only items that could not be read: denied folders and denied files.
+    denied_only: bool,
+}
+
+impl TopFilesFilter {
+    fn matches_name(&self, node: &FileNode) -> bool {
+        self.needle.is_empty() || node.name.to_lowercase().contains(&self.needle)
+    }
+
+    /// Whether `node` (not the root) is listed: a file that passes every filter, or with
+    /// `denied_only` a denied folder whose name matches.
+    fn keeps(&self, tree: &DiskTree, node: &FileNode) -> bool {
+        if node.is_dir() {
+            return self.denied_only && node.is_access_denied() && self.matches_name(node);
+        }
+        if self.denied_only && !node.is_access_denied() {
+            return false;
+        }
+        if let Some(ext) = &self.ext
+            && tree.extensions.resolve(node.ext_id) != ext.as_str()
+        {
+            return false;
+        }
+        self.matches_name(node)
+    }
+}
+
 impl DiskTree {
     pub fn new_root(
         name: impl Into<Arc<str>>,
@@ -351,28 +394,12 @@ impl DiskTree {
         if self.nodes.is_empty() {
             return;
         }
-
-        let mut order: Vec<NodeId> = Vec::with_capacity(self.nodes.len());
-        let mut stack: Vec<NodeId> = Vec::with_capacity(256);
-        stack.push(self.root);
-
-        while let Some(id) = stack.pop() {
-            order.push(id);
-            let mut child = self.nodes[id as usize].first_child;
-            while let Some(cid) = child {
-                let next = self.nodes[cid as usize].next_sibling;
-                if !self.nodes[cid as usize].removed {
-                    stack.push(cid);
-                }
-                child = next;
-            }
-        }
-
         let mut total_files = 0u64;
         let mut total_dirs = 0u64;
         let mut total_denied = 0u64;
 
-        for &id in order.iter().rev() {
+        // Children come after their parent in the order, so the reverse sums them first.
+        for id in self.rollup_order().into_iter().rev() {
             let node_flags = self.nodes[id as usize].flags;
             if node_flags.contains(NodeFlags::ACCESS_DENIED) {
                 total_denied += 1;
@@ -384,44 +411,58 @@ impl DiskTree {
             if id != self.root {
                 total_dirs += 1;
             }
-
-            let mut sum_logical = 0u64;
-            let mut sum_allocated = 0u64;
-            let mut sum_files = 0u32;
-            let mut sum_dirs = 0u32;
-            let mut latest_ts = self.nodes[id as usize].modified_ts;
-
-            let mut child = self.nodes[id as usize].first_child;
-            while let Some(cid) = child {
-                let c = &self.nodes[cid as usize];
-                let next = c.next_sibling;
-                if !c.removed {
-                    sum_logical = sum_logical.saturating_add(c.logical_size);
-                    sum_allocated = sum_allocated.saturating_add(c.allocated_size);
-                    if c.modified_ts > latest_ts {
-                        latest_ts = c.modified_ts;
-                    }
-                    if c.is_dir() {
-                        sum_dirs = sum_dirs.saturating_add(1).saturating_add(c.dir_count);
-                        sum_files = sum_files.saturating_add(c.file_count);
-                    } else {
-                        sum_files = sum_files.saturating_add(1);
-                    }
-                }
-                child = next;
-            }
-
+            let sums = self.sum_children(id);
             let dir = &mut self.nodes[id as usize];
-            dir.logical_size = sum_logical;
-            dir.allocated_size = sum_allocated;
-            dir.file_count = sum_files;
-            dir.dir_count = sum_dirs;
-            dir.modified_ts = latest_ts;
+            dir.logical_size = sums.logical_size;
+            dir.allocated_size = sums.allocated_size;
+            dir.file_count = sums.file_count;
+            dir.dir_count = sums.dir_count;
+            dir.modified_ts = sums.modified_ts;
         }
 
         self.total_files = total_files;
         self.total_dirs = total_dirs;
         self.total_denied = total_denied;
+    }
+
+    /// The nodes not removed, each before its children (depth first from the root).
+    fn rollup_order(&self) -> Vec<NodeId> {
+        let mut order: Vec<NodeId> = Vec::with_capacity(self.nodes.len());
+        let mut stack: Vec<NodeId> = Vec::with_capacity(256);
+        stack.push(self.root);
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            stack.extend(
+                self.children(id)
+                    .filter(|&cid| !self.nodes[cid as usize].removed),
+            );
+        }
+        order
+    }
+
+    /// The totals of folder `id`'s children not removed (whose own totals are final), and the
+    /// latest change time of the folder and those children.
+    fn sum_children(&self, id: NodeId) -> ChildSums {
+        let mut sums = ChildSums {
+            modified_ts: self.nodes[id as usize].modified_ts,
+            ..ChildSums::default()
+        };
+        for cid in self.children(id) {
+            let c = &self.nodes[cid as usize];
+            if c.removed {
+                continue;
+            }
+            sums.logical_size = sums.logical_size.saturating_add(c.logical_size);
+            sums.allocated_size = sums.allocated_size.saturating_add(c.allocated_size);
+            sums.modified_ts = sums.modified_ts.max(c.modified_ts);
+            if c.is_dir() {
+                sums.dir_count = sums.dir_count.saturating_add(1).saturating_add(c.dir_count);
+                sums.file_count = sums.file_count.saturating_add(c.file_count);
+            } else {
+                sums.file_count = sums.file_count.saturating_add(1);
+            }
+        }
+        sums
     }
 
     /// Flattens expanded nodes into display rows sorted per `sort`, honoring hidden/filter options.
@@ -543,75 +584,42 @@ impl DiskTree {
         ext_filter: Option<&str>,
         denied_only: bool,
     ) -> Vec<NodeId> {
-        let needle = filter_query.trim().to_lowercase();
-        let ext_needle = ext_filter
-            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
-            .filter(|e| !e.is_empty());
+        let filter = TopFilesFilter {
+            needle: filter_query.trim().to_lowercase(),
+            ext: ext_filter
+                .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+                .filter(|e| !e.is_empty()),
+            denied_only,
+        };
 
         let mut files: Vec<NodeId> = Vec::with_capacity(limit.min(4096));
         let mut stack = vec![self.root];
-
         while let Some(id) = stack.pop() {
             let Some(node) = self.get(id) else {
                 continue;
             };
-            if node.removed {
+            if node.removed || (id != self.root && !show_hidden && node.is_hidden()) {
                 continue;
             }
-            if id != self.root && !show_hidden && node.is_hidden() {
-                continue;
-            }
-
             if node.is_dir() {
-                if denied_only
-                    && node.is_access_denied()
-                    && id != self.root
-                    && (needle.is_empty() || node.name.to_lowercase().contains(&needle))
-                {
-                    files.push(id);
-                }
-                for cid in self.children(id) {
-                    stack.push(cid);
-                }
-            } else {
-                if denied_only && !node.is_access_denied() {
-                    continue;
-                }
-                if let Some(ref ext) = ext_needle
-                    && self.extensions.resolve(node.ext_id) != ext.as_str()
-                {
-                    continue;
-                }
-                if !needle.is_empty() && !node.name.to_lowercase().contains(&needle) {
-                    continue;
-                }
+                stack.extend(self.children(id));
+            }
+            if id != self.root && filter.keeps(self, node) {
                 files.push(id);
             }
         }
 
+        let largest_first = |&a: &NodeId, &b: &NodeId| {
+            let (a, b) = (&self.nodes[a as usize], &self.nodes[b as usize]);
+            b.logical_size
+                .cmp(&a.logical_size)
+                .then_with(|| a.name.cmp(&b.name))
+        };
         if files.len() > limit {
-            files.select_nth_unstable_by(limit, |&a, &b| {
-                self.nodes[b as usize]
-                    .logical_size
-                    .cmp(&self.nodes[a as usize].logical_size)
-                    .then_with(|| {
-                        self.nodes[a as usize]
-                            .name
-                            .cmp(&self.nodes[b as usize].name)
-                    })
-            });
+            files.select_nth_unstable_by(limit, largest_first);
             files.truncate(limit);
         }
-        files.sort_unstable_by(|&a, &b| {
-            self.nodes[b as usize]
-                .logical_size
-                .cmp(&self.nodes[a as usize].logical_size)
-                .then_with(|| {
-                    self.nodes[a as usize]
-                        .name
-                        .cmp(&self.nodes[b as usize].name)
-                })
-        });
+        files.sort_unstable_by(largest_first);
         files
     }
 
