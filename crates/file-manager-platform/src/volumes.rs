@@ -509,18 +509,25 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, 
         ));
     };
 
-    let mount_out = Command::new("udisksctl")
+    // An unlocked drive that is not mounted is listed nowhere, so a failed mount locks it again
+    // and the unlock can be tried once more.
+    let mount_out = match Command::new("udisksctl")
         .env("LC_ALL", "C")
         .args(["mount", "--no-user-interaction", "-b", &mapped_dev])
         .output()
-        .map_err(|e| format!("Unlocked {device}, but mount failed: {e}"))?;
-    if !mount_out.status.success() {
-        let stderr = String::from_utf8_lossy(&mount_out.stderr);
-        return Err(format!(
-            "Unlocked {device} ({mapped_dev}), but mounting failed: {}",
-            stderr.trim()
-        ));
-    }
+    {
+        Ok(out) if out.status.success() => out,
+        failed => {
+            let cause = match failed {
+                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
+                Err(e) => format!("cannot run udisksctl: {e}"),
+            };
+            return Err(format!(
+                "Unlocked {device} ({mapped_dev}), but mounting failed: {cause}. {}",
+                lock_luks(device)
+            ));
+        }
+    };
     let mount_stdout = String::from_utf8_lossy(&mount_out.stdout);
     parse_udisksctl_mountpoint(&mount_stdout).ok_or_else(|| {
         format!(
@@ -528,6 +535,22 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, 
             mount_stdout.trim()
         )
     })
+}
+
+/// Locks `device` again; says whether that worked, for the error that called for it.
+fn lock_luks(device: &str) -> String {
+    let locked = std::process::Command::new("udisksctl")
+        .env("LC_ALL", "C")
+        .args(["lock", "--no-user-interaction", "-b", device])
+        .output();
+    match locked {
+        Ok(out) if out.status.success() => "It is locked again.".to_string(),
+        Ok(out) => format!(
+            "Locking it again failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+        Err(e) => format!("Locking it again failed: {e}"),
+    }
 }
 
 #[cfg(test)]
