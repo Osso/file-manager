@@ -225,16 +225,18 @@ fn decode_archive_image(bytes: &[u8], ext: &str) -> PreviewPayload {
         "webp" => decode_animated_webp_bytes(bytes, MAX_ANIMATED_DIM),
         _ => None,
     };
-    let (image, orig_width, orig_height, frame_count) = match animated {
-        Some(result) => result,
-        None => match image::load_from_memory(bytes) {
-            Ok(image) => render_static_image(image, RASTER_PREVIEW_MAX_DIM),
-            Err(e) => {
-                return PreviewPayload::Unsupported {
-                    reason: format!("Cannot decode image: {e}"),
-                };
-            }
-        },
+    let decoded = match animated {
+        Some(result) => Ok(result),
+        None => image::load_from_memory(bytes)
+            .map(|image| render_static_image(image, RASTER_PREVIEW_MAX_DIM)),
+    };
+    let (image, orig_width, orig_height, frame_count) = match decoded {
+        Ok(result) => result,
+        Err(e) => {
+            return PreviewPayload::Unsupported {
+                reason: format!("Cannot decode image: {e}"),
+            };
+        }
     };
     PreviewPayload::Image {
         image,
