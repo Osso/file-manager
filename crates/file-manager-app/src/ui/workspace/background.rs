@@ -370,56 +370,57 @@ impl Workspace {
         result: Result<PreviewPayload, String>,
         cx: &mut Context<Self>,
     ) {
-        if generation == self.preview_generation
-            && self.preview_location.as_ref() == Some(&location)
+        if generation != self.preview_generation
+            || self.preview_location.as_ref() != Some(&location)
         {
-            match result {
-                Ok(PreviewPayload::Pdf {
+            return;
+        }
+        match result {
+            Ok(PreviewPayload::Pdf {
+                image,
+                page_index: rendered_idx,
+                page_count,
+                page_width,
+                page_height,
+                ..
+            }) => {
+                if self.pdf_page_cache.len() >= 16 {
+                    self.clear_pdf_page_cache();
+                }
+                self.pdf_page_cache
+                    .insert(rendered_idx, (image.clone(), page_width, page_height));
+                // A slow page that lands after a later page turn is only cached.
+                let requested = match &self.preview_payload {
+                    PreviewPayload::Pdf { loading_page, .. } => *loading_page,
+                    _ => None,
+                };
+                if requested != Some(rendered_idx) {
+                    cx.notify();
+                    return;
+                }
+                self.replace_preview_payload(PreviewPayload::Pdf {
                     image,
                     page_index: rendered_idx,
                     page_count,
                     page_width,
                     page_height,
-                    ..
-                }) => {
-                    if self.pdf_page_cache.len() >= 16 {
-                        self.clear_pdf_page_cache();
-                    }
-                    self.pdf_page_cache
-                        .insert(rendered_idx, (image.clone(), page_width, page_height));
-                    // A slow page that lands after a later page turn is only cached.
-                    let requested = match &self.preview_payload {
-                        PreviewPayload::Pdf { loading_page, .. } => *loading_page,
-                        _ => None,
-                    };
-                    if requested != Some(rendered_idx) {
-                        cx.notify();
-                        return;
-                    }
-                    self.replace_preview_payload(PreviewPayload::Pdf {
-                        image,
-                        page_index: rendered_idx,
-                        page_count,
-                        page_width,
-                        page_height,
-                        loading_page: None,
-                    });
-                }
-                Ok(_) => {}
-                Err(err) => {
-                    if let PreviewPayload::Pdf {
-                        ref mut loading_page,
-                        ..
-                    } = self.preview_payload
-                        && *loading_page == Some(page_index)
-                    {
-                        *loading_page = None;
-                    }
-                    self.show_toast(err, ToastKind::Error, cx);
-                }
+                    loading_page: None,
+                });
             }
-            cx.notify();
+            Ok(_) => {}
+            Err(err) => {
+                if let PreviewPayload::Pdf {
+                    ref mut loading_page,
+                    ..
+                } = self.preview_payload
+                    && *loading_page == Some(page_index)
+                {
+                    *loading_page = None;
+                }
+                self.show_toast(err, ToastKind::Error, cx);
+            }
         }
+        cx.notify();
     }
 
     fn apply_video_notification(
