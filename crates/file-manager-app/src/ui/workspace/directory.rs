@@ -119,12 +119,18 @@ impl Workspace {
 
         tokio_runtime().spawn(async move {
             let sizes =
-                tokio::task::spawn_blocking(move || resolve_folder_sizes(&folders, &cancel))
+                match tokio::task::spawn_blocking(move || resolve_folder_sizes(&folders, &cancel))
                     .await
-                    .unwrap_or_else(|err| {
-                        eprintln!("Folder size worker failed: {err}");
-                        Vec::new()
-                    });
+                {
+                    Ok(sizes) => sizes,
+                    Err(err) => {
+                        let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                            result: Err(format!("Folder size worker failed: {err}")),
+                            refresh: false,
+                        });
+                        return;
+                    }
+                };
             if !sizes.is_empty() {
                 let _ = tx.unbounded_send(BgEvent::FolderSizesReady {
                     tab_id,
