@@ -174,23 +174,30 @@ pub(crate) fn open_workspace_window(
     });
 
     // The window opens asynchronously; track it once it exists.
-    cx.spawn(async move |cx| {
-        let (handle, workspace) = match opening.await {
-            Ok(opened) => opened,
-            Err(err) => return report_window_open_failure(err, restoring, cx),
-        };
-        if let Some(err) = startup_error {
-            cx.update(|cx| {
-                workspace.update(cx, |ws, cx| ws.show_error_toast(err, cx));
-            });
-        }
-        windows.borrow_mut().push(ManagedWindow {
-            handle,
-            workspace: workspace.clone(),
-        });
-        cx.update(|cx| register_window_close_handler(handle, workspace, windows, cx));
+    cx.spawn(async move |cx| match opening.await {
+        Ok(opened) => track_opened_window(opened, startup_error, windows, cx),
+        Err(err) => report_window_open_failure(err, restoring, cx),
     })
     .detach();
+}
+
+/// Adds a window that opened to `windows`, showing `startup_error` in it.
+fn track_opened_window(
+    (handle, workspace): (AnyWindowHandle, Entity<Workspace>),
+    startup_error: Option<String>,
+    windows: Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut AsyncApp,
+) {
+    if let Some(err) = startup_error {
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| ws.show_error_toast(err, cx));
+        });
+    }
+    windows.borrow_mut().push(ManagedWindow {
+        handle,
+        workspace: workspace.clone(),
+    });
+    cx.update(|cx| register_window_close_handler(handle, workspace, windows, cx));
 }
 
 /// Opens the startup windows: with `restore`, one per saved window, the first also showing
@@ -204,13 +211,7 @@ pub(crate) fn open_startup_windows(
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
-    let saved = match AppSession::load() {
-        Ok(session) => session.map(|s| s.windows).unwrap_or_default(),
-        Err(err) => {
-            startup_errors.push(err);
-            Vec::new()
-        }
-    };
+    let saved = load_saved_windows(&mut startup_errors);
     let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
     let saved_geometry = saved.first().and_then(|w| w.window);
     if restore {
@@ -244,6 +245,18 @@ pub(crate) fn open_startup_windows(
             windows.clone(),
             cx,
         );
+    }
+}
+
+/// The windows saved by the last session; none when it cannot be read, with the reason added
+/// to `errors`.
+fn load_saved_windows(errors: &mut Vec<String>) -> Vec<SavedWindow> {
+    match AppSession::load() {
+        Ok(session) => session.map(|s| s.windows).unwrap_or_default(),
+        Err(err) => {
+            errors.push(err);
+            Vec::new()
+        }
     }
 }
 
