@@ -1,0 +1,462 @@
+use super::*;
+use futures_channel::mpsc::unbounded;
+
+mod moves;
+
+#[test]
+fn copies_moves_and_resolves_keep_both_conflicts() {
+    let root = std::env::temp_dir().join(format!("file_manager_queue_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let src_dir = root.join("src");
+    let dst_dir = root.join("dst");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::create_dir_all(&dst_dir).unwrap();
+
+    let src_file = src_dir.join("sample.txt");
+    fs::write(&src_file, b"payload-12345").unwrap();
+    fs::write(dst_dir.join("sample.txt"), b"existing").unwrap();
+
+    let (tx, mut rx) = unbounded();
+    let (_id, _ctrl) = spawn_transfer_job(
+        TransferKind::Copy,
+        vec![src_file.clone()],
+        dst_dir.clone(),
+        tx,
+    );
+
+    let mut finished_ok = false;
+    let mut got_conflict = false;
+    while let Ok(Some(ev)) = wait_event(&mut rx) {
+        match ev {
+            TransferEvent::Conflict(mut prompt) => {
+                got_conflict = true;
+                prompt.respond(ConflictDecision {
+                    resolution: ConflictResolution::KeepBoth,
+                    apply_to_all: false,
+                });
+            }
+            TransferEvent::Finished { snapshot, .. } => {
+                finished_ok = matches!(snapshot.status, TransferStatus::Completed);
+                break;
+            }
+            TransferEvent::Progress(_) => {}
+        }
+    }
+
+    assert!(got_conflict);
+    assert!(finished_ok);
+    assert_eq!(fs::read(dst_dir.join("sample.txt")).unwrap(), b"existing");
+    assert_eq!(
+        fs::read(dst_dir.join("sample (2).txt")).unwrap(),
+        b"payload-12345"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn run_to_finish(
+    kind: TransferKind,
+    sources: Vec<PathBuf>,
+    dst_dir: PathBuf,
+) -> (TransferSnapshot, Option<UndoAction>) {
+    let (tx, mut rx) = unbounded();
+    spawn_transfer_job(kind, sources, dst_dir, tx);
+    while let Ok(Some(ev)) = wait_event(&mut rx) {
+        if let TransferEvent::Finished {
+            snapshot,
+            undo_action,
+            ..
+        } = ev
+        {
+            return (snapshot, undo_action);
+        }
+    }
+    panic!("transfer did not finish");
+}
+
+#[test]
+fn an_item_that_fails_does_not_stop_the_others() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = std::env::temp_dir().join(format!("fm_item_fail_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let src = root.join("src");
+    let locked = src.join("locked");
+    fs::create_dir_all(locked.join("inner")).unwrap();
+    fs::write(src.join("a.txt"), b"a").unwrap();
+    fs::write(src.join("b.txt"), b"b").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let dst = root.join("dst");
+    fs::create_dir_all(&dst).unwrap();
+
+    let (snapshot, undo) = run_to_finish(
+        TransferKind::Copy,
+        vec![src.join("a.txt"), locked.clone(), src.join("b.txt")],
+        dst.clone(),
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    let copied_a = fs::read(dst.join("a.txt"));
+    let copied_b = fs::read(dst.join("b.txt"));
+    let _ = fs::remove_dir_all(&root);
+
+    assert_eq!(copied_a.unwrap(), b"a");
+    assert_eq!(copied_b.unwrap(), b"b");
+    let TransferStatus::Failed(err) = snapshot.status else {
+        panic!("expected a failure, got {:?}", snapshot.status);
+    };
+    let failed_item = format!(
+        "1 of 3 items could not be copied: \"{}\": ",
+        locked.display()
+    );
+    assert!(err.starts_with(&failed_item), "{err}");
+    assert!(err.contains("locked"), "{err}");
+    assert!(undo.is_some(), "the copied files can be undone");
+}
+
+fn mkfifo(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn a_copy_keeps_links_as_links_and_leaves_out_fifos() {
+    use std::os::unix::fs::symlink;
+    let root =
+        std::env::temp_dir().join(format!("file_manager_queue_special_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    fs::write(src.join("a.txt"), b"a").unwrap();
+    symlink("a.txt", src.join("file-link")).unwrap();
+    symlink(&root, src.join("folder-link")).unwrap();
+    mkfifo(&src.join("sub/pipe"));
+
+    let (tx, mut rx) = unbounded();
+    spawn_transfer_job(TransferKind::Copy, vec![src.clone()], dst.clone(), tx);
+    let (snapshot, left_out) = loop {
+        match wait_event(&mut rx) {
+            Ok(Some(TransferEvent::Finished {
+                snapshot, left_out, ..
+            })) => break (snapshot, left_out),
+            Ok(Some(_)) => {}
+            other => panic!("transfer did not finish: {:?}", other.is_ok()),
+        }
+    };
+
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    let copy = dst.join("src");
+    assert_eq!(
+        fs::read_link(copy.join("file-link")).unwrap(),
+        Path::new("a.txt")
+    );
+    assert_eq!(fs::read_link(copy.join("folder-link")).unwrap(), root);
+    assert!(copy.join("sub").is_dir());
+    assert!(fs::symlink_metadata(copy.join("sub/pipe")).is_err());
+    assert_eq!(left_out.special, vec![src.join("sub/pipe")]);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_folder_and_a_file_with_the_same_name_are_left_as_they_are() {
+    let root =
+        std::env::temp_dir().join(format!("file_manager_queue_clash_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(src.join("x")).unwrap();
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::create_dir_all(dst.join("sub/z")).unwrap();
+    fs::write(src.join("x/inner.txt"), b"in").unwrap();
+    fs::write(src.join("sub/z"), b"file z").unwrap();
+    fs::write(src.join("sub/w"), b"w").unwrap();
+    fs::write(src.join("y"), b"y").unwrap();
+    fs::write(dst.join("x"), b"file x").unwrap();
+    fs::write(dst.join("sub/z/keep.txt"), b"keep").unwrap();
+
+    let (tx, mut rx) = unbounded();
+    let sources = vec![src.join("x"), src.join("sub"), src.join("y")];
+    spawn_transfer_job(TransferKind::Move, sources, dst.clone(), tx);
+    let (snapshot, left_out) = loop {
+        match wait_event(&mut rx) {
+            Ok(Some(TransferEvent::Finished {
+                snapshot, left_out, ..
+            })) => break (snapshot, left_out),
+            Ok(Some(_)) => {}
+            other => panic!("transfer did not finish: {:?}", other.is_ok()),
+        }
+    };
+
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert_eq!(
+        left_out.type_clashes,
+        vec![dst.join("x"), dst.join("sub/z")]
+    );
+    assert_eq!(fs::read(dst.join("x")).unwrap(), b"file x");
+    assert_eq!(fs::read(dst.join("sub/z/keep.txt")).unwrap(), b"keep");
+    assert_eq!(fs::read(dst.join("sub/w")).unwrap(), b"w");
+    assert_eq!(fs::read(dst.join("y")).unwrap(), b"y");
+    assert!(src.join("x/inner.txt").exists() && src.join("sub/z").exists());
+    assert_eq!(snapshot.files_done, snapshot.files_total);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_folder_is_not_merged_into_itself_through_a_link_at_the_target() {
+    let root = std::env::temp_dir().join(format!("file_manager_queue_loop_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("a/proj")).unwrap();
+    fs::create_dir_all(root.join("b")).unwrap();
+    fs::write(root.join("a/proj/data.txt"), b"keep me").unwrap();
+    std::os::unix::fs::symlink(root.join("a/proj"), root.join("b/proj")).unwrap();
+
+    let (tx, mut rx) = unbounded();
+    spawn_transfer_job(
+        TransferKind::Copy,
+        vec![root.join("a/proj")],
+        root.join("b"),
+        tx,
+    );
+    let status = loop {
+        match wait_event(&mut rx) {
+            Ok(Some(TransferEvent::Finished { snapshot, .. })) => break snapshot.status,
+            Ok(Some(_)) => {}
+            other => panic!("transfer did not finish: {:?}", other.is_ok()),
+        }
+    };
+    let data = fs::read(root.join("a/proj/data.txt")).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert!(
+        matches!(status, TransferStatus::Failed(ref e) if e.contains("into itself")),
+        "{status:?}"
+    );
+    assert_eq!(data, b"keep me");
+}
+
+#[test]
+fn a_file_with_the_longest_allowed_name_is_copied() {
+    let root = std::env::temp_dir().join(format!("file_manager_queue_long_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    let name = "n".repeat(255);
+    fs::write(src.join(&name), b"long").unwrap();
+
+    let (snapshot, _) = run_to_finish(TransferKind::Copy, vec![src.join(&name)], dst.clone());
+
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert_eq!(fs::read(dst.join(&name)).unwrap(), b"long");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A file selected through a linked folder (`alias/proj/f.txt`, `alias` leading to `real`)
+/// is inside the selected `real/proj`: copied once, with its folder.
+#[test]
+fn a_source_inside_another_source_through_a_link_is_copied_once() {
+    let root =
+        std::env::temp_dir().join(format!("file_manager_queue_alias_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("real/proj")).unwrap();
+    fs::create_dir_all(root.join("dst")).unwrap();
+    fs::write(root.join("real/proj/f.txt"), b"f").unwrap();
+    std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
+
+    let sources = vec![root.join("real/proj"), root.join("alias/proj/f.txt")];
+    let (snapshot, undo) = run_to_finish(TransferKind::Copy, sources, root.join("dst"));
+    let mut names: Vec<String> = fs::read_dir(root.join("dst"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert_eq!(names, ["proj"]);
+    assert!(
+        matches!(&undo, Some(UndoAction::Copy { created }) if created.len() == 1),
+        "{undo:?}"
+    );
+}
+
+#[test]
+fn copying_onto_a_link_asks_and_replaces_the_link_not_its_target() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("file_manager_queue_link_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst, outside) = (root.join("src"), root.join("dst"), root.join("outside"));
+    for dir in [&src, &dst, &outside] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(src.join("dangling.txt"), b"one").unwrap();
+    fs::write(src.join("live.txt"), b"two").unwrap();
+    fs::write(outside.join("live-target.txt"), b"keep me").unwrap();
+    symlink(outside.join("nothing.txt"), dst.join("dangling.txt")).unwrap();
+    symlink(outside.join("live-target.txt"), dst.join("live.txt")).unwrap();
+
+    let (tx, mut rx) = unbounded();
+    spawn_transfer_job(
+        TransferKind::Copy,
+        vec![src.join("dangling.txt"), src.join("live.txt")],
+        dst.clone(),
+        tx,
+    );
+    let mut prompts = 0;
+    let mut status = None;
+    while let Ok(Some(ev)) = wait_event(&mut rx) {
+        match ev {
+            TransferEvent::Conflict(mut prompt) => {
+                prompts += 1;
+                prompt.respond(ConflictDecision {
+                    resolution: ConflictResolution::Overwrite,
+                    apply_to_all: false,
+                });
+            }
+            TransferEvent::Finished { snapshot, .. } => {
+                status = Some(snapshot.status);
+                break;
+            }
+            TransferEvent::Progress(_) => {}
+        }
+    }
+    let is_link = |p: PathBuf| fs::symlink_metadata(p).unwrap().file_type().is_symlink();
+    let result = (
+        prompts,
+        status,
+        is_link(dst.join("dangling.txt")),
+        is_link(dst.join("live.txt")),
+        fs::read(dst.join("live.txt")).unwrap(),
+        fs::read(outside.join("live-target.txt")).unwrap(),
+        outside.join("nothing.txt").exists(),
+    );
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(
+        result,
+        (
+            2,
+            Some(TransferStatus::Completed),
+            false,
+            false,
+            b"two".to_vec(),
+            b"keep me".to_vec(),
+            false
+        )
+    );
+}
+
+#[test]
+fn copying_a_folder_into_itself_through_a_link_is_refused_before_writing() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("file_manager_queue_self_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("proj/sub")).unwrap();
+    fs::write(root.join("proj/file.txt"), b"x").unwrap();
+    symlink(root.join("proj"), root.join("alias")).unwrap();
+
+    let (snapshot, _) = run_to_finish(
+        TransferKind::Copy,
+        vec![root.join("proj")],
+        root.join("alias/sub"),
+    );
+    let left = fs::read_dir(root.join("proj/sub")).unwrap().count();
+    let _ = fs::remove_dir_all(&root);
+    let TransferStatus::Failed(err) = snapshot.status else {
+        panic!("expected a failure, got {:?}", snapshot.status);
+    };
+    assert!(err.contains("into itself"), "{err}");
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn a_missing_source_is_left_out_and_the_others_go_on() {
+    let root =
+        std::env::temp_dir().join(format!("file_manager_queue_missing_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    fs::write(src.join("here.txt"), b"x").unwrap();
+
+    let (tx, mut rx) = unbounded();
+    spawn_transfer_job(
+        TransferKind::Copy,
+        vec![src.join("gone.txt"), src.join("here.txt")],
+        dst.clone(),
+        tx,
+    );
+    let mut finished = None;
+    while let Ok(Some(ev)) = wait_event(&mut rx) {
+        if let TransferEvent::Finished {
+            snapshot, left_out, ..
+        } = ev
+        {
+            finished = Some((snapshot.status, left_out.missing));
+            break;
+        }
+    }
+    let copied = dst.join("here.txt").exists();
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(
+        finished,
+        Some((TransferStatus::Completed, vec![src.join("gone.txt")]))
+    );
+    assert!(copied);
+}
+
+#[test]
+fn a_copied_file_keeps_its_permission_bits() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("file_manager_queue_mode_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    fs::write(src.join("run.sh"), b"#!/bin/sh\n").unwrap();
+    fs::set_permissions(src.join("run.sh"), fs::Permissions::from_mode(0o750)).unwrap();
+
+    let (snapshot, _) = run_to_finish(TransferKind::Copy, vec![src.join("run.sh")], dst.clone());
+    let mode = fs::metadata(dst.join("run.sh"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    let leftovers: Vec<_> = fs::read_dir(&dst)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert_eq!(mode, 0o750);
+    assert_eq!(leftovers, ["run.sh"]);
+}
+
+#[test]
+fn a_finished_job_reports_all_of_its_work_done() {
+    let root = std::env::temp_dir().join(format!(
+        "file_manager_queue_progress_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(src.join("empty")).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+
+    let (snapshot, _) = run_to_finish(TransferKind::Copy, vec![src.join("empty")], dst);
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert_eq!(snapshot.files_done, snapshot.files_total);
+    assert_eq!(snapshot.fraction(), 1.0);
+}
+
+fn wait_event(
+    rx: &mut futures_channel::mpsc::UnboundedReceiver<TransferEvent>,
+) -> Result<Option<TransferEvent>, ()> {
+    for _ in 0..200 {
+        if let Ok(ev) = rx.try_recv() {
+            return Ok(Some(ev));
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    Err(())
+}
