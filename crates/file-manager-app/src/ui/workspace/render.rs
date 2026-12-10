@@ -367,6 +367,8 @@ impl Workspace {
         } else if self.active_modal.is_some() {
             self.close_modal(cx);
             self.focus_handle.focus(window, cx);
+        } else if self.disk_analyzer.scanning && self.is_disk_analyzer_active() {
+            self.cancel_disk_scan(cx);
         } else if let Some(tab) = self.active_tab() {
             let tab_id = tab.model.id;
             if tab.ui.editing_address {

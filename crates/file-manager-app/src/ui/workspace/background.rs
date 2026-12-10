@@ -170,12 +170,20 @@ impl Workspace {
                 }
             },
             BgEvent::DiskTrashFinished {
+                tree_version,
                 node_id,
                 path,
                 name,
                 permanent,
                 result,
-            } => self.apply_disk_trash_result(node_id, (path, name), permanent, result, cx),
+            } => self.apply_disk_trash_result(
+                tree_version,
+                node_id,
+                (path, name),
+                permanent,
+                result,
+                cx,
+            ),
         }
     }
 
@@ -682,6 +690,7 @@ impl Workspace {
                 self.disk_analyzer.error = None;
                 self.disk_analyzer.elapsed_ms = elapsed_ms;
                 self.disk_analyzer.tree = Some(tree);
+                self.disk_analyzer.tree_target = self.disk_analyzer.target.clone();
                 self.disk_analyzer.tree_version = self.disk_analyzer.tree_version.wrapping_add(1);
                 self.disk_analyzer.expanded.clear();
                 self.disk_analyzer.expanded.insert(root_id);
@@ -697,11 +706,13 @@ impl Workspace {
             DiskScanEvent::Cancelled => {
                 self.disk_analyzer.scanning = false;
                 self.disk_analyzer.progress = None;
+                self.pair_disk_target_with_tree();
                 cx.notify();
             }
             DiskScanEvent::Failed(err) => {
                 self.disk_analyzer.scanning = false;
                 self.disk_analyzer.progress = None;
+                self.pair_disk_target_with_tree();
                 self.disk_analyzer.error = Some(err.clone());
                 self.show_toast(err, ToastKind::Error, cx);
                 cx.notify();
@@ -709,8 +720,17 @@ impl Workspace {
         }
     }
 
+    /// The tree on screen keeps the target it is a scan of, so its rows are not taken for the
+    /// target of a scan that did not finish.
+    fn pair_disk_target_with_tree(&mut self) {
+        if self.disk_analyzer.tree.is_some() {
+            self.disk_analyzer.target = self.disk_analyzer.tree_target.clone();
+        }
+    }
+
     fn apply_disk_trash_result(
         &mut self,
+        tree_version: u64,
         node_id: NodeId,
         (path, name): (PathBuf, String),
         permanent: bool,
@@ -722,7 +742,10 @@ impl Workspace {
         let trash_dest = "Trash";
         match result {
             Ok(()) => {
-                if let Some(ref mut tree_arc) = self.disk_analyzer.tree {
+                // A scan finished since then numbers its nodes anew: `node_id` may be another item.
+                if tree_version == self.disk_analyzer.tree_version
+                    && let Some(ref mut tree_arc) = self.disk_analyzer.tree
+                {
                     let tree_mut = Arc::make_mut(tree_arc);
                     tree_mut.remove_subtree_soft(node_id);
                     self.disk_analyzer.tree_version =

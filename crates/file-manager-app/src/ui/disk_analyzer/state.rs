@@ -24,15 +24,25 @@ pub struct DiskTrashConfirm {
     pub permanent: bool,
 }
 
-/// Returns `true` only when `path` is a real file or subdirectory and NOT the filesystem root
-/// (`/`), preventing catastrophic deletion of an entire mounted volume.
+/// Returns `true` only when `path` is a file or folder inside a volume: not `/` and not a mount
+/// point (an "All Drives" row is a whole drive), so a delete never takes a volume.
 pub fn is_deletable_disk_path(path: &std::path::Path) -> bool {
-    path.parent().is_some()
+    use std::os::unix::fs::MetadataExt as _;
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    match (path.symlink_metadata(), parent.metadata()) {
+        (Ok(item), Ok(parent)) => item.dev() == parent.dev(),
+        _ => false,
+    }
 }
 
 /// Complete live state for the built-in Disk Space Analyzer workspace view.
 pub struct DiskAnalyzerState {
     pub target: Option<DiskScanTarget>,
+    /// What `tree` is a scan of: a failed or cancelled rescan of another target leaves `tree`
+    /// in place, and `target` goes back to this.
+    pub tree_target: Option<DiskScanTarget>,
     pub scanning: bool,
     pub scan_generation: u64,
     pub cancel: Arc<AtomicBool>,
@@ -89,6 +99,7 @@ impl DiskAnalyzerState {
 
         Self {
             target: None,
+            tree_target: None,
             scanning: false,
             scan_generation: 0,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -155,7 +166,8 @@ impl DiskAnalyzerState {
         let shown = self.selected_node.is_none_or(|id| match self.active_tab {
             DiskAnalyzerTab::Tree => self.visible_rows.iter().any(|row| row.id == id),
             DiskAnalyzerTab::TopFiles => self.top_files.contains(&id),
-            DiskAnalyzerTab::Extensions => true,
+            // The Extensions tab lists no items, so it shows no selection to act on.
+            DiskAnalyzerTab::Extensions => false,
         });
         if !shown {
             self.selected_node = None;

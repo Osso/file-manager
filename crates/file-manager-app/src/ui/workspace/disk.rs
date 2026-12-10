@@ -393,6 +393,7 @@ impl Workspace {
             return;
         };
         if !is_deletable_disk_path(&path) {
+            self.show_undeletable_disk_path(&path, cx);
             return;
         }
         self.disk_analyzer.confirm_trash = Some(DiskTrashConfirm {
@@ -406,6 +407,17 @@ impl Workspace {
         cx.notify();
     }
 
+    fn show_undeletable_disk_path(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.show_toast(
+            format!(
+                "{} is a drive or no longer there; it cannot be deleted here.",
+                path.display()
+            ),
+            ToastKind::Error,
+            cx,
+        );
+    }
+
     pub fn cancel_trash_disk_node(&mut self, cx: &mut Context<Self>) {
         if !self.disk_analyzer.trashing {
             self.disk_analyzer.confirm_trash = None;
@@ -417,12 +429,18 @@ impl Workspace {
         let Some(confirm) = self.disk_analyzer.confirm_trash.clone() else {
             return;
         };
-        if self.disk_analyzer.trashing || !is_deletable_disk_path(&confirm.path) {
+        if self.disk_analyzer.trashing {
+            return;
+        }
+        if !is_deletable_disk_path(&confirm.path) {
+            self.disk_analyzer.confirm_trash = None;
+            self.show_undeletable_disk_path(&confirm.path, cx);
             return;
         }
         self.disk_analyzer.trashing = true;
         let tx = self.bg_tx.clone();
         let node_id = confirm.node_id;
+        let tree_version = self.disk_analyzer.tree_version;
         let path = confirm.path.clone();
         let name = confirm.name.clone();
         let permanent = confirm.permanent;
@@ -438,6 +456,7 @@ impl Workspace {
             .await
             .unwrap_or_else(|e| Err(format!("Delete worker panicked: {e}")));
             let _ = tx.unbounded_send(BgEvent::DiskTrashFinished {
+                tree_version,
                 node_id,
                 path,
                 name,

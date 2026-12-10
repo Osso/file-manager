@@ -436,10 +436,16 @@ mod tests {
     }
 
     #[test]
-    fn is_deletable_disk_path_blocks_filesystem_roots_and_allows_children() {
+    fn is_deletable_disk_path_blocks_volumes_and_allows_items_inside_one() {
+        let file = std::env::temp_dir().join(format!("fm-deletable-{}", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        let file_ok = is_deletable_disk_path(&file);
+        std::fs::remove_file(&file).unwrap();
+        assert!(file_ok);
         assert!(!is_deletable_disk_path(std::path::Path::new("/")));
-        assert!(is_deletable_disk_path(std::path::Path::new(
-            "/home/demo/big.iso"
-        )));
+        // A mount point, as an "All Drives" drive row is.
+        assert!(!is_deletable_disk_path(std::path::Path::new("/proc")));
+        // Gone since the scan: nothing to delete.
+        assert!(!is_deletable_disk_path(&file));
     }
 }
