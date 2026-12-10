@@ -49,7 +49,7 @@ use std::time::{Duration, Instant};
 use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
     DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
-    InterfaceSize, KnownFolder, KnownFolderKind, Location, SavedPaneState, SavedWindow,
+    InterfaceSize, KnownFolder, KnownFolderKind, Location, PaneModel, SavedPaneState, SavedWindow,
     SearchScope, SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode,
     VolumeInfo, WindowGeometry, sort_entries,
 };

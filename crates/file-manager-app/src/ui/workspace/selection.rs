@@ -532,7 +532,7 @@ fn auto_scroll_marquee(handle: &UniformListScrollHandle, pointer_y: f32, content
 /// Selects the marquee's hits (display rows in lists, items in Grid), on top of the selection
 /// the drag started with when it is additive.
 fn select_marquee_hits(
-    pane: &mut file_manager_core::PaneModel,
+    pane: &mut PaneModel,
     view_mode: ViewMode,
     raw_hits: Vec<usize>,
     drag: MarqueeDrag,

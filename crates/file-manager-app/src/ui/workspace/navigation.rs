@@ -1,7 +1,6 @@
 //! Tabs, pane navigation, and pane controls.
 
 use super::*;
-use file_manager_core::PaneModel;
 
 impl Workspace {
     fn create_pane_ui(

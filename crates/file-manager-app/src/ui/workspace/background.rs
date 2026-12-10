@@ -252,65 +252,47 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut uncached_folders = Vec::new();
-        let mut archive_password_needed: Option<PathBuf> = None;
         let calc_folders = self.settings.calculate_folder_sizes;
         let grid_cols = self.grid_view_columns();
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let pane = &mut tab.model.pane;
-            if pane.load_generation != generation {
-                return;
-            }
-            let is_local_dir = matches!(pane.location, Location::Local(_));
-            match result {
-                Ok((mut entries, note)) => {
-                    pane.listing_note = note;
-                    let mut patched_cached_sizes = false;
-                    if calc_folders && is_local_dir {
-                        (patched_cached_sizes, uncached_folders) =
-                            apply_cached_folder_sizes(&mut entries, &self.folder_size_cache);
-                    }
-                    let had_pending = pane.pending_select_name.is_some();
-                    if pane.sort == sort
-                        && !(patched_cached_sizes && pane.sort.column == SortColumn::Size)
-                    {
-                        pane.set_presorted_entries(entries);
-                    } else {
-                        pane.set_entries(entries);
-                    }
-                    if (had_pending
-                        || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
-                        && let Some(idx) = pane.selection.cursor
-                    {
-                        tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
-                    }
-                }
-                Err(err) => {
-                    let message = if is_archive_password_error(&err)
-                        && let Location::Archive { archive_path, .. } = &pane.location
-                    {
-                        archive_password_needed = Some(archive_path.clone());
-                        strip_archive_password_prefix(&err).to_string()
-                    } else {
-                        err
-                    };
-                    pane.clear_listing(Some(message));
-                }
-            }
-            self.sync_preview_for_selection(cx);
-            if !uncached_folders.is_empty() {
-                self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
-            }
-            if let Some(archive_path) = archive_password_needed {
-                self.open_archive_password_prompt(
-                    archive_path,
-                    ArchivePasswordRetry::BrowsePane,
-                    window,
-                    cx,
-                );
-            }
-            cx.notify();
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
+            return;
+        };
+        if tab.model.pane.load_generation != generation {
+            return;
         }
+        let mut uncached_folders = Vec::new();
+        let mut archive_password_needed: Option<PathBuf> = None;
+        match result {
+            Ok((mut entries, note)) => {
+                let pane = &mut tab.model.pane;
+                pane.listing_note = note;
+                let mut patched_cached_sizes = false;
+                if calc_folders && matches!(pane.location, Location::Local(_)) {
+                    (patched_cached_sizes, uncached_folders) =
+                        apply_cached_folder_sizes(&mut entries, &self.folder_size_cache);
+                }
+                // Sizes from the cache can change a size sort the listing came in.
+                let presorted = pane.sort == sort
+                    && !(patched_cached_sizes && pane.sort.column == SortColumn::Size);
+                show_listed_entries(tab, entries, presorted, grid_cols);
+            }
+            Err(err) => {
+                archive_password_needed = show_listing_error(&mut tab.model.pane, err);
+            }
+        }
+        self.sync_preview_for_selection(cx);
+        if !uncached_folders.is_empty() {
+            self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
+        }
+        if let Some(archive_path) = archive_password_needed {
+            self.open_archive_password_prompt(
+                archive_path,
+                ArchivePasswordRetry::BrowsePane,
+                window,
+                cx,
+            );
+        }
+        cx.notify();
     }
 
     fn apply_luks_unlock_result(
@@ -844,6 +826,44 @@ impl Workspace {
 fn set_folder_size(entry: &mut FileEntry, size: FolderSize) {
     entry.size = Some(size.bytes);
     entry.flags.set(EntryFlags::SIZE_PARTIAL, size.partial);
+}
+
+/// Shows a folder's listed `entries` in `tab` (`presorted` when they come in the pane's sort),
+/// keeping the cursor in view when the load was to select a name or the view is Columns.
+fn show_listed_entries(
+    tab: &mut TabUiState,
+    entries: Vec<FileEntry>,
+    presorted: bool,
+    grid_cols: usize,
+) {
+    let pane = &mut tab.model.pane;
+    let had_pending = pane.pending_select_name.is_some();
+    if presorted {
+        pane.set_presorted_entries(entries);
+    } else {
+        pane.set_entries(entries);
+    }
+    if (had_pending || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
+        && let Some(idx) = pane.selection.cursor
+    {
+        tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
+    }
+}
+
+/// Empties `pane` with the listing error shown in it. Returns the archive to ask a password
+/// for, when the error is that one is needed.
+fn show_listing_error(pane: &mut PaneModel, err: String) -> Option<PathBuf> {
+    let mut archive_password_needed = None;
+    let message = if is_archive_password_error(&err)
+        && let Location::Archive { archive_path, .. } = &pane.location
+    {
+        archive_password_needed = Some(archive_path.clone());
+        strip_archive_password_prefix(&err).to_string()
+    } else {
+        err
+    };
+    pane.clear_listing(Some(message));
+    archive_password_needed
 }
 
 fn apply_cached_folder_sizes(
