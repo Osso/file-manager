@@ -223,7 +223,10 @@ enum BgEvent {
         discovered_scripts: Vec<CustomScript>,
     },
     /// Mounted drives and locked LUKS drives: at startup, then at each mount table change.
-    VolumesListed(Vec<VolumeInfo>, Vec<LockedLuksVolume>),
+    VolumesListed(
+        Result<Vec<VolumeInfo>, String>,
+        Result<Vec<LockedLuksVolume>, String>,
+    ),
     OpenWithAppsLoaded {
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,

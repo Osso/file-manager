@@ -107,7 +107,8 @@ pub fn list_known_folders() -> Vec<KnownFolder> {
         .collect()
 }
 
-pub fn list_volumes() -> Vec<VolumeInfo> {
+/// The mounted drives, root first; an error when the mount table cannot be read.
+pub fn list_volumes() -> Result<Vec<VolumeInfo>, String> {
     linux_impl::list_volumes()
 }
 
@@ -178,28 +179,28 @@ mod linux_mounts {
     }
 
     pub(super) fn is_internal_mount_point(mount: &str) -> bool {
-        if mount == "/" {
-            return false;
-        }
-        const SKIP_PREFIXES: &[&str] = &[
+        // System folders, and anything mounted below them; "/bootdata" is not "/boot".
+        const INTERNAL: &[&str] = &[
             "/proc",
             "/sys",
             "/dev",
             "/boot",
-            "/snap/",
-            "/var/snap/",
-            "/var/lib/docker/",
-            "/var/lib/containers/",
-            "/var/lib/flatpak/",
-            "/run/docker/",
-            "/run/user/",
-            "/run/credentials/",
-            "/run/snapd/",
+            "/snap",
+            "/var/snap",
+            "/var/lib/docker",
+            "/var/lib/containers",
+            "/var/lib/flatpak",
+            "/run/docker",
+            "/run/user",
+            "/run/credentials",
+            "/run/snapd",
         ];
-        if mount == "/snap" || mount == "/boot" || mount == "/run" {
-            return true;
-        }
-        SKIP_PREFIXES.iter().any(|prefix| mount.starts_with(prefix))
+        mount == "/run"
+            || INTERNAL.iter().any(|root| {
+                mount
+                    .strip_prefix(root)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
     }
 
     pub(super) fn classify_linux_drive_kind(
@@ -253,7 +254,7 @@ mod linux_impl {
     use std::os::unix::ffi::OsStrExt;
     use std::path::{Path, PathBuf};
 
-    use file_manager_core::{DriveKind, VolumeInfo};
+    use file_manager_core::VolumeInfo;
 
     use super::linux_mounts::{
         classify_linux_drive_kind, is_internal_mount_point, is_pseudo_fs, label_for_mount,
@@ -291,8 +292,9 @@ mod linux_impl {
         map
     }
 
-    pub fn list_volumes() -> Vec<VolumeInfo> {
-        let content = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    pub fn list_volumes() -> Result<Vec<VolumeInfo>, String> {
+        let content = std::fs::read_to_string("/proc/mounts")
+            .map_err(|e| format!("Cannot list drives: /proc/mounts: {e}"))?;
         let by_label = disk_labels_by_device();
         let mut seen_mounts: HashSet<String> = HashSet::new();
         let mut seen_devices: HashSet<String> = HashSet::new();
@@ -319,20 +321,25 @@ mod linux_impl {
             if is_internal_mount_point(&mount_point) {
                 continue;
             }
-            if !seen_mounts.insert(mount_point.clone()) {
-                continue;
-            }
             // Skip duplicate bind-mounts of the same block device (keep first / root mount).
-            if device.starts_with("/dev/") && !seen_devices.insert(device.clone()) {
+            if seen_mounts.contains(&mount_point)
+                || (device.starts_with("/dev/") && seen_devices.contains(&device))
+            {
                 continue;
             }
 
+            // Unmounted since the table was read, or not a real drive: a later line for the same
+            // mount point or device may still be one.
             let root_path = PathBuf::from(&mount_point);
             let Some((total_bytes, free_bytes)) = query_statvfs(&root_path) else {
                 continue;
             };
             if total_bytes == 0 {
                 continue;
+            }
+            seen_mounts.insert(mount_point.clone());
+            if device.starts_with("/dev/") {
+                seen_devices.insert(device.clone());
             }
 
             let kind = classify_linux_drive_kind(&device, &mount_point, fs_type);
@@ -362,19 +369,6 @@ mod linux_impl {
             });
         }
 
-        if volumes.is_empty() {
-            let (total_bytes, free_bytes) = query_statvfs(Path::new("/")).unwrap_or((0, 0));
-            volumes.push(VolumeInfo {
-                root_path: PathBuf::from("/"),
-                short_name: "/".to_string(),
-                label: "Root".to_string(),
-                file_system: "POSIX".to_string(),
-                kind: DriveKind::Fixed,
-                total_bytes,
-                free_bytes,
-            });
-        }
-
         volumes.sort_by(|a, b| {
             let a_root = a.short_name == "/";
             let b_root = b.short_name == "/";
@@ -382,7 +376,7 @@ mod linux_impl {
                 .cmp(&a_root)
                 .then_with(|| a.short_name.cmp(&b.short_name))
         });
-        volumes
+        Ok(volumes)
     }
 }
 
@@ -411,15 +405,14 @@ impl LockedLuksVolume {
 
 /// Parses `lsblk -J -b -o NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT` output and returns all
 /// locked `crypto_LUKS` volumes that do not currently have an unlocked child mapping.
-pub fn parse_lsblk_locked_luks_json(json: &str) -> Vec<LockedLuksVolume> {
-    let Ok(root) = serde_json::from_str::<serde_json::Value>(json) else {
-        return Vec::new();
-    };
+pub fn parse_lsblk_locked_luks_json(json: &str) -> Result<Vec<LockedLuksVolume>, String> {
+    let root = serde_json::from_str::<serde_json::Value>(json)
+        .map_err(|e| format!("Cannot list encrypted drives: lsblk output: {e}"))?;
     let mut out = Vec::new();
     if let Some(devs) = root.get("blockdevices").and_then(|v| v.as_array()) {
         collect_locked_luks_nodes(devs, &mut out);
     }
-    out
+    Ok(out)
 }
 
 fn collect_locked_luks_nodes(nodes: &[serde_json::Value], out: &mut Vec<LockedLuksVolume>) {
@@ -500,25 +493,18 @@ fn without_final_period(text: &str) -> &str {
 }
 
 /// Lists currently locked Linux LUKS encrypted partitions via `lsblk`.
-pub fn list_locked_luks_volumes() -> Vec<LockedLuksVolume> {
-    let out = match std::process::Command::new("lsblk")
+pub fn list_locked_luks_volumes() -> Result<Vec<LockedLuksVolume>, String> {
+    let out = std::process::Command::new("lsblk")
         .args(["-J", "-b", "-o", "NAME,PATH,FSTYPE,SIZE,LABEL,MOUNTPOINT"])
         .output()
-    {
-        Ok(out) if out.status.success() => out,
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            eprintln!(
-                "Cannot list encrypted drives: lsblk failed: {}",
-                stderr.trim()
-            );
-            return Vec::new();
-        }
-        Err(err) => {
-            eprintln!("Cannot list encrypted drives: cannot run lsblk: {err}");
-            return Vec::new();
-        }
-    };
+        .map_err(|e| format!("Cannot list encrypted drives: cannot run lsblk: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(format!(
+            "Cannot list encrypted drives: lsblk failed: {}",
+            stderr.trim()
+        ));
+    }
     let json = String::from_utf8_lossy(&out.stdout);
     parse_lsblk_locked_luks_json(&json)
 }
@@ -696,7 +682,8 @@ mod tests {
                 }
             ]
         }"#;
-        let locked = parse_lsblk_locked_luks_json(json);
+        let locked = parse_lsblk_locked_luks_json(json).unwrap();
+        assert!(parse_lsblk_locked_luks_json("not json").is_err());
         assert_eq!(locked.len(), 1);
         assert_eq!(locked[0].device, "/dev/sdb1");
         assert_eq!(locked[0].label, "Vault");
@@ -718,7 +705,7 @@ mod tests {
 
     #[test]
     fn lists_at_least_one_volume() {
-        let vols = list_volumes();
+        let vols = list_volumes().unwrap();
         assert!(!vols.is_empty());
     }
 
@@ -735,6 +722,13 @@ mod tests {
         assert!(linux_mounts::is_internal_mount_point("/snap/core/123"));
         assert!(!linux_mounts::is_internal_mount_point("/"));
         assert!(!linux_mounts::is_internal_mount_point("/home"));
+        assert!(linux_mounts::is_internal_mount_point("/boot"));
+        assert!(linux_mounts::is_internal_mount_point("/boot/efi"));
+        assert!(linux_mounts::is_internal_mount_point("/run/user/1000/doc"));
+        // A user's own mount whose name only starts like a system folder.
+        assert!(!linux_mounts::is_internal_mount_point("/bootdata"));
+        assert!(!linux_mounts::is_internal_mount_point("/devices"));
+        assert!(!linux_mounts::is_internal_mount_point("/run/userdata"));
         assert_eq!(
             linux_mounts::classify_linux_drive_kind("//nas/share", "/mnt/nas", "cifs"),
             DriveKind::Network
