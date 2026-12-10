@@ -1,0 +1,306 @@
+use super::*;
+
+#[test]
+fn a_damaged_tar_header_is_an_error_not_a_shorter_listing() {
+    let root = std::env::temp_dir().join(format!("file_manager_bad_tar_{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    for name in ["a.txt", "b.txt"] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_cksum();
+        builder.append_data(&mut header, name, &b"abc"[..]).unwrap();
+    }
+    let mut bytes = builder.into_inner().unwrap();
+    // The second header starts after a.txt's header and its padded data block.
+    bytes[1024] = b'X';
+    let archive = root.join("bad.tar");
+    std::fs::write(&archive, &bytes).unwrap();
+
+    let err = list_archive_dir(&archive, "").unwrap_err();
+    assert!(err.contains("checksum"), "{err}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_tar_gz_written_as_several_gzip_members_is_read_to_the_end() {
+    use flate2::{Compression, write::GzEncoder};
+    let root = std::env::temp_dir().join(format!("file_manager_multigz_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    for name in ["first.txt", "second.txt"] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(4);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, name, &b"data"[..])
+            .unwrap();
+    }
+    let tar_bytes = builder.into_inner().unwrap();
+    // As pigz --independent or bgzip write it: one tar stream in several gzip members.
+    let (head, tail) = tar_bytes.split_at(512 * 2);
+    let mut gz_bytes = Vec::new();
+    for part in [head, tail] {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(part).unwrap();
+        gz_bytes.extend(encoder.finish().unwrap());
+    }
+    let archive = root.join("multi.tar.gz");
+    std::fs::write(&archive, gz_bytes).unwrap();
+
+    let names: Vec<String> = list_archive_dir(&archive, "")
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    assert_eq!(names, ["first.txt", "second.txt"]);
+    let summary = extract_archive_entries(&archive, &[], &root.join("out"), &mut no_clash).unwrap();
+    assert_eq!(summary.written, 2);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn an_archive_replaced_with_the_same_time_lists_its_new_contents() {
+    let root = std::env::temp_dir().join(format!("file_manager_recache_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let zip_with = |names: &[&str]| {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for name in names {
+            writer
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    };
+    let zip_path = root.join("a.zip");
+    let when = std::fs::FileTimes::new().set_modified(std::time::UNIX_EPOCH);
+    let write = |bytes: Vec<u8>| {
+        let staged = root.join("staged.zip");
+        std::fs::write(&staged, bytes).unwrap();
+        File::options()
+            .write(true)
+            .open(&staged)
+            .unwrap()
+            .set_times(when)
+            .unwrap();
+        std::fs::rename(&staged, &zip_path).unwrap();
+    };
+    let names = || -> Vec<String> {
+        list_archive_dir(&zip_path, "")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
+    };
+    write(zip_with(&["first.txt"]));
+    assert_eq!(names(), ["first.txt"]);
+    write(zip_with(&["second.txt"]));
+    let listed = names();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(listed, ["second.txt"]);
+}
+
+#[test]
+fn listing_a_folder_the_archive_lacks_is_an_error() {
+    let root = std::env::temp_dir().join(format!("file_manager_no_folder_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("src/sub")).unwrap();
+    std::fs::write(root.join("src/sub/a.txt"), b"a").unwrap();
+    let zip_path = root.join("a.zip");
+    compress_to_zip(&[root.join("src")], &zip_path).unwrap();
+
+    assert_eq!(list_archive_dir(&zip_path, "src/sub").unwrap().len(), 1);
+    let err = list_archive_dir(&zip_path, "src/gone").unwrap_err();
+    assert_eq!(err, "There is no folder \"src/gone\" in this archive.");
+    assert!(
+        list_archive_dir(&zip_path, "src/su").is_err(),
+        "a name prefix is not a folder"
+    );
+    assert!(
+        list_archive_dir(&zip_path, "src/sub/a.txt").is_err(),
+        "a file is not a folder"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Archive rows carry the flags a local listing would: a dot name is hidden and has no
+/// extension, a stored link is a link.
+#[test]
+fn archive_rows_are_flagged_like_local_ones() {
+    let root = std::env::temp_dir().join(format!("file_manager_arch_flags_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let zip_path = root.join("flags.zip");
+    {
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        for name in [".png", "photo.PNG", ".git/HEAD"] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"x").unwrap();
+        }
+        zip.add_symlink("latest", "photo.PNG", SimpleFileOptions::default())
+            .unwrap();
+        zip.finish().unwrap();
+    }
+    let rows = list_archive_dir(&zip_path, "").unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    let row = |name: &str| rows.iter().find(|e| e.name == name).unwrap();
+
+    assert!(row(".git").is_hidden() && row(".git").is_dir());
+    assert!(row(".png").is_hidden());
+    assert_eq!(row(".png").extension, "");
+    assert_eq!(row("photo.PNG").extension, "png");
+    assert!(!row("photo.PNG").is_hidden());
+    assert!(row("latest").is_symlink());
+    assert_eq!(row("latest").kind, file_manager_core::FileKind::Symlink);
+}
+
+#[test]
+fn sevenz_archives_packed_with_ppmd_bzip2_or_deflate_can_be_read() {
+    use sevenz_rust2::encoder_options::{Bzip2Options, DeflateOptions, PpmdOptions};
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration};
+    let root = std::env::temp_dir().join(format!("file_manager_7z_methods_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let text = b"seven zip text, seven zip text, seven zip text".repeat(20);
+    let methods: [(&str, EncoderConfiguration); 3] = [
+        ("ppmd", PpmdOptions::default().into()),
+        ("bzip2", Bzip2Options::default().into()),
+        ("deflate", DeflateOptions::default().into()),
+    ];
+    for (name, method) in methods {
+        let path = root.join(format!("{name}.7z"));
+        let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+        writer.set_content_methods(vec![method]);
+        writer
+            .push_archive_entry(ArchiveEntry::new_file("notes.txt"), Some(&text[..]))
+            .unwrap();
+        writer.finish().unwrap();
+
+        let (bytes, _) = read_archive_entry_bytes(&path, "notes.txt", 4096)
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        assert_eq!(bytes, text, "{name}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
+    use sevenz_rust2::encoder_options::AesEncoderOptions;
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod, Password};
+    let root = std::env::temp_dir().join(format!("file_manager_7z_aes_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("secret.7z");
+    let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+    writer.set_content_methods(vec![
+        AesEncoderOptions::new(Password::from("hunter2")).into(),
+        EncoderMethod::LZMA2.into(),
+    ]);
+    writer
+        .push_archive_entry(
+            ArchiveEntry::new_file("secret.txt"),
+            Some(&b"top secret"[..]),
+        )
+        .unwrap();
+    writer.finish().unwrap();
+
+    let missing = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap_err();
+    assert!(is_archive_password_error(&missing), "{missing}");
+    set_archive_password(&path, "wrong".to_string());
+    let wrong = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap_err();
+    assert!(is_archive_password_error(&wrong), "{wrong}");
+    set_archive_password(&path, "hunter2".to_string());
+    let (bytes, _) = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap();
+    assert_eq!(bytes, b"top secret");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// RUSTSEC-2026-0545: zip before 9.0 returned AES entries without checking their
+/// authentication code, so changed encrypted data was shown as the file's contents.
+#[test]
+fn a_changed_aes_entry_is_an_error_not_wrong_contents() {
+    let root = std::env::temp_dir().join(format!("file_manager_aes_mac_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let zip_path = root.join("signed.zip");
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .with_aes_encryption(zip::AesMode::Aes256, "hunter2");
+    writer.start_file("t.txt", options).unwrap();
+    writer.write_all(b"pay 100 to alice").unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    // The entry ends with its 10-byte authentication code, just before the central directory.
+    let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    bytes[central - 10 - 5] ^= 0x01;
+    std::fs::write(&zip_path, &bytes).unwrap();
+
+    set_archive_password(&zip_path, "hunter2".to_string());
+    let result = read_archive_entry_bytes(&zip_path, "t.txt", 1024);
+    let err = result.unwrap_err();
+    assert!(err.contains("authentication code"), "{err}");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
+    let root = std::env::temp_dir().join(format!(
+        "file_manager_enc_archive_test_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+
+    let zip_path = root.join("secret.zip");
+    {
+        let file = File::create(&zip_path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .with_aes_encryption(zip::AesMode::Aes256, "hunter2");
+        writer.start_file("notes/secret.txt", options).unwrap();
+        writer.write_all(b"top secret payload").unwrap();
+        writer.finish().unwrap();
+    }
+
+    // Listing filenames in an encrypted ZIP succeeds without needing the password first.
+    let top = list_archive_dir(&zip_path, "").unwrap();
+    assert_eq!(top.len(), 1);
+    assert_eq!(top[0].name, "notes");
+
+    // Reading without password reports a password-required error.
+    let missing_err = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024)
+        .expect_err("expected password error without password");
+    assert!(
+        is_archive_password_error(&missing_err),
+        "unexpected error: {missing_err}"
+    );
+
+    // Wrong password also triggers password-required error.
+    set_archive_password(&zip_path, "wrong-pass".to_string());
+    let wrong_err = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024)
+        .expect_err("expected password error with wrong password");
+    assert!(
+        is_archive_password_error(&wrong_err),
+        "unexpected error: {wrong_err}"
+    );
+
+    // Correct password unlocks both preview reading and extraction.
+    set_archive_password(&zip_path, "hunter2".to_string());
+    let (bytes, trunc) = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024).unwrap();
+    assert!(!trunc);
+    assert_eq!(bytes, b"top secret payload");
+
+    let extract_dir = root.join("out");
+    let extracted = extract_archive_entries(&zip_path, &[], &extract_dir, &mut no_clash).unwrap();
+    assert_eq!(extracted.written, 1);
+    assert_eq!(
+        std::fs::read_to_string(extract_dir.join("notes").join("secret.txt")).unwrap(),
+        "top secret payload"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -1,0 +1,173 @@
+//! Deflate `.zip` compression of selected files and folders.
+
+use super::*;
+
+/// What [`compress_to_zip`] stored and what it could not.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ZipSummary {
+    /// Files and links stored (folders not counted).
+    pub stored: usize,
+    /// Sockets, FIFOs and device files left out: zip cannot store them.
+    pub special_left_out: usize,
+    /// Items left out because their name or link target is not UTF-8, which the zip writer
+    /// cannot store unchanged (shown with U+FFFD).
+    pub not_utf8: Vec<String>,
+}
+
+/// Compresses one or more local files/folders into a Deflate `.zip` archive at `output_zip`.
+pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSummary, String> {
+    if sources.is_empty() {
+        return Err("No items selected to compress.".to_string());
+    }
+    // Each item is stored under its own name, so two with one name (search results from
+    // different folders) cannot both go in.
+    let mut names = HashMap::new();
+    for src in sources {
+        let name = src.file_name().unwrap_or(src.as_os_str());
+        if let Some(other) = names.insert(name, src) {
+            return Err(format!(
+                "\"{}\" and \"{}\" have the same name; a ZIP can hold only one of them at its top level.",
+                other.display(),
+                src.display()
+            ));
+        }
+    }
+    // A new file only: something that appeared at this name since it was chosen is kept.
+    let out_file = File::create_new(output_zip)
+        .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
+    let written =
+        write_zip(zip::ZipWriter::new(out_file), sources).map_err(
+            |err| match std::fs::remove_file(output_zip) {
+                Ok(()) => err,
+                Err(rm) => format!(
+                    "{err} The unfinished ZIP \"{}\" could not be removed: {rm}",
+                    output_zip.display()
+                ),
+            },
+        );
+    invalidate_archive_cache(output_zip);
+    written
+}
+
+fn write_zip(mut writer: zip::ZipWriter<File>, sources: &[PathBuf]) -> Result<ZipSummary, String> {
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut summary = ZipSummary::default();
+    for src in sources {
+        let name = src.file_name().unwrap_or(src.as_os_str());
+        match name.to_str() {
+            Some(name) => add_item_to_zip(&mut writer, src, name, options, &mut summary)?,
+            None => summary.not_utf8.push(src.display().to_string()),
+        }
+    }
+    writer
+        .finish()
+        .map_err(|e| format!("Failed finalizing ZIP archive: {e}"))?;
+    Ok(summary)
+}
+
+/// Adds a file, a folder (recursively) or a symlink (stored as a link, not followed); counts
+/// any other kind (socket, FIFO, device) as left out.
+fn add_item_to_zip<W: Write + io::Seek>(
+    writer: &mut zip::ZipWriter<W>,
+    path: &Path,
+    key: &str,
+    options: SimpleFileOptions,
+    summary: &mut ZipSummary,
+) -> Result<(), String> {
+    let meta = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(path)
+            .map_err(|e| format!("Failed reading link \"{}\": {e}", path.display()))?;
+        // As written: `add_symlink_from_path` would normalize away a leading `/` and `..`.
+        let Some(target) = target.to_str() else {
+            summary.not_utf8.push(path.display().to_string());
+            return Ok(());
+        };
+        writer
+            .add_symlink(key, target, entry_options(options, &meta))
+            .map_err(|e| format!("Failed adding link \"{key}\" to ZIP: {e}"))?;
+        summary.stored += 1;
+    } else if meta.is_dir() {
+        add_dir_to_zip(writer, path, key, &meta, options, summary)?;
+    } else if meta.is_file() {
+        add_file_to_zip(writer, path, key, entry_options(options, &meta))?;
+        summary.stored += 1;
+    } else {
+        summary.special_left_out += 1;
+    }
+    Ok(())
+}
+
+fn add_dir_to_zip<W: Write + io::Seek>(
+    writer: &mut zip::ZipWriter<W>,
+    dir: &Path,
+    prefix: &str,
+    dir_meta: &std::fs::Metadata,
+    options: SimpleFileOptions,
+    summary: &mut ZipSummary,
+) -> Result<(), String> {
+    let dir_key = format!("{}/", prefix.trim_end_matches('/'));
+    writer
+        .add_directory(dir_key, entry_options(options, dir_meta))
+        .map_err(|e| format!("Failed adding directory to ZIP: {e}"))?;
+
+    let unreadable = |e: io::Error| format!("Failed reading folder \"{}\": {e}", dir.display());
+    for item in std::fs::read_dir(dir).map_err(unreadable)? {
+        let item = item.map_err(unreadable)?;
+        let Some(child_name) = item.file_name().to_str().map(str::to_owned) else {
+            summary.not_utf8.push(item.path().display().to_string());
+            continue;
+        };
+        add_item_to_zip(
+            writer,
+            &item.path(),
+            &format!("{prefix}/{child_name}"),
+            options,
+            summary,
+        )?;
+    }
+    Ok(())
+}
+
+/// `options` with the item's permission bits and modification time (local time, as zip stores
+/// it). A time outside the zip range (1980–2107) keeps the format's default, 1980-01-01.
+fn entry_options(options: SimpleFileOptions, meta: &std::fs::Metadata) -> SimpleFileOptions {
+    use chrono::{Datelike, Timelike};
+    use std::os::unix::fs::PermissionsExt;
+    let options = options.unix_permissions(meta.permissions().mode() & 0o777);
+    let Ok(modified) = meta.modified() else {
+        return options;
+    };
+    let local = chrono::DateTime::<Local>::from(modified);
+    let zip_time = u16::try_from(local.year()).ok().and_then(|year| {
+        zip::DateTime::from_date_and_time(
+            year,
+            local.month() as u8,
+            local.day() as u8,
+            local.hour() as u8,
+            local.minute() as u8,
+            local.second() as u8,
+        )
+        .ok()
+    });
+    match zip_time {
+        Some(time) => options.last_modified_time(time),
+        None => options,
+    }
+}
+
+fn add_file_to_zip<W: Write + io::Seek>(
+    writer: &mut zip::ZipWriter<W>,
+    src: &Path,
+    zip_name: &str,
+    options: SimpleFileOptions,
+) -> Result<(), String> {
+    writer
+        .start_file(zip_name, options)
+        .map_err(|e| format!("Failed adding \"{zip_name}\" to ZIP: {e}"))?;
+    let mut f =
+        File::open(src).map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
+    io::copy(&mut f, writer).map_err(|e| format!("Failed writing \"{zip_name}\" to ZIP: {e}"))?;
+    Ok(())
+}

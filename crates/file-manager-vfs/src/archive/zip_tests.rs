@@ -1,0 +1,205 @@
+use super::*;
+
+#[test]
+fn a_failed_compression_leaves_no_zip_and_never_replaces_a_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("file_manager_zip_fail_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let (readable, locked) = (root.join("ok.txt"), root.join("locked.txt"));
+    std::fs::write(&readable, b"ok").unwrap();
+    std::fs::write(&locked, b"secret").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let output = root.join("out.zip");
+
+    let result = compress_to_zip(&[readable.clone(), locked.clone()], &output);
+
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(result.is_err());
+    assert!(!output.exists(), "an unfinished ZIP is removed");
+    std::fs::write(&output, b"someone else's").unwrap();
+    assert!(compress_to_zip(&[readable], &output).is_err());
+    assert_eq!(std::fs::read(&output).unwrap(), b"someone else's");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Two selected items with one name are named, and no ZIP is left behind.
+#[test]
+fn compressing_two_items_with_one_name_names_both() {
+    let root = std::env::temp_dir().join(format!("file_manager_zip_dup_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for dir in ["d1", "d2"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+        std::fs::write(root.join(dir).join("same.txt"), dir).unwrap();
+    }
+    let out = root.join("out.zip");
+    let sources = [root.join("d1/same.txt"), root.join("d2/same.txt")];
+    let err = compress_to_zip(&sources, &out).unwrap_err();
+    let zip_left = out.exists();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(
+        err.contains("d1/same.txt") && err.contains("d2/same.txt"),
+        "{err}"
+    );
+    assert!(!zip_left);
+}
+
+#[test]
+fn compressing_keeps_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("file_manager_zip_meta_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("tools")).unwrap();
+    let script = root.join("tools/run.sh");
+    std::fs::write(&script, b"#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let zip_path = root.join("tools.zip");
+    compress_to_zip(&[root.join("tools")], &zip_path).unwrap();
+
+    let mut zip = zip::ZipArchive::new(File::open(&zip_path).unwrap()).unwrap();
+    let entry = zip.by_name("tools/run.sh").unwrap();
+    assert_eq!(entry.unix_mode().map(|m| m & 0o777), Some(0o755));
+    drop(entry);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn compressing_leaves_out_sockets_and_names_that_are_not_utf8() {
+    use std::ffi::OsStr;
+    let root =
+        std::env::temp_dir().join(format!("file_manager_zip_special_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("run");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kept.txt"), b"kept").unwrap();
+    let bind = |name: &str| std::os::unix::net::UnixListener::bind(dir.join(name)).unwrap();
+    let _sockets = (bind("agent.sock"), bind("other.sock"));
+    let latin1 = dir.join(OsStr::from_bytes(b"caf\xe9.txt"));
+    std::fs::write(&latin1, b"e acute").unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(OsStr::from_bytes(b"caf\xe9.txt"), &link).unwrap();
+
+    let zip = root.join("run.zip");
+    let mut summary = compress_to_zip(std::slice::from_ref(&dir), &zip).unwrap();
+    summary.not_utf8.sort();
+    assert_eq!(
+        summary,
+        ZipSummary {
+            stored: 1,
+            special_left_out: 2,
+            not_utf8: vec![latin1.display().to_string(), link.display().to_string()],
+        }
+    );
+    let names: Vec<String> = list_archive_dir(&zip, "run")
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    assert_eq!(names, ["kept.txt"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn compressing_stores_symlinks_as_links_inside_folders_and_at_the_top() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("file_manager_zip_links_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let docs = root.join("src/docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::write(docs.join("notes.txt"), b"notes").unwrap();
+    symlink("notes.txt", docs.join("latest.txt")).unwrap();
+    symlink("/nowhere/at/all", docs.join("dangling")).unwrap();
+    symlink("docs", root.join("src/docs-link")).unwrap();
+    symlink("../docs/notes.txt", docs.join("up")).unwrap();
+
+    let zip = root.join("out.zip");
+    let sources = [docs.clone(), root.join("src/docs-link")];
+    assert_eq!(compress_to_zip(&sources, &zip).unwrap().stored, 5);
+
+    let out = root.join("out");
+    extract_archive_entries(&zip, &[], &out, &mut no_clash).unwrap();
+    let link = |rel: &str| std::fs::read_link(out.join(rel)).unwrap();
+    assert_eq!(link("docs/latest.txt"), PathBuf::from("notes.txt"));
+    assert_eq!(link("docs/dangling"), PathBuf::from("/nowhere/at/all"));
+    assert_eq!(link("docs-link"), PathBuf::from("docs"));
+    assert_eq!(link("docs/up"), PathBuf::from("../docs/notes.txt"));
+    assert_eq!(
+        std::fs::read(out.join("docs/latest.txt")).unwrap(),
+        b"notes"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn zip_times_are_local_time_when_compressing_and_reading() {
+    // SAFETY: the only test in this crate that writes TZ or asserts a local time.
+    unsafe { std::env::set_var("TZ", "America/Chicago") };
+    let dt = zip::DateTime::from_date_and_time(2026, 12, 9, 14, 0, 0).unwrap();
+    // 2026-12-09 14:00 CST.
+    assert_eq!(zip_datetime_to_unix(dt), Some(1_796_846_400));
+
+    let root = std::env::temp_dir().join(format!("file_manager_zip_time_{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("old.txt");
+    std::fs::write(&file, b"x").unwrap();
+    // An even second: zip times have a two-second resolution.
+    let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_765_000_000);
+    File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(when)
+        .unwrap();
+    let zip_path = root.join("old.zip");
+    compress_to_zip(std::slice::from_ref(&file), &zip_path).unwrap();
+    let entries = list_archive_dir(&zip_path, "").unwrap();
+    assert_eq!(entries[0].modified_secs, 1_765_000_000);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn compresses_browses_reads_and_extracts_zip_archive() {
+    let root =
+        std::env::temp_dir().join(format!("file_manager_archive_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let src_dir = root.join("src_data");
+    std::fs::create_dir_all(src_dir.join("nested")).unwrap();
+    std::fs::write(src_dir.join("readme.md"), b"# Hello Archive").unwrap();
+    std::fs::write(src_dir.join("nested").join("code.rs"), b"fn ok() {}").unwrap();
+
+    let zip_path = root.join("bundle.zip");
+    let summary = compress_to_zip(std::slice::from_ref(&src_dir), &zip_path).unwrap();
+    assert_eq!(summary.stored, 2);
+    assert!(is_supported_archive(&zip_path));
+
+    let top = list_archive_dir(&zip_path, "").unwrap();
+    assert_eq!(top.len(), 1);
+    assert_eq!(top[0].name, "src_data");
+    assert!(top[0].is_dir());
+
+    let inside = list_archive_dir(&zip_path, "src_data").unwrap();
+    assert_eq!(inside.len(), 2);
+    assert!(inside.iter().any(|e| e.name == "nested" && e.is_dir()));
+    assert!(inside.iter().any(|e| e.name == "readme.md" && !e.is_dir()));
+
+    let (bytes, trunc) =
+        read_archive_entry_bytes(&zip_path, "src_data/nested/code.rs", 1024).unwrap();
+    assert!(!trunc);
+    assert_eq!(bytes, b"fn ok() {}");
+
+    let extract_dir = root.join("extracted");
+    let extracted = extract_archive_entries(
+        &zip_path,
+        &["src_data/nested".to_string()],
+        &extract_dir,
+        &mut no_clash,
+    )
+    .unwrap();
+    assert_eq!(extracted.written, 1);
+    assert_eq!(
+        std::fs::read_to_string(extract_dir.join("nested").join("code.rs")).unwrap(),
+        "fn ok() {}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
