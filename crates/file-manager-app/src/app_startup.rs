@@ -100,6 +100,7 @@ pub(crate) fn run() {
                 extra_theme_watcher,
                 last_theme_stamp,
                 themes_dir_watched,
+                errors: watch_errors,
             } = start_config_watchers(&initial_config, &app_ev_tx);
 
             install_command_bus(&app_ev_tx, cx);
@@ -113,6 +114,7 @@ pub(crate) fn run() {
                 system_is_dark,
                 launch_intent,
                 restore_windows,
+                watch_errors,
                 windows.clone(),
                 cx,
             );
@@ -208,6 +210,8 @@ struct ConfigWatchState {
     extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>>,
     last_theme_stamp: Rc<RefCell<ThemeFileStamp>>,
     themes_dir_watched: bool,
+    /// Why live reload is off for a folder, shown when the first window opens.
+    errors: Vec<String>,
 }
 
 fn start_config_watchers(
@@ -217,16 +221,17 @@ fn start_config_watchers(
     // Live-reload watcher on `<config_dir>` (and optional external `theme_file` dir)
     // so editing `config.toml` or running pywal/matugen updates every open window live.
     let mut config_watchers: Vec<DirectoryWatcher> = Vec::new();
+    let mut errors = Vec::new();
     let config_dir = AppSettings::config_dir();
     if let Err(err) = std::fs::create_dir_all(&config_dir) {
-        eprintln!("Failed to create {}: {err}", config_dir.display());
+        errors.push(format!("Failed to create {}: {err}", config_dir.display()));
     }
     let cfg_tx = app_ev_tx.clone();
     match DirectoryWatcher::start(config_dir.clone(), move |_| {
         let _ = cfg_tx.unbounded_send(AppEvent::ConfigFileChanged);
     }) {
         Ok(w) => config_watchers.push(w),
-        Err(err) => eprintln!("{err}"),
+        Err(err) => errors.push(format!("config.toml edits will not reload: {err}")),
     }
     let themes_dir = AppSettings::themes_dir();
     let mut themes_dir_watched = false;
@@ -239,7 +244,7 @@ fn start_config_watchers(
                 config_watchers.push(w);
                 themes_dir_watched = true;
             }
-            Err(err) => eprintln!("{err}"),
+            Err(err) => errors.push(format!("Theme edits will not reload: {err}")),
         }
     }
     let extra_theme_watcher: Rc<RefCell<Option<(std::path::PathBuf, DirectoryWatcher)>>> =
@@ -255,7 +260,7 @@ fn start_config_watchers(
             let _ = ext_tx.unbounded_send(AppEvent::ConfigFileChanged);
         }) {
             Ok(w) => *extra_theme_watcher.borrow_mut() = Some((parent.to_path_buf(), w)),
-            Err(err) => eprintln!("{err}"),
+            Err(err) => errors.push(format!("Theme edits will not reload: {err}")),
         }
     }
     remember_config_stamp(initial_config.stamp);
@@ -270,6 +275,7 @@ fn start_config_watchers(
         extra_theme_watcher,
         last_theme_stamp,
         themes_dir_watched,
+        errors,
     }
 }
 

@@ -189,13 +189,18 @@ pub(crate) fn open_startup_windows(
     system_is_dark: bool,
     intent: LaunchIntent,
     restore: bool,
+    mut startup_errors: Vec<String>,
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
-    let (saved, startup_error) = match AppSession::load() {
-        Ok(session) => (session.map(|s| s.windows).unwrap_or_default(), None),
-        Err(err) => (Vec::new(), Some(err)),
+    let saved = match AppSession::load() {
+        Ok(session) => session.map(|s| s.windows).unwrap_or_default(),
+        Err(err) => {
+            startup_errors.push(err);
+            Vec::new()
+        }
     };
+    let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
     let saved_geometry = saved.first().and_then(|w| w.window);
     if restore {
         begin_window_restore(saved.len(), cx);
