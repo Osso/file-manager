@@ -169,18 +169,7 @@ impl Workspace {
                     .map(|p| Some((p.clone(), UndoAction::CreateDir { path: p }, None)))
             }
             TextPromptKind::GroupIntoNewFolder { parent, sources } => {
-                group_paths_into_new_folder(&parent, &value, &sources).map(|(folder, pairs)| {
-                    let count = pairs.len();
-                    let folder_name = folder
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| value.trim().to_string());
-                    Some((
-                        folder.clone(),
-                        UndoAction::GroupIntoFolder { folder, pairs },
-                        Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
-                    ))
-                })
+                group_into_new_folder_outcome(&parent, &value, &sources)
             }
             TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
                 .map(|p| Some((p.clone(), UndoAction::CreateFile { path: p }, None))),
@@ -210,7 +199,7 @@ impl Workspace {
     /// `submit_text_prompt`).
     fn finish_text_prompt(
         &mut self,
-        outcome: Result<Option<(PathBuf, UndoAction, Option<String>)>, String>,
+        outcome: Result<PromptDone, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -503,6 +492,29 @@ fn trash_done_message(verb: &str, items: &[(OsString, String)]) -> String {
         [(_, name)] => format!("{verb} \"{name}\""),
         _ => format!("{verb} {}", crate::theme::count_noun(items.len(), "item")),
     }
+}
+
+/// What a text prompt did: the item it made or renamed, its undo, and an optional success
+/// toast. `None`: nothing changed.
+type PromptDone = Option<(PathBuf, UndoAction, Option<String>)>;
+
+/// Groups `sources` into a new folder `name` in `parent`.
+fn group_into_new_folder_outcome(
+    parent: &Path,
+    name: &str,
+    sources: &[PathBuf],
+) -> Result<PromptDone, String> {
+    let (folder, pairs) = group_paths_into_new_folder(parent, name, sources)?;
+    let count = pairs.len();
+    let folder_name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.trim().to_string());
+    Ok(Some((
+        folder.clone(),
+        UndoAction::GroupIntoFolder { folder, pairs },
+        Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
+    )))
 }
 
 #[cfg(test)]
