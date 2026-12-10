@@ -37,14 +37,42 @@ pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
 
 /// Restores matching Trash entries by their `id` back to their original locations.
 pub fn restore_trash_items(ids: &[String]) -> Result<usize, String> {
-    let matched = trash_items_with_ids(ids, "restore")?;
-    let count = matched.len();
-    if count == 0 {
-        return Ok(0);
+    restore_each(trash_items_with_ids(ids, "restore")?)
+}
+
+/// Restores `items` one at a time, newest first, so one item that cannot go back (its original
+/// path is taken, e.g. by an older copy of the same file restored just before) does not stop
+/// the others. Returns how many were restored, or an error naming every item left in the Trash.
+fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
+    items.sort_by_key(|item| std::cmp::Reverse(item.time_deleted));
+    let total = items.len();
+    let mut failures = Vec::new();
+    for item in items {
+        let name = item.name.to_string_lossy().into_owned();
+        if let Err(err) = trash::os_limited::restore_all([item]) {
+            failures.push(format!("\"{name}\" ({})", describe_trash_error(&err)));
+        }
     }
-    trash::os_limited::restore_all(matched)
-        .map_err(|e| format!("Failed restoring Trash item(s): {e}"))?;
-    Ok(count)
+    if failures.is_empty() {
+        return Ok(total);
+    }
+    Err(format!(
+        "Restored {} of {total} item(s). Not restored: {}",
+        total - failures.len(),
+        failures.join("; ")
+    ))
+}
+
+/// A readable reason for `err`; the crate's own message is its `Debug` form, which for a
+/// collision lists every remaining Trash item.
+fn describe_trash_error(err: &trash::Error) -> String {
+    match err {
+        trash::Error::RestoreCollision { path, .. } => {
+            format!("\"{}\" already exists", path.display())
+        }
+        trash::Error::FileSystem { path, source } => format!("{}: {source}", path.display()),
+        other => other.to_string(),
+    }
 }
 
 /// The Trash items whose `id` is in `ids`; `verb` names the action in the read error.
@@ -65,15 +93,9 @@ fn trash_items_with_ids(ids: &[String], verb: &str) -> Result<Vec<trash::TrashIt
 
 /// Restores all items currently in the Trash.
 pub fn restore_all_trash_items() -> Result<usize, String> {
-    let items =
-        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?;
-    let count = items.len();
-    if count == 0 {
-        return Ok(0);
-    }
-    trash::os_limited::restore_all(items)
-        .map_err(|e| format!("Failed restoring Trash items: {e}"))?;
-    Ok(count)
+    restore_each(
+        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?,
+    )
 }
 
 /// Permanently deletes matching Trash entries by their `id`.
@@ -84,7 +106,7 @@ pub fn purge_trash_items(ids: &[String]) -> Result<usize, String> {
         return Ok(0);
     }
     trash::os_limited::purge_all(matched)
-        .map_err(|e| format!("Failed purging Trash item(s): {e}"))?;
+        .map_err(|e| format!("Failed purging Trash item(s): {}", describe_trash_error(&e)))?;
     Ok(count)
 }
 
@@ -110,29 +132,40 @@ pub fn empty_trash(on_progress: impl FnMut(EmptyTrashProgress)) -> Result<usize,
             Some((data, info))
         })
         .collect();
-    remove_trees_counted(&pairs, on_progress).map_err(|e| format!("Failed emptying Trash: {e}"))?;
-    Ok(items.len())
+    let failures = remove_trees_counted(&pairs, on_progress);
+    match failures.first() {
+        None => Ok(items.len()),
+        Some(first) => Err(format!(
+            "Emptied Trash except {} item(s). First error: {first}",
+            failures.len()
+        )),
+    }
 }
 
-/// Deletes each `(data, info)` pair: the data tree depth-first, then the info file.
-/// `on_progress` runs after every deleted data entry; `total` is counted up front.
+/// Deletes each `(data, info)` pair: the data tree depth-first, then the info file. An item
+/// that fails is left (with its info file) and the rest are still deleted; returns one error per
+/// failed item. `on_progress` runs after every deleted data entry; `total` is counted up front.
 fn remove_trees_counted(
     pairs: &[(PathBuf, PathBuf)],
     mut on_progress: impl FnMut(EmptyTrashProgress),
-) -> std::io::Result<()> {
+) -> Vec<String> {
     let total = pairs.iter().map(|(data, _)| count_entries(data)).sum();
     let mut progress = EmptyTrashProgress { done: 0, total };
+    let mut failures = Vec::new();
     for (data, info) in pairs {
-        remove_tree(data, &mut |_| {
+        let removed = remove_tree(data, &mut |_| {
             progress.done += 1;
             on_progress(progress);
-        })?;
-        match std::fs::remove_file(info) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            _ => {}
+        })
+        .and_then(|()| match std::fs::remove_file(info) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        });
+        if let Err(err) = removed {
+            failures.push(format!("{}: {err}", data.display()));
         }
     }
-    Ok(())
+    failures
 }
 
 /// Entries in the tree at `path` (itself included); symlinks are not followed.
@@ -199,7 +232,7 @@ mod tests {
             .collect();
 
         let mut seen = Vec::new();
-        remove_trees_counted(&pairs, |p| seen.push(p)).unwrap();
+        assert!(remove_trees_counted(&pairs, |p| seen.push(p)).is_empty());
 
         // tree, sub, a.txt, b.txt, link, single.txt; the missing item counts nothing.
         let total = 6;
@@ -212,6 +245,43 @@ mod tests {
         assert!(
             outside.exists(),
             "a symlink target outside the Trash survives"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_item_that_cannot_be_deleted_does_not_stop_the_rest() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("fm-trash-fail-{}", std::process::id()));
+        let (files, info) = (root.join("files"), root.join("info"));
+        std::fs::create_dir_all(files.join("locked")).unwrap();
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::write(files.join("locked/inner.txt"), "x").unwrap();
+        std::fs::write(files.join("later.txt"), "y").unwrap();
+        let locked = files.join("locked");
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let pairs: Vec<(PathBuf, PathBuf)> = ["locked", "later.txt"]
+            .iter()
+            .map(|name| {
+                let info_file = info.join(format!("{name}.trashinfo"));
+                std::fs::write(&info_file, "[Trash Info]\n").unwrap();
+                (files.join(name), info_file)
+            })
+            .collect();
+
+        let failures = remove_trees_counted(&pairs, |_| {});
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(
+            failures[0].contains("files/locked: Permission denied"),
+            "{failures:?}"
+        );
+        assert!(!files.join("later.txt").exists());
+        assert!(!info.join("later.txt.trashinfo").exists());
+        assert!(
+            info.join("locked.trashinfo").exists(),
+            "the item left behind keeps its info file"
         );
         std::fs::remove_dir_all(&root).unwrap();
     }
