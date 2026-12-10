@@ -349,7 +349,9 @@ fn parse_byte_literal(s: &str) -> Option<u64> {
         "t" | "tb" | "tib" => 1024.0 * 1024.0 * 1024.0 * 1024.0,
         _ => return None,
     };
-    Some((num * mult).max(0.0) as u64)
+    // A size past u64 (`as` would quietly make it u64::MAX) is malformed like any other.
+    let bytes = num * mult;
+    (bytes < u64::MAX as f64).then_some(bytes as u64)
 }
 
 #[cfg(test)]
@@ -485,6 +487,10 @@ mod tests {
         assert_eq!(
             err("a size:big"),
             "Invalid size filter size:big, e.g. size:>10mb"
+        );
+        assert_eq!(
+            err("size:>99999999999999999999tb"),
+            "Invalid size filter size:>99999999999999999999tb, e.g. size:>10mb"
         );
         assert_eq!(err("ext:"), "ext: needs an extension, e.g. ext:pdf;docx");
         assert_eq!(err("in:"), "in: needs a folder name, e.g. path:src/ui");
