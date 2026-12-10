@@ -104,15 +104,15 @@ pub(crate) fn run() {
                 windows: Rc::default(),
                 tx: app_ev_tx.clone(),
                 extra_theme_watcher: Rc::default(),
-                last_theme_stamp: Rc::new(RefCell::new(
-                    initial_config
-                        .resolved_theme_path
-                        .as_ref()
-                        .map(|p| (p.clone(), read_file_stamp(p))),
-                )),
+                last_theme_stamp: Rc::default(),
                 themes_dir_watched,
             };
             watch_errors.extend(events.update_external_theme_watch(&initial_config));
+            // After the watchers start, so an edit in between is not missed.
+            *events.last_theme_stamp.borrow_mut() = initial_config
+                .resolved_theme_path
+                .as_ref()
+                .map(|p| (p.clone(), read_file_stamp(p)));
 
             install_command_bus(&app_ev_tx, cx);
 
