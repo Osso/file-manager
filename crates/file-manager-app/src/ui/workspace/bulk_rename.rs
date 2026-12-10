@@ -6,23 +6,7 @@ impl Workspace {
     // --- Bulk Rename, Command Palette & Transparent Archives ---
 
     pub fn open_bulk_rename_for_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut sources = self.selected_local_paths();
-        if sources.is_empty()
-            && let Some(tab) = self.active_tab()
-        {
-            let pane = &tab.model.pane;
-            sources = pane
-                .filtered_indices
-                .iter()
-                .filter_map(|&idx| {
-                    pane.entries
-                        .get(idx)?
-                        .location
-                        .as_local_path()
-                        .map(|p| p.to_path_buf())
-                })
-                .collect();
-        }
+        let sources = self.bulk_rename_sources();
         if sources.is_empty() {
             self.show_toast(
                 "Select local files or folders to bulk rename.",
@@ -32,33 +16,17 @@ impl Workspace {
             return;
         }
 
+        // Also drops the subscriptions of an open Bulk Rename.
         self.close_overlays();
 
-        let find_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Text or regex pattern..."));
-        let replace_input = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Replacement ($1, $2 for regex)..."));
-        let template_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Optional: e.g. photo_{n:03}_{name}")
-        });
-        let ext_input = cx.new(|cx| InputState::new(window, cx).placeholder("Keep original"));
+        let find_input = self.new_bulk_rename_input("Text or regex pattern...", window, cx);
+        let replace_input =
+            self.new_bulk_rename_input("Replacement ($1, $2 for regex)...", window, cx);
+        let template_input =
+            self.new_bulk_rename_input("Optional: e.g. photo_{n:03}_{name}", window, cx);
+        let ext_input = self.new_bulk_rename_input("Keep original", window, cx);
         find_input.update(cx, |s, cx| s.focus(window, cx));
 
-        let mut subs = Vec::with_capacity(4);
-        for input in [&find_input, &replace_input, &template_input, &ext_input] {
-            let sub = cx.subscribe_in(
-                input,
-                window,
-                |this, _, ev: &InputEvent, window, cx| match ev {
-                    InputEvent::Change => this.sync_bulk_rename_inputs(cx),
-                    InputEvent::PressEnter { .. } => this.apply_bulk_rename(window, cx),
-                    _ => {}
-                },
-            );
-            subs.push(sub);
-        }
-
-        self.bulk_rename_subs = subs;
         self.bulk_rename = Some(BulkRenameState {
             sources,
             find_input,
@@ -71,6 +39,42 @@ impl Workspace {
             scroll_handle: UniformListScrollHandle::new(),
         });
         self.recompute_bulk_rename_preview(cx);
+    }
+
+    /// The items Bulk Rename works on: the selected local items, or else every listed one.
+    fn bulk_rename_sources(&self) -> Vec<PathBuf> {
+        let selected = self.selected_local_paths();
+        let Some(tab) = self.active_tab().filter(|_| selected.is_empty()) else {
+            return selected;
+        };
+        let pane = &tab.model.pane;
+        pane.filtered_indices
+            .iter()
+            .filter_map(|&idx| pane.entries.get(idx)?.location.as_local_path())
+            .map(Path::to_path_buf)
+            .collect()
+    }
+
+    /// A Bulk Rename text field showing `placeholder`: a change updates the preview, Enter
+    /// applies the rename.
+    fn new_bulk_rename_input(
+        &mut self,
+        placeholder: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::Change => this.sync_bulk_rename_inputs(cx),
+                InputEvent::PressEnter { .. } => this.apply_bulk_rename(window, cx),
+                _ => {}
+            },
+        );
+        self.bulk_rename_subs.push(sub);
+        input
     }
 
     pub fn close_bulk_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
