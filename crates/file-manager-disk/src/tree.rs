@@ -348,13 +348,7 @@ impl DiskTree {
 
         let mut segments: Vec<&OsStr> = Vec::with_capacity(12);
         let mut cursor = Some(id);
-        let mut guard = 0u32;
         while let Some(cid) = cursor {
-            guard += 1;
-            if guard > 256 {
-                // A partial path would name another item; acting on it could delete that.
-                return None;
-            }
             let node = self.get(cid)?;
             if cid == self.root {
                 break;
@@ -711,12 +705,7 @@ impl DiskTree {
 
         let denied_delta = self.mark_subtree_removed(id);
         let mut cursor = parent_start;
-        let mut guard = 0u32;
         while let Some(pid) = cursor {
-            guard += 1;
-            if guard > 256 {
-                break;
-            }
             let p = &mut self.nodes[pid as usize];
             p.logical_size = p.logical_size.saturating_sub(logical_delta);
             p.allocated_size = p.allocated_size.saturating_sub(allocated_delta);
@@ -826,6 +815,24 @@ mod tests {
         let exts = tree.extension_stats(true);
         assert_eq!(exts.len(), 1);
         assert_eq!(exts[0].ext, ".so");
+    }
+
+    #[test]
+    fn a_deep_chain_has_its_full_path_and_soft_delete_reaches_the_root() {
+        let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+        let mut parent = tree.root;
+        for _ in 0..300 {
+            parent = tree.add_node(parent, "d", 0, 0, 0, NodeFlags::DIR);
+        }
+        let leaf = tree.add_node(parent, "f", 7, 4_096, 0, NodeFlags::empty());
+        tree.finalize_rollups();
+
+        let path = tree.full_path(leaf).unwrap();
+        assert_eq!(path.components().count(), 302);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, 7);
+        assert!(tree.remove_subtree_soft(leaf));
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, 0);
+        assert_eq!(tree.get(tree.root).unwrap().file_count, 0);
     }
 
     #[test]
