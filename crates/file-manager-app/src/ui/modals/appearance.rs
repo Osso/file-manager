@@ -289,17 +289,19 @@ fn render_theme_palette(
         )
 }
 
-/// The `(background, border)` of the dot beside a theme's name: its background and accent.
-/// System follows the desktop's light or dark, with the current accent.
+/// The `(background, border)` of the dot beside a theme's name: the theme's background, and
+/// its own accent (System: the current one).
 fn theme_swatch_colors(preset: ThemePreset, system_is_dark: bool, accent: u32) -> (u32, u32) {
-    match preset {
-        ThemePreset::FilesSystem if system_is_dark => (0x111111, accent),
-        ThemePreset::FilesSystem => (0xfafafa, accent),
-        ThemePreset::FilesDark => (0x111111, 0x50c0ff),
-        ThemePreset::FilesLight => (0xfafafa, 0x0070cb),
-        ThemePreset::ObsidianDark => (0x09090b, 0x34d399),
-        ThemePreset::PiDark => (pi_theme::colors::BACKGROUND, pi_theme::colors::PRIMARY),
-    }
+    let background =
+        crate::theme::resolve_palette(preset, AccentPreset::default(), system_is_dark).bg_base;
+    let border = match preset {
+        ThemePreset::FilesSystem => accent,
+        ThemePreset::FilesDark => 0x50c0ff,
+        ThemePreset::FilesLight => 0x0070cb,
+        ThemePreset::ObsidianDark => 0x34d399,
+        ThemePreset::PiDark => pi_theme::colors::PRIMARY,
+    };
+    (background, border)
 }
 
 fn render_accent_palette(
