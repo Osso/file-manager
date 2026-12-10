@@ -15,9 +15,9 @@ impl Workspace {
             .active_tab()
             .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| matches!(e.location, Location::Local(_) | Location::Archive { .. }))
-            .map(|e| (e.location.clone(), e.kind));
+            .map(|e| (e.location.clone(), e.kind, preview_stamp(e)));
 
-        let Some((location, kind)) = target else {
+        let Some((location, kind, stamp)) = target else {
             self.preview_location = None;
             self.preview_payload = PreviewPayload::Loading;
             self.pdf_page_cache.clear();
@@ -25,11 +25,14 @@ impl Workspace {
             return;
         };
 
+        // The same item, unchanged: a file edited in place (new time or size) loads again.
         if self.preview_location.as_ref() == Some(&location)
+            && self.preview_stamp == stamp
             && !matches!(self.preview_payload, PreviewPayload::Loading)
         {
             return;
         }
+        self.preview_stamp = stamp;
 
         self.preview_generation = self.preview_generation.wrapping_add(1);
         let generation = self.preview_generation;
@@ -401,4 +404,10 @@ impl Workspace {
             cx.notify();
         }
     }
+}
+
+/// When the item was last changed, and a file's size: a new value means the preview is stale.
+/// A folder's size is left out, as it arrives later from the size count.
+fn preview_stamp(entry: &FileEntry) -> (i64, Option<u64>) {
+    (entry.modified_secs, entry.size.filter(|_| !entry.is_dir()))
 }

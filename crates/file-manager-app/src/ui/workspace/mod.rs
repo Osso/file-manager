@@ -499,6 +499,8 @@ pub struct Workspace {
     folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
+    /// `preview_stamp` of the previewed item when its preview was loaded.
+    preview_stamp: (i64, Option<u64>),
     pub preview_payload: PreviewPayload,
     pub preview_generation: u64,
     pub pdf_zoom: f32,
@@ -615,6 +617,7 @@ impl Workspace {
             folder_size_cancels: HashMap::new(),
             quicklook_open: false,
             preview_location: None,
+            preview_stamp: (0, None),
             preview_payload: PreviewPayload::Loading,
             preview_generation: 0,
             pdf_zoom: 1.0,
