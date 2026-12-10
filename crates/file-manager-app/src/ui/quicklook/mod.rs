@@ -129,6 +129,8 @@ fn render_quicklook_header(
     let name: SharedString = entry.name.clone().into();
     let is_dir = entry.is_dir();
     let open_loc = entry.location.clone();
+    // A file inside an archive has no app to open it: Enter on it shows this preview.
+    let can_open = is_dir || open_loc.as_local_path().is_some();
     h_flex()
         .w_full()
         .h(px(42.))
@@ -174,16 +176,18 @@ fn render_quicklook_header(
                 .flex_shrink_0()
                 .items_center()
                 .gap_1p5()
-                .child(
-                    Button::new("ql-open")
-                        .with_size(Size::XSmall)
-                        .primary()
-                        .label("Open")
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.close_quicklook(cx);
-                            this.open_location_or_file(open_loc.clone(), is_dir, window, cx);
-                        })),
-                )
+                .when(can_open, |el| {
+                    el.child(
+                        Button::new("ql-open")
+                            .with_size(Size::XSmall)
+                            .primary()
+                            .label("Open")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.close_quicklook(cx);
+                                this.open_location_or_file(open_loc.clone(), is_dir, window, cx);
+                            })),
+                    )
+                })
                 .child(
                     Button::new("ql-close")
                         .with_size(Size::XSmall)

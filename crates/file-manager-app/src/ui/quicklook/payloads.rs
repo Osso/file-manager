@@ -63,8 +63,8 @@ pub(super) fn preview_badge(
                 lines,
                 truncated,
             } => format!(
-                "{language}  •  {} lines{}",
-                lines.len(),
+                "{language}  •  {}{}",
+                count_noun(lines.len(), "line"),
                 if *truncated { "+" } else { "" }
             )
             .into(),
