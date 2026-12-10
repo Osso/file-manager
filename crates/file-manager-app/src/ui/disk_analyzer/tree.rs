@@ -570,7 +570,7 @@ fn render_tree_name_cell(
                     .bg(soft_tint(p.status_error, 0.14))
                     .text_size(px(10.5))
                     .text_color(solid(p.status_error))
-                    .child("Denied"),
+                    .child("Not read"),
             )
         })
 }

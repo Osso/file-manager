@@ -255,7 +255,7 @@ pub fn all_palette_items(
         },
         PaletteItem {
             category: "Disk Analyzer",
-            title: "Disk Analyzer: Only Access-Denied Folders On / Off".into(),
+            title: "Disk Analyzer: Only Folders Not Read On / Off".into(),
             shortcut: None,
             icon: LucideIcon::ShieldAlert,
             cmd: PaletteCommand::DiskToggleDeniedOnly,

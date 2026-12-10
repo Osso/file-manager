@@ -43,18 +43,21 @@ where
         return (Vec::new(), true);
     }
 
+    // A folder removed since its parent was listed is simply gone; any other error leaves it
+    // shown, and counted, as not read.
     let entries = match std::fs::read_dir(dir_path) {
         Ok(rd) => rd,
-        Err(err) => {
-            let denied = err.kind() == std::io::ErrorKind::PermissionDenied;
-            if denied {
-                context.counters.denied.fetch_add(1, Ordering::Relaxed);
-            }
-            return (Vec::new(), denied);
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), false),
+        Err(_) => {
+            context.counters.denied.fetch_add(1, Ordering::Relaxed);
+            return (Vec::new(), true);
         }
     };
 
-    let (mut files, subdirs) = collect_directory_entries(entries, context);
+    let (mut files, subdirs, incomplete) = collect_directory_entries(entries, context);
+    if incomplete {
+        context.counters.denied.fetch_add(1, Ordering::Relaxed);
+    }
 
     context
         .counters
@@ -79,28 +82,40 @@ where
         .collect();
 
     files.extend(scanned);
-    (files, false)
+    (files, incomplete)
 }
 
 type PendingDirectory = (OsString, PathBuf, i64, NodeFlags);
 
+/// The files and the folders still to walk in one listing, and whether part of it could not
+/// be read (an entry or its metadata failed for another reason than being removed meanwhile).
 fn collect_directory_entries<F>(
     entries: std::fs::ReadDir,
     context: &WalkContext<'_, F>,
-) -> (Vec<TempNode>, Vec<PendingDirectory>) {
+) -> (Vec<TempNode>, Vec<PendingDirectory>, bool) {
     use std::time::UNIX_EPOCH;
 
     let mut files = Vec::new();
     let mut subdirs = Vec::new();
+    let mut incomplete = false;
 
-    for entry in entries.flatten() {
+    for entry in entries {
         if context.cancel.load(Ordering::Relaxed) {
             break;
         }
+        let Ok(entry) = entry else {
+            incomplete = true;
+            continue;
+        };
         let name = entry.file_name();
         let child_path = entry.path();
-        let Some(meta) = read_scannable_metadata(&child_path, context) else {
-            continue;
+        let meta = match read_scannable_metadata(&child_path, context) {
+            Ok(Some(meta)) => meta,
+            Ok(None) => continue,
+            Err(_) => {
+                incomplete = true;
+                continue;
+            }
         };
 
         let modified_ts = meta
@@ -144,24 +159,30 @@ fn collect_directory_entries<F>(
             });
         }
     }
-    (files, subdirs)
+    (files, subdirs, incomplete)
 }
 
+/// The metadata of an entry the scan counts; `None` for one it leaves out (pseudo folders,
+/// another filesystem, an entry removed since the listing).
 fn read_scannable_metadata<F>(
     path: &Path,
     context: &WalkContext<'_, F>,
-) -> Option<std::fs::Metadata> {
-    if is_linux_virtual_pseudo_dir(path) {
-        return None;
-    }
-    let metadata = std::fs::symlink_metadata(path).ok()?;
+) -> std::io::Result<Option<std::fs::Metadata>> {
     use std::os::unix::fs::MetadataExt;
+    if is_linux_virtual_pseudo_dir(path) {
+        return Ok(None);
+    }
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
     if let Some(root_dev) = context.stay_on_dev
         && metadata.dev() != root_dev
     {
-        return None;
+        return Ok(None);
     }
-    Some(metadata)
+    Ok(Some(metadata))
 }
 
 /// True for a further path to a hard-linked file whose size an earlier path already counted.

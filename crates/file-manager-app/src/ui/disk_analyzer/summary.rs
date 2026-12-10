@@ -91,7 +91,7 @@ pub(super) fn render_summary_footer(
                         this.toggle_disk_denied_only(cx);
                     }))
                     .child(Icon::new(LucideIcon::Lock).xsmall())
-                    .child(format!("{denied} access denied")),
+                    .child(format!("{denied} not read")),
             )
         })
         .into_any_element()

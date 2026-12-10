@@ -58,7 +58,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Command palette `Sort by …` | Sort the file list by Name, Date Modified, Type or Size (again: reverse) |
 | Command palette `Copy Path of Selection` / `Open Selected Folder in New Tab` / `Pin Selected Folder to Sidebar` | The right-click entries, for the selection |
 | Command palette `Transfers: …` | Pause / resume all, cancel all, clear finished transfers |
-| Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, access-denied folders only, clear filters |
+| Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, folders not read only, clear filters |
 | Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Backspace` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move / expand or collapse a folder / open (Extensions: filter) / zoom the treemap out / switch tab / filter |
 
 Other workspace shortcuts:

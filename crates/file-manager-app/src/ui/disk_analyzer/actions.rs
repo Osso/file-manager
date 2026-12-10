@@ -94,7 +94,7 @@ fn render_ext_filter_chip(ext: &str, p: Palette, cx: &mut Context<Workspace>) ->
         .child(Icon::new(LucideIcon::X).xsmall())
 }
 
-/// "Denied (N)" toggle that shows only entries the scan could not read.
+/// "Not read (N)" toggle that shows only entries the scan could not read.
 fn render_denied_toggle(
     denied_only: bool,
     denied_count: u64,
@@ -132,7 +132,7 @@ fn render_denied_toggle(
             this.toggle_disk_denied_only(cx);
         }))
         .child(Icon::new(LucideIcon::Lock).xsmall())
-        .child(format!("Denied ({denied_count})"))
+        .child(format!("Not read ({denied_count})"))
 }
 
 fn render_filter_input(
