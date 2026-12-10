@@ -95,23 +95,7 @@ pub fn preview_bulk_rename(
     sources: &[PathBuf],
     spec: &BulkRenameSpec,
 ) -> Result<Vec<BulkRenamePreviewRow>, String> {
-    // Plain text is matched as an escaped regex, so "ignore case" folds every letter (É, é).
-    let compiled_find = if spec.find.is_empty() {
-        None
-    } else {
-        let pattern = if spec.use_regex {
-            spec.find.clone()
-        } else {
-            regex::escape(&spec.find)
-        };
-        Some(
-            RegexBuilder::new(&pattern)
-                .case_insensitive(!spec.case_sensitive)
-                .build()
-                .map_err(|e| format!("Invalid regular expression: {e}"))?,
-        )
-    };
-
+    let compiled_find = compile_find(spec)?;
     let source_set: HashSet<&PathBuf> = sources.iter().collect();
 
     let mut rows = Vec::with_capacity(sources.len());
@@ -122,56 +106,12 @@ pub fn preview_bulk_rename(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let is_dir = src.is_dir();
-        let (_, orig_ext) = split_name_ext(&old_name, is_dir);
         let counter_val = spec
             .counter_start
             .saturating_add(idx.saturating_mul(spec.counter_step.max(1)));
-        let date_str = file_modified_date_ymd(src);
-
-        // Step 1: Find & Replace on full filename or stem
-        let mut working_name = match &compiled_find {
-            None => old_name.clone(),
-            Some(re) if spec.use_regex => re
-                .replace_all(&old_name, spec.replace.as_str())
-                .into_owned(),
-            Some(re) => re
-                .replace_all(&old_name, regex::NoExpand(&spec.replace))
-                .into_owned(),
-        };
-
-        // Step 2: Optional template expansion (`{name}`, `{ext}`, `{n}`, `{n:03}`, `{date}`)
-        let (mut stem, mut ext) = split_name_ext(&working_name, is_dir);
-        if !spec.template.trim().is_empty() {
-            let expanded = expand_template(&spec.template, &stem, &ext, counter_val, &date_str);
-            if spec.template.to_ascii_lowercase().contains("{ext}") || is_dir {
-                working_name = expanded;
-                let (s, e) = split_name_ext(&working_name, is_dir);
-                stem = s;
-                ext = e;
-            } else {
-                stem = expanded;
-            }
-        }
-
-        // Step 3: Casing on stem
-        stem = apply_casing(&stem, spec.casing);
-
-        // Step 4: Optional extension override (for files)
-        let ext_override = spec.extension_override.trim().trim_start_matches('.');
-        if !is_dir && !ext_override.is_empty() {
-            ext = ext_override.to_string();
-        } else if !is_dir && spec.template.trim().is_empty() && spec.find.is_empty() {
-            ext = orig_ext;
-        }
-
-        let raw_name = if !is_dir && !ext.is_empty() {
-            format!("{stem}.{ext}")
-        } else {
-            stem
-        };
+        let raw_name = renamed_name(src, &old_name, spec, compiled_find.as_ref(), counter_val);
         // The same rule as a single rename: surrounding spaces go.
-        let (new_name, mut conflict) = match validate_entry_name(&raw_name) {
+        let (new_name, invalid) = match validate_entry_name(&raw_name) {
             Ok(name) => (name.to_string(), None),
             Err(err) => (raw_name, Some(err)),
         };
@@ -180,21 +120,7 @@ pub fn preview_bulk_rename(
         let destination = parent.join(&new_name);
         let changed = new_name != old_name;
         *target_counts.entry(destination.clone()).or_insert(0) += 1;
-
-        // The rules see U+FFFD for bytes a name has that are not UTF-8; writing that back
-        // would replace those bytes.
-        if conflict.is_none() && changed && src.file_name().is_some_and(|n| n.to_str().is_none()) {
-            conflict = Some("Name is not valid UTF-8; rename it on its own".to_string());
-        }
-        // An existing target is only a collision when it is not itself renamed in this batch.
-        if conflict.is_none()
-            && changed
-            && destination.symlink_metadata().is_ok()
-            && !source_set.contains(&destination)
-            && !is_same_file(src, &destination)
-        {
-            conflict = Some("Target already exists on disk".to_string());
-        }
+        let conflict = invalid.or_else(|| rename_conflict(src, &destination, changed, &source_set));
 
         rows.push(BulkRenamePreviewRow {
             source: src.clone(),
@@ -214,6 +140,101 @@ pub fn preview_bulk_rename(
     }
 
     Ok(rows)
+}
+
+/// The Find pattern as a regex; plain text is matched as an escaped regex, so "ignore case"
+/// folds every letter (É, é). `None` when Find is empty.
+fn compile_find(spec: &BulkRenameSpec) -> Result<Option<regex::Regex>, String> {
+    if spec.find.is_empty() {
+        return Ok(None);
+    }
+    let pattern = if spec.use_regex {
+        spec.find.clone()
+    } else {
+        regex::escape(&spec.find)
+    };
+    RegexBuilder::new(&pattern)
+        .case_insensitive(!spec.case_sensitive)
+        .build()
+        .map(Some)
+        .map_err(|e| format!("Invalid regular expression: {e}"))
+}
+
+/// The new name of `src` (now `old_name`) by the rules in order: find and replace, template,
+/// casing, extension.
+fn renamed_name(
+    src: &Path,
+    old_name: &str,
+    spec: &BulkRenameSpec,
+    compiled_find: Option<&regex::Regex>,
+    counter_val: usize,
+) -> String {
+    let is_dir = src.is_dir();
+    let (_, orig_ext) = split_name_ext(old_name, is_dir);
+    let date_str = file_modified_date_ymd(src);
+
+    // Step 1: Find & Replace on full filename or stem
+    let mut working_name = match compiled_find {
+        None => old_name.to_string(),
+        Some(re) if spec.use_regex => re.replace_all(old_name, spec.replace.as_str()).into_owned(),
+        Some(re) => re
+            .replace_all(old_name, regex::NoExpand(&spec.replace))
+            .into_owned(),
+    };
+
+    // Step 2: Optional template expansion (`{name}`, `{ext}`, `{n}`, `{n:03}`, `{date}`)
+    let (mut stem, mut ext) = split_name_ext(&working_name, is_dir);
+    if !spec.template.trim().is_empty() {
+        let expanded = expand_template(&spec.template, &stem, &ext, counter_val, &date_str);
+        if spec.template.to_ascii_lowercase().contains("{ext}") || is_dir {
+            working_name = expanded;
+            let (s, e) = split_name_ext(&working_name, is_dir);
+            stem = s;
+            ext = e;
+        } else {
+            stem = expanded;
+        }
+    }
+
+    // Step 3: Casing on stem
+    stem = apply_casing(&stem, spec.casing);
+
+    // Step 4: Optional extension override (for files)
+    let ext_override = spec.extension_override.trim().trim_start_matches('.');
+    if !is_dir && !ext_override.is_empty() {
+        ext = ext_override.to_string();
+    } else if !is_dir && spec.template.trim().is_empty() && spec.find.is_empty() {
+        ext = orig_ext;
+    }
+
+    if !is_dir && !ext.is_empty() {
+        format!("{stem}.{ext}")
+    } else {
+        stem
+    }
+}
+
+/// Why `src` cannot be renamed to `destination` (a valid name), if it cannot.
+fn rename_conflict(
+    src: &Path,
+    destination: &Path,
+    changed: bool,
+    source_set: &HashSet<&PathBuf>,
+) -> Option<String> {
+    // The rules see U+FFFD for bytes a name has that are not UTF-8; writing that back
+    // would replace those bytes.
+    if changed && src.file_name().is_some_and(|n| n.to_str().is_none()) {
+        return Some("Name is not valid UTF-8; rename it on its own".to_string());
+    }
+    // An existing target is only a collision when it is not itself renamed in this batch.
+    if changed
+        && destination.symlink_metadata().is_ok()
+        && !source_set.contains(&destination.to_path_buf())
+        && !is_same_file(src, destination)
+    {
+        return Some("Target already exists on disk".to_string());
+    }
+    None
 }
 
 /// Executes a conflict-free Bulk Rename batch atomically using a two-phase temporary staging
