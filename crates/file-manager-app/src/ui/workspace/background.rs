@@ -42,15 +42,7 @@ impl Workspace {
                 cx.notify();
             }
             BgEvent::VolumesListed(volumes, locked_luks) => {
-                // A list that could not be read keeps the one before, and says why.
-                for err in [volumes.as_ref().err(), locked_luks.as_ref().err()]
-                    .into_iter()
-                    .flatten()
-                {
-                    self.show_toast(err.clone(), ToastKind::Error, cx);
-                }
-                self.set_volumes(volumes.ok(), locked_luks.ok());
-                cx.notify();
+                self.apply_volumes_listed(volumes, locked_luks, cx)
             }
             BgEvent::OpenWithAppsLoaded { path, apps } => {
                 self.active_modal = Some(ActiveModal::OpenWithPicker {
@@ -65,21 +57,7 @@ impl Workspace {
                 self.apply_luks_unlock_result(result, window, cx)
             }
             BgEvent::TrashLoaded { generation, result } => {
-                if generation != self.trash_generation {
-                    return;
-                }
-                self.trash_loading = false;
-                match result {
-                    Ok(items) => {
-                        self.trash_cursor = self.trash_cursor.min(items.len().saturating_sub(1));
-                        self.trash_items = items;
-                        self.trash_error = None;
-                    }
-                    Err(err) => {
-                        self.trash_error = Some(err);
-                    }
-                }
-                cx.notify();
+                self.apply_trash_loaded(generation, result, cx)
             }
             BgEvent::TrashEmptyProgress(progress) => {
                 self.trash_emptying = Some(progress);
@@ -87,44 +65,19 @@ impl Workspace {
             }
             BgEvent::TrashActionDone { result } => {
                 self.trash_emptying = None;
-                match result {
-                    Ok(msg) => self.show_toast(msg, ToastKind::Info, cx),
-                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
-                }
+                self.show_result_toast(result, ToastKind::Info, cx);
                 self.refresh_trash_items(cx);
             }
             BgEvent::ThumbnailReady {
                 generation,
                 key,
                 image,
-            } => {
-                if key.icon_fallback && generation != self.system_icon_generation {
-                    if let Some(stale) = image {
-                        let _ = window.drop_image(stale);
-                    }
-                    return;
-                }
-                for released in self.thumbnails.insert(key, image) {
-                    let _ = window.drop_image(released);
-                }
-                cx.notify();
-            }
+            } => self.apply_thumbnail(generation, key, image, window, cx),
             BgEvent::SystemIconReady {
                 generation,
                 key,
                 image,
-            } => {
-                if generation != self.system_icon_generation {
-                    if let Some(stale) = image {
-                        let _ = window.drop_image(stale);
-                    }
-                    return;
-                }
-                if let Some(evicted) = self.system_icons.insert(key, image) {
-                    let _ = window.drop_image(evicted);
-                }
-                cx.notify();
-            }
+            } => self.apply_system_icon(generation, key, image, window, cx),
             BgEvent::PreviewReady {
                 generation,
                 location,
@@ -159,10 +112,7 @@ impl Workspace {
                     self.undo_history.push(undo);
                 }
                 self.refresh_pane(cx);
-                match result {
-                    Ok(msg) => self.show_toast(msg, ToastKind::Success, cx),
-                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
-                }
+                self.show_result_toast(result, ToastKind::Success, cx);
             }
             BgEvent::FolderSizesReady {
                 tab_id,
@@ -178,13 +128,9 @@ impl Workspace {
             }
             BgEvent::DiskPickedFolder { generation, res } => match res {
                 Ok(Some(_)) if generation != self.disk_analyzer.scan_generation => {}
-                Ok(Some(folder)) => {
-                    self.start_disk_scan(DiskScanTarget::Folder(folder), cx);
-                }
+                Ok(Some(folder)) => self.start_disk_scan(DiskScanTarget::Folder(folder), cx),
                 Ok(None) => {}
-                Err(err) => {
-                    self.show_toast(err, ToastKind::Error, cx);
-                }
+                Err(err) => self.show_toast(err, ToastKind::Error, cx),
             },
             BgEvent::DiskTrashFinished {
                 tree_version,
@@ -202,6 +148,99 @@ impl Workspace {
                 cx,
             ),
         }
+    }
+
+    /// `result`'s message as a toast of `ok_kind`, or its error as an error toast.
+    fn show_result_toast(
+        &mut self,
+        result: Result<String, String>,
+        ok_kind: ToastKind,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(msg) => self.show_toast(msg, ok_kind, cx),
+            Err(err) => self.show_toast(err, ToastKind::Error, cx),
+        }
+    }
+
+    /// A list that could not be read keeps the one before, and says why.
+    fn apply_volumes_listed(
+        &mut self,
+        volumes: Result<Vec<VolumeInfo>, String>,
+        locked_luks: Result<Vec<LockedLuksVolume>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        for err in [volumes.as_ref().err(), locked_luks.as_ref().err()]
+            .into_iter()
+            .flatten()
+        {
+            self.show_toast(err.clone(), ToastKind::Error, cx);
+        }
+        self.set_volumes(volumes.ok(), locked_luks.ok());
+        cx.notify();
+    }
+
+    fn apply_trash_loaded(
+        &mut self,
+        generation: u64,
+        result: Result<Vec<TrashEntry>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if generation != self.trash_generation {
+            return;
+        }
+        self.trash_loading = false;
+        match result {
+            Ok(items) => {
+                self.trash_cursor = self.trash_cursor.min(items.len().saturating_sub(1));
+                self.trash_items = items;
+                self.trash_error = None;
+            }
+            Err(err) => self.trash_error = Some(err),
+        }
+        cx.notify();
+    }
+
+    /// Caches a thumbnail; a themed icon from an older icon theme is released instead.
+    fn apply_thumbnail(
+        &mut self,
+        generation: u64,
+        key: ThumbnailKey,
+        image: Option<Arc<RenderImage>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if key.icon_fallback && generation != self.system_icon_generation {
+            if let Some(stale) = image {
+                let _ = window.drop_image(stale);
+            }
+            return;
+        }
+        for released in self.thumbnails.insert(key, image) {
+            let _ = window.drop_image(released);
+        }
+        cx.notify();
+    }
+
+    /// Caches a themed icon; one from an older icon theme is released instead.
+    fn apply_system_icon(
+        &mut self,
+        generation: u64,
+        key: SystemIconKey,
+        image: Option<Arc<RenderImage>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if generation != self.system_icon_generation {
+            if let Some(stale) = image {
+                let _ = window.drop_image(stale);
+            }
+            return;
+        }
+        if let Some(evicted) = self.system_icons.insert(key, image) {
+            let _ = window.drop_image(evicted);
+        }
+        cx.notify();
     }
 
     fn apply_directory_loaded(
