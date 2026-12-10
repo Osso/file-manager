@@ -661,6 +661,61 @@ impl Playback {
     }
 }
 
+/// Applies the commands that arrive within `timeout`. `Ok(None)`: playback ends (a Stop, or
+/// the handle is gone); `Ok(Some(seek))`: `seek` when a jump needs its frame shown.
+fn receive_commands(
+    pb: &mut Playback,
+    cmd_rx: &mpsc::Receiver<VideoCommand>,
+    timeout: Duration,
+    on_notify: &impl Fn(VideoNotify),
+) -> Result<Option<bool>, String> {
+    let cmd = match cmd_rx.recv_timeout(timeout) {
+        Ok(cmd) => cmd,
+        Err(mpsc::RecvTimeoutError::Timeout) => return Ok(Some(false)),
+        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+    };
+    let mut needs_seek_frame = false;
+    let cmds = std::iter::once(cmd).chain(cmd_rx.try_iter());
+    if !pb.apply_all(cmds, &mut needs_seek_frame)? {
+        return Ok(None);
+    }
+    on_notify(VideoNotify::StatusChanged(pb.status()));
+    Ok(Some(needs_seek_frame))
+}
+
+/// Restarts the sound when its restart is due, and reports a sound that failed.
+fn tend_audio(pb: &mut Playback, on_notify: &impl Fn(VideoNotify)) {
+    if pb
+        .audio_restart_due
+        .is_some_and(|due| Instant::now() >= due)
+    {
+        pb.restart_audio();
+    }
+    if let Some(err) = pb.take_audio_failure() {
+        on_notify(VideoNotify::AudioError(err));
+    }
+}
+
+/// Shows the next streamed frame and schedules the one after; at the end of the stream,
+/// loops or stops (reporting the stop).
+fn show_next_frame(
+    pb: &mut Playback,
+    frame_bytes: usize,
+    push_frame: &impl Fn(VideoFrameSnapshot),
+    on_notify: &impl Fn(VideoNotify),
+) -> Result<(), String> {
+    if let Some(bgra) = pb.read_next_frame(frame_bytes) {
+        push_frame(pb.snapshot(bgra));
+        pb.next_frame_due = Instant::now() + Duration::from_secs_f64(1.0 / PLAYBACK_FPS);
+        return Ok(());
+    }
+    pb.finish_stream()?;
+    if !pb.playing {
+        on_notify(VideoNotify::StatusChanged(pb.status()));
+    }
+    Ok(())
+}
+
 fn run_video_loop(
     path: PathBuf,
     options: VideoStartOptions,
@@ -690,44 +745,18 @@ fn run_video_loop(
     }
     on_notify(VideoNotify::Ready);
 
-    let frame_interval = Duration::from_secs_f64(1.0 / PLAYBACK_FPS);
     while !stopped.load(Ordering::Acquire) {
         let timeout = Duration::from_millis(if pb.playing { 10 } else { 40 });
-        let mut needs_seek_frame = false;
-        match cmd_rx.recv_timeout(timeout) {
-            Ok(cmd) => {
-                let cmds = std::iter::once(cmd).chain(cmd_rx.try_iter());
-                if !pb.apply_all(cmds, &mut needs_seek_frame)? {
-                    return Ok(());
-                }
-                on_notify(VideoNotify::StatusChanged(pb.status()));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        }
+        let Some(needs_seek_frame) = receive_commands(&mut pb, &cmd_rx, timeout, on_notify)? else {
+            break;
+        };
 
         if needs_seek_frame && let Ok(bgra) = pb.decode_frame_at_position() {
             push_frame(pb.snapshot(bgra));
         }
-        if pb
-            .audio_restart_due
-            .is_some_and(|due| Instant::now() >= due)
-        {
-            pb.restart_audio();
-        }
-        if let Some(err) = pb.take_audio_failure() {
-            on_notify(VideoNotify::AudioError(err));
-        }
+        tend_audio(&mut pb, on_notify);
         if pb.playing && Instant::now() >= pb.next_frame_due {
-            if let Some(bgra) = pb.read_next_frame(frame_bytes) {
-                push_frame(pb.snapshot(bgra));
-                pb.next_frame_due = Instant::now() + frame_interval;
-            } else {
-                pb.finish_stream()?;
-                if !pb.playing {
-                    on_notify(VideoNotify::StatusChanged(pb.status()));
-                }
-            }
+            show_next_frame(&mut pb, frame_bytes, &push_frame, on_notify)?;
         }
     }
 
