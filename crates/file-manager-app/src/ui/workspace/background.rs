@@ -19,6 +19,9 @@ impl Workspace {
             } => {
                 self.apply_column_result(tab_id, pane_id, column, generation, content, cx);
             }
+            BgEvent::ColumnFolderChanged { tab_id, column } => {
+                self.reload_column(tab_id, column);
+            }
             BgEvent::DirectoryLoaded {
                 tab_id,
                 generation,

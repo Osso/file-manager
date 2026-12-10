@@ -39,6 +39,8 @@ struct ColumnSlot {
     key: Option<(u64, Request)>,
     generation: u64,
     content: Option<ColumnContent>,
+    /// Follows the listed folder, so a change there shows without a reload of the pane.
+    watcher: Option<DirectoryWatcher>,
 }
 
 impl ColumnSlot {
@@ -54,9 +56,17 @@ impl ColumnSlot {
         self.generation = self.generation.wrapping_add(1);
         self.key = key;
         self.content = None;
+        self.watcher = None;
         self.key
             .as_ref()
             .map(|(_, request)| (self.generation, request.clone()))
+    }
+
+    /// The same request again, under a new generation; the old content shows until it lands.
+    fn reload(&mut self) -> Option<(u64, Request)> {
+        let (_, request) = self.key.as_ref()?;
+        self.generation = self.generation.wrapping_add(1);
+        Some((self.generation, request.clone()))
     }
 
     fn accept(&mut self, generation: u64, content: ColumnContent) -> bool {
@@ -183,6 +193,33 @@ impl Workspace {
             })
             .collect();
         for (column, generation, request) in jobs {
+            if let Request::Directory { path, .. } = &request {
+                self.watch_column_folder(tab_id, column, path.clone());
+            }
+            self.spawn_column_load(tab_id, pane_id, column, generation, request);
+        }
+    }
+
+    fn watch_column_folder(&mut self, tab_id: Uuid, column: ColumnSide, path: PathBuf) {
+        let tx = self.bg_tx.clone();
+        let watcher = DirectoryWatcher::start(path, move |_| {
+            let _ = tx.unbounded_send(BgEvent::ColumnFolderChanged { tab_id, column });
+        });
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
+            return;
+        };
+        match watcher {
+            Ok(watcher) => tab.ui.columns.slot_mut(column).watcher = Some(watcher),
+            Err(err) => eprintln!("{err}"),
+        }
+    }
+
+    pub(super) fn reload_column(&mut self, tab_id: Uuid, column: ColumnSide) {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
+            return;
+        };
+        let pane_id = tab.model.pane.id;
+        if let Some((generation, request)) = tab.ui.columns.slot_mut(column).reload() {
             self.spawn_column_load(tab_id, pane_id, column, generation, request);
         }
     }

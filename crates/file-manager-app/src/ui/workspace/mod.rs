@@ -211,6 +211,11 @@ enum BgEvent {
         generation: u64,
         content: columns::ColumnContent,
     },
+    /// The folder a side column lists changed on disk.
+    ColumnFolderChanged {
+        tab_id: Uuid,
+        column: columns::ColumnSide,
+    },
     StartupFastDataReady {
         known_folders: Vec<KnownFolder>,
         gtk_bookmarks: Vec<(String, PathBuf)>,
