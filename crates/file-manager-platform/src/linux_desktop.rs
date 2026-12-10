@@ -377,6 +377,17 @@ fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Op
     None
 }
 
+/// The PNG for `icon_name` in `theme` or the themes it inherits, each looked up under every
+/// icon root in turn.
+fn find_themed_icon(theme: &str, icon_name: &str, size_px: i32) -> Option<PathBuf> {
+    let roots = linux_icon_search_roots();
+    collect_theme_chain(theme, &roots)
+        .iter()
+        .flat_map(|theme| roots.iter().map(move |root| root.join(theme)))
+        .filter(|theme_dir| theme_dir.is_dir())
+        .find_map(|theme_dir| find_icon_png_in_theme(&theme_dir, icon_name, size_px))
+}
+
 fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
     let configured = active_theme_lock()
         .lock()
@@ -395,28 +406,10 @@ fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
         return hit.clone();
     }
 
-    let roots = linux_icon_search_roots();
-    let themes = collect_theme_chain(&effective_theme, &roots);
-    let mut found = None;
-
-    'outer: for theme in &themes {
-        for root in &roots {
-            let theme_dir = root.join(theme);
-            if theme_dir.is_dir()
-                && let Some(hit) = find_icon_png_in_theme(&theme_dir, icon_name, size_px)
-            {
-                found = Some(hit);
-                break 'outer;
-            }
-        }
-    }
-
-    if found.is_none() {
+    let found = find_themed_icon(&effective_theme, icon_name, size_px).or_else(|| {
         let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.png"));
-        if pixmap.is_file() {
-            found = Some(pixmap);
-        }
-    }
+        pixmap.is_file().then_some(pixmap)
+    });
 
     if let Ok(mut cache) = path_cache_lock().lock() {
         if cache.len() > 1024 {
