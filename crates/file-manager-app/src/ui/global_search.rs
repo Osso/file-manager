@@ -461,16 +461,7 @@ fn render_search_result_row(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                if let Some(gs) = this.global_search.as_mut() {
-                    gs.selected_idx = idx;
-                }
-                // Through the highlight, so a row of the query before is not opened while
-                // the new search runs (as with Enter).
-                if ev.click_count >= 2 && !ev.modifiers.shift && !ev.modifiers.control {
-                    this.open_global_search_selected(window, cx);
-                } else {
-                    cx.notify();
-                }
+                this.click_global_search_row(idx, ev, window, cx);
             }),
         )
         .child(row_icon)

@@ -226,6 +226,26 @@ impl Workspace {
         }
     }
 
+    /// A click highlights hit `idx`; a plain double-click opens it.
+    pub fn click_global_search_row(
+        &mut self,
+        idx: usize,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(gs) = self.global_search.as_mut() {
+            gs.selected_idx = idx;
+        }
+        // Through the highlight, so a row of the query before is not opened while
+        // the new search runs (as with Enter).
+        if ev.click_count >= 2 && !ev.modifiers.shift && !ev.modifiers.control {
+            self.open_global_search_selected(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     pub fn open_global_search_in_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let req = self.global_search.as_ref().and_then(|gs| {
             let q = gs.query_text.trim();
