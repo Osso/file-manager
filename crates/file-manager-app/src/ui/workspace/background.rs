@@ -338,17 +338,7 @@ impl Workspace {
                     unlock_archive = Some(archive_path.clone());
                 }
             }
-            if let PreviewPayload::Pdf {
-                ref image,
-                page_index,
-                page_width,
-                page_height,
-                ..
-            } = payload
-            {
-                self.pdf_page_cache
-                    .insert(page_index, (image.clone(), page_width, page_height));
-            }
+            self.cache_pdf_page(&payload);
             self.preview_location = Some(location);
             self.replace_preview_payload(payload);
             if let Some(archive_path) = unlock_archive {
@@ -377,51 +367,58 @@ impl Workspace {
             return;
         }
         match result {
-            Ok(PreviewPayload::Pdf {
-                image,
-                page_index: rendered_idx,
-                page_count,
-                page_width,
-                page_height,
-                ..
-            }) => {
-                if self.pdf_page_cache.len() >= 16 {
-                    self.clear_pdf_page_cache();
-                }
-                self.pdf_page_cache
-                    .insert(rendered_idx, (image.clone(), page_width, page_height));
-                // A slow page that lands after a later page turn is only cached.
-                let requested = match &self.preview_payload {
-                    PreviewPayload::Pdf { loading_page, .. } => *loading_page,
-                    _ => None,
-                };
-                if requested != Some(rendered_idx) {
-                    cx.notify();
-                    return;
-                }
-                self.replace_preview_payload(PreviewPayload::Pdf {
-                    image,
+            Ok(mut page) => {
+                self.cache_pdf_page(&page);
+                let PreviewPayload::Pdf {
                     page_index: rendered_idx,
-                    page_count,
-                    page_width,
-                    page_height,
-                    loading_page: None,
-                });
-            }
-            Ok(_) => {}
-            Err(err) => {
-                if let PreviewPayload::Pdf {
                     ref mut loading_page,
                     ..
-                } = self.preview_payload
-                    && *loading_page == Some(page_index)
-                {
+                } = page
+                else {
+                    return cx.notify();
+                };
+                // A slow page that lands after a later page turn is only cached.
+                if self.loading_pdf_page().and_then(|loading| *loading) == Some(rendered_idx) {
                     *loading_page = None;
+                    self.replace_preview_payload(page);
+                }
+            }
+            Err(err) => {
+                if let Some(loading) = self.loading_pdf_page()
+                    && *loading == Some(page_index)
+                {
+                    *loading = None;
                 }
                 self.show_toast(err, ToastKind::Error, cx);
             }
         }
         cx.notify();
+    }
+
+    /// Keeps a rendered PDF page for turning back to it; at 16 pages the cache starts over.
+    fn cache_pdf_page(&mut self, payload: &PreviewPayload) {
+        if let PreviewPayload::Pdf {
+            image,
+            page_index,
+            page_width,
+            page_height,
+            ..
+        } = payload
+        {
+            if self.pdf_page_cache.len() >= 16 {
+                self.clear_pdf_page_cache();
+            }
+            self.pdf_page_cache
+                .insert(*page_index, (image.clone(), *page_width, *page_height));
+        }
+    }
+
+    /// The page the shown PDF waits for (`None`: none), when a PDF is shown.
+    fn loading_pdf_page(&mut self) -> Option<&mut Option<u32>> {
+        match &mut self.preview_payload {
+            PreviewPayload::Pdf { loading_page, .. } => Some(loading_page),
+            _ => None,
+        }
     }
 
     fn apply_video_notification(
