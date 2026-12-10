@@ -602,10 +602,15 @@ impl Workspace {
         for dir in &dirs_to_refresh {
             self.refresh_panes_showing(dir, cx);
         }
-        // One toast shows at a time: a failure first, else what was left out (both kinds).
+        // One toast shows at a time: a failure also names what was left out before it.
         let left_out_note = left_out_messages(left_out).join(". ");
         if let TransferStatus::Failed(err) = status {
-            self.show_toast(err, ToastKind::Error, cx);
+            let message = if left_out_note.is_empty() {
+                err
+            } else {
+                format!("{err}. {left_out_note}")
+            };
+            self.show_toast(message, ToastKind::Error, cx);
         } else if !left_out_note.is_empty() {
             self.show_toast(left_out_note, ToastKind::Info, cx);
         }

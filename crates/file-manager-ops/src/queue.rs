@@ -389,14 +389,25 @@ fn run_transfer_worker(
 
 /// `sources` without repeats and without any path inside another source (a search listing can
 /// hold a folder and a file in it): the folder already brings the file along, and moving the
-/// folder first would leave the file's own source missing.
+/// folder first would leave the file's own source missing. Paths are compared with their
+/// folders' links resolved, so `/link/proj/a` is inside `/real/proj` when `link` leads to
+/// `real`; the item itself is not resolved, as a link is transferred as a link.
 fn without_nested_sources(sources: Vec<PathBuf>) -> Vec<PathBuf> {
-    let all: std::collections::HashSet<PathBuf> = sources.iter().cloned().collect();
+    let resolved = |src: &PathBuf| match (src.parent(), src.file_name()) {
+        (Some(parent), Some(name)) => fs::canonicalize(parent)
+            .map(|parent| parent.join(name))
+            .unwrap_or_else(|_| src.clone()),
+        _ => src.clone(),
+    };
+    let keys: Vec<PathBuf> = sources.iter().map(resolved).collect();
+    let all: std::collections::HashSet<&Path> = keys.iter().map(PathBuf::as_path).collect();
     let mut seen = std::collections::HashSet::new();
     sources
         .into_iter()
-        .filter(|src| !src.ancestors().skip(1).any(|dir| all.contains(dir)))
-        .filter(|src| seen.insert(src.clone()))
+        .zip(&keys)
+        .filter(|(_, key)| !key.ancestors().skip(1).any(|dir| all.contains(dir)))
+        .filter(|(_, key)| seen.insert(*key))
+        .map(|(src, _)| src)
         .collect()
 }
 
@@ -1155,6 +1166,35 @@ mod tests {
         );
         assert!(matches!(undone, Some(Ok(_))), "{undo:?}");
         assert_eq!(after_undo, (Some(b"d".to_vec()), Some(b"f".to_vec())));
+    }
+
+    /// A file selected through a linked folder (`alias/proj/f.txt`, `alias` leading to `real`)
+    /// is inside the selected `real/proj`: copied once, with its folder.
+    #[test]
+    fn a_source_inside_another_source_through_a_link_is_copied_once() {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_queue_alias_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("real/proj")).unwrap();
+        fs::create_dir_all(root.join("dst")).unwrap();
+        fs::write(root.join("real/proj/f.txt"), b"f").unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
+
+        let sources = vec![root.join("real/proj"), root.join("alias/proj/f.txt")];
+        let (snapshot, undo) = run_to_finish(TransferKind::Copy, sources, root.join("dst"));
+        let mut names: Vec<String> = fs::read_dir(root.join("dst"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(snapshot.status, TransferStatus::Completed);
+        assert_eq!(names, ["proj"]);
+        assert!(
+            matches!(&undo, Some(UndoAction::Copy { created }) if created.len() == 1),
+            "{undo:?}"
+        );
     }
 
     #[test]
