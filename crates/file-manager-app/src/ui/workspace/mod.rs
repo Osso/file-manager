@@ -1,5 +1,6 @@
 //! Workspace state, construction, and shared UI types.
 
+mod address_bar;
 mod archives;
 mod background;
 mod bulk_rename;
@@ -14,6 +15,7 @@ mod file_picker;
 mod keyboard;
 mod layout;
 mod lifecycle;
+mod marquee;
 mod navigation;
 use navigation::{launch_target, parent_selecting};
 mod notifications;

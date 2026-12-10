@@ -1,10 +1,10 @@
 //! Workspace regression tests.
 
 use super::file_operations::group_paths_into_new_folder;
+use super::marquee::{MarqueeRect, compute_marquee_hits};
 use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
-use super::selection::{MarqueeRect, compute_marquee_hits};
 use super::transfers::path_lines;
 use super::transfers::{filter_effective_transfer_sources, split_by_drop_kind};
 use super::*;
