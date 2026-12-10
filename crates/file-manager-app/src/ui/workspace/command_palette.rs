@@ -1,7 +1,7 @@
 //! Command palette state and execution.
 
 use super::*;
-use crate::ui::command_palette::PaletteCommand;
+use crate::ui::command_palette::{PaletteCommand, PaletteItem};
 
 impl Workspace {
     pub fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -59,14 +59,13 @@ impl Workspace {
     }
 
     pub fn move_command_palette_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let Some(cp) = self.command_palette.as_mut() else {
+        let Some(query) = self.command_palette.as_ref().map(|cp| cp.query.clone()) else {
             return;
         };
-        let total =
-            filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes).len();
-        if total == 0 {
+        let total = self.palette_items(&query).len();
+        let Some(cp) = self.command_palette.as_mut().filter(|_| total > 0) else {
             return;
-        }
+        };
         let next = cp
             .selected_idx
             .saturating_add_signed(delta)
@@ -78,10 +77,16 @@ impl Workspace {
         }
     }
 
+    /// The palette entries matching `query`, the sidebar rows included.
+    pub(crate) fn palette_items(&self, query: &str) -> Vec<PaletteItem> {
+        let places = self.sidebar_places();
+        filtered_palette_items(query, &self.volumes, &self.locked_luks_volumes, &places)
+    }
+
     /// The highlighted command; `None` when the palette is closed or nothing matches.
     fn selected_palette_command(&self) -> Option<PaletteCommand> {
         let cp = self.command_palette.as_ref()?;
-        let items = filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes);
+        let items = self.palette_items(&cp.query);
         let idx = cp.selected_idx.min(items.len().saturating_sub(1));
         items.into_iter().nth(idx).map(|i| i.cmd)
     }
@@ -101,8 +106,11 @@ impl Workspace {
         if let Some(locked_luks) = locked_luks {
             self.locked_luks_volumes = locked_luks;
         }
+        let Some(query) = self.command_palette.as_ref().map(|cp| cp.query.clone()) else {
+            return;
+        };
+        let items = self.palette_items(&query);
         if let Some(cp) = self.command_palette.as_mut() {
-            let items = filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes);
             cp.selected_idx = items
                 .iter()
                 .position(|i| Some(&i.cmd) == highlighted.as_ref())

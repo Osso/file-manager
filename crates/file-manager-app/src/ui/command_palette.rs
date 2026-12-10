@@ -49,6 +49,8 @@ pub enum PaletteCommand {
     NewTab,
     CloseTab,
     GoHome,
+    /// A sidebar row (Trash, Quick Access, pinned folder, GTK bookmark, drive).
+    GoTo(Location),
     ToggleSidebar,
     ToggleHidden,
     ToggleTabs,
@@ -535,16 +537,26 @@ pub fn all_palette_items(
     items
 }
 
+/// The entries matching every word of `query`; `places` are the sidebar rows (name,
+/// location), each listed as "Go to …".
 pub fn filtered_palette_items(
     query: &str,
     volumes: &[VolumeInfo],
     locked_drives: &[LockedLuksVolume],
+    places: &[(String, Location)],
 ) -> Vec<PaletteItem> {
     let terms: Vec<String> = query
         .split_whitespace()
         .map(|t| t.to_ascii_lowercase())
         .collect();
-    let all = all_palette_items(volumes, locked_drives);
+    let mut all = all_palette_items(volumes, locked_drives);
+    all.extend(places.iter().map(|(name, target)| PaletteItem {
+        category: "Sidebar",
+        title: format!("Go to {name}").into(),
+        shortcut: None,
+        icon: LucideIcon::FolderOpen,
+        cmd: PaletteCommand::GoTo(target.clone()),
+    }));
     if terms.is_empty() {
         return all;
     }
@@ -609,6 +621,7 @@ pub fn execute_palette_command(
             ws.close_tab_at(idx, window, cx);
         }
         PaletteCommand::GoHome => ws.navigate_pane(Location::home(), window, cx),
+        PaletteCommand::GoTo(target) => ws.navigate_pane(target, window, cx),
         PaletteCommand::ToggleSidebar => ws.toggle_sidebar(cx),
         PaletteCommand::ToggleHidden => ws.toggle_hidden_for_pane(cx),
         PaletteCommand::ToggleTabs => ws.toggle_show_tabs(cx),
@@ -668,7 +681,7 @@ pub fn render_command_palette_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let items = filtered_palette_items(&state.query, &ws.volumes, &ws.locked_luks_volumes);
+    let items = ws.palette_items(&state.query);
     let selected_idx = state.selected_idx.min(items.len().saturating_sub(1));
 
     div()
@@ -875,7 +888,7 @@ mod tests {
             free_bytes: 0,
         };
         let found: Vec<_> =
-            filtered_palette_items("analyze space:", std::slice::from_ref(&data), &[])
+            filtered_palette_items("analyze space:", std::slice::from_ref(&data), &[], &[])
                 .into_iter()
                 .map(|i| (i.title.to_string(), i.cmd))
                 .collect();
@@ -906,7 +919,7 @@ mod tests {
             label: "Vault".into(),
             size_bytes: 500_000_000,
         };
-        let items = filtered_palette_items("unlock vault", &[], std::slice::from_ref(&vault));
+        let items = filtered_palette_items("unlock vault", &[], std::slice::from_ref(&vault), &[]);
         let found: Vec<_> = items
             .iter()
             .map(|i| (i.title.to_string(), i.cmd.clone()))
@@ -918,6 +931,6 @@ mod tests {
                 PaletteCommand::UnlockLuks(vault)
             )]
         );
-        assert!(filtered_palette_items("unlock", &[], &[]).is_empty());
+        assert!(filtered_palette_items("unlock", &[], &[], &[]).is_empty());
     }
 }

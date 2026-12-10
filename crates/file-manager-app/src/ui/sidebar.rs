@@ -64,6 +64,63 @@ impl Render for SidebarDragGhost {
     }
 }
 
+impl Workspace {
+    /// The Quick Access folders the sidebar lists, in their order.
+    fn visible_quick_access(&self) -> Vec<file_manager_core::KnownFolder> {
+        self.settings
+            .ordered_quick_access(&self.known_folders)
+            .into_iter()
+            .filter(|f| self.settings.is_quick_access_visible(f.kind))
+            .collect()
+    }
+
+    /// The GTK bookmarks listed after the pinned folders: those not pinned already, when
+    /// synced.
+    fn shown_gtk_bookmarks(&self) -> Vec<(String, PathBuf)> {
+        if !self.settings.sync_gtk_bookmarks {
+            return Vec::new();
+        }
+        self.gtk_bookmarks
+            .iter()
+            .filter(|(_, p)| !self.settings.pinned_folders.contains(p))
+            .cloned()
+            .collect()
+    }
+
+    /// The sidebar rows below Home, as (name, location): Trash and the rows of every shown
+    /// section, collapsed ones included. The palette lists each as "Go to …".
+    pub(crate) fn sidebar_places(&self) -> Vec<(String, Location)> {
+        let mut places = vec![("Trash".to_string(), Location::Trash)];
+        let sections = self.settings.normalized_sidebar_order().into_iter();
+        for section in sections.filter(|&s| self.settings.is_sidebar_section_visible(s)) {
+            match section {
+                SidebarSection::QuickAccess => places.extend(
+                    self.visible_quick_access()
+                        .into_iter()
+                        .map(|f| (f.name, Location::local(&f.path))),
+                ),
+                SidebarSection::Pinned => {
+                    places.extend(self.settings.pinned_folders.iter().map(|path| {
+                        let target = Location::local(path);
+                        (target.tab_title(), target)
+                    }));
+                    places.extend(
+                        self.shown_gtk_bookmarks()
+                            .into_iter()
+                            .map(|(label, path)| (label, Location::local(path))),
+                    );
+                }
+                SidebarSection::Drives => places.extend(
+                    self.volumes
+                        .iter()
+                        .map(|v| (v.display_name(), Location::local(&v.root_path))),
+                ),
+            }
+        }
+        places
+    }
+}
+
 /// Renders the flat left navigation rail containing Home and customizable, collapsible,
 /// drag-reorderable sections (Quick Access, Pinned folders and Drives).
 pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -73,12 +130,7 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
         .map(|t| t.model.pane.location.clone())
         .unwrap_or_else(Location::home);
 
-    let visible_quick_access: Vec<_> = ws
-        .settings
-        .ordered_quick_access(&ws.known_folders)
-        .into_iter()
-        .filter(|f| ws.settings.is_quick_access_visible(f.kind))
-        .collect();
+    let visible_quick_access = ws.visible_quick_access();
 
     let ordered_sections: Vec<AnyElement> = ws
         .settings
@@ -292,25 +344,11 @@ fn render_pinned_section(
                     .enumerate()
                     .map(|(i, path)| render_pinned_row(ws, i, path, current_loc, p, cx)),
             )
-            .when(
-                ws.settings.sync_gtk_bookmarks && !ws.gtk_bookmarks.is_empty(),
-                |el| {
-                    let extra_gtk: Vec<(String, PathBuf)> = ws
-                        .gtk_bookmarks
-                        .iter()
-                        .filter(|(_, p)| !ws.settings.pinned_folders.contains(p))
-                        .cloned()
-                        .collect();
-                    el.children(
-                        extra_gtk
-                            .into_iter()
-                            .enumerate()
-                            .map(|(gi, (label, path))| {
-                                render_gtk_bookmark_row(ws, gi, label, path, current_loc, p, cx)
-                            }),
-                    )
+            .children(ws.shown_gtk_bookmarks().into_iter().enumerate().map(
+                |(gi, (label, path))| {
+                    render_gtk_bookmark_row(ws, gi, label, path, current_loc, p, cx)
                 },
-            )
+            ))
         })
 }
 
