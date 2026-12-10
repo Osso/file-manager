@@ -182,6 +182,13 @@ mod tests {
 
         assert_eq!(settings.details_col_name, 0);
         settings.details_col_name = 280;
+        settings.colors.bg_base = Some(0x1e1e2e);
+        settings.colors.accent = Some(0x89b4fa);
+        settings.colors.danger_fg = Some(0xffffff);
+        settings.quick_access_order = vec![KnownFolderKind::Music, KnownFolderKind::Desktop];
+        settings.hidden_quick_access = vec![KnownFolderKind::Videos];
+        settings.hidden_sidebar_sections = vec![SidebarSection::Drives];
+        settings.collapsed_sidebar_sections = vec![SidebarSection::QuickAccess];
 
         let toml_text = crate::config_toml::render_settings_preserving_comments(None, &settings);
         let parsed = crate::config_toml::parse_config_toml(&toml_text)

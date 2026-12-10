@@ -1,7 +1,8 @@
 //! Render TOML settings while preserving document comments and layout.
 
 use super::{format_hex_color, starter::STARTER_TEMPLATE};
-use crate::settings::AppSettings;
+use crate::entry::KnownFolderKind;
+use crate::settings::{AppSettings, SidebarSection};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value as TomlValue};
 
 /// Generates a clean, commented starter `config.toml` tailored for dotfiles.
@@ -126,35 +127,9 @@ fn update_colors(doc: &mut DocumentMut, settings: &AppSettings) {
     // Only write keys that are actually overridden (preserve commented examples).
     if !settings.colors.is_empty() || doc.contains_key("colors") {
         let table = ensure_table(doc, "colors");
-        set_opt_hex(table, "bg_base", settings.colors.bg_base);
-        set_opt_hex(table, "bg_surface", settings.colors.bg_surface);
-        set_opt_hex(table, "bg_elevated", settings.colors.bg_elevated);
-        set_opt_hex(table, "bg_hover", settings.colors.bg_hover);
-        set_opt_hex(table, "border_subtle", settings.colors.border_subtle);
-        set_opt_hex(table, "border", settings.colors.border);
-        set_opt_hex(table, "resize_hover", settings.colors.resize_hover);
-        set_opt_hex(table, "text_primary", settings.colors.text_primary);
-        set_opt_hex(table, "text_secondary", settings.colors.text_secondary);
-        set_opt_hex(table, "text_muted", settings.colors.text_muted);
-        set_opt_hex(table, "accent", settings.colors.accent);
-        set_opt_hex(table, "accent_hover", settings.colors.accent_hover);
-        set_opt_hex(table, "accent_active", settings.colors.accent_active);
-        set_opt_hex(table, "accent_fg", settings.colors.accent_fg);
-        set_opt_hex(table, "status_success", settings.colors.status_success);
-        set_opt_hex(table, "status_warning", settings.colors.status_warning);
-        set_opt_hex(table, "status_error", settings.colors.status_error);
-        set_opt_hex(table, "status_info", settings.colors.status_info);
-        set_opt_hex(table, "status_violet", settings.colors.status_violet);
-        set_opt_hex(table, "media_video", settings.colors.media_video);
-        set_opt_hex(table, "media_audio", settings.colors.media_audio);
-        set_opt_hex(table, "syntax_keyword", settings.colors.syntax_keyword);
-        set_opt_hex(table, "syntax_string", settings.colors.syntax_string);
-        set_opt_hex(table, "syntax_comment", settings.colors.syntax_comment);
-        set_opt_hex(table, "syntax_type", settings.colors.syntax_type);
-        set_opt_hex(table, "syntax_number", settings.colors.syntax_number);
-        set_opt_hex(table, "danger_hover", settings.colors.danger_hover);
-        set_opt_hex(table, "danger_active", settings.colors.danger_active);
-        set_opt_hex(table, "danger_fg", settings.colors.danger_fg);
+        for (key, value) in settings.colors.named() {
+            set_opt_hex(table, key, value);
+        }
     }
 }
 
@@ -175,44 +150,30 @@ fn update_layout(doc: &mut DocumentMut, settings: &AppSettings) {
 }
 
 fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
-    table["sidebar_section_order"] = toml_str_array(
-        settings
-            .sidebar_section_order
-            .iter()
-            .map(|sec| sec.as_toml_str().to_string()),
-    );
-    table["hidden_sidebar_sections"] = toml_str_array(
-        settings
-            .hidden_sidebar_sections
-            .iter()
-            .map(|sec| sec.as_toml_str().to_string()),
-    );
-    table["collapsed_sidebar_sections"] = toml_str_array(
-        settings
-            .collapsed_sidebar_sections
-            .iter()
-            .map(|sec| sec.as_toml_str().to_string()),
-    );
-    table["quick_access_order"] = toml_str_array(
-        settings
-            .quick_access_order
-            .iter()
-            .filter_map(|k| serde_json::to_value(k).ok())
-            .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
-    );
-    table["hidden_quick_access"] = toml_str_array(
-        settings
-            .hidden_quick_access
-            .iter()
-            .filter_map(|k| serde_json::to_value(k).ok())
-            .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
-    );
+    table["sidebar_section_order"] = section_names(&settings.sidebar_section_order);
+    table["hidden_sidebar_sections"] = section_names(&settings.hidden_sidebar_sections);
+    table["collapsed_sidebar_sections"] = section_names(&settings.collapsed_sidebar_sections);
+    table["quick_access_order"] = folder_kind_names(&settings.quick_access_order);
+    table["hidden_quick_access"] = folder_kind_names(&settings.hidden_quick_access);
     table["pinned_folders"] = toml_str_array(
         settings
             .pinned_folders
             .iter()
             .map(|p| p.to_string_lossy().into_owned()),
     );
+}
+
+fn section_names(sections: &[SidebarSection]) -> Item {
+    toml_str_array(sections.iter().map(|sec| sec.as_toml_str().to_string()))
+}
+
+fn folder_kind_names(kinds: &[KnownFolderKind]) -> Item {
+    toml_str_array(
+        kinds
+            .iter()
+            .filter_map(|k| serde_json::to_value(k).ok())
+            .filter_map(|v| v.as_str().map(ToOwned::to_owned)),
+    )
 }
 
 fn update_behavior(doc: &mut DocumentMut, settings: &AppSettings) {

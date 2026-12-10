@@ -204,41 +204,46 @@ impl ColorOverrides {
         }
     }
 
-    pub fn active_count(&self) -> usize {
+    /// Every token with its `[colors]` key, in config order.
+    pub fn named(&self) -> [(&'static str, Option<u32>); 29] {
         [
-            self.bg_base,
-            self.bg_surface,
-            self.bg_elevated,
-            self.bg_hover,
-            self.border_subtle,
-            self.border,
-            self.resize_hover,
-            self.text_primary,
-            self.text_secondary,
-            self.text_muted,
-            self.accent,
-            self.accent_hover,
-            self.accent_active,
-            self.accent_fg,
-            self.status_success,
-            self.status_warning,
-            self.status_error,
-            self.status_info,
-            self.status_violet,
-            self.media_video,
-            self.media_audio,
-            self.syntax_keyword,
-            self.syntax_string,
-            self.syntax_comment,
-            self.syntax_type,
-            self.syntax_number,
-            self.danger_hover,
-            self.danger_active,
-            self.danger_fg,
+            ("bg_base", self.bg_base),
+            ("bg_surface", self.bg_surface),
+            ("bg_elevated", self.bg_elevated),
+            ("bg_hover", self.bg_hover),
+            ("border_subtle", self.border_subtle),
+            ("border", self.border),
+            ("resize_hover", self.resize_hover),
+            ("text_primary", self.text_primary),
+            ("text_secondary", self.text_secondary),
+            ("text_muted", self.text_muted),
+            ("accent", self.accent),
+            ("accent_hover", self.accent_hover),
+            ("accent_active", self.accent_active),
+            ("accent_fg", self.accent_fg),
+            ("status_success", self.status_success),
+            ("status_warning", self.status_warning),
+            ("status_error", self.status_error),
+            ("status_info", self.status_info),
+            ("status_violet", self.status_violet),
+            ("media_video", self.media_video),
+            ("media_audio", self.media_audio),
+            ("syntax_keyword", self.syntax_keyword),
+            ("syntax_string", self.syntax_string),
+            ("syntax_comment", self.syntax_comment),
+            ("syntax_type", self.syntax_type),
+            ("syntax_number", self.syntax_number),
+            ("danger_hover", self.danger_hover),
+            ("danger_active", self.danger_active),
+            ("danger_fg", self.danger_fg),
         ]
-        .into_iter()
-        .filter(Option::is_some)
-        .count()
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.named()
+            .iter()
+            .filter(|(_, value)| value.is_some())
+            .count()
     }
 
     pub fn is_empty(&self) -> bool {
