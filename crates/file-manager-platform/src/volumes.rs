@@ -514,6 +514,20 @@ pub fn list_locked_luks_volumes() -> Result<Vec<LockedLuksVolume>, String> {
 /// so it never appears in process arguments) and mounts the resulting cleartext volume.
 /// Returns the mountpoint.
 pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, String> {
+    let unlock_stdout = udisks_unlock(device, passphrase)?;
+    // Without the unlocked device it cannot be mounted, so it is locked again like a failed mount.
+    let Some(mapped_dev) = parse_udisksctl_unlocked_device(&unlock_stdout) else {
+        return Err(format!(
+            "Unlocked {device}, but udisksctl did not name the unlocked device: {}. {}",
+            unlock_stdout.trim(),
+            lock_luks(device)
+        ));
+    };
+    udisks_mount(device, &mapped_dev)
+}
+
+/// Runs `udisksctl unlock` on `device` with `passphrase` on stdin; returns its reply.
+fn udisks_unlock(device: &str, passphrase: &str) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -556,23 +570,17 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, 
     }
     // udisksctl's own error above explains a failed unlock better than the broken pipe.
     key_written.map_err(|e| format!("Failed to pass the passphrase to udisksctl: {e}"))?;
+    Ok(String::from_utf8_lossy(&unlock_out.stdout).into_owned())
+}
 
-    let unlock_stdout = String::from_utf8_lossy(&unlock_out.stdout);
-    // Without the unlocked device it cannot be mounted, so it is locked again like a failed mount.
-    let Some(mapped_dev) = parse_udisksctl_unlocked_device(&unlock_stdout) else {
-        return Err(format!(
-            "Unlocked {device}, but udisksctl did not name the unlocked device: {}. {}",
-            unlock_stdout.trim(),
-            lock_luks(device)
-        ));
-    };
-
+/// Mounts `mapped_dev`, the unlocked side of `device`; returns the mountpoint.
+fn udisks_mount(device: &str, mapped_dev: &str) -> Result<PathBuf, String> {
     // An unlocked drive that is not mounted is listed nowhere, so a failed mount locks it again
     // and the unlock can be tried once more. A mounted one shows in Drives even when its
     // mountpoint cannot be read from the reply below.
-    let mount_out = match Command::new("udisksctl")
+    let mount_out = match std::process::Command::new("udisksctl")
         .env("LC_ALL", "C")
-        .args(["mount", "--no-user-interaction", "-b", &mapped_dev])
+        .args(["mount", "--no-user-interaction", "-b", mapped_dev])
         .output()
     {
         Ok(out) if out.status.success() => out,

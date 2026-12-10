@@ -79,6 +79,13 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
 
+- [ ] Password prompts: the reveal (eye) button is not in the Tab order (library `tab_stop(false)`); a key is proposed, waiting for the user's choice
+- [ ] Trash view: one cursor item only; Delete removes it permanently with no question (multi-select and confirmation proposed, waiting for the user)
+
+## Deferred (low value)
+
+- [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
+
 ## Blocked
 
 - aso unreachable (DNS); deploy there when it resolves
