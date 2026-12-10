@@ -353,22 +353,32 @@ fn spawn_listener(
 ) -> JoinHandle<()> {
     thread::Builder::new()
         .name("file-manager-single-instance".to_string())
-        .spawn(move || {
-            for conn in listener.incoming() {
-                if stop.load(Ordering::Acquire) {
-                    break;
-                }
-                match conn {
-                    Ok(stream) => {
-                        if let Some(intent) = read_request(stream) {
-                            on_intent(intent);
-                        }
-                    }
-                    Err(err) => eprintln!("Single-instance socket: cannot accept a request: {err}"),
-                }
-            }
-        })
+        .spawn(move || serve_requests(&listener, &stop, &on_intent))
         .expect("failed to spawn single-instance listener thread")
+}
+
+/// Hands each forwarded launch to `on_intent` until `stop` is set (checked as each
+/// connection arrives).
+fn serve_requests(
+    listener: &std::os::unix::net::UnixListener,
+    stop: &AtomicBool,
+    on_intent: &impl Fn(LaunchIntent),
+) {
+    for conn in listener.incoming() {
+        if stop.load(Ordering::Acquire) {
+            break;
+        }
+        let stream = match conn {
+            Ok(stream) => stream,
+            Err(err) => {
+                eprintln!("Single-instance socket: cannot accept a request: {err}");
+                continue;
+            }
+        };
+        if let Some(intent) = read_request(stream) {
+            on_intent(intent);
+        }
+    }
 }
 
 /// The intent one connection sends: one JSON line. `None` for an empty probe (from
