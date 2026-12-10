@@ -75,7 +75,7 @@ use file_manager_platform::{
     spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks, unmount_volume,
 };
 use file_manager_vfs::archive::{
-    ExtractClash, ExtractSummary, compress_to_zip, extract_archive_entries,
+    ExtractClash, ExtractSummary, ZipSummary, compress_to_zip, extract_archive_entries,
     is_archive_password_error, is_supported_archive, set_archive_password,
     strip_archive_password_prefix,
 };

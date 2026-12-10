@@ -34,17 +34,7 @@ impl Workspace {
         let Some(dest_dir) = sources[0].parent().map(|p| p.to_path_buf()) else {
             return;
         };
-        let base_name = if sources.len() == 1 {
-            let mut name = sources[0]
-                .file_stem()
-                .or_else(|| sources[0].file_name())
-                .map_or_else(|| "Archive".into(), std::ffi::OsStr::to_os_string);
-            name.push(".zip");
-            name
-        } else {
-            "Archive.zip".into()
-        };
-        let output_zip = unique_keep_both_path(&dest_dir.join(base_name));
+        let output_zip = unique_keep_both_path(&dest_dir.join(zip_name_for(&sources)));
         let zip_label = output_zip
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -60,21 +50,7 @@ impl Workspace {
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
                 let summary = compress_to_zip(&sources, &output_zip)?;
-                let mut message = format!("Created \"{zip_label}\" ({} file(s))", summary.stored);
-                if summary.special_left_out > 0 {
-                    message.push_str(&format!(
-                        "; {} special file(s) (sockets, FIFOs, devices) left out",
-                        summary.special_left_out
-                    ));
-                }
-                if !summary.not_utf8.is_empty() {
-                    message.push_str(&format!(
-                        "; left out, as ZIP cannot store a name or link target that is not \
-                         UTF-8: {}",
-                        summary.not_utf8.join(", ")
-                    ));
-                }
-                Ok((message, dest_dir))
+                Ok((zip_created_message(&zip_label, &summary), dest_dir))
             })
             .await
             .unwrap_or_else(|e| Err(format!("Compression task failed: {e}")));
@@ -244,4 +220,69 @@ fn extraction_message(summary: &ExtractSummary, dest_label: &str) -> String {
         ));
     }
     message
+}
+
+/// "photo.zip" for one source photo.jpg (a folder keeps its whole name), "Archive.zip" for
+/// several.
+fn zip_name_for(sources: &[PathBuf]) -> std::ffi::OsString {
+    let [one] = sources else {
+        return "Archive.zip".into();
+    };
+    let mut name = one
+        .file_stem()
+        .or_else(|| one.file_name())
+        .map_or_else(|| "Archive".into(), std::ffi::OsStr::to_os_string);
+    name.push(".zip");
+    name
+}
+
+/// "Created \"a.zip\" (3 file(s))", followed by what the zip left out.
+fn zip_created_message(zip_label: &str, summary: &ZipSummary) -> String {
+    let mut message = format!("Created \"{zip_label}\" ({} file(s))", summary.stored);
+    if summary.special_left_out > 0 {
+        message.push_str(&format!(
+            "; {} special file(s) (sockets, FIFOs, devices) left out",
+            summary.special_left_out
+        ));
+    }
+    if !summary.not_utf8.is_empty() {
+        message.push_str(&format!(
+            "; left out, as ZIP cannot store a name or link target that is not UTF-8: {}",
+            summary.not_utf8.join(", ")
+        ));
+    }
+    message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zip_names_and_the_created_message_say_what_was_left_out() {
+        let name = |paths: &[&str]| {
+            let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+            zip_name_for(&paths)
+        };
+        assert_eq!(name(&["/d/photo.jpg"]), "photo.zip");
+        assert_eq!(name(&["/d/notes"]), "notes.zip");
+        assert_eq!(name(&["/d/a", "/d/b"]), "Archive.zip");
+
+        let mut summary = ZipSummary {
+            stored: 3,
+            special_left_out: 0,
+            not_utf8: Vec::new(),
+        };
+        assert_eq!(
+            zip_created_message("a.zip", &summary),
+            "Created \"a.zip\" (3 file(s))"
+        );
+        summary.special_left_out = 1;
+        summary.not_utf8 = vec!["x".into(), "y".into()];
+        assert_eq!(
+            zip_created_message("a.zip", &summary),
+            "Created \"a.zip\" (3 file(s)); 1 special file(s) (sockets, FIFOs, devices) left \
+             out; left out, as ZIP cannot store a name or link target that is not UTF-8: x, y"
+        );
+    }
 }
