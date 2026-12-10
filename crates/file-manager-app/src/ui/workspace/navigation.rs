@@ -595,6 +595,59 @@ impl Workspace {
         }
     }
 
+    /// What the file picker does with an opened file: a file picker returns the selection, a
+    /// save picker takes its name, a folder picker ignores it. `false`: no picker, or a save
+    /// picker without a name field, so the file opens as usual.
+    fn picker_takes_file(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(ref picker) = self.file_picker else {
+            return false;
+        };
+        if !picker.options.directory && !picker.options.save {
+            // Confirms the whole selection, so multi-select pickers return every file.
+            self.confirm_file_picker(cx);
+            return true;
+        }
+        if picker.options.save
+            && let Some(ref input) = picker.save_input
+            && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+        {
+            input.update(cx, |s, cx| s.set_value(name, window, cx));
+            cx.notify();
+            return true;
+        }
+        // A folder picker returns folders: a file does nothing, and is never launched from
+        // inside the dialog.
+        picker.options.directory
+    }
+
+    /// Opening a file inside an archive previews it; an encrypted archive asks for its password.
+    fn open_archive_entry(
+        &mut self,
+        archive_path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_quicklook(cx);
+        if self.quicklook_open
+            && matches!(
+                &self.preview_payload,
+                PreviewPayload::Unsupported { reason } if reason.starts_with("Encrypted archive")
+            )
+        {
+            self.open_archive_password_prompt(
+                archive_path,
+                ArchivePasswordRetry::Preview,
+                window,
+                cx,
+            );
+        }
+    }
+
     pub fn open_location_or_file(
         &mut self,
         location: Location,
@@ -605,25 +658,8 @@ impl Workspace {
         if is_dir {
             self.navigate_pane(location, window, cx);
         } else if let Some(path) = location.as_local_path() {
-            if let Some(ref picker) = self.file_picker {
-                if !picker.options.directory && !picker.options.save {
-                    // Confirms the whole selection, so multi-select pickers return every file.
-                    self.confirm_file_picker(cx);
-                    return;
-                }
-                if picker.options.save
-                    && let Some(ref input) = picker.save_input
-                    && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
-                {
-                    input.update(cx, |s, cx| s.set_value(name, window, cx));
-                    cx.notify();
-                    return;
-                }
-                // A folder picker returns folders: a file does nothing, and is never launched
-                // from inside the dialog.
-                if picker.options.directory {
-                    return;
-                }
+            if self.picker_takes_file(path, window, cx) {
+                return;
             }
             if is_supported_archive(path) {
                 self.navigate_pane(Location::archive(path, ""), window, cx);
@@ -631,20 +667,7 @@ impl Workspace {
                 self.open_item_local(path.to_path_buf());
             }
         } else if let Location::Archive { archive_path, .. } = location {
-            self.toggle_quicklook(cx);
-            if self.quicklook_open
-                && matches!(
-                    &self.preview_payload,
-                    PreviewPayload::Unsupported { reason } if reason.starts_with("Encrypted archive")
-                )
-            {
-                self.open_archive_password_prompt(
-                    archive_path,
-                    ArchivePasswordRetry::Preview,
-                    window,
-                    cx,
-                );
-            }
+            self.open_archive_entry(archive_path, window, cx);
         }
     }
 
