@@ -39,7 +39,13 @@ impl Workspace {
                     filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
                 if effective.is_empty() {
                     // Cut files pasted where they already are: nothing moves, and they stay cut.
-                    self.show_toast("The cut items are already here.", ToastKind::Info, cx);
+                    // Copied paths are only left out when they have no name: the root folder.
+                    let why = if clip.is_cut {
+                        "The cut items are already here."
+                    } else {
+                        "Nothing to paste: the clipboard names only the root folder."
+                    };
+                    self.show_toast(why, ToastKind::Info, cx);
                     return;
                 }
                 if clip.is_cut {
