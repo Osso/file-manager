@@ -772,9 +772,13 @@ impl Workspace {
             picker._subs.push(cx.subscribe_in(
                 &input,
                 window,
-                |this, _, ev: &InputEvent, _, cx| {
+                |this, _, ev: &InputEvent, window, cx| {
                     if matches!(ev, InputEvent::PressEnter { .. }) {
                         this.confirm_file_picker(cx);
+                        // The replace question takes the keys: the name cannot change under it.
+                        if matches!(this.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
+                            this.focus_handle.focus(window, cx);
+                        }
                     }
                 },
             ));
