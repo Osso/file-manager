@@ -212,16 +212,22 @@ pub fn move_to_trash_recorded(paths: &[PathBuf]) -> (Vec<PathBuf>, Result<(), St
     (moved, Err(message))
 }
 
-/// Permanently removes a batch of local paths, continuing past failures and returning the first
-/// error.
+/// Permanently removes a batch of local paths, going on past failures. The error counts what
+/// was deleted and names every item that was not.
 pub fn delete_permanently_batch(paths: &[PathBuf]) -> Result<(), String> {
-    let mut first_err = None;
-    for path in paths {
-        if let Err(err) = delete_permanently_local(path) {
-            first_err.get_or_insert(err);
-        }
+    let failures: Vec<String> = paths
+        .iter()
+        .filter_map(|path| delete_permanently_local(path).err())
+        .collect();
+    if failures.is_empty() {
+        return Ok(());
     }
-    first_err.map_or(Ok(()), Err)
+    Err(format!(
+        "Deleted {} of {} item(s). Not deleted: {}",
+        paths.len() - failures.len(),
+        paths.len(),
+        failures.join("; ")
+    ))
 }
 
 fn delete_permanently_local(path: &Path) -> Result<(), String> {
@@ -253,6 +259,42 @@ fn delete_permanently_local(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_batch_delete_names_every_item_it_could_not_delete() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = std::env::temp_dir().join(format!("fm_del_batch_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (locked1, locked2) = (root.join("locked1"), root.join("locked2"));
+        for locked in [&locked1, &locked2] {
+            std::fs::create_dir_all(locked).unwrap();
+            std::fs::write(locked.join("in.txt"), b"x").unwrap();
+            std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o500)).unwrap();
+        }
+        std::fs::write(root.join("a.txt"), b"a").unwrap();
+
+        let result = delete_permanently_batch(&[
+            locked1.join("in.txt"),
+            root.join("a.txt"),
+            locked2.join("in.txt"),
+        ]);
+        let a_left = root.join("a.txt").exists();
+        for locked in [&locked1, &locked2] {
+            std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+
+        let err = result.unwrap_err();
+        assert!(
+            err.starts_with("Deleted 1 of 3 item(s). Not deleted: "),
+            "{err}"
+        );
+        assert!(
+            err.contains("locked1/in.txt") && err.contains("locked2/in.txt"),
+            "{err}"
+        );
+        assert!(!a_left);
+    }
 
     #[test]
     fn a_failed_xdg_open_is_reported() {
