@@ -3,6 +3,11 @@
 use super::*;
 
 impl Workspace {
+    /// Shows `message` as an error, for code outside the workspace module.
+    pub(crate) fn show_error_toast(&mut self, message: String, cx: &mut Context<Self>) {
+        self.show_toast(message, ToastKind::Error, cx);
+    }
+
     /// Shows `message` in the bottom-right banner; it clears itself after 3.2 s unless a newer
     /// toast replaced it.
     pub(super) fn show_toast(

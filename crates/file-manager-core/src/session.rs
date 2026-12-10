@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -216,27 +216,42 @@ impl AppSession {
         AppSettings::config_dir().join("session.json")
     }
 
-    /// Loads and sanitizes the persisted workspace session if present and valid. A session file
-    /// that exists but cannot be read or parsed is reported on stderr.
-    pub fn load() -> Option<Self> {
-        let path = Self::session_path();
-        let raw = match std::fs::read_to_string(&path) {
+    /// Loads and sanitizes the persisted workspace session; `None` when there is none.
+    pub fn load() -> Result<Option<Self>, String> {
+        Self::load_from(&Self::session_path())
+    }
+
+    /// Loads the session at `path`. A file that cannot be parsed is renamed to
+    /// `<name>.invalid`, so the next save does not destroy what may be recovered from it.
+    fn load_from(path: &Path) -> Result<Option<Self>, String> {
+        let raw = match std::fs::read_to_string(path) {
             Ok(raw) => raw,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
-            Err(e) => {
-                eprintln!("Cannot read {}: {e}", path.display());
-                return None;
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("Cannot read {}: {e}", path.display())),
         };
         let parsed: Self = match serde_json::from_str(&raw) {
             Ok(parsed) => parsed,
             Err(e) => {
-                eprintln!("Ignoring invalid {}: {e}", path.display());
-                return None;
+                let mut kept = path.as_os_str().to_owned();
+                kept.push(".invalid");
+                let kept = PathBuf::from(kept);
+                return Err(match std::fs::rename(path, &kept) {
+                    Ok(()) => format!(
+                        "Saved tabs not restored: {} is invalid ({e}); it is kept as {}",
+                        path.display(),
+                        kept.display()
+                    ),
+                    Err(rename) => format!(
+                        "Saved tabs not restored: {} is invalid ({e}), and keeping it as {} \
+                         failed: {rename}",
+                        path.display(),
+                        kept.display()
+                    ),
+                });
             }
         };
         let clean = parsed.sanitize();
-        (!clean.windows.is_empty()).then_some(clean)
+        Ok((!clean.windows.is_empty()).then_some(clean))
     }
 
     /// Writes the session atomically via a temporary sibling file so crashes never corrupt state.
@@ -352,6 +367,23 @@ fn sanitize_location(loc: Location) -> Location {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invalid_session_file_is_kept_aside_and_reported() {
+        let dir = std::env::temp_dir().join(format!("fm-session-invalid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.json");
+        assert_eq!(AppSession::load_from(&path), Ok(None));
+        std::fs::write(&path, b"{\"version\": 2, \"windows\": [").unwrap();
+        let err = AppSession::load_from(&path).unwrap_err();
+        let kept = std::fs::read(dir.join("session.json.invalid"));
+        let gone = !path.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(err.starts_with("Saved tabs not restored:"), "{err}");
+        assert_eq!(kept.unwrap(), b"{\"version\": 2, \"windows\": [");
+        assert!(gone);
+    }
 
     #[test]
     fn a_tab_in_a_non_utf8_folder_is_saved_at_its_utf8_ancestor() {

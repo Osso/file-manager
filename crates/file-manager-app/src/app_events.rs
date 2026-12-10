@@ -181,6 +181,7 @@ impl AppEventContext {
                     system_is_dark: system_prefers_dark_mode(),
                     intent,
                     session: None,
+                    startup_error: None,
                     saved_geometry: geom,
                     cascade_offset: offset,
                 },

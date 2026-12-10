@@ -55,7 +55,14 @@ pub(crate) fn latest_window_geometry(
         }
     }
     drop(list);
-    AppSession::load().and_then(|s| s.windows.last().and_then(|w| w.window))
+    // A load error was shown when the app started; this only picks a window size.
+    match AppSession::load() {
+        Ok(session) => session.and_then(|s| s.windows.last().and_then(|w| w.window)),
+        Err(err) => {
+            eprintln!("{err}");
+            None
+        }
+    }
 }
 
 fn resolve_window_options(
@@ -121,6 +128,8 @@ pub(crate) struct WorkspaceWindowRequest {
     pub(crate) session: Option<SavedWindow>,
     pub(crate) saved_geometry: Option<WindowGeometry>,
     pub(crate) cascade_offset: f32,
+    /// Shown in the window as an error once it is open (why the saved tabs were not restored).
+    pub(crate) startup_error: Option<String>,
 }
 
 pub(crate) fn open_workspace_window(
@@ -135,6 +144,7 @@ pub(crate) fn open_workspace_window(
         session,
         saved_geometry,
         cascade_offset,
+        startup_error,
     } = request;
     let initial_rem = theme::effective_rem_size(&config_load.settings);
     let resolved_geom = saved_geometry.or_else(|| session.as_ref().and_then(|s| s.window));
@@ -158,6 +168,11 @@ pub(crate) fn open_workspace_window(
                 return;
             }
         };
+        if let Some(err) = startup_error {
+            cx.update(|cx| {
+                workspace.update(cx, |ws, cx| ws.show_error_toast(err, cx));
+            });
+        }
         windows.borrow_mut().push(ManagedWindow {
             handle,
             workspace: workspace.clone(),
@@ -177,7 +192,10 @@ pub(crate) fn open_startup_windows(
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
-    let saved = AppSession::load().map(|s| s.windows).unwrap_or_default();
+    let (saved, startup_error) = match AppSession::load() {
+        Ok(session) => (session.map(|s| s.windows).unwrap_or_default(), None),
+        Err(err) => (Vec::new(), Some(err)),
+    };
     let saved_geometry = saved.first().and_then(|w| w.window);
     if restore {
         begin_window_restore(saved.len(), cx);
@@ -189,6 +207,7 @@ pub(crate) fn open_startup_windows(
             system_is_dark,
             intent,
             session: restored.next(),
+            startup_error,
             saved_geometry,
             cascade_offset: 0.0,
         },
@@ -202,6 +221,7 @@ pub(crate) fn open_startup_windows(
                 system_is_dark,
                 intent: LaunchIntent::OpenDefault,
                 session: Some(session),
+                startup_error: None,
                 saved_geometry: None,
                 cascade_offset: 0.0,
             },
