@@ -536,8 +536,11 @@ impl Workspace {
         if let Some(undo) = undo_action {
             self.undo_history.push(undo);
         }
-        if kind == TransferKind::Move && matches!(status, TransferStatus::Completed) {
-            self.cut_paths.clear();
+        if kind == TransferKind::Move {
+            // Only what actually moved stops being cut: skipped, failed or cancelled items are
+            // still on the clipboard, and an unrelated drag-and-drop move leaves the cut alone.
+            self.cut_paths
+                .retain(|path| path.symlink_metadata().is_ok());
         }
         let mut dirs_to_refresh: Vec<PathBuf> = vec![target_dir.clone()];
         if let Some(parent) = target_dir.parent() {
