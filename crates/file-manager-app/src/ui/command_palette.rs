@@ -1,7 +1,9 @@
 use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
-use file_manager_core::{AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode};
-use file_manager_disk::DiskSortColumn;
+use file_manager_core::{
+    AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode, VolumeInfo,
+};
+use file_manager_disk::{DiskScanTarget, DiskSortColumn};
 use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
@@ -30,6 +32,10 @@ pub enum PaletteCommand {
     GlobalSearch,
     OpenDiskAnalyzer,
     AnalyzeActiveFolder,
+    /// Opens the analyzer and scans this target, like its toolbar buttons.
+    AnalyzeTarget(DiskScanTarget),
+    /// Opens the analyzer and asks for a folder to scan, like its "Folder..." button.
+    AnalyzeChosenFolder,
     BulkRename,
     QuickLook,
     CompressZip,
@@ -86,8 +92,12 @@ pub struct CommandPaletteState {
     pub scroll: ScrollHandle,
 }
 
-/// Every command, plus one unlock entry per locked encrypted drive in `locked_drives`.
-pub fn all_palette_items(locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem> {
+/// Every command, plus one analyzer entry per drive in `volumes` and one unlock entry per
+/// locked encrypted drive in `locked_drives`.
+pub fn all_palette_items(
+    volumes: &[VolumeInfo],
+    locked_drives: &[LockedLuksVolume],
+) -> Vec<PaletteItem> {
     let mut items = vec![
         PaletteItem {
             category: "Search",
@@ -109,6 +119,20 @@ pub fn all_palette_items(locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem>
             shortcut: None,
             icon: LucideIcon::HardDrive,
             cmd: PaletteCommand::AnalyzeActiveFolder,
+        },
+        PaletteItem {
+            category: "Tools",
+            title: "Analyze Space: All Drives".into(),
+            shortcut: None,
+            icon: LucideIcon::Monitor,
+            cmd: PaletteCommand::AnalyzeTarget(DiskScanTarget::AllFixedDrives),
+        },
+        PaletteItem {
+            category: "Tools",
+            title: "Analyze Space: Choose Folder...".into(),
+            shortcut: None,
+            icon: LucideIcon::FolderOpen,
+            cmd: PaletteCommand::AnalyzeChosenFolder,
         },
         PaletteItem {
             category: "Tools",
@@ -470,6 +494,13 @@ pub fn all_palette_items(locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem>
         });
     }
 
+    items.extend(volumes.iter().map(|volume| PaletteItem {
+        category: "Tools",
+        title: format!("Analyze Space: {}", volume.display_name()).into(),
+        shortcut: None,
+        icon: LucideIcon::HardDrive,
+        cmd: PaletteCommand::AnalyzeTarget(DiskScanTarget::Volume(volume.clone())),
+    }));
     items.extend(locked_drives.iter().map(|drive| PaletteItem {
         category: "Drives",
         title: format!("Unlock Encrypted Drive: {}", drive.display_title()).into(),
@@ -481,12 +512,16 @@ pub fn all_palette_items(locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem>
     items
 }
 
-pub fn filtered_palette_items(query: &str, locked_drives: &[LockedLuksVolume]) -> Vec<PaletteItem> {
+pub fn filtered_palette_items(
+    query: &str,
+    volumes: &[VolumeInfo],
+    locked_drives: &[LockedLuksVolume],
+) -> Vec<PaletteItem> {
     let terms: Vec<String> = query
         .split_whitespace()
         .map(|t| t.to_ascii_lowercase())
         .collect();
-    let all = all_palette_items(locked_drives);
+    let all = all_palette_items(volumes, locked_drives);
     if terms.is_empty() {
         return all;
     }
@@ -511,6 +546,13 @@ pub fn execute_palette_command(
             ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
         }
         PaletteCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
+        PaletteCommand::AnalyzeTarget(target) => {
+            ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
+        }
+        PaletteCommand::AnalyzeChosenFolder => {
+            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
+            ws.pick_disk_analyzer_folder(cx);
+        }
         PaletteCommand::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
         PaletteCommand::QuickLook => ws.toggle_quicklook(cx),
         PaletteCommand::CompressZip => ws.compress_selected_to_zip(cx),
@@ -596,7 +638,7 @@ pub fn render_command_palette_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let items = filtered_palette_items(&state.query, &ws.locked_luks_volumes);
+    let items = filtered_palette_items(&state.query, &ws.volumes, &ws.locked_luks_volumes);
     let selected_idx = state.selected_idx.min(items.len().saturating_sub(1));
 
     div()
@@ -792,6 +834,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_disk_analyzer_target_has_an_entry() {
+        let data = VolumeInfo {
+            root_path: "/mnt/data".into(),
+            short_name: "/mnt/data".into(),
+            label: "Data".into(),
+            file_system: "EXT4".into(),
+            kind: file_manager_core::DriveKind::Fixed,
+            total_bytes: 0,
+            free_bytes: 0,
+        };
+        let found: Vec<_> =
+            filtered_palette_items("analyze space:", std::slice::from_ref(&data), &[])
+                .into_iter()
+                .map(|i| (i.title.to_string(), i.cmd))
+                .collect();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "Analyze Space: All Drives".to_string(),
+                    PaletteCommand::AnalyzeTarget(DiskScanTarget::AllFixedDrives)
+                ),
+                (
+                    "Analyze Space: Choose Folder...".to_string(),
+                    PaletteCommand::AnalyzeChosenFolder
+                ),
+                (
+                    "Analyze Space: Data (/mnt/data)".to_string(),
+                    PaletteCommand::AnalyzeTarget(DiskScanTarget::Volume(data))
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn each_locked_drive_gets_an_unlock_entry_found_by_its_label() {
         let vault = LockedLuksVolume {
             device: "/dev/sdb1".into(),
@@ -799,7 +876,7 @@ mod tests {
             label: "Vault".into(),
             size_bytes: 500_000_000,
         };
-        let items = filtered_palette_items("unlock vault", std::slice::from_ref(&vault));
+        let items = filtered_palette_items("unlock vault", &[], std::slice::from_ref(&vault));
         let found: Vec<_> = items
             .iter()
             .map(|i| (i.title.to_string(), i.cmd.clone()))
@@ -811,6 +888,6 @@ mod tests {
                 PaletteCommand::UnlockLuks(vault)
             )]
         );
-        assert!(filtered_palette_items("unlock", &[]).is_empty());
+        assert!(filtered_palette_items("unlock", &[], &[]).is_empty());
     }
 }

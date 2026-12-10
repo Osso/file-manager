@@ -15,6 +15,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 - [x] Keyboard: transfer drawer (palette: Transfers: Pause / Resume All, Cancel All, Clear Finished)
 - [x] Keyboard: disk analyzer navigation (arrows, →/← expand, Enter, Backspace zoom out, Ctrl+PageUp/Down tabs, / filter; F5 rescans)
 - [x] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
+- [x] Keyboard: disk analyzer scan targets (palette: Analyze Space: All Drives / each drive / Choose Folder...)
 - [x] QuickLook video: audio playback via ffmpeg -f pulse (mute button, volume slider, M key); process lifecycle smoke-tested, sound not heard (agent-server has no audio server)
 
 - [x] Ctrl+1–9 jumps to window tab N

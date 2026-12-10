@@ -61,7 +61,8 @@ impl Workspace {
         let Some(cp) = self.command_palette.as_mut() else {
             return;
         };
-        let total = filtered_palette_items(&cp.query, &self.locked_luks_volumes).len();
+        let total =
+            filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes).len();
         if total == 0 {
             return;
         }
@@ -78,7 +79,7 @@ impl Workspace {
 
     fn execute_selected_palette_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cmd_opt = self.command_palette.as_ref().and_then(|cp| {
-            let items = filtered_palette_items(&cp.query, &self.locked_luks_volumes);
+            let items = filtered_palette_items(&cp.query, &self.volumes, &self.locked_luks_volumes);
             let idx = cp.selected_idx.min(items.len().saturating_sub(1));
             items.get(idx).map(|i| i.cmd.clone())
         });
