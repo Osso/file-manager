@@ -17,7 +17,7 @@ use crate::{
 };
 use file_manager_core::{AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp};
 use file_manager_platform::{
-    DirectoryWatcher, LaunchIntent, is_app_instance_running, parse_cli_args,
+    DirectoryWatcher, LaunchIntent, ServerStart, is_app_instance_running, parse_cli_args,
     start_single_instance_server, system_prefers_dark_mode, try_forward_to_running_instance,
 };
 use futures_channel::mpsc::{UnboundedSender, unbounded};
@@ -74,9 +74,27 @@ pub(crate) fn run() {
     let _single_instance_guard = if standalone {
         None
     } else {
-        Some(start_single_instance_server(move |intent| {
+        let server = start_single_instance_server(move |intent| {
             let _ = ipc_ev_tx.unbounded_send(AppEvent::ExternalIntent(intent));
-        }))
+        });
+        match server {
+            ServerStart::Serving(guard) => Some(guard),
+            ServerStart::Unavailable => None,
+            // Another launch started in the meantime: it gets this launch, like the forward
+            // above, with a plain launch as another window.
+            ServerStart::OtherInstance => {
+                let intent =
+                    if force_new_window || matches!(launch_intent, LaunchIntent::OpenDefault) {
+                        launch_intent.clone().into_new_window()
+                    } else {
+                        launch_intent.clone()
+                    };
+                if try_forward_to_running_instance(&intent) {
+                    return;
+                }
+                None
+            }
+        }
     };
 
     let restore_windows = initial_settings.restore_tabs_on_startup && !effective_new_window;

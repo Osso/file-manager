@@ -230,15 +230,15 @@ pub struct SingleInstanceGuard {
     socket_path: Option<PathBuf>,
 }
 
-impl SingleInstanceGuard {
-    /// No server: another instance already serves requests, or the socket is unavailable.
-    fn inactive() -> Self {
-        Self {
-            stop_flag: Arc::new(AtomicBool::new(false)),
-            thread: None,
-            socket_path: None,
-        }
-    }
+/// What [`start_single_instance_server`] found.
+pub enum ServerStart {
+    /// This process serves the socket until the guard drops.
+    Serving(SingleInstanceGuard),
+    /// Another File Manager listens on the socket (it may have bound it after this launch tried
+    /// to forward): hand the launch to it.
+    OtherInstance,
+    /// The socket cannot be used (reported); later launches open their own windows.
+    Unavailable,
 }
 
 impl Drop for SingleInstanceGuard {
@@ -260,15 +260,38 @@ impl Drop for SingleInstanceGuard {
 /// inside the active File Manager window.
 pub fn start_single_instance_server(
     on_intent: impl Fn(LaunchIntent) + Send + 'static,
-) -> SingleInstanceGuard {
+) -> ServerStart {
+    start_server_at(socket_path(), on_intent)
+}
+
+/// [`start_single_instance_server`] on the socket `sock_path`.
+fn start_server_at(
+    sock_path: PathBuf,
+    on_intent: impl Fn(LaunchIntent) + Send + 'static,
+) -> ServerStart {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
 
-    let sock_path = socket_path();
+    // Held until the socket listens: a launch starting at the same moment otherwise sees a
+    // socket bound but not yet listening, and takes it for a stale one or for none.
+    let lock_path = sock_path.with_extension("lock");
+    let _setup_lock = match std::fs::File::create(&lock_path).and_then(|file| {
+        file.lock()?;
+        Ok(file)
+    }) {
+        Ok(file) => file,
+        Err(err) => {
+            eprintln!(
+                "Cannot lock {}, later launches open new windows: {err}",
+                lock_path.display()
+            );
+            return ServerStart::Unavailable;
+        }
+    };
     // Only remove a stale socket if nobody is actively listening on it.
     if sock_path.exists() {
         if UnixStream::connect(&sock_path).is_ok() {
-            return SingleInstanceGuard::inactive();
+            return ServerStart::OtherInstance;
         }
         if let Err(err) = std::fs::remove_file(&sock_path) {
             eprintln!(
@@ -285,7 +308,7 @@ pub fn start_single_instance_server(
                 "Single-instance socket {} unavailable, later launches open new windows: {err}",
                 sock_path.display()
             );
-            return SingleInstanceGuard::inactive();
+            return ServerStart::Unavailable;
         }
     };
     if let Err(err) = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600)) {
@@ -317,11 +340,11 @@ pub fn start_single_instance_server(
         })
         .expect("failed to spawn single-instance listener thread");
 
-    SingleInstanceGuard {
+    ServerStart::Serving(SingleInstanceGuard {
         stop_flag,
         thread: Some(thread),
         socket_path: Some(sock_path),
-    }
+    })
 }
 
 /// The intent one connection sends: one JSON line. `None` for an empty probe (from
@@ -429,5 +452,44 @@ mod tests {
                 true
             )
         );
+    }
+
+    /// Launches that start their servers at once (one binds the socket first): exactly one
+    /// serves, and every other one learns that an instance listens, so it hands its launch
+    /// over instead of running as a second app with the saved windows open again.
+    #[test]
+    fn of_simultaneous_launches_one_serves_and_the_others_hand_over() {
+        let dir = std::env::temp_dir().join(format!("fm-sock-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("fm.sock");
+        for _ in 0..20 {
+            let barrier = Arc::new(std::sync::Barrier::new(4));
+            let starts: Vec<ServerStart> = (0..4)
+                .map(|_| {
+                    let (barrier, sock) = (barrier.clone(), sock.clone());
+                    thread::spawn(move || {
+                        barrier.wait();
+                        start_server_at(sock, |_| {})
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect();
+            let serving = starts
+                .iter()
+                .filter(|s| matches!(s, ServerStart::Serving(_)))
+                .count();
+            let handed_over = starts
+                .iter()
+                .filter(|s| matches!(s, ServerStart::OtherInstance))
+                .count();
+            assert_eq!((serving, handed_over), (1, 3));
+            // The guard removes the socket when it drops.
+            drop(starts);
+            assert!(!sock.exists());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

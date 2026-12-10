@@ -28,8 +28,8 @@ pub use pdf_render::{RenderedPdfPage, render_pdf_page_from_bytes, render_pdf_pag
 pub use scripts::{discover_directory_scripts, run_custom_script};
 pub use shell_worker::{RawBgraImage, ShellWorker, SystemIconRequest};
 pub use single_instance::{
-    FilePickerOptions, LaunchIntent, SingleInstanceGuard, is_app_instance_running, parse_cli_args,
-    start_single_instance_server, try_forward_to_running_instance,
+    FilePickerOptions, LaunchIntent, ServerStart, SingleInstanceGuard, is_app_instance_running,
+    parse_cli_args, start_single_instance_server, try_forward_to_running_instance,
 };
 pub use theme_detect::system_prefers_dark_mode;
 pub use trash_bin::{
