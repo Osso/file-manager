@@ -70,7 +70,8 @@ pub fn spawn_disk_scan<F>(
     F: Fn(DiskScanEvent) + Send + Sync + 'static,
 {
     let callback = Arc::new(on_event);
-    std::thread::Builder::new()
+    let on_spawn_error = Arc::clone(&callback);
+    let spawned = std::thread::Builder::new()
         .name("file-manager-disk-scan".to_string())
         .spawn(move || {
             let started = Instant::now();
@@ -106,8 +107,12 @@ pub fn spawn_disk_scan<F>(
                     }
                 }
             }
-        })
-        .expect("failed to spawn disk scan thread");
+        });
+    if let Err(err) = spawned {
+        on_spawn_error(DiskScanEvent::Failed(format!(
+            "Cannot start the disk scan: {err}"
+        )));
+    }
 }
 
 fn folder_display_name(path: &Path) -> String {
