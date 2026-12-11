@@ -94,7 +94,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
 - [x] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09). Done 2026-12-11 (branch picker-filters): `--filters`/`--current-filter` (globs case-sensitive, MIME from shared-mime-info incl. subclasses/aliases), folders always shown, Ctrl+T/Ctrl+Shift+T cycle; backend exports TERMFILECHOOSER_FILTERS / TERMFILECHOOSER_CURRENT_FILTER (xdg-desktop-portal-termfilechooser 5031652)
   - [x] Fix (5975619): a tab opened in the picker gets the active filter; a folder picker resolves no filters (Ctrl+T opens a tab, no name); glob-only filters skip the MIME lookup
-  - [ ] `mime:` filters cost ~100-160 µs per non-matching name (globs2 scanned linearly, up to 4 passes): ~1-2 s for a 10k-file folder. Index the `*.ext` rules by suffix
+  - [x] `mime:` filters cost ~179 µs per non-matching name (globs2 scanned linearly): now 1.7 µs, literal and `*<text>` rules indexed (9cfed58)
   - [ ] Glob dialect differs from GTK fnmatch: `[^a]` does not negate (`[!a]` does), `\*` is no escape, `**.txt` is rejected. Decide whether to match GTK
   - [ ] The MIME db is read once per process, so Open With misses shared-mime-info updates made mid-session (before: re-read per call)
 
