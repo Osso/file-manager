@@ -240,8 +240,13 @@ impl Workspace {
         let restore_turned_off =
             !settings.restore_tabs_on_startup && self.settings.restore_tabs_on_startup;
         let sizes_changed = settings.calculate_folder_sizes != self.settings.calculate_folder_sizes;
+        let hidden_changed = settings.show_hidden_files != self.settings.show_hidden_files;
         self.system_is_dark = system_prefers_dark_mode();
         self.settings = settings;
+        // The analyzer's lists, like its treemap, follow the setting.
+        if hidden_changed {
+            self.rebuild_disk_views();
+        }
         apply_theme(self.palette(), &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
         if icons_changed {
