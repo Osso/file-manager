@@ -65,6 +65,7 @@ impl Workspace {
     /// restart. Content thumbnails stay: they are keyed by the file's date and size.
     pub fn invalidate_system_icons(&mut self, cx: &mut Context<Self>) {
         self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
+        redetect_system_icon_theme();
         self.stale_gpu_images
             .extend(self.system_icons.clear_and_drain_images());
         cx.notify();

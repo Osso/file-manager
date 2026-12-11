@@ -327,13 +327,39 @@ fn find_themed_icon(theme: &str, icon_name: &str, size_px: i32) -> Option<PathBu
         .find_map(|theme_dir| find_icon_png_in_theme(&theme_dir, icon_name, size_px))
 }
 
-fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
+/// The system icon theme read from the desktop settings, kept until
+/// [`redetect_system_icon_theme`]: reading it can start `gsettings`, too slow for every icon.
+static DETECTED_ICON_THEME: Mutex<Option<String>> = Mutex::new(None);
+
+fn detected_theme() -> MutexGuard<'static, Option<String>> {
+    DETECTED_ICON_THEME
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Forgets the detected system icon theme, so the next lookup reads the desktop settings
+/// again (a Refresh picks up a theme changed there).
+pub fn redetect_system_icon_theme() {
+    *detected_theme() = None;
+}
+
+/// The configured icon theme, or for `auto` the system one (detected once, outside the lock
+/// so a caller forgetting it never waits for `gsettings`).
+fn effective_icon_theme() -> String {
     let configured = active_theme().clone();
-    let effective_theme = if configured.eq_ignore_ascii_case("auto") {
-        detect_system_icon_theme()
-    } else {
-        configured
-    };
+    if !configured.eq_ignore_ascii_case("auto") {
+        return configured;
+    }
+    if let Some(theme) = detected_theme().clone() {
+        return theme;
+    }
+    let theme = detect_system_icon_theme();
+    *detected_theme() = Some(theme.clone());
+    theme
+}
+
+fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
+    let effective_theme = effective_icon_theme();
 
     let cache_key = (effective_theme.clone(), icon_name.to_string(), size_px);
     let cached = path_cache().get(&cache_key).cloned();
