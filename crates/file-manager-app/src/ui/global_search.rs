@@ -497,6 +497,7 @@ fn render_search_result_row(
                 .child(
                     div()
                         .truncate()
+                        .text_ellipsis_middle()
                         .text_xs()
                         .font_semibold()
                         .text_color(solid(p.text_primary))

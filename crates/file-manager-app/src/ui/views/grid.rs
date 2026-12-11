@@ -374,6 +374,7 @@ fn render_grid_tile(
             div()
                 .w_full()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_center()
                 .text_xs()
                 .font_medium()

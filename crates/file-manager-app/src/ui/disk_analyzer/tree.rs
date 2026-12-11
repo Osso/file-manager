@@ -585,6 +585,7 @@ fn render_tree_name_cell(
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_xs()
                 .when(is_dir, |d| d.font_medium())
                 .text_color(if is_denied {

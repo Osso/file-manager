@@ -145,6 +145,7 @@ fn render_top_file_rows(
                                 .flex_shrink_0()
                                 .max_w(px(300.))
                                 .truncate()
+                                .text_ellipsis_middle()
                                 .text_xs()
                                 .font_medium()
                                 .text_color(solid(p.text_primary))

@@ -216,6 +216,7 @@ fn render_trash_row(
                 .child(
                     div()
                         .truncate()
+                        .text_ellipsis_middle()
                         .text_xs()
                         .font_medium()
                         .text_color(solid(p.text_primary))

@@ -481,6 +481,7 @@ fn render_name_cell(
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_xs()
                 .text_color(solid(name_color))
                 .child(SharedString::from(entry.name.clone())),

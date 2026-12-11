@@ -211,6 +211,7 @@ pub(in crate::ui) fn render_compact_entry_name(
                 .flex_1()
                 .min_w_0()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_xs()
                 .text_color(solid(if is_cut { p.text_muted } else { p.text_primary }))
                 .child(entry.name.clone()),

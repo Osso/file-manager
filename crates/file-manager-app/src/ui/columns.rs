@@ -428,6 +428,7 @@ fn render_file_preview(
         .child(
             div()
                 .truncate()
+                .text_ellipsis_middle()
                 .text_xs()
                 .text_color(solid(p.text_secondary))
                 .child(entry.name.clone()),
