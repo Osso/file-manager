@@ -154,3 +154,36 @@ pub(in crate::ui) fn render_group_header(
         .child(div().flex_1().h(px(1.)).bg(p.border_cut()))
         .into_any_element()
 }
+
+/// The background of a list view: a drop target for the folder shown, with the folder's
+/// context menu on a right click that no row took.
+pub(super) fn pane_canvas(
+    model: &file_manager_core::PaneModel,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Div {
+    let pane_dir = model
+        .location
+        .as_local_path()
+        .map(|path| path.to_path_buf());
+    v_flex()
+        .size_full()
+        .bg(p.canvas_bg())
+        .overflow_hidden()
+        .when_some(pane_dir, |el, dir| {
+            folder_drop_target(
+                el,
+                dir,
+                move |style| style.border_1().border_color(solid(p.accent_primary)),
+                cx,
+            )
+        })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                if !window.default_prevented() {
+                    this.open_pane_bg_context_menu(ev, cx);
+                }
+            }),
+        )
+}

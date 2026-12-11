@@ -1,6 +1,8 @@
 //! Virtualized Details view and column headers.
 
 use super::*;
+use crate::ui::workspace::PaneUiState;
+use file_manager_core::PaneModel;
 use gpui_kit::Div;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -11,81 +13,90 @@ pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let pane_ui = &tab.ui;
-    let row_count = model.details_rows.len();
-    let sort = model.sort;
-    let is_loading = model.loading;
-    let error = model.error.clone();
-    let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
-    let pane_w = ws.measured_pane_width();
-    let layout: DetailsColumnLayout =
-        compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
-    let pane_dir = model
-        .location
-        .as_local_path()
-        .map(|path| path.to_path_buf());
-    let list_id = "details-list";
+    pane_canvas(model, p, cx)
+        .child(render_details_header(
+            ws,
+            &details_layout(ws),
+            model.sort,
+            p,
+            cx,
+        ))
+        .child(render_details_body(ws, model, &tab.ui, cx))
+        .into_any_element()
+}
 
-    v_flex()
-        .size_full()
-        .bg(p.canvas_bg())
-        .overflow_hidden()
-        .when_some(pane_dir, |el, dir| {
-            folder_drop_target(
-                el,
-                dir,
-                move |style| style.border_1().border_color(solid(p.accent_primary)),
-                cx,
-            )
-        })
+/// The column layout for the pane's measured width.
+fn details_layout(ws: &Workspace) -> DetailsColumnLayout {
+    let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
+    compute_details_column_layout(
+        ws.measured_pane_width(),
+        col_name_w,
+        col_mod_w,
+        col_type_w,
+        col_size_w,
+    )
+}
+
+/// The rows, or the loading, error or empty notice when there are none.
+fn render_details_body(
+    ws: &Workspace,
+    model: &PaneModel,
+    pane_ui: &PaneUiState,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    let p = ws.palette();
+    let row_count = model.details_rows.len();
+    if row_count == 0 {
+        let filtered = !model.quick_filter.trim().is_empty();
+        return render_empty_state(model.loading, model.error.clone(), filtered, p)
+            .into_any_element();
+    }
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
         .on_mouse_down(
-            MouseButton::Right,
+            MouseButton::Left,
             cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                if !window.default_prevented() {
-                    this.open_pane_bg_context_menu(ev, cx);
-                }
+                this.begin_marquee_selection(ev, window, cx);
             }),
         )
-        .child(render_details_header(ws, &layout, sort, p, cx))
-        .child(if row_count == 0 {
-            render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
-                .into_any_element()
-        } else {
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.begin_marquee_selection(ev, window, cx);
-                    }),
-                )
-                .child(
-                    uniform_list(
-                        list_id,
-                        row_count,
-                        cx.processor(move |this, range: Range<usize>, window, cx| {
-                            // The header was laid out from last frame's list width; the list
-                            // bounds are fresh here, so redraw once if the width moved (e.g.
-                            // right after switching from another view). `cx.notify()` is
-                            // dropped mid-draw, hence the next-frame request.
-                            if this.measured_pane_width() != pane_w {
-                                window.request_animation_frame();
-                            }
-                            render_details_rows(this, range, cx)
-                        }),
-                    )
-                    .track_scroll(&pane_ui.scroll_handle)
-                    .size_full(),
-                )
-                .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
-                    el.child(render_marquee_overlay(l, t, w, h, p))
-                })
-                .into_any_element()
+        .child(render_details_list(
+            row_count,
+            ws.measured_pane_width(),
+            pane_ui,
+            cx,
+        ))
+        .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
+            el.child(render_marquee_overlay(l, t, w, h, p))
         })
         .into_any_element()
+}
+
+/// The virtualized rows.
+fn render_details_list(
+    row_count: usize,
+    pane_w: f32,
+    pane_ui: &PaneUiState,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    uniform_list(
+        "details-list",
+        row_count,
+        cx.processor(move |this, range: Range<usize>, window, cx| {
+            // The header was laid out from last frame's list width; the list
+            // bounds are fresh here, so redraw once if the width moved (e.g.
+            // right after switching from another view). `cx.notify()` is
+            // dropped mid-draw, hence the next-frame request.
+            if this.measured_pane_width() != pane_w {
+                window.request_animation_frame();
+            }
+            render_details_rows(this, range, cx)
+        }),
+    )
+    .track_scroll(&pane_ui.scroll_handle)
+    .size_full()
 }
 
 /// Sortable column titles with a drag handle on each visible column's right edge.
@@ -97,7 +108,60 @@ fn render_details_header(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let active_divider = ws.column_resize.as_ref().map(|r| r.divider);
-    let columns = [
+    let (cells, handles) = header_cells_and_handles(layout, sort, active_divider, p, cx);
+
+    div()
+        .w_full()
+        .h(ws.ui_px(34.))
+        .pl(px(6.))
+        .flex_shrink_0()
+        .bg(p.elevated_bg())
+        .border_b_1()
+        .border_color(p.border_cut())
+        .child(
+            h_flex()
+                .relative()
+                .w_full()
+                .h_full()
+                .pl(px(10.))
+                .items_center()
+                .overflow_hidden()
+                .children(cells)
+                .child(div().flex_1().h_full())
+                .children(handles),
+        )
+}
+
+/// The title cell of each shown column, and the resize handle on its right edge.
+fn header_cells_and_handles(
+    layout: &DetailsColumnLayout,
+    sort: SortSpec,
+    active_divider: Option<ColumnDivider>,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> (Vec<Div>, Vec<gpui_kit::AnyElement>) {
+    let mut cells = Vec::new();
+    let mut handles = Vec::new();
+    let mut right_edge = 10.0;
+    for (shown, width, label, column, divider) in header_columns(layout) {
+        if !shown {
+            continue;
+        }
+        right_edge += width;
+        cells.push(render_header_cell(width, label, column, sort, p, cx));
+        handles.push(
+            column_resize_handle(divider, right_edge, active_divider == Some(divider), p, cx)
+                .into_any_element(),
+        );
+    }
+    (cells, handles)
+}
+
+/// Each column: whether it is shown, its width, title, sort key and right-edge divider.
+fn header_columns(
+    layout: &DetailsColumnLayout,
+) -> [(bool, f32, &'static str, SortColumn, ColumnDivider); 4] {
+    [
         (
             true,
             layout.name_w,
@@ -126,58 +190,33 @@ fn render_details_header(
             SortColumn::Size,
             ColumnDivider::Size,
         ),
-    ];
-    let mut cells = Vec::new();
-    let mut handles = Vec::new();
-    let mut right_edge = 10.0;
-    for (shown, width, label, column, divider) in columns {
-        if !shown {
-            continue;
-        }
-        right_edge += width;
-        cells.push(
-            h_flex()
-                .w(px(width))
-                .h_full()
-                .flex_shrink_0()
-                .when(column != SortColumn::Name, |el| el.pl_2())
-                .pr_2()
-                .items_center()
-                .child(sort_header_cell(
-                    label,
-                    column,
-                    sort,
-                    column == SortColumn::Size,
-                    p,
-                    cx,
-                )),
-        );
-        handles.push(
-            column_resize_handle(divider, right_edge, active_divider == Some(divider), p, cx)
-                .into_any_element(),
-        );
-    }
+    ]
+}
 
-    div()
-        .w_full()
-        .h(ws.ui_px(34.))
-        .pl(px(6.))
+/// A column title of `width`, right-aligned for Size.
+fn render_header_cell(
+    width: f32,
+    label: &'static str,
+    column: SortColumn,
+    sort: SortSpec,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    h_flex()
+        .w(px(width))
+        .h_full()
         .flex_shrink_0()
-        .bg(p.elevated_bg())
-        .border_b_1()
-        .border_color(p.border_cut())
-        .child(
-            h_flex()
-                .relative()
-                .w_full()
-                .h_full()
-                .pl(px(10.))
-                .items_center()
-                .overflow_hidden()
-                .children(cells)
-                .child(div().flex_1().h_full())
-                .children(handles),
-        )
+        .when(column != SortColumn::Name, |el| el.pl_2())
+        .pr_2()
+        .items_center()
+        .child(sort_header_cell(
+            label,
+            column,
+            sort,
+            column == SortColumn::Size,
+            p,
+            cx,
+        ))
 }
 
 fn render_details_rows(
@@ -187,15 +226,10 @@ fn render_details_rows(
 ) -> Vec<gpui_kit::AnyElement> {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
-    let (col_name_w, col_mod_w, col_type_w, col_size_w) = ws.details_column_widths();
-    let pane_w = ws.measured_pane_width();
-    let layout =
-        compute_details_column_layout(pane_w, col_name_w, col_mod_w, col_type_w, col_size_w);
-
     let style = DetailsRowStyle {
         p,
         unit,
-        layout,
+        layout: details_layout(ws),
         details_row_h: ws.details_row_height(),
         details_icon_px: (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0),
     };
@@ -231,15 +265,8 @@ fn column_resize_handle(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let div_id = match divider {
-        ColumnDivider::Name => "col-div-name",
-        ColumnDivider::Modified => "col-div-mod",
-        ColumnDivider::Type => "col-div-type",
-        ColumnDivider::Size => "col-div-size",
-    };
-
     div()
-        .id(div_id)
+        .id(divider_id(divider))
         .absolute()
         .left(px(boundary_x - 4.5))
         .top_0()
@@ -258,17 +285,26 @@ fn column_resize_handle(
                 this.begin_column_resize(divider, ev, cx);
             }),
         )
-        .child(
-            div()
-                .w(if active { px(2.) } else { px(1.) })
-                .h(px(16.))
-                .rounded(px(1.))
-                .bg(if active {
-                    solid(p.accent_primary)
-                } else {
-                    solid(p.border_subtle)
-                }),
-        )
+        .child(divider_grip(active, p))
+}
+
+fn divider_id(divider: ColumnDivider) -> &'static str {
+    match divider {
+        ColumnDivider::Name => "col-div-name",
+        ColumnDivider::Modified => "col-div-mod",
+        ColumnDivider::Type => "col-div-type",
+        ColumnDivider::Size => "col-div-size",
+    }
+}
+
+/// The divider's line: 2 px and accent-coloured while it is being dragged.
+fn divider_grip(active: bool, p: Palette) -> impl IntoElement {
+    let (width, color) = if active {
+        (px(2.), p.accent_primary)
+    } else {
+        (px(1.), p.border_subtle)
+    };
+    div().w(width).h(px(16.)).rounded(px(1.)).bg(solid(color))
 }
 
 fn sort_header_cell(
@@ -350,43 +386,52 @@ fn render_details_entry_row(
     style: DetailsRowStyle,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
-    let DetailsEntryRow {
-        vis_idx,
-        entry,
-        selected,
-        is_cursor,
-    } = item;
-    let DetailsRowStyle {
+    let p = style.p;
+    let layout = style.layout;
+    let local_path = item.entry.location.as_local_path();
+    let is_cut = local_path.is_some_and(|path| ws.is_path_cut(path));
+    let name_cell = render_name_cell(
+        &item.entry,
+        sys_icon,
+        layout.name_w,
+        style.details_icon_px,
+        is_cut,
         p,
-        unit,
-        layout,
-        details_row_h,
-        details_icon_px,
-    } = style;
-    let local_path = entry
+    );
+    let row = details_row_box(ws, &item, p, layout.total_cols_w, cx)
+        .map(|el| entry_click_handlers(el, item.vis_idx, cx))
+        .child(name_cell)
+        .children(data_cells(&item.entry, style));
+
+    h_flex()
+        .w_full()
+        .h(px(style.details_row_h))
+        .pl(px(6.))
+        .bg(p.row_outer_bg())
+        .child(row)
+        .into_any_element()
+}
+
+/// The row's box: zebra or selection background, the keyboard cursor's underline, the
+/// entry as a drag source and, for a folder, as a drop target.
+fn details_row_box(
+    ws: &Workspace,
+    item: &DetailsEntryRow,
+    p: Palette,
+    cols_w: f32,
+    cx: &Context<Workspace>,
+) -> gpui_kit::Stateful<Div> {
+    let selected = item.selected;
+    let (row_bg, cursor_line) = details_row_colors(item, p);
+    let drop_dir = item
+        .entry
         .location
         .as_local_path()
+        .filter(|_| item.entry.is_dir())
         .map(|path| path.to_path_buf());
-    let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
-    let is_dir = entry.is_dir();
-    let modified: SharedString = format_timestamp(entry.modified_secs).into();
-    let type_label: SharedString = entry.type_label.clone().into();
-    let size_label: SharedString = format_entry_size(&entry, unit)
-        .unwrap_or_else(|| "—".to_string())
-        .into();
-    let row_bg = if selected {
-        soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-    } else if vis_idx % 2 == 1 {
-        p.row_odd_bg()
-    } else {
-        p.row_even_bg()
-    };
-
-    let drop_dir = if is_dir { local_path.clone() } else { None };
-
-    let row = h_flex()
-        .id(("det-row", vis_idx))
-        .w(px(layout.total_cols_w + 20.0))
+    h_flex()
+        .id(("det-row", item.vis_idx))
+        .w(px(cols_w + 20.0))
         .flex_shrink_0()
         .h_full()
         .px(px(10.))
@@ -395,13 +440,9 @@ fn render_details_entry_row(
         .cursor_pointer()
         .bg(row_bg)
         .border_b_1()
-        .border_color(if is_cursor {
-            solid(p.accent_primary)
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .border_color(cursor_line)
         .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-        .map(|el| entry_drag_source(el, ws, &entry, p))
+        .map(|el| entry_drag_source(el, ws, &item.entry, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
                 el,
@@ -410,32 +451,49 @@ fn render_details_entry_row(
                 cx,
             )
         })
-        .map(|el| entry_click_handlers(el, vis_idx, cx))
-        .child(render_name_cell(
-            &entry,
-            sys_icon,
-            layout.name_w,
-            details_icon_px,
-            is_cut,
-            p,
-        ))
-        .when(layout.show_modified, |el| {
-            el.child(details_cell(layout.mod_w, p.text_secondary, modified))
-        })
-        .when(layout.show_type, |el| {
-            el.child(details_cell(layout.type_w, p.text_muted, type_label))
-        })
-        .when(layout.show_size, |el| {
-            el.child(details_cell(layout.size_w, p.text_secondary, size_label).text_right())
-        });
+}
 
-    h_flex()
-        .w_full()
-        .h(px(details_row_h))
-        .pl(px(6.))
-        .bg(p.row_outer_bg())
-        .child(row)
-        .into_any_element()
+/// The background (selection tint, else odd/even zebra) and the underline (accent under the
+/// keyboard cursor, else none).
+fn details_row_colors(item: &DetailsEntryRow, p: Palette) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    let row_bg = if item.selected {
+        soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+    } else if item.vis_idx % 2 == 1 {
+        p.row_odd_bg()
+    } else {
+        p.row_even_bg()
+    };
+    let cursor_line = if item.is_cursor {
+        solid(p.accent_primary)
+    } else {
+        gpui_kit::transparent_black()
+    };
+    (row_bg, cursor_line)
+}
+
+/// The Date Modified, Type and Size cells the layout shows.
+fn data_cells(entry: &file_manager_core::FileEntry, style: DetailsRowStyle) -> Vec<Div> {
+    let DetailsRowStyle {
+        p, unit, layout, ..
+    } = style;
+    let size_label = format_entry_size(entry, unit).unwrap_or_else(|| "—".to_string());
+    let mut cells = Vec::new();
+    if layout.show_modified {
+        let modified = format_timestamp(entry.modified_secs);
+        cells.push(details_cell(
+            layout.mod_w,
+            p.text_secondary,
+            modified.into(),
+        ));
+    }
+    if layout.show_type {
+        let type_label = entry.type_label.clone();
+        cells.push(details_cell(layout.type_w, p.text_muted, type_label.into()));
+    }
+    if layout.show_size {
+        cells.push(details_cell(layout.size_w, p.text_secondary, size_label.into()).text_right());
+    }
+    cells
 }
 
 /// Icon, name and symlink badge, dimmed for hidden and cut entries.
@@ -449,12 +507,13 @@ fn render_name_cell(
 ) -> impl IntoElement {
     let (icon, icon_hex) = file_kind_visual(entry.kind, p);
     let is_hidden = entry.is_hidden();
-    let name_color = if is_cut {
-        p.text_muted
-    } else if is_hidden {
-        p.text_secondary
-    } else {
-        p.text_primary
+    let icon_look = RowIconAppearance {
+        fallback_icon: icon,
+        icon_hex,
+        px_size: icon_px,
+        small: true,
+        is_hidden,
+        is_cut,
     };
     h_flex()
         .w(px(width))
@@ -464,24 +523,13 @@ fn render_name_cell(
         .pr_2()
         .gap_2()
         .items_center()
-        .child(render_row_entry_icon(
-            sys_icon,
-            RowIconAppearance {
-                fallback_icon: icon,
-                icon_hex,
-                px_size: icon_px,
-                small: true,
-                is_hidden,
-                is_cut,
-            },
-            p,
-        ))
+        .child(render_row_entry_icon(sys_icon, icon_look, p))
         .child(
             crate::ui::file_name_label(SharedString::from(entry.name.clone()))
                 .flex_1()
                 .min_w_0()
                 .text_xs()
-                .text_color(solid(name_color)),
+                .text_color(solid(name_color(is_cut, is_hidden, p))),
         )
         .when(entry.flags.contains(EntryFlags::IS_SYMLINK), |el| {
             el.child(
@@ -490,6 +538,17 @@ fn render_name_cell(
                     .text_color(solid(p.text_muted)),
             )
         })
+}
+
+/// Muted for a cut entry, secondary for a hidden one.
+fn name_color(is_cut: bool, is_hidden: bool, p: Palette) -> u32 {
+    if is_cut {
+        p.text_muted
+    } else if is_hidden {
+        p.text_secondary
+    } else {
+        p.text_primary
+    }
 }
 
 /// A fixed-width, truncating text cell of a Details row.

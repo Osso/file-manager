@@ -20,32 +20,9 @@ pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
         model.details_rows.len()
     };
     let error = model.error.clone();
-    let pane_dir = model
-        .location
-        .as_local_path()
-        .map(|path| path.to_path_buf());
     let list_id = "compact-list";
 
-    v_flex()
-        .size_full()
-        .bg(p.canvas_bg())
-        .overflow_hidden()
-        .when_some(pane_dir, |el, dir| {
-            folder_drop_target(
-                el,
-                dir,
-                move |style| style.border_1().border_color(solid(p.accent_primary)),
-                cx,
-            )
-        })
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                if !window.default_prevented() {
-                    this.open_pane_bg_context_menu(ev, cx);
-                }
-            }),
-        )
+    pane_canvas(model, p, cx)
         .child(if row_count == 0 {
             render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
                 .into_any_element()

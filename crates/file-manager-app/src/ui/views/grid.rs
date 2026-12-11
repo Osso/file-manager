@@ -18,35 +18,12 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
     let total = model.filtered_indices.len();
     let is_loading = model.loading;
     let error = model.error.clone();
-    let pane_dir = model
-        .location
-        .as_local_path()
-        .map(|path| path.to_path_buf());
     let cols = ws.grid_view_columns();
     let group_by = model.group_by;
     let row_count = total.div_ceil(cols);
     let list_id = "grid-list";
 
-    v_flex()
-        .size_full()
-        .bg(p.canvas_bg())
-        .overflow_hidden()
-        .when_some(pane_dir, |el, dir| {
-            folder_drop_target(
-                el,
-                dir,
-                move |style| style.border_1().border_color(solid(p.accent_primary)),
-                cx,
-            )
-        })
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                if !window.default_prevented() {
-                    this.open_pane_bg_context_menu(ev, cx);
-                }
-            }),
-        )
+    pane_canvas(model, p, cx)
         .child(if total == 0 {
             render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
                 .into_any_element()
