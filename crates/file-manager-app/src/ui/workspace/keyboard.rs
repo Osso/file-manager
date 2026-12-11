@@ -259,6 +259,10 @@ impl Workspace {
         let key = ev.keystroke.key.as_str();
         let shift = ev.keystroke.modifiers.shift;
         if self.quicklook_open {
+            // A held K or M repeats: playback or sound would flip on every repeat.
+            if ev.is_held && matches!(key, "k" | "p" | "m") {
+                return;
+            }
             return self.handle_quicklook_key(key, shift, window, cx);
         }
         let grid = self.active_view_mode() == Some(ViewMode::Grid);
