@@ -147,7 +147,7 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
     let mut writer = File::create(&part)
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
     let copied = stream_file(state, src, dst, &mut reader, &mut writer)
-        .and_then(|()| keep_permissions(&reader, &writer, dst))
+        .and_then(|()| keep_permissions(state, &reader, &writer, dst))
         .and_then(|()| trash_overwritten(state, dst))
         .and_then(|_| {
             fs::rename(&part, dst).map_err(|e| {
@@ -183,19 +183,52 @@ fn partial_path(dst: &Path) -> PathBuf {
 }
 
 /// Gives the copy the source's permission bits (an executable stays executable). A filesystem
-/// without Unix permissions (vfat, exfat) refuses that; the copy is kept and it is logged.
-fn keep_permissions(reader: &File, writer: &File, dst: &Path) -> Result<(), WorkerStop> {
+/// without Unix permissions (vfat, exfat, some FUSE) refuses that (EPERM, EOPNOTSUPP or
+/// EINVAL): the copy is kept with the drive's default mode and recorded for the finished
+/// row's warning. Any other error fails the file.
+fn keep_permissions(
+    state: &mut WorkerState,
+    reader: &File,
+    writer: &File,
+    dst: &Path,
+) -> Result<(), WorkerStop> {
     let permissions = reader
         .metadata()
         .map_err(|e| WorkerStop::Failed(format!("Failed reading \"{}\": {e}", dst.display())))?
         .permissions();
-    if let Err(err) = writer.set_permissions(permissions) {
-        eprintln!(
-            "file-manager: cannot copy permissions to {}: {err}",
+    record_permission_result(
+        &mut state.permissions_not_kept,
+        dst,
+        writer.set_permissions(permissions),
+    )
+}
+
+/// Records the outcome of setting a copy's permission bits: a drive that refuses them
+/// (see [`drive_rejects_permissions`]) adds `dst` to `not_kept` and the copy goes on; any
+/// other error fails the file. This is the test seam for a refusing drive: callers pass the
+/// `set_permissions` result, so a test fabricates it without a vfat mount.
+pub(super) fn record_permission_result(
+    not_kept: &mut Vec<PathBuf>,
+    dst: &Path,
+    result: Result<(), std::io::Error>,
+) -> Result<(), WorkerStop> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(err) if drive_rejects_permissions(&err) => {
+            not_kept.push(dst.to_path_buf());
+            Ok(())
+        }
+        Err(err) => Err(WorkerStop::Failed(format!(
+            "Failed setting permissions on \"{}\": {err}",
             dst.display()
-        );
+        ))),
     }
-    Ok(())
+}
+
+/// Whether a `set_permissions` error means the drive has no Unix permission bits to set
+/// (EPERM, EOPNOTSUPP, EINVAL). Test seam: fabricate these codes with `io::Error::from_raw_os_error`.
+fn drive_rejects_permissions(err: &std::io::Error) -> bool {
+    matches!(err.raw_os_error(), Some(1 | 22 | 95)) // EPERM, EINVAL, EOPNOTSUPP
 }
 
 /// Copies `reader` into `writer` in chunks, honouring pause and cancel.

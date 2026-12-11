@@ -483,6 +483,83 @@ fn a_copied_file_keeps_its_permission_bits() {
     assert_eq!(snapshot.status, TransferStatus::Completed);
     assert_eq!(mode, 0o750);
     assert_eq!(leftovers, ["run.sh"]);
+    assert!(snapshot.permissions_not_kept.is_empty());
+    assert_eq!(snapshot.permissions_not_kept_summary(), None);
+}
+
+#[test]
+fn a_drive_that_rejects_permissions_is_named_in_the_finished_row() {
+    // The seam: a fabricated refused set_permissions (EPERM/EOPNOTSUPP/EINVAL on a
+    // vfat/exfat/FUSE drive; no mkfs.vfat here for a real image) is recorded, and the
+    // finished-row summary names the count and one example. Other errors fail the file.
+    let drive = Path::new("/mnt/usb/secret.txt");
+    let mut not_kept: Vec<PathBuf> = Vec::new();
+    super::copy::record_permission_result(&mut not_kept, drive, Ok(())).unwrap();
+    assert!(
+        not_kept.is_empty(),
+        "a drive that accepts permissions warns about nothing"
+    );
+    for code in [1, 95, 22] {
+        let err = std::io::Error::from_raw_os_error(code);
+        super::copy::record_permission_result(&mut not_kept, drive, Err(err)).unwrap();
+    }
+    assert_eq!(
+        not_kept,
+        vec![
+            drive.to_path_buf(),
+            drive.to_path_buf(),
+            drive.to_path_buf()
+        ]
+    );
+    let mut other: Vec<PathBuf> = Vec::new();
+    for code in [13, 28] {
+        let err = std::io::Error::from_raw_os_error(code);
+        let failed = super::copy::record_permission_result(&mut other, drive, Err(err));
+        assert!(
+            matches!(failed, Err(WorkerStop::Failed(_))),
+            "errno {code} fails the file"
+        );
+    }
+    assert!(other.is_empty());
+    // A real copy on a drive that accepts permissions records nothing (no false warning).
+    let root = std::env::temp_dir().join(format!(
+        "file_manager_queue_permwarn_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    fs::write(src.join("secret.txt"), b"hidden").unwrap();
+    let (snapshot, _) = run_to_finish(
+        TransferKind::Copy,
+        vec![src.join("secret.txt")],
+        dst.clone(),
+    );
+    let copied = fs::read(dst.join("secret.txt"));
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(snapshot.status, TransferStatus::Completed);
+    assert_eq!(copied.unwrap(), b"hidden");
+    assert!(snapshot.permissions_not_kept.is_empty());
+    assert_eq!(snapshot.permissions_not_kept_summary(), None);
+    // The finished-row wording (count + one example), and no warning while running.
+    let mut finished = snapshot.clone();
+    finished.permissions_not_kept = vec![PathBuf::from("/mnt/usb/a.txt")];
+    finished.status = TransferStatus::Completed;
+    assert_eq!(
+        finished.permissions_not_kept_summary().as_deref(),
+        Some("Permissions could not be kept for 1 item: \"a.txt\"")
+    );
+    finished.permissions_not_kept = vec![
+        PathBuf::from("/mnt/usb/a.txt"),
+        PathBuf::from("/mnt/usb/b.txt"),
+    ];
+    assert_eq!(
+        finished.permissions_not_kept_summary().as_deref(),
+        Some("Permissions could not be kept for 2 items: \"a.txt\"")
+    );
+    finished.status = TransferStatus::Running;
+    assert_eq!(finished.permissions_not_kept_summary(), None);
 }
 
 #[test]

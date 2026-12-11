@@ -248,8 +248,32 @@ fn job_button(id: (&'static str, usize), tooltip: &'static str) -> Button {
         .tooltip(tooltip)
 }
 
-/// The status line, and the item being copied while the job runs.
+/// The status line, and the item being copied while the job runs; a finished job whose
+/// permission bits a drive refused also gets a warning line under the status.
 fn render_job_status(
+    snap: &TransferSnapshot,
+    status_text: SharedString,
+    p: Palette,
+) -> impl IntoElement {
+    let warning: SharedString = snap
+        .permissions_not_kept_summary()
+        .unwrap_or_default()
+        .into();
+    v_flex()
+        .gap_1()
+        .child(render_status_row(snap, status_text, p))
+        .when(!warning.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(solid(p.status_warning))
+                    .child(warning),
+            )
+        })
+}
+
+/// The status text and, while the job runs, the item being copied beside it.
+fn render_status_row(
     snap: &TransferSnapshot,
     status_text: SharedString,
     p: Palette,

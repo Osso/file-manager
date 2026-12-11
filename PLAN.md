@@ -127,7 +127,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
 - [ ] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11)
 - [x] Copy with Overwrite trashes the old file first; Ctrl+Z restores it (user-approved 2026-12-11, paste hunt #1)
-- [ ] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
+- [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
 - [x] The MIME database reloads when its files change (user decision 2026-12-11)
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
@@ -237,7 +237,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] ~~A script's working dir and {dir} depend on which selected item was right-clicked (scripts hunt #5)~~ (scripts removed 2026-12-11)
 - [x] Trash view: no PageUp/PageDown, Ctrl+Shift+arrows do not extend, Ctrl+Home/End replace the selection (keys hunt #5)
 - [ ] A transfer conflict prompt discards a half-typed address (keys hunt #4)
-- [ ] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) keeps the default mode and reports Completed; only stderr says so (transfer hunt #8)
+- [x] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) warns in the finished Transfers row instead of only stderr; job still Completed (transfer hunt #8)
 - [ ] Drag: Ctrl/Shift copy and move, same-drive move / other-drive copy default (views hunt #1); drop on sidebar places and tabs (views hunt #2)
 - [ ] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1)
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
