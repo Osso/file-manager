@@ -329,7 +329,9 @@ fn item_metadata(path: &Path, unreadable_item: &mut bool) -> Option<std::fs::Met
     }
 }
 
-fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
+/// `/proc`, `/sys`, `/dev` and `/run`: kernel and runtime trees, not files a user keeps. Search
+/// and folder sizes do not walk them.
+pub(crate) fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
     matches!(path.to_str(), Some("/proc" | "/sys" | "/dev" | "/run"))
 }
 

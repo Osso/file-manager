@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rayon::prelude::*;
 
+use crate::search::is_linux_virtual_pseudo_dir;
+
 /// Recursive size of one folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FolderSize {
@@ -32,35 +34,19 @@ pub fn resolve_folder_sizes(
         .collect()
 }
 
-/// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions.
-/// `None` when `root` itself cannot be read (no size is known, so none is shown).
+/// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions
+/// and the kernel trees (`/proc`, `/sys`, `/dev`, `/run`). `None` when `root` itself cannot be
+/// read or is such a tree (no size is known, so none is shown).
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
+    if is_linux_virtual_pseudo_dir(root) {
+        return None;
+    }
     std::fs::read_dir(root).ok()?;
     let mut tally = SizeTally::default();
     if let Ok(meta) = std::fs::metadata(root) {
         tally.first_visit(&meta);
     }
-    let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
-    while let Some((dir, depth)) = stack.pop() {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        if depth > 64 {
-            tally.partial = true;
-            continue;
-        }
-        let Some(rd) = tally.open(&dir) else {
-            continue;
-        };
-        for item in rd {
-            if cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            if let Some(folder) = tally.add(item) {
-                stack.push((folder, depth + 1));
-            }
-        }
-    }
+    tally.walk(root, cancel)?;
     Some(FolderSize {
         bytes: tally.bytes,
         partial: tally.partial,
@@ -85,6 +71,33 @@ impl SizeTally {
     fn first_visit(&mut self, meta: &std::fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt as _;
         self.seen_dirs.insert((meta.dev(), meta.ino()))
+    }
+
+    /// Adds every entry under `root`, at most 64 folders deep (deeper makes the size
+    /// partial); `None` when `cancel` is set.
+    fn walk(&mut self, root: &Path, cancel: &AtomicBool) -> Option<()> {
+        let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
+        while let Some((dir, depth)) = stack.pop() {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if depth > 64 {
+                self.partial = true;
+                continue;
+            }
+            let Some(rd) = self.open(&dir) else {
+                continue;
+            };
+            for item in rd {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                if let Some(folder) = self.add(item) {
+                    stack.push((folder, depth + 1));
+                }
+            }
+        }
+        Some(())
     }
 
     /// The entries of `dir`, or `None` when it cannot be read; that makes the size partial,
@@ -116,7 +129,8 @@ impl SizeTally {
             }
         };
         if meta.is_dir() {
-            return self.first_visit(&meta).then_some(path);
+            return (!is_linux_virtual_pseudo_dir(&path) && self.first_visit(&meta))
+                .then_some(path);
         }
         if meta.nlink() < 2 || self.linked_files.insert((meta.dev(), meta.ino())) {
             self.bytes = self.bytes.saturating_add(meta.len());
@@ -223,6 +237,19 @@ mod tests {
                     bytes: 300,
                     partial: true
                 })
+            );
+        }
+    }
+
+    /// The kernel trees have no size: `/proc` alone lists a 128 TiB `kcore`.
+    #[test]
+    fn kernel_trees_are_not_sized() {
+        let cancel = AtomicBool::new(false);
+        for tree in ["/proc", "/sys"] {
+            assert_eq!(
+                compute_folder_size_blocking(Path::new(tree), &cancel),
+                None,
+                "{tree}"
             );
         }
     }
