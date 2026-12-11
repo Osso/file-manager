@@ -1,0 +1,112 @@
+use super::*;
+
+fn modified_entry_at(name: &str, modified_secs: i64) -> FileEntry {
+    FileEntry {
+        name: name.into(),
+        extension: String::new(),
+        location: Location::local(format!("/tmp/{name}")),
+        kind: FileKind::Other,
+        size: Some(1),
+        modified_secs,
+        created_secs: 0,
+        type_label: "File".into(),
+        flags: crate::entry::EntryFlags::empty(),
+    }
+}
+
+fn fixed_group_now() -> ZonedDateTime {
+    jiff::civil::date(2026, 12, 9)
+        .at(12, 0, 0, 0)
+        .in_tz("America/Chicago")
+        .unwrap()
+}
+
+fn grouped_labels<'a>(entries: &'a [FileEntry], order: &[usize], sort: SortSpec) -> Vec<&'a str> {
+    let mut filtered = order.to_vec();
+    let rows = grouped_rows(
+        entries,
+        &mut filtered,
+        GroupBy::DateModified,
+        sort,
+        &fixed_group_now(),
+    );
+    rows.into_iter()
+        .map(|row| match row {
+            DetailsDisplayRow::GroupHeader { label, .. } => label,
+            DetailsDisplayRow::Entry(pos) => entries[filtered[pos]].name.as_str(),
+        })
+        .collect()
+}
+
+fn sort_spec(column: SortColumn, descending: bool) -> SortSpec {
+    SortSpec {
+        column,
+        descending,
+        folders_first: false,
+    }
+}
+
+/// Group by Date Modified follows the Modified sort: descending keeps Today first,
+/// ascending reverses the groups (Earlier ... Today). Other columns never reverse.
+#[test]
+fn date_groups_reverse_only_for_an_ascending_modified_sort() {
+    // 2026-12-09 00:30 / 11:00 CST (Today), 2026-12-08 23:30 CST (Yesterday),
+    // 2025-06-15 12:00 CDT (Earlier); fixed now is 2026-12-09 12:00 CST.
+    let entries = vec![
+        modified_entry_at("today-a", 1_796_797_800),
+        modified_entry_at("today-b", 1_796_835_600),
+        modified_entry_at("yesterday", 1_796_794_200),
+        modified_entry_at("earlier", 1_750_006_800),
+    ];
+    let now = fixed_group_now();
+    let label = |i: usize| entry_group_bucket(&entries[i], GroupBy::DateModified, &now).1;
+    assert_eq!(
+        [label(0), label(1), label(2), label(3)],
+        ["Today", "Today", "Yesterday", "Earlier"]
+    );
+    // Descending Modified: Today ... Earlier, rows inside a group newest first.
+    assert_eq!(
+        grouped_labels(
+            &entries,
+            &[1, 0, 2, 3],
+            sort_spec(SortColumn::Modified, true)
+        ),
+        [
+            "Today",
+            "today-b",
+            "today-a",
+            "Yesterday",
+            "yesterday",
+            "Earlier",
+            "earlier"
+        ]
+    );
+    // Ascending Modified: Earlier ... Today, rows inside a group oldest first.
+    assert_eq!(
+        grouped_labels(
+            &entries,
+            &[3, 2, 0, 1],
+            sort_spec(SortColumn::Modified, false)
+        ),
+        [
+            "Earlier",
+            "earlier",
+            "Yesterday",
+            "yesterday",
+            "Today",
+            "today-a",
+            "today-b"
+        ]
+    );
+    // A name sort keeps the newest-first group order in either direction.
+    for descending in [false, true] {
+        assert_eq!(
+            grouped_labels(
+                &entries,
+                &[0, 1, 2, 3],
+                sort_spec(SortColumn::Name, descending)
+            )[0],
+            "Today"
+        );
+    }
+}
