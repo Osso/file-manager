@@ -123,7 +123,11 @@ impl Workspace {
                 return;
             };
             let pane = &mut tab.model.pane;
-            if !pane.selection.contains(vis_idx) {
+            if pane.selection.contains(vis_idx) {
+                // The selection stays; the menu's single-item actions (Quick Look, Open of an
+                // archive member) act on the cursor row, which must be the clicked one.
+                pane.selection.cursor = Some(vis_idx);
+            } else {
                 pane.selection.select_only(vis_idx);
                 pane.recompute_selection_bytes();
             }
