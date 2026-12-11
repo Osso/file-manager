@@ -62,8 +62,12 @@ impl Workspace {
         };
         let count = self.settings.pinned_folders.len();
         let highlighted = self.settings.pinned_folders.get(*cursor).cloned();
-        if mods.modified() {
+        if mods.control || mods.alt || mods.platform || mods.function {
             return;
+        }
+        // Shift only types a key: `G` is a favorite of its own (keys are case-sensitive).
+        if mods.shift {
+            return self.open_favorite_for_key(ev, window, cx);
         }
         match key {
             "enter" => {
@@ -87,6 +91,16 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.open_favorite_for_key(ev, window, cx);
+    }
+
+    /// Opens the favorite whose key is the typed character, if any.
+    fn open_favorite_for_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut chars = ev.keystroke.key_char.as_deref().unwrap_or_default().chars();
         let (Some(key), None) = (chars.next(), chars.next()) else {
             return;
