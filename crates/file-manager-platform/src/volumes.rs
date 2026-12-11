@@ -524,27 +524,7 @@ pub fn unlock_and_mount_luks(device: &str, passphrase: &str) -> Result<PathBuf, 
 /// Runs `udisksctl unlock` on `device` with `passphrase` on stdin; returns its reply.
 fn udisks_unlock(device: &str, passphrase: &str) -> Result<String, String> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    // The replies are parsed, so they must not be translated.
-    let mut unlock = Command::new("udisksctl")
-        .env("LC_ALL", "C")
-        .args([
-            "unlock",
-            "--no-user-interaction",
-            "-b",
-            device,
-            "--key-file",
-            "/dev/stdin",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            format!("Cannot run udisksctl ({e}). Install udisks2 to unlock LUKS volumes.")
-        })?;
-
+    let mut unlock = spawn_udisks_unlock(device)?;
     // Dropping stdin after the write closes it, so udisksctl sees the end of the key.
     let key_written = unlock
         .stdin
@@ -560,6 +540,27 @@ fn udisks_unlock(device: &str, passphrase: &str) -> Result<String, String> {
     // udisksctl's own error above explains a failed unlock better than the broken pipe.
     key_written.map_err(|e| format!("Failed to pass the passphrase to udisksctl: {e}"))?;
     Ok(String::from_utf8_lossy(&unlock_out.stdout).into_owned())
+}
+
+/// Starts `udisksctl unlock` of `device`, reading the key from its piped stdin.
+fn spawn_udisks_unlock(device: &str) -> Result<std::process::Child, String> {
+    use std::process::{Command, Stdio};
+    // The replies are parsed, so they must not be translated.
+    Command::new("udisksctl")
+        .env("LC_ALL", "C")
+        .args([
+            "unlock",
+            "--no-user-interaction",
+            "-b",
+            device,
+            "--key-file",
+            "/dev/stdin",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Cannot run udisksctl ({e}). Install udisks2 to unlock LUKS volumes."))
 }
 
 /// The error for a failed `udisksctl unlock` of `device`: its `stderr`, or a hint to check the
