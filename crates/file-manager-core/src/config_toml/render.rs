@@ -36,18 +36,43 @@ fn ensure_table<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut Table {
     doc[name].as_table_mut().expect("table ensured above")
 }
 
-fn toml_str_array(items: impl IntoIterator<Item = String>) -> Item {
-    let mut arr = Array::new();
-    for s in items {
-        arr.push(s);
+fn toml_str_array(items: impl IntoIterator<Item = String>) -> TomlValue {
+    TomlValue::Array(items.into_iter().collect::<Array>())
+}
+
+/// Sets `key` in `table` to `value`, keeping what the user wrote around it: a value equal to
+/// the one there is left as written (an array's own comments too), and a changed one keeps
+/// the old value's spacing and trailing comment.
+fn set_value(table: &mut Table, key: &str, value: impl Into<TomlValue>) {
+    let mut value = value.into();
+    if let Some(old) = table.get(key).and_then(Item::as_value) {
+        if same_value(old, &value) {
+            return;
+        }
+        *value.decor_mut() = old.decor().clone();
     }
-    Item::Value(TomlValue::Array(arr))
+    table[key] = Item::Value(value);
+}
+
+/// Whether `a` and `b` hold the same value, whatever their comments and spacing.
+fn same_value(a: &TomlValue, b: &TomlValue) -> bool {
+    match (a, b) {
+        (TomlValue::Array(a), TomlValue::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| same_value(a, b))
+        }
+        _ => {
+            let (mut a, mut b) = (a.clone(), b.clone());
+            a.decor_mut().clear();
+            b.decor_mut().clear();
+            a.to_string() == b.to_string()
+        }
+    }
 }
 
 fn set_opt_str(table: &mut Table, key: &str, value: &Option<String>) {
     match value {
         Some(v) if !v.trim().is_empty() => {
-            table[key] = toml_edit::value(v.as_str());
+            set_value(table, key, v.as_str());
         }
         _ => {
             table.remove(key);
@@ -58,7 +83,7 @@ fn set_opt_str(table: &mut Table, key: &str, value: &Option<String>) {
 fn set_opt_hex(table: &mut Table, key: &str, value: Option<u32>) {
     match value {
         Some(c) => {
-            table[key] = toml_edit::value(format_hex_color(c));
+            set_value(table, key, format_hex_color(c));
         }
         None => {
             table.remove(key);
@@ -107,19 +132,27 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, settings: &AppSettings) {
 
 fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "appearance");
-    table["theme"] = toml_edit::value(settings.theme.as_toml_str());
-    table["accent"] = toml_edit::value(settings.accent.as_toml_str());
+    set_value(table, "theme", settings.theme.as_toml_str());
+    set_value(table, "accent", settings.accent.as_toml_str());
     set_opt_str(table, "theme_file", &settings.theme_file);
-    table["icon_style"] = toml_edit::value(settings.icon_style.as_toml_str());
-    table["icon_theme"] = toml_edit::value(settings.icon_theme.as_str());
+    set_value(table, "icon_style", settings.icon_style.as_toml_str());
+    set_value(table, "icon_theme", settings.icon_theme.as_str());
     set_opt_str(table, "font_family", &settings.font_family);
     set_opt_str(table, "mono_font_family", &settings.mono_font_family);
-    table["font_size_px"] = toml_edit::value(i64::from(settings.font_size_px));
-    table["mono_font_size_px"] = toml_edit::value(i64::from(settings.mono_font_size_px));
-    table["interface_size"] = toml_edit::value(settings.interface_size.as_toml_str());
-    table["grid_item_size"] = toml_edit::value(i64::from(settings.grid_item_size));
-    table["radius"] = toml_edit::value(i64::from(settings.radius));
-    table["row_radius"] = toml_edit::value(i64::from(settings.row_radius));
+    set_value(table, "font_size_px", i64::from(settings.font_size_px));
+    set_value(
+        table,
+        "mono_font_size_px",
+        i64::from(settings.mono_font_size_px),
+    );
+    set_value(
+        table,
+        "interface_size",
+        settings.interface_size.as_toml_str(),
+    );
+    set_value(table, "grid_item_size", i64::from(settings.grid_item_size));
+    set_value(table, "radius", i64::from(settings.radius));
+    set_value(table, "row_radius", i64::from(settings.row_radius));
 }
 
 fn update_colors(doc: &mut DocumentMut, settings: &AppSettings) {
@@ -134,39 +167,80 @@ fn update_colors(doc: &mut DocumentMut, settings: &AppSettings) {
 
 fn update_layout(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "layout");
-    table["size_unit"] = toml_edit::value(settings.size_unit.as_toml_str());
-    table["default_view_mode"] = toml_edit::value(settings.default_view_mode.as_toml_str());
-    table["default_group_by"] = toml_edit::value(settings.default_group_by.as_toml_str());
-    table["show_tabs"] = toml_edit::value(settings.show_tabs);
-    table["show_hidden_files"] = toml_edit::value(settings.show_hidden_files);
-    table["show_file_extensions"] = toml_edit::value(settings.show_file_extensions);
-    table["show_sidebar"] = toml_edit::value(settings.show_sidebar);
-    table["details_col_name"] = toml_edit::value(i64::from(settings.details_col_name));
-    table["details_col_modified"] = toml_edit::value(i64::from(settings.details_col_modified));
-    table["details_col_type"] = toml_edit::value(i64::from(settings.details_col_type));
-    table["details_col_size"] = toml_edit::value(i64::from(settings.details_col_size));
+    let names = [
+        ("size_unit", settings.size_unit.as_toml_str()),
+        (
+            "default_view_mode",
+            settings.default_view_mode.as_toml_str(),
+        ),
+        ("default_group_by", settings.default_group_by.as_toml_str()),
+    ];
+    let flags = [
+        ("show_tabs", settings.show_tabs),
+        ("show_hidden_files", settings.show_hidden_files),
+        ("show_file_extensions", settings.show_file_extensions),
+        ("show_sidebar", settings.show_sidebar),
+    ];
+    names
+        .into_iter()
+        .for_each(|(key, v)| set_value(table, key, v));
+    flags
+        .into_iter()
+        .for_each(|(key, v)| set_value(table, key, v));
+    update_details_columns(table, settings);
     update_sidebar_layout(table, settings);
 }
 
-fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
-    table["sidebar_section_order"] = section_names(&settings.sidebar_section_order);
-    table["hidden_sidebar_sections"] = section_names(&settings.hidden_sidebar_sections);
-    table["collapsed_sidebar_sections"] = section_names(&settings.collapsed_sidebar_sections);
-    table["quick_access_order"] = folder_kind_names(&settings.quick_access_order);
-    table["hidden_quick_access"] = folder_kind_names(&settings.hidden_quick_access);
-    table["pinned_folders"] = toml_str_array(
-        settings
-            .pinned_folders
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned()),
-    );
+fn update_details_columns(table: &mut Table, settings: &AppSettings) {
+    let widths = [
+        ("details_col_name", settings.details_col_name),
+        ("details_col_modified", settings.details_col_modified),
+        ("details_col_type", settings.details_col_type),
+        ("details_col_size", settings.details_col_size),
+    ];
+    widths
+        .into_iter()
+        .for_each(|(key, v)| set_value(table, key, i64::from(v)));
 }
 
-fn section_names(sections: &[SidebarSection]) -> Item {
+fn update_sidebar_layout(table: &mut Table, settings: &AppSettings) {
+    let pinned = settings
+        .pinned_folders
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned());
+    let lists = [
+        (
+            "sidebar_section_order",
+            section_names(&settings.sidebar_section_order),
+        ),
+        (
+            "hidden_sidebar_sections",
+            section_names(&settings.hidden_sidebar_sections),
+        ),
+        (
+            "collapsed_sidebar_sections",
+            section_names(&settings.collapsed_sidebar_sections),
+        ),
+        (
+            "quick_access_order",
+            folder_kind_names(&settings.quick_access_order),
+        ),
+        (
+            "hidden_quick_access",
+            folder_kind_names(&settings.hidden_quick_access),
+        ),
+        ("pinned_folders", toml_str_array(pinned)),
+    ];
+    lists
+        .into_iter()
+        .for_each(|(key, v)| set_value(table, key, v));
+}
+
+fn section_names(sections: &[SidebarSection]) -> TomlValue {
     toml_str_array(sections.iter().map(|sec| sec.as_toml_str().to_string()))
 }
 
-fn folder_kind_names(kinds: &[KnownFolderKind]) -> Item {
+fn folder_kind_names(kinds: &[KnownFolderKind]) -> TomlValue {
     toml_str_array(
         kinds
             .iter()
@@ -177,17 +251,37 @@ fn folder_kind_names(kinds: &[KnownFolderKind]) -> Item {
 
 fn update_behavior(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "behavior");
-    table["calculate_folder_sizes"] = toml_edit::value(settings.calculate_folder_sizes);
-    table["restore_tabs_on_startup"] = toml_edit::value(settings.restore_tabs_on_startup);
-    table["sync_gtk_bookmarks"] = toml_edit::value(settings.sync_gtk_bookmarks);
+    set_value(
+        table,
+        "calculate_folder_sizes",
+        settings.calculate_folder_sizes,
+    );
+    set_value(
+        table,
+        "restore_tabs_on_startup",
+        settings.restore_tabs_on_startup,
+    );
+    set_value(table, "sync_gtk_bookmarks", settings.sync_gtk_bookmarks);
 }
 
 fn update_tools(doc: &mut DocumentMut, settings: &AppSettings) {
     let table = ensure_table(doc, "tools");
-    table["terminal_command"] = toml_edit::value(settings.terminal_command.as_str());
-    table["editor_command"] = toml_edit::value(settings.editor_command.as_str());
-    table["quicklook_video_muted"] = toml_edit::value(settings.quicklook_video_muted);
-    table["quicklook_video_volume"] = toml_edit::value(i64::from(settings.quicklook_video_volume));
+    set_value(
+        table,
+        "terminal_command",
+        settings.terminal_command.as_str(),
+    );
+    set_value(table, "editor_command", settings.editor_command.as_str());
+    set_value(
+        table,
+        "quicklook_video_muted",
+        settings.quicklook_video_muted,
+    );
+    set_value(
+        table,
+        "quicklook_video_volume",
+        i64::from(settings.quicklook_video_volume),
+    );
 }
 
 /// Patches `[favorite_keys]` in place, so comments on the keys that stay are kept.
@@ -201,7 +295,11 @@ fn update_favorite_keys(doc: &mut DocumentMut, settings: &AppSettings) {
         matches!((chars.next(), chars.next()), (Some(c), None) if settings.favorite_keys.contains_key(&c))
     });
     for (key, path) in &settings.favorite_keys {
-        table[key.to_string().as_str()] = toml_edit::value(path.to_string_lossy().into_owned());
+        set_value(
+            table,
+            key.to_string().as_str(),
+            path.to_string_lossy().into_owned(),
+        );
     }
 }
 
@@ -210,6 +308,35 @@ mod tests {
     use super::*;
     use crate::config_toml::parse_config_toml;
     use crate::{AccentPreset, InterfaceSize, ViewMode};
+
+    /// A save keeps the comments on the keys it writes: an unchanged value as written
+    /// (an array's comments inside too), a changed one with its trailing comment.
+    #[test]
+    fn a_save_keeps_comments_on_the_keys_it_writes() {
+        let raw = "[appearance]\n\
+                   theme = \"files_dark\" # I like dark\n\
+                   font_size_px = 16 # bigger\n\
+                   [layout]\n\
+                   show_tabs = true # keep\n\
+                   pinned_folders = [\n    \"/srv/a\", # work\n    \"/srv/b\",\n]\n\
+                   [favorite_keys]\n\
+                   a = \"/srv/a\" # work\n\
+                   b = \"/srv/b\"\n";
+        let mut settings = parse_config_toml(raw).unwrap().settings;
+        settings.font_size_px = 18;
+        let saved = render_settings_preserving_comments(Some(raw), &settings);
+
+        for kept in [
+            "theme = \"files_dark\" # I like dark",
+            "font_size_px = 18 # bigger",
+            "show_tabs = true # keep",
+            "\"/srv/a\", # work",
+            "a = \"/srv/a\" # work",
+        ] {
+            assert!(saved.contains(kept), "{kept:?} missing in:\n{saved}");
+        }
+        assert_eq!(parse_config_toml(&saved).unwrap().settings.font_size_px, 18);
+    }
 
     #[test]
     fn columns_config_round_trip() {
