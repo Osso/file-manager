@@ -225,7 +225,14 @@ fn grid_tile_thumbnail(
             None
         }
     } else if entry.location.as_local_path().is_some() {
-        ws.get_or_request_thumbnail(entry, request_px, icon_style.uses_system_file_icons())
+        // The file's own picture; else (none, or still loading) its themed type icon, cached
+        // apart so a refresh renews icons without decoding every picture again.
+        ws.get_or_request_thumbnail(entry, request_px).or_else(|| {
+            icon_style
+                .uses_system_file_icons()
+                .then(|| ws.get_or_request_entry_icon(entry, request_px))
+                .flatten()
+        })
     } else if icon_style.uses_system_file_icons() {
         ws.get_or_request_entry_icon(entry, 48)
     } else {

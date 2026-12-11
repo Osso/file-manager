@@ -332,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn icon_cache_invalidation_clears_system_icons_and_only_icon_fallback_thumbnails() {
+    fn icon_cache_invalidation_clears_system_icons() {
         let make_img = || {
             let buf = RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));
             Arc::new(RenderImage::new(smallvec![Frame::new(buf)]))
@@ -360,28 +360,5 @@ mod tests {
         assert!(sys_cache.get(&png_key).is_none());
         assert!(sys_cache.try_mark_in_flight(png_key));
         assert!(sys_cache.try_mark_in_flight(pdf_key));
-
-        let mut thumb_cache = ThumbnailCache::new(16);
-        let photo_key = ThumbnailKey {
-            path: PathBuf::from("/home/demo/cat.png"),
-            modified_secs: 1,
-            file_size: 10,
-            size_px: 128,
-            icon_fallback: false,
-        };
-        let doc_key = ThumbnailKey {
-            path: PathBuf::from("/home/demo/notes.txt"),
-            modified_secs: 1,
-            file_size: 10,
-            size_px: 128,
-            icon_fallback: true,
-        };
-        thumb_cache.insert(photo_key.clone(), Some(make_img()));
-        thumb_cache.insert(doc_key.clone(), Some(make_img()));
-
-        let drained_thumbs = thumb_cache.clear_icon_fallbacks_and_drain_images();
-        assert_eq!(drained_thumbs.len(), 1);
-        assert!(thumb_cache.get(&photo_key).is_some());
-        assert!(thumb_cache.get(&doc_key).is_none());
     }
 }

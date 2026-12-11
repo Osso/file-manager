@@ -111,7 +111,6 @@ pub(super) enum TrashEvent {
 /// Thumbnails, themed icons and the QuickLook preview, PDF pages and video.
 pub(super) enum MediaEvent {
     ThumbnailReady {
-        generation: u64,
         key: ThumbnailKey,
         image: Option<Arc<RenderImage>>,
     },

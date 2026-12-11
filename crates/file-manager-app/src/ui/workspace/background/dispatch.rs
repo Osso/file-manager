@@ -90,11 +90,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            MediaEvent::ThumbnailReady {
-                generation,
-                key,
-                image,
-            } => self.apply_thumbnail(generation, key, image, window, cx),
+            MediaEvent::ThumbnailReady { key, image } => {
+                self.apply_thumbnail(key, image, window, cx)
+            }
             MediaEvent::SystemIconReady {
                 generation,
                 key,

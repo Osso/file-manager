@@ -3,13 +3,12 @@
 use super::*;
 
 impl Workspace {
-    /// Returns the cached thumbnail of local file `entry`, or queues a deduplicated lookup on the
-    /// shell worker.
+    /// Returns the cached content thumbnail of local file `entry` (none for a file without
+    /// one), or queues a deduplicated lookup on the shell worker.
     pub fn get_or_request_thumbnail(
         &mut self,
         entry: &FileEntry,
         size_px: i32,
-        icon_fallback: bool,
     ) -> Option<Arc<RenderImage>> {
         let path = entry.location.as_local_path()?;
         let key = ThumbnailKey {
@@ -17,23 +16,18 @@ impl Workspace {
             modified_secs: entry.modified_secs,
             file_size: entry.size.unwrap_or(0),
             size_px,
-            icon_fallback,
         };
         if let Some(cached) = self.thumbnails.get(&key) {
             return cached.clone();
         }
         if self.thumbnails.try_mark_in_flight(key.clone()) {
             let tx = self.bg_tx.clone();
-            let generation = self.system_icon_generation;
             let path_owned = path.to_path_buf();
             self.shell_worker
-                .request_thumbnail(path_owned, size_px, icon_fallback, move |raw| {
+                .request_thumbnail(path_owned, size_px, false, move |raw| {
                     let image = raw.and_then(raw_bgra_to_render_image);
-                    let _ = tx.unbounded_send(BgEvent::Media(MediaEvent::ThumbnailReady {
-                        generation,
-                        key,
-                        image,
-                    }));
+                    let _ = tx
+                        .unbounded_send(BgEvent::Media(MediaEvent::ThumbnailReady { key, image }));
                 });
         }
         None
@@ -67,14 +61,12 @@ impl Workspace {
         None
     }
 
-    /// Invalidates all cached system icons (and icon-fallback Grid thumbnails) so icon-theme
-    /// changes appear on refresh without restart.
+    /// Invalidates all cached system icons so icon-theme changes appear on refresh without
+    /// restart. Content thumbnails stay: they are keyed by the file's date and size.
     pub fn invalidate_system_icons(&mut self, cx: &mut Context<Self>) {
         self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
         self.stale_gpu_images
             .extend(self.system_icons.clear_and_drain_images());
-        self.stale_gpu_images
-            .extend(self.thumbnails.clear_icon_fallbacks_and_drain_images());
         cx.notify();
     }
 }

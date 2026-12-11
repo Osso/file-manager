@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Cache key uniquely identifying a rendered thumbnail by path, timestamp, file size, pixel
-/// dimension, and whether Shell icon fallback was permitted. The size tells apart two versions
+/// Cache key uniquely identifying a content thumbnail by path, timestamp, file size and pixel
+/// dimension. The size tells apart two versions
 /// written within one second (the time has whole seconds only), such as a half-written image
 /// whose thumbnail failed and the finished one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -12,7 +12,6 @@ pub struct ThumbnailKey {
     pub modified_secs: i64,
     pub file_size: u64,
     pub size_px: i32,
-    pub icon_fallback: bool,
 }
 
 /// Cache key identifying a themed system icon.
@@ -187,25 +186,5 @@ impl ThumbnailCache {
         self.order.push_back(key.clone());
         self.entries.insert(key, image);
         released
-    }
-
-    /// Clears cached and in-flight entries that allowed Shell icon fallback (preserving pure
-    /// content thumbnails) and returns their GPU images for clean disposal.
-    pub fn clear_icon_fallbacks_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
-        self.order.retain(|k| !k.icon_fallback);
-        self.in_flight.retain(|k| !k.icon_fallback);
-        let fallback_keys: Vec<ThumbnailKey> = self
-            .entries
-            .keys()
-            .filter(|k| k.icon_fallback)
-            .cloned()
-            .collect();
-        let mut drained = Vec::with_capacity(fallback_keys.len());
-        for key in fallback_keys {
-            if let Some(Some(img)) = self.entries.remove(&key) {
-                drained.push(img);
-            }
-        }
-        drained
     }
 }

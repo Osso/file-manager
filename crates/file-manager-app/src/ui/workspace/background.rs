@@ -110,21 +110,14 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Caches a thumbnail; a themed icon from an older icon theme is released instead.
+    /// Caches a content thumbnail.
     fn apply_thumbnail(
         &mut self,
-        generation: u64,
         key: ThumbnailKey,
         image: Option<Arc<RenderImage>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if key.icon_fallback && generation != self.system_icon_generation {
-            if let Some(stale) = image {
-                release_gpu_image(window, stale);
-            }
-            return;
-        }
         for released in self.thumbnails.insert(key, image) {
             release_gpu_image(window, released);
         }
