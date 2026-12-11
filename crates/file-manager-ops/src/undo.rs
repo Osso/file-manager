@@ -134,9 +134,9 @@ impl UndoAction {
         let result = match self {
             Self::Rename { from, to } => rename_checked(from, to, "redo"),
             Self::BulkRename { pairs } => rename_pairs_two_phase(pairs),
-            Self::Move {
-                pairs, replaced, ..
-            } => redo_move_with_replaced(pairs, replaced),
+            Self::Move { pairs, replaced } => {
+                return entry_or_error(redo_move_with_replaced(pairs, replaced));
+            }
             // `relocate` recreates the folder as the first item's parent, after the checks.
             Self::GroupIntoFolder { pairs, .. } => relocate_all(
                 pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
@@ -155,13 +155,23 @@ impl UndoAction {
                 created,
                 replaced,
                 created_trash_ids,
-            } => redo_overwritten_copy(created, replaced, created_trash_ids),
+            } => {
+                return entry_or_error(redo_overwritten_copy(created, replaced, created_trash_ids));
+            }
             Self::CreateLinks { .. } => {
                 Err("Redoing an undone link creation is not supported.".to_string())
             }
             Self::Trash { paths, .. } => return redo_trash(paths),
         };
         (result.is_ok().then(|| self.clone()), result)
+    }
+}
+
+/// The undo entry and result of a redo that either finishes or changes nothing.
+fn entry_or_error(redone: Result<UndoAction, String>) -> (Option<UndoAction>, Result<(), String>) {
+    match redone {
+        Ok(entry) => (Some(entry), Ok(())),
+        Err(err) => (None, Err(err)),
     }
 }
 
@@ -230,17 +240,32 @@ fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
 }
 
 /// Redoes a move that overwrote files: trashes the restored replaced files, then moves
-/// the items back to their destinations. A destination the restore filled is free again
-/// once its file is in the Trash, so the checks inside `relocate_all` see it free.
+/// the items back to their destinations. An item gone or a destination taken by another
+/// file stops it before anything moves; a destination the restore filled is free again
+/// once its file is in the Trash.
 fn redo_move_with_replaced(
     pairs: &[(PathBuf, PathBuf)],
     replaced: &[ReplacedItem],
-) -> Result<(), String> {
-    replaced::trash_restored(replaced)?;
+) -> Result<UndoAction, String> {
+    if let Some((gone, _)) = pairs
+        .iter()
+        .find(|(from, _)| from.symlink_metadata().is_err())
+    {
+        return Err(format!(
+            "Cannot redo move: \"{}\" no longer exists.",
+            gone.display()
+        ));
+    }
+    replaced::check_redo_destinations(pairs.iter().map(|(_, to)| to.as_path()), replaced)?;
+    let replaced = replaced::trash_restored(replaced)?;
     relocate_all(
         pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
         "redo move",
-    )
+    )?;
+    Ok(UndoAction::Move {
+        pairs: pairs.to_vec(),
+        replaced,
+    })
 }
 
 /// Moves `paths` to the Trash again. An item gone since the undo stops it before anything

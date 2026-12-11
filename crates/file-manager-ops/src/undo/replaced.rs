@@ -60,7 +60,8 @@ pub(super) fn trash_ids_recorded(
     Ok(ids)
 }
 
-pub(super) fn trash_for_redo(path: &Path) -> Result<OsString, String> {
+/// Trashes a replaced file undo restored, recording its new Trash entry.
+fn trash_for_redo(path: &Path) -> Result<ReplacedItem, String> {
     let since_secs = now_secs();
     let (_, result) = move_to_trash_recorded(&[path.to_path_buf()]);
     if let Err(err) = result {
@@ -75,11 +76,16 @@ pub(super) fn trash_for_redo(path: &Path) -> Result<OsString, String> {
             path.display()
         ));
     }
-    newest_trash_id(path, since_secs).map_err(|err| {
+    let trash_id = newest_trash_id(path, since_secs).map_err(|err| {
         format!(
             "Cannot redo: \"{}\" could not be found in the Trash: {err}",
             path.display()
         )
+    })?;
+    Ok(ReplacedItem {
+        path: path.to_path_buf(),
+        since_secs,
+        trash_id,
     })
 }
 
@@ -152,25 +158,70 @@ pub(super) fn undo_copies_replacing(
     Ok(ids)
 }
 
+/// Redoes an overwriting copy: trashes the files undo restored, then restores the copies
+/// undo trashed. A copy gone from the Trash, or a destination taken by another file, stops
+/// the redo before anything moves.
 pub(super) fn redo_overwritten_copy(
     created: &[PathBuf],
     replaced: &[ReplacedItem],
     created_trash_ids: &[OsString],
+) -> Result<UndoAction, String> {
+    let trash = list_trash_items().map_err(|err| format!("Cannot read the Trash: {err}"))?;
+    let destinations = created_trash_ids
+        .iter()
+        .map(|id| {
+            trash
+                .iter()
+                .find(|item| item.id == *id)
+                .map(|item| item.original_path.clone())
+                .ok_or_else(|| "Cannot redo: a copy undo moved to the Trash is gone.".to_string())
+        })
+        .collect::<Result<Vec<PathBuf>, String>>()?;
+    check_redo_destinations(destinations.iter().map(PathBuf::as_path), replaced)?;
+    let replaced = trash_restored(replaced)?;
+    restore_trash_items(created_trash_ids).map_err(|err| restore_failed(created, &err))?;
+    Ok(UndoAction::Copy {
+        created: created.to_vec(),
+        replaced,
+        created_trash_ids: created_trash_ids.to_vec(),
+    })
+}
+
+/// Refuses a redo of an overwrite before anything moves: every file undo restored for
+/// `replaced` is still there, and each destination is free or holds one of those files
+/// (redo trashes it first).
+pub(super) fn check_redo_destinations<'a>(
+    destinations: impl Iterator<Item = &'a Path>,
+    replaced: &[ReplacedItem],
 ) -> Result<(), String> {
-    trash_restored(replaced)?;
-    match restore_trash_items(created_trash_ids) {
-        Ok(_) => Ok(()),
-        Err(err) => Err(restore_failed(created, &err)),
+    if let Some(gone) = replaced
+        .iter()
+        .find(|item| item.path.symlink_metadata().is_err())
+    {
+        return Err(format!(
+            "Cannot redo: \"{}\" no longer exists.",
+            gone.path.display()
+        ));
     }
+    for dst in destinations {
+        if dst.symlink_metadata().is_ok() && !replaced.iter().any(|item| item.path == dst) {
+            return Err(format!(
+                "Cannot redo: \"{}\" already exists.",
+                dst.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Trashes the files undo restored for `replaced`, so redo puts them back in the Trash
-/// where undo found them. Each is named in the error when the Trash refuses it.
-pub(super) fn trash_restored(replaced: &[ReplacedItem]) -> Result<(), String> {
-    for item in replaced {
-        trash_for_redo(&item.path)?;
-    }
-    Ok(())
+/// where undo found them, and returns them with their new Trash ids for the next undo.
+/// Each is named in the error when the Trash refuses it.
+pub(super) fn trash_restored(replaced: &[ReplacedItem]) -> Result<Vec<ReplacedItem>, String> {
+    replaced
+        .iter()
+        .map(|item| trash_for_redo(&item.path))
+        .collect()
 }
 
 /// Restores every replaced file by its recorded id (same-second entries for one path

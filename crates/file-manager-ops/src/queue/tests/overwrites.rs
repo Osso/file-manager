@@ -183,6 +183,106 @@ fn an_overwriting_move_trashes_the_old_file_and_undo_restores_it() {
     assert!(ok);
 }
 
+/// An overwriting move and copy, each undone, then made unredoable (the moved file
+/// deleted; the copy purged from the Trash): redo fails before it trashes anything, so
+/// the old files undo restored stay in place.
+#[test]
+fn a_redo_that_cannot_finish_leaves_the_restored_files_in_place() {
+    let root = trash_scenario_root("redo_blocked");
+    let ok = run_isolated_trash(
+        "a_redo_that_cannot_finish_leaves_the_restored_files_in_place",
+        &root,
+        |root| {
+            let (src, dst) = (root.join("src"), root.join("dst"));
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dst).unwrap();
+            fs::write(src.join("m.txt"), b"new move").unwrap();
+            fs::write(dst.join("m.txt"), b"old move").unwrap();
+            fs::write(src.join("c.txt"), b"new copy").unwrap();
+            fs::write(dst.join("c.txt"), b"old copy").unwrap();
+            let mut history = crate::UndoHistory::default();
+            for (kind, name) in [(TransferKind::Move, "m.txt"), (TransferKind::Copy, "c.txt")] {
+                let (status, undo, _) = run_answering(
+                    kind,
+                    vec![src.join(name)],
+                    dst.clone(),
+                    ConflictResolution::Overwrite,
+                );
+                assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+                history.push(undo.unwrap());
+            }
+            history.undo().unwrap();
+            history.undo().unwrap();
+            fs::remove_file(src.join("m.txt")).unwrap();
+            let copy_in_trash: Vec<_> = file_manager_platform::list_trash_items()
+                .unwrap()
+                .into_iter()
+                .filter(|item| item.original_path == dst.join("c.txt"))
+                .map(|item| item.id)
+                .collect();
+            file_manager_platform::purge_trash_items(&copy_in_trash).unwrap();
+            let err = history.redo().unwrap_err();
+            assert!(err.contains("m.txt"), "{err}");
+            let err = history.redo().unwrap_err();
+            assert!(err.contains("Trash"), "{err}");
+            assert_eq!(fs::read(dst.join("m.txt")).unwrap(), b"old move");
+            assert_eq!(fs::read(dst.join("c.txt")).unwrap(), b"old copy");
+            assert!(
+                file_manager_platform::list_trash_items()
+                    .unwrap()
+                    .is_empty(),
+                "nothing went to the Trash"
+            );
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
+/// Undo, redo, undo of an overwriting move while another file of the same name went to
+/// the Trash in between (it takes the Trash slot the old file had): the second undo
+/// restores the old file, not the other one.
+#[test]
+fn a_second_undo_restores_the_replaced_file_the_redo_trashed() {
+    let root = trash_scenario_root("undo_twice");
+    let ok = run_isolated_trash(
+        "a_second_undo_restores_the_replaced_file_the_redo_trashed",
+        &root,
+        |root| {
+            let (src, dst, other) = (root.join("src"), root.join("dst"), root.join("other"));
+            for dir in [&src, &dst, &other] {
+                fs::create_dir_all(dir).unwrap();
+            }
+            fs::write(src.join("a.txt"), b"new").unwrap();
+            fs::write(dst.join("a.txt"), b"old").unwrap();
+            fs::write(other.join("a.txt"), b"other").unwrap();
+            let (status, undo, _) = run_answering(
+                TransferKind::Move,
+                vec![src.join("a.txt")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            history.undo().unwrap();
+            file_manager_platform::move_to_trash(&[other.join("a.txt")]).unwrap();
+            history.redo().unwrap();
+            history.undo().unwrap();
+            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"old");
+            assert_eq!(fs::read(src.join("a.txt")).unwrap(), b"new");
+            assert!(
+                !other.join("a.txt").exists(),
+                "the other file stays in the Trash"
+            );
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
 /// A file overwritten inside a merged folder is trashed first and restored by undo,
 /// like a top-level overwrite; what was not overwritten stays put.
 #[test]
