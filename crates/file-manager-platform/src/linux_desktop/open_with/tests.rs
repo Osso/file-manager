@@ -331,3 +331,26 @@ fn an_app_for_a_parent_type_fits_the_family() {
     assert!(!fits("image/png", "text/plain"));
     assert!(!fits("application/yaml", "application/json"));
 }
+
+/// Exec goes through the key-file escapes first, then the quoting: four backslashes are one
+/// literal backslash, `\\$` is a literal `$` for the shell, and inside double quotes a
+/// backslash before another character stays; `\s` is a space before quoting, so it splits.
+#[test]
+fn exec_resolves_key_file_escapes_before_quoting() {
+    let entry = |exec: &str| {
+        let desktop = format!("[Desktop Entry]\nType=Application\nName=A\nExec={exec}\n");
+        let app =
+            parse_desktop_entry("a.desktop", Path::new("/a/a.desktop"), &desktop, "").unwrap();
+        split_exec(&app.exec)
+    };
+    assert_eq!(
+        entry(r#"wine C:\\\\windows\\\\x.exe"#),
+        ["wine", r"C:\windows\x.exe"]
+    );
+    assert_eq!(
+        entry(r#"sh -c "echo \\$HOME %f""#),
+        ["sh", "-c", "echo $HOME %f"]
+    );
+    assert_eq!(entry(r#"a "x\ty""#), ["a", "x\ty"]);
+    assert_eq!(entry(r#"a "x\\qy" b\sc"#), ["a", r"x\qy", "b", "c"]);
+}

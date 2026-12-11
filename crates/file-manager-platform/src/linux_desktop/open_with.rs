@@ -109,7 +109,7 @@ impl DesktopKeys {
             "Type" => self.entry_type = val.to_string(),
             "Name" if app.name.is_empty() => app.name = val.to_string(),
             "Icon" if !val.is_empty() => app.icon = Some(val.to_string()),
-            "Exec" => app.exec = val.to_string(),
+            "Exec" => app.exec = unescape_key_value(val),
             "Terminal" => app.terminal = is_true(),
             "Path" if !val.is_empty() => app.working_dir = Some(PathBuf::from(val)),
             "NoDisplay" => self.no_display = is_true(),
@@ -125,6 +125,30 @@ impl DesktopKeys {
             _ => {}
         }
     }
+}
+
+/// A key-file string value with its escapes resolved (`\s`, `\n`, `\t`, `\r`, `\\`), as
+/// `g_key_file_get_string` does before `Exec` quoting applies; another escape is kept as
+/// written.
+fn unescape_key_value(val: &str) -> String {
+    let mut out = String::with_capacity(val.len());
+    let mut chars = val.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            Some(other) => out.extend(['\\', other]),
+            None => out.push('\\'),
+        }
+    }
+    out
 }
 
 /// The desktop names in a `;`-separated `OnlyShowIn`/`NotShowIn` value.
@@ -180,8 +204,9 @@ fn expand_field_codes(
 }
 
 /// Splits an `Exec` value into arguments the way GLib does (`g_shell_parse_argv`): double and
-/// single quotes group, a backslash escapes the next character outside single quotes, and a
-/// quoted empty string is an empty argument.
+/// single quotes group, a backslash escapes the next character outside quotes (inside double
+/// quotes only `$`, `` ` ``, `"`, `\` and a newline; before others it stays), and a quoted
+/// empty string is an empty argument.
 pub(crate) fn split_exec(exec: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -192,9 +217,7 @@ pub(crate) fn split_exec(exec: &str) -> Vec<String> {
     while let Some(ch) = chars.next() {
         match ch {
             '\\' if !in_single => {
-                if let Some(next) = chars.next() {
-                    current.push(next);
-                }
+                push_escaped(&mut current, chars.next(), in_double);
                 in_token = true;
             }
             '\'' if !in_double => {
@@ -221,6 +244,19 @@ pub(crate) fn split_exec(exec: &str) -> Vec<String> {
         tokens.push(current);
     }
     tokens
+}
+
+/// Adds the character after a backslash to `current`: alone, except inside double quotes
+/// where only `$`, `` ` ``, `"`, `\` and a newline lose the backslash. A trailing backslash
+/// adds nothing.
+fn push_escaped(current: &mut String, next: Option<char>, in_double: bool) {
+    match next {
+        Some(next) if !in_double || matches!(next, '$' | '`' | '"' | '\\' | '\n') => {
+            current.push(next)
+        }
+        Some(next) => current.extend(['\\', next]),
+        None => {}
+    }
 }
 
 /// The argv that opens `file_path` with `app`: its `Exec` split into arguments with the field
