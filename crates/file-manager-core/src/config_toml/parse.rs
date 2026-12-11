@@ -101,117 +101,125 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     if !unknown_keys.is_empty() {
         return Err(format!("unknown keys: {}", unknown_keys.join(", ")));
     }
-    let defaults = AppSettings::default();
-    let mut ignored_sections = Vec::new();
-    let mut ignored_folders = Vec::new();
-    let TomlConfigDocument {
-        appearance,
-        layout,
-        behavior,
-        tools,
-        colors,
-        scripts,
-        favorite_keys,
-    } = doc;
+    let mut ignored = IgnoredNames::default();
     let mut settings = AppSettings {
-        theme: appearance.theme.unwrap_or(defaults.theme),
-        accent: appearance.accent.unwrap_or(defaults.accent),
-        theme_file: appearance
-            .theme_file
-            .map(nonblank_string)
-            .unwrap_or(defaults.theme_file),
-        icon_style: appearance.icon_style.unwrap_or(defaults.icon_style),
-        icon_theme: appearance.icon_theme.unwrap_or(defaults.icon_theme),
-        font_family: appearance
-            .font_family
-            .map(nonblank_string)
-            .unwrap_or(defaults.font_family),
-        mono_font_family: appearance
-            .mono_font_family
-            .map(nonblank_string)
-            .unwrap_or(defaults.mono_font_family),
-        font_size_px: appearance.font_size_px.unwrap_or(defaults.font_size_px),
-        mono_font_size_px: appearance
-            .mono_font_size_px
-            .unwrap_or(defaults.mono_font_size_px),
-        interface_size: appearance.interface_size.unwrap_or(defaults.interface_size),
-        grid_item_size: appearance.grid_item_size.unwrap_or(defaults.grid_item_size),
-        radius: appearance.radius.unwrap_or(defaults.radius),
-        row_radius: appearance.row_radius.unwrap_or(defaults.row_radius),
-        size_unit: layout.size_unit.unwrap_or(defaults.size_unit),
-        default_view_mode: layout
-            .default_view_mode
-            .unwrap_or(defaults.default_view_mode),
-        default_group_by: layout.default_group_by.unwrap_or(defaults.default_group_by),
-        show_tabs: layout.show_tabs.unwrap_or(defaults.show_tabs),
-        show_hidden_files: layout
-            .show_hidden_files
-            .unwrap_or(defaults.show_hidden_files),
-        show_file_extensions: layout
-            .show_file_extensions
-            .unwrap_or(defaults.show_file_extensions),
-        show_sidebar: layout.show_sidebar.unwrap_or(defaults.show_sidebar),
-        sidebar_section_order: layout
-            .sidebar_section_order
-            .map(|names| known_names(names, &mut ignored_sections))
-            .unwrap_or(defaults.sidebar_section_order),
-        hidden_sidebar_sections: layout
-            .hidden_sidebar_sections
-            .map(|names| known_names(names, &mut ignored_sections))
-            .unwrap_or(defaults.hidden_sidebar_sections),
-        collapsed_sidebar_sections: layout
-            .collapsed_sidebar_sections
-            .map(|names| known_names(names, &mut ignored_sections))
-            .unwrap_or(defaults.collapsed_sidebar_sections),
-        quick_access_order: layout
-            .quick_access_order
-            .map(|names| known_names(names, &mut ignored_folders))
-            .unwrap_or(defaults.quick_access_order),
-        hidden_quick_access: layout
-            .hidden_quick_access
-            .map(|names| known_names(names, &mut ignored_folders))
-            .unwrap_or(defaults.hidden_quick_access),
-        pinned_folders: layout.pinned_folders.unwrap_or(defaults.pinned_folders),
-        details_col_name: layout.details_col_name.unwrap_or(defaults.details_col_name),
-        details_col_modified: layout
-            .details_col_modified
-            .unwrap_or(defaults.details_col_modified),
-        details_col_type: layout.details_col_type.unwrap_or(defaults.details_col_type),
-        details_col_size: layout.details_col_size.unwrap_or(defaults.details_col_size),
-        calculate_folder_sizes: behavior
-            .calculate_folder_sizes
-            .unwrap_or(defaults.calculate_folder_sizes),
-        restore_tabs_on_startup: behavior
-            .restore_tabs_on_startup
-            .unwrap_or(defaults.restore_tabs_on_startup),
-        sync_gtk_bookmarks: behavior
-            .sync_gtk_bookmarks
-            .unwrap_or(defaults.sync_gtk_bookmarks),
-        terminal_command: tools.terminal_command.unwrap_or(defaults.terminal_command),
-        editor_command: tools.editor_command.unwrap_or(defaults.editor_command),
-        quicklook_video_muted: tools
-            .quicklook_video_muted
-            .unwrap_or(defaults.quicklook_video_muted),
-        quicklook_video_volume: tools
-            .quicklook_video_volume
-            .unwrap_or(defaults.quicklook_video_volume),
-        colors,
-        scripts,
-        favorite_keys: parse_favorite_keys(favorite_keys)?,
+        colors: doc.colors,
+        scripts: doc.scripts,
+        favorite_keys: parse_favorite_keys(doc.favorite_keys)?,
+        ..AppSettings::default()
     };
+    apply_appearance(&mut settings, doc.appearance);
+    apply_layout(&mut settings, doc.layout, &mut ignored);
+    apply_behavior(&mut settings, doc.behavior);
+    apply_tools(&mut settings, doc.tools);
     let clamped = settings.clamp_values();
     let unpinned_keys = settings.normalize_favorite_keys();
+    let notice = config_notice(&clamped, ignored, &unpinned_keys);
+    Ok(ParsedConfig { settings, notice })
+}
+
+/// Sidebar section and Quick Access folder names in the config that no longer exist.
+#[derive(Default)]
+struct IgnoredNames {
+    sections: Vec<String>,
+    folders: Vec<String>,
+}
+
+/// Replaces `field` with `value` when the config sets it.
+fn set<T>(field: &mut T, value: Option<T>) {
+    if let Some(value) = value {
+        *field = value;
+    }
+}
+
+fn apply_appearance(s: &mut AppSettings, a: TomlAppearance) {
+    set(&mut s.theme, a.theme);
+    set(&mut s.accent, a.accent);
+    set(&mut s.theme_file, a.theme_file.map(nonblank_string));
+    set(&mut s.icon_style, a.icon_style);
+    set(&mut s.icon_theme, a.icon_theme);
+    set(&mut s.font_family, a.font_family.map(nonblank_string));
+    set(
+        &mut s.mono_font_family,
+        a.mono_font_family.map(nonblank_string),
+    );
+    set(&mut s.font_size_px, a.font_size_px);
+    set(&mut s.mono_font_size_px, a.mono_font_size_px);
+    set(&mut s.interface_size, a.interface_size);
+    set(&mut s.grid_item_size, a.grid_item_size);
+    set(&mut s.radius, a.radius);
+    set(&mut s.row_radius, a.row_radius);
+}
+
+fn apply_layout(s: &mut AppSettings, l: TomlLayout, ignored: &mut IgnoredNames) {
+    let sections = &mut ignored.sections;
+    let folders = &mut ignored.folders;
+    set(&mut s.size_unit, l.size_unit);
+    set(&mut s.default_view_mode, l.default_view_mode);
+    set(&mut s.default_group_by, l.default_group_by);
+    set(&mut s.show_tabs, l.show_tabs);
+    set(&mut s.show_hidden_files, l.show_hidden_files);
+    set(&mut s.show_file_extensions, l.show_file_extensions);
+    set(&mut s.show_sidebar, l.show_sidebar);
+    set(
+        &mut s.sidebar_section_order,
+        l.sidebar_section_order.map(|n| known_names(n, sections)),
+    );
+    set(
+        &mut s.hidden_sidebar_sections,
+        l.hidden_sidebar_sections.map(|n| known_names(n, sections)),
+    );
+    set(
+        &mut s.collapsed_sidebar_sections,
+        l.collapsed_sidebar_sections
+            .map(|n| known_names(n, sections)),
+    );
+    set(
+        &mut s.quick_access_order,
+        l.quick_access_order.map(|n| known_names(n, folders)),
+    );
+    set(
+        &mut s.hidden_quick_access,
+        l.hidden_quick_access.map(|n| known_names(n, folders)),
+    );
+    set(&mut s.pinned_folders, l.pinned_folders);
+    set(&mut s.details_col_name, l.details_col_name);
+    set(&mut s.details_col_modified, l.details_col_modified);
+    set(&mut s.details_col_type, l.details_col_type);
+    set(&mut s.details_col_size, l.details_col_size);
+}
+
+fn apply_behavior(s: &mut AppSettings, b: TomlBehavior) {
+    set(&mut s.calculate_folder_sizes, b.calculate_folder_sizes);
+    set(&mut s.restore_tabs_on_startup, b.restore_tabs_on_startup);
+    set(&mut s.sync_gtk_bookmarks, b.sync_gtk_bookmarks);
+}
+
+fn apply_tools(s: &mut AppSettings, t: TomlTools) {
+    set(&mut s.terminal_command, t.terminal_command);
+    set(&mut s.editor_command, t.editor_command);
+    set(&mut s.quicklook_video_muted, t.quicklook_video_muted);
+    set(&mut s.quicklook_video_volume, t.quicklook_video_volume);
+}
+
+/// What the config set that was not used: values out of range (now clamped), unknown sidebar
+/// sections and Quick Access folders, and favorite keys of folders that are not pinned.
+fn config_notice(
+    clamped: &[String],
+    ignored: IgnoredNames,
+    unpinned_keys: &[char],
+) -> Option<String> {
     let mut notices = Vec::new();
     if !clamped.is_empty() {
         notices.push(format!("out of range, using {}", clamped.join(", ")));
     }
-    for (mut ignored, what) in [
-        (ignored_sections, "sidebar sections"),
-        (ignored_folders, "Quick Access folders"),
+    for (mut names, what) in [
+        (ignored.sections, "sidebar sections"),
+        (ignored.folders, "Quick Access folders"),
     ] {
-        ignored.dedup();
-        if !ignored.is_empty() {
-            notices.push(format!("ignored unknown {what}: {}", ignored.join(", ")));
+        names.dedup();
+        if !names.is_empty() {
+            notices.push(format!("ignored unknown {what}: {}", names.join(", ")));
         }
     }
     if !unpinned_keys.is_empty() {
@@ -221,8 +229,7 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
             keys.join(", ")
         ));
     }
-    let notice = (!notices.is_empty()).then(|| notices.join("; "));
-    Ok(ParsedConfig { settings, notice })
+    (!notices.is_empty()).then(|| notices.join("; "))
 }
 
 fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, PathBuf>, String> {
