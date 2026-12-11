@@ -234,6 +234,124 @@ fn a_folder_is_not_merged_into_itself_through_a_link_at_the_target() {
     assert_eq!(data, b"keep me");
 }
 
+/// Runs a job to its end, answering every conflict prompt with `answer`; returns the end
+/// status, the undo entry and how many prompts came.
+fn run_answering(
+    kind: TransferKind,
+    sources: Vec<PathBuf>,
+    dst_dir: PathBuf,
+    answer: ConflictResolution,
+) -> (TransferStatus, Option<UndoAction>, usize) {
+    let (tx, mut rx) = unbounded();
+    spawn_transfer_job(kind, sources, dst_dir, tx);
+    let mut prompts = 0;
+    loop {
+        match wait_event(&mut rx) {
+            Ok(Some(TransferEvent::Conflict(mut prompt))) => {
+                prompts += 1;
+                prompt.respond(ConflictDecision {
+                    resolution: answer,
+                    apply_to_all: false,
+                });
+            }
+            Ok(Some(TransferEvent::Finished {
+                snapshot,
+                undo_action,
+                ..
+            })) => return (snapshot.status, undo_action, prompts),
+            Ok(Some(TransferEvent::Progress(_))) => {}
+            other => panic!("transfer did not finish: {:?}", other.is_ok()),
+        }
+    }
+}
+
+/// A file moved or copied into its own folder reached through a link is the same entry: no
+/// Overwrite prompt; a move does nothing, a copy keeps both.
+#[test]
+fn a_file_onto_itself_through_a_linked_folder_is_not_a_clash() {
+    let root = std::env::temp_dir().join(format!(
+        "file_manager_queue_self_via_link_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("real/proj")).unwrap();
+    let file = root.join("real/proj/file.txt");
+    fs::write(&file, b"mine").unwrap();
+    std::os::unix::fs::symlink(root.join("real/proj"), root.join("alias")).unwrap();
+
+    let answer = ConflictResolution::Overwrite;
+    let moved = run_answering(
+        TransferKind::Move,
+        vec![file.clone()],
+        root.join("alias"),
+        answer,
+    );
+    let copied = run_answering(
+        TransferKind::Copy,
+        vec![file.clone()],
+        root.join("alias"),
+        answer,
+    );
+    let names = {
+        let mut names: Vec<String> = fs::read_dir(root.join("real/proj"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let content = fs::read(&file).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!((moved.2, copied.2), (0, 0), "no prompt");
+    assert!(
+        matches!(moved.0, TransferStatus::Completed),
+        "{:?}",
+        moved.0
+    );
+    assert!(moved.1.is_none(), "a move that did nothing has no undo");
+    assert!(
+        matches!(copied.0, TransferStatus::Completed),
+        "{:?}",
+        copied.0
+    );
+    assert_eq!(names, ["file (2).txt", "file.txt"]);
+    assert_eq!(content, b"mine");
+}
+
+/// A folder inside a merge whose target is a link back into the source is refused, as at
+/// the top level, before a file is offered to overwrite itself.
+#[test]
+fn a_nested_folder_is_not_merged_into_itself_through_a_link() {
+    let root = std::env::temp_dir().join(format!(
+        "file_manager_queue_merge_loop_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("src/proj/sub/inner")).unwrap();
+    fs::create_dir_all(root.join("dst/proj")).unwrap();
+    let data = root.join("src/proj/sub/inner/x.txt");
+    fs::write(&data, b"keep me").unwrap();
+    std::os::unix::fs::symlink(root.join("src/proj/sub"), root.join("dst/proj/sub")).unwrap();
+
+    for kind in [TransferKind::Copy, TransferKind::Move] {
+        let (status, _, prompts) = run_answering(
+            kind,
+            vec![root.join("src/proj")],
+            root.join("dst"),
+            ConflictResolution::Overwrite,
+        );
+        let kept = fs::read(&data);
+        assert!(
+            matches!(status, TransferStatus::Failed(ref e) if e.contains("into itself")),
+            "{kind:?}: {status:?}"
+        );
+        assert_eq!(prompts, 0, "{kind:?}");
+        assert_eq!(kept.unwrap(), b"keep me", "{kind:?}");
+    }
+    fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn a_file_with_the_longest_allowed_name_is_copied() {
     let root = std::env::temp_dir().join(format!("file_manager_queue_long_{}", std::process::id()));

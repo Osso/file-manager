@@ -416,13 +416,7 @@ fn run_transfer_worker(
 /// folders' links resolved, so `/link/proj/a` is inside `/real/proj` when `link` leads to
 /// `real`; the item itself is not resolved, as a link is transferred as a link.
 fn without_nested_sources(sources: Vec<PathBuf>) -> Vec<PathBuf> {
-    let resolved = |src: &PathBuf| match (src.parent(), src.file_name()) {
-        (Some(parent), Some(name)) => fs::canonicalize(parent)
-            .map(|parent| parent.join(name))
-            .unwrap_or_else(|_| src.clone()),
-        _ => src.clone(),
-    };
-    let keys: Vec<PathBuf> = sources.iter().map(resolved).collect();
+    let keys: Vec<PathBuf> = sources.iter().map(|src| with_real_parent(src)).collect();
     let all: std::collections::HashSet<&Path> = keys.iter().map(PathBuf::as_path).collect();
     let mut seen = std::collections::HashSet::new();
     sources
@@ -432,6 +426,17 @@ fn without_nested_sources(sources: Vec<PathBuf>) -> Vec<PathBuf> {
         .filter(|(_, key)| seen.insert(*key))
         .map(|(src, _)| src)
         .collect()
+}
+
+/// `path` with its folder's links resolved but not the item itself (a link is transferred as a
+/// link); `path` unchanged when its folder cannot be resolved.
+fn with_real_parent(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => fs::canonicalize(parent)
+            .map(|parent| parent.join(name))
+            .unwrap_or_else(|_| path.to_path_buf()),
+        _ => path.to_path_buf(),
+    }
 }
 
 /// Copies or moves each source into `dest_dir`, recording the `(source, target)` pairs it wrote
@@ -529,13 +534,13 @@ fn resolve_transfer_target(
         )));
     }
 
-    // Moving onto the exact same path is a harmless no-op.
-    if kind == TransferKind::Move && src == initial_dest {
+    // The same entry, also through a linked folder: moving is a harmless no-op, copying
+    // auto-renames to `"name (2).ext"`.
+    let onto_itself = with_real_parent(src) == with_real_parent(&initial_dest);
+    if kind == TransferKind::Move && onto_itself {
         return Ok(None);
     }
-
-    // Copying into the same parent auto-renames to `"name (2).ext"`.
-    let target_dest = if kind == TransferKind::Copy && src == initial_dest {
+    let target_dest = if kind == TransferKind::Copy && onto_itself {
         unique_keep_both_path(&initial_dest)
     } else {
         initial_dest

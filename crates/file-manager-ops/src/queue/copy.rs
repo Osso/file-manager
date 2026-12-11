@@ -104,8 +104,9 @@ pub(super) fn transfer_dir_contents(
 }
 
 /// Where a folder's child `src` goes when the folder is merged into one at `planned`'s
-/// parent: `planned` when free or a folder to merge into, the conflict prompt's answer for a
-/// file there, `None` (left out) for a file/folder mismatch or a skip.
+/// parent: `planned` when free or a folder to merge into (an error when it leads back into
+/// `src`), the conflict prompt's answer for a file there, `None` (left out) for a file/folder
+/// mismatch or a skip.
 fn child_target(
     state: &mut WorkerState,
     src: &Path,
@@ -120,7 +121,7 @@ fn child_target(
         return Ok(None);
     }
     if is_folder {
-        return Ok(Some(planned));
+        return merge_target(state.kind, src, planned).map(Some);
     }
     resolve_file_clash(state, src, planned)
 }
