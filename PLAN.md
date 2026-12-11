@@ -112,7 +112,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Remove custom scripts entirely: [[scripts]] and the scripts folder (user decision 2026-12-11; supersedes the scripts answers on shebang, working dir and folder watch)
 - [ ] Closing the last tab closes the window (user decision 2026-12-11)
 - [x] Group by Date: the group order follows the sort direction (user-approved 2026-12-11)
-- [ ] Disk analyzer: closing the last analyzer tab cancels its scan (user decision 2026-12-11)
+- [x] Disk analyzer: closing the last analyzer tab cancels its scan (user decision 2026-12-11)
 - [ ] Quit or last-window close while transfers run: ask "Cancel them and quit / Keep running"; cancelling removes the .part files (user-approved 2026-12-11, paste hunt #4)
 - [ ] Finished paste/drop selects the new items in the target folder when shown and the selection was not moved since (user-approved 2026-12-11, paste hunt #7)
 - [x] Icon themes: follow index.theme directories and draw SVG icons (user-approved 2026-12-11, thumbnail hunt #7)

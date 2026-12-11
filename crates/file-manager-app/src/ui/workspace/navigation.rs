@@ -152,6 +152,7 @@ impl Workspace {
     pub fn close_tab_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.tabs.len() <= 1 {
             self.navigate_pane(Location::home(), window, cx);
+            self.stop_disk_scan_without_analyzer_tab(cx);
             return;
         }
         if index < self.tabs.len() {
@@ -162,6 +163,7 @@ impl Workspace {
                     cancel.store(true, Ordering::Relaxed);
                 }
             }
+            self.stop_disk_scan_without_analyzer_tab(cx);
             self.active_tab_index =
                 active_index_after_close(self.active_tab_index, index, self.tabs.len());
             self.context_menu = None;
@@ -170,6 +172,18 @@ impl Workspace {
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window), cx);
             cx.notify();
+        }
+    }
+
+    /// A scan whose last analyzer tab was closed stops: nothing shows it any more (user
+    /// decision 2026-12-11).
+    fn stop_disk_scan_without_analyzer_tab(&mut self, cx: &mut Context<Self>) {
+        let shown = self
+            .tabs
+            .iter()
+            .any(|tab| tab.model.pane.location == Location::DiskAnalyzer);
+        if self.disk_analyzer.scanning && !shown {
+            self.cancel_disk_scan(cx);
         }
     }
 
