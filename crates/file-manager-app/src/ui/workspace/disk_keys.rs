@@ -7,7 +7,7 @@ use file_manager_disk::VisibleRow;
 impl Workspace {
     /// ↑ / ↓ / Home / End move through the active tab's list; in the tree → expands or steps
     /// into a folder and ← collapses or steps out; Enter acts like a double-click (Extensions:
-    /// filter by that extension); Backspace zooms the treemap out; Ctrl+PageUp / Ctrl+PageDown
+    /// filter by that extension; on the start screen: scan); Backspace zooms the treemap out; Ctrl+PageUp / Ctrl+PageDown
     /// switch tabs, and so do ← / → outside the tree; `/` focuses the filter (Shift too, for layouts where `/` needs it).
     pub(super) fn handle_disk_analyzer_key(
         &mut self,
@@ -43,6 +43,7 @@ impl Workspace {
     fn handle_plain_disk_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.disk_analyzer.active_tab;
         match key {
+            "enter" if self.disk_analyzer.tree.is_none() => self.run_primary_disk_scan(cx),
             "backspace" => self.disk_treemap_zoom_up(cx),
             "up" | "down" | "home" | "end" | "pageup" | "pagedown"
                 if tab == DiskAnalyzerTab::Extensions =>
@@ -63,6 +64,20 @@ impl Workspace {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Enter before any result: the start screen's primary button, Retry Scan after a failed
+    /// scan or Scan All Drives; nothing while a scan runs.
+    fn run_primary_disk_scan(&mut self, cx: &mut Context<Self>) {
+        let da = &self.disk_analyzer;
+        if da.scanning {
+            return;
+        }
+        if da.error.is_some() {
+            self.rescan_disk_analyzer(cx);
+        } else {
+            self.start_disk_scan(DiskScanTarget::AllFixedDrives, cx);
         }
     }
 
