@@ -67,6 +67,15 @@ pub(super) fn render_appearance_section(
         )
 }
 
+/// A settings row with a rule under it.
+fn setting_section(p: Palette) -> gpui_kit::Div {
+    v_flex()
+        .p_3()
+        .gap_2()
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+}
+
 fn render_config_controls(
     ws: &Workspace,
     p: Palette,
@@ -74,62 +83,63 @@ fn render_config_controls(
     config_status_note: SharedString,
     custom_color_count: usize,
 ) -> impl IntoElement + use<> {
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    let has_custom_colors = ws.active_theme_name.is_some() || custom_color_count > 0;
+    setting_section(p)
         .child(setting_label_shared(
             "Configuration File (config.toml)",
             config_status_note,
             p,
         ))
+        .child(config_buttons(has_custom_colors, cx))
+}
+
+/// Open config.toml, Reload, Open Config Folder, and Reset Custom Colors when any are set.
+fn config_buttons(
+    has_custom_colors: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    h_flex()
+        .flex_wrap()
+        .gap_1p5()
         .child(
-            h_flex()
-                .flex_wrap()
-                .gap_1p5()
-                .child(
-                    Button::new("settings-open-config-toml")
-                        .with_size(Size::XSmall)
-                        .primary()
-                        .label("Open config.toml")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.open_config_file(cx);
-                        })),
-                )
-                .child(
-                    Button::new("settings-reload-config-toml")
-                        .with_size(Size::XSmall)
-                        .secondary()
-                        .label("Reload")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.request_config_reload(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("settings-open-config-dir")
-                        .with_size(Size::XSmall)
-                        .secondary()
-                        .label("Open Config Folder")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_config_folder(window, cx);
-                        })),
-                )
-                .when(
-                    ws.active_theme_name.is_some() || custom_color_count > 0,
-                    |el| {
-                        el.child(
-                            Button::new("settings-clear-custom-colors")
-                                .with_size(Size::XSmall)
-                                .secondary()
-                                .label("Reset Custom Colors")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.clear_custom_color_overrides(window, cx);
-                                })),
-                        )
-                    },
-                ),
+            Button::new("settings-open-config-toml")
+                .with_size(Size::XSmall)
+                .primary()
+                .label("Open config.toml")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_config_file(cx);
+                })),
         )
+        .child(
+            config_button("settings-reload-config-toml", "Reload").on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.request_config_reload(window, cx);
+                },
+            )),
+        )
+        .child(
+            config_button("settings-open-config-dir", "Open Config Folder").on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.open_config_folder(window, cx);
+                },
+            )),
+        )
+        .when(has_custom_colors, |el| {
+            el.child(
+                config_button("settings-clear-custom-colors", "Reset Custom Colors").on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.clear_custom_color_overrides(window, cx);
+                    }),
+                ),
+            )
+        })
+}
+
+fn config_button(id: &'static str, label: &'static str) -> Button {
+    Button::new(id)
+        .with_size(Size::XSmall)
+        .secondary()
+        .label(label)
 }
 
 fn render_interface_size(
@@ -137,11 +147,7 @@ fn render_interface_size(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    setting_section(p)
         .child(setting_label(
             "Interface Size",
             "Scales text, toolbar, buttons, rows and icons in all windows (also interface_size in config.toml).",
@@ -171,11 +177,12 @@ fn render_grid_tile_size(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    let current = ws.settings.grid_item_size;
+    let pills = grid_size_pills(current, p, cx);
+    let custom = !GRID_TILE_SIZES
+        .iter()
+        .any(|(px_size, _)| *px_size == current);
+    setting_section(p)
         .child(setting_label(
             "Grid Tile Size",
             "Controls card, icon, and thumbnail size in Grid view (grid_item_size in config.toml).",
@@ -185,37 +192,36 @@ fn render_grid_tile_size(
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
-                .children(
-                    [
-                        (92u16, "Small (92px)"),
-                        (116, "Default (116px)"),
-                        (144, "Large (144px)"),
-                        (168, "XL (168px)"),
-                    ]
-                    .into_iter()
-                    .map(|(px_size, label)| {
-                        let id: SharedString = format!("grid-size-{px_size}").into();
-                        choice_pill(
-                            id,
-                            label,
-                            ws.settings.grid_item_size == px_size,
-                            p,
-                            cx.listener(move |this, _, _, cx| {
-                                this.set_grid_item_size(px_size, cx);
-                            }),
-                            cx,
-                        )
-                    }),
-                )
-                .when(
-                    !matches!(ws.settings.grid_item_size, 92 | 116 | 144 | 168),
-                    |el| {
-                        let custom_lbl: SharedString =
-                            format!("Custom ({}px)", ws.settings.grid_item_size).into();
-                        el.child(custom_value_pill(custom_lbl, p, cx))
-                    },
-                ),
+                .children(pills)
+                .when(custom, |el| {
+                    let custom_lbl: SharedString = format!("Custom ({current}px)").into();
+                    el.child(custom_value_pill(custom_lbl, p, cx))
+                }),
         )
+}
+
+fn grid_size_pills(
+    current: u16,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Vec<gpui_kit::AnyElement> {
+    GRID_TILE_SIZES
+        .into_iter()
+        .map(|(px_size, label)| {
+            let id: SharedString = format!("grid-size-{px_size}").into();
+            choice_pill(
+                id,
+                label,
+                current == px_size,
+                p,
+                cx.listener(move |this, _, _, cx| {
+                    this.set_grid_item_size(px_size, cx);
+                }),
+                cx,
+            )
+            .into_any_element()
+        })
+        .collect()
 }
 
 fn render_theme_palette(
@@ -224,69 +230,87 @@ fn render_theme_palette(
     cx: &mut Context<Workspace>,
     theme_subtitle: SharedString,
 ) -> impl IntoElement + use<> {
-    let ring = cx.theme().ring;
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    setting_section(p)
         .child(setting_label_shared("Theme Palette", theme_subtitle, p))
         .child(
             h_flex()
                 .flex_wrap()
                 .gap_1p5()
                 .children(ThemePreset::ALL.into_iter().map(|preset| {
-                    let active = ws.settings.theme == preset;
-                    let (swatch_bg, swatch_border) =
-                        theme_swatch_colors(preset, ws.system_is_dark, p.accent_primary);
-
-                    gpui_kit::base::Button::new(preset.label())
-                        .px_2p5()
-                        .py_1()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .rounded(cx.theme().radius)
-                        .cursor_pointer()
-                        .bg(if active {
-                            soft_tint(p.accent_primary, 0.14)
-                        } else {
-                            solid(p.bg_surface)
-                        })
-                        .border_1()
-                        .border_color(if active {
-                            solid(p.accent_primary)
-                        } else {
-                            solid(p.border_subtle)
-                        })
-                        .hover(move |s| if active { s } else { s.bg(solid(p.bg_hover)) })
-                        .line_height(gpui_kit::phi())
-                        .focus_visible(move |s| s.border_color(ring))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_theme(preset, cx);
-                        }))
-                        .child(
-                            div()
-                                .w(px(10.))
-                                .h(px(10.))
-                                .rounded(px(999.))
-                                .bg(solid(swatch_bg))
-                                .border_1()
-                                .border_color(solid(swatch_border)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(if active {
-                                    solid(p.accent_primary)
-                                } else {
-                                    solid(p.text_primary)
-                                })
-                                .child(preset.short_label()),
-                        )
+                    let swatch = theme_swatch_colors(preset, ws.system_is_dark, p.accent_primary);
+                    theme_button(preset, ws.settings.theme == preset, swatch, p, cx)
                 })),
         )
+}
+
+/// A theme's button: its swatch `(background, border)` dot and short name.
+fn theme_button(
+    preset: ThemePreset,
+    active: bool,
+    (swatch_bg, swatch_border): (u32, u32),
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let text = if active {
+        p.accent_primary
+    } else {
+        p.text_primary
+    };
+    palette_chip(preset.label(), active, p.accent_primary, p, cx)
+        .px_2p5()
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.set_theme(preset, cx);
+        }))
+        .child(
+            swatch_dot(swatch_bg)
+                .border_1()
+                .border_color(solid(swatch_border)),
+        )
+        .child(
+            div()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(text))
+                .child(preset.short_label()),
+        )
+}
+
+/// A theme or accent button: tinted and outlined in `tint` when `active`.
+fn palette_chip(
+    id: &'static str,
+    active: bool,
+    tint: u32,
+    p: Palette,
+    cx: &gpui_kit::App,
+) -> gpui_kit::base::Button {
+    let ring = cx.theme().ring;
+    let (bg, border) = if active {
+        (soft_tint(tint, 0.14), tint)
+    } else {
+        (solid(p.bg_surface), p.border_subtle)
+    };
+    gpui_kit::base::Button::new(id)
+        .py_1()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .bg(bg)
+        .border_1()
+        .border_color(solid(border))
+        .hover(move |s| if active { s } else { s.bg(solid(p.bg_hover)) })
+        .line_height(gpui_kit::phi())
+        .focus_visible(move |s| s.border_color(ring))
+}
+
+/// The 10 px round colour dot of a theme or accent button.
+fn swatch_dot(color: u32) -> gpui_kit::Div {
+    div()
+        .w(px(10.))
+        .h(px(10.))
+        .rounded(px(999.))
+        .bg(solid(color))
 }
 
 /// The `(background, border)` of the dot beside a theme's name: the theme's background, and
@@ -309,64 +333,40 @@ fn render_accent_palette(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let ring = cx.theme().ring;
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    setting_section(p)
         .child(setting_label(
             "Accent Color",
             "Files accents appear first, followed by Obsidian accents.",
             p,
         ))
         .child(
-            h_flex()
-                .flex_wrap()
-                .gap_1p5()
-                .children(AccentPreset::ALL.into_iter().map(|preset| {
-                    let active = ws.settings.accent == preset;
-                    let dot_hex = preset.primary_hex_for(p.is_dark);
+            h_flex().flex_wrap().gap_1p5().children(
+                AccentPreset::ALL
+                    .into_iter()
+                    .map(|preset| accent_button(preset, ws.settings.accent == preset, p, cx)),
+            ),
+        )
+}
 
-                    gpui_kit::base::Button::new(preset.label())
-                        .px_2()
-                        .py_1()
-                        .flex()
-                        .items_center()
-                        .gap_1p5()
-                        .rounded(cx.theme().radius)
-                        .cursor_pointer()
-                        .bg(if active {
-                            soft_tint(dot_hex, 0.14)
-                        } else {
-                            solid(p.bg_surface)
-                        })
-                        .border_1()
-                        .border_color(if active {
-                            solid(dot_hex)
-                        } else {
-                            solid(p.border_subtle)
-                        })
-                        .hover(move |s| if active { s } else { s.bg(solid(p.bg_hover)) })
-                        .line_height(gpui_kit::phi())
-                        .focus_visible(move |s| s.border_color(ring))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_accent(preset, cx);
-                        }))
-                        .child(
-                            div()
-                                .w(px(10.))
-                                .h(px(10.))
-                                .rounded(px(999.))
-                                .bg(solid(dot_hex)),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(solid(p.text_primary))
-                                .child(preset.short_label()),
-                        )
-                })),
+/// An accent's button: a dot of its colour and its short name, tinted by it when chosen.
+fn accent_button(
+    preset: AccentPreset,
+    active: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let dot_hex = preset.primary_hex_for(p.is_dark);
+    palette_chip(preset.label(), active, dot_hex, p, cx)
+        .px_2()
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.set_accent(preset, cx);
+        }))
+        .child(swatch_dot(dot_hex))
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_primary))
+                .child(preset.short_label()),
         )
 }
 
@@ -375,58 +375,67 @@ fn render_icon_style(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    let pills = ICON_STYLES.map(|(id, label, style)| {
+        choice_pill(
+            id,
+            label,
+            ws.settings.icon_style == style,
+            p,
+            cx.listener(move |this, _, _, cx| {
+                this.set_icon_style(style, cx);
+            }),
+            cx,
+        )
+    });
+    setting_section(p)
         .child(setting_label(
             "File & Folder Icons",
-            match ws.settings.icon_style {
-                IconStyle::SystemFiles => {
-                    "Freedesktop icon theme for files (configure icon_theme in config.toml) with vector folders."
-                }
-                IconStyle::SystemAll => {
-                    "Freedesktop icon theme for both files and folders (Papirus, Adwaita, Breeze, etc.)."
-                }
-                IconStyle::Minimal => {
-                    "Built-in minimalist vector icons for all files and folders."
-                }
-            },
+            icon_style_note(ws.settings.icon_style),
             p,
         ))
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_1p5()
-                .child(choice_pill(
-                    "icon-style-sys-files",
-                    "System Files",
-                    ws.settings.icon_style == IconStyle::SystemFiles,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_icon_style(IconStyle::SystemFiles, cx);
-                    }), cx,
-                ))
-                .child(choice_pill(
-                    "icon-style-sys-all",
-                    "System (+ Theme Folders)",
-                    ws.settings.icon_style == IconStyle::SystemAll,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_icon_style(IconStyle::SystemAll, cx);
-                    }), cx,
-                ))
-                .child(choice_pill(
-                    "icon-style-minimal",
-                    "Minimal",
-                    ws.settings.icon_style == IconStyle::Minimal,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_icon_style(IconStyle::Minimal, cx);
-                    }), cx,
-                )),
-        )
+        .child(h_flex().flex_wrap().gap_1p5().children(pills))
+}
+
+const ICON_STYLES: [(&str, &str, IconStyle); 3] = [
+    (
+        "icon-style-sys-files",
+        "System Files",
+        IconStyle::SystemFiles,
+    ),
+    (
+        "icon-style-sys-all",
+        "System (+ Theme Folders)",
+        IconStyle::SystemAll,
+    ),
+    ("icon-style-minimal", "Minimal", IconStyle::Minimal),
+];
+
+fn icon_style_note(style: IconStyle) -> &'static str {
+    match style {
+        IconStyle::SystemFiles => {
+            "Freedesktop icon theme for files (configure icon_theme in config.toml) with vector folders."
+        }
+        IconStyle::SystemAll => {
+            "Freedesktop icon theme for both files and folders (Papirus, Adwaita, Breeze, etc.)."
+        }
+        IconStyle::Minimal => "Built-in minimalist vector icons for all files and folders.",
+    }
+}
+
+/// A row with its label on the left and its choices on the right.
+fn setting_choice_row(
+    title: &'static str,
+    subtitle: &'static str,
+    pills: impl IntoIterator<Item = impl IntoElement>,
+    p: Palette,
+) -> gpui_kit::Div {
+    h_flex()
+        .p_3()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(setting_label(title, subtitle, p))
+        .child(h_flex().flex_shrink_0().gap_1().children(pills))
 }
 
 fn render_size_units(
@@ -434,43 +443,30 @@ fn render_size_units(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    h_flex()
-        .p_3()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
-        .child(setting_label(
-            "Size Units",
-            "Choose binary (KiB/MiB) or decimal (KB/MB) formatting.",
+    let units = [
+        ("unit-bin", "Binary", SizeUnit::Binary),
+        ("unit-dec", "Decimal", SizeUnit::Decimal),
+    ];
+    let pills = units.map(|(id, label, unit)| {
+        choice_pill(
+            id,
+            label,
+            ws.settings.size_unit == unit,
             p,
-        ))
-        .child(
-            h_flex()
-                .flex_shrink_0()
-                .gap_1()
-                .child(choice_pill(
-                    "unit-bin",
-                    "Binary",
-                    ws.settings.size_unit == SizeUnit::Binary,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_size_unit(SizeUnit::Binary, cx);
-                    }),
-                    cx,
-                ))
-                .child(choice_pill(
-                    "unit-dec",
-                    "Decimal",
-                    ws.settings.size_unit == SizeUnit::Decimal,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_size_unit(SizeUnit::Decimal, cx);
-                    }),
-                    cx,
-                )),
+            cx.listener(move |this, _, _, cx| {
+                this.set_size_unit(unit, cx);
+            }),
+            cx,
         )
+    });
+    setting_choice_row(
+        "Size Units",
+        "Choose binary (KiB/MiB) or decimal (KB/MB) formatting.",
+        pills,
+        p,
+    )
+    .border_b_1()
+    .border_color(solid(p.border_subtle))
 }
 
 fn render_default_view(
@@ -478,61 +474,30 @@ fn render_default_view(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    h_flex()
-        .p_3()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .child(setting_label(
-            "Default View Mode",
-            "Layout used when opening new tabs.",
+    let modes = [
+        ("dvm-columns", "Columns", ViewMode::Columns),
+        ("dvm-details", "Details", ViewMode::Details),
+        ("dvm-grid", "Grid", ViewMode::Grid),
+        ("dvm-compact", "Compact", ViewMode::Compact),
+    ];
+    let pills = modes.map(|(id, label, mode)| {
+        choice_pill(
+            id,
+            label,
+            ws.settings.default_view_mode == mode,
             p,
-        ))
-        .child(
-            h_flex()
-                .flex_shrink_0()
-                .gap_1()
-                .child(choice_pill(
-                    "dvm-columns",
-                    "Columns",
-                    ws.settings.default_view_mode == ViewMode::Columns,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_default_view_mode(ViewMode::Columns, cx);
-                    }),
-                    cx,
-                ))
-                .child(choice_pill(
-                    "dvm-details",
-                    "Details",
-                    ws.settings.default_view_mode == ViewMode::Details,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_default_view_mode(ViewMode::Details, cx);
-                    }),
-                    cx,
-                ))
-                .child(choice_pill(
-                    "dvm-grid",
-                    "Grid",
-                    ws.settings.default_view_mode == ViewMode::Grid,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_default_view_mode(ViewMode::Grid, cx);
-                    }),
-                    cx,
-                ))
-                .child(choice_pill(
-                    "dvm-compact",
-                    "Compact",
-                    ws.settings.default_view_mode == ViewMode::Compact,
-                    p,
-                    cx.listener(|this, _, _, cx| {
-                        this.set_default_view_mode(ViewMode::Compact, cx);
-                    }),
-                    cx,
-                )),
+            cx.listener(move |this, _, _, cx| {
+                this.set_default_view_mode(mode, cx);
+            }),
+            cx,
         )
+    });
+    setting_choice_row(
+        "Default View Mode",
+        "Layout used when opening new tabs.",
+        pills,
+        p,
+    )
 }
 
 fn custom_value_pill(label: SharedString, p: Palette, cx: &gpui_kit::App) -> impl IntoElement {
@@ -548,3 +513,11 @@ fn custom_value_pill(label: SharedString, p: Palette, cx: &gpui_kit::App) -> imp
         .text_color(solid(p.accent_primary))
         .child(label)
 }
+
+/// The Grid tile sizes offered, in pixels; another size from config.toml shows as Custom.
+const GRID_TILE_SIZES: [(u16, &str); 4] = [
+    (92, "Small (92px)"),
+    (116, "Default (116px)"),
+    (144, "Large (144px)"),
+    (168, "XL (168px)"),
+];

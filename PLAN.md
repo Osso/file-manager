@@ -7,7 +7,7 @@ Continuous improvement goal: fix bugs, readability, refactors; behaviour changes
 Tool: `readability-audit --json --exclude target,vendor,node_modules,generated,third_party,dist,build .`
 Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NESTING 1. Each slice is a behaviour-neutral refactor with A/B or dump proof.
 
-- [ ] Slice 1 (2026-12-11): NESTING `local_breadcrumbs` (core/location.rs); LENGTH `ui/modals/appearance.rs` (7) and `ui/bulk_rename.rs` (6)
+- [x] Slice 1 (2026-12-11, 4c55ce6 25c7d3c and the appearance.rs commit): NESTING `local_breadcrumbs` (core/location.rs); LENGTH `ui/modals/appearance.rs` (7) and `ui/bulk_rename.rs` (6)
 - [ ] Slice 2: LENGTH `ui/pane.rs`, `ui/sidebar.rs`, `ui/workspace/render.rs` (6 each)
 - [ ] Slice 3: LENGTH `ui/global_search.rs`, `ui/transfers.rs`, `ui/views/details.rs` (5 each)
 - [ ] Slice 4+: remaining LENGTH (~83 in ~60 files), about 15 per slice, largest files first
