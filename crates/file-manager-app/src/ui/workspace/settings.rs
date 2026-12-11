@@ -255,10 +255,11 @@ impl Workspace {
         if restore_turned_on {
             self.save_session(Some(window), cx);
         }
-        // Off from another window or an edit of config.toml: a window closing later must not
-        // write the session back.
+        // Off from another window or an edit of config.toml: the saved session goes, and a
+        // window closing later must not write it back.
         if restore_turned_off {
             forget_all_window_sessions(cx);
+            AppSession::clear();
         }
         if sizes_changed {
             self.apply_calculate_folder_sizes(cx);
