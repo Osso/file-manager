@@ -301,3 +301,33 @@ fn only_show_in_and_not_show_in_follow_the_current_desktop() {
     assert!(!shown("OnlyShowIn=A.B;", "A.B:GNOME"));
     assert!(shown("OnlyShowIn=GNOME;\nNotShowIn=A.B;", "A.B:GNOME"));
 }
+
+/// An app for a parent type or an alias fits the file's family, as do `type/*` and text types
+/// for plain text; an unrelated type does not.
+#[test]
+fn an_app_for_a_parent_type_fits_the_family() {
+    let dir = std::env::temp_dir().join(format!("fm-openwith-mime-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("mime")).unwrap();
+    std::fs::write(
+        dir.join("mime/subclasses"),
+        "application/yaml text/plain\nimage/svg+xml application/xml\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mime/aliases"),
+        "application/x-yaml application/yaml\n",
+    )
+    .unwrap();
+    let db = MimeDb::from_dirs(std::slice::from_ref(&dir));
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let fits = |mime: &str, listed: &str| lists_family_type(&db, mime, listed);
+    assert!(fits("application/yaml", "text/plain"));
+    assert!(fits("image/svg+xml", "application/xml"));
+    assert!(fits("application/yaml", "application/x-yaml"));
+    assert!(fits("image/png", "image/*"));
+    assert!(fits("text/x-rust", "text/plain"));
+    assert!(fits("text/plain", "text/x-python"));
+    assert!(!fits("image/png", "text/plain"));
+    assert!(!fits("application/yaml", "application/json"));
+}

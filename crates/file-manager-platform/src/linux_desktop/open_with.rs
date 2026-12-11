@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::{file_uri, key_file_entries, mime_type_for_path, xdg_dirs};
+use super::{MimeDb, file_uri, key_file_entries, mime_db, mime_type_for_path, xdg_dirs};
 
 /// Parsed Freedesktop `.desktop` application descriptor for Linux "Open With...".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -453,8 +453,6 @@ fn desktop_file_id(path: &Path) -> Option<String> {
 pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     let mime = mime_type_for_path(path);
     let mime = mime.as_str();
-    let mime_prefix = mime.split('/').next().unwrap_or("");
-    let wildcard_mime = format!("{mime_prefix}/*");
 
     // The mimeapps.list lookup order of the MIME Applications Associations spec.
     let config_dirs = xdg_dirs(dirs::config_dir(), "XDG_CONFIG_DIRS", "/etc/xdg");
@@ -473,16 +471,22 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
     let mut apps = installed_apps(app_dirs, &current_desktop);
     apps.sort_by_cached_key(|(level, app)| {
         let lists_type = app.mime_types.iter().any(|m| m == mime);
-        let lists_family = app.mime_types.iter().any(|m| {
-            *m == wildcard_mime
-                // Every text/* type is a kind of text/plain, so a plain-text editor fits it.
-                || (mime.starts_with("text/") && m == "text/plain")
-                || (mime == "text/plain" && m.starts_with("text/"))
-        });
+        let lists_family = app
+            .mime_types
+            .iter()
+            .any(|m| lists_family_type(mime_db(), mime, m));
         let rank = handler_rank(&lists, &app.desktop_id, *level, lists_type, lists_family);
         (rank, app.name.to_ascii_lowercase())
     });
     apps.into_iter().take(40).map(|(_, app)| app).collect()
+}
+
+/// Whether an app that lists `listed` fits a `mime` file through the type's family, as the
+/// MIME Applications spec looks up each parent type in turn: a parent (`application/yaml`
+/// is a kind of `text/plain`), an alias, a `type/*` wildcard; and any text type fits a
+/// plain-text file.
+fn lists_family_type(db: &MimeDb, mime: &str, listed: &str) -> bool {
+    db.type_matches(mime, listed) || (mime == "text/plain" && listed.starts_with("text/"))
 }
 
 /// Launches `path` using a selected Freedesktop `DesktopAppEntry`; a `Terminal=true` app runs in
