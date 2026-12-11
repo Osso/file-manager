@@ -123,15 +123,37 @@ impl AppSettings {
         };
         let toml_text = render_config_update(existing.as_deref(), self)?;
 
-        // One per process: two instances saving at once must not write into one temp file.
-        let tmp_path = dir.join(format!("config.toml.{}.tmp", std::process::id()));
-        write_synced(&tmp_path, toml_text.as_bytes())
-            .and_then(|()| std::fs::rename(&tmp_path, &path))
+        write_config_file(&path, &toml_text)
             .map_err(|e| format!("Failed to write config.toml: {e}"))?;
         // What we wrote, not what is on disk now: an edit landing just after is not ours.
         remember_config_stamp(Some(content_stamp(toml_text.as_bytes())));
         Ok(())
     }
+}
+
+/// Replaces the file at `path` with `text` through a synced temp file renamed over it. A
+/// symlink (a config kept in a dotfiles repo) is written through to its target, and the
+/// file keeps its permissions.
+fn write_config_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let target = match std::fs::canonicalize(path) {
+        Ok(target) => target,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
+        Err(e) => return Err(e),
+    };
+    let permissions = match std::fs::metadata(&target) {
+        Ok(meta) => Some(meta.permissions()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    // One per process: two instances saving at once must not write into one temp file.
+    let tmp_path = dir.join(format!("{name}.{}.tmp", std::process::id()));
+    write_synced(&tmp_path, text.as_bytes())?;
+    if let Some(permissions) = permissions {
+        std::fs::set_permissions(&tmp_path, permissions)?;
+    }
+    std::fs::rename(&tmp_path, &target)
 }
 
 /// Renders the new `config.toml` text. A config that does not parse ran on defaults, so writing
@@ -212,5 +234,45 @@ mod tests {
         let reparsed = parse_config_toml(&text).unwrap().settings;
         assert_eq!(reparsed.font_size_px, 18);
         assert!(!reparsed.show_sidebar);
+    }
+
+    /// A config.toml that is a symlink into a dotfiles folder stays a link: the save goes to
+    /// its target, which keeps its 0600 mode. A plain file keeps its mode too.
+    #[test]
+    fn saving_writes_through_a_symlink_and_keeps_the_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = std::env::temp_dir().join(format!("fm-config-link-{}", uuid::Uuid::new_v4()));
+        let dotfiles = root.join("dotfiles");
+        let config_dir = root.join("config");
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        std::fs::create_dir_all(&config_dir).unwrap();
+        let target = dotfiles.join("file-manager.toml");
+        std::fs::write(&target, "old\n").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let link = config_dir.join("config.toml");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        write_config_file(&link, "new\n").unwrap();
+
+        assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+
+        let plain = config_dir.join("plain.toml");
+        std::fs::write(&plain, "old\n").unwrap();
+        std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o640)).unwrap();
+        write_config_file(&plain, "new\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new\n");
+        let mode = std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+        let leftovers: Vec<_> = std::fs::read_dir(&config_dir)
+            .unwrap()
+            .chain(std::fs::read_dir(&dotfiles).unwrap())
+            .map(|e| e.unwrap().file_name())
+            .filter(|n| n.to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
