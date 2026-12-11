@@ -214,12 +214,14 @@ fn wheel_volume_step(delta: ScrollDelta) -> Option<i16> {
         ScrollDelta::Lines(pt) => pt.y,
         ScrollDelta::Pixels(pt) => f32::from(pt.y) / 20.0,
     };
-    if dy.abs() <= 0.001 {
-        None
-    } else if dy > 0.0 {
-        Some(Workspace::VIDEO_VOLUME_STEP)
+    if dy.abs() > 0.001 {
+        Some(if dy > 0.0 {
+            Workspace::VIDEO_VOLUME_STEP
+        } else {
+            -Workspace::VIDEO_VOLUME_STEP
+        })
     } else {
-        Some(-Workspace::VIDEO_VOLUME_STEP)
+        None
     }
 }
 
@@ -317,4 +319,31 @@ fn slider_track(
         .inset_0()
         .into_any_element(),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wheel_volume_step_ignores_tiny_and_nan_movements() {
+        let lines = |y: f32| ScrollDelta::Lines(gpui_kit::point(0., y));
+        let pixels = |y: f32| ScrollDelta::Pixels(gpui_kit::point(px(0.), px(y)));
+        assert_eq!(
+            wheel_volume_step(lines(1.)),
+            Some(Workspace::VIDEO_VOLUME_STEP)
+        );
+        assert_eq!(
+            wheel_volume_step(lines(-1.)),
+            Some(-Workspace::VIDEO_VOLUME_STEP)
+        );
+        assert_eq!(
+            wheel_volume_step(pixels(-40.)),
+            Some(-Workspace::VIDEO_VOLUME_STEP)
+        );
+        assert_eq!(wheel_volume_step(lines(0.0005)), None);
+        assert_eq!(wheel_volume_step(pixels(0.01)), None);
+        assert_eq!(wheel_volume_step(lines(f32::NAN)), None);
+        assert_eq!(wheel_volume_step(pixels(f32::NAN)), None);
+    }
 }
