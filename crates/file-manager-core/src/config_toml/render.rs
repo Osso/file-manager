@@ -264,6 +264,24 @@ mod tests {
         );
     }
 
+    /// Quick Access folders are written lowercase, like every other list in the file.
+    #[test]
+    fn quick_access_folders_are_saved_lowercase() {
+        use crate::entry::KnownFolderKind::{Downloads, Music};
+        let settings = AppSettings {
+            quick_access_order: vec![Music, Downloads],
+            hidden_quick_access: vec![Music],
+            ..AppSettings::default()
+        };
+        let config = render_starter_config_toml(&settings);
+        assert!(
+            config.contains("quick_access_order = [\"music\", \"downloads\"]")
+                && config.contains("hidden_quick_access = [\"music\"]"),
+            "{config}"
+        );
+        assert_eq!(parse_config_toml(&config).unwrap().settings, settings);
+    }
+
     #[test]
     fn a_save_replaces_older_key_names_so_the_config_still_loads() {
         let initial = r##"

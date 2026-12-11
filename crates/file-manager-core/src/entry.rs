@@ -197,8 +197,10 @@ impl VolumeInfo {
     }
 }
 
-/// Standard OS user folder category for the sidebar Quick Access section.
+/// Standard OS user folder category for the sidebar Quick Access section; lowercase in
+/// `config.toml` (`"desktop"`), like the other lists there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum KnownFolderKind {
     Desktop,
     Downloads,

@@ -412,8 +412,8 @@ terminal = true
     #[test]
     fn unknown_quick_access_folders_are_dropped_and_named() {
         let parsed = parse_config_toml(
-            "[layout]\nquick_access_order = [\"Music\", \"Templates\", \"Desktop\"]\n\
-             hidden_quick_access = [\"Public\"]\n",
+            "[layout]\nquick_access_order = [\"music\", \"templates\", \"desktop\"]\n\
+             hidden_quick_access = [\"public\", \"Videos\"]\n",
         )
         .unwrap();
         assert_eq!(
@@ -423,7 +423,7 @@ terminal = true
         assert!(parsed.settings.hidden_quick_access.is_empty());
         assert_eq!(
             parsed.notice.as_deref(),
-            Some("ignored unknown Quick Access folders: Templates, Public")
+            Some("ignored unknown Quick Access folders: templates, public, Videos")
         );
     }
 
