@@ -35,19 +35,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let local_path = self
-            .active_tab()
-            .and_then(|t| t.model.pane.location.as_local_path())
-            .map(Path::to_path_buf);
-
-        let target = local_path.map(|path| {
-            if let Some(vol) = self.volumes.iter().find(|v| v.root_path == path) {
-                DiskScanTarget::Volume(vol.clone())
-            } else {
-                DiskScanTarget::Folder(path)
-            }
-        });
-        self.open_disk_analyzer(target, self.settings.show_tabs, window, cx);
+        let Some(path) = self.active_local_folder("analyze its space", cx) else {
+            return;
+        };
+        let target = match self.volumes.iter().find(|v| v.root_path == path) {
+            Some(vol) => DiskScanTarget::Volume(vol.clone()),
+            None => DiskScanTarget::Folder(path),
+        };
+        self.open_disk_analyzer(Some(target), self.settings.show_tabs, window, cx);
     }
 
     /// Starts (or restarts) a background disk space analysis for `target`.
