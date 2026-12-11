@@ -638,7 +638,7 @@ fn render_tree_name_cell(
     let name_ss = SharedString::new(Arc::clone(&node.name));
     h_flex()
         .flex_1()
-        .min_w(px(180.))
+        .min_w(col_width(180.))
         .px_1p5()
         .gap_1()
         .items_center()

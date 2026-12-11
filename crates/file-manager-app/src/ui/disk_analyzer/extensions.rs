@@ -166,6 +166,7 @@ fn render_extension_rows(
                                 div()
                                     .w(col_width(44.))
                                     .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .text_right()
                                     .text_xs()
                                     .text_color(solid(p.text_secondary))

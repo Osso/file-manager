@@ -35,9 +35,12 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
     let denied_only = da.denied_only;
     let denied_count = da.tree.as_ref().map(|t| t.total_denied).unwrap_or(0);
 
+    // Clipped, so a window too narrow for both groups cuts the filter box instead of drawing
+    // it under the item actions.
     h_flex()
         .flex_1()
         .min_w_0()
+        .overflow_hidden()
         .items_center()
         .gap_1p5()
         .children(SUBTABS.map(|(id, label, tab)| {

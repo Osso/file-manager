@@ -127,7 +127,7 @@ fn render_top_file_rows(
                 .child(
                     h_flex()
                         .flex_1()
-                        .min_w(px(180.))
+                        .min_w(col_width(140.))
                         .px_1p5()
                         .gap_2()
                         .items_center()
