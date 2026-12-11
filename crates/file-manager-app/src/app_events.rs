@@ -2,7 +2,7 @@
 
 use crate::{
     theme,
-    ui::workspace::{AppCommand, Workspace},
+    ui::workspace::{AppCommand, QuitScope, Workspace},
     window_management::{
         ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_workspace_window,
     },
@@ -70,13 +70,11 @@ impl AppEventContext {
                     }
                 });
             }
-            AppEvent::Command(AppCommand::ForceQuit) => {
-                // Every open window comes back at the next start.
-                self.update_each_workspace(cx, |ws, window, cx| {
-                    ws.save_session_at_quit(window, cx);
-                });
-                cx.quit();
+            AppEvent::Command(AppCommand::RequestQuit) => self.request_quit(cx),
+            AppEvent::Command(AppCommand::CancelTransfersQuit(scope)) => {
+                self.cancel_transfers_for_quit(scope, cx)
             }
+            AppEvent::Command(AppCommand::TryForceQuit) => self.try_force_quit(cx),
             AppEvent::ExternalIntent(intent) => {
                 self.route_external_intent(intent, cx);
             }
@@ -209,6 +207,62 @@ impl AppEventContext {
             self.windows.clone(),
             cx,
         );
+    }
+
+    /// Ctrl+Q: with no transfer running the app quits at once; otherwise the newest
+    /// non-picker window asks once, naming every window's running transfers together.
+    fn request_quit(&self, cx: &mut App) {
+        let running = self.total_running_transfers(cx);
+        if running == 0 {
+            self.force_quit(cx);
+            return;
+        }
+        let Some((handle, ws)) = self
+            .windows
+            .borrow()
+            .iter()
+            .rev()
+            .find(|w| w.workspace.read(cx).file_picker.is_none())
+            .map(|w| (w.handle, w.workspace.clone()))
+        else {
+            return;
+        };
+        update_workspace(handle, &ws, cx, |ws, _window, cx| {
+            ws.open_quit_transfers_prompt(running, QuitScope::App, cx);
+        });
+    }
+
+    /// The confirmed quit: every window cancels its transfers; each window's quit then
+    /// waits for its own workers to stop (see `Workspace::proceed_with_quit`).
+    fn cancel_transfers_for_quit(&self, scope: QuitScope, cx: &mut App) {
+        self.update_each_workspace(cx, |ws, window, cx| match scope {
+            QuitScope::App => ws.begin_app_quit(window, cx),
+            QuitScope::Window => {}
+        });
+    }
+
+    /// A window whose transfers stopped asks to quit: the app quits only when no window
+    /// has a transfer left, so no worker is cut off while it removes its `.part` file.
+    fn try_force_quit(&self, cx: &mut App) {
+        if self.total_running_transfers(cx) == 0 {
+            self.force_quit(cx);
+        }
+    }
+
+    fn force_quit(&self, cx: &mut App) {
+        self.update_each_workspace(cx, |ws, window, cx| {
+            ws.save_session_at_quit(window, cx);
+        });
+        cx.quit();
+    }
+
+    /// Running transfers across every open window (each window owns its own jobs).
+    fn total_running_transfers(&self, cx: &App) -> usize {
+        self.windows
+            .borrow()
+            .iter()
+            .map(|w| w.workspace.read(cx).running_transfer_count())
+            .sum()
     }
 
     /// Runs `f` on the workspace of every open window.

@@ -208,6 +208,14 @@ fn tokio_runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
+/// What a confirmed quit-transfers question ends: the whole application, or just the
+/// window that was closing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitScope {
+    App,
+    Window,
+}
+
 /// Process-wide lifecycle commands sent from any `Workspace` window to `main.rs`.
 #[derive(Debug, Clone)]
 pub enum AppCommand {
@@ -215,8 +223,12 @@ pub enum AppCommand {
     SettingsSaved(Box<AppSettings>),
     /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.
     ReloadConfigFromDisk,
-    /// Saves the session and quits the application.
-    ForceQuit,
+    /// Ctrl+Q in some window: quit at once, or ask in the newest window when transfers run.
+    RequestQuit,
+    /// Cancels every window's running transfers for `scope`, then proceeds with the quit.
+    CancelTransfersQuit(QuitScope),
+    /// A window asked to quit after its transfers stopped; quits only when no transfer goes.
+    TryForceQuit,
 }
 
 /// Shared process-level control state stored as a GPUI `Global`.
@@ -533,6 +545,9 @@ pub struct Workspace {
     disk_double_click: DoubleClickGuard<NodeId>,
     pub disk_analyzer: DiskAnalyzerState,
     deferred_panes: HashSet<Uuid>,
+    /// Ending the application, or closing this window, waits for the running transfers to
+    /// stop; `None` until the user confirms that at the quit question.
+    quit_pending: Option<QuitScope>,
     /// Results from background work. The receiver ends only with this workspace (its window
     /// closed), so senders ignore a failed send: there is no window left to report to.
     bg_tx: UnboundedSender<BgEvent>,

@@ -39,8 +39,8 @@ use appearance::render_appearance_section;
 use favorites::render_favorites_card;
 use interface::render_interface_section;
 use prompts::{
-    render_delete_confirm_card, render_open_with_card, render_replace_confirm_card,
-    render_script_confirm_card, render_text_prompt_card,
+    render_delete_confirm_card, render_open_with_card, render_quit_transfers_card,
+    render_replace_confirm_card, render_script_confirm_card, render_text_prompt_card,
 };
 use search::render_search_section;
 use settings::render_settings_card;
@@ -101,6 +101,9 @@ fn render_modal_card(
         }
         ActiveModal::ConfirmReplace { path } => {
             render_replace_confirm_card(path, p, cx).into_any_element()
+        }
+        ActiveModal::ConfirmQuitTransfers { running, scope } => {
+            render_quit_transfers_card(*running, *scope, p, cx).into_any_element()
         }
         ActiveModal::OpenWithPicker {
             path,

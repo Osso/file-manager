@@ -349,3 +349,60 @@ fn move_renames_into_place_and_records_undo_pairs() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Cancelling a copy mid-file ends the job cancelled and leaves no `.part` behind: the
+/// destination folder holds neither the target nor the partial copy.
+#[test]
+fn cancelling_a_copy_mid_file_removes_its_part_file() {
+    let root = std::env::temp_dir().join(format!("file_manager_queue_part_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    // Large enough that the copy is still streaming when the cancel lands.
+    fs::write(src.join("big.bin"), vec![7u8; 128 * 1024 * 1024]).unwrap();
+
+    let (tx, mut rx) = unbounded();
+    let (_, control) = spawn_transfer_job(
+        TransferKind::Copy,
+        vec![src.join("big.bin")],
+        dst.clone(),
+        tx,
+    );
+    // Wait until the worker has created its `.part` file, then cancel.
+    let mut saw_part = false;
+    for _ in 0..200 {
+        let names: Vec<String> = fs::read_dir(&dst)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        if names.iter().any(|n| n.ends_with(".part")) {
+            saw_part = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    control.cancel();
+    let mut status = None;
+    while let Ok(Some(ev)) = wait_event(&mut rx) {
+        if let TransferEvent::Finished { snapshot, .. } = ev {
+            status = Some(snapshot.status);
+            break;
+        }
+    }
+    let left_in_dst: Vec<String> = fs::read_dir(&dst)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    let _ = fs::remove_dir_all(&root);
+    assert!(
+        saw_part,
+        "the copy created its .part file before the cancel"
+    );
+    assert_eq!(status, Some(TransferStatus::Cancelled));
+    assert_eq!(
+        left_in_dst,
+        Vec::<String>::new(),
+        "no target and no .part file remain"
+    );
+}

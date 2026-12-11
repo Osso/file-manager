@@ -184,7 +184,7 @@ impl Workspace {
         }
         if ev.keystroke.key == "enter"
             && !ev.keystroke.modifiers.modified()
-            && self.confirm_pending_prompt(cx)
+            && self.confirm_pending_prompt(window, cx)
         {
             return true;
         }
@@ -298,8 +298,9 @@ impl Workspace {
     }
 
     /// Enter in a confirmation: runs the permanent delete, the script, the disk analyzer's trash
-    /// or delete, or the save picker's replace. Returns whether one was pending.
-    fn confirm_pending_prompt(&mut self, cx: &mut Context<Self>) -> bool {
+    /// or delete, the save picker's replace, or the quit after cancelling transfers. Returns
+    /// whether one was pending.
+    fn confirm_pending_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if matches!(
             self.active_modal,
             Some(ActiveModal::ConfirmPermanentDelete { .. })
@@ -311,6 +312,11 @@ impl Workspace {
             true
         } else if matches!(self.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
             self.confirm_file_picker(cx);
+            true
+        } else if let Some(ActiveModal::ConfirmQuitTransfers { scope, .. }) =
+            self.active_modal.clone()
+        {
+            self.confirm_quit_transfers(scope, window, cx);
             true
         } else if self.disk_analyzer.confirm_trash.is_some() {
             self.confirm_trash_disk_node(cx);

@@ -280,6 +280,59 @@ pub(super) fn render_replace_confirm_card(
         )
 }
 
+/// Quitting while `running` transfers go: cancel them (their `.part` files go) and quit,
+/// or keep them running. `scope` names what ends: the application, or this window.
+pub(super) fn render_quit_transfers_card(
+    running: usize,
+    scope: crate::ui::workspace::QuitScope,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let summary: SharedString = format!(
+        "{} {} running. Cancel {} and quit? The partial copies will be removed.",
+        crate::theme::count_noun(running, "transfer"),
+        if running == 1 { "is" } else { "are" },
+        if running == 1 { "it" } else { "them" }
+    )
+    .into();
+
+    modal_card("confirm-quit-card", 440., p, cx)
+        .child(modal_title_bar("Transfers Running", p.status_warning, p))
+        .child(
+            v_flex()
+                .p_4()
+                .gap_4()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(solid(p.text_secondary))
+                        .child(summary),
+                )
+                .child(
+                    h_flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("confirm-quit-keep")
+                                .with_size(Size::Small)
+                                .label("Keep Running")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.dismiss_quit_transfers_prompt(cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("confirm-quit-ok")
+                                .with_size(Size::Small)
+                                .danger()
+                                .label("Cancel Transfers and Quit")
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.confirm_quit_transfers(scope, window, cx)
+                                })),
+                        ),
+                ),
+        )
+}
+
 /// Asks before deleting `count` items, the first named `first`, permanently.
 pub(super) fn render_delete_confirm_card(
     first: &str,

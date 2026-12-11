@@ -1,7 +1,7 @@
 //! Workspace window creation, restoration and background visibility.
 
 use crate::ui::workspace::{
-    begin_window_restore, end_window_restore, forget_window_session, owns_session_file,
+    QuitScope, begin_window_restore, end_window_restore, forget_window_session, owns_session_file,
 };
 use crate::{theme, ui::workspace::Workspace};
 use file_manager_core::{
@@ -276,21 +276,61 @@ fn register_window_close_handler(
 ) {
     let registered = handle.update(cx, move |_root, window, cx| {
         window.on_window_should_close(cx, move |window, cx| {
-            // Closing a picker chooses nothing: the caller must see a cancel.
-            if workspace.read(cx).file_picker.is_some() {
-                workspace.read(cx).cancel_file_picker();
-            }
-            windows.borrow_mut().retain(|w| w.handle != handle);
-            if windows.borrow().is_empty() {
-                workspace.update(cx, |ws, cx| ws.save_session_at_quit(window, cx));
-                cx.quit();
-            } else {
-                forget_window_session(handle.window_id(), cx);
-            }
-            true
+            close_window_or_ask(handle, &workspace, &windows, window, cx)
         });
     });
     if let Err(err) = registered {
         eprintln!("file-manager: a window closed before its close handler was set: {err}");
+    }
+}
+
+/// A window's close: vetoed while its own transfers run (the question replaces it), then
+/// the usual end — the last window out saves the session and quits the application.
+fn close_window_or_ask(
+    handle: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    windows: &Rc<RefCell<Vec<ManagedWindow>>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    // Closing a picker chooses nothing: the caller must see a cancel.
+    if workspace.read(cx).file_picker.is_some() {
+        workspace.read(cx).cancel_file_picker();
+    }
+    if veto_close_for_transfers(workspace, cx) {
+        return false;
+    }
+    finish_window_close(handle, workspace, windows, window, cx);
+    true
+}
+
+/// While this window's transfers run, asks instead of closing (`true` = veto the close);
+/// a window already waiting to close after cancelling is let through when they stop.
+fn veto_close_for_transfers(workspace: &Entity<Workspace>, cx: &mut App) -> bool {
+    workspace.update(cx, |ws, cx| {
+        if ws.running_transfer_count() == 0 {
+            return false;
+        }
+        if !ws.shows_quit_transfers_prompt() && !ws.quit_is_pending() {
+            ws.open_quit_transfers_prompt(ws.running_transfer_count(), QuitScope::Window, cx);
+        }
+        true
+    })
+}
+
+/// The second half of a window close: drop it from the list; the last window quits.
+fn finish_window_close(
+    handle: AnyWindowHandle,
+    workspace: &Entity<Workspace>,
+    windows: &Rc<RefCell<Vec<ManagedWindow>>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    windows.borrow_mut().retain(|w| w.handle != handle);
+    if windows.borrow().is_empty() {
+        workspace.update(cx, |ws, cx| ws.save_session_at_quit(window, cx));
+        cx.quit();
+    } else {
+        forget_window_session(handle.window_id(), cx);
     }
 }

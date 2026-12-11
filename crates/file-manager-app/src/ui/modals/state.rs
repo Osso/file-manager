@@ -80,6 +80,11 @@ pub enum ActiveModal {
         cursor: usize,
         scroll: ScrollHandle,
     },
+    /// Quitting (the whole application, or this window) while `running` transfers go.
+    ConfirmQuitTransfers {
+        running: usize,
+        scope: crate::ui::workspace::QuitScope,
+    },
 }
 
 #[derive(Clone)]

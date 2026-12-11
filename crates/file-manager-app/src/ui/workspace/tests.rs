@@ -8,7 +8,7 @@ use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::transfers::path_lines;
-use super::transfers::{filter_effective_transfer_sources, split_by_drop_kind};
+use super::transfers::{count_running, filter_effective_transfer_sources, split_by_drop_kind};
 use super::*;
 
 #[test]
@@ -544,4 +544,50 @@ fn trash_keys_page_and_extend_like_the_file_list() {
         Some(38)
     );
     assert_eq!(rows(&sel), [37, 38, 39], "Ctrl+Up moves only the cursor");
+}
+
+/// Quitting asks exactly when a job has not reached a terminal status: queued, running,
+/// paused and waiting-on-conflict all count; completed, cancelled and failed do not.
+#[test]
+fn quit_asks_only_while_a_transfer_has_not_finished() {
+    use std::sync::Arc as StdArc;
+    fn job(status: TransferStatus) -> TransferJobState {
+        TransferJobState {
+            snapshot: TransferSnapshot {
+                job_id: Uuid::new_v4(),
+                kind: TransferKind::Copy,
+                title: String::new(),
+                target_dir: PathBuf::new(),
+                status,
+                files_done: 0,
+                files_total: 0,
+                bytes_done: 0,
+                bytes_total: 0,
+                speed_bytes_per_sec: 0.0,
+                current_item: String::new(),
+            },
+            control: StdArc::new(TransferControl::new()),
+            sources: Vec::new(),
+        }
+    }
+    let running = [
+        TransferStatus::Queued,
+        TransferStatus::Running,
+        TransferStatus::Paused,
+        TransferStatus::WaitingConflict,
+    ];
+    let finished = [
+        TransferStatus::Completed,
+        TransferStatus::Cancelled,
+        TransferStatus::Failed("nope".to_string()),
+    ];
+    let mut jobs: Vec<_> = running.iter().cloned().map(job).collect();
+    jobs.extend(finished.iter().cloned().map(job));
+    assert_eq!(count_running(&jobs), 4, "only the non-terminal jobs ask");
+    assert_eq!(
+        count_running(&jobs[4..]),
+        0,
+        "all finished: quit without asking"
+    );
+    assert_eq!(count_running(&[]), 0, "no jobs: quit without asking");
 }

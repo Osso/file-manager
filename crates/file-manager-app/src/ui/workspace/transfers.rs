@@ -541,6 +541,14 @@ pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bo
     })
 }
 
+/// How many of `jobs` have not reached a terminal status (queued, running, paused, or
+/// waiting on a conflict): the count the quit question names.
+pub(super) fn count_running(jobs: &[TransferJobState]) -> usize {
+    jobs.iter()
+        .filter(|job| !job.snapshot.status.is_terminal())
+        .count()
+}
+
 /// `paths` as plain text, one per line: the Copy Path clipboard text.
 pub(super) fn path_lines(paths: &[PathBuf]) -> String {
     paths
@@ -629,6 +637,7 @@ impl Workspace {
         if auto_dismiss {
             self.dismiss_transfer_later(job_id, window, cx);
         }
+        self.proceed_with_quit(window, cx);
         cx.notify();
     }
 
