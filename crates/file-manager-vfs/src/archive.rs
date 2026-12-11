@@ -9,6 +9,8 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
+#[cfg(test)]
+use std::sync::{Arc, atomic::AtomicBool};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use std::time::SystemTime;
@@ -22,7 +24,9 @@ use zip::write::SimpleFileOptions;
 mod extract;
 mod zip_write;
 
-pub use extract::{ExtractClash, ExtractSummary, ResolveClash, extract_archive_entries};
+pub use extract::{
+    EXTRACT_CANCELLED, ExtractClash, ExtractSummary, ResolveClash, extract_archive_entries,
+};
 pub use zip_write::{ZipSummary, compress_to_zip};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -663,6 +667,13 @@ fn no_clash(clash: &ExtractClash<'_>) -> Result<Option<PathBuf>, String> {
     Err(format!("unexpected clash at {}", clash.target.display()))
 }
 
+#[cfg(test)]
+fn no_cancel() -> Arc<AtomicBool> {
+    Arc::new(AtomicBool::new(false))
+}
+
+#[cfg(test)]
+mod extract_cancel_tests;
 #[cfg(test)]
 mod extract_tests;
 #[cfg(test)]

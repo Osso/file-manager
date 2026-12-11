@@ -22,21 +22,27 @@ fn clashing_files_go_where_the_resolver_says() {
         std::fs::write(dest.join(name), b"old").unwrap();
     }
     let mut asked = Vec::new();
-    let written = extract_archive_entries(&zip_path, &[], &dest, &mut |clash| {
-        let name = clash
-            .target
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
-        assert_eq!(clash.size, 5, "{name}");
-        asked.push(name.clone());
-        Ok(match name.as_str() {
-            "a.txt" => None,
-            "b.txt" => Some(clash.target.to_path_buf()),
-            _ => Some(dest.join("c (2).txt")),
-        })
-    })
+    let written = extract_archive_entries(
+        &zip_path,
+        &[],
+        &dest,
+        &mut |clash| {
+            let name = clash
+                .target
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert_eq!(clash.size, 5, "{name}");
+            asked.push(name.clone());
+            Ok(match name.as_str() {
+                "a.txt" => None,
+                "b.txt" => Some(clash.target.to_path_buf()),
+                _ => Some(dest.join("c (2).txt")),
+            })
+        },
+        &no_cancel(),
+    )
     .unwrap();
 
     assert_eq!(written.written, 2);
@@ -46,17 +52,25 @@ fn clashing_files_go_where_the_resolver_says() {
     assert_eq!(std::fs::read(dest.join("c.txt")).unwrap(), b"old");
     assert_eq!(std::fs::read(dest.join("c (2).txt")).unwrap(), b"new c");
 
-    let err = extract_archive_entries(&zip_path, &[], &dest, &mut |_| {
-        Err("Extraction cancelled.".to_string())
-    })
+    let err = extract_archive_entries(
+        &zip_path,
+        &[],
+        &dest,
+        &mut |_| Err(EXTRACT_CANCELLED.to_string()),
+        &no_cancel(),
+    )
     .unwrap_err();
-    assert_eq!(err, "Extraction cancelled.");
+    assert_eq!(err, EXTRACT_CANCELLED);
 
     // Cancelled at the second clash, after a.txt was written: the error says it was kept.
     std::fs::remove_file(dest.join("a.txt")).unwrap();
-    let err = extract_archive_entries(&zip_path, &[], &dest, &mut |_| {
-        Err("Extraction cancelled.".to_string())
-    })
+    let err = extract_archive_entries(
+        &zip_path,
+        &[],
+        &dest,
+        &mut |_| Err(EXTRACT_CANCELLED.to_string()),
+        &no_cancel(),
+    )
     .unwrap_err();
     assert_eq!(
         err,
@@ -89,7 +103,7 @@ fn extracted_files_keep_their_stored_permissions() {
     std::fs::write(&zip_path, writer.finish().unwrap().into_inner()).unwrap();
 
     let out = root.join("out");
-    extract_archive_entries(&zip_path, &[], &out, &mut no_clash).unwrap();
+    extract_archive_entries(&zip_path, &[], &out, &mut no_clash, &no_cancel()).unwrap();
 
     let mode = |name: &str| {
         std::fs::metadata(out.join(name))
@@ -117,7 +131,7 @@ fn a_file_with_the_longest_allowed_name_is_extracted() {
     std::fs::write(&zip_path, writer.finish().unwrap().into_inner()).unwrap();
 
     let out = root.join("out");
-    extract_archive_entries(&zip_path, &[], &out, &mut no_clash).unwrap();
+    extract_archive_entries(&zip_path, &[], &out, &mut no_clash, &no_cancel()).unwrap();
 
     assert_eq!(std::fs::read(out.join(&name)).unwrap(), b"long");
     std::fs::remove_dir_all(&root).unwrap();
@@ -140,9 +154,13 @@ fn a_failed_overwrite_keeps_the_original_and_leaves_no_partial_file() {
     let dest = root.join("dest");
     std::fs::write(dest.join("a.txt"), b"old").unwrap();
 
-    let result = extract_archive_entries(&zip_path, &[], &dest, &mut |clash| {
-        Ok(Some(clash.target.to_path_buf()))
-    });
+    let result = extract_archive_entries(
+        &zip_path,
+        &[],
+        &dest,
+        &mut |clash| Ok(Some(clash.target.to_path_buf())),
+        &no_cancel(),
+    );
 
     assert!(result.is_err());
     assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"old");
@@ -178,7 +196,8 @@ fn folders_and_files_never_replace_each_other_and_devices_are_left_out() {
     let tar_path = root.join("kinds.tar");
     std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
 
-    let summary = extract_archive_entries(&tar_path, &[], &dest, &mut no_clash).unwrap();
+    let summary =
+        extract_archive_entries(&tar_path, &[], &dest, &mut no_clash, &no_cancel()).unwrap();
 
     assert_eq!(
         summary,
@@ -236,7 +255,8 @@ fn tar_names_keep_their_bytes_and_a_repeated_path_takes_the_later_entry() {
     std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
 
     let out = root.join("out");
-    let summary = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap();
+    let summary =
+        extract_archive_entries(&tar_path, &[], &out, &mut no_clash, &no_cancel()).unwrap();
     assert_eq!(summary.written, 5);
     let dir = out.join("dir");
     let read = |name: &[u8]| std::fs::read(dir.join(OsStr::from_bytes(name))).unwrap();
@@ -271,7 +291,7 @@ fn after_keep_both_a_repeated_entry_and_a_hard_link_use_the_kept_copy() {
         asked += 1;
         Ok(Some(clash.target.with_file_name("dup (2).txt")))
     };
-    extract_archive_entries(&tar_path, &[], &out, &mut keep_both).unwrap();
+    extract_archive_entries(&tar_path, &[], &out, &mut keep_both, &no_cancel()).unwrap();
     assert_eq!(asked, 1);
     assert_eq!(
         std::fs::read_to_string(out.join("dup.txt")).unwrap(),
@@ -310,7 +330,7 @@ fn two_selected_entries_with_one_name_ask_before_the_second_is_written() {
         Ok(Some(clash.target.with_file_name("x (2).txt")))
     };
     let selection = ["a/x.txt".to_string(), "b/x.txt".to_string()];
-    extract_archive_entries(&zip_path, &selection, &out, &mut keep_both).unwrap();
+    extract_archive_entries(&zip_path, &selection, &out, &mut keep_both, &no_cancel()).unwrap();
     let texts = (
         std::fs::read_to_string(out.join("x.txt")).unwrap(),
         std::fs::read_to_string(out.join("x (2).txt")).unwrap(),
@@ -351,12 +371,14 @@ fn a_hard_link_to_an_original_not_written_here_is_an_error() {
     let tar_path = root.join("h.tar");
     std::fs::write(&tar_path, tar_of(false)).unwrap();
     let mut skip = |_: &ExtractClash<'_>| Ok(None);
-    let skipped = extract_archive_entries(&tar_path, &[], &out, &mut skip).unwrap_err();
+    let skipped =
+        extract_archive_entries(&tar_path, &[], &out, &mut skip, &no_cancel()).unwrap_err();
     let link_made = out.join("link.txt").exists();
 
     let fresh = root.join("fresh");
     std::fs::write(&tar_path, tar_of(true)).unwrap();
-    let later = extract_archive_entries(&tar_path, &[], &fresh, &mut no_clash).unwrap_err();
+    let later =
+        extract_archive_entries(&tar_path, &[], &fresh, &mut no_clash, &no_cancel()).unwrap_err();
     std::fs::remove_dir_all(&root).unwrap();
 
     assert!(skipped.contains("which was not extracted"), "{skipped}");
@@ -393,7 +415,7 @@ fn tar_and_zip_links_are_extracted_as_links() {
 
     let out = root.join("out");
     assert_eq!(
-        extract_archive_entries(&tar_path, &[], &out, &mut no_clash)
+        extract_archive_entries(&tar_path, &[], &out, &mut no_clash, &no_cancel())
             .unwrap()
             .written,
         3
@@ -409,7 +431,14 @@ fn tar_and_zip_links_are_extracted_as_links() {
 
     // Extracting only the pkg folder places the hard link's original below it too.
     let sub = root.join("sub");
-    extract_archive_entries(&tar_path, &["pkg".to_string()], &sub, &mut no_clash).unwrap();
+    extract_archive_entries(
+        &tar_path,
+        &["pkg".to_string()],
+        &sub,
+        &mut no_clash,
+        &no_cancel(),
+    )
+    .unwrap();
     assert_eq!(std::fs::read(sub.join("pkg/hard.txt")).unwrap(), b"real");
 
     let zip_path = root.join("links.zip");
@@ -420,7 +449,7 @@ fn tar_and_zip_links_are_extracted_as_links() {
         zip.finish().unwrap();
     }
     let zout = root.join("zout");
-    extract_archive_entries(&zip_path, &[], &zout, &mut no_clash).unwrap();
+    extract_archive_entries(&zip_path, &[], &zout, &mut no_clash, &no_cancel()).unwrap();
     assert_eq!(
         std::fs::read_link(zout.join("latest")).unwrap(),
         PathBuf::from("v2/app")
@@ -463,7 +492,8 @@ fn entries_that_would_land_outside_are_skipped_named_and_not_listed() {
         (&tar_path, vec!["../escape.txt"]),
     ] {
         let out = root.join("box").join("out");
-        let summary = extract_archive_entries(archive, &[], &out, &mut no_clash).unwrap();
+        let summary =
+            extract_archive_entries(archive, &[], &out, &mut no_clash, &no_cancel()).unwrap();
         assert_eq!(summary.written, 2, "{}", archive.display());
         assert_eq!(summary.outside_left_out, outside);
         assert!(out.join("a.txt").exists() && out.join("z.txt").exists());
@@ -506,7 +536,8 @@ fn nothing_is_written_through_a_link() {
     std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
 
     let out = root.join("out");
-    let err = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap_err();
+    let err =
+        extract_archive_entries(&tar_path, &[], &out, &mut no_clash, &no_cancel()).unwrap_err();
     assert!(err.contains("through the link"), "{err}");
     assert!(!outside.join("pwn.txt").exists());
 
@@ -529,7 +560,8 @@ fn nothing_is_written_through_a_link() {
     let tar_path = root.join("hard.tar");
     std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
     let out = root.join("hard_out");
-    let err = extract_archive_entries(&tar_path, &[], &out, &mut no_clash).unwrap_err();
+    let err =
+        extract_archive_entries(&tar_path, &[], &out, &mut no_clash, &no_cancel()).unwrap_err();
     assert!(err.contains("which was not extracted"), "{err}");
     assert!(!out.join("copy.txt").exists());
 
@@ -543,9 +575,13 @@ fn nothing_is_written_through_a_link() {
     std::fs::write(&src, b"new").unwrap();
     let zip_path = root.join("a.zip");
     compress_to_zip(std::slice::from_ref(&src), &zip_path).unwrap();
-    extract_archive_entries(&zip_path, &[], &dest, &mut |c| {
-        Ok(Some(c.target.to_path_buf()))
-    })
+    extract_archive_entries(
+        &zip_path,
+        &[],
+        &dest,
+        &mut |c| Ok(Some(c.target.to_path_buf())),
+        &no_cancel(),
+    )
     .unwrap();
     assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
     assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"new");
@@ -589,7 +625,7 @@ fn sevenz_archives_list_read_and_extract_files_folders_and_links() {
 
     let out = root.join("out");
     assert_eq!(
-        extract_archive_entries(&path, &[], &out, &mut no_clash)
+        extract_archive_entries(&path, &[], &out, &mut no_clash, &no_cancel())
             .unwrap()
             .written,
         2
@@ -629,7 +665,7 @@ fn extracts_all_or_filtered_entries_from_tar_gz() {
 
     let all = root.join("all");
     assert_eq!(
-        extract_archive_entries(&archive, &[], &all, &mut no_clash)
+        extract_archive_entries(&archive, &[], &all, &mut no_clash, &no_cancel())
             .unwrap()
             .written,
         2
@@ -641,8 +677,14 @@ fn extracts_all_or_filtered_entries_from_tar_gz() {
     assert_eq!(std::fs::read(all.join("top.txt")).unwrap(), b"top");
 
     let some = root.join("some");
-    let extracted =
-        extract_archive_entries(&archive, &["docs".to_string()], &some, &mut no_clash).unwrap();
+    let extracted = extract_archive_entries(
+        &archive,
+        &["docs".to_string()],
+        &some,
+        &mut no_clash,
+        &no_cancel(),
+    )
+    .unwrap();
     assert_eq!(extracted.written, 1);
     assert_eq!(
         std::fs::read(some.join("docs/readme.txt")).unwrap(),
@@ -671,7 +713,8 @@ fn a_zip_fifo_entry_is_left_out() {
     let zip_path = root.join("kinds.zip");
     std::fs::write(&zip_path, zip.finish().unwrap().into_inner()).unwrap();
 
-    let summary = extract_archive_entries(&zip_path, &[], &dest, &mut no_clash).unwrap();
+    let summary =
+        extract_archive_entries(&zip_path, &[], &dest, &mut no_clash, &no_cancel()).unwrap();
     let pipe = std::fs::symlink_metadata(dest.join("pipe"));
     let plain = std::fs::read(dest.join("plain.txt"));
     std::fs::remove_dir_all(&root).unwrap();

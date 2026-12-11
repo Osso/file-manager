@@ -1,6 +1,21 @@
 //! Zip-Slip-safe extraction of a whole archive or of selected entries and folders.
 
 use super::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The extraction stopped because its cancel flag was set (the drawer Cancel button, or
+/// Cancel in the name-clash prompt). Entries finished before it stay; the entry being
+/// written is removed.
+pub const EXTRACT_CANCELLED: &str = "Extraction cancelled.";
+
+fn check_cancelled(cancel: &Arc<AtomicBool>) -> Result<(), String> {
+    if cancel.load(Ordering::Acquire) {
+        Err(EXTRACT_CANCELLED.to_string())
+    } else {
+        Ok(())
+    }
+}
 
 /// An extracted file whose target path already exists.
 pub struct ExtractClash<'a> {
@@ -16,12 +31,15 @@ pub type ResolveClash<'r> = dyn FnMut(&ExtractClash<'_>) -> Result<Option<PathBu
 
 /// Extracts either all entries (when `inner_paths` is empty) or only matching files/subfolders
 /// from `archive_path` into `dest_dir`, Zip-Slip safe. `resolve` decides about each file whose
-/// target already exists.
+/// target already exists. When `cancel` is set, the extraction stops between entries and
+/// inside a file's copy (within one chunk), the file being written is removed, and the error
+/// is [`EXTRACT_CANCELLED`]; entries already finished stay.
 pub fn extract_archive_entries(
     archive_path: &Path,
     inner_paths: &[String],
     dest_dir: &Path,
     resolve: &mut ResolveClash<'_>,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<ExtractSummary, String> {
     let format = detect_archive_format(archive_path)
         .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
@@ -36,6 +54,7 @@ pub fn extract_archive_entries(
     let mut extraction = Extraction {
         dest_dir,
         filters: &filters,
+        cancel,
         resolve,
         summary: ExtractSummary::default(),
         written_here: HashMap::new(),
@@ -87,6 +106,7 @@ fn extract_zip_entries(
         zip::ZipArchive::new(file).map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
     let pw = cached_archive_password(archive_path);
     for i in 0..zip.len() {
+        check_cancelled(extraction.cancel)?;
         let raw = zip
             .by_index_raw(i)
             .map_err(|e| format_zip_error(archive_path, e))?;
@@ -111,6 +131,9 @@ fn extract_sevenz_entries(
     let mut reader = open_sevenz(archive_path)?;
     reader
         .for_each_entries(|entry, r| {
+            if extraction.cancelled() {
+                return Ok(false);
+            }
             // An anti-item marks a deletion in an updated archive; it holds no file.
             if entry.is_anti_item() {
                 return Ok(true);
@@ -123,7 +146,13 @@ fn extract_sevenz_entries(
             }
             Ok(true)
         })
-        .map_err(|e| format_sevenz_error(archive_path, e))
+        .map_err(|e| {
+            if extraction.cancelled() {
+                EXTRACT_CANCELLED.to_string()
+            } else {
+                format_sevenz_error(archive_path, e)
+            }
+        })
 }
 
 fn extract_tar_stream<R: Read>(
@@ -136,6 +165,7 @@ fn extract_tar_stream<R: Read>(
         .entries()
         .map_err(|e| format!("Failed reading TAR archive: {e}"))?;
     for item in entries {
+        check_cancelled(extraction.cancel)?;
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
         if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
@@ -150,6 +180,7 @@ fn extract_tar_stream<R: Read>(
 /// Writes archive entries below `dest_dir`, counting the files and links written.
 struct Extraction<'a, 'r> {
     dest_dir: &'a Path,
+    cancel: &'a Arc<AtomicBool>,
     /// The extracted archive paths (empty: everything), to place hard-link targets.
     filters: &'a [String],
     resolve: &'a mut ResolveClash<'r>,
@@ -176,6 +207,10 @@ pub struct ExtractSummary {
 }
 
 impl Extraction<'_, '_> {
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
+    }
+
     /// Writes `entry` at `rel_out` (Zip-Slip safe): a folder, a file or a link, with its parent
     /// folders. Nothing is written through a link: a path whose folders include a link is an
     /// error, and an existing file or link at the target is replaced, not written into.
@@ -189,6 +224,7 @@ impl Extraction<'_, '_> {
         rel_out: &Path,
         reader: &mut dyn Read,
     ) -> Result<(), String> {
+        check_cancelled(self.cancel)?;
         if escapes_archive_root(&entry.inner_path) {
             self.summary.outside_left_out.push(entry.inner_path.clone());
             return Ok(());
@@ -301,6 +337,8 @@ impl Extraction<'_, '_> {
         target: &Path,
         rel_out: &Path,
     ) -> Result<(), String> {
+        check_cancelled(self.cancel)?;
+
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| {
                 format!(
@@ -312,8 +350,9 @@ impl Extraction<'_, '_> {
         self.refuse_linked_folders(target, rel_out)?;
         let part = partial_sibling(target);
         let written = content
-            .create(&part, reader)
-            .and_then(|()| std::fs::rename(&part, target));
+            .create(&part, reader, self.cancel)
+            .and_then(|()| check_cancelled(self.cancel))
+            .and_then(|()| std::fs::rename(&part, target).map_err(|e| e.to_string()));
         if let Err(err) = written {
             if let Err(cleanup) = std::fs::remove_file(&part)
                 && cleanup.kind() != io::ErrorKind::NotFound
@@ -401,21 +440,55 @@ enum Content {
 }
 
 impl Content {
-    fn create(&self, path: &Path, reader: &mut dyn Read) -> io::Result<()> {
+    fn create(
+        &self,
+        path: &Path,
+        reader: &mut dyn Read,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<(), String> {
         match self {
-            Content::File { mode } => {
-                use std::os::unix::fs::OpenOptionsExt as _;
-                // Without set-id bits, and narrowed by the umask as `tar` does for a user.
-                let mut file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(mode.map_or(0o666, |mode| mode & 0o777))
-                    .open(path)?;
-                io::copy(reader, &mut file).map(drop)
+            Content::File { mode } => write_file(path, *mode, reader, cancel),
+            Content::Link(to) => std::os::unix::fs::symlink(to, path).map_err(|e| e.to_string()),
+            Content::HardLink(original) => {
+                std::fs::hard_link(original, path).map_err(|e| e.to_string())
             }
-            Content::Link(to) => std::os::unix::fs::symlink(to, path),
-            Content::HardLink(original) => std::fs::hard_link(original, path),
         }
+    }
+}
+
+/// Writes one file entry in chunks, so a cancel set while it runs stops within one chunk
+/// (the partial sibling is then removed by the caller).
+fn write_file(
+    path: &Path,
+    mode: Option<u32>,
+    reader: &mut dyn Read,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    // Without set-id bits, and narrowed by the umask as `tar` does for a user.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode.map_or(0o666, |mode| mode & 0o777))
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    copy_chunked(reader, &mut file, cancel)
+}
+
+pub(super) fn copy_chunked(
+    reader: &mut dyn Read,
+    file: &mut File,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), String> {
+    const CHUNK: usize = 1024 * 1024;
+    let mut buf = vec![0u8; CHUNK];
+    loop {
+        check_cancelled(cancel)?;
+        let read = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if read == 0 {
+            return Ok(());
+        }
+        file.write_all(&buf[..read]).map_err(|e| e.to_string())?;
     }
 }
 

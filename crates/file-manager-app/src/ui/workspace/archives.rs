@@ -69,6 +69,7 @@ impl Workspace {
             let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract: None,
+                job_id: None,
             });
         });
     }
@@ -115,6 +116,100 @@ impl Workspace {
         self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
     }
 
+    /// Adds the extraction `archive_path` -> `dest_dir` to the drawer and returns its job id
+    /// and cancel flag. The extraction's [`BgEvent::ArchiveOpFinished`] carries the job id,
+    /// and `finish_extraction_job` ends the row like a finished transfer (Cancelled when
+    /// cancelled, as they are).
+    pub(super) fn begin_extraction_job(
+        &mut self,
+        archive_path: &Path,
+        dest_dir: &Path,
+        cx: &mut Context<Self>,
+    ) -> (Uuid, Arc<AtomicBool>) {
+        let job_id = Uuid::new_v4();
+        let title = format!(
+            "Extracting \"{}\"",
+            archive_path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| archive_path.display().to_string())
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.transfers.push(TransferJobState {
+            snapshot: TransferSnapshot {
+                job_id,
+                kind: TransferKind::Extract,
+                title,
+                target_dir: dest_dir.to_path_buf(),
+                status: TransferStatus::Running,
+                files_done: 0,
+                files_total: 0,
+                bytes_done: 0,
+                bytes_total: 0,
+                speed_bytes_per_sec: 0.0,
+                current_item: dest_dir_name(dest_dir),
+            },
+            control: Arc::new(TransferControl::new()),
+            sources: vec![archive_path.to_path_buf()],
+        });
+        self.extraction_cancels.insert(job_id, cancel.clone());
+        cx.notify();
+        (job_id, cancel)
+    }
+
+    /// Ends the drawer row for extraction `job_id` (see `begin_extraction_job`): the status
+    /// follows `result` (Cancelled for a cancel, as a cancelled transfer), the toast is the
+    /// same one compression gets, and a cancelled or finished row clears itself after 3 s.
+    pub(super) fn finish_extraction_job(
+        &mut self,
+        job_id: Uuid,
+        result: &Result<(String, PathBuf), String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.extraction_cancels.remove(&job_id);
+        let Some(job) = self
+            .transfers
+            .iter_mut()
+            .find(|j| j.snapshot.job_id == job_id)
+        else {
+            match result {
+                Ok((msg, _)) => self.show_toast(msg.clone(), ToastKind::Success, cx),
+                Err(err) => self.show_toast(err.clone(), ToastKind::Error, cx),
+            }
+            return;
+        };
+        let target_dir = job.snapshot.target_dir.clone();
+        let (status, msg, kind) = match result {
+            Ok((msg, _)) => {
+                job.snapshot.files_total = job.snapshot.files_done.max(1);
+                job.snapshot.files_done = job.snapshot.files_total;
+                (TransferStatus::Completed, msg.clone(), ToastKind::Success)
+            }
+            Err(err) if err.starts_with(EXTRACT_CANCELLED) => {
+                (TransferStatus::Cancelled, err.clone(), ToastKind::Info)
+            }
+            Err(err) => (
+                TransferStatus::Failed(err.clone()),
+                err.clone(),
+                ToastKind::Error,
+            ),
+        };
+        job.snapshot.status = status;
+        match &result {
+            Ok(_) => {
+                self.refresh_panes_showing(&target_dir, cx);
+                if let Some(parent) = target_dir.parent() {
+                    self.refresh_panes_showing(parent, cx);
+                }
+            }
+            Err(_) => self.refresh_panes_showing(&target_dir, cx),
+        }
+        self.show_toast(msg, kind, cx);
+        self.dismiss_transfer_later(job_id, window, cx);
+        cx.notify();
+    }
+
     pub fn extract_archive_entries_into(
         &mut self,
         archive_path: PathBuf,
@@ -126,11 +221,7 @@ impl Workspace {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| dest_dir.display().to_string());
-        self.show_toast(
-            format!("Extracting to \"{dest_label}\"..."),
-            ToastKind::Info,
-            cx,
-        );
+        let (job_id, cancel) = self.begin_extraction_job(&archive_path, &dest_dir, cx);
 
         let tx = self.bg_tx.clone();
         let retry_archive = archive_path.clone();
@@ -139,8 +230,13 @@ impl Workspace {
         tokio_runtime().spawn(async move {
             let mut resolve = ask_conflict_dialog(tx.clone());
             let result = tokio::task::spawn_blocking(move || {
-                let summary =
-                    extract_archive_entries(&archive_path, &inner_paths, &dest_dir, &mut resolve)?;
+                let summary = extract_archive_entries(
+                    &archive_path,
+                    &inner_paths,
+                    &dest_dir,
+                    &mut resolve,
+                    &cancel,
+                )?;
                 Ok((extraction_message(&summary, &dest_label), dest_dir))
             })
             .await
@@ -148,9 +244,19 @@ impl Workspace {
             let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract: Some((retry_archive, retry_inner, retry_dest)),
+                job_id: Some(job_id),
             });
         });
     }
+}
+
+/// The folder name shown as an extraction row's current item (the destination), or its
+/// full path when it has no name (the root).
+fn dest_dir_name(dest_dir: &Path) -> String {
+    dest_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| dest_dir.display().to_string())
 }
 
 /// Resolves each clashing extracted file with the copy conflict dialog, blocking the extraction
@@ -187,7 +293,7 @@ fn ask_conflict_dialog(
             ConflictResolution::Overwrite => Ok(Some(clash.target.to_path_buf())),
             ConflictResolution::Skip => Ok(None),
             ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(clash.target))),
-            ConflictResolution::Cancel => Err("Extraction cancelled.".to_string()),
+            ConflictResolution::Cancel => Err(EXTRACT_CANCELLED.to_string()),
         }
     }
 }

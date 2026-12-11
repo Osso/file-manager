@@ -56,7 +56,14 @@ fn a_tar_gz_written_as_several_gzip_members_is_read_to_the_end() {
         .map(|entry| entry.name)
         .collect();
     assert_eq!(names, ["first.txt", "second.txt"]);
-    let summary = extract_archive_entries(&archive, &[], &root.join("out"), &mut no_clash).unwrap();
+    let summary = extract_archive_entries(
+        &archive,
+        &[],
+        &root.join("out"),
+        &mut no_clash,
+        &no_cancel(),
+    )
+    .unwrap();
     assert_eq!(summary.written, 2);
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -295,7 +302,8 @@ fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
     assert_eq!(bytes, b"top secret payload");
 
     let extract_dir = root.join("out");
-    let extracted = extract_archive_entries(&zip_path, &[], &extract_dir, &mut no_clash).unwrap();
+    let extracted =
+        extract_archive_entries(&zip_path, &[], &extract_dir, &mut no_clash, &no_cancel()).unwrap();
     assert_eq!(extracted.written, 1);
     assert_eq!(
         std::fs::read_to_string(extract_dir.join("notes").join("secret.txt")).unwrap(),

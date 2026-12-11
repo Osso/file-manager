@@ -136,16 +136,27 @@ impl Workspace {
     }
 
     pub fn toggle_pause_transfer(&mut self, job_id: Uuid, cx: &mut Context<Self>) {
-        if let Some(job) = self.transfers.iter().find(|j| j.snapshot.job_id == job_id) {
+        if let Some(job) = self.transfers.iter().find(|j| j.snapshot.job_id == job_id)
+            && job.snapshot.kind.pausable()
+        {
             job.control.toggle_pause();
             cx.notify();
         }
     }
 
     pub fn cancel_transfer(&mut self, job_id: Uuid, cx: &mut Context<Self>) {
+        self.cancel_extraction_job(job_id);
         if let Some(job) = self.transfers.iter().find(|j| j.snapshot.job_id == job_id) {
             job.control.cancel();
             cx.notify();
+        }
+    }
+
+    /// Sets an extraction row's cancel flag (its `TransferControl` is a dummy: extraction
+    /// carries its own flag, which the extraction thread polls).
+    fn cancel_extraction_job(&self, job_id: Uuid) {
+        if let Some(cancel) = self.extraction_cancels.get(&job_id) {
+            cancel.store(true, Ordering::Release);
         }
     }
 
@@ -161,7 +172,10 @@ impl Workspace {
 
     /// Pauses every running transfer, or resumes them all when all are already paused.
     pub fn toggle_pause_all_transfers(&mut self, cx: &mut Context<Self>) {
-        let pause = self.active_transfers().any(|j| !j.control.is_paused());
+        let pause = self
+            .active_transfers()
+            .filter(|j| j.snapshot.kind.pausable())
+            .any(|j| !j.control.is_paused());
         for job in self.active_transfers() {
             if job.control.is_paused() != pause {
                 job.control.toggle_pause();
@@ -173,6 +187,7 @@ impl Workspace {
     pub fn cancel_all_transfers(&mut self, cx: &mut Context<Self>) {
         for job in self.active_transfers() {
             job.control.cancel();
+            self.cancel_extraction_job(job.snapshot.job_id);
         }
         cx.notify();
     }
@@ -653,7 +668,7 @@ impl Workspace {
     }
 
     /// Removes the finished job `job_id` from the transfers panel after 3 s.
-    fn dismiss_transfer_later(
+    pub(super) fn dismiss_transfer_later(
         &mut self,
         job_id: Uuid,
         window: &mut Window,

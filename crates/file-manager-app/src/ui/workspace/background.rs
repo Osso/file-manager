@@ -39,7 +39,8 @@ impl Workspace {
             BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract,
-            } => self.apply_archive_result(result, retry_extract, window, cx),
+                job_id,
+            } => self.apply_archive_result(result, retry_extract, job_id, window, cx),
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
             BgEvent::ShellOpFinished { result, refresh } => {
                 self.finish_shell_op(result, refresh, cx)
@@ -374,6 +375,21 @@ impl Workspace {
     }
 
     fn apply_archive_result(
+        &mut self,
+        result: Result<(String, PathBuf), String>,
+        retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
+        job_id: Option<Uuid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(job_id) = job_id {
+            self.finish_extraction_job(job_id, &result, window, cx);
+            return;
+        }
+        self.show_archive_result(result, retry_extract, window, cx);
+    }
+
+    fn show_archive_result(
         &mut self,
         result: Result<(String, PathBuf), String>,
         retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
