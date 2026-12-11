@@ -403,6 +403,8 @@ impl Workspace {
             let total = pane.filtered_indices.len();
             pane.selection.select_all(total);
             pane.recompute_selection_bytes();
+            // The cursor moved to the last item: the preview (and Quick Look) follow it.
+            self.sync_preview_for_selection(cx);
             cx.notify();
         }
     }
