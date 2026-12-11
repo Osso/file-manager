@@ -141,6 +141,19 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A failed thumbnail lookup is cached until the file changes, so a thumbnail another program makes later is not picked up (preview hunt #5); this app only reads the freedesktop cache
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
+- [ ] A failed settings save is not rolled back: the 31 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert
+- [ ] A cold `--new-window` launch may overwrite the saved session before it is read (config hunt #3, 2026-12-11; not checked)
+- [ ] Search: a folder below the 64-level depth limit is reported as "could not be read" (search hunt #5)
+- [ ] Path completion hides folder names that are not UTF-8, and the visited-folder suggestion turns their bytes into U+FFFD (search hunt #6); the address bar holds a `String`, so a fix needs a display decision
+- [ ] The quick filter can select the row at the old cursor index, not the cursor row, after Ctrl+arrow moved the cursor away from the selection (search hunt #8); the fallback is intended when no cursor row survives
+- [ ] Undo of a Trash restores the newest Trash item with the same original path deleted since the action, not the exact item (transfer hunt #5; inferred, not run)
+- [ ] Undo of a Copy trashes whatever is at the copied path now, also a file made there after the copy (transfer hunt #1b)
+- [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
+
+## Waiting for user decisions (asked 2026-12-11)
+
+- [ ] Copy/Move with Overwrite destroys the replaced file, and Ctrl+Z then trashes the copy (transfer hunt #1): trash the replaced file so undo can restore it, refuse, or keep
+- [ ] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) keeps the default mode and reports Completed; only stderr says so (transfer hunt #8)
 
 ## Blocked
 
