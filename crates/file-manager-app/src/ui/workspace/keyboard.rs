@@ -158,6 +158,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.context_menu.is_some() {
+            // The menu takes every key (Up/Down/Home/End/Enter act on it, the rest are
+            // swallowed): nothing may reach the file list behind an open menu.
+            self.handle_context_menu_key(ev, window, cx);
+            return true;
+        }
         // The conflict prompt draws over every modal, so its keys come first.
         if !self.conflict_queue.is_empty() {
             self.handle_conflict_key(ev, window, cx);

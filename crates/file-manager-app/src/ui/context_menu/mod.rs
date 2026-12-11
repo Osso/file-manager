@@ -7,7 +7,8 @@ use file_manager_core::{
 };
 use file_manager_disk::{DiskScanTarget, NodeId};
 use gpui_kit::{
-    Context, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Window,
+    Context, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
+    SharedString, Window,
     assets::IconName as LucideIcon,
     component::{Icon, IconName, Sizable as _, h_flex, v_flex},
     div,
@@ -23,6 +24,7 @@ mod action;
 mod background;
 mod disk;
 mod entry;
+mod keys;
 mod render;
 mod sidebar;
 mod types;
@@ -31,12 +33,19 @@ use action::execute_action;
 use background::build_background_rows;
 use disk::build_disk_node_rows;
 use entry::build_entry_rows;
+use keys::first_actionable_row;
 pub use render::render_context_menu;
 use sidebar::{build_known_folder_rows, build_sidebar_section_rows, build_volume_rows};
 use types::{
     ClipboardAction, DiskAction, ItemAction, MenuAction, MenuIcon, MenuRow, SidebarAction,
 };
 pub use types::{ContextMenuState, ContextMenuTarget};
+
+/// The row `Workspace::open_context_menu` highlights first: the first actionable row of
+/// the rows built for `target` (the same rows the render builds).
+pub(crate) fn initial_menu_highlight(ws: &Workspace, target: &ContextMenuTarget) -> Option<usize> {
+    first_actionable_row(&build_rows(ws, target))
+}
 
 fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
     match target {

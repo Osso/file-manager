@@ -21,6 +21,7 @@ pub fn render_context_menu(
     if rows.is_empty() {
         return div().into_any_element();
     }
+    let highlighted_row = menu.highlighted_row;
     let (left, top) = menu_origin(menu, &rows, window);
 
     div()
@@ -42,11 +43,9 @@ pub fn render_context_menu(
                 .border_color(solid(p.border))
                 .rounded(cx.theme().radius_lg)
                 .occlude()
-                .children(
-                    rows.into_iter()
-                        .enumerate()
-                        .map(|(row_idx, row)| render_menu_row(row_idx, row, p, cx)),
-                ),
+                .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
+                    render_menu_row(row_idx, row, highlighted_row == Some(row_idx), p, cx)
+                })),
         )
         .into_any_element()
 }
@@ -93,9 +92,11 @@ fn context_menu_backdrop(cx: &mut Context<Workspace>) -> impl IntoElement {
 }
 
 /// A separator line, or a clickable item: icon, label and optional shortcut (danger items red).
+/// The keyboard/hover highlight tints the row like hover does, so the two share one row.
 fn render_menu_row(
     row_idx: usize,
     row: MenuRow,
+    highlighted: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -105,6 +106,7 @@ fn render_menu_row(
         shortcut,
         icon,
         danger,
+        enabled,
         action,
     } = row
     else {
@@ -115,26 +117,39 @@ fn render_menu_row(
             .bg(solid(p.border_subtle))
             .into_any_element();
     };
-    menu_item_frame((id, row_idx), danger, p, cx)
+    menu_item_frame((id, row_idx), danger, enabled, highlighted, p, cx)
+        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+            this.set_menu_highlight(row_idx, cx);
+        }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.dismiss_context_menu(cx);
-                execute_action(this, action.clone(), window, cx);
+                if enabled {
+                    this.dismiss_context_menu(cx);
+                    execute_action(this, action.clone(), window, cx);
+                }
             }),
         )
-        .child(menu_item_label(icon, label, danger, p))
+        .child(menu_item_label(icon, label, danger, enabled, p))
         .when_some(shortcut, |el, sc| el.child(menu_item_shortcut(sc, p)))
         .into_any_element()
 }
 
-/// A menu item row without content; hover tints it red for a `danger` item.
+/// A menu item row without content. The shared highlight tints it (red for a `danger` item);
+/// hover does the same, so mouse and keys never show two highlighted rows.
 fn menu_item_frame(
     id: impl Into<gpui_kit::ElementId>,
     danger: bool,
+    enabled: bool,
+    highlighted: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let highlight_bg = if danger {
+        soft_tint(p.status_error, 0.14)
+    } else {
+        solid(p.bg_hover)
+    };
     h_flex()
         .id(id)
         .w_full()
@@ -144,14 +159,9 @@ fn menu_item_frame(
         .items_center()
         .justify_between()
         .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .hover(move |s| {
-            if danger {
-                s.bg(soft_tint(p.status_error, 0.14))
-            } else {
-                s.bg(solid(p.bg_hover))
-            }
-        })
+        .map(|el| if enabled { el.cursor_pointer() } else { el })
+        .when(highlighted && enabled, |el| el.bg(highlight_bg))
+        .hover(move |s| if enabled { s.bg(highlight_bg) } else { s })
 }
 
 /// The item's shortcut, right-aligned and muted.
@@ -163,14 +173,17 @@ fn menu_item_shortcut(shortcut: &'static str, p: Palette) -> impl IntoElement {
         .child(shortcut)
 }
 
-/// Icon and label of a menu item; red for a `danger` item.
+/// Icon and label of a menu item; red for a destructive item, muted when disabled.
 fn menu_item_label(
     icon: MenuIcon,
     label: SharedString,
     danger: bool,
+    enabled: bool,
     p: Palette,
 ) -> impl IntoElement {
-    let (text_hex, icon_hex) = if danger {
+    let (text_hex, icon_hex) = if !enabled {
+        (p.text_muted, p.text_muted)
+    } else if danger {
         (p.status_error, p.status_error)
     } else {
         (p.text_primary, p.text_secondary)
