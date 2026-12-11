@@ -493,9 +493,7 @@ impl Workspace {
                     gs.scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
                 }
                 Err(err) => {
-                    gs.results.clear();
-                    gs.total_text.clear();
-                    gs.unreadable_note = None;
+                    gs.clear_results();
                     self.show_toast(err, ToastKind::Error, cx);
                 }
             }

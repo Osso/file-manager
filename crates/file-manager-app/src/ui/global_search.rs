@@ -70,6 +70,16 @@ impl GlobalSearchState {
             cancel_flag: Arc::new(AtomicBool::new(false)),
         }
     }
+
+    /// No results and no counts, as after a query that could not run: the status line must
+    /// not keep the previous search's "Showing N of M" or its time.
+    pub fn clear_results(&mut self) {
+        self.results.clear();
+        self.total_text.clear();
+        self.elapsed_ms = 0;
+        self.truncated = false;
+        self.unreadable_note = None;
+    }
 }
 
 /// Renders the Everything-style `Ctrl+K` Global Search modal with scope switching and
