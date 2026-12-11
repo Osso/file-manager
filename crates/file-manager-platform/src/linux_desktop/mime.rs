@@ -67,35 +67,90 @@ fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule> {
     rules
 }
 
-/// The type xdgmime gives `name`: a literal pattern (no wildcard) that equals it wins at once.
-/// Otherwise the glob that matches with the highest weight, then the longest pattern (the
-/// first such rule on a tie). Each is tried first with the name as written and, only when
-/// nothing matches, with the name lower-cased against the rules not flagged `cs` (patterns are
-/// compared as written, as xdgmime does), so `x.c` is C, not the C++ `*.C`.
-fn best_glob_match<'a>(rules: &'a [GlobRule], name: &str) -> Option<&'a str> {
-    let lower = name.to_lowercase();
-    let matching = |literal: bool, folded: bool| {
-        let candidate = if folded { lower.as_str() } else { name };
-        rules.iter().filter(move |rule| {
-            is_literal_pattern(rule.pattern.as_str()) == literal
-                && !(folded && rule.case_sensitive)
-                && rule.pattern.matches(candidate)
-        })
-    };
-    let literal = |folded| matching(true, folded).next();
-    let best_glob = |folded| {
-        matching(false, folded)
-            // `max_by_key` keeps the last of equals; the reversed scan makes that the first.
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .max_by_key(|rule| (rule.weight, rule.pattern.as_str().len()))
-    };
-    literal(false)
-        .or_else(|| literal(true))
-        .or_else(|| best_glob(false))
-        .or_else(|| best_glob(true))
-        .map(|rule| rule.mime.as_str())
+/// The `globs2` rules indexed by pattern shape, so a name is checked against the few rules
+/// that can match it instead of all of them: literal names and `*<text>` suffixes are hash
+/// lookups, only the other patterns are matched one by one.
+struct GlobIndex {
+    rules: Vec<GlobRule>,
+    /// A pattern without wildcards -> its rules, in file order.
+    literals: HashMap<String, Vec<usize>>,
+    /// The text after `*` in a pattern with no other wildcard (`*.tar.gz` -> `.tar.gz`) -> its
+    /// rules, in file order.
+    suffixes: HashMap<String, Vec<usize>>,
+    /// Every other pattern's rule, in file order.
+    others: Vec<usize>,
+}
+
+impl GlobIndex {
+    fn new(rules: Vec<GlobRule>) -> Self {
+        let mut literals: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut suffixes: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut others = Vec::new();
+        for (index, rule) in rules.iter().enumerate() {
+            let pattern = rule.pattern.as_str();
+            match pattern.strip_prefix('*') {
+                _ if is_literal_pattern(pattern) => {
+                    literals.entry(pattern.to_string()).or_default().push(index)
+                }
+                Some(suffix) if is_literal_pattern(suffix) => {
+                    suffixes.entry(suffix.to_string()).or_default().push(index)
+                }
+                _ => others.push(index),
+            }
+        }
+        Self {
+            rules,
+            literals,
+            suffixes,
+            others,
+        }
+    }
+
+    /// The type xdgmime gives `name`: a literal pattern (no wildcard) that equals it wins at
+    /// once. Otherwise the glob that matches with the highest weight, then the longest pattern
+    /// (the first such rule on a tie). Each is tried first with the name as written and, only
+    /// when nothing matches, with the name lower-cased against the rules not flagged `cs`
+    /// (patterns are compared as written, as xdgmime does), so `x.c` is C, not the C++ `*.C`.
+    fn best_match(&self, name: &str) -> Option<&str> {
+        let lower = name.to_lowercase();
+        let literal = |candidate: &str, folded: bool| {
+            let indices = self.literals.get(candidate)?;
+            indices
+                .iter()
+                .find(|&&index| !(folded && self.rules[index].case_sensitive))
+                .copied()
+        };
+        literal(name, false)
+            .or_else(|| literal(&lower, true))
+            .or_else(|| self.best_glob(name, false))
+            .or_else(|| self.best_glob(&lower, true))
+            .map(|index| self.rules[index].mime.as_str())
+    }
+
+    /// The matching non-literal rule with the highest weight, then the longest pattern, then
+    /// the first in file order; `folded` skips the rules flagged `cs`.
+    fn best_glob(&self, candidate: &str, folded: bool) -> Option<usize> {
+        let suffix_starts = candidate
+            .char_indices()
+            .map(|(at, _)| at)
+            .chain([candidate.len()]);
+        let by_suffix = suffix_starts
+            .filter_map(|at| self.suffixes.get(&candidate[at..]))
+            .flatten();
+        let by_pattern = self
+            .others
+            .iter()
+            .filter(|&&index| self.rules[index].pattern.matches(candidate));
+        by_suffix
+            .chain(by_pattern)
+            .copied()
+            .filter(|&index| !(folded && self.rules[index].case_sensitive))
+            .max_by_key(|&index| {
+                let rule = &self.rules[index];
+                let length = rule.pattern.as_str().len();
+                (rule.weight, length, std::cmp::Reverse(index))
+            })
+    }
 }
 
 /// A pattern without `*`, `?` or `[`: it matches only the name it spells.
@@ -107,7 +162,7 @@ fn is_literal_pattern(pattern: &str) -> bool {
 /// per process ([`mime_db`]). [`mime_type_for_path`] and the picker's filter matching share
 /// it: a folder listing judges every file against it, not only the picker.
 pub struct MimeDb {
-    globs: Vec<GlobRule>,
+    globs: GlobIndex,
     /// type -> the types it is a subclass of (from `mime/subclasses`).
     parents: HashMap<String, Vec<String>>,
     /// alias -> the type it stands for (from `mime/aliases`).
@@ -117,7 +172,7 @@ pub struct MimeDb {
 impl MimeDb {
     fn from_texts(globs: &[&str], subclasses: &[&str], aliases: &[&str]) -> Self {
         Self {
-            globs: parse_globs2(globs.iter().copied()),
+            globs: GlobIndex::new(parse_globs2(globs.iter().copied())),
             parents: parse_subclasses(subclasses),
             aliases: parse_aliases(aliases),
         }
@@ -146,7 +201,9 @@ impl MimeDb {
     /// The MIME type of a file `name`: a name no pattern matches is
     /// `application/octet-stream`, as GIO reports it (the content is not sniffed here).
     pub fn type_of_name(&self, name: &str) -> &str {
-        best_glob_match(&self.globs, name).unwrap_or("application/octet-stream")
+        self.globs
+            .best_match(name)
+            .unwrap_or("application/octet-stream")
     }
 
     /// `mime` with every alias of it resolved to the real type; no alias is `mime` itself.
@@ -353,7 +410,9 @@ mod tests {
         10:text/x-readme:readme*\n";
 
     fn glob_type(name: &str) -> Option<String> {
-        best_glob_match(&parse_globs2([GLOBS2]), name).map(str::to_string)
+        GlobIndex::new(parse_globs2([GLOBS2]))
+            .best_match(name)
+            .map(str::to_string)
     }
 
     /// Open With looks types up as xdg-open does; a fixed table of 40 extensions made an
@@ -391,8 +450,8 @@ mod tests {
     fn a_literal_name_pattern_wins_over_globs() {
         let globs = "50:text/markdown:*.md\n10:text/x-readme:README.md\n\
                      50:text/x-makefile:makefile\n50:text/x-other:Makefile:cs\n";
-        let rules = parse_globs2([globs]);
-        let matched = |name: &str| best_glob_match(&rules, name).map(str::to_string);
+        let index = GlobIndex::new(parse_globs2([globs]));
+        let matched = |name: &str| index.best_match(name).map(str::to_string);
         assert_eq!(matched("README.md"), Some("text/x-readme".to_string()));
         // As in xdgmime, only the name is lower-cased: `README.md` does not match `readme.md`.
         assert_eq!(matched("readme.MD"), Some("text/markdown".to_string()));
