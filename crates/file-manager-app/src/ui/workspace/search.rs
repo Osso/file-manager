@@ -102,6 +102,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The error was about the query before this edit (a half-typed `ext:`).
+        if let Some(id) = self
+            .global_search
+            .as_mut()
+            .and_then(|gs| gs.error_toast.take())
+        {
+            self.clear_toast(id, cx);
+        }
         let generation = {
             let Some(gs) = self.global_search.as_mut() else {
                 return;
@@ -110,9 +118,7 @@ impl Workspace {
             gs.generation = gs.generation.wrapping_add(1);
             gs.query_text = query.clone();
             if query.trim().is_empty() {
-                gs.results.clear();
-                gs.total_text.clear();
-                gs.searching = false;
+                gs.clear_results();
                 cx.notify();
                 return;
             }
@@ -143,9 +149,7 @@ impl Workspace {
             };
             gs.cancel_flag.store(true, Ordering::Relaxed);
             if query.trim().is_empty() {
-                gs.results.clear();
-                gs.total_text.clear();
-                gs.searching = false;
+                gs.clear_results();
                 cx.notify();
                 return;
             }

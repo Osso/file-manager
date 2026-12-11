@@ -43,6 +43,8 @@ pub struct GlobalSearchState {
     /// "3 folders could not be read" when the last search could not cover everything.
     pub unreadable_note: Option<String>,
     pub searching: bool,
+    /// The error toast of the last search, dismissed when the query is edited.
+    pub error_toast: Option<u64>,
     pub selected_idx: usize,
     pub generation: u64,
     pub cancel_flag: Arc<AtomicBool>,
@@ -65,15 +67,17 @@ impl GlobalSearchState {
             truncated: false,
             unreadable_note: None,
             searching: false,
+            error_toast: None,
             selected_idx: 0,
             generation,
             cancel_flag: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// No results and no counts, as after a query that could not run: the status line must
-    /// not keep the previous search's "Showing N of M" or its time.
+    /// No results, no counts and no search running, as after a query that is empty or could not
+    /// run: the status line must not keep the previous search's "Showing N of M" or its time.
     pub fn clear_results(&mut self) {
+        self.searching = false;
         self.results.clear();
         self.total_text.clear();
         self.elapsed_ms = 0;

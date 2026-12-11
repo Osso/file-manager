@@ -513,6 +513,9 @@ impl Workspace {
                 Err(err) => {
                     gs.clear_results();
                     self.show_toast(err, ToastKind::Error, cx);
+                    if let Some(gs) = self.global_search.as_mut() {
+                        gs.error_toast = Some(self.toast_seq);
+                    }
                 }
             }
             cx.notify();

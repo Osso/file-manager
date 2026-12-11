@@ -29,14 +29,17 @@ impl Workspace {
         }
         cx.spawn(async move |weak, cx| {
             smol_sleep(Duration::from_millis(3200)).await;
-            let _ = weak.update(cx, |this, cx| {
-                if this.toast.as_ref().is_some_and(|t| t.id == id) {
-                    this.toast = None;
-                    cx.notify();
-                }
-            });
+            let _ = weak.update(cx, |this, cx| this.clear_toast(id, cx));
         })
         .detach();
+    }
+
+    /// Clears the toast `id` (`toast_seq` when it was shown) unless another replaced it.
+    pub(super) fn clear_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.toast.as_ref().is_some_and(|t| t.id == id) {
+            self.toast = None;
+            cx.notify();
+        }
     }
 
     /// Writes `config.toml` and gives the settings to the other windows; a failure is shown as
