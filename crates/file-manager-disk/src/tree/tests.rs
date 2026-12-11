@@ -126,6 +126,28 @@ fn the_name_filter_matches_accented_letters_in_either_case() {
     assert!(rows.iter().any(|n| n == "Été.jpg") && !rows.iter().any(|n| n == "winter.jpg"));
 }
 
+/// In a filtered list the rows have different parents; sorting by Usage % sorted them by size.
+#[test]
+fn a_filtered_list_sorts_by_its_share_of_the_parent() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let a = tree.add_node(tree.root, "a", 0, 0, 0, NodeFlags::DIR);
+    let b = tree.add_node(tree.root, "b", 0, 0, 0, NodeFlags::DIR);
+    tree.add_node(a, "fileA", 200, 4_096, 0, NodeFlags::empty());
+    tree.add_node(a, "fileA2", 50, 4_096, 0, NodeFlags::empty());
+    tree.add_node(b, "fileB", 10, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+    let by_share = DiskSortSpec {
+        column: DiskSortColumn::PercentOfParent,
+        descending: true,
+    };
+    let rows: Vec<String> = tree
+        .flatten_visible(&HashSet::new(), by_share, true, "file", false)
+        .into_iter()
+        .map(|r| tree.get(r.id).unwrap().name.to_string())
+        .collect();
+    assert_eq!(rows, ["fileB", "fileA", "fileA2"]);
+}
+
 #[test]
 fn name_sort_is_natural_and_puts_accented_names_with_their_base_letter() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);

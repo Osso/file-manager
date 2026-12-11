@@ -234,9 +234,11 @@ impl DiskTree {
 
             let ord = match sort.column {
                 DiskSortColumn::Name => file_manager_core::cmp_names(&na.name, &nb.name),
-                DiskSortColumn::LogicalSize | DiskSortColumn::PercentOfParent => {
-                    na.logical_size.cmp(&nb.logical_size)
-                }
+                DiskSortColumn::LogicalSize => na.logical_size.cmp(&nb.logical_size),
+                // Rows of a filtered list have different parents.
+                DiskSortColumn::PercentOfParent => self
+                    .percent_of_parent(a)
+                    .total_cmp(&self.percent_of_parent(b)),
                 DiskSortColumn::AllocatedSize => na.allocated_size.cmp(&nb.allocated_size),
                 DiskSortColumn::ItemCount => na.total_items().cmp(&nb.total_items()),
                 DiskSortColumn::Modified => na.modified_ts.cmp(&nb.modified_ts),
