@@ -1,7 +1,16 @@
 use crate::linux_desktop::split_exec;
 use std::ffi::OsString;
+use std::io::Read;
+use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+/// Reports a launched program that exited with an error: the display name for the toast, the
+/// exit status (code, or the signal that ended it) and the last non-empty line of its stderr.
+/// A program that keeps running reports nothing.
+pub type ExitFailure = (String, ExitStatus, Option<String>);
 
 /// Opens a file or folder with the OS default handler (safe to invoke from background threads).
 /// `xdg-open` runs the chosen app and may exit long after; when it fails (no app for the type,
@@ -11,7 +20,7 @@ pub fn open_item(
     on_failure: impl FnOnce(String) + Send + 'static,
 ) -> Result<(), String> {
     let name = path.display().to_string();
-    let report = move |status: std::process::ExitStatus| {
+    let report = move |status: ExitStatus, _line: Option<String>| {
         on_failure(match status.code() {
             Some(2) => format!("Cannot open \"{name}\": it does not exist"),
             Some(3) => format!("No application is set to open \"{name}\""),
@@ -22,39 +31,179 @@ pub fn open_item(
         .map_err(|e| format!("Failed to open item: {e}"))
 }
 
-/// Starts `cmd` without waiting for it. A thread reaps the child when it exits, so launched
-/// helpers such as `xdg-open` do not stay behind as zombie processes; a failed exit goes to
-/// stderr.
-pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
-    let program = cmd.get_program().to_string_lossy().into_owned();
-    spawn_reaped(cmd, move |status| {
-        eprintln!("file-manager: {program} {status}")
-    })
-}
-
-/// Like [`spawn_detached`]; a failed exit goes to `on_failure`.
-fn spawn_reaped(
+/// Starts `cmd` without waiting for it. stdio set by the caller is overridden: stdin and
+/// stdout go to null and stderr is piped, drained by a reader thread that keeps only its
+/// last non-empty line (a few KiB at most), so a failed exit can be named. `on_failure`
+/// receives the exit status and that line; it is never called for a program still running
+/// or one that exits 0. Another thread waits for the child, so launched children do not
+/// stay behind as zombies.
+pub(crate) fn spawn_reaped(
     cmd: &mut Command,
-    on_failure: impl FnOnce(std::process::ExitStatus) + Send + 'static,
+    on_failure: impl FnOnce(ExitStatus, Option<String>) + Send + 'static,
 ) -> std::io::Result<()> {
     let program = cmd.get_program().to_string_lossy().into_owned();
-    let mut child = cmd.spawn()?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stderr = spawn_stderr_reader(child.stderr.take().expect("stderr was just piped"));
     let reaper = std::thread::Builder::new()
         .name("file-manager-reap".to_string())
-        .spawn(move || match child.wait() {
-            Ok(status) if !status.success() => on_failure(status),
-            Ok(_) => {}
-            Err(err) => eprintln!(
-                "file-manager: failed to wait for {program} ({}): {err}",
-                child.id()
-            ),
-        });
+        .spawn(move || reap_and_report(child, stderr, program, on_failure));
     // The program is running either way, so this is no launch failure: without a reaper it
     // only stays a zombie after it exits.
     if let Err(err) = reaper {
         eprintln!("file-manager: cannot start a thread to wait for a launched program: {err}");
     }
     Ok(())
+}
+
+/// Waits for `child`; a non-zero exit (or a signal) is reported with the last stderr line
+/// the reader kept. A descendant that inherited the child's stderr can keep the pipe open
+/// long after the child exits, so the wait for the reader to finish is bounded: the exit
+/// is still reported, with the last line seen so far.
+fn reap_and_report(
+    mut child: Child,
+    stderr: StderrCapture,
+    program: String,
+    on_failure: impl FnOnce(ExitStatus, Option<String>) + Send + 'static,
+) {
+    match child.wait() {
+        Ok(status) if !status.success() => {
+            // Wait briefly for the reader to see the pipe close, so the last line is in
+            // the slot; a grandchild holding the pipe open only delays this, never the
+            // report itself.
+            let _ = stderr.done.recv_timeout(Duration::from_millis(250));
+            let line = stderr
+                .slot
+                .lock()
+                .expect("the stderr slot is only written by its reader thread")
+                .clone();
+            on_failure(status, line);
+        }
+        Ok(_) => {}
+        Err(err) => eprintln!(
+            "file-manager: failed to wait for {program} ({}): {err}",
+            child.id()
+        ),
+    }
+}
+
+/// What a child's stderr reader has seen: its last non-empty line so far, and a signal
+/// when its pipe has closed.
+struct StderrCapture {
+    slot: Arc<Mutex<Option<String>>>,
+    done: mpsc::Receiver<()>,
+}
+
+/// Drains a child's stderr, storing each completed non-empty line in the shared slot and
+/// signalling `done` when the pipe closes. Only the last line is kept, and only up to
+/// `STDERR_LINE_CAP` bytes of it, so a chatty app cannot grow memory without bound — and
+/// the pipe is always drained, so the app cannot block on a full one.
+fn spawn_stderr_reader<R: Read + Send + 'static>(mut reader: R) -> StderrCapture {
+    let slot = Arc::new(Mutex::new(None));
+    let (done_tx, done_rx) = mpsc::channel();
+    let shared = Arc::clone(&slot);
+    let spawned = std::thread::Builder::new()
+        .name("file-manager-stderr".to_string())
+        .spawn(move || {
+            drain_stderr(&mut reader, &shared);
+            let _ = done_tx.send(());
+        });
+    if let Err(err) = spawned {
+        eprintln!("file-manager: cannot start a thread to read a launched program's stderr: {err}");
+    }
+    StderrCapture {
+        slot,
+        done: done_rx,
+    }
+}
+
+/// How much of one stderr line a toast keeps at most, in bytes.
+const STDERR_LINE_CAP: usize = 4096;
+
+/// Reads `reader` to its end, storing each completed non-empty line in `slot`.
+fn drain_stderr<R: Read>(reader: &mut R, slot: &Mutex<Option<String>>) {
+    let mut current: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => absorb_stderr(&chunk[..n], slot, &mut current),
+            Err(_) => break,
+        }
+    }
+    store_line(slot, &mut current);
+}
+
+/// Takes one read chunk into the line being built, storing each completed line.
+fn absorb_stderr(data: &[u8], slot: &Mutex<Option<String>>, current: &mut Vec<u8>) {
+    let mut start = 0;
+    for (i, &byte) in data.iter().enumerate() {
+        if byte == b'\n' {
+            push_capped(current, &data[start..i]);
+            store_line(slot, current);
+            start = i + 1;
+        }
+    }
+    push_capped(current, &data[start..]);
+}
+
+/// Appends `part` to `line`, keeping at most `STDERR_LINE_CAP` bytes of it.
+fn push_capped(line: &mut Vec<u8>, part: &[u8]) {
+    let room = STDERR_LINE_CAP.saturating_sub(line.len());
+    line.extend_from_slice(&part[..room.min(part.len())]);
+}
+
+/// Stores `line` in `slot` when it is not empty (a trailing '\r' goes with the newline),
+/// and clears it either way.
+fn store_line(slot: &Mutex<Option<String>>, line: &mut Vec<u8>) {
+    while line.last() == Some(&b'\r') {
+        line.pop();
+    }
+    if !line.is_empty() {
+        let text = String::from_utf8_lossy(line).into_owned();
+        *slot
+            .lock()
+            .expect("the stderr slot is only written by its reader thread") = Some(text);
+    }
+    line.clear();
+}
+
+/// Names a failed exit for a toast: the app, its exit code (or the signal that ended it), and
+/// the last non-empty stderr line when there is one.
+pub(crate) fn exit_failure_message((app, status, line): ExitFailure) -> String {
+    let ended = match status.code() {
+        Some(code) => format!("exited with code {code}"),
+        None => match status.signal() {
+            Some(signal) => format!(
+                "was killed by signal {signal}{}",
+                signal_name(signal)
+                    .map(|name| format!(" ({name})"))
+                    .unwrap_or_default()
+            ),
+            None => format!("ended with {status}"),
+        },
+    };
+    match line.filter(|line| !line.trim().is_empty()) {
+        Some(line) => format!("\"{app}\" {ended}. {line}"),
+        None => format!("\"{app}\" {ended}."),
+    }
+}
+
+/// The customary name of a signal, for a toast.
+fn signal_name(signal: i32) -> Option<&'static str> {
+    Some(match signal {
+        1 => "SIGHUP",
+        2 => "SIGINT",
+        3 => "SIGQUIT",
+        6 => "SIGABRT",
+        9 => "SIGKILL",
+        11 => "SIGSEGV",
+        15 => "SIGTERM",
+        _ => return None,
+    })
 }
 
 /// The directory a terminal opens in: `path` itself, or its parent when `path` is a file.
@@ -96,14 +245,22 @@ fn terminal_argv(terminal: &str, command: &[OsString]) -> Vec<OsString> {
     argv
 }
 
-/// Starts `command` (a shell when empty) in the first terminal that launches. `configure` sets
-/// the working directory, environment and stdio of the terminal process.
+/// Starts `command` (a shell when empty) in the first terminal that launches. `configure`
+/// sets the working directory and environment of the terminal process (its stdio is set by
+/// [`spawn_reaped`]: stderr is captured, never inherited). When the terminal process exits
+/// with an error, `on_failure` gets the toast text naming the program in `label` — the app
+/// run inside the terminal, or the terminal itself for a plain shell.
 pub fn spawn_in_terminal(
     configured: &str,
     command: &[OsString],
+    label: &str,
+    on_failure: impl FnOnce(String) + Send + 'static,
     configure: impl Fn(&mut Command),
 ) -> Result<(), String> {
     let env_terminal = std::env::var("TERMINAL").unwrap_or_default();
+    let label = label.to_string();
+    // Can be spent only once: the first terminal that starts takes it.
+    let report = Arc::new(Mutex::new(Some(on_failure)));
     let mut failures = Vec::new();
     for terminal in terminal_candidates(configured, &env_terminal) {
         let argv = terminal_argv(&terminal, command);
@@ -114,7 +271,18 @@ pub fn spawn_in_terminal(
         let mut cmd = Command::new(program);
         cmd.args(&argv[1..]);
         configure(&mut cmd);
-        match spawn_detached(&mut cmd) {
+        let sink = Arc::clone(&report);
+        let name = label.clone();
+        let spend = move |status: ExitStatus, line: Option<String>| {
+            let callback = sink
+                .lock()
+                .expect("the exit reporter is only spent by a reaper thread")
+                .take();
+            if let Some(callback) = callback {
+                callback(exit_failure_message((name, status, line)));
+            }
+        };
+        match spawn_reaped(&mut cmd, spend) {
             Ok(()) => return Ok(()),
             Err(err) => failures.push(format!("{terminal}: {err}")),
         }
@@ -126,19 +294,24 @@ pub fn spawn_in_terminal(
 }
 
 /// Opens a terminal in `path` (or its parent directory if `path` is a file).
-pub fn open_terminal_here(path: &Path, configured: &str) -> Result<(), String> {
+pub fn open_terminal_here(
+    path: &Path,
+    configured: &str,
+    on_failure: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
     let dir = terminal_dir(path);
-    spawn_in_terminal(configured, &[], |cmd| {
-        cmd.current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+    spawn_in_terminal(configured, &[], "terminal", on_failure, |cmd| {
+        cmd.current_dir(dir);
     })
 }
 
 /// Opens `path` in the configured external code editor, a command line such as `code` or
 /// `code --new-window`.
-pub fn open_in_editor(path: &Path, editor_cmd: &str) -> Result<(), String> {
+pub fn open_in_editor(
+    path: &Path,
+    editor_cmd: &str,
+    on_failure: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
     let cmd = if editor_cmd.trim().is_empty() {
         "code"
     } else {
@@ -148,8 +321,12 @@ pub fn open_in_editor(path: &Path, editor_cmd: &str) -> Result<(), String> {
     let Some((program, args)) = argv.split_first() else {
         return Err(format!("The editor command \"{cmd}\" names no program."));
     };
-    spawn_detached(Command::new(program).args(args).arg(path))
-        .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
+    let name = program.clone();
+    spawn_reaped(
+        Command::new(program).args(args).arg(path),
+        move |status, line| on_failure(exit_failure_message((name, status, line))),
+    )
+    .map_err(|e| format!("Failed to launch editor \"{cmd}\": {e}"))
 }
 
 /// Creates a filesystem symbolic link at `link_path` pointing to `target`.
@@ -265,6 +442,7 @@ fn delete_permanently_local(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     #[test]
     fn a_batch_delete_names_every_item_it_could_not_delete() {
@@ -378,7 +556,10 @@ mod tests {
         );
 
         let file = dir.join("my file.txt");
-        open_in_editor(&file, &format!("{editor} --new-window")).unwrap();
+        open_in_editor(&file, &format!("{editor} --new-window"), |_msg| {
+            panic!("a clean editor exit must not be reported")
+        })
+        .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !log.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -401,9 +582,15 @@ mod tests {
         );
 
         let command = [OsString::from("vim"), OsString::from("notes.txt")];
-        spawn_in_terminal(&fake_terminal, &command, |cmd| {
-            cmd.current_dir(&dir);
-        })
+        spawn_in_terminal(
+            &fake_terminal,
+            &command,
+            "vim",
+            |_msg| panic!("a clean terminal exit must not be reported"),
+            |cmd| {
+                cmd.current_dir(&dir);
+            },
+        )
         .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !log.exists() && std::time::Instant::now() < deadline {
@@ -412,5 +599,147 @@ mod tests {
         let logged = std::fs::read_to_string(&log).unwrap();
         assert_eq!(logged, format!("{}\n-e\nvim\nnotes.txt\n", dir.display()));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Waits for a failure report for up to `timeout`; `None` when nothing arrives.
+    fn failure_within(rx: &mpsc::Receiver<String>, timeout: Duration) -> Option<String> {
+        rx.recv_timeout(timeout).ok()
+    }
+
+    #[test]
+    fn a_failing_editor_reports_its_name_exit_code_and_last_stderr_line() {
+        let (tx, rx) = mpsc::channel();
+        let dir = std::env::temp_dir().join(format!("fm-editor-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, b"hello").unwrap();
+
+        // `sh -c '...'`: the editor command is split by split_exec, so the program named
+        // in the report is `sh`.
+        open_in_editor(&file, "sh -c 'echo boom >&2; exit 3'", move |msg| {
+            let _ = tx.send(msg);
+        })
+        .unwrap();
+
+        let msg = failure_within(&rx, Duration::from_secs(5))
+            .expect("a non-zero editor exit must be reported");
+        assert_eq!(msg, "\"sh\" exited with code 3. boom", "{msg}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_killed_editor_reports_the_signal() {
+        let (tx, rx) = mpsc::channel();
+        let dir = std::env::temp_dir().join(format!("fm-editor-kill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, b"hello").unwrap();
+
+        open_in_editor(&file, "sh -c 'kill -TERM $$'", move |msg| {
+            let _ = tx.send(msg);
+        })
+        .unwrap();
+
+        let msg = failure_within(&rx, Duration::from_secs(5))
+            .expect("a signalled editor exit must be reported");
+        assert_eq!(msg, "\"sh\" was killed by signal 15 (SIGTERM).", "{msg}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_long_running_editor_blocks_nothing_and_reports_when_it_exits() {
+        let (tx, rx) = mpsc::channel();
+        let dir = std::env::temp_dir().join(format!("fm-editor-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, b"hello").unwrap();
+
+        let started = Instant::now();
+        open_in_editor(
+            &file,
+            "sh -c 'echo still running >&2; sleep 2; exit 7'",
+            move |msg| {
+                let _ = tx.send(msg);
+            },
+        )
+        .unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "launching a running app must not block, took {:?}",
+            started.elapsed()
+        );
+        // Not reported while it is still running.
+        assert!(
+            failure_within(&rx, Duration::from_millis(300)).is_none(),
+            "a running editor must not report an exit"
+        );
+        let msg = failure_within(&rx, Duration::from_secs(10))
+            .expect("the editor must be reported once it exits non-zero");
+        assert_eq!(msg, "\"sh\" exited with code 7. still running", "{msg}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_chatty_failing_editor_keeps_only_its_last_stderr_line() {
+        let (tx, rx) = mpsc::channel();
+        let dir = std::env::temp_dir().join(format!("fm-editor-chatty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notes.txt");
+        std::fs::write(&file, b"hello").unwrap();
+
+        // Far more stderr than a pipe holds: the app must not block on a full pipe, and
+        // only the last line is kept for the report.
+        open_in_editor(
+            &file,
+            "sh -c 'i=0; while [ $i -lt 5000 ]; do echo noisy-$i >&2; i=$((i+1)); done; echo boom >&2; exit 3'",
+            move |msg| {
+                let _ = tx.send(msg);
+            },
+        )
+        .unwrap();
+
+        let msg = failure_within(&rx, Duration::from_secs(10))
+            .expect("a chatty failing editor must be reported");
+        assert_eq!(msg, "\"sh\" exited with code 3. boom", "{msg}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_stderr_drain_keeps_the_last_non_empty_line() {
+        let slot = Mutex::new(None);
+        let mut reader: &[u8] = b"first line\nsecond line\n\n\n";
+        drain_stderr(&mut reader, &slot);
+        assert_eq!(
+            slot.lock().unwrap().as_deref(),
+            Some("second line"),
+            "later blank lines must not erase the last text"
+        );
+
+        let mut reader: &[u8] = b"one\r\ntwo\r\n";
+        drain_stderr(&mut reader, &slot);
+        assert_eq!(
+            slot.lock().unwrap().as_deref(),
+            Some("two"),
+            "a trailing \\r goes"
+        );
+
+        // A final line without a newline is kept; a long line is capped.
+        let long = format!("{}\n", "x".repeat(STDERR_LINE_CAP + 100));
+        let mut reader: &[u8] = long.as_bytes();
+        drain_stderr(&mut reader, &slot);
+        let kept = slot.lock().unwrap().clone().unwrap();
+        assert_eq!(
+            kept.len(),
+            STDERR_LINE_CAP,
+            "one line is capped: {}",
+            kept.len()
+        );
+        let mut reader: &[u8] = b"no newline at end";
+        drain_stderr(&mut reader, &slot);
+        assert_eq!(slot.lock().unwrap().as_deref(), Some("no newline at end"));
     }
 }

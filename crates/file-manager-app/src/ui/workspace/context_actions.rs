@@ -185,16 +185,18 @@ impl Workspace {
     pub fn open_terminal_at(&self, path: &Path) {
         let path = path.to_path_buf();
         let cmd = self.settings.terminal_command.clone();
+        let report = self.error_reporter();
         self.spawn_shell_op("Failed launching terminal", false, move || {
-            open_terminal_here(&path, &cmd).map(|()| None)
+            open_terminal_here(&path, &cmd, report).map(|()| None)
         });
     }
 
     pub fn open_editor_at(&self, path: &Path) {
         let path = path.to_path_buf();
         let cmd = self.settings.editor_command.clone();
+        let report = self.error_reporter();
         self.spawn_shell_op("Failed launching editor", false, move || {
-            open_in_editor(&path, &cmd).map(|()| None)
+            open_in_editor(&path, &cmd, report).map(|()| None)
         });
     }
 
@@ -263,8 +265,9 @@ impl Workspace {
     ) {
         self.close_modal(cx);
         let terminal_command = self.settings.terminal_command.clone();
+        let report = self.error_reporter();
         self.spawn_shell_op("Failed launching app", false, move || {
-            launch_with_desktop_app(&app, &path, &terminal_command).map(|()| None)
+            launch_with_desktop_app(&app, &path, &terminal_command, report).map(|()| None)
         });
     }
 }

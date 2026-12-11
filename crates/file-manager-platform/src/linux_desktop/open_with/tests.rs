@@ -238,7 +238,11 @@ fn an_app_runs_in_its_path_folder() {
     let docs = dir.join("docs");
     std::fs::create_dir_all(&docs).unwrap();
 
-    launch_with_desktop_app(&app, &docs.join("in.txt"), "").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    launch_with_desktop_app(&app, &docs.join("in.txt"), "", move |msg| {
+        let _ = tx.send(msg);
+    })
+    .unwrap();
     let out = docs.join("in.txt.out");
     for _ in 0..100 {
         if std::fs::read_to_string(&out).is_ok_and(|text| text.ends_with('\n')) {
@@ -250,6 +254,33 @@ fn an_app_runs_in_its_path_folder() {
         std::fs::read_to_string(&out).unwrap().trim(),
         dir.to_str().unwrap()
     );
+    // A clean exit reports nothing.
+    assert!(rx.try_recv().is_err(), "a clean exit must not be reported");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// An Open With app that exits non-zero reports the app, its exit code and its last stderr
+/// line; the report arrives exactly when the process exits.
+#[test]
+fn a_failing_open_with_app_reports_its_name_exit_code_and_last_stderr_line() {
+    let dir = temp_dir("app-fail");
+    let docs = dir.join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    let file = docs.join("in.txt");
+    std::fs::write(&file, b"hello").unwrap();
+    let desktop = "[Desktop Entry]\nType=Application\nName=Boom App\nExec=sh -c 'echo first >&2; echo boom >&2; exit 3'\n";
+    let app = parse_desktop_entry("boom.desktop", &dir.join("boom.desktop"), desktop, "").unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    launch_with_desktop_app(&app, &file, "", move |msg| {
+        let _ = tx.send(msg);
+    })
+    .unwrap();
+
+    let msg = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("a non-zero Open With exit must be reported");
+    assert_eq!(msg, "\"Boom App\" exited with code 3. boom", "{msg}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

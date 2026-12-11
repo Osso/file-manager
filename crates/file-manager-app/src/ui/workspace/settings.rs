@@ -141,7 +141,9 @@ impl Workspace {
             Err(err) => return self.show_toast(err, ToastKind::Error, cx),
         };
         // The editor's error is shown either way; the default app is the second try.
-        let Err(editor_err) = open_in_editor(&path, &self.settings.editor_command) else {
+        let Err(editor_err) =
+            open_in_editor(&path, &self.settings.editor_command, self.error_reporter())
+        else {
             return;
         };
         let message = match open_item(&path, self.error_reporter()) {

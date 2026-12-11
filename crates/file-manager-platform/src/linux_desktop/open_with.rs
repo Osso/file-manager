@@ -568,11 +568,13 @@ fn lists_family_type(db: &MimeDb, mime: &str, listed: &str) -> bool {
 }
 
 /// Launches `path` using a selected Freedesktop `DesktopAppEntry`; a `Terminal=true` app runs in
-/// the terminal chosen by `launch::spawn_in_terminal`.
+/// the terminal chosen by `launch::spawn_in_terminal`. When the launched process exits with an
+/// error, `on_failure` gets the toast text naming the app.
 pub fn launch_with_desktop_app(
     app: &DesktopAppEntry,
     path: &Path,
     terminal_command: &str,
+    on_failure: impl FnOnce(String) + Send + 'static,
 ) -> Result<(), String> {
     let args = expand_desktop_exec(app, path);
     if args.is_empty() {
@@ -591,13 +593,22 @@ pub fn launch_with_desktop_app(
         }
     };
     if app.terminal {
-        return crate::launch::spawn_in_terminal(terminal_command, &args, configure);
+        return crate::launch::spawn_in_terminal(
+            terminal_command,
+            &args,
+            &app.name,
+            on_failure,
+            configure,
+        );
     }
+    let name = app.name.clone();
     let mut cmd = std::process::Command::new(&args[0]);
     cmd.args(&args[1..]);
     configure(&mut cmd);
-    crate::launch::spawn_detached(&mut cmd)
-        .map_err(|e| format!("Failed launching \"{}\": {e}", app.name))
+    crate::launch::spawn_reaped(&mut cmd, move |status, line| {
+        on_failure(crate::launch::exit_failure_message((name, status, line)))
+    })
+    .map_err(|e| format!("Failed launching \"{}\": {e}", app.name))
 }
 
 #[cfg(test)]
