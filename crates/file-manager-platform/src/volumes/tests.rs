@@ -1,9 +1,10 @@
 #[test]
 fn the_mount_source_is_the_last_mount_on_that_folder() {
-    let mounts = "/dev/sda1 / ext4 rw 0 0\n\
+    let mounts = b"/dev/sda1 / ext4 rw 0 0\n\
                   /dev/sdb1 /run/media/me/My\\040Stick vfat rw 0 0\n\
                   /dev/sdc1 /mnt/data ext4 rw 0 0\n\
-                  /dev/sdd1 /mnt/data ext4 rw 0 0\n";
+                  /dev/sdd1 /mnt/data ext4 rw 0 0\n\
+                  /dev/sde1 /mnt/caf\xe9 ext4 rw 0 0\n";
     let source = |mount: &str| super::mount_source(mounts, std::path::Path::new(mount));
     assert_eq!(
         source("/run/media/me/My Stick").as_deref(),
@@ -11,6 +12,25 @@ fn the_mount_source_is_the_last_mount_on_that_folder() {
     );
     assert_eq!(source("/mnt/data").as_deref(), Some("/dev/sdd1"));
     assert_eq!(source("/mnt"), None);
+    assert_eq!(
+        super::mount_source(mounts, &non_utf8_path(b"/mnt/caf\xe9")).as_deref(),
+        Some("/dev/sde1")
+    );
+}
+
+fn non_utf8_path(bytes: &[u8]) -> std::path::PathBuf {
+    use std::os::unix::ffi::OsStrExt as _;
+    std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
+/// A mount point whose name is not UTF-8 is listed byte for byte: reading the table as text
+/// failed, and the mount watcher stopped.
+#[test]
+fn mount_points_keep_names_that_are_not_utf8() {
+    let points =
+        super::mount_points_in(b"/dev/sda1 / ext4 rw 0 0\nt /mnt/caf\xe9\\040x tmpfs rw 0 0\n");
+    let expected = ["/".into(), non_utf8_path(b"/mnt/caf\xe9 x")];
+    assert_eq!(points, expected.into_iter().collect());
 }
 
 /// A mount made in a private namespace (`unshare -rm`) wakes the watcher there.
@@ -124,7 +144,7 @@ fn lists_at_least_one_volume() {
 #[test]
 fn unescapes_and_filters_linux_proc_mounts() {
     assert_eq!(
-        linux_mounts::unescape_proc_mount_field(r"/media/user/My\040Drive"),
+        linux_mounts::unescape_proc_mount_field(br"/media/user/My\040Drive"),
         "/media/user/My Drive"
     );
     assert!(linux_mounts::is_pseudo_fs("proc"));

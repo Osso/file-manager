@@ -73,12 +73,17 @@ impl MountWatcher {
 
 /// The mount points in `/proc/self/mounts`.
 pub fn mount_points() -> std::io::Result<std::collections::HashSet<PathBuf>> {
-    let mounts = std::fs::read_to_string("/proc/self/mounts")?;
-    Ok(mounts
-        .lines()
-        .filter_map(|line| line.split_whitespace().nth(1))
-        .map(|field| PathBuf::from(linux_mounts::unescape_proc_mount_field(field)))
-        .collect())
+    Ok(mount_points_in(&std::fs::read("/proc/self/mounts")?))
+}
+
+/// The mount points in mount-table bytes.
+fn mount_points_in(mounts: &[u8]) -> std::collections::HashSet<PathBuf> {
+    use linux_mounts::{mount_fields, unescape_proc_mount_field};
+    mounts
+        .split(|&b| b == b'\n')
+        .filter_map(|line| mount_fields(line).nth(1))
+        .map(|field| PathBuf::from(unescape_proc_mount_field(field)))
+        .collect()
 }
 
 /// Returns the list of standard user Quick Access folders available on this machine.
@@ -123,13 +128,21 @@ pub fn list_volumes() -> Result<Vec<VolumeInfo>, String> {
 }
 
 mod linux_mounts {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt as _;
     use std::path::Path;
 
     use file_manager_core::DriveKind;
 
+    /// The space-separated fields of a mount-table line. The kernel writes names byte for byte
+    /// (only space, tab, line break and `\` are escaped), so a name may not be UTF-8.
+    pub(super) fn mount_fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
+        line.split(u8::is_ascii_whitespace)
+            .filter(|field| !field.is_empty())
+    }
+
     /// Unescapes octal sequences used in `/proc/mounts` (e.g. `\040` for space).
-    pub(super) fn unescape_proc_mount_field(raw: &str) -> String {
-        let bytes = raw.as_bytes();
+    pub(super) fn unescape_proc_mount_field(bytes: &[u8]) -> OsString {
         let mut out = Vec::with_capacity(bytes.len());
         let mut i = 0usize;
         while i < bytes.len() {
@@ -151,7 +164,7 @@ mod linux_mounts {
             out.push(bytes[i]);
             i += 1;
         }
-        String::from_utf8_lossy(&out).into_owned()
+        OsString::from_vec(out)
     }
 
     pub(super) fn is_pseudo_fs(fs_type: &str) -> bool {
@@ -268,7 +281,7 @@ mod linux_impl {
 
     use super::linux_mounts::{
         classify_linux_drive_kind, is_internal_mount_point, is_pseudo_fs, label_for_mount,
-        unescape_proc_mount_field,
+        mount_fields, unescape_proc_mount_field,
     };
 
     fn query_statvfs(path: &Path) -> Option<(u64, u64)> {
@@ -304,17 +317,21 @@ mod linux_impl {
 
     /// `(device, mount point, filesystem type)` of a `/proc/mounts` line, unescaped; `None` for
     /// a pseudo filesystem, an internal mount point, or a short line.
-    fn parse_mount_line(line: &str) -> Option<(String, String, &str)> {
-        let mut parts = line.split_whitespace();
-        let (dev_raw, mount_raw, fs_type) = (parts.next()?, parts.next()?, parts.next()?);
-        if is_pseudo_fs(fs_type) {
+    fn parse_mount_line(line: &[u8]) -> Option<(String, PathBuf, String)> {
+        let mut parts = mount_fields(line);
+        let (dev_raw, mount_raw, fs_raw) = (parts.next()?, parts.next()?, parts.next()?);
+        let fs_type = String::from_utf8_lossy(fs_raw).into_owned();
+        if is_pseudo_fs(&fs_type) {
             return None;
         }
-        let mount_point = unescape_proc_mount_field(mount_raw);
-        if is_internal_mount_point(&mount_point) {
+        let mount_point = PathBuf::from(unescape_proc_mount_field(mount_raw));
+        if is_internal_mount_point(&mount_point.to_string_lossy()) {
             return None;
         }
-        Some((unescape_proc_mount_field(dev_raw), mount_point, fs_type))
+        let device = unescape_proc_mount_field(dev_raw)
+            .to_string_lossy()
+            .into_owned();
+        Some((device, mount_point, fs_type))
     }
 
     /// "Root" for `/`, else the disk label of `device`, else a name made from the mount point.
@@ -336,11 +353,11 @@ mod linux_impl {
     /// or holds nothing (a pseudo filesystem).
     fn mounted_volume(
         device: &str,
-        mount_point: String,
+        root_path: PathBuf,
         fs_type: &str,
         by_label: &HashMap<PathBuf, String>,
     ) -> Option<VolumeInfo> {
-        let root_path = PathBuf::from(&mount_point);
+        let mount_point = root_path.to_string_lossy().into_owned();
         let (total_bytes, free_bytes) = query_statvfs(&root_path)?;
         if total_bytes == 0 {
             return None;
@@ -357,14 +374,14 @@ mod linux_impl {
     }
 
     pub fn list_volumes() -> Result<Vec<VolumeInfo>, String> {
-        let content = std::fs::read_to_string("/proc/mounts")
+        let content = std::fs::read("/proc/mounts")
             .map_err(|e| format!("Cannot list drives: /proc/mounts: {e}"))?;
         let by_label = disk_labels_by_device();
-        let mut seen_mounts: HashSet<String> = HashSet::new();
+        let mut seen_mounts: HashSet<PathBuf> = HashSet::new();
         let mut seen_devices: HashSet<String> = HashSet::new();
         let mut volumes: Vec<VolumeInfo> = Vec::new();
 
-        for line in content.lines() {
+        for line in content.split(|&b| b == b'\n') {
             let Some((device, mount_point, fs_type)) = parse_mount_line(line) else {
                 continue;
             };
@@ -375,10 +392,10 @@ mod linux_impl {
             }
             // Unmounted since the table was read, or not a real drive: a later line for the same
             // mount point or device may still be one.
-            let Some(volume) = mounted_volume(&device, mount_point, fs_type, &by_label) else {
+            let Some(volume) = mounted_volume(&device, mount_point, &fs_type, &by_label) else {
                 continue;
             };
-            seen_mounts.insert(volume.short_name.clone());
+            seen_mounts.insert(volume.root_path.clone());
             if is_block {
                 seen_devices.insert(device);
             }
@@ -621,13 +638,13 @@ fn udisks_mount(device: &str, mapped_dev: &str) -> Result<PathBuf, String> {
 
 /// The device mounted at `mount_point` in mount-table text (`/proc/self/mounts`); the last
 /// matching line wins, as a later mount hides an earlier one.
-fn mount_source(mounts: &str, mount_point: &Path) -> Option<String> {
-    use linux_mounts::unescape_proc_mount_field;
-    mounts.lines().rev().find_map(|line| {
-        let mut parts = line.split_whitespace();
+fn mount_source(mounts: &[u8], mount_point: &Path) -> Option<String> {
+    use linux_mounts::{mount_fields, unescape_proc_mount_field};
+    mounts.split(|&b| b == b'\n').rev().find_map(|line| {
+        let mut parts = mount_fields(line);
         let device = unescape_proc_mount_field(parts.next()?);
         let mount = unescape_proc_mount_field(parts.next()?);
-        (Path::new(&mount) == mount_point).then_some(device)
+        (Path::new(&mount) == mount_point).then(|| device.to_string_lossy().into_owned())
     })
 }
 
@@ -668,7 +685,7 @@ fn run_udisksctl(args: &[&str]) -> Result<(), String> {
 /// Unmounts the drive mounted at `mount_point`, locks it again when it is an unlocked LUKS
 /// drive, and with `eject` powers the drive off so it can be removed.
 pub fn unmount_volume(mount_point: &Path, eject: bool) -> Result<(), String> {
-    let mounts = std::fs::read_to_string("/proc/self/mounts")
+    let mounts = std::fs::read("/proc/self/mounts")
         .map_err(|e| format!("Cannot read the mount table: {e}"))?;
     let device = mount_source(&mounts, mount_point)
         .filter(|device| device.starts_with("/dev/"))
