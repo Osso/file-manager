@@ -178,7 +178,11 @@ impl Workspace {
             let result = tokio::task::spawn_blocking(job)
                 .await
                 .unwrap_or_else(|e| Err(format!("{failed}: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ShellOpFinished { result, refresh });
+            let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+                result,
+                refresh,
+                deleted: Vec::new(),
+            });
         });
     }
 
@@ -214,6 +218,7 @@ impl Workspace {
             let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                 result: Err(err),
                 refresh: false,
+                deleted: Vec::new(),
             });
         }
     }
@@ -251,6 +256,7 @@ impl Workspace {
                 Err(err) => BgEvent::ShellOpFinished {
                     result: Err(format!("Cannot list applications: {err}")),
                     refresh: false,
+                    deleted: Vec::new(),
                 },
             };
             let _ = tx.unbounded_send(event);

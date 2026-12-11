@@ -7,6 +7,8 @@ Favorites let the user open a pinned folder with one key. They replace the yazi 
 - [x] Use the sidebar's pinned folders as the favorites list. Give every pinned folder a one-character key.
 - [x] When a folder is pinned, assign the first free alphanumeric character of its name (lowercase), then the first free letter or digit.
 - [x] When a folder is unpinned, release its key.
+- [x] When the app itself renames or moves a pinned folder, or a folder that contains a pinned folder, the pin and its key follow to the new path and are saved. This covers single rename (F2), Bulk Rename, Move transfers (cut/paste, drag move) and Group into New Folder, and undo/redo of those (an undo moves the pin back). A sibling whose path only shares a name prefix (`/a/pin` vs `/a/pin2`) does not follow. Renames made outside the app do not move the pin.
+- [x] When the app itself trashes or permanently deletes a pinned folder, or a folder that contains one, the pin and its key are removed and saved. Undoing the Trash restores the folder, not the pin.
 - [x] Persist keys in `config.toml` as `[favorite_keys]` (`key = "path"`). Keys are case-sensitive. Saves from the GUI keep the keys. Reject a key longer than one character with a config error.
 - [x] `Ctrl+F` opens the Favorites modal in the normal window. It lists each key, folder name and path. In the Open/Save picker, `Ctrl+F` still focuses the folder filter.
 - [x] In the modal, a listed key or a click opens that folder in the active pane and closes the modal. Other keys do nothing. `Escape` or a click outside closes it without navigation.
@@ -17,7 +19,7 @@ Favorites let the user open a pinned folder with one key. They replace the yazi 
 
 ## Implementation inventory
 
-- `crates/file-manager-core/src/settings/sidebar.rs` — key assignment, lookup, normalization and tests.
+- `crates/file-manager-core/src/settings/sidebar.rs` — key assignment, lookup, normalization, pin rewrite/removal after app moves/deletes, and tests.
 - `crates/file-manager-core/src/config_toml/{parse,render}.rs` — `[favorite_keys]` persistence and round-trip tests.
 - `crates/file-manager-app/src/ui/workspace/favorites.rs` — opening the modal, key handling, navigation, `/` filter focus.
 - `crates/file-manager-app/src/ui/modals/favorites.rs` — modal card.

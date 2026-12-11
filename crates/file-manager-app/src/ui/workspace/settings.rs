@@ -37,6 +37,53 @@ impl Workspace {
         }
     }
 
+    /// Follows a pin whose folder the app itself renamed or moved: rewrites the pin and
+    /// its Favorites key to the new path, then saves settings. A failed save is the
+    /// toast `save_settings` already showed; the in-memory rewrite stays until reload.
+    pub(super) fn follow_pin_after_move(&mut self, old: &Path, new: &Path, cx: &mut Context<Self>) {
+        if self.settings.rewrite_pinned_after_move(old, new) {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+
+    /// Drops a pin whose folder the app itself trashed or deleted, then saves settings.
+    pub(super) fn forget_pin_after_delete(&mut self, gone: &Path, cx: &mut Context<Self>) {
+        if self.settings.remove_pinned_at_or_under(gone) {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+
+    /// Follows pins through every finished `(old, new)` pair, then saves settings once.
+    pub(super) fn follow_pins_after_moves(
+        &mut self,
+        pairs: &[(PathBuf, PathBuf)],
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        for (old, new) in pairs {
+            changed |= self.settings.rewrite_pinned_after_move(old, new);
+        }
+        if changed {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+
+    /// Drops pins at or under every finished deletion, then saves settings once. Only
+    /// paths that actually went are passed: a failed delete keeps its pin.
+    pub(super) fn forget_pins_after_deletes(&mut self, gone: &[PathBuf], cx: &mut Context<Self>) {
+        let mut changed = false;
+        for path in gone {
+            changed |= self.settings.remove_pinned_at_or_under(path);
+        }
+        if changed {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.settings.show_sidebar = !self.settings.show_sidebar;
         self.save_settings(cx);

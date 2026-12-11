@@ -504,6 +504,16 @@ impl UndoHistory {
         self.redo_stack.clear();
     }
 
+    /// The action the next `undo` would run, without removing it.
+    pub fn peek_undo(&self) -> Option<&UndoAction> {
+        self.undo_stack.last()
+    }
+
+    /// The action the next `redo` would run, without removing it.
+    pub fn peek_redo(&self) -> Option<&UndoAction> {
+        self.redo_stack.last()
+    }
+
     pub fn undo(&mut self) -> Result<String, String> {
         let Some(action) = self.undo_stack.pop() else {
             return Err("Nothing to undo.".to_string());

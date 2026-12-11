@@ -40,11 +40,19 @@ impl Workspace {
                 job_id,
             } => self.apply_archive_result(result, retry_extract, job_id, window, cx),
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
-            BgEvent::ShellOpFinished { result, refresh } => {
-                self.finish_shell_op(result, refresh, cx)
-            }
+            BgEvent::ShellOpFinished {
+                result,
+                refresh,
+                deleted,
+            } => self.finish_shell_op(result, refresh, deleted, cx),
             BgEvent::TrashFinished { undo, result } => {
                 if let Some(undo) = undo {
+                    // Only items that actually moved to the Trash lose their pin; the
+                    // undo entry names them. Undo of this Trash restores the folder,
+                    // not the pin.
+                    if let UndoAction::Trash { paths, .. } = &undo {
+                        self.forget_pins_after_deletes(paths, cx);
+                    }
                     self.undo_history.push(undo);
                 }
                 self.refresh_pane(cx);

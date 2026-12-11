@@ -26,6 +26,9 @@ pub(super) enum BgEvent {
     ShellOpFinished {
         result: Result<Option<String>, String>,
         refresh: bool,
+        /// Paths a finished permanent delete removed, checked on the UI thread so
+        /// their pins can be dropped; empty for every other shell operation.
+        deleted: Vec<PathBuf>,
     },
     GlobalSearchReady {
         generation: u64,

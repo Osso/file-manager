@@ -444,6 +444,7 @@ fn report_mount_watch_stopped(tx: &UnboundedSender<BgEvent>, err: String) {
     let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
         result: Err(format!("Drives mounted later will not show: {err}")),
         refresh: false,
+        deleted: Vec::new(),
     });
 }
 

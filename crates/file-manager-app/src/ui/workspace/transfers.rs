@@ -331,13 +331,70 @@ impl Workspace {
     }
 
     pub fn undo_last_action(&mut self, cx: &mut Context<Self>) {
+        // What undo will do, so a pin can follow it back once it succeeds.
+        let action = self.undo_history.peek_undo().cloned();
         let result = self.undo_history.undo();
+        if result.is_ok()
+            && let Some(action) = &action
+        {
+            self.follow_pins_after_undo(action, cx);
+        }
         self.show_history_step(result, cx);
     }
 
     pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
+        let action = self.undo_history.peek_redo().cloned();
         let result = self.undo_history.redo();
+        if result.is_ok()
+            && let Some(action) = &action
+        {
+            self.follow_pins_after_redo(action, cx);
+        }
         self.show_history_step(result, cx);
+    }
+
+    /// After a successful undo: pins follow the reverse moves, and a pin removed when
+    /// its folder was trashed is not brought back (undo of Trash restores the folder,
+    /// not the pin).
+    fn follow_pins_after_undo(&mut self, action: &UndoAction, cx: &mut Context<Self>) {
+        match action {
+            UndoAction::Rename { from, to } => self.follow_pin_after_move(to, from, cx),
+            UndoAction::BulkRename { pairs } => {
+                let back: Vec<(PathBuf, PathBuf)> = pairs
+                    .iter()
+                    .map(|(old, new)| (new.clone(), old.clone()))
+                    .collect();
+                self.follow_pins_after_moves(&back, cx);
+            }
+            UndoAction::Move { pairs, .. } => {
+                let back: Vec<(PathBuf, PathBuf)> = pairs
+                    .iter()
+                    .map(|(old, new)| (new.clone(), old.clone()))
+                    .collect();
+                self.follow_pins_after_moves(&back, cx);
+            }
+            UndoAction::GroupIntoFolder { pairs, .. } => {
+                let back: Vec<(PathBuf, PathBuf)> = pairs
+                    .iter()
+                    .map(|(old, new)| (new.clone(), old.clone()))
+                    .collect();
+                self.follow_pins_after_moves(&back, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// After a successful redo: pins follow the move again.
+    fn follow_pins_after_redo(&mut self, action: &UndoAction, cx: &mut Context<Self>) {
+        match action {
+            UndoAction::Trash { paths, .. } => self.forget_pins_after_deletes(paths, cx),
+            UndoAction::Rename { from, to } => self.follow_pin_after_move(from, to, cx),
+            UndoAction::BulkRename { pairs } | UndoAction::Move { pairs, .. } => {
+                self.follow_pins_after_moves(pairs, cx)
+            }
+            UndoAction::GroupIntoFolder { pairs, .. } => self.follow_pins_after_moves(pairs, cx),
+            _ => {}
+        }
     }
 
     fn show_history_step(&mut self, result: Result<String, String>, cx: &mut Context<Self>) {
@@ -484,6 +541,12 @@ impl Workspace {
         let permissions_note = snapshot.permissions_not_kept_summary();
         let (job_sources, selection_at_start) = self.store_final_snapshot(snapshot);
         if let Some(undo) = undo_action {
+            // A Move (cut/paste, drag move) carries a pin to where the item finished.
+            if kind == TransferKind::Move
+                && let UndoAction::Move { pairs, .. } = &undo
+            {
+                self.follow_pins_after_moves(pairs, cx);
+            }
             if let Some((tab_id, before)) = selection_at_start {
                 self.select_after_reload(
                     tab_id,

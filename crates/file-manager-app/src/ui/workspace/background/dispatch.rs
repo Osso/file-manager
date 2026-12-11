@@ -134,7 +134,12 @@ impl Workspace {
                 result,
             } => {
                 if let Some(undo) = undo {
+                    if let UndoAction::Trash { paths, .. } = &undo {
+                        self.forget_pins_after_deletes(paths, cx);
+                    }
                     self.undo_history.push(undo);
+                } else if permanent && result.is_ok() {
+                    self.forget_pin_after_delete(&path, cx);
                 }
                 self.apply_disk_trash_result((path, name), permanent, result, cx)
             }
@@ -142,12 +147,17 @@ impl Workspace {
     }
 
     /// A shell operation ended: refreshes the pane when asked, then its message, if any.
+    /// A permanent delete also reports the paths it removed, so their pins go.
     pub(super) fn finish_shell_op(
         &mut self,
         result: Result<Option<String>, String>,
         refresh: bool,
+        deleted: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
+        if !deleted.is_empty() {
+            self.forget_pins_after_deletes(&deleted, cx);
+        }
         if refresh {
             self.refresh_pane(cx);
         }

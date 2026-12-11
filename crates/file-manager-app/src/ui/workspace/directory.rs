@@ -146,6 +146,7 @@ impl Workspace {
                         let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
                             result: Err(format!("Folder size worker failed: {err}")),
                             refresh: false,
+                            deleted: Vec::new(),
                         });
                         return;
                     }
