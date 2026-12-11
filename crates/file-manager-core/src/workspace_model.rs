@@ -268,6 +268,10 @@ impl PaneModel {
         let moved = self.navigate_to(parent);
         if moved {
             self.history_back.pop();
+            // Opened from the parent itself: Back would stay where it is.
+            if self.history_back.last() == Some(&self.location) {
+                self.history_back.pop();
+            }
         }
         moved
     }

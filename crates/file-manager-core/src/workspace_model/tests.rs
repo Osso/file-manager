@@ -303,6 +303,13 @@ fn leaving_a_deleted_folder_does_not_add_it_to_back() {
     assert_eq!(pane.location, Location::local("/data/x"));
     assert_eq!(pane.go_back(), Some(Location::local("/data")));
     assert!(!pane.can_go_back());
+
+    // Opened from its parent: Back does not lead to the parent it is already in.
+    let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+    pane.navigate_to(Location::local("/data/x"));
+    pane.navigate_to(Location::local("/data/x/y"));
+    pane.leave_deleted_folder(Location::local("/data/x"));
+    assert_eq!(pane.go_back(), Some(Location::local("/data")));
 }
 
 #[test]

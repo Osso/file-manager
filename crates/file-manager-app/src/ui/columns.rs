@@ -190,16 +190,17 @@ impl Workspace {
             .filter_map(|(column, request)| {
                 let slot = state.slot_mut(column);
                 let (generation, request) = slot.request(load_generation, request)?;
-                // A reload keeps the content on show, the watcher and the scroll position.
-                let fresh = slot.content.is_none();
-                if fresh {
+                // A reload keeps the content on show and its scroll position; a folder not
+                // watched yet, or no longer (it could not be read), is watched.
+                let (shown, unwatched) = (slot.content.is_some(), slot.watcher.is_none());
+                if !shown {
                     state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
                 }
-                Some((column, generation, request, fresh))
+                Some((column, generation, request, unwatched))
             })
             .collect();
-        for (column, generation, request, fresh) in jobs {
-            if fresh && let Request::Directory { path, .. } = &request {
+        for (column, generation, request, unwatched) in jobs {
+            if unwatched && let Request::Directory { path, .. } = &request {
                 self.watch_column_folder(tab_id, column, path.clone(), cx);
             }
             self.spawn_column_load(tab_id, pane_id, column, generation, request);
