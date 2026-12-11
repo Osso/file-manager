@@ -14,7 +14,7 @@ use crate::{
     app_events::{AppEvent, AppEventContext, watch_config_folder},
     cli_args::take_standalone_arg,
     theme,
-    window_management::open_startup_windows,
+    window_management::{StartupWindows, open_startup_windows},
 };
 use file_manager_core::{AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp};
 use file_manager_platform::{
@@ -45,29 +45,49 @@ pub(crate) fn run() {
     // Only the process serving the socket owns session.json; another one (--standalone, or a
     // path the socket cannot carry) would replace its windows with its own.
     let owns_session = single_instance_guard.is_some();
-
-    let restore_windows =
-        owns_session && initial_config.settings.restore_tabs_on_startup && !effective_new_window;
+    let plan = StartupWindows::for_launch(
+        owns_session && initial_config.settings.restore_tabs_on_startup,
+        effective_new_window,
+    );
     let system_is_dark = system_prefers_dark_mode();
-
     gpui_kit::application()
         .with_assets(FileManagerAssets)
         .run(move |cx| {
             init_app(&initial_config, system_is_dark, owns_session, cx);
-            let (events, watch_errors) = start_app_events(&initial_config, &app_ev_tx);
-            install_command_bus(&app_ev_tx, cx);
-
-            open_startup_windows(
+            start_app(
                 initial_config,
                 system_is_dark,
                 launch_intent,
-                restore_windows,
-                watch_errors,
-                events.windows.clone(),
+                plan,
+                &app_ev_tx,
+                app_ev_rx,
                 cx,
             );
-            spawn_app_event_loop(events, app_ev_rx, cx);
         });
+}
+
+/// The app-wide event loop and the startup windows, once GPUI is running.
+fn start_app(
+    initial_config: ConfigLoadResult,
+    system_is_dark: bool,
+    launch_intent: LaunchIntent,
+    plan: StartupWindows,
+    app_ev_tx: &UnboundedSender<AppEvent>,
+    app_ev_rx: UnboundedReceiver<AppEvent>,
+    cx: &mut App,
+) {
+    let (events, watch_errors) = start_app_events(&initial_config, app_ev_tx);
+    install_command_bus(app_ev_tx, cx);
+    open_startup_windows(
+        initial_config,
+        system_is_dark,
+        launch_intent,
+        plan,
+        watch_errors,
+        events.windows.clone(),
+        cx,
+    );
+    spawn_app_event_loop(events, app_ev_rx, cx);
 }
 
 /// The launch the command line asks for, whether `--new-window` was given, and whether this
@@ -357,4 +377,30 @@ fn install_command_bus(app_ev_tx: &UnboundedSender<AppEvent>, cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::window_management::StartupWindows;
+
+    fn plan(restore_windows: bool, new_window: bool) -> (bool, bool) {
+        let plan = StartupWindows::for_launch(restore_windows, new_window);
+        (plan.restore(), plan.extra_window())
+    }
+
+    #[test]
+    fn a_cold_new_window_restores_the_saved_windows_and_opens_its_own() {
+        assert_eq!(plan(true, true), (true, true));
+    }
+
+    #[test]
+    fn a_plain_cold_start_restores_without_an_extra_window() {
+        assert_eq!(plan(true, false), (true, false));
+    }
+
+    #[test]
+    fn without_restore_there_is_no_extra_window() {
+        assert_eq!(plan(false, true), (false, false));
+        assert_eq!(plan(false, false), (false, false));
+    }
 }

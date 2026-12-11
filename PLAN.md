@@ -136,7 +136,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
 - [ ] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)
-- [ ] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11)
+- [x] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11; cold `--new-window` restores the saved windows and opens one more with the launch intent, so its first save keeps them all)
 - [x] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
 - [x] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
 - [x] A session saves at most 8 tabs per window (was 32), the active one always kept (user decision 2026-12-11)
@@ -231,7 +231,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 ## Waiting for user decisions (asked 2026-12-11)
 
 - [ ] Copy/Move with Overwrite destroys the replaced file, and Ctrl+Z then trashes the copy (transfer hunt #1): trash the replaced file so undo can restore it, refuse, or keep
-- [ ] A cold `--new-window` (no instance running) opens one window and its first save drops the other saved windows from session.json (nav hunt #1, traced): restore them plus the new one, or never save
+- [x] A cold `--new-window` (no instance running) opens one window and its first save drops the other saved windows from session.json (nav hunt #1, traced): restore them plus the new one, or never save (done 2026-12-11: restore them plus the new one)
 - [ ] A session keeps 32 tabs per window: tabs past 32 are dropped at the next start and the active one can change (nav hunt #2, run)
 - [x] Restored tabs start ungrouped: neither the tab's Group By nor `default_group_by` applies (nav hunt #3)
 - [x] A file path typed in the address bar opens a listing error (nav hunt #5): open the parent with the file selected, or open the file
