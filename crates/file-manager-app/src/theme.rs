@@ -9,7 +9,7 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     base::{ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState},
     component::{
-        Theme, ThemeMode,
+        Theme, ThemeColor, ThemeMode,
         input::{Input, InputState},
         tooltip::Tooltip,
     },
@@ -102,137 +102,156 @@ pub fn apply_theme(p: Palette, settings: &AppSettings, cx: &mut App) {
         None,
         cx,
     );
-    Theme::update(cx, |theme| {
-        theme.shadow = false;
-        theme.focus_ring = false;
-        theme.radius = px(f32::from(settings.radius));
-        theme.radius_lg = px(f32::from(settings.row_radius));
-        theme.font_size = px(effective_rem_size(settings));
-        theme.mono_font_size = px(effective_mono_font_size(settings));
-        if let Some(ref font) = settings.font_family
-            && !font.trim().is_empty()
-        {
-            theme.font_family = SharedString::from(font.trim().to_string());
-        }
-        if let Some(ref mono) = settings.mono_font_family
-            && !mono.trim().is_empty()
-        {
-            theme.mono_font_family = SharedString::from(mono.trim().to_string());
-        }
+    Theme::update(cx, |theme| style_theme(theme, p, settings));
+}
 
-        let bg_base = p.canvas_bg();
-        let bg_surface = p.sidebar_bg();
-        let bg_elevated = solid(p.bg_elevated);
-        let bg_hover = p.hover_bg();
-        let border = p.border_cut();
-        let fg = solid(p.text_primary);
-        let fg_muted = solid(p.text_secondary);
+/// The flat theme of `p` and the shape and font settings, onto `theme`.
+fn style_theme(theme: &mut Theme, p: Palette, settings: &AppSettings) {
+    apply_shape_and_fonts(theme, settings);
+    let c = &mut theme.colors;
+    apply_base_colors(c, p);
+    apply_button_colors(c, p);
+    apply_panel_colors(c, p);
+}
 
-        let primary = solid(p.accent_primary);
-        let primary_hover = solid(p.accent_hover);
-        let primary_active = solid(p.accent_active);
-        let primary_fg = solid(p.accent_fg);
+/// No shadows or focus rings; the corner radii, font sizes and font families of `settings`
+/// (a blank family keeps the default).
+fn apply_shape_and_fonts(theme: &mut Theme, settings: &AppSettings) {
+    theme.shadow = false;
+    theme.focus_ring = false;
+    theme.radius = px(f32::from(settings.radius));
+    theme.radius_lg = px(f32::from(settings.row_radius));
+    theme.font_size = px(effective_rem_size(settings));
+    theme.mono_font_size = px(effective_mono_font_size(settings));
+    if let Some(ref font) = settings.font_family
+        && !font.trim().is_empty()
+    {
+        theme.font_family = SharedString::from(font.trim().to_string());
+    }
+    if let Some(ref mono) = settings.mono_font_family
+        && !mono.trim().is_empty()
+    {
+        theme.mono_font_family = SharedString::from(mono.trim().to_string());
+    }
+}
 
-        let danger = solid(p.status_error);
-        let danger_hover = solid(p.danger_hover);
-        let danger_active = solid(p.danger_active);
-        let danger_fg = solid(p.danger_fg);
+/// Window text and borders, selection, muted and accent fills, the primary and danger colors.
+fn apply_base_colors(c: &mut ThemeColor, p: Palette) {
+    let primary = solid(p.accent_primary);
+    let border = p.border_cut();
+    let fg = solid(p.text_primary);
+    c.background = p.canvas_bg();
+    c.foreground = fg;
+    c.border = border;
+    c.input = border;
+    c.caret = primary;
+    c.ring = primary;
+    c.selection = soft_tint(p.accent_primary, if p.is_dark { 0.22 } else { 0.16 });
+    c.drag_border = primary;
+    c.drop_target = p.hover_bg();
 
-        let c = &mut theme.colors;
-        c.background = bg_base;
-        c.foreground = fg;
-        c.border = border;
-        c.input = border;
-        c.caret = primary;
-        c.ring = primary;
-        c.selection = soft_tint(p.accent_primary, if p.is_dark { 0.22 } else { 0.16 });
-        c.drag_border = primary;
-        c.drop_target = bg_hover;
+    c.muted = solid(p.bg_elevated);
+    c.muted_foreground = solid(p.text_secondary);
+    c.accent = p.hover_bg();
+    c.accent_foreground = fg;
 
-        c.muted = bg_elevated;
-        c.muted_foreground = fg_muted;
-        c.accent = bg_hover;
-        c.accent_foreground = fg;
+    c.primary = primary;
+    c.primary_hover = solid(p.accent_hover);
+    c.primary_active = solid(p.accent_active);
+    c.primary_foreground = solid(p.accent_fg);
 
-        c.primary = primary;
-        c.primary_hover = primary_hover;
-        c.primary_active = primary_active;
-        c.primary_foreground = primary_fg;
+    c.danger = solid(p.status_error);
+    c.danger_hover = solid(p.danger_hover);
+    c.danger_active = solid(p.danger_active);
+    c.danger_foreground = solid(p.danger_fg);
+}
 
-        // Secondary (text) buttons: filled with the strong border color so they read as
-        // buttons on every surface, including the elevated header bars.
-        let button_fill = solid(p.border);
-        let button_fill_hover = solid(p.resize_hover);
-        c.secondary = button_fill;
-        c.secondary_hover = button_fill_hover;
-        c.secondary_active = button_fill_hover;
-        c.secondary_foreground = fg;
+/// The plain, primary, secondary and danger buttons.
+fn apply_button_colors(c: &mut ThemeColor, p: Palette) {
+    let fg = solid(p.text_primary);
+    c.button = solid(p.bg_elevated);
+    c.button_hover = p.hover_bg();
+    c.button_active = p.hover_bg();
+    c.button_foreground = fg;
 
-        c.button = bg_elevated;
-        c.button_hover = bg_hover;
-        c.button_active = bg_hover;
-        c.button_foreground = fg;
+    c.button_primary = solid(p.accent_primary);
+    c.button_primary_hover = solid(p.accent_hover);
+    c.button_primary_active = solid(p.accent_active);
+    c.button_primary_foreground = solid(p.accent_fg);
 
-        c.button_primary = primary;
-        c.button_primary_hover = primary_hover;
-        c.button_primary_active = primary_active;
-        c.button_primary_foreground = primary_fg;
+    // Secondary (text) buttons: filled with the strong border color so they read as
+    // buttons on every surface, including the elevated header bars.
+    let button_fill = solid(p.border);
+    let button_fill_hover = solid(p.resize_hover);
+    c.secondary = button_fill;
+    c.secondary_hover = button_fill_hover;
+    c.secondary_active = button_fill_hover;
+    c.secondary_foreground = fg;
+    c.button_secondary = button_fill;
+    c.button_secondary_hover = button_fill_hover;
+    c.button_secondary_active = button_fill_hover;
+    c.button_secondary_foreground = fg;
 
-        c.button_secondary = button_fill;
-        c.button_secondary_hover = button_fill_hover;
-        c.button_secondary_active = button_fill_hover;
-        c.button_secondary_foreground = fg;
+    c.button_danger = solid(p.status_error);
+    c.button_danger_hover = solid(p.danger_hover);
+    c.button_danger_active = solid(p.danger_active);
+    c.button_danger_foreground = solid(p.danger_fg);
+}
 
-        c.danger = danger;
-        c.danger_hover = danger_hover;
-        c.danger_active = danger_active;
-        c.danger_foreground = danger_fg;
-        c.button_danger = danger;
-        c.button_danger_hover = danger_hover;
-        c.button_danger_active = danger_active;
-        c.button_danger_foreground = danger_fg;
+/// Popovers, the sidebar, lists, tabs, title and status bars, scrollbars, switches and links.
+fn apply_panel_colors(c: &mut ThemeColor, p: Palette) {
+    let bg_surface = p.sidebar_bg();
+    let bg_elevated = solid(p.bg_elevated);
+    let border = p.border_cut();
+    let fg = solid(p.text_primary);
+    let primary = solid(p.accent_primary);
+    c.popover = bg_elevated;
+    c.popover_foreground = fg;
 
-        c.popover = bg_elevated;
-        c.popover_foreground = fg;
+    c.sidebar = bg_surface;
+    c.sidebar_foreground = fg;
+    c.sidebar_border = border;
+    c.sidebar_accent = bg_elevated;
+    c.sidebar_accent_foreground = fg;
+    c.sidebar_primary = primary;
+    c.sidebar_primary_foreground = solid(p.accent_fg);
 
-        c.sidebar = bg_surface;
-        c.sidebar_foreground = fg;
-        c.sidebar_border = border;
-        c.sidebar_accent = bg_elevated;
-        c.sidebar_accent_foreground = fg;
-        c.sidebar_primary = primary;
-        c.sidebar_primary_foreground = primary_fg;
+    c.list = bg_surface;
+    c.list_even = bg_surface;
+    c.list_head = bg_elevated;
+    c.list_hover = bg_elevated;
+    c.list_active = bg_elevated;
+    c.list_active_border = primary;
+    c.list_highlight_foreground = primary;
 
-        c.list = bg_surface;
-        c.list_even = bg_surface;
-        c.list_head = bg_elevated;
-        c.list_hover = bg_elevated;
-        c.list_active = bg_elevated;
-        c.list_active_border = primary;
-        c.list_highlight_foreground = primary;
+    apply_bar_colors(c, p);
 
-        c.tab_bar = bg_elevated;
-        c.tab_bar_segmented = bg_surface;
-        c.tab = bg_elevated;
-        c.tab_foreground = fg_muted;
-        c.tab_active = bg_base;
-        c.tab_active_foreground = fg;
+    c.switch = p.hover_bg();
+    c.switch_thumb = fg;
+    c.link = primary;
+    c.link_hover = solid(p.accent_hover);
+    c.link_active = solid(p.accent_active);
+}
 
-        c.title_bar = p.header_bg();
-        c.title_bar_border = border;
-        c.status_bar = p.chrome_bg();
-        c.status_bar_border = border;
+/// The tab bar and tabs, the title and status bars, and the scrollbars.
+fn apply_bar_colors(c: &mut ThemeColor, p: Palette) {
+    let bg_elevated = solid(p.bg_elevated);
+    let border = p.border_cut();
+    c.tab_bar = bg_elevated;
+    c.tab_bar_segmented = p.sidebar_bg();
+    c.tab = bg_elevated;
+    c.tab_foreground = solid(p.text_secondary);
+    c.tab_active = p.canvas_bg();
+    c.tab_active_foreground = solid(p.text_primary);
 
-        c.scrollbar = bg_base;
-        c.scrollbar_thumb = solid(p.border);
-        c.scrollbar_thumb_hover = solid(p.resize_hover);
+    c.title_bar = p.header_bg();
+    c.title_bar_border = border;
+    c.status_bar = p.chrome_bg();
+    c.status_bar_border = border;
 
-        c.switch = bg_hover;
-        c.switch_thumb = fg;
-        c.link = primary;
-        c.link_hover = primary_hover;
-        c.link_active = primary_active;
-    });
+    c.scrollbar = p.canvas_bg();
+    c.scrollbar_thumb = solid(p.border);
+    c.scrollbar_thumb_hover = solid(p.resize_hover);
 }
 
 /// Wraps a borderless single-line `Input` so clicks anywhere in its vertical height focus it.
