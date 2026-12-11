@@ -1,5 +1,6 @@
 //! Shared parallel directory traversal, counters, and tree construction.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -127,9 +128,13 @@ where
     // A folder that cannot be listed is a failed scan, not an empty one.
     std::fs::read_dir(root_path)
         .map_err(|err| format!("Cannot read {}: {err}", root_path.display()))?;
-    let root_modified = std::fs::metadata(root_path)
-        .map(|meta| modified_secs(&meta))
+    let root_meta = std::fs::metadata(root_path)
         .map_err(|err| format!("Cannot read {}: {err}", root_path.display()))?;
+    let root_modified = modified_secs(&root_meta);
+    let root_dir = {
+        use std::os::unix::fs::MetadataExt;
+        (root_meta.dev(), root_meta.ino())
+    };
     let (root_children, root_incomplete) = scan_io_pool().install(|| {
         let stay_on_dev = {
             use std::os::unix::fs::MetadataExt;
@@ -146,6 +151,7 @@ where
             started,
             on_event,
             counted_hard_links: Default::default(),
+            seen_dirs: Mutex::new(HashSet::from([root_dir])),
         };
         walk_dir_recursive(root_path, &context, 0)
     });

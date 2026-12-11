@@ -207,6 +207,61 @@ mod tests {
         assert_eq!(tree.total_denied, 1);
     }
 
+    /// A folder bind-mounted below the scan root (on the same filesystem) was walked again and
+    /// its files counted twice, in folder and volume scans. Runs itself again in a user and
+    /// mount namespace (`unshare -rm`) that holds the mounts.
+    #[test]
+    fn a_bind_mounted_folder_is_counted_once() {
+        let name = "scanner::tests::a_bind_mounted_folder_is_counted_once";
+        if let Some(root) = std::env::var_os("FM_DISK_BIND_ROOT") {
+            let root = PathBuf::from(root);
+            for one_filesystem in [false, true] {
+                let cancel = Arc::new(AtomicBool::new(false));
+                let tree = walk::scan_directory_parallel(
+                    &root,
+                    one_filesystem,
+                    &cancel,
+                    Instant::now(),
+                    &Arc::new(|_| {}),
+                )
+                .unwrap();
+                let root_node = tree.get(tree.root).unwrap();
+                assert_eq!((root_node.logical_size, tree.total_files), (4096, 1));
+                // The first of the two paths in the listing is walked; the other lists empty.
+                let walked: Vec<usize> = ["real", "mirror", "loop"]
+                    .map(|dir| {
+                        tree.children(tree.find_path(&root.join(dir)).unwrap())
+                            .count()
+                    })
+                    .into();
+                assert!(walked == [1, 0, 0] || walked == [0, 1, 0], "{walked:?}");
+            }
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("fm-disk-bind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["real", "mirror", "loop"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("real/blob.bin"), vec![0u8; 4096]).unwrap();
+        let status = std::process::Command::new("unshare")
+            .args([
+                "-rm",
+                "sh",
+                "-c",
+                r#"mount --bind "$1/real" "$1/mirror" && mount --bind "$1" "$1/loop" && exec "$2" --exact "$3""#,
+                "sh",
+            ])
+            .arg(&root)
+            .arg(std::env::current_exe().unwrap())
+            .arg(name)
+            .env("FM_DISK_BIND_ROOT", &root)
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(status.success());
+    }
+
     /// The root showed only the newest time of its contents: no time for an empty folder.
     #[test]
     fn an_empty_root_shows_its_own_time() {

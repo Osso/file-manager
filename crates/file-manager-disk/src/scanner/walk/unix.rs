@@ -24,6 +24,9 @@ pub(super) struct WalkContext<'a, F> {
     /// `(dev, ino)` of every multiply-linked file already counted, so a hard link adds its
     /// size once (on the first path the walk reaches), like `du`.
     pub(super) counted_hard_links: Mutex<HashSet<(u64, u64)>>,
+    /// `(dev, ino)` of each folder walked, the root first: a bind mount shows a folder again
+    /// under another path, which then lists as an empty folder instead of counting it twice.
+    pub(super) seen_dirs: Mutex<HashSet<(u64, u64)>>,
 }
 
 pub(super) fn walk_dir_recursive<F>(
@@ -146,7 +149,7 @@ fn collect_directory_entries<F>(
         }
         flags |= NodeFlags::DIR;
         context.counters.dirs.fetch_add(1, Ordering::Relaxed);
-        if flags.contains(NodeFlags::SYMLINK) {
+        if flags.contains(NodeFlags::SYMLINK) || !is_first_walk(&meta, context) {
             files.push(TempNode::folder(name, modified_ts, flags, Vec::new()));
         } else {
             subdirs.push((name, child_path, modified_ts, flags));
@@ -176,6 +179,16 @@ fn read_scannable_metadata<F>(
         return Ok(None);
     }
     Ok(Some(metadata))
+}
+
+/// Whether the folder `meta` describes is reached for the first time (see `seen_dirs`).
+fn is_first_walk<F>(meta: &std::fs::Metadata, context: &WalkContext<'_, F>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    context
+        .seen_dirs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert((meta.dev(), meta.ino()))
 }
 
 /// True for a further path to a hard-linked file whose size an earlier path already counted.
