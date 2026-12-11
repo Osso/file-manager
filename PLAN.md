@@ -237,6 +237,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] TAR / TAR.GZ entry previews read the archive from its start for each entry; fast Up/Down queues full reads that cannot be cancelled (preview-fav hunt #7)
 - [ ] Palette: Quick Look, Pause/Resume/Cancel All and Clear Finished with nothing to act on close the palette with no message (palette hunt #7)
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
+- [ ] A copy to a drive that rejects chmod clones the growing `permissions_not_kept` list into every progress snapshot (up to 20 a second): quadratic for many files (verifier batch 85; inferred)
+- [ ] The Theme row's "Overridden by theme_file" note shows even when the saved pill already matches the forced mode (verifier batch 85)
 - [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
 
 ## Waiting for user decisions (asked 2026-12-11)
@@ -255,6 +257,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) warns in the finished Transfers row instead of only stderr; job still Completed (transfer hunt #8)
 - [x] Drag: Ctrl copy at drop, always move otherwise (views hunt #1; Shift not bound); drop on sidebar places and tabs (views hunt #2)
 - [x] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1). Done 2026-12-11 (branch override-pills): the rows now say which override wins and what it forces
+- [ ] Launched apps get SIGPIPE when the file manager quits: their stderr is a pipe read by a file manager thread since launch-errors (verifier batch 85, run); asked 2026-12-11
+- [ ] Sidebar Home (and Trash) rows take no drops (verifier batch 85); asked 2026-12-11
+- [ ] A pin and its Ctrl+F key keep the old path after the app renames or moves the pinned folder (preview-fav hunt #2, run); asked 2026-12-11
+- [ ] A non-UTF-8 text file previews as a generic icon with no reason (preview-fav hunt #3, run); asked 2026-12-11
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [x] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
 - [x] ~~The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)~~ (scripts removed 2026-12-11)
