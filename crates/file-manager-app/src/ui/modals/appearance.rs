@@ -83,7 +83,10 @@ fn render_config_controls(
     config_status_note: SharedString,
     custom_color_count: usize,
 ) -> impl IntoElement + use<> {
-    let has_custom_colors = ws.active_theme_name.is_some() || custom_color_count > 0;
+    // A theme_file that could not be read is still set and can be reset.
+    let has_custom_colors = ws.active_theme_name.is_some()
+        || custom_color_count > 0
+        || ws.settings.theme_file.is_some();
     setting_section(p)
         .child(setting_label_shared(
             "Configuration File (config.toml)",
