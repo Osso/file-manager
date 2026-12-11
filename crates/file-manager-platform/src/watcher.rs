@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -17,6 +18,12 @@ const MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// Live OS directory watcher with automatic debouncing and instant, deadlock-free cancellation.
 pub struct DirectoryWatcher {
     stop_flag: Arc<AtomicBool>,
+    directory: PathBuf,
+    /// inotify follows the folder, not its path: set once the folder watched is deleted or
+    /// moved away, after which nothing made at its path is reported.
+    ended: Arc<AtomicBool>,
+    /// The folder watched, to notice a drive mounted over its path (no event comes).
+    folder_id: Option<(u64, u64)>,
     _watcher: Option<notify::RecommendedWatcher>,
 }
 
@@ -31,26 +38,14 @@ impl DirectoryWatcher {
     ) -> Result<Self, String> {
         use notify::{RecursiveMode, Watcher as _};
 
+        // Read before the watch starts: a folder replaced in between reads as replaced later.
+        let folder_id = folder_id(&directory);
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
         let tx = spawn_debounce_thread(directory.clone(), stop_flag.clone(), on_change)?;
-        let error_dir = directory.clone();
-        let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            // A failed send means the debounce thread has stopped with the watcher.
-            match res {
-                // Access-only events come from reading thumbnails/previews, not changes.
-                Ok(event) if matches!(event.kind, notify::EventKind::Access(_)) => {}
-                Ok(_) => {
-                    let _ = tx.send(());
-                }
-                // Events may have been lost: reload to be sure the listing is current.
-                Err(err) => {
-                    eprintln!(
-                        "file-manager: directory watcher error for {}: {err}",
-                        error_dir.display()
-                    );
-                    let _ = tx.send(());
-                }
-            }
+        let (watched, watcher_ended) = (directory.clone(), ended.clone());
+        let mut watcher = notify::recommended_watcher(move |res| {
+            forward_event(res, &watched, &watcher_ended, &tx);
         })
         .map_err(|e| format!("Failed creating Linux directory watcher: {e}"))?;
 
@@ -60,9 +55,62 @@ impl DirectoryWatcher {
 
         Ok(Self {
             stop_flag,
+            directory,
+            ended,
+            folder_id,
             _watcher: Some(watcher),
         })
     }
+
+    /// `false` when the folder at the watched path is not the one watched (deleted or moved
+    /// away, maybe made again, or a drive mounted over it): only a new watcher sees changes
+    /// there.
+    pub fn watches_current_folder(&self) -> bool {
+        !self.ended.load(Ordering::Acquire)
+            && self.folder_id.is_some()
+            && folder_id(&self.directory) == self.folder_id
+    }
+}
+
+/// Passes a change of `directory` to the debounce thread, and marks the watch `ended` when
+/// the folder itself went away.
+fn forward_event(
+    res: notify::Result<notify::Event>,
+    directory: &Path,
+    ended: &AtomicBool,
+    tx: &std::sync::mpsc::Sender<()>,
+) {
+    // A failed send means the debounce thread has stopped with the watcher.
+    match res {
+        // Access-only events come from reading thumbnails/previews, not changes.
+        Ok(event) if matches!(event.kind, notify::EventKind::Access(_)) => {}
+        Ok(event) => {
+            if ends_watch(&event, directory) {
+                ended.store(true, Ordering::Release);
+            }
+            let _ = tx.send(());
+        }
+        // Events may have been lost: reload to be sure the listing is current.
+        Err(err) => {
+            eprintln!(
+                "file-manager: directory watcher error for {}: {err}",
+                directory.display()
+            );
+            let _ = tx.send(());
+        }
+    }
+}
+
+/// The watched folder itself deleted or moved away (its contents' events name them instead).
+fn ends_watch(event: &notify::Event, directory: &Path) -> bool {
+    use notify::EventKind::{Modify, Remove};
+    use notify::event::ModifyKind::Name;
+    matches!(event.kind, Remove(_) | Modify(Name(_))) && event.paths.iter().any(|p| p == directory)
+}
+
+fn folder_id(path: &Path) -> Option<(u64, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.dev(), meta.ino()))
 }
 
 /// Starts the thread that turns the events sent on the returned sender into `on_change` calls
@@ -161,6 +209,30 @@ mod tests {
             "one burst emits one change"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The report: a build folder deleted and made again showed no files made in it later.
+    #[test]
+    fn a_folder_made_again_under_the_watched_name_is_not_the_watched_one() {
+        let dir = std::env::temp_dir().join(format!("fm-watch-again-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let watcher = DirectoryWatcher::start(dir.clone(), |_| {}).unwrap();
+        assert!(watcher.watches_current_folder());
+
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::rename(dir.join("sub"), dir.join("moved")).unwrap();
+        std::fs::remove_dir(dir.join("moved")).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(watcher.watches_current_folder(), "changes inside");
+
+        // The file system may give the new folder the old one's inode number.
+        std::fs::remove_dir(&dir).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!watcher.watches_current_folder(), "made again");
+        let again = DirectoryWatcher::start(dir.clone(), |_| {}).unwrap();
+        assert!(again.watches_current_folder());
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     /// A folder written to every 50 ms for 2.5 s was listed again about 8 times a second.

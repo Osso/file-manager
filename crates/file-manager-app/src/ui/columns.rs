@@ -191,8 +191,13 @@ impl Workspace {
                 let slot = state.slot_mut(column);
                 let (generation, request) = slot.request(load_generation, request)?;
                 // A reload keeps the content on show and its scroll position; a folder not
-                // watched yet, or no longer (it could not be read), is watched.
-                let (shown, unwatched) = (slot.content.is_some(), slot.watcher.is_none());
+                // watched yet, or no longer (it could not be read, or was made again), is
+                // watched.
+                let unwatched = slot
+                    .watcher
+                    .as_ref()
+                    .is_none_or(|watcher| !watcher.watches_current_folder());
+                let shown = slot.content.is_some();
                 if !shown {
                     state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
                 }

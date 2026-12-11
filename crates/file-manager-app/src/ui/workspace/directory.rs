@@ -216,6 +216,23 @@ impl Workspace {
         } else if !self.deferred_panes.contains(&tab_id) {
             // A tab not shown yet loads when it is.
             self.reload_pane_by_id(tab_id, cx);
+            self.watch_again_if_replaced(tab_id, cx);
+        }
+    }
+
+    /// Watches the pane's folder again when the one at its path was deleted and made again:
+    /// the old watch follows the deleted folder and never reports again.
+    fn watch_again_if_replaced(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
+        let replaced = self.tabs.iter().any(|tab| {
+            tab.model.id == tab_id
+                && tab
+                    .ui
+                    .watcher
+                    .as_ref()
+                    .is_some_and(|watcher| !watcher.watches_current_folder())
+        });
+        if replaced {
+            self.rebind_watcher(tab_id, cx);
         }
     }
 
