@@ -4,7 +4,8 @@ use crate::{
     theme,
     ui::workspace::{AppCommand, QuitScope, Workspace},
     window_management::{
-        ManagedWindow, WorkspaceWindowRequest, latest_window_geometry, open_workspace_window,
+        ManagedWindow, WorkspaceWindowRequest, close_window, latest_window_geometry,
+        open_workspace_window,
     },
 };
 use file_manager_core::{
@@ -75,6 +76,9 @@ impl AppEventContext {
                 self.cancel_transfers_for_quit(scope, cx)
             }
             AppEvent::Command(AppCommand::TryForceQuit) => self.try_force_quit(cx),
+            AppEvent::Command(AppCommand::CloseWindow(handle)) => {
+                close_window(handle, &self.windows, cx)
+            }
             AppEvent::ExternalIntent(intent) => {
                 self.route_external_intent(intent, cx);
             }

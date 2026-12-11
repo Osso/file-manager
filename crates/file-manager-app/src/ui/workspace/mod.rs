@@ -229,6 +229,8 @@ pub enum AppCommand {
     CancelTransfersQuit(QuitScope),
     /// A window asked to quit after its transfers stopped; quits only when no transfer goes.
     TryForceQuit,
+    /// Closes this window as its close button does: asks first while its transfers run.
+    CloseWindow(gpui_kit::AnyWindowHandle),
 }
 
 /// Shared process-level control state stored as a GPUI `Global`.

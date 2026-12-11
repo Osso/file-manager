@@ -284,6 +284,30 @@ fn register_window_close_handler(
     }
 }
 
+/// Closes window `handle` as its close button does (see [`close_window_or_ask`]).
+pub(crate) fn close_window(
+    handle: AnyWindowHandle,
+    windows: &Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut App,
+) {
+    let Some(workspace) = windows
+        .borrow()
+        .iter()
+        .find(|w| w.handle == handle)
+        .map(|w| w.workspace.clone())
+    else {
+        return;
+    };
+    let closed = handle.update(cx, |_root, window, cx| {
+        if close_window_or_ask(handle, &workspace, windows, window, cx) {
+            window.remove_window();
+        }
+    });
+    if let Err(err) = closed {
+        eprintln!("file-manager: a window closed before it could be closed: {err}");
+    }
+}
+
 /// A window's close: vetoed while its own transfers run (the question replaces it), then
 /// the usual end — the last window out saves the session and quits the application.
 fn close_window_or_ask(

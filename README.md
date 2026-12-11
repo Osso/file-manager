@@ -70,7 +70,7 @@ Other workspace shortcuts:
 | Shortcut | Action |
 | :--- | :--- |
 | `Alt+Left` / `Alt+Right` / `Alt+Up` | Go back / forward / to the parent directory |
-| `Ctrl+T` / `Ctrl+W` | Open / close a tab |
+| `Ctrl+T` / `Ctrl+W` | Open / close a tab (closing the last tab closes the window) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab |
 | `Ctrl+1` … `Ctrl+9` | Select tab 1–9 |
 | `Ctrl+L` / `Alt+D` | Edit the path in the address bar |

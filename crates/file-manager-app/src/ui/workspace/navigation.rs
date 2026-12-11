@@ -150,9 +150,9 @@ impl Workspace {
     }
 
     pub fn close_tab_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Closing the last tab closes the window (user decision 2026-12-11).
         if self.tabs.len() <= 1 {
-            self.navigate_pane(Location::home(), window, cx);
-            self.stop_disk_scan_without_analyzer_tab(cx);
+            self.close_window(window, cx);
             return;
         }
         if index < self.tabs.len() {

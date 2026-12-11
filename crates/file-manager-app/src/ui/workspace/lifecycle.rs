@@ -331,8 +331,15 @@ impl Workspace {
         self.quit_pending = None;
         match scope {
             QuitScope::App => Self::send_app_command(AppCommand::TryForceQuit, cx),
-            QuitScope::Window => window.remove_window(),
+            QuitScope::Window => self.close_window(window, cx),
         }
+    }
+
+    /// Closes this window through the app, so the close runs its usual end (the window
+    /// leaves the session; the last one saves it and quits) — `Window::remove_window`
+    /// alone skips that.
+    pub(crate) fn close_window(&self, window: &Window, cx: &mut Context<Self>) {
+        Self::send_app_command(AppCommand::CloseWindow(window.window_handle()), cx);
     }
 
     /// Sends `command` to the app-level dispatcher, or quits at once without a bus.
