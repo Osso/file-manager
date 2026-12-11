@@ -297,4 +297,7 @@ fn only_show_in_and_not_show_in_follow_the_current_desktop() {
         "OnlyShowIn=GNOME;\nNotShowIn=ubuntu;",
         "ubuntu:GNOME"
     ));
+    // As GLib, a current desktop name with other characters is ignored.
+    assert!(!shown("OnlyShowIn=A.B;", "A.B:GNOME"));
+    assert!(shown("OnlyShowIn=GNOME;\nNotShowIn=A.B;", "A.B:GNOME"));
 }

@@ -81,8 +81,16 @@ impl DesktopKeys {
     /// `OnlyShowIn` shows.
     fn shown_on(&self, current_desktop: &str) -> bool {
         let only = self.only_show_in.as_deref().unwrap_or_default();
+        // GLib ignores a name that is not [A-Za-z0-9_-]+.
+        let valid = |name: &&str| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        };
         current_desktop
             .split(':')
+            .filter(valid)
             .find_map(|desktop| {
                 let listed = |list: &[String]| list.iter().any(|d| d == desktop);
                 if listed(only) {
