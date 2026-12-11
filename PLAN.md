@@ -153,7 +153,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
-- [ ] An open context menu takes no keys but Escape (no arrows/Enter); pinned-folder and bookmark rows have no context menu (ctxmenu hunt #3/#5; the menu key itself was declined)
+- [ ] An open context menu takes no keys but Escape (no arrows/Enter); pinned-folder and bookmark rows have no context menu (ctxmenu hunt #3/#5; the menu key itself was declined). User 2026-12-11: Up/Down/Enter in the menu (branch menu-keys); pinned/bookmark row menu with Open in New Tab, Open in New Window, Unpin, Properties (branch pinned-menu). Undo stays per window (user 2026-12-11)
 - [ ] Command palette and global search: Tab is not kept inside the overlay, and Home/End/PageUp/PageDown move the text caret, not the list (palette hunt #6; where Tab lands not checked)
 - [x] QuickLook: Shift+↑/↓ scroll a zoomed PDF page or a text, code or Markdown preview by a line, Shift+PageUp/PageDown by a screen (user choice 2026-12-10); ↑/↓ still change the file
 
@@ -240,7 +240,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
 - [ ] A copy to a drive that rejects chmod clones the growing `permissions_not_kept` list into every progress snapshot (up to 20 a second): quadratic for many files (verifier batch 85; inferred)
 - [ ] The Theme row's "Overridden by theme_file" note shows even when the saved pill already matches the forced mode (verifier batch 85)
-- [ ] Unmount/Eject does not check running transfers, extractions or compressions on the drive; a paused or prompting job can lose its drive mid-way (unmount hunt #1); windows do not see each other's jobs
+- [ ] Unmount/Eject does not check running transfers, extractions or compressions on the drive; a paused or prompting job can lose its drive mid-way (unmount hunt #1); windows do not see each other's jobs. User 2026-12-11: ask "cancel jobs and unmount?" (branch unmount-jobs)
 - [ ] A drive unmounted and another mounted at the same path between two mount-table reads is not noticed: panes keep the old listing and watcher (unmount hunt #3)
 - [ ] The disk analyzer is not cancelled or marked stale when its drive is unmounted; folders that vanish mid-scan count as empty, not unreadable (unmount hunt #4; inferred)
 - [x] Two mounts stacked on one mount point: the sidebar row shows the first (hidden) device, Unmount acts on the last (unmount hunt #5). Done 2026-12-11: only the mount in effect is listed
