@@ -77,11 +77,15 @@ pub enum PreviewPayload {
     Markdown {
         source: String,
         truncated: bool,
+        /// The source was not UTF-8; invalid bytes show as U+FFFD.
+        not_utf8: bool,
     },
     Code {
         language: &'static str,
         lines: Vec<HighlightedLine>,
         truncated: bool,
+        /// The source was not UTF-8; invalid bytes show as U+FFFD.
+        not_utf8: bool,
     },
     FolderSummary {
         total_items: usize,

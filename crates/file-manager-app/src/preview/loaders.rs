@@ -50,7 +50,7 @@ pub fn load_preview_blocking(
     }
 
     // 2–4. Markdown, then text and source code, then text in a file of any other type.
-    if let Some(payload) = local_text_payload(&head, &ext, palette) {
+    if let Some(payload) = local_text_payload(&head, &ext, kind, palette) {
         return payload;
     }
 
@@ -84,42 +84,55 @@ fn image_payload(decoded: Result<(Arc<RenderImage>, u32, u32, usize), String>) -
 }
 
 /// The text preview of a file whose first bytes are `head`: Markdown, highlighted code, or
-/// plain text; `None` when `head` is not UTF-8 text.
-fn local_text_payload(head: &[u8], ext: &str, palette: Palette) -> Option<PreviewPayload> {
+/// plain text; `None` when `head` is binary. A text or code file (by extension or kind) that
+/// is not UTF-8 previews lossily, with the replacement characters the UI notes.
+fn local_text_payload(
+    head: &[u8],
+    ext: &str,
+    kind: FileKind,
+    palette: Palette,
+) -> Option<PreviewPayload> {
+    let lossy_allowed =
+        is_text_or_code_extension(ext) || matches!(kind, FileKind::Code | FileKind::Document);
     // 2. Markdown documents rendered via GPUI `TextView::markdown`.
     if matches!(ext, "md" | "markdown")
-        && let Some((text, truncated)) = utf8_prefix(head, TEXT_PREVIEW_MAX_BYTES)
+        && let Some((decoded, truncated)) =
+            preview_prefix(head, TEXT_PREVIEW_MAX_BYTES, lossy_allowed)
     {
         return Some(PreviewPayload::Markdown {
-            source: text,
+            source: decoded.text,
             truncated,
+            not_utf8: decoded.lossy,
         });
     }
 
     // 3. Text & source code with lightweight, zero-latency syntax highlighting.
     if is_text_or_code_extension(ext)
-        && let Some((text, truncated)) = utf8_prefix(head, TEXT_PREVIEW_MAX_BYTES)
+        && let Some((decoded, truncated)) =
+            preview_prefix(head, TEXT_PREVIEW_MAX_BYTES, lossy_allowed)
     {
         let language = language_label(ext);
         return Some(code_payload(
             language,
-            &text,
+            &decoded.text,
             ext,
             CODE_PREVIEW_MAX_LINES,
             truncated,
+            decoded.lossy,
             palette,
         ));
     }
 
     // 4. Text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
     // which every file has.
-    if let Some((text, truncated)) = utf8_prefix(head, PLAIN_TEXT_MAX_BYTES) {
+    if let Some((decoded, truncated)) = preview_prefix(head, PLAIN_TEXT_MAX_BYTES, lossy_allowed) {
         return Some(code_payload(
             "Plain Text",
-            &text,
+            &decoded.text,
             "",
             PLAIN_TEXT_MAX_LINES,
             truncated,
+            decoded.lossy,
             palette,
         ));
     }
@@ -285,11 +298,13 @@ fn load_archive_text(
         Ok(result) => result,
         Err(reason) => return Some(PreviewPayload::Unsupported { reason }),
     };
-    let text = utf8_text(&bytes, truncated)?;
+    let lossy_allowed = is_text_or_code_extension(ext) || matches!(ext, "md" | "markdown");
+    let decoded = preview_text(&bytes, truncated, lossy_allowed)?;
     if matches!(ext, "md" | "markdown") {
         return Some(PreviewPayload::Markdown {
-            source: text,
+            source: decoded.text,
             truncated,
+            not_utf8: decoded.lossy,
         });
     }
     let language = if is_text_or_code_extension(ext) {
@@ -299,10 +314,11 @@ fn load_archive_text(
     };
     Some(code_payload(
         language,
-        &text,
+        &decoded.text,
         ext,
         CODE_PREVIEW_MAX_LINES,
         truncated,
+        decoded.lossy,
         palette,
     ))
 }
@@ -315,12 +331,14 @@ fn code_payload(
     ext: &str,
     max_lines: usize,
     truncated: bool,
+    not_utf8: bool,
     palette: Palette,
 ) -> PreviewPayload {
     let lines = highlight_code_lines(text, ext, max_lines, palette);
     PreviewPayload::Code {
         language,
         truncated: truncated || text.lines().nth(lines.len()).is_some(),
+        not_utf8,
         lines,
     }
 }
@@ -374,28 +392,47 @@ fn read_head(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
     Ok(head)
 }
 
-/// The first `max_bytes` of `head` as text and whether the file is longer, or `None` for binary
-/// (NUL byte) or non-UTF-8 content.
-fn utf8_prefix(head: &[u8], max_bytes: usize) -> Option<(String, bool)> {
-    let truncated = head.len() > max_bytes;
-    let text = utf8_text(&head[..head.len().min(max_bytes)], truncated)?;
-    Some((text, truncated))
+/// `bytes` read as UTF-8 text for a preview: the text and whether invalid bytes were replaced
+/// with U+FFFD (`lossy`).
+struct PreviewDecodedText {
+    text: String,
+    lossy: bool,
 }
 
-/// `bytes` as text, or `None` for binary (NUL byte) or non-UTF-8 content. When `truncated`, the
-/// cut may split the last character; the text before it is kept.
-fn utf8_text(bytes: &[u8], truncated: bool) -> Option<String> {
+/// The first `max_bytes` of `head` as preview text and whether the file is longer, or `None`
+/// for binary (NUL byte) or — when `allow_lossy` is false — non-UTF-8 content.
+fn preview_prefix(
+    head: &[u8],
+    max_bytes: usize,
+    allow_lossy: bool,
+) -> Option<(PreviewDecodedText, bool)> {
+    let truncated = head.len() > max_bytes;
+    let slice = &head[..head.len().min(max_bytes)];
+    let decoded = preview_text(slice, truncated, allow_lossy)?;
+    Some((decoded, truncated))
+}
+
+/// `bytes` as preview text, or `None` for binary (NUL byte) content. Non-UTF-8 bytes become
+/// U+FFFD when `allow_lossy`; otherwise they are `None` too. When `truncated`, the cut may
+/// split the last character; the complete text before it is kept and is not lossy.
+fn preview_text(bytes: &[u8], truncated: bool, allow_lossy: bool) -> Option<PreviewDecodedText> {
     if bytes.contains(&0) {
         return None;
     }
-    match String::from_utf8(bytes.to_vec()) {
-        Ok(text) => Some(text),
-        Err(err) if truncated && err.utf8_error().error_len().is_none() => {
-            let valid = err.utf8_error().valid_up_to();
-            let mut bytes = err.into_bytes();
-            bytes.truncate(valid);
-            String::from_utf8(bytes).ok()
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(PreviewDecodedText {
+            text: text.to_string(),
+            lossy: false,
+        }),
+        Err(err) if truncated && err.error_len().is_none() => {
+            let valid_up_to = err.valid_up_to();
+            let text = String::from_utf8_lossy(&bytes[..valid_up_to]).into_owned();
+            Some(PreviewDecodedText { text, lossy: false })
         }
+        Err(_) if allow_lossy => Some(PreviewDecodedText {
+            text: String::from_utf8_lossy(bytes).into_owned(),
+            lossy: true,
+        }),
         Err(_) => None,
     }
 }
@@ -514,15 +551,72 @@ mod tests {
     }
 
     #[test]
-    fn utf8_prefix_keeps_text_when_the_limit_splits_a_character() {
+    fn preview_prefix_keeps_text_when_the_limit_splits_a_character() {
         // 'é' is two bytes; the 10-byte limit falls between them.
         let text = "aaaaaaaaaé and more".as_bytes();
-        assert_eq!(utf8_prefix(text, 10), Some(("aaaaaaaaa".to_string(), true)));
-        assert_eq!(
-            utf8_prefix(text, 100),
-            Some(("aaaaaaaaaé and more".to_string(), false))
+        let (decoded, truncated) = preview_prefix(text, 10, false).unwrap();
+        assert_eq!(decoded.text, "aaaaaaaaa");
+        assert!(!decoded.lossy);
+        assert!(truncated);
+
+        let (decoded, truncated) = preview_prefix(text, 100, false).unwrap();
+        assert_eq!(decoded.text, "aaaaaaaaaé and more");
+        assert!(!decoded.lossy);
+        assert!(!truncated);
+
+        assert!(preview_prefix(b"ab\0cd", 100, true).is_none());
+    }
+
+    #[test]
+    fn valid_utf8_is_unchanged_and_not_lossy() {
+        let decoded = preview_text("café au lait".as_bytes(), false, true).unwrap();
+        assert_eq!(decoded.text, "café au lait");
+        assert!(!decoded.lossy);
+    }
+
+    #[test]
+    fn latin1_bytes_become_lossy_text_only_when_allowed() {
+        let decoded = preview_text(b"caf\xe9", false, true).unwrap();
+        assert_eq!(decoded.text, "caf\u{fffd}");
+        assert!(decoded.lossy);
+        assert!(preview_text(b"caf\xe9", false, false).is_none());
+    }
+
+    #[test]
+    fn a_binary_sample_is_not_text_even_when_lossy_is_allowed() {
+        assert!(preview_text(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR", false, true).is_none());
+        assert!(preview_text(b"ab\0cd", false, true).is_none());
+    }
+
+    #[test]
+    fn a_latin1_txt_previews_as_lossy_code_with_the_note_flag() {
+        let palette = crate::theme::resolve_palette(
+            file_manager_core::ThemePreset::FilesDark,
+            file_manager_core::AccentPreset::default(),
+            true,
         );
-        assert_eq!(utf8_prefix(b"ab\0cd", 100), None);
+        let payload = local_text_payload(b"caf\xe9\nth\xe9", "txt", FileKind::Document, palette)
+            .expect("a text preview");
+        let PreviewPayload::Code {
+            lines, not_utf8, ..
+        } = payload
+        else {
+            panic!("a code preview, not the generic icon");
+        };
+        assert!(not_utf8, "the not-UTF-8 note flag is set");
+        assert_eq!(lines[0].text, "caf\u{fffd}");
+        assert_eq!(lines[1].text, "th\u{fffd}");
+
+        let payload = local_text_payload(b"caf\xc3\xa9", "txt", FileKind::Document, palette)
+            .expect("a text preview");
+        let PreviewPayload::Code {
+            lines, not_utf8, ..
+        } = payload
+        else {
+            panic!("a code preview, not the generic icon");
+        };
+        assert!(!not_utf8, "valid UTF-8 needs no note");
+        assert_eq!(lines[0].text, "café");
     }
 
     #[test]

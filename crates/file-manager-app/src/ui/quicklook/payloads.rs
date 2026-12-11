@@ -61,8 +61,13 @@ fn payload_badge(entry: &FileEntry, payload: &PreviewPayload, unit: SizeUnit) ->
             language,
             lines,
             truncated,
-        } => code_badge(language, lines.len(), *truncated),
-        PreviewPayload::Markdown { truncated, .. } => markdown_badge(*truncated),
+            not_utf8,
+        } => code_badge(language, lines.len(), *truncated, *not_utf8),
+        PreviewPayload::Markdown {
+            truncated,
+            not_utf8,
+            ..
+        } => markdown_badge(*truncated, *not_utf8),
         PreviewPayload::FolderSummary {
             total_items,
             more,
@@ -87,17 +92,25 @@ fn image_badge(
     format!("{dimensions}{animated}  •  {size_str}").into()
 }
 
-fn markdown_badge(truncated: bool) -> SharedString {
+fn markdown_badge(truncated: bool, not_utf8: bool) -> SharedString {
+    let mut badge = "Markdown".to_string();
     if truncated {
-        "Markdown (truncated)".into()
-    } else {
-        "Markdown".into()
+        badge.push_str(" (truncated)");
     }
+    if not_utf8 {
+        badge.push_str(" — not UTF-8");
+    }
+    badge.into()
 }
 
-fn code_badge(language: &str, line_count: usize, truncated: bool) -> SharedString {
+fn code_badge(language: &str, line_count: usize, truncated: bool, not_utf8: bool) -> SharedString {
     let more = if truncated { "+" } else { "" };
-    format!("{language}  •  {}{more}", count_noun(line_count, "line")).into()
+    let not_utf8 = if not_utf8 { "  •  Not UTF-8" } else { "" };
+    format!(
+        "{language}  •  {}{more}{not_utf8}",
+        count_noun(line_count, "line")
+    )
+    .into()
 }
 
 /// "12 items (2 folders, 10 files)".
@@ -202,13 +215,16 @@ pub(super) fn render_preview_body(
         PreviewPayload::ShellThumbnail { image, .. } => {
             render_thumbnail_body(entry, image.clone(), video_err, unit, p).into_any_element()
         }
-        PreviewPayload::Markdown { source, .. } => crate::ui::scroll_pane(
+        PreviewPayload::Markdown {
+            source, not_utf8, ..
+        } => crate::ui::scroll_pane(
             v_flex()
                 .id("quicklook-markdown-scroll")
                 .track_scroll(&ws.quicklook_scroll)
                 .overflow_y_scroll()
                 .p_5()
                 .bg(solid(p.bg_base))
+                .when(*not_utf8, |el| el.child(not_utf8_note(p)))
                 .child(TextView::markdown("quicklook-md-view", source.clone())),
             &ws.quicklook_scroll,
         )
@@ -216,8 +232,12 @@ pub(super) fn render_preview_body(
         .size_full()
         .into_any_element(),
         PreviewPayload::Code {
-            lines, truncated, ..
-        } => render_code_body(lines, *truncated, &ws.quicklook_scroll, p, cx).into_any_element(),
+            lines,
+            truncated,
+            not_utf8,
+            ..
+        } => render_code_body(lines, *truncated, *not_utf8, &ws.quicklook_scroll, p, cx)
+            .into_any_element(),
         PreviewPayload::FolderSummary {
             total_items,
             more,
@@ -311,6 +331,7 @@ fn render_unsupported_body(entry: &FileEntry, reason: &str, p: Palette) -> impl 
 fn render_code_body(
     lines: &[HighlightedLine],
     truncated: bool,
+    not_utf8: bool,
     scroll: &ScrollHandle,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -323,6 +344,7 @@ fn render_code_body(
             .p_3()
             .bg(solid(p.bg_base))
             .font_family(cx.theme().mono_font_family.clone())
+            .when(not_utf8, |el| el.child(not_utf8_note(p)))
             .children(lines.iter().map(|line| render_code_line(line, p)))
             .when(truncated, |el| el.child(truncation_note(lines.len(), p))),
         scroll,
@@ -356,6 +378,15 @@ fn render_code_line(line: &HighlightedLine, p: Palette) -> impl IntoElement {
                 .text_color(solid(p.text_primary))
                 .child(styled),
         )
+}
+
+/// Says the source was not UTF-8 and invalid bytes show as U+FFFD.
+fn not_utf8_note(p: Palette) -> impl IntoElement {
+    div()
+        .pb_2()
+        .text_xs()
+        .text_color(solid(p.text_muted))
+        .child("Not UTF-8: some characters cannot be shown")
 }
 
 /// Says the preview stops after `shown` lines.
