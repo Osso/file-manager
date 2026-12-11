@@ -170,16 +170,19 @@ fn script_working_dir(working_dir: &Path) -> PathBuf {
     }
 }
 
-/// The argv for a script: `.sh` runs under `sh`, `.py` under `python3`, anything else directly.
+/// The argv for a script: `.sh` runs under `sh`, `.bash` under `bash`, `.zsh` under `zsh`,
+/// `.py` under `python3` (the kinds the scripts folder lists without the executable bit),
+/// anything else directly.
 fn script_argv(command: &str, args: &[OsString]) -> Vec<OsString> {
     let lower = command.to_ascii_lowercase();
-    let interpreter = if lower.ends_with(".sh") {
-        Some("sh")
-    } else if lower.ends_with(".py") {
-        Some("python3")
-    } else {
-        None
-    };
+    let interpreter = [
+        (".sh", "sh"),
+        (".bash", "bash"),
+        (".zsh", "zsh"),
+        (".py", "python3"),
+    ]
+    .into_iter()
+    .find_map(|(suffix, program)| lower.ends_with(suffix).then_some(program));
     interpreter
         .into_iter()
         .map(OsString::from)
@@ -251,5 +254,16 @@ mod tests {
         assert!(!png_only.matches_selection(false, true, false, &["jpg".to_string()]));
         assert!(!png_only.matches_selection(false, false, true, &[]));
         assert!(!png_only.matches_selection(true, false, false, &[]));
+    }
+
+    /// Every kind the scripts folder lists without the executable bit runs under its shell.
+    #[test]
+    fn listed_script_kinds_run_under_their_interpreter() {
+        let argv = |command: &str| script_argv(command, &[OsString::from("/a/x")]);
+        assert_eq!(argv("/s/t.bash"), ["bash", "/s/t.bash", "/a/x"]);
+        assert_eq!(argv("/s/t.zsh"), ["zsh", "/s/t.zsh", "/a/x"]);
+        assert_eq!(argv("/s/t.sh"), ["sh", "/s/t.sh", "/a/x"]);
+        assert_eq!(argv("/s/t.py"), ["python3", "/s/t.py", "/a/x"]);
+        assert_eq!(argv("/s/tool"), ["/s/tool", "/a/x"]);
     }
 }

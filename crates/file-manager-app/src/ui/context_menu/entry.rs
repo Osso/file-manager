@@ -126,17 +126,24 @@ fn append_custom_script_rows(
 fn matching_custom_scripts(ws: &Workspace, selected_paths: &[PathBuf]) -> Vec<CustomScript> {
     let has_files = selected_paths.iter().any(|p| p.is_file());
     let has_folders = selected_paths.iter().any(|p| p.is_dir());
-    let selected_exts: Vec<String> = selected_paths
-        .iter()
-        .filter_map(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(str::to_ascii_lowercase)
-        })
-        .collect();
+    let selected_exts = selected_extensions(selected_paths);
     ws.all_custom_scripts()
         .into_iter()
         .filter(|s| s.matches_selection(false, has_files, has_folders, &selected_exts))
+        .collect()
+}
+
+/// One lowercase extension per selected item, empty for an item without one, so a script
+/// limited to some extensions is not offered when any item lacks them.
+fn selected_extensions(selected_paths: &[PathBuf]) -> Vec<String> {
+    selected_paths
+        .iter()
+        .map(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default()
+        })
         .collect()
 }
 
@@ -357,6 +364,7 @@ fn label_with_count(label: &str, count: usize) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use file_manager_core::ScriptTarget;
 
     #[test]
     fn shared_parent_requires_one_folder() {
@@ -365,5 +373,26 @@ mod tests {
         assert_eq!(shared_parent(&[p("/a/x"), p("/b/y")]), None);
         assert_eq!(shared_parent(&[p("/a/x")]), Some(p("/a")));
         assert_eq!(shared_parent(&[]), None);
+    }
+
+    /// A png-only script is offered for pngs, not for a selection that adds a file without an
+    /// extension.
+    #[test]
+    fn an_item_without_an_extension_fails_an_extension_limited_script() {
+        let png_only = CustomScript {
+            name: "Optimize".to_string(),
+            command: "oxipng".to_string(),
+            args: Vec::new(),
+            extensions: vec!["png".to_string()],
+            target: ScriptTarget::Files,
+            terminal: false,
+            confirm: false,
+        };
+        let offered = |names: &[&str]| {
+            let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+            png_only.matches_selection(false, true, false, &selected_extensions(&paths))
+        };
+        assert!(offered(&["/a/x.png", "/a/Y.PNG"]));
+        assert!(!offered(&["/a/x.png", "/a/README"]));
     }
 }

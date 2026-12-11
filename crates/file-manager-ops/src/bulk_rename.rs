@@ -363,8 +363,14 @@ fn apply_casing(s: &str, casing: RenameCasing) -> String {
 fn title_case(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut cap_next = true;
+    let mut after_letter = false;
     for ch in s.chars() {
-        if !ch.is_alphanumeric() {
+        // An apostrophe inside a word does not start one: "don't", not "Don'T".
+        let inside_word = after_letter && matches!(ch, '\'' | '\u{2019}');
+        after_letter = ch.is_alphanumeric();
+        if inside_word {
+            out.push(ch);
+        } else if !ch.is_alphanumeric() {
             out.push(ch);
             cap_next = true;
         } else if cap_next {
@@ -532,6 +538,15 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(left, ["f.txt"]);
+    }
+
+    /// Title case starts a word after a space or a dash, not after an apostrophe in a word.
+    #[test]
+    fn title_case_keeps_apostrophes_inside_words() {
+        let title = |s: &str| apply_casing(s, RenameCasing::TitleCase);
+        assert_eq!(title("don't stop"), "Don't Stop");
+        assert_eq!(title("rock\u{2019}n-roll"), "Rock\u{2019}n-Roll");
+        assert_eq!(title("'quoted' text"), "'Quoted' Text");
     }
 
     #[test]
