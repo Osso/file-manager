@@ -108,7 +108,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
 - [x] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
 - [x] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
-- [ ] Open With, Open in Editor, Open in Terminal: an app that exits with an error shows an error toast with the exit code and the last stderr line (user decision 2026-12-11)
+- [x] Open With, Open in Editor, Open in Terminal: an app that exits with an error shows an error toast with the exit code and the last stderr line (user decision 2026-12-11)
 - [x] Remove custom scripts entirely: [[scripts]] and the scripts folder (user decision 2026-12-11; supersedes the scripts answers on shebang, working dir and folder watch)
 - [x] Closing the last tab closes the window (user decision 2026-12-11)
 - [x] Group by Date: the group order follows the sort direction (user-approved 2026-12-11)
