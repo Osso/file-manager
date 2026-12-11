@@ -457,6 +457,15 @@ fn zip_entry_name<R: Read>(
     Ok(normalize_archive_inner(&name))
 }
 
+/// Whether a stored Unix `mode` is a FIFO, a device or a socket: an entry that is left out, as
+/// TAR's are. A mode with no type bits (permissions only) is a file.
+fn is_special_mode(mode: Option<u32>) -> bool {
+    matches!(
+        mode.map(|mode| mode & 0o170000),
+        Some(0o010000 | 0o020000 | 0o060000 | 0o140000)
+    )
+}
+
 fn zip_raw_entry<R: Read>(
     entry: &zip::read::ZipFile<'_, R>,
     archive_path: &Path,
@@ -467,6 +476,8 @@ fn zip_raw_entry<R: Read>(
             EntryKind::Dir
         } else if entry.is_symlink() {
             EntryKind::Symlink(None)
+        } else if is_special_mode(entry.unix_mode()) {
+            EntryKind::Special
         } else {
             EntryKind::File
         },
@@ -585,6 +596,8 @@ fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
         EntryKind::Dir
     } else if unix_mode.is_some_and(|mode| mode & 0o170000 == 0o120000) {
         EntryKind::Symlink(None)
+    } else if is_special_mode(unix_mode) {
+        EntryKind::Special
     } else {
         EntryKind::File
     };

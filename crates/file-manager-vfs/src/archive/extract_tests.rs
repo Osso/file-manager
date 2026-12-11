@@ -652,3 +652,31 @@ fn extracts_all_or_filtered_entries_from_tar_gz() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A ZIP entry stored as a FIFO is left out and counted, as in a TAR, not made an empty file;
+/// a mode with permissions only is still a file.
+#[test]
+fn a_zip_fifo_entry_is_left_out() {
+    use std::io::Write as _;
+    let root = std::env::temp_dir().join(format!("fm-zip-fifo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dest = root.join("out");
+    std::fs::create_dir_all(&dest).unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let with_mode =
+        |mode: u32| zip::write::SimpleFileOptions::default().external_attributes(mode << 16);
+    zip.start_file("pipe", with_mode(0o010644)).unwrap();
+    zip.start_file("plain.txt", with_mode(0o644)).unwrap();
+    zip.write_all(b"plain").unwrap();
+    let zip_path = root.join("kinds.zip");
+    std::fs::write(&zip_path, zip.finish().unwrap().into_inner()).unwrap();
+
+    let summary = extract_archive_entries(&zip_path, &[], &dest, &mut no_clash).unwrap();
+    let pipe = std::fs::symlink_metadata(dest.join("pipe"));
+    let plain = std::fs::read(dest.join("plain.txt"));
+    std::fs::remove_dir_all(&root).unwrap();
+
+    assert_eq!((summary.written, summary.special_left_out), (1, 1));
+    assert!(pipe.is_err(), "the FIFO entry became {pipe:?}");
+    assert_eq!(plain.unwrap(), b"plain");
+}
