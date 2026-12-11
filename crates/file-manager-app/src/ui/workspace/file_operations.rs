@@ -213,12 +213,24 @@ impl Workspace {
             return;
         };
         self.undo_history.push(undo_action);
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        if let Some(tab) = self.active_tab_mut() {
-            tab.model.pane.pending_select_names = name.into_iter().collect();
-        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // An item the view leaves out cannot be selected: say why it is not there.
+        let unlisted = self.active_tab_mut().and_then(|tab| {
+            let pane = &mut tab.model.pane;
+            pane.pending_select_names = vec![name.clone()];
+            pane.unlisted_reason(&name)
+        });
         self.refresh_pane(cx);
-        if let Some(msg) = success_toast {
+        if let Some(reason) = unlisted {
+            self.show_toast(
+                format!("\"{name}\" is not shown: {reason}"),
+                ToastKind::Info,
+                cx,
+            );
+        } else if let Some(msg) = success_toast {
             self.show_toast(msg, ToastKind::Success, cx);
         }
     }

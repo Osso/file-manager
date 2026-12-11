@@ -737,3 +737,23 @@ fn repeating_one_type_ahead_letter_cycles_through_the_names_starting_with_it() {
     }
     assert_eq!(visited, ["apricot", "avocado", "apple", "apricot"]);
 }
+
+/// User-approved 2026-12-11: a new or renamed item the view leaves out says why.
+#[test]
+fn an_unlisted_name_gives_the_reason() {
+    let mut pane = PaneModel::new(Location::local("/tmp"), ViewMode::Details, false);
+    assert_eq!(
+        pane.unlisted_reason(".notes"),
+        Some("hidden files are off")
+    );
+    assert_eq!(pane.unlisted_reason("notes"), None);
+    pane.quick_filter = "rep".into();
+    assert_eq!(
+        pane.unlisted_reason("notes"),
+        Some("the filter leaves it out")
+    );
+    assert_eq!(pane.unlisted_reason("Report.txt"), None);
+    pane.show_hidden = true;
+    pane.quick_filter.clear();
+    assert_eq!(pane.unlisted_reason(".notes"), None);
+}

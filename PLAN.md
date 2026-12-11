@@ -126,7 +126,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)
 - [ ] Watch ~/.config/file-manager/scripts/ and update the script list live (user-approved 2026-12-11)
 - [x] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
-- [ ] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
+- [x] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
 - [ ] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
 - [ ] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11)
 - [ ] Copy with Overwrite trashes the old file first; Ctrl+Z restores it (user-approved 2026-12-11, paste hunt #1)

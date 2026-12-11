@@ -494,10 +494,21 @@ impl PaneModel {
             .iter()
             .enumerate()
             .filter(|(_, entry)| self.show_hidden || !entry.is_hidden())
-            .filter(|(_, entry)| needle.is_empty() || match_key(&entry.name).contains(&needle))
+            .filter(|(_, entry)| passes_quick_filter(&needle, &entry.name))
             .filter(|(_, entry)| self.picker_accepts(entry))
             .map(|(idx, _)| idx)
             .collect()
+    }
+
+    /// Why an item called `name` made or renamed here would not be listed: a dot name with
+    /// hidden files off, or a name the quick filter leaves out. `None` when it is listed (the
+    /// picker's type filter aside).
+    pub fn unlisted_reason(&self, name: &str) -> Option<&'static str> {
+        if !self.show_hidden && name.starts_with('.') {
+            return Some("hidden files are off");
+        }
+        let needle = match_key(self.quick_filter.trim());
+        (!passes_quick_filter(&needle, name)).then_some("the filter leaves it out")
     }
 
     /// Whether `entry` passes the picker's type filter: folders always (navigation), and
@@ -707,6 +718,12 @@ impl TabModel {
     pub fn title(&self) -> String {
         self.pane.location.tab_title()
     }
+}
+
+/// Whether `name` contains the quick filter's `needle` (a [`match_key`]); an empty needle
+/// lets every name through.
+fn passes_quick_filter(needle: &str, name: &str) -> bool {
+    needle.is_empty() || match_key(name).contains(needle)
 }
 
 #[cfg(test)]
