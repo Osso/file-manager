@@ -306,7 +306,8 @@ impl PaneModel {
         self.rebuild_filter_keeping(saved);
 
         // A new or renamed item that is not listed (hidden, or the filter leaves it out) leaves
-        // nothing selected: no other item stands in for it.
+        // nothing selected: no other item stands in for it. Columns view still puts its cursor
+        // on the first entry, as in any folder without a selection, for its preview column.
         let names = std::mem::take(&mut self.pending_select_names);
         if !names.is_empty() && self.select_names(&names).is_none() {
             self.selection.clear();
