@@ -67,6 +67,30 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     assert!(soft.symlink_metadata().is_err() && !hard.exists());
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert_eq!(in_trash(), 3);
+
+    // A redo that trashes only some items keeps an undo entry for those it moved.
+    use std::os::unix::fs::PermissionsExt;
+    let locked = work.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    let c = locked.join("c.txt");
+    std::fs::write(&c, "c").unwrap();
+    let (undo, result) = trash_with_undo(&[a.clone(), c.clone()]);
+    result.unwrap();
+    history.push(undo.unwrap());
+    history.undo().unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // Root can move out of a read-only folder; the case does not exist then.
+    let blocked = std::fs::write(locked.join("probe"), "").is_err();
+    let redo = history.redo();
+    let undo_after = history.undo();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if blocked {
+        let err = redo.unwrap_err();
+        assert!(err.contains("Moved 1 of 2"), "{err}");
+        assert_eq!(undo_after.unwrap(), "Undid Move \"a.txt\" to Trash");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+        assert!(c.exists());
+    }
 }
 
 fn scratch_dir(name: &str) -> PathBuf {

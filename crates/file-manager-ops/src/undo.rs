@@ -111,35 +111,36 @@ impl UndoAction {
         Ok(Some(self.clone()))
     }
 
-    fn execute_redo(&self) -> Result<Self, String> {
-        match self {
-            Self::Rename { from, to } => rename_checked(from, to, "redo")?,
-            Self::BulkRename { pairs } => rename_pairs_two_phase(pairs)?,
+    /// Redoes the action. Returns the undo entry for what was redone, kept even when the redo
+    /// failed part way (a Trash redo that moved some of its items).
+    fn execute_redo(&self) -> (Option<Self>, Result<(), String>) {
+        let result = match self {
+            Self::Rename { from, to } => rename_checked(from, to, "redo"),
+            Self::BulkRename { pairs } => rename_pairs_two_phase(pairs),
             Self::Move { pairs } => relocate_all(
                 pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
                 "redo move",
-            )?,
+            ),
             // `relocate` recreates the folder as the first item's parent, after the checks.
             Self::GroupIntoFolder { pairs, .. } => relocate_all(
                 pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
                 "redo grouping",
-            )?,
+            ),
             // A new folder: something there since (a link to a folder too) is an error.
             Self::CreateDir { path } => std::fs::create_dir(path)
-                .map_err(|e| format!("Failed to redo folder creation: {e}"))?,
-            Self::CreateFile { path } => {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(path)
-                    .map_err(|e| format!("Failed to redo file creation: {e}"))?;
-            }
+                .map_err(|e| format!("Failed to redo folder creation: {e}")),
+            Self::CreateFile { path } => std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map(drop)
+                .map_err(|e| format!("Failed to redo file creation: {e}")),
             Self::Copy { .. } | Self::CreateLinks { .. } => {
-                return Err("Redoing an undone copy is not supported.".to_string());
+                Err("Redoing an undone copy is not supported.".to_string())
             }
             Self::Trash { paths, .. } => return redo_trash(paths),
-        }
-        Ok(self.clone())
+        };
+        (result.is_ok().then(|| self.clone()), result)
     }
 }
 
@@ -202,21 +203,15 @@ fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
     }
 }
 
-/// Moves `paths` to the Trash again. All or nothing, like the other redos: an item gone since
-/// the undo stops it before anything moves (a failure part way would leave moved items without
-/// undo).
-fn redo_trash(paths: &[PathBuf]) -> Result<UndoAction, String> {
+/// Moves `paths` to the Trash again. An item gone since the undo stops it before anything
+/// moves, like the other redos; an item that then fails to move leaves the others trashed,
+/// with their undo entry.
+fn redo_trash(paths: &[PathBuf]) -> (Option<UndoAction>, Result<(), String>) {
     if let Some(gone) = paths.iter().find(|p| p.symlink_metadata().is_err()) {
-        return Err(format!(
-            "Cannot redo: \"{}\" no longer exists.",
-            gone.display()
-        ));
+        let err = format!("Cannot redo: \"{}\" no longer exists.", gone.display());
+        return (None, Err(err));
     }
-    match trash_with_undo(paths) {
-        (Some(undo), Ok(())) => Ok(undo),
-        (_, Err(err)) => Err(err),
-        (None, Ok(())) => Err("Nothing was moved to the Trash.".to_string()),
-    }
+    trash_with_undo(paths)
 }
 
 /// Undo of a creation acts only on what was created: `path` must still be a `kind` (a link is
@@ -490,11 +485,10 @@ impl UndoHistory {
             return Err("Nothing to redo.".to_string());
         };
         let label = action.label();
-        match action.execute_redo() {
-            Ok(undo_action) => {
-                self.undo_stack.push(undo_action);
-                Ok(format!("Redid {label}"))
-            }
+        let (undo_action, result) = action.execute_redo();
+        self.undo_stack.extend(undo_action);
+        match result {
+            Ok(()) => Ok(format!("Redid {label}")),
             Err(err) => Err(format!("{err} {label} was removed from the redo list.")),
         }
     }
