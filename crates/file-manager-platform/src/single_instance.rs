@@ -89,11 +89,9 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
                 picker_mode = true;
                 picker_opts.directory = true;
             }
-            "--output-file" => {
-                set_if_given(&mut picker_opts.output_file, iter.next().map(PathBuf::from));
-            }
-            "--initial-name" => set_if_given(&mut picker_opts.initial_name, iter.next().map(text)),
-            "--title" => set_if_given(&mut picker_opts.title, iter.next().map(text)),
+            "--output-file" => picker_opts.output_file = Some(value_of(arg, &mut iter)?.into()),
+            "--initial-name" => picker_opts.initial_name = Some(text(value_of(arg, &mut iter)?)),
+            "--title" => picker_opts.title = Some(text(value_of(arg, &mut iter)?)),
             "--new-window" | "-n" => force_new_window = true,
             "--select" => select_mode = true,
             _ if arg.as_encoded_bytes().starts_with(b"-") => {
@@ -137,11 +135,13 @@ fn absolute_path(path: &Path) -> Result<PathBuf, String> {
     Ok(out)
 }
 
-/// A value flag's value; a flag given last without a value keeps any earlier value.
-fn set_if_given<T>(slot: &mut Option<T>, value: Option<T>) {
-    if value.is_some() {
-        *slot = value;
-    }
+/// The argument after the value flag `flag`; it is taken as is, even when it starts with `-`.
+fn value_of<'a>(
+    flag: &OsString,
+    rest: &mut impl Iterator<Item = &'a OsString>,
+) -> Result<&'a OsString, String> {
+    rest.next()
+        .ok_or_else(|| format!("{} needs a value", flag.to_string_lossy()))
 }
 
 /// Keeps the first non-empty path argument; later ones are reported and ignored.
@@ -504,12 +504,10 @@ mod tests {
     #[test]
     fn parses_open_select_new_window_and_picker_args() {
         assert_eq!(parse(&[]), (LaunchIntent::OpenDefault, false));
-        let (LaunchIntent::FilePicker(opts), _) =
-            parse(&args(&["--file-picker", "--title", "First", "--title"]))
-        else {
-            panic!("expected a picker intent");
-        };
-        assert_eq!(opts.title.as_deref(), Some("First"));
+        assert_eq!(
+            parse_cli_args(&args(&["--file-picker", "--title", "First", "--title"])),
+            Err("--title needs a value".to_string())
+        );
         assert_eq!(
             LaunchIntent::OpenLocation(PathBuf::from("/srv/data")).into_new_window(),
             LaunchIntent::OpenNewWindow {
