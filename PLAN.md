@@ -15,7 +15,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 6 (2026-12-11, 2d24ee7): LENGTH `ui/quicklook/{mod,payloads,pdf,video}.rs`, `ui/workspace/quicklook.rs` (13)
 - [x] Slice 7 (2026-12-11, ae8066e): LENGTH `ui/views/{grid,compact,trash}.rs`, `ui/columns.rs` (10)
 - [x] Slice 8 (2026-12-11, 0ed36b6 aa95d51): LENGTH `ui/disk_analyzer/{extensions,top_files,toolbar}.rs`, `ui/context_menu/render.rs`, `ui/modals/{favorites,mod,prompts,settings}.rs`, `ui/views/{shared,layout}.rs` (13)
-- [ ] Slice 9+: remaining LENGTH (~21): startup/keymap, workspace lifecycle/marquee/background, context_menu/entry.rs, config parse, preview syntax tables; `DiskAnalyzerState::new` and data tables stay
+- [ ] Slice 9+: remaining LENGTH (23 at aa95d51): startup/keymap, workspace lifecycle/marquee/background, context_menu/entry.rs, config parse, preview syntax tables; `DiskAnalyzerState::new` and data tables stay
 - [x] COMPLEXITY `execute_palette_command`: split by command group in slice 5 (aeb2695)
 - [ ] COMPLEXITY dispatch matches `execute_action` (44), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
 - Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
