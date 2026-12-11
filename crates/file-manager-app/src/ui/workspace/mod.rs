@@ -255,14 +255,14 @@ pub struct AppCommandBus {
 
 impl Global for AppCommandBus {}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ToastKind {
     Info,
     Success,
     Error,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct ToastBanner {
     message: SharedString,
     kind: ToastKind,
@@ -557,7 +557,9 @@ pub struct Workspace {
     thumbnails: ThumbnailCache,
     system_icons: SystemIconCache,
     system_icon_generation: u64,
-    toast: Option<ToastBanner>,
+    /// The toasts shown, bottom-right: at most one that times out, then the errors, oldest
+    /// first (see `push_toast`).
+    toasts: Vec<ToastBanner>,
     toast_seq: u64,
     type_ahead_buf: String,
     type_ahead_at: Instant,

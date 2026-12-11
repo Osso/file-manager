@@ -116,8 +116,8 @@ fn add_overlays(
     .map(|el| add_modal_overlays(el, ws, cx))
     // Bottom-right toast, above every overlay so errors raised inside a modal are seen
     // (lifted above the transfer drawer when it is visible)
-    .when_some(ws.toast.clone(), |el, toast| {
-        el.child(render_toast(toast, has_transfers, p, cx))
+    .when(!ws.toasts.is_empty(), |el| {
+        el.child(render_toasts(&ws.toasts, has_transfers, p, cx))
     })
 }
 
@@ -590,19 +590,11 @@ impl Workspace {
         } else if self.quicklook_open {
             self.close_quicklook(cx);
             self.focus_handle.focus(window, cx);
-        } else if self.shows_error_toast() {
-            self.toast = None;
-            cx.notify();
+        } else if self.dismiss_newest_error_toast(cx) {
         } else {
             return false;
         }
         true
-    }
-
-    fn shows_error_toast(&self) -> bool {
-        self.toast
-            .as_ref()
-            .is_some_and(|toast| toast.kind == ToastKind::Error)
     }
 
     /// With nothing over the pane: stops a disk scan, clears a filter, ends an address edit,
@@ -639,23 +631,38 @@ impl Workspace {
     }
 }
 
-/// Bottom-right toast banner, lifted when the transfer drawer is hidden; click dismisses it.
-fn render_toast(
-    toast: ToastBanner,
+/// The toasts, stacked bottom-right (newest error at the bottom), lifted when the transfer
+/// drawer is hidden.
+fn render_toasts(
+    toasts: &[ToastBanner],
     has_transfers: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    v_flex()
+        .absolute()
+        .right(px(16.))
+        .bottom(if has_transfers { px(16.) } else { px(34.) })
+        .items_end()
+        .gap_2()
+        .children(
+            toasts
+                .iter()
+                .map(|toast| render_toast(toast.clone(), p, cx).into_any_element())
+                .collect::<Vec<_>>(),
+        )
+}
+
+/// One toast banner; a click dismisses it.
+fn render_toast(toast: ToastBanner, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let dot_hex = match toast.kind {
         ToastKind::Info => p.status_info,
         ToastKind::Success => p.status_success,
         ToastKind::Error => p.status_error,
     };
+    let id = toast.id;
     h_flex()
-        .id("toast-banner")
-        .absolute()
-        .right(px(16.))
-        .bottom(if has_transfers { px(16.) } else { px(34.) })
+        .id(("toast-banner", id))
         // A long message (an error naming paths) wraps instead of running off the window.
         .max_w(px(560.))
         .px_3()
@@ -667,10 +674,7 @@ fn render_toast(
         .bg(solid(p.bg_elevated))
         .border_1()
         .border_color(solid(p.border))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.toast = None;
-            cx.notify();
-        }))
+        .on_click(cx.listener(move |this, _, _, cx| this.clear_toast(id, cx)))
         .child(toast_dot(dot_hex))
         .child(
             div()

@@ -108,7 +108,7 @@ impl Workspace {
             thumbnails: ThumbnailCache::default(),
             system_icons: SystemIconCache::default(),
             system_icon_generation: 0,
-            toast: None,
+            toasts: Vec::new(),
             toast_seq: 0,
             type_ahead_buf: String::new(),
             type_ahead_at: Instant::now() - Duration::from_secs(5),

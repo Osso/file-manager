@@ -8,8 +8,9 @@ impl Workspace {
         self.show_toast(message, ToastKind::Error, cx);
     }
 
-    /// Shows `message` in the bottom-right banner, replacing any toast shown. An error stays until
-    /// clicked or dismissed with Escape; any other toast clears itself after 3.2 s.
+    /// Shows `message` bottom-right. An error stays until clicked or dismissed with Escape,
+    /// under the errors still shown; any other toast replaces the one that times out and clears
+    /// itself after 3.2 s (user decision 2026-12-11).
     pub(super) fn show_toast(
         &mut self,
         message: impl Into<SharedString>,
@@ -18,11 +19,14 @@ impl Workspace {
     ) {
         self.toast_seq = self.toast_seq.wrapping_add(1);
         let id = self.toast_seq;
-        self.toast = Some(ToastBanner {
-            message: message.into(),
-            kind,
-            id,
-        });
+        push_toast(
+            &mut self.toasts,
+            ToastBanner {
+                message: message.into(),
+                kind,
+                id,
+            },
+        );
         cx.notify();
         if kind == ToastKind::Error {
             return;
@@ -34,12 +38,23 @@ impl Workspace {
         .detach();
     }
 
-    /// Clears the toast `id` (`toast_seq` when it was shown) unless another replaced it.
+    /// Clears the toast `id` (`toast_seq` when it was shown) when it is still shown.
     pub(super) fn clear_toast(&mut self, id: u64, cx: &mut Context<Self>) {
-        if self.toast.as_ref().is_some_and(|t| t.id == id) {
-            self.toast = None;
+        let before = self.toasts.len();
+        self.toasts.retain(|t| t.id != id);
+        if self.toasts.len() != before {
             cx.notify();
         }
+    }
+
+    /// Escape with nothing else open: dismisses the newest error toast. Whether there was one.
+    pub(super) fn dismiss_newest_error_toast(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(newest) = self.toasts.iter().rfind(|t| t.kind == ToastKind::Error) else {
+            return false;
+        };
+        let id = newest.id;
+        self.clear_toast(id, cx);
+        true
     }
 
     /// Writes `config.toml` and gives the settings to the other windows; a failure is shown as
@@ -100,5 +115,77 @@ impl Workspace {
             || self.bulk_rename.is_some()
             || self.command_palette.is_some()
             || !self.conflict_queue.is_empty()
+    }
+}
+
+/// Errors kept on screen at once; an older one goes when another comes.
+const MAX_ERROR_TOASTS: usize = 5;
+
+/// Adds `toast` to `toasts`: a toast that times out replaces the one shown (it stays first,
+/// above the errors); an error goes last, and the same message shown before moves there.
+fn push_toast(toasts: &mut Vec<ToastBanner>, toast: ToastBanner) {
+    if toast.kind == ToastKind::Error {
+        toasts.retain(|t| t.message != toast.message);
+        toasts.push(toast);
+        let errors = toasts.iter().filter(|t| t.kind == ToastKind::Error).count();
+        if errors > MAX_ERROR_TOASTS
+            && let Some(oldest) = toasts.iter().position(|t| t.kind == ToastKind::Error)
+        {
+            toasts.remove(oldest);
+        }
+    } else {
+        toasts.retain(|t| t.kind == ToastKind::Error);
+        toasts.insert(0, toast);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn toast(id: u64, kind: ToastKind, message: &str) -> ToastBanner {
+        ToastBanner {
+            message: message.to_string().into(),
+            kind,
+            id,
+        }
+    }
+
+    fn shown(toasts: &[ToastBanner]) -> Vec<u64> {
+        toasts.iter().map(|t| t.id).collect()
+    }
+
+    /// Errors stay under a later info toast and under each other; a new info toast replaces
+    /// the old one; a repeated error moves down instead of showing twice.
+    #[test]
+    fn errors_stay_while_info_toasts_come_and_go() {
+        let mut toasts = Vec::new();
+        push_toast(
+            &mut toasts,
+            toast(1, ToastKind::Error, "Failed creating symlink"),
+        );
+        push_toast(&mut toasts, toast(2, ToastKind::Info, "Copied 1 item"));
+        push_toast(&mut toasts, toast(3, ToastKind::Error, "Cannot paste here"));
+        assert_eq!(shown(&toasts), [2, 1, 3]);
+        push_toast(&mut toasts, toast(4, ToastKind::Success, "Extracted"));
+        assert_eq!(shown(&toasts), [4, 1, 3]);
+        push_toast(
+            &mut toasts,
+            toast(5, ToastKind::Error, "Failed creating symlink"),
+        );
+        assert_eq!(shown(&toasts), [4, 3, 5]);
+    }
+
+    /// Past MAX_ERROR_TOASTS errors the oldest goes.
+    #[test]
+    fn at_most_five_errors_show() {
+        let mut toasts = Vec::new();
+        for id in 1..=7 {
+            push_toast(
+                &mut toasts,
+                toast(id, ToastKind::Error, &format!("error {id}")),
+            );
+        }
+        assert_eq!(shown(&toasts), [3, 4, 5, 6, 7]);
     }
 }
