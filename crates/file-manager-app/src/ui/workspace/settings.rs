@@ -49,11 +49,7 @@ impl Workspace {
         pairs: &[(PathBuf, PathBuf)],
         cx: &mut Context<Self>,
     ) {
-        let mut changed = false;
-        for (old, new) in pairs {
-            changed |= self.settings.rewrite_pinned_after_move(old, new);
-        }
-        if changed {
+        if self.settings.rewrite_pinned_after_moves(pairs) {
             self.save_settings(cx);
             cx.notify();
         }

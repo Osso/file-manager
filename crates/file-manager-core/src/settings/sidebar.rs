@@ -24,16 +24,23 @@ impl AppSettings {
         self.pinned_folders.len() != before
     }
 
-    /// Rewrites a pin at or under `old` to the matching path under `new` after the app
-    /// itself renamed or moved `old` to `new`; the pin's Favorites key follows it.
-    /// Returns `true` when any pin changed. A sibling sharing a name prefix (`/a/pin`
-    /// vs `/a/pin2`) is not under `old` and stays. Metadata only: callers save settings.
-    pub fn rewrite_pinned_after_move(&mut self, old: &Path, new: &Path) -> bool {
-        // `join("")` would add a trailing `/` to the moved folder itself.
+    /// Rewrites each pin at or under an `old` of `moves` to the matching path under its
+    /// `new`, after the app itself renamed or moved those `(old, new)` pairs; the pin's
+    /// Favorites key follows it. Each pin is rewritten once against all pairs (the deepest
+    /// `old` above it wins), so chained renames (`x`→`xx`, `xx`→`xxxx`) or a swap move each
+    /// pin with its own folder. Returns `true` when any pin changed. A sibling sharing a
+    /// name prefix (`/a/pin` vs `/a/pin2`) is not under `old` and stays. Metadata only:
+    /// callers save settings.
+    pub fn rewrite_pinned_after_moves(&mut self, moves: &[(PathBuf, PathBuf)]) -> bool {
         let moved = |path: &Path| {
+            let (old, new) = moves
+                .iter()
+                .filter(|(old, _)| path.starts_with(old))
+                .max_by_key(|(old, _)| old.components().count())?;
             let rest = path.strip_prefix(old).ok()?;
+            // `join("")` would add a trailing `/` to the moved folder itself.
             Some(if rest.as_os_str().is_empty() {
-                new.to_path_buf()
+                new.clone()
             } else {
                 new.join(rest)
             })
@@ -487,7 +494,7 @@ mod tests {
         let key = s.favorite_key(Path::new("/a/pin")).unwrap();
 
         // Renaming the ancestor rewrites the pin itself and its descendant, key included.
-        assert!(s.rewrite_pinned_after_move(Path::new("/a/pin"), Path::new("/b/renamed")));
+        assert!(s.rewrite_pinned_after_moves(&[("/a/pin".into(), "/b/renamed".into())]));
         assert_eq!(
             s.pinned_folders,
             vec![PathBuf::from("/b/renamed"), PathBuf::from("/b/renamed/sub")]
@@ -497,7 +504,7 @@ mod tests {
         assert_eq!(s.pinned_folders[0].as_os_str(), "/b/renamed");
 
         // Nothing pinned at the old path any more.
-        assert!(!s.rewrite_pinned_after_move(Path::new("/a/pin"), Path::new("/b/renamed")));
+        assert!(!s.rewrite_pinned_after_moves(&[("/a/pin".into(), "/b/renamed".into())]));
     }
 
     #[test]
@@ -507,7 +514,7 @@ mod tests {
         s.pin_folder(PathBuf::from("/a/pin2"));
         s.pin_folder(PathBuf::from("/a/pin2/sub"));
 
-        assert!(s.rewrite_pinned_after_move(Path::new("/a/pin"), Path::new("/a/moved")));
+        assert!(s.rewrite_pinned_after_moves(&[("/a/pin".into(), "/a/moved".into())]));
         assert_eq!(
             s.pinned_folders,
             vec![
@@ -532,13 +539,44 @@ mod tests {
         assert!(!s.remove_pinned_at_or_under(Path::new("/a/pin")));
     }
 
+    /// Chained renames (Bulk Rename `x` → `xx` over folders `x` and `xx`) and a swap move
+    /// each pin with its own folder, once, not along the chain.
+    #[test]
+    fn pins_follow_chained_and_swapped_renames_once() {
+        let mut s = AppSettings::default();
+        s.pin_folder(PathBuf::from("/d/x"));
+        s.pin_folder(PathBuf::from("/d/xx"));
+        let (key_x, key_xx) = (
+            s.favorite_key(Path::new("/d/x")).unwrap(),
+            s.favorite_key(Path::new("/d/xx")).unwrap(),
+        );
+        assert!(s.rewrite_pinned_after_moves(&[
+            ("/d/x".into(), "/d/xx".into()),
+            ("/d/xx".into(), "/d/xxxx".into()),
+        ]));
+        assert_eq!(
+            s.pinned_folders,
+            [PathBuf::from("/d/xx"), PathBuf::from("/d/xxxx")]
+        );
+        assert_eq!(s.favorite_for_key(key_x), Some(Path::new("/d/xx")));
+        assert_eq!(s.favorite_for_key(key_xx), Some(Path::new("/d/xxxx")));
+
+        let mut s = AppSettings::default();
+        s.pin_folder(PathBuf::from("/d/a"));
+        assert!(s.rewrite_pinned_after_moves(&[
+            ("/d/a".into(), "/d/b".into()),
+            ("/d/b".into(), "/d/a".into()),
+        ]));
+        assert_eq!(s.pinned_folders, [PathBuf::from("/d/b")]);
+    }
+
     #[test]
     fn rewriting_unpinned_path_changes_nothing() {
         let mut s = AppSettings::default();
         s.pin_folder(PathBuf::from("/a/pin"));
         let before = s.clone();
 
-        assert!(!s.rewrite_pinned_after_move(Path::new("/elsewhere"), Path::new("/moved")));
+        assert!(!s.rewrite_pinned_after_moves(&[("/elsewhere".into(), "/moved".into())]));
         assert!(!s.remove_pinned_at_or_under(Path::new("/elsewhere")));
         assert_eq!(s, before);
     }
