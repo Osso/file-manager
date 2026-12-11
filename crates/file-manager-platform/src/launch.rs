@@ -32,25 +32,42 @@ pub fn open_item(
 }
 
 /// Starts `cmd` without waiting for it. stdio set by the caller is overridden: stdin and
-/// stdout go to null and stderr is piped, drained by a reader thread that keeps only its
-/// last non-empty line (a few KiB at most), so a failed exit can be named. `on_failure`
+/// stdout go to null and stderr goes to a small helper process (see
+/// [`spawn_stderr_helper`]), whose stdout a reader thread drains, keeping only its last
+/// non-empty line (a few KiB at most), so a failed exit can be named. `on_failure`
 /// receives the exit status and that line; it is never called for a program still running
-/// or one that exits 0. Another thread waits for the child, so launched children do not
-/// stay behind as zombies.
+/// or one that exits 0. Another thread waits for the child and for the helper, so neither
+/// stays behind as a zombie.
 pub(crate) fn spawn_reaped(
     cmd: &mut Command,
     on_failure: impl FnOnce(ExitStatus, Option<String>) + Send + 'static,
 ) -> std::io::Result<()> {
     let program = cmd.get_program().to_string_lossy().into_owned();
-    let mut child = cmd
+    let mut helper = spawn_stderr_helper()?;
+    let helper_stdin = helper
+        .stdin
+        .take()
+        .expect("the helper's stdin was just piped");
+    let child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stderr = spawn_stderr_reader(child.stderr.take().expect("stderr was just piped"));
+        .stderr(Stdio::from(helper_stdin))
+        .spawn();
+    let child = match child {
+        Ok(child) => child,
+        Err(err) => {
+            stop_and_reap_stderr_helper(helper);
+            return Err(err);
+        }
+    };
+    let helper_stdout = helper
+        .stdout
+        .take()
+        .expect("the helper's stdout was just piped");
+    let stderr = spawn_stderr_reader(helper_stdout);
     let reaper = std::thread::Builder::new()
         .name("file-manager-reap".to_string())
-        .spawn(move || reap_and_report(child, stderr, program, on_failure));
+        .spawn(move || reap_and_report(child, helper, stderr, program, on_failure));
     // The program is running either way, so this is no launch failure: without a reaper it
     // only stays a zombie after it exits.
     if let Err(err) = reaper {
@@ -59,16 +76,68 @@ pub(crate) fn spawn_reaped(
     Ok(())
 }
 
+/// The helper that reads a launched program's stderr: `tail -c 4096` forwards only the
+/// last `STDERR_LINE_CAP` bytes, and only once its input reaches end-of-file. That timing
+/// is the point: when the file manager quits, the read end of the helper's stdout pipe
+/// closes, but the helper is still draining its stdin, so the program's next stderr write
+/// succeeds instead of raising SIGPIPE. A streaming forwarder (`tee`, `cat`) would write
+/// to its dead stdout on the program's next line and die then, closing the program's
+/// stderr early. The helper exits when the program (and any descendant still holding
+/// stderr) closes it, so a failure after the file manager is gone leaves no reader
+/// behind. `tail` is coreutils, present on every Linux desktop this app targets.
+fn spawn_stderr_helper() -> std::io::Result<Child> {
+    Command::new("tail")
+        .args(["-c", &STDERR_LINE_CAP.to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+/// Stops a stderr helper whose program never started (its stdin may never reach
+/// end-of-file, so waiting for it could hang), then reaps it.
+fn stop_and_reap_stderr_helper(mut helper: Child) {
+    if let Err(err) = helper.kill() {
+        eprintln!(
+            "file-manager: cannot stop the stderr helper ({}): {err}",
+            helper.id()
+        );
+    }
+    reap_stderr_helper(helper);
+}
+
+/// Waits for the stderr helper, naming it if the wait itself fails. The helper ends at
+/// end-of-file on its stdin; an error here is this process's problem to report.
+fn reap_stderr_helper(mut helper: Child) {
+    if let Err(err) = helper.wait() {
+        eprintln!(
+            "file-manager: failed to wait for the stderr helper ({}): {err}",
+            helper.id()
+        );
+    }
+}
+
 /// Waits for `child`; a non-zero exit (or a signal) is reported with the last stderr line
 /// the reader kept. A descendant that inherited the child's stderr can keep the pipe open
 /// long after the child exits, so the wait for the reader to finish is bounded: the exit
-/// is still reported, with the last line seen so far.
+/// is still reported, with the last line seen so far. The helper is waited for on a
+/// separate thread, so reaping it never delays the report.
 fn reap_and_report(
     mut child: Child,
+    helper: Child,
     stderr: StderrCapture,
     program: String,
     on_failure: impl FnOnce(ExitStatus, Option<String>) + Send + 'static,
 ) {
+    let helper_id = helper.id();
+    if let Err(err) = std::thread::Builder::new()
+        .name("file-manager-stderr.helper".to_string())
+        .spawn(move || reap_stderr_helper(helper))
+    {
+        eprintln!(
+            "file-manager: cannot start a thread to reap the stderr helper ({helper_id}): {err}"
+        );
+    }
     match child.wait() {
         Ok(status) if !status.success() => {
             // Wait briefly for the reader to see the pipe close, so the last line is in
@@ -706,6 +775,66 @@ mod tests {
             .expect("a chatty failing editor must be reported");
         assert_eq!(msg, "\"sh\" exited with code 3. boom", "{msg}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// When the reader of a launched program's stderr is gone (this process exits),
+    /// the program must not die from SIGPIPE on its next stderr write: the helper
+    /// keeps draining until the program closes stderr. The child role launches
+    /// `app_after_reader_gone` through `spawn_reaped` and returns at once; the app
+    /// writes to stderr, waits, writes again, then leaves its marker file. A wrong
+    /// test name runs nothing and still exits 0 in the child, so the parent checks
+    /// for the child's own `1 passed` line.
+    #[test]
+    fn a_launched_program_survives_the_reader_of_its_stderr_going_away() {
+        const CHILD_ENV: &str = "FM_LAUNCH_SURVIVES_READER_CHILD";
+        const MARKER_ENV: &str = "FM_LAUNCH_SURVIVES_READER_MARKER";
+        const TEST_PATH: &str =
+            "launch::tests::a_launched_program_survives_the_reader_of_its_stderr_going_away";
+        if std::env::var_os(CHILD_ENV).is_some() {
+            // The app: stderr write, a pause for the reader to go away, another
+            // stderr write, then the marker. SIGPIPE would end it before the marker.
+            // The marker's parent dir holding `ready` tells the parent this process
+            // has launched the app (and holds the path to the marker).
+            let marker = PathBuf::from(std::env::var(MARKER_ENV).unwrap());
+            let script = format!(
+                "echo first >&2; sleep 2; echo second >&2; printf survived > \"{}\"",
+                marker.display()
+            );
+            spawn_reaped(Command::new("sh").args(["-c", &script]), |_, _| {}).unwrap();
+            let ready = marker.parent().unwrap().join("ready");
+            std::fs::write(&ready, b"ready").unwrap();
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("fm-stderr-survive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let marker = dir.join("survived");
+        let ready = dir.join("ready");
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST_PATH, "--nocapture"])
+            .env(CHILD_ENV, "1")
+            .env(MARKER_ENV, &marker)
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "the child role must run this one test: {log}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // The child exiting is the reader going away. The app writes to stderr
+        // again after that and must still reach its marker file.
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !marker.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let survived = marker.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            survived,
+            "the launched program died before writing its marker after the reader of its stderr went away (ready: {})",
+            ready.exists()
+        );
     }
 
     #[test]
