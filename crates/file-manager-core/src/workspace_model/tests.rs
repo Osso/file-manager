@@ -685,3 +685,37 @@ fn groups_entries_by_type_and_date_modified_preserving_order() {
             .all(|row| matches!(row, DetailsDisplayRow::Entry(_)))
     );
 }
+
+/// A click on the old folder's rows while the new one loads (they stay drawn) does not
+/// select the new folder's item at that row once it is listed.
+#[test]
+fn a_click_during_a_folder_load_does_not_select_in_the_new_folder() {
+    let files = |dir: &str, names: &[&str]| -> Vec<FileEntry> {
+        names
+            .iter()
+            .map(|name| FileEntry {
+                name: (*name).into(),
+                extension: String::new(),
+                location: Location::local(format!("{dir}/{name}")),
+                size: None,
+                modified_secs: 0,
+                created_secs: 0,
+                flags: crate::entry::EntryFlags::IS_DIR,
+                kind: FileKind::Folder,
+                type_label: "Folder".into(),
+            })
+            .collect()
+    };
+    let mut pane = PaneModel::new(Location::local("/old"), ViewMode::Details, false);
+    pane.set_presorted_entries(files("/old", &["o1", "o2", "o3"]));
+    assert!(pane.navigate_to(Location::local("/new")));
+    pane.selection.select_only(1);
+
+    pane.set_presorted_entries(files("/new", &["n1", "n2", "n3"]));
+
+    assert!(pane.selection.is_empty(), "{:?}", pane.selection.selected);
+    // A refresh of a listed folder still keeps its selection.
+    pane.selection.select_only(2);
+    pane.set_presorted_entries(files("/new", &["n1", "n2", "n3"]));
+    assert_eq!(pane.primary_selected_entry().unwrap().name, "n3");
+}
