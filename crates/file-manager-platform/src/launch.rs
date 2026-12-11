@@ -32,25 +32,42 @@ pub fn open_item(
 }
 
 /// Starts `cmd` without waiting for it. stdio set by the caller is overridden: stdin and
-/// stdout go to null and stderr is piped, drained by a reader thread that keeps only its
-/// last non-empty line (a few KiB at most), so a failed exit can be named. `on_failure`
+/// stdout go to null and stderr goes to a small helper process (see
+/// [`spawn_stderr_helper`]), whose stdout a reader thread drains, keeping only its last
+/// non-empty line (a few KiB at most), so a failed exit can be named. `on_failure`
 /// receives the exit status and that line; it is never called for a program still running
-/// or one that exits 0. Another thread waits for the child, so launched children do not
-/// stay behind as zombies.
+/// or one that exits 0. Another thread waits for the child and for the helper, so neither
+/// stays behind as a zombie.
 pub(crate) fn spawn_reaped(
     cmd: &mut Command,
     on_failure: impl FnOnce(ExitStatus, Option<String>) + Send + 'static,
 ) -> std::io::Result<()> {
     let program = cmd.get_program().to_string_lossy().into_owned();
-    let mut child = cmd
+    let mut helper = spawn_stderr_helper()?;
+    let helper_stdin = helper
+        .stdin
+        .take()
+        .expect("the helper's stdin was just piped");
+    let child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stderr = spawn_stderr_reader(child.stderr.take().expect("stderr was just piped"));
+        .stderr(Stdio::from(helper_stdin))
+        .spawn();
+    let child = match child {
+        Ok(child) => child,
+        Err(err) => {
+            stop_and_reap_stderr_helper(helper);
+            return Err(err);
+        }
+    };
+    let helper_stdout = helper
+        .stdout
+        .take()
+        .expect("the helper's stdout was just piped");
+    let stderr = spawn_stderr_reader(helper_stdout);
     let reaper = std::thread::Builder::new()
         .name("file-manager-reap".to_string())
-        .spawn(move || reap_and_report(child, stderr, program, on_failure));
+        .spawn(move || reap_and_report(child, helper, stderr, program, on_failure));
     // The program is running either way, so this is no launch failure: without a reaper it
     // only stays a zombie after it exits.
     if let Err(err) = reaper {
@@ -59,16 +76,68 @@ pub(crate) fn spawn_reaped(
     Ok(())
 }
 
+/// The helper that reads a launched program's stderr: `tail -c 4096` forwards only the
+/// last `STDERR_LINE_CAP` bytes, and only once its input reaches end-of-file. That timing
+/// is the point: when the file manager quits, the read end of the helper's stdout pipe
+/// closes, but the helper is still draining its stdin, so the program's next stderr write
+/// succeeds instead of raising SIGPIPE. A streaming forwarder (`tee`, `cat`) would write
+/// to its dead stdout on the program's next line and die then, closing the program's
+/// stderr early. The helper exits when the program (and any descendant still holding
+/// stderr) closes it, so a failure after the file manager is gone leaves no reader
+/// behind. `tail` is coreutils, present on every Linux desktop this app targets.
+fn spawn_stderr_helper() -> std::io::Result<Child> {
+    Command::new("tail")
+        .args(["-c", &STDERR_LINE_CAP.to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+/// Stops a stderr helper whose program never started (its stdin may never reach
+/// end-of-file, so waiting for it could hang), then reaps it.
+fn stop_and_reap_stderr_helper(mut helper: Child) {
+    if let Err(err) = helper.kill() {
+        eprintln!(
+            "file-manager: cannot stop the stderr helper ({}): {err}",
+            helper.id()
+        );
+    }
+    reap_stderr_helper(helper);
+}
+
+/// Waits for the stderr helper, naming it if the wait itself fails. The helper ends at
+/// end-of-file on its stdin; an error here is this process's problem to report.
+fn reap_stderr_helper(mut helper: Child) {
+    if let Err(err) = helper.wait() {
+        eprintln!(
+            "file-manager: failed to wait for the stderr helper ({}): {err}",
+            helper.id()
+        );
+    }
+}
+
 /// Waits for `child`; a non-zero exit (or a signal) is reported with the last stderr line
 /// the reader kept. A descendant that inherited the child's stderr can keep the pipe open
 /// long after the child exits, so the wait for the reader to finish is bounded: the exit
-/// is still reported, with the last line seen so far.
+/// is still reported, with the last line seen so far. The helper is waited for on a
+/// separate thread, so reaping it never delays the report.
 fn reap_and_report(
     mut child: Child,
+    helper: Child,
     stderr: StderrCapture,
     program: String,
     on_failure: impl FnOnce(ExitStatus, Option<String>) + Send + 'static,
 ) {
+    let helper_id = helper.id();
+    if let Err(err) = std::thread::Builder::new()
+        .name("file-manager-stderr.helper".to_string())
+        .spawn(move || reap_stderr_helper(helper))
+    {
+        eprintln!(
+            "file-manager: cannot start a thread to reap the stderr helper ({helper_id}): {err}"
+        );
+    }
     match child.wait() {
         Ok(status) if !status.success() => {
             // Wait briefly for the reader to see the pipe close, so the last line is in
@@ -440,306 +509,4 @@ fn delete_permanently_local(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Instant;
-
-    #[test]
-    fn a_batch_delete_names_every_item_it_could_not_delete() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let root = std::env::temp_dir().join(format!("fm_del_batch_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let (locked1, locked2) = (root.join("locked1"), root.join("locked2"));
-        for locked in [&locked1, &locked2] {
-            std::fs::create_dir_all(locked).unwrap();
-            std::fs::write(locked.join("in.txt"), b"x").unwrap();
-            std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o500)).unwrap();
-        }
-        std::fs::write(root.join("a.txt"), b"a").unwrap();
-
-        let result = delete_permanently_batch(&[
-            locked1.join("in.txt"),
-            root.join("a.txt"),
-            locked2.join("in.txt"),
-        ]);
-        let a_left = root.join("a.txt").exists();
-        for locked in [&locked1, &locked2] {
-            std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        std::fs::remove_dir_all(&root).unwrap();
-
-        let err = result.unwrap_err();
-        assert!(
-            err.starts_with("Deleted 1 of 3 item(s). Not deleted: "),
-            "{err}"
-        );
-        assert!(
-            err.contains("locked1/in.txt") && err.contains("locked2/in.txt"),
-            "{err}"
-        );
-        assert!(!a_left);
-    }
-
-    #[test]
-    fn a_failed_xdg_open_is_reported() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let missing = std::env::temp_dir().join("file-manager-no-such-file.txt");
-        open_item(&missing, move |err| tx.send(err).unwrap()).unwrap();
-        let err = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-        assert!(err.contains("does not exist"), "{err}");
-    }
-
-    #[test]
-    fn creates_hardlink_for_file_and_rejects_folder() {
-        let dir =
-            std::env::temp_dir().join(format!("file-manager-link-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = dir.join("orig.txt");
-        let dst = dir.join("hard.txt");
-        std::fs::write(&src, b"hello-link").unwrap();
-
-        create_hardlink(&src, &dst).unwrap();
-        assert_eq!(std::fs::read(&dst).unwrap(), b"hello-link");
-        assert!(create_hardlink(&dir, &dir.join("bad")).is_err());
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn terminal_order_is_settings_then_env_then_xdg_terminal_exec() {
-        assert_eq!(
-            terminal_candidates(" foot ", "kitty"),
-            ["foot", "kitty", "xdg-terminal-exec"]
-        );
-        assert_eq!(terminal_candidates("", "  "), ["xdg-terminal-exec"]);
-    }
-
-    #[test]
-    fn command_follows_dash_e_except_for_xdg_terminal_exec() {
-        let vim = [OsString::from("vim"), OsString::from("a b.txt")];
-        assert_eq!(
-            terminal_argv("foot", &vim),
-            ["foot", "-e", "vim", "a b.txt"]
-        );
-        assert_eq!(
-            terminal_argv("/usr/bin/xdg-terminal-exec", &vim),
-            ["/usr/bin/xdg-terminal-exec", "vim", "a b.txt"]
-        );
-        assert_eq!(terminal_argv("foot", &[]), ["foot"]);
-        // A terminal command line keeps its own arguments.
-        assert_eq!(
-            terminal_argv("kitty --single-instance -o 'font_size=12'", &vim),
-            [
-                "kitty",
-                "--single-instance",
-                "-o",
-                "font_size=12",
-                "-e",
-                "vim",
-                "a b.txt"
-            ]
-        );
-    }
-
-    #[test]
-    fn an_editor_command_with_arguments_runs_with_the_file_last() {
-        let dir = std::env::temp_dir().join(format!("fm-editor-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let log = dir.join("argv");
-        // An inline `sh -c` script, not a script file: a file just written can still be open
-        // for writing in a process another test thread forks, and exec then fails (ETXTBSY).
-        let editor = format!(
-            "sh -c 'printf \"%s\\n\" \"$@\" > \"{0}.tmp\" && mv \"{0}.tmp\" \"{0}\"' fake-editor",
-            log.display()
-        );
-
-        let file = dir.join("my file.txt");
-        open_in_editor(&file, &format!("{editor} --new-window"), |_msg| {
-            panic!("a clean editor exit must not be reported")
-        })
-        .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !log.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let argv = std::fs::read_to_string(&log).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(argv, format!("--new-window\n{}\n", file.display()));
-    }
-
-    #[test]
-    fn spawns_the_configured_terminal_with_the_command_in_the_directory() {
-        let dir = std::env::temp_dir().join(format!("fm-term-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let log = dir.join("argv.txt");
-        // Inline, like the fake editor above (a script file can fail with ETXTBSY).
-        let fake_terminal = format!(
-            "sh -c '{{ pwd; printf \"%s\\n\" \"$@\"; }} > \"{0}.tmp\" && mv \"{0}.tmp\" \"{0}\"' fake-term",
-            log.display()
-        );
-
-        let command = [OsString::from("vim"), OsString::from("notes.txt")];
-        spawn_in_terminal(
-            &fake_terminal,
-            &command,
-            "vim",
-            |_msg| panic!("a clean terminal exit must not be reported"),
-            |cmd| {
-                cmd.current_dir(&dir);
-            },
-        )
-        .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !log.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let logged = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(logged, format!("{}\n-e\nvim\nnotes.txt\n", dir.display()));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// Waits for a failure report for up to `timeout`; `None` when nothing arrives.
-    fn failure_within(rx: &mpsc::Receiver<String>, timeout: Duration) -> Option<String> {
-        rx.recv_timeout(timeout).ok()
-    }
-
-    #[test]
-    fn a_failing_editor_reports_its_name_exit_code_and_last_stderr_line() {
-        let (tx, rx) = mpsc::channel();
-        let dir = std::env::temp_dir().join(format!("fm-editor-fail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("notes.txt");
-        std::fs::write(&file, b"hello").unwrap();
-
-        // `sh -c '...'`: the editor command is split by split_exec, so the program named
-        // in the report is `sh`.
-        open_in_editor(&file, "sh -c 'echo boom >&2; exit 3'", move |msg| {
-            let _ = tx.send(msg);
-        })
-        .unwrap();
-
-        let msg = failure_within(&rx, Duration::from_secs(5))
-            .expect("a non-zero editor exit must be reported");
-        assert_eq!(msg, "\"sh\" exited with code 3. boom", "{msg}");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_killed_editor_reports_the_signal() {
-        let (tx, rx) = mpsc::channel();
-        let dir = std::env::temp_dir().join(format!("fm-editor-kill-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("notes.txt");
-        std::fs::write(&file, b"hello").unwrap();
-
-        open_in_editor(&file, "sh -c 'kill -TERM $$'", move |msg| {
-            let _ = tx.send(msg);
-        })
-        .unwrap();
-
-        let msg = failure_within(&rx, Duration::from_secs(5))
-            .expect("a signalled editor exit must be reported");
-        assert_eq!(msg, "\"sh\" was killed by signal 15 (SIGTERM).", "{msg}");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_long_running_editor_blocks_nothing_and_reports_when_it_exits() {
-        let (tx, rx) = mpsc::channel();
-        let dir = std::env::temp_dir().join(format!("fm-editor-wait-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("notes.txt");
-        std::fs::write(&file, b"hello").unwrap();
-
-        let started = Instant::now();
-        open_in_editor(
-            &file,
-            "sh -c 'echo still running >&2; sleep 2; exit 7'",
-            move |msg| {
-                let _ = tx.send(msg);
-            },
-        )
-        .unwrap();
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "launching a running app must not block, took {:?}",
-            started.elapsed()
-        );
-        // Not reported while it is still running.
-        assert!(
-            failure_within(&rx, Duration::from_millis(300)).is_none(),
-            "a running editor must not report an exit"
-        );
-        let msg = failure_within(&rx, Duration::from_secs(10))
-            .expect("the editor must be reported once it exits non-zero");
-        assert_eq!(msg, "\"sh\" exited with code 7. still running", "{msg}");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_chatty_failing_editor_keeps_only_its_last_stderr_line() {
-        let (tx, rx) = mpsc::channel();
-        let dir = std::env::temp_dir().join(format!("fm-editor-chatty-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("notes.txt");
-        std::fs::write(&file, b"hello").unwrap();
-
-        // Far more stderr than a pipe holds: the app must not block on a full pipe, and
-        // only the last line is kept for the report.
-        open_in_editor(
-            &file,
-            "sh -c 'i=0; while [ $i -lt 5000 ]; do echo noisy-$i >&2; i=$((i+1)); done; echo boom >&2; exit 3'",
-            move |msg| {
-                let _ = tx.send(msg);
-            },
-        )
-        .unwrap();
-
-        let msg = failure_within(&rx, Duration::from_secs(10))
-            .expect("a chatty failing editor must be reported");
-        assert_eq!(msg, "\"sh\" exited with code 3. boom", "{msg}");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn the_stderr_drain_keeps_the_last_non_empty_line() {
-        let slot = Mutex::new(None);
-        let mut reader: &[u8] = b"first line\nsecond line\n\n\n";
-        drain_stderr(&mut reader, &slot);
-        assert_eq!(
-            slot.lock().unwrap().as_deref(),
-            Some("second line"),
-            "later blank lines must not erase the last text"
-        );
-
-        let mut reader: &[u8] = b"one\r\ntwo\r\n";
-        drain_stderr(&mut reader, &slot);
-        assert_eq!(
-            slot.lock().unwrap().as_deref(),
-            Some("two"),
-            "a trailing \\r goes"
-        );
-
-        // A final line without a newline is kept; a long line is capped.
-        let long = format!("{}\n", "x".repeat(STDERR_LINE_CAP + 100));
-        let mut reader: &[u8] = long.as_bytes();
-        drain_stderr(&mut reader, &slot);
-        let kept = slot.lock().unwrap().clone().unwrap();
-        assert_eq!(
-            kept.len(),
-            STDERR_LINE_CAP,
-            "one line is capped: {}",
-            kept.len()
-        );
-        let mut reader: &[u8] = b"no newline at end";
-        drain_stderr(&mut reader, &slot);
-        assert_eq!(slot.lock().unwrap().as_deref(), Some("no newline at end"));
-    }
-}
+mod tests;
