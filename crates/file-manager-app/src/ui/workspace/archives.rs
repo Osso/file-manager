@@ -74,6 +74,8 @@ impl Workspace {
         });
     }
 
+    /// Extracts the selected archive beside it, or, inside an archive, the selected entries
+    /// (all of them when none is selected), as the context menu does.
     pub fn extract_selected_archive_here(&mut self, cx: &mut Context<Self>) {
         let archive_opt = self.active_tab().and_then(|t| {
             let pane = &t.model.pane;
@@ -90,7 +92,9 @@ impl Workspace {
             None
         });
         if let Some(archive_path) = archive_opt {
-            self.extract_archive_beside(archive_path, Vec::new(), cx);
+            // Empty for an archive file: entries of an archive are selected only inside it.
+            let inner_paths = self.selected_archive_inner_paths(&archive_path);
+            self.extract_archive_beside(archive_path, inner_paths, cx);
         } else {
             self.show_toast(
                 "Select a .zip, .7z, .tar, or .tar.gz archive to extract.",
