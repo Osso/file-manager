@@ -169,13 +169,11 @@ pub(super) fn render_static_image(
     )
 }
 
-/// The SVG (or SVGZ) in `bytes` drawn with its longer side `max_dim` px, as a preview image.
-pub(super) fn decode_svg(
-    bytes: &[u8],
-    resources_dir: Option<&Path>,
-    max_dim: u32,
+/// A drawn SVG (see `file_manager_platform::render_svg`) as a preview image.
+pub(super) fn svg_image(
+    drawn: Result<(RawBgraImage, u32, u32), String>,
 ) -> Result<(Arc<RenderImage>, u32, u32, usize), String> {
-    let (raw, width, height) = file_manager_platform::render_svg(bytes, resources_dir, max_dim)?;
+    let (raw, width, height) = drawn?;
     let image = raw_bgra_to_render_image(raw).ok_or("Cannot draw this SVG.")?;
     Ok((image, width, height, 1))
 }

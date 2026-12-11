@@ -32,7 +32,7 @@ pub use single_instance::{
     FilePickerOptions, LaunchIntent, ServerStart, SingleInstanceGuard, is_app_instance_running,
     parse_cli_args, start_single_instance_server, try_forward_to_running_instance,
 };
-pub use svg::render_svg;
+pub use svg::{render_svg, render_svg_file};
 pub use theme_detect::system_prefers_dark_mode;
 pub use trash_bin::{
     EmptyTrashProgress, TrashEntry, empty_trash, home_trash_info_dir, list_trash_items,

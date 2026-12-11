@@ -1,7 +1,7 @@
 //! Local and archived preview loading, text and folder summaries.
 
 use super::{
-    images::{MAX_ANIMATED_DIM, decode_svg, render_static_image},
+    images::{MAX_ANIMATED_DIM, render_static_image, svg_image},
     *,
 };
 
@@ -39,10 +39,8 @@ pub fn load_preview_blocking(
         return local_image_payload(&path);
     }
     if is_svg_extension(&ext) {
-        let drawn = std::fs::read(&path)
-            .map_err(|e| format!("Cannot read file: {e}"))
-            .and_then(|bytes| decode_svg(&bytes, path.parent(), RASTER_PREVIEW_MAX_DIM));
-        return image_payload(drawn);
+        let drawn = file_manager_platform::render_svg_file(&path, RASTER_PREVIEW_MAX_DIM);
+        return image_payload(svg_image(drawn));
     }
 
     // 1b. PDF page rendering (multi-page capable in QuickLook).
@@ -186,7 +184,10 @@ pub fn load_archive_entry_preview_blocking(
     }
     if is_svg_extension(&ext) {
         return match read_archive_document(&archive_path, &inner_path) {
-            Ok(bytes) => image_payload(decode_svg(&bytes, None, RASTER_PREVIEW_MAX_DIM)),
+            Ok(bytes) => {
+                let drawn = file_manager_platform::render_svg(&bytes, None, RASTER_PREVIEW_MAX_DIM);
+                image_payload(svg_image(drawn))
+            }
             Err(payload) => payload,
         };
     }

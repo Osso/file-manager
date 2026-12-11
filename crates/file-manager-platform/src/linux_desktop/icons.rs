@@ -406,10 +406,7 @@ fn svg_thumbnail(path: &Path, max_px: u32) -> Option<RawBgraImage> {
     if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
         return None;
     }
-    let drawn = std::fs::read(path)
-        .map_err(|e| e.to_string())
-        .and_then(|bytes| crate::svg::render_svg(&bytes, path.parent(), max_px));
-    match drawn {
+    match crate::svg::render_svg_file(path, max_px) {
         Ok((img, ..)) => Some(img),
         Err(e) => {
             eprintln!("file-manager: no thumbnail for {}: {e}", path.display());

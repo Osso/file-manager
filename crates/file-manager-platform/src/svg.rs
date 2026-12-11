@@ -8,6 +8,20 @@ use crate::shell_worker::RawBgraImage;
 /// SVG files larger than this (after unpacking an SVGZ) are not drawn.
 const MAX_SVG_FILE_BYTES: usize = 32 * 1024 * 1024;
 
+/// The SVG file at `path` drawn as [`render_svg`] does; a file over the size limit is not read.
+pub fn render_svg_file(path: &Path, max_dim: u32) -> Result<(RawBgraImage, u32, u32), String> {
+    let read = || -> std::io::Result<Vec<u8>> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?
+            .take(MAX_SVG_FILE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    let bytes = read().map_err(|e| format!("Cannot read file: {e}"))?;
+    render_svg(&bytes, path.parent(), max_dim)
+}
+
 /// The SVG (or gzipped SVGZ) in `bytes` drawn with its longer side `max_dim` px, and its own
 /// size; images it links to are found from `resources_dir`.
 pub fn render_svg(
@@ -121,6 +135,17 @@ fn fontconfig_family(name: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file over the limit is refused.
+    #[test]
+    fn a_file_over_the_limit_is_refused() {
+        let path = std::env::temp_dir().join(format!("fm-big-{}.svg", std::process::id()));
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(4 * MAX_SVG_FILE_BYTES as u64).unwrap();
+        let result = render_svg_file(&path, 100).map(|_| ());
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(result, Err("SVG larger than 32 MB.".to_string()));
+    }
 
     /// Drawn at the asked size, as straight BGRA.
     #[test]
