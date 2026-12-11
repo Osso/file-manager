@@ -88,30 +88,39 @@ pub fn spawn_disk_scan<F>(
                     scan_directory_parallel(&path, one_filesystem, &cancel, started, &callback)
                 }
             };
-
-            if cancel.load(Ordering::Relaxed) {
-                callback(DiskScanEvent::Cancelled);
-                return;
-            }
-
-            match result {
-                Ok(tree) => callback(DiskScanEvent::Finished {
-                    tree: Arc::new(tree),
-                    elapsed_ms: started.elapsed().as_millis() as u64,
-                }),
-                Err(err) => {
-                    if cancel.load(Ordering::Relaxed) {
-                        callback(DiskScanEvent::Cancelled);
-                    } else {
-                        callback(DiskScanEvent::Failed(err));
-                    }
-                }
-            }
+            report_scan_end(result, &cancel, started, &*callback);
         });
     if let Err(err) = spawned {
         on_spawn_error(DiskScanEvent::Failed(format!(
             "Cannot start the disk scan: {err}"
         )));
+    }
+}
+
+/// Sends how the scan ended: `Cancelled` when `cancel` is set (checked again after a failure,
+/// which a cancel can cause), else `Finished` with the tree or `Failed`.
+fn report_scan_end<F: Fn(DiskScanEvent)>(
+    result: Result<crate::DiskTree, String>,
+    cancel: &AtomicBool,
+    started: Instant,
+    callback: &F,
+) {
+    if cancel.load(Ordering::Relaxed) {
+        callback(DiskScanEvent::Cancelled);
+        return;
+    }
+    match result {
+        Ok(tree) => callback(DiskScanEvent::Finished {
+            tree: Arc::new(tree),
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        }),
+        Err(err) => {
+            if cancel.load(Ordering::Relaxed) {
+                callback(DiskScanEvent::Cancelled);
+            } else {
+                callback(DiskScanEvent::Failed(err));
+            }
+        }
     }
 }
 

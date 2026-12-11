@@ -152,28 +152,47 @@ fn collect_directory_entries<F>(
             }
         };
 
-        let modified_ts = modified_secs(&meta);
-        let mut flags = entry_flags(&name, &meta);
-        if !meta.is_dir() {
-            files.push(file_node(name, &meta, modified_ts, flags, context));
-            continue;
-        }
-        flags |= NodeFlags::DIR;
-        context.counters.dirs.fetch_add(1, Ordering::Relaxed);
-        if flags.contains(NodeFlags::SYMLINK) {
-            files.push(TempNode::folder(name, modified_ts, flags, Vec::new()));
-        } else {
-            use std::os::unix::fs::MetadataExt;
-            subdirs.push((
-                name,
-                child_path,
-                modified_ts,
-                flags,
-                (meta.dev(), meta.ino()),
-            ));
+        match classify_entry(name, child_path, &meta, context) {
+            ListedEntry::Node(node) => files.push(node),
+            ListedEntry::Dir(dir) => subdirs.push(dir),
         }
     }
     (files, subdirs, incomplete)
+}
+
+/// A listed entry: a file or folder symlink counted as it is, or a folder still to walk.
+enum ListedEntry {
+    Node(TempNode),
+    Dir(PendingDirectory),
+}
+
+/// Counts the entry `name` at `child_path` and sorts it: a file or a symlink to a folder is a
+/// finished node, a folder is walked later.
+fn classify_entry<F>(
+    name: OsString,
+    child_path: PathBuf,
+    meta: &std::fs::Metadata,
+    context: &WalkContext<'_, F>,
+) -> ListedEntry {
+    let modified_ts = modified_secs(meta);
+    let mut flags = entry_flags(&name, meta);
+    if !meta.is_dir() {
+        return ListedEntry::Node(file_node(name, meta, modified_ts, flags, context));
+    }
+    flags |= NodeFlags::DIR;
+    context.counters.dirs.fetch_add(1, Ordering::Relaxed);
+    if flags.contains(NodeFlags::SYMLINK) {
+        ListedEntry::Node(TempNode::folder(name, modified_ts, flags, Vec::new()))
+    } else {
+        use std::os::unix::fs::MetadataExt;
+        ListedEntry::Dir((
+            name,
+            child_path,
+            modified_ts,
+            flags,
+            (meta.dev(), meta.ino()),
+        ))
+    }
 }
 
 /// The metadata of an entry, in a folder on device `dir_dev`, that the scan counts; `None`
