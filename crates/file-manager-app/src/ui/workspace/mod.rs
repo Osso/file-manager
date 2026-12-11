@@ -507,6 +507,8 @@ pub struct Workspace {
     folder_size_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     /// Stops a search tab's walk once its listing is replaced or the tab closes.
     listing_cancels: HashMap<Uuid, Arc<AtomicBool>>,
+    /// Panes with a listing on its way: true when their folder changed since it began.
+    listings_in_flight: HashMap<Uuid, bool>,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
     /// `preview_stamp` of the previewed item when its preview was loaded.

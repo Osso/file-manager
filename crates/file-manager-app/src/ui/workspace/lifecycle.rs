@@ -83,6 +83,7 @@ impl Workspace {
             folder_size_cache: HashMap::new(),
             folder_size_cancels: HashMap::new(),
             listing_cancels: HashMap::new(),
+            listings_in_flight: HashMap::new(),
             quicklook_open: false,
             preview_location: None,
             preview_stamp: (0, None),

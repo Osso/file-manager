@@ -189,6 +189,10 @@ impl Workspace {
             let retry = ArchivePasswordRetry::BrowsePane;
             self.open_archive_password_prompt(archive_path, retry, window, cx);
         }
+        // The folder changed while it was listed.
+        if self.listings_in_flight.remove(&tab_id) == Some(true) {
+            self.reload_pane_by_id(tab_id, cx);
+        }
         cx.notify();
     }
 

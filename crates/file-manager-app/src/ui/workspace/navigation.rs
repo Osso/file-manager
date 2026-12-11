@@ -162,11 +162,7 @@ impl Workspace {
         if index < self.tabs.len() {
             let removed_id = self.tabs.remove(index).model.id;
             self.deferred_panes.remove(&removed_id);
-            for cancels in [&mut self.folder_size_cancels, &mut self.listing_cancels] {
-                if let Some(cancel) = cancels.remove(&removed_id) {
-                    cancel.store(true, Ordering::Relaxed);
-                }
-            }
+            self.cancel_pane_jobs(removed_id);
             self.stop_disk_scan_without_analyzer_tab(cx);
             self.active_tab_index =
                 active_index_after_close(self.active_tab_index, index, self.tabs.len());

@@ -84,6 +84,7 @@ impl Workspace {
             return;
         }
 
+        self.listings_in_flight.insert(tab_id, false);
         let tx = self.bg_tx.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         if matches!(location, Location::Search { .. }) {
@@ -161,11 +162,23 @@ impl Workspace {
     }
 
     /// Stops the listing and folder-size jobs of the pane of `tab_id`.
-    fn cancel_pane_jobs(&mut self, tab_id: Uuid) {
+    /// Stops the pane's jobs; what they still report is dropped on arrival.
+    pub(super) fn cancel_pane_jobs(&mut self, tab_id: Uuid) {
         for jobs in [&mut self.folder_size_cancels, &mut self.listing_cancels] {
             if let Some(cancel) = jobs.remove(&tab_id) {
                 cancel.store(true, Ordering::Relaxed);
             }
+        }
+        self.listings_in_flight.remove(&tab_id);
+    }
+
+    /// Reloads the pane, or, when a listing of it is on its way, once that listing is shown. A
+    /// reload in between would drop that listing: a folder that changes more often than it is
+    /// listed would then never be shown again.
+    fn reload_when_listed(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
+        match self.listings_in_flight.get_mut(&tab_id) {
+            Some(changed) => *changed = true,
+            None => self.reload_pane_by_id(tab_id, cx),
         }
     }
 
@@ -213,7 +226,7 @@ impl Workspace {
             self.refresh_trash_items(cx);
         } else if !self.deferred_panes.contains(&tab_id) {
             // A tab not shown yet loads when it is.
-            self.reload_pane_by_id(tab_id, cx);
+            self.reload_when_listed(tab_id, cx);
             self.watch_again_if_replaced(tab_id, cx);
         }
     }
