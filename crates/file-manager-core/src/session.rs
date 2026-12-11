@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::config_toml::GroupBy;
 use crate::entry::{SortSpec, ViewMode};
 use crate::location::{Location, SearchScope};
 use crate::settings::AppSettings;
@@ -20,6 +21,9 @@ pub struct SavedPaneState {
     pub sort: SortSpec,
     #[serde(default)]
     pub show_hidden: bool,
+    /// Saved like the sort: a tab comes back grouped as it was.
+    #[serde(default)]
+    pub group_by: GroupBy,
 }
 
 /// Persisted desktop window bounds, maximized state, and owning display identifier.
@@ -403,6 +407,7 @@ mod tests {
             view_mode: ViewMode::Details,
             sort: SortSpec::default(),
             show_hidden: false,
+            group_by: GroupBy::None,
         };
         let session = AppSession {
             windows: vec![SavedWindow {
@@ -435,6 +440,7 @@ mod tests {
             view_mode: ViewMode::Details,
             sort: SortSpec::default(),
             show_hidden: false,
+            group_by: GroupBy::None,
         };
         let restored = |active_tab_index: usize| {
             let window = SavedWindow {
@@ -456,6 +462,26 @@ mod tests {
         assert_eq!(late, (with_active, 7));
     }
 
+    /// User-approved 2026-12-11: a restored tab started ungrouped whatever it showed.
+    #[test]
+    fn a_tab_keeps_its_group_by() {
+        let saved = SavedPaneState {
+            location: Location::local(std::env::temp_dir()),
+            view_mode: ViewMode::Details,
+            sort: SortSpec::default(),
+            show_hidden: false,
+            group_by: GroupBy::DateModified,
+        };
+        let json = serde_json::to_string(&saved).unwrap();
+        let restored: SavedPaneState = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.group_by, GroupBy::DateModified);
+        // A session saved before tabs kept it loads ungrouped.
+        let older = json.replace(",\"group_by\":\"date_modified\"", "");
+        assert_ne!(older, json);
+        let restored: SavedPaneState = serde_json::from_str(&older).unwrap();
+        assert_eq!(restored.group_by, GroupBy::None);
+    }
+
     #[test]
     fn columns_session_round_trip() {
         let saved = SavedPaneState {
@@ -463,6 +489,7 @@ mod tests {
             view_mode: ViewMode::Columns,
             sort: SortSpec::default(),
             show_hidden: false,
+            group_by: GroupBy::None,
         };
         let json = serde_json::to_string(&saved).unwrap();
         let restored: SavedPaneState = serde_json::from_str(&json).unwrap();
@@ -483,6 +510,7 @@ mod tests {
                     view_mode: ViewMode::Grid,
                     sort: SortSpec::default(),
                     show_hidden: true,
+                    group_by: GroupBy::None,
                 },
                 SavedPaneState {
                     location: Location::Search {
@@ -492,6 +520,7 @@ mod tests {
                     view_mode: ViewMode::Details,
                     sort: SortSpec::default(),
                     show_hidden: false,
+                    group_by: GroupBy::None,
                 },
             ],
             window: Some(WindowGeometry {
@@ -509,6 +538,7 @@ mod tests {
                 view_mode: ViewMode::Columns,
                 sort: SortSpec::default(),
                 show_hidden: false,
+                group_by: GroupBy::None,
             }],
             ..SavedWindow::default()
         };

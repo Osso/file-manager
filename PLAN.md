@@ -79,7 +79,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Favorites modal: ↑/↓/Home/End highlight, Enter opens, Delete unpins, Alt+↑/↓ reorder (user-approved 2026-12-09)
 - [x] Windows share one state (user-approved 2026-12-09): a settings save reaches every window; session.json v2 stores every open window and the next start reopens them all; closing one of several windows drops it
 - [x] Live views: Trash view follows the home Trash; Columns parent and preview columns follow their folders; QuickLook reloads a file edited on disk (a video restarts); an open archive reloads when it is replaced. Search results stay a snapshot (F5 searches again)
-- [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped)
+- [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped); superseded 2026-12-11: each tab saves it
 - [x] Ctrl+K search: Tab switches the scope (Everywhere / the folder it was opened from)
 - [x] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
 - [x] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
@@ -133,7 +133,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
 - [ ] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)
 - [ ] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11)
-- [ ] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
+- [x] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
 - [x] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
 - [x] A session saves at most 8 tabs per window (was 32), the active one always kept (user decision 2026-12-11)
 - [ ] Folder picker returns only a folder the user picked (click or keyboard), else the folder shown: no automatic Columns first-entry or Up/Back preselection (user-approved 2026-12-11)

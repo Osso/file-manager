@@ -91,6 +91,7 @@ impl Workspace {
                 view_mode: t.model.pane.view_mode,
                 sort: t.model.pane.sort,
                 show_hidden: t.model.pane.show_hidden,
+                group_by: t.model.pane.group_by,
             })
             .collect();
         let saved = SavedWindow {

@@ -107,6 +107,7 @@ impl Workspace {
             let mut model =
                 TabModel::new(saved.location.clone(), saved.view_mode, saved.show_hidden);
             model.pane.sort = saved.sort;
+            model.pane.group_by = saved.group_by;
             let ui = self.create_pane_ui(model.id, &saved.location, window, cx);
             self.tabs.push(TabUiState { model, ui });
         }
