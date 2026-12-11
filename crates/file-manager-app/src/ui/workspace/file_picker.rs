@@ -82,7 +82,7 @@ impl Workspace {
 
     /// Writes the chosen paths, one per line, as raw path bytes (the portal backend encodes
     /// them for the URI), then exits.
-    fn emit_file_picker_result(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub(super) fn emit_file_picker_result(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         use std::os::unix::ffi::OsStrExt as _;
         if let Some(path) = paths
             .iter()

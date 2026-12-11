@@ -433,8 +433,9 @@ impl Workspace {
         }
     }
 
-    /// What the file picker does with an opened file: a file picker returns the selection, a
-    /// save picker takes its name, a folder picker ignores it. `false`: no picker, or a save
+    /// What the file picker does with an opened file: a file picker returns the selection (or
+    /// the file alone when it is not selected, as a search hit), a save picker goes to its
+    /// folder and takes its name, a folder picker ignores it. `false`: no picker, or a save
     /// picker without a name field, so the file opens as usual.
     fn picker_takes_file(
         &mut self,
@@ -446,14 +447,26 @@ impl Workspace {
             return false;
         };
         if !picker.options.directory && !picker.options.save {
-            // Confirms the whole selection, so multi-select pickers return every file.
-            self.confirm_file_picker(cx);
+            if self.selected_local_paths().iter().any(|p| p == path) {
+                // Confirms the whole selection, so multi-select pickers return every file.
+                self.confirm_file_picker(cx);
+            } else {
+                self.emit_file_picker_result(vec![path.to_path_buf()], cx);
+            }
             return true;
         }
         if picker.options.save
-            && let Some(ref input) = picker.save_input
+            && let Some(input) = picker.save_input.clone()
             && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
         {
+            let shown = self
+                .active_tab()
+                .and_then(|t| t.model.pane.location.as_local_path());
+            if let Some(parent) = path.parent()
+                && shown != Some(parent)
+            {
+                self.navigate_pane(Location::local(parent), window, cx);
+            }
             input.update(cx, |s, cx| s.set_value(name, window, cx));
             cx.notify();
             return true;
