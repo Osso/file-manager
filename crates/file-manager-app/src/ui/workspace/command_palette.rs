@@ -1,7 +1,7 @@
 //! Command palette state and execution.
 
 use super::*;
-use crate::ui::command_palette::{PaletteCommand, PaletteItem, palette_row_of};
+use crate::ui::command_palette::{PaletteCommand, PaletteContext, PaletteItem, palette_row_of};
 
 impl Workspace {
     pub fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -78,8 +78,29 @@ impl Workspace {
             &self.volumes,
             &self.locked_luks_volumes,
             &places,
-            self.is_disk_analyzer_active(),
+            self.palette_context(),
         )
+    }
+
+    /// What the palette's commands could act on now.
+    fn palette_context(&self) -> PaletteContext {
+        let running = || {
+            self.transfers
+                .iter()
+                .filter(|j| !j.snapshot.status.is_terminal())
+        };
+        PaletteContext {
+            analyzer_active: self.is_disk_analyzer_active(),
+            has_selection: self
+                .active_tab()
+                .is_some_and(|t| t.model.pane.primary_selected_entry().is_some()),
+            pausable_jobs: running().any(|j| j.snapshot.kind.pausable()),
+            running_jobs: running().next().is_some(),
+            finished_jobs: self
+                .transfers
+                .iter()
+                .any(|j| j.snapshot.status.is_terminal()),
+        }
     }
 
     /// The highlighted command; `None` when the palette is closed or nothing matches.

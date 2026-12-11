@@ -245,7 +245,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Preview: the refresh stamp is (mtime seconds, size): a same-size rewrite in the same second, or a change inside a previewed folder, does not reload it (preview-fav hunt #5)
 - [ ] PDF preview: pdfinfo/pdftoppm run with no timeout or kill; a PDF that hangs them leaves the process running (preview-fav hunt #6; inferred)
 - [ ] TAR / TAR.GZ entry previews read the archive from its start for each entry; fast Up/Down queues full reads that cannot be cancelled (preview-fav hunt #7)
-- [ ] Palette: Quick Look, Pause/Resume/Cancel All and Clear Finished with nothing to act on close the palette with no message (palette hunt #7)
+- [x] Palette: Quick Look, Pause/Resume/Cancel All and Clear Finished are listed only when they have something to act on (palette hunt #7; user decision 2026-12-11)
 - [x] Toasts stack: errors stay listed until clicked or Escape (newest first), at most 5; a toast that times out shows above them and replaces the previous one (quicklook hunt #2; user decision 2026-12-11)
 - [x] Ctrl+A moves the cursor: the preview and Quick Look follow it (quicklook hunt #1)
 - [x] Quick Look: a held K or M acts once (quicklook hunt #5)

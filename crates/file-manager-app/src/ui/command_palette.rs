@@ -107,18 +107,38 @@ pub enum DiskCommand {
     ClearFilters,
 }
 
+/// What the commands that act on something have to act on, now.
+#[derive(Clone, Copy, Default)]
+pub struct PaletteContext {
+    /// The disk analyzer is the active pane.
+    pub analyzer_active: bool,
+    /// The active pane has a selected item.
+    pub has_selection: bool,
+    /// A transfer that can be paused or resumed is running.
+    pub pausable_jobs: bool,
+    /// A transfer has not ended.
+    pub running_jobs: bool,
+    /// A transfer has ended and is still in the drawer.
+    pub finished_jobs: bool,
+}
+
 impl PaletteCommand {
-    /// Sorting, the treemap and the filters of the analyzer shown in the active pane.
-    fn changes_analyzer_view(&self) -> bool {
-        matches!(
-            self,
+    /// Whether this command does something in `ctx`: one with nothing to act on is not listed
+    /// (user decisions 2026-12-11).
+    fn applies(&self, ctx: PaletteContext) -> bool {
+        match self {
             Self::Disk(
                 DiskCommand::Sort(_)
-                    | DiskCommand::ToggleTreemap
-                    | DiskCommand::ToggleDeniedOnly
-                    | DiskCommand::ClearFilters
-            )
-        )
+                | DiskCommand::ToggleTreemap
+                | DiskCommand::ToggleDeniedOnly
+                | DiskCommand::ClearFilters,
+            ) => ctx.analyzer_active,
+            Self::Selection(SelectionCommand::QuickLook) => ctx.has_selection,
+            Self::Transfers(TransferCommand::PauseResume) => ctx.pausable_jobs,
+            Self::Transfers(TransferCommand::CancelAll) => ctx.running_jobs,
+            Self::Transfers(TransferCommand::ClearFinished) => ctx.finished_jobs,
+            _ => true,
+        }
     }
 }
 
@@ -171,19 +191,17 @@ pub fn palette_row_of(items: &[PaletteItem], command: Option<&PaletteCommand>) -
 }
 
 /// The entries matching every word of `query`; `places` are the sidebar rows (name,
-/// location), each listed as "Go to …". The commands that change the analyzer's view are
-/// listed only when it is the active pane (`analyzer_active`): elsewhere they change nothing
-/// visible.
+/// location), each listed as "Go to …". A command with nothing to act on in `ctx` is left out.
 pub fn filtered_palette_items(
     query: &str,
     volumes: &[VolumeInfo],
     locked_drives: &[LockedLuksVolume],
     places: &[(String, Location)],
-    analyzer_active: bool,
+    ctx: PaletteContext,
 ) -> Vec<PaletteItem> {
     let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut all = all_palette_items(volumes, locked_drives);
-    all.retain(|item| analyzer_active || !item.cmd.changes_analyzer_view());
+    all.retain(|item| item.cmd.applies(ctx));
     all.extend(places.iter().map(|(name, target)| PaletteItem {
         category: "Sidebar",
         title: format!("Go to {name}").into(),
@@ -562,166 +580,4 @@ fn render_shortcut_chip(shortcut: &'static str, p: Palette) -> impl IntoElement 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// User-approved 2026-12-11: the analyzer's view commands changed hidden state when
-    /// another pane was active.
-    #[test]
-    fn analyzer_view_commands_are_listed_only_in_the_analyzer() {
-        let titles = |active| -> Vec<String> {
-            filtered_palette_items("disk analyzer:", &[], &[], &[], active)
-                .into_iter()
-                .map(|item| item.title.to_string())
-                .collect()
-        };
-        assert!(titles(false).is_empty(), "{:?}", titles(false));
-        assert!(titles(true).contains(&"Disk Analyzer: Show / Hide Treemap".to_string()));
-        assert_eq!(titles(true).len(), 9);
-        let open = filtered_palette_items("open disk space analyzer", &[], &[], &[], false);
-        assert_eq!(open.len(), 1, "opening it stays listed everywhere");
-    }
-
-    /// Unmount and Eject are listed only for drives they can act on: not for a network
-    /// mount such as sshfs, which udisksctl cannot unmount.
-    #[test]
-    fn unmount_is_listed_only_for_drives_it_can_unmount() {
-        let drive = |root: &str, can_unmount| VolumeInfo {
-            root_path: root.into(),
-            short_name: root.into(),
-            label: String::new(),
-            file_system: "EXT4".into(),
-            kind: file_manager_core::DriveKind::Fixed,
-            total_bytes: 0,
-            free_bytes: 0,
-            can_unmount,
-        };
-        let volumes = [drive("/mnt/usb", true), drive("/mnt/remote", false)];
-        let titles: Vec<String> = filtered_palette_items("drive:", &volumes, &[], &[], false)
-            .into_iter()
-            .map(|i| i.title.to_string())
-            .collect();
-        assert_eq!(
-            titles,
-            [
-                "Unmount Drive: Local Disk (/mnt/usb)",
-                "Eject Drive: Local Disk (/mnt/usb)"
-            ]
-        );
-    }
-
-    #[test]
-    fn every_disk_analyzer_target_has_an_entry() {
-        let data = VolumeInfo {
-            root_path: "/mnt/data".into(),
-            short_name: "/mnt/data".into(),
-            label: "Data".into(),
-            file_system: "EXT4".into(),
-            kind: file_manager_core::DriveKind::Fixed,
-            total_bytes: 0,
-            free_bytes: 0,
-            can_unmount: true,
-        };
-        let found: Vec<_> = filtered_palette_items(
-            "analyze space:",
-            std::slice::from_ref(&data),
-            &[],
-            &[],
-            false,
-        )
-        .into_iter()
-        .map(|i| (i.title.to_string(), i.cmd))
-        .collect();
-        assert_eq!(
-            found,
-            vec![
-                (
-                    "Analyze Space: All Drives".to_string(),
-                    PaletteCommand::Disk(DiskCommand::AnalyzeTarget(
-                        DiskScanTarget::AllFixedDrives
-                    ))
-                ),
-                (
-                    "Analyze Space: Choose Folder...".to_string(),
-                    PaletteCommand::Disk(DiskCommand::AnalyzeChosenFolder)
-                ),
-                (
-                    "Analyze Space: Data (/mnt/data)".to_string(),
-                    PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(data)))
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn each_locked_drive_gets_an_unlock_entry_found_by_its_label() {
-        let vault = LockedLuksVolume {
-            device: "/dev/sdb1".into(),
-            name: "sdb1".into(),
-            label: "Vault".into(),
-            size_bytes: 500_000_000,
-        };
-        let items = filtered_palette_items(
-            "unlock vault",
-            &[],
-            std::slice::from_ref(&vault),
-            &[],
-            false,
-        );
-        let found: Vec<_> = items
-            .iter()
-            .map(|i| (i.title.to_string(), i.cmd.clone()))
-            .collect();
-        assert_eq!(
-            found,
-            vec![(
-                "Unlock Encrypted Drive: Vault (sdb1)".to_string(),
-                PaletteCommand::UnlockLuks(vault)
-            )]
-        );
-        assert!(filtered_palette_items("unlock", &[], &[], &[], false).is_empty());
-    }
-
-    /// A copy changes a drive's free space and relists the drives: the highlighted "Analyze
-    /// Space" row of that drive stays highlighted instead of the first row.
-    #[test]
-    fn a_drive_row_stays_highlighted_when_its_free_space_changes() {
-        let drive = |free_bytes| VolumeInfo {
-            root_path: "/mnt/data".into(),
-            short_name: "/mnt/data".into(),
-            label: "Data".into(),
-            file_system: "EXT4".into(),
-            kind: file_manager_core::DriveKind::Fixed,
-            total_bytes: 1000,
-            free_bytes,
-            can_unmount: true,
-        };
-        let highlighted = PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(
-            drive(500),
-        )));
-        let relisted = filtered_palette_items("analyze space:", &[drive(400)], &[], &[], false);
-        assert_eq!(
-            relisted[2].title.as_ref(),
-            "Analyze Space: Data (/mnt/data)"
-        );
-        assert_eq!(palette_row_of(&relisted, Some(&highlighted)), 2);
-        let all_drives = PaletteCommand::Disk(DiskCommand::AnalyzeChosenFolder);
-        assert_eq!(palette_row_of(&relisted, Some(&all_drives)), 1);
-        assert_eq!(
-            palette_row_of(&[], Some(&highlighted)),
-            0,
-            "gone: the first row"
-        );
-    }
-
-    /// Matching folds every letter's case, so a lowercase query finds an accented capital.
-    #[test]
-    fn a_query_matches_non_ascii_letters_in_any_case() {
-        let places = [("Über".to_string(), Location::local("/data/Über"))];
-        let titles: Vec<String> = filtered_palette_items("go to über", &[], &[], &places, false)
-            .into_iter()
-            .map(|i| i.title.to_string())
-            .collect();
-        assert_eq!(titles, ["Go to Über"]);
-    }
-}
+mod tests;
