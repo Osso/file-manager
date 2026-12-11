@@ -30,7 +30,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 ## Approved changes (user decisions, 2026-12-09)
 
 - [x] Copy Path copies plain paths, one per line (d486c3e)
-- [x] Drag onto a folder: copy when the target is on another filesystem (st_dev), move otherwise
+- [x] Drag onto a folder: copy when the target is on another filesystem (st_dev), move otherwise — superseded 2026-12-11 by "always moves; Ctrl at drop copies" (branch drag-move-copy)
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
@@ -125,7 +125,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
 - [x] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
 - [x] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
-- [ ] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11)
+- [x] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11, branch drag-move-copy)
 - [x] Copy with Overwrite trashes the old file first; Ctrl+Z restores it (user-approved 2026-12-11, paste hunt #1)
 - [ ] Icon theme lookup picks the closest size per theme, not an exact size anywhere in the inherited chain first (verifier batch 84, minor)
 - [ ] Folder sizes stop at mount points by path text: a folder reached through a symlinked ancestor (/home -> /var/home) does not match its mount point (verifier batch 84, inferred)
@@ -135,7 +135,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] The MIME database reloads when its files change (user decision 2026-12-11)
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
-- [ ] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)
+- [x] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)
 - [x] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11; cold `--new-window` restores the saved windows and opens one more with the launch intent, so its first save keeps them all)
 - [x] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
 - [x] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
@@ -242,7 +242,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Trash view: no PageUp/PageDown, Ctrl+Shift+arrows do not extend, Ctrl+Home/End replace the selection (keys hunt #5)
 - [x] A transfer conflict prompt discards a half-typed address (keys hunt #4)
 - [x] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) warns in the finished Transfers row instead of only stderr; job still Completed (transfer hunt #8)
-- [ ] Drag: Ctrl/Shift copy and move, same-drive move / other-drive copy default (views hunt #1); drop on sidebar places and tabs (views hunt #2)
+- [x] Drag: Ctrl copy at drop, always move otherwise (views hunt #1; Shift not bound); drop on sidebar places and tabs (views hunt #2)
 - [ ] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1)
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [x] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)

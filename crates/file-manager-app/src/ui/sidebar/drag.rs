@@ -85,7 +85,7 @@ pub(in crate::ui) fn reorder_drag<T: Clone + PartialEq + 'static>(
 /// Drop-target style in the sidebar: a tinted row with an accent line on top.
 pub(super) fn sidebar_drop_highlight(
     p: Palette,
-) -> impl Fn(gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement + 'static {
+) -> impl Fn(gpui_kit::StyleRefinement) -> gpui_kit::StyleRefinement + Copy + 'static {
     move |style| {
         style
             .bg(soft_tint(p.accent_primary, 0.16))
