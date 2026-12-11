@@ -124,15 +124,22 @@ fn render_sidebar_rows(
         })
         .collect();
     let home = ("sb-home", LucideIcon::House, "Home", Location::home());
+    let home_path = home.3.as_local_path().map(Path::to_path_buf);
     let trash = ("sb-trash", LucideIcon::Trash, "Trash", Location::Trash);
+    let p = ws.palette();
+    // Home takes drops like a pinned folder; a drop on Trash trashes, undoably.
+    let home_row = sidebar_shortcut(ws, home, current_loc, cx)
+        .when_some(home_path, |row, path| place_row(row, &path, p, cx));
+    let trash_row = sidebar_shortcut(ws, trash, current_loc, cx)
+        .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx));
     v_flex()
         .flex_1()
         .min_h_0()
         .overflow_y_scrollbar()
         .p(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
-        .child(sidebar_home_shortcut(ws, home, current_loc, cx))
-        .child(sidebar_trash_shortcut(ws, trash, current_loc, cx))
+        .child(home_row)
+        .child(trash_row)
         .children(ordered_sections)
 }
 
@@ -172,36 +179,6 @@ fn render_sidebar_section(
             Some(render_drives_section(ws, current_loc, collapsed, p, cx).into_any_element())
         }
     }
-}
-
-/// The Home row: also a drop target into the home folder, like a pinned place — a drop
-/// moves, Ctrl at the drop copies. The home folder always exists, so `place_row`
-/// always registers the target.
-fn sidebar_home_shortcut(
-    ws: &Workspace,
-    shortcut: (&'static str, LucideIcon, &'static str, Location),
-    current: &Location,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let p = ws.palette();
-    let home_path = shortcut
-        .3
-        .as_local_path()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    sidebar_shortcut(ws, shortcut, current, cx).map(|row| place_row(row, &home_path, p, cx))
-}
-
-/// The Trash row: dropping files on it moves them to the Trash, undoably.
-fn sidebar_trash_shortcut(
-    ws: &Workspace,
-    shortcut: (&'static str, LucideIcon, &'static str, Location),
-    current: &Location,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let p = ws.palette();
-    sidebar_shortcut(ws, shortcut, current, cx)
-        .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx))
 }
 
 /// A fixed top-of-sidebar entry (Home, Trash): highlighted while `target` is shown.
