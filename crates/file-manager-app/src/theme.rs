@@ -347,13 +347,20 @@ pub fn format_size(bytes: u64, unit: SizeUnit) -> String {
         val /= base;
         idx += 1;
     }
-    if val >= 100.0 {
-        format!("{val:.0} {}", suffixes[idx])
-    } else if val >= 10.0 {
-        format!("{val:.1} {}", suffixes[idx])
-    } else {
-        format!("{val:.2} {}", suffixes[idx])
+    // Three significant digits, judged after rounding: 1023.9 KiB is "1.00 MiB", not
+    // "1024 KiB", and 99.96 KB is "100 KB", not "100.0 KB".
+    if val.round() >= base && idx + 1 < suffixes.len() {
+        val /= base;
+        idx += 1;
     }
+    let decimals = if val >= 99.95 {
+        0
+    } else if val >= 9.995 {
+        1
+    } else {
+        2
+    };
+    format!("{val:.decimals$} {}", suffixes[idx])
 }
 
 /// `"1 item"`, `"1,234 items"`: a grouped count followed by the singular or plural noun.
