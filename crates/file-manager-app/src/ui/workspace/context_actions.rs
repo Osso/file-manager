@@ -224,6 +224,7 @@ impl Workspace {
         out
     }
 
+    /// Runs `script`; one with `confirm = true` asks first.
     pub fn run_custom_script_action(
         &mut self,
         script: CustomScript,
@@ -231,8 +232,41 @@ impl Workspace {
         selected_paths: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
+        if script.confirm {
+            self.active_modal = Some(ActiveModal::ConfirmScript {
+                script: Box::new(script),
+                working_dir,
+                paths: selected_paths,
+            });
+            cx.notify();
+            return;
+        }
+        self.launch_custom_script(&script, &working_dir, &selected_paths, cx);
+    }
+
+    /// Runs the script the open confirmation asks about.
+    pub fn confirm_custom_script(&mut self, cx: &mut Context<Self>) {
+        let Some(ActiveModal::ConfirmScript {
+            script,
+            working_dir,
+            paths,
+        }) = self.active_modal.take()
+        else {
+            return;
+        };
+        cx.notify();
+        self.launch_custom_script(&script, &working_dir, &paths, cx);
+    }
+
+    fn launch_custom_script(
+        &mut self,
+        script: &CustomScript,
+        working_dir: &Path,
+        selected_paths: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
         let term = self.settings.terminal_command.clone();
-        match run_custom_script(&script, &working_dir, &selected_paths, &term) {
+        match run_custom_script(script, working_dir, selected_paths, &term) {
             Ok(()) => {
                 self.show_toast(
                     format!("Launched script \"{}\"", script.name),

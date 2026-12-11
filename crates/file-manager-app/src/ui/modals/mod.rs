@@ -40,7 +40,7 @@ use favorites::render_favorites_card;
 use interface::render_interface_section;
 use prompts::{
     render_delete_confirm_card, render_open_with_card, render_replace_confirm_card,
-    render_text_prompt_card,
+    render_script_confirm_card, render_text_prompt_card,
 };
 use search::render_search_section;
 use settings::render_settings_card;
@@ -78,6 +78,9 @@ pub fn render_active_modal(
                 |name| name.to_string_lossy().into_owned(),
             );
             render_delete_confirm_card(&first, paths.len(), p, cx).into_any_element()
+        }
+        ActiveModal::ConfirmScript { script, paths, .. } => {
+            render_script_confirm_card(&script.name, paths, p, cx).into_any_element()
         }
         ActiveModal::ConfirmReplace { path } => {
             render_replace_confirm_card(path, p, cx).into_any_element()
