@@ -160,7 +160,7 @@ impl Workspace {
     ) -> bool {
         // The conflict prompt draws over every modal, so its keys come first.
         if !self.conflict_queue.is_empty() {
-            self.handle_conflict_key(ev, cx);
+            self.handle_conflict_key(ev, window, cx);
             return true;
         }
         if self.transfer_cursor().is_some() {

@@ -499,8 +499,8 @@ fn render_conflict_actions(p: Palette, cx: &mut Context<Workspace>) -> impl Into
                     ConflictResolution::Overwrite => button.primary(),
                     _ => button,
                 }
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.resolve_active_conflict(resolution, cx);
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.resolve_active_conflict(resolution, window, cx);
                 }))
             }),
         )

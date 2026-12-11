@@ -281,7 +281,12 @@ impl Workspace {
     /// prompts before they are seen. The prompt takes the focus when it appears, so keys in the
     /// first moment after are ignored: they were typed for a field (the `o` of "photo" would
     /// overwrite), as browsers delay the buttons of a security prompt.
-    pub(super) fn handle_conflict_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub(super) fn handle_conflict_key(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         const UNSEEN: std::time::Duration = std::time::Duration::from_millis(500);
         let mods = ev.keystroke.modifiers;
         if ev.is_held
@@ -299,7 +304,7 @@ impl Workspace {
             "a" => return self.toggle_conflict_apply_all(cx),
             _ => return,
         };
-        self.resolve_active_conflict(resolution, cx);
+        self.resolve_active_conflict(resolution, window, cx);
     }
 
     pub fn toggle_conflict_apply_all(&mut self, cx: &mut Context<Self>) {
@@ -310,6 +315,7 @@ impl Workspace {
     pub fn resolve_active_conflict(
         &mut self,
         resolution: ConflictResolution,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if let Some(mut prompt) = self.conflict_queue.pop_front() {
@@ -321,8 +327,21 @@ impl Workspace {
             // The next job's prompt appears now: keys meant for this one do not answer it.
             if !self.conflict_queue.is_empty() {
                 self.conflict_shown_at = Instant::now();
+            } else {
+                self.resume_address_edit(window, cx);
             }
             cx.notify();
+        }
+    }
+
+    /// An address the prompt interrupted (see `subscribe_address_input`) takes the keys back,
+    /// as typed (user-approved 2026-12-11).
+    fn resume_address_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.active_tab()
+            && tab.ui.editing_address
+        {
+            let input = tab.ui.address_input.clone();
+            input.update(cx, |s, cx| s.focus(window, cx));
         }
     }
 

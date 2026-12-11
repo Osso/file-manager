@@ -680,7 +680,8 @@ mod close_tab_tests {
 }
 
 /// Address bar of tab `tab_id`: Enter goes to the typed path, leaving the field cancels the
-/// edit, typing updates the suggestion.
+/// edit (not when a transfer conflict prompt took the focus: the field gets it back, as
+/// typed, when the prompt is answered), typing updates the suggestion.
 fn subscribe_address_input(
     input: &Entity<InputState>,
     tab_id: Uuid,
@@ -695,7 +696,7 @@ fn subscribe_address_input(
                 let raw = state.read(cx).value().to_string();
                 this.commit_address_input(tab_id, &raw, window, cx);
             }
-            InputEvent::Blur => {
+            InputEvent::Blur if this.conflict_queue.is_empty() => {
                 this.cancel_address_edit(tab_id, window, cx);
             }
             InputEvent::Change => this.on_address_typed(tab_id, cx),
