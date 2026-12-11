@@ -22,6 +22,12 @@ pub(super) fn render_subtab_action_bar(
         .child(render_selected_item_actions(ws, p, cx))
 }
 
+const SUBTABS: [(&str, &str, DiskAnalyzerTab); 3] = [
+    ("da-tab-tree", "Tree", DiskAnalyzerTab::Tree),
+    ("da-tab-files", "Top Files", DiskAnalyzerTab::TopFiles),
+    ("da-tab-exts", "Extensions", DiskAnalyzerTab::Extensions),
+];
+
 fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let da = &ws.disk_analyzer;
     let active_tab = da.active_tab;
@@ -34,23 +40,10 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
         .min_w_0()
         .items_center()
         .gap_1p5()
-        .children(
-            [
-                ("da-tab-tree", "Tree", DiskAnalyzerTab::Tree),
-                ("da-tab-files", "Top Files", DiskAnalyzerTab::TopFiles),
-                ("da-tab-exts", "Extensions", DiskAnalyzerTab::Extensions),
-            ]
-            .map(|(id, label, tab)| {
-                subtab_btn(
-                    id,
-                    label,
-                    active_tab == tab,
-                    p,
-                    cx.listener(move |this, _, _, cx| this.set_disk_analyzer_tab(tab, cx)),
-                    cx,
-                )
-            }),
-        )
+        .children(SUBTABS.map(|(id, label, tab)| {
+            let select = cx.listener(move |this, _, _, cx| this.set_disk_analyzer_tab(tab, cx));
+            subtab_btn(id, label, active_tab == tab, p, select, cx)
+        }))
         .child(toolbar_divider(p))
         .child(render_filter_input(da, filter_non_empty, p, cx))
         .when_some(da.ext_filter.clone(), |el, ext| {
@@ -141,6 +134,14 @@ fn render_filter_input(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let border = if filter_non_empty {
+        p.accent_primary
+    } else {
+        p.border_subtle
+    };
+    let input = Input::new(&da.filter_input)
+        .with_size(Size::XSmall)
+        .appearance(false);
     h_flex()
         .w(px(196.))
         .h(px(26.))
@@ -151,49 +152,41 @@ fn render_filter_input(
         .rounded(cx.theme().radius)
         .bg(solid(p.bg_surface))
         .border_1()
-        .border_color(if filter_non_empty {
-            solid(p.accent_primary)
-        } else {
-            solid(p.border_subtle)
-        })
+        .border_color(solid(border))
         .child(
             Icon::new(LucideIcon::Search)
                 .xsmall()
                 .text_color(solid(p.text_muted)),
         )
         .child(
-            full_hit_input(
-                "da-filter-input",
-                &da.filter_input,
-                Input::new(&da.filter_input)
-                    .with_size(Size::XSmall)
-                    .appearance(false),
-            )
-            .flex_1()
-            .min_w_0(),
+            full_hit_input("da-filter-input", &da.filter_input, input)
+                .flex_1()
+                .min_w_0(),
         )
         .when(filter_non_empty, |inner| {
-            inner.child(
-                div()
-                    .id("da-filter-clear")
-                    .w(px(16.))
-                    .h(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(3.))
-                    .cursor_pointer()
-                    .text_color(solid(p.text_muted))
-                    .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            this.clear_disk_filter(window, cx);
-                        }),
-                    )
-                    .child(Icon::new(LucideIcon::X).xsmall()),
-            )
+            inner.child(render_filter_clear_button(p, cx))
         })
+}
+
+fn render_filter_clear_button(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    div()
+        .id("da-filter-clear")
+        .w(px(16.))
+        .h(px(16.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .cursor_pointer()
+        .text_color(solid(p.text_muted))
+        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                this.clear_disk_filter(window, cx);
+            }),
+        )
+        .child(Icon::new(LucideIcon::X).xsmall())
 }
 
 fn render_selected_item_actions(
@@ -215,47 +208,14 @@ fn render_selected_item_actions(
         .items_center()
         .gap_1()
         .when_some(selected_path, |el, (nid, _)| {
-            el.child(
-                Button::new("da-act-reveal")
-                    .with_size(Size::XSmall)
-                    .ghost()
-                    .icon(LucideIcon::FolderOpen)
-                    .label("Open in File Manager")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.show_disk_node_in_pane(nid, window, cx);
-                    })),
-            )
-            .child(
-                Button::new("da-act-open")
-                    .with_size(Size::XSmall)
-                    .ghost()
-                    .icon(LucideIcon::ExternalLink)
-                    .tooltip("Open File / Folder")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_disk_node_item(nid, window, cx);
-                    })),
-            )
-            .child(
-                Button::new("da-act-copy")
-                    .with_size(Size::XSmall)
-                    .ghost()
-                    .icon(LucideIcon::Copy)
-                    .tooltip("Copy Full Path")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.copy_disk_node_path(nid, cx);
-                    })),
-            )
+            el.children(item_buttons(nid, cx))
         })
         .when_some(deletable, |el, nid| {
             el.child(
-                Button::new("da-act-trash")
-                    .with_size(Size::XSmall)
-                    .ghost()
-                    .icon(IconName::Delete)
-                    .tooltip("Move to Trash (Del)")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.prompt_trash_disk_node(nid, cx);
-                    })),
+                small_ghost_button("da-act-trash", IconName::Delete, "Move to Trash (Del)")
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.prompt_trash_disk_node(nid, cx)),
+                    ),
             )
             .child(render_permanent_delete_button(nid, p, cx))
         })
@@ -263,6 +223,39 @@ fn render_selected_item_actions(
             el.child(toolbar_divider(p))
                 .child(render_treemap_toggle(da.show_treemap, p, cx))
         })
+}
+
+/// Open in File Manager, open the item, copy its path.
+fn item_buttons(nid: NodeId, cx: &mut Context<Workspace>) -> [Button; 3] {
+    [
+        Button::new("da-act-reveal")
+            .with_size(Size::XSmall)
+            .ghost()
+            .icon(LucideIcon::FolderOpen)
+            .label("Open in File Manager")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.show_disk_node_in_pane(nid, window, cx);
+            })),
+        small_ghost_button(
+            "da-act-open",
+            LucideIcon::ExternalLink,
+            "Open File / Folder",
+        )
+        .on_click(
+            cx.listener(move |this, _, window, cx| this.open_disk_node_item(nid, window, cx)),
+        ),
+        small_ghost_button("da-act-copy", LucideIcon::Copy, "Copy Full Path")
+            .on_click(cx.listener(move |this, _, _, cx| this.copy_disk_node_path(nid, cx))),
+    ]
+}
+
+/// An extra-small ghost icon button with `tooltip`.
+fn small_ghost_button(id: &'static str, icon: impl Into<Icon>, tooltip: &'static str) -> Button {
+    Button::new(id)
+        .with_size(Size::XSmall)
+        .ghost()
+        .icon(icon)
+        .tooltip(tooltip)
 }
 
 fn render_permanent_delete_button(
@@ -305,6 +298,11 @@ fn render_treemap_toggle(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let (bg, text) = if show_treemap {
+        (soft_tint(p.accent_primary, 0.16), solid(p.accent_primary))
+    } else {
+        (gpui_kit::transparent_black(), solid(p.text_muted))
+    };
     h_flex()
         .id("da-toggle-treemap")
         .h(px(26.))
@@ -313,18 +311,10 @@ fn render_treemap_toggle(
         .items_center()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .bg(if show_treemap {
-            soft_tint(p.accent_primary, 0.16)
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .bg(bg)
         .text_xs()
         .font_medium()
-        .text_color(if show_treemap {
-            solid(p.accent_primary)
-        } else {
-            solid(p.text_muted)
-        })
+        .text_color(text)
         .hover(move |s| {
             if show_treemap {
                 s

@@ -196,82 +196,119 @@ fn render_treemap_header(
         .bg(solid(p.bg_surface))
         .border_b_1()
         .border_color(solid(p.border_subtle))
+        .child(render_treemap_crumbs(
+            crumbs,
+            treemap_root,
+            can_go_up,
+            has_hover_info,
+            p,
+            cx,
+        ))
+        .child(render_treemap_details(hover_info, p, cx))
+}
+
+/// The hovered block's details, else the colour key; then Hide Treemap.
+fn render_treemap_details(
+    hover_info: Option<HoverInfo>,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let has_hover_info = hover_info.is_some();
+    h_flex()
+        .when(has_hover_info, |r| r.flex_1().min_w_0().justify_end())
+        .when(!has_hover_info, |r| r.flex_shrink_0())
+        .items_center()
+        .gap_2()
+        .child(match hover_info {
+            Some(info) => render_hover_info(info, p).into_any_element(),
+            None => render_treemap_legend(p).into_any_element(),
+        })
         .child(
-            h_flex()
-                .min_w_0()
-                .when(!has_hover_info, |r| r.flex_1())
-                .when(has_hover_info, |r| r.flex_shrink_0().max_w(px(260.)))
-                .items_center()
-                .gap_1()
-                .overflow_hidden()
-                .when(can_go_up, |row| {
-                    row.child(
-                        Button::new("da-tm-up-btn")
-                            .with_size(Size::XSmall)
-                            .ghost()
-                            .icon(LucideIcon::ArrowUp)
-                            .tooltip("Zoom Out One Level")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.disk_treemap_zoom_up(cx);
-                            })),
-                    )
-                })
-                .children(crumbs.into_iter().enumerate().map(|(ix, (cid, label))| {
-                    let is_last = cid == treemap_root;
-                    h_flex()
-                        .items_center()
-                        .gap_0p5()
-                        .flex_shrink_0()
-                        .when(ix > 0, |el| {
-                            el.child(
-                                Icon::new(LucideIcon::ChevronRight)
-                                    .xsmall()
-                                    .text_color(solid(p.text_muted)),
-                            )
-                        })
-                        .child(
-                            div()
-                                .id(("da-tm-crumb", ix))
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded(cx.theme().radius)
-                                .cursor_pointer()
-                                .text_xs()
-                                .when(is_last, |d| {
-                                    d.font_semibold().text_color(solid(p.text_primary))
-                                })
-                                .when(!is_last, |d| {
-                                    d.text_color(solid(p.text_secondary)).hover(move |s| {
-                                        s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary))
-                                    })
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.set_disk_treemap_root(cid, cx);
-                                }))
-                                .child(label),
-                        )
+            Button::new("da-tm-hide-btn")
+                .with_size(Size::XSmall)
+                .ghost()
+                .icon(IconName::Close)
+                .tooltip("Hide Treemap")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_disk_treemap(cx);
                 })),
         )
+}
+
+/// Zoom out, then the path from the scan root to the treemap root; narrowed while the hover
+/// details take the rest.
+fn render_treemap_crumbs(
+    crumbs: Vec<(NodeId, SharedString)>,
+    treemap_root: NodeId,
+    can_go_up: bool,
+    has_hover_info: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    h_flex()
+        .min_w_0()
+        .when(!has_hover_info, |r| r.flex_1())
+        .when(has_hover_info, |r| r.flex_shrink_0().max_w(px(260.)))
+        .items_center()
+        .gap_1()
+        .overflow_hidden()
+        .when(can_go_up, |row| {
+            row.child(
+                Button::new("da-tm-up-btn")
+                    .with_size(Size::XSmall)
+                    .ghost()
+                    .icon(LucideIcon::ArrowUp)
+                    .tooltip("Zoom Out One Level")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.disk_treemap_zoom_up(cx);
+                    })),
+            )
+        })
+        .children(crumbs.into_iter().enumerate().map(|(ix, (cid, label))| {
+            render_treemap_crumb(ix, cid, label, cid == treemap_root, p, cx)
+        }))
+}
+
+/// Crumb `ix`, after a chevron unless first; a click zooms the treemap to it.
+fn render_treemap_crumb(
+    ix: usize,
+    cid: NodeId,
+    label: SharedString,
+    is_last: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    h_flex()
+        .items_center()
+        .gap_0p5()
+        .flex_shrink_0()
+        .when(ix > 0, |el| {
+            el.child(
+                Icon::new(LucideIcon::ChevronRight)
+                    .xsmall()
+                    .text_color(solid(p.text_muted)),
+            )
+        })
         .child(
-            h_flex()
-                .when(has_hover_info, |r| r.flex_1().min_w_0().justify_end())
-                .when(!has_hover_info, |r| r.flex_shrink_0())
-                .items_center()
-                .gap_2()
-                .child(match hover_info {
-                    Some(info) => render_hover_info(info, p).into_any_element(),
-                    None => render_treemap_legend(p).into_any_element(),
+            div()
+                .id(("da-tm-crumb", ix))
+                .px_1p5()
+                .py_0p5()
+                .rounded(cx.theme().radius)
+                .cursor_pointer()
+                .text_xs()
+                .when(is_last, |d| {
+                    d.font_semibold().text_color(solid(p.text_primary))
                 })
-                .child(
-                    Button::new("da-tm-hide-btn")
-                        .with_size(Size::XSmall)
-                        .ghost()
-                        .icon(IconName::Close)
-                        .tooltip("Hide Treemap")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_disk_treemap(cx);
-                        })),
-                ),
+                .when(!is_last, |d| {
+                    d.text_color(solid(p.text_secondary)).hover(move |s| {
+                        s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary))
+                    })
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_disk_treemap_root(cid, cx);
+                }))
+                .child(label),
         )
 }
 
@@ -283,35 +320,7 @@ fn render_hover_info((parent_prefix, item_name, size_pct): HoverInfo, p: Palette
         .justify_end()
         .items_center()
         .gap_2()
-        .child(
-            h_flex()
-                .min_w_0()
-                .flex_1()
-                .justify_end()
-                .items_center()
-                .overflow_hidden()
-                .when_some(parent_prefix, |row, prefix| {
-                    row.child(
-                        div()
-                            .min_w_0()
-                            .flex_shrink(1.0)
-                            .truncate()
-                            .text_xs()
-                            .text_color(solid(p.text_muted))
-                            .child(prefix),
-                    )
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .max_w(px(320.))
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(item_name),
-                ),
-        )
+        .child(render_hovered_path(parent_prefix, item_name, p))
         .child(
             div()
                 .flex_shrink_0()
@@ -319,6 +328,41 @@ fn render_hover_info((parent_prefix, item_name, size_pct): HoverInfo, p: Palette
                 .font_semibold()
                 .text_color(solid(p.accent_primary))
                 .child(size_pct),
+        )
+}
+
+/// The hovered item's name after its parent path, which gives way first when space is short.
+fn render_hovered_path(
+    parent_prefix: Option<SharedString>,
+    item_name: SharedString,
+    p: Palette,
+) -> impl IntoElement {
+    h_flex()
+        .min_w_0()
+        .flex_1()
+        .justify_end()
+        .items_center()
+        .overflow_hidden()
+        .when_some(parent_prefix, |row, prefix| {
+            row.child(
+                div()
+                    .min_w_0()
+                    .flex_shrink(1.0)
+                    .truncate()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child(prefix),
+            )
+        })
+        .child(
+            div()
+                .flex_shrink_0()
+                .max_w(px(320.))
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary))
+                .child(item_name),
         )
 }
 
@@ -406,24 +450,8 @@ fn shape_folder_headers(
         .iter()
         .filter_map(|hdr| {
             let node = tree.get(hdr.node_id)?;
-            // The name in bold, then the size when the header is wide enough.
-            let mut text = node.name.replace('\n', " ");
-            let mut runs = vec![TextRun {
-                len: text.len(),
-                font: bold_font.clone(),
-                color: solid(p.text_primary),
-                ..TextRun::default()
-            }];
-            if hdr.w >= FOLDER_SIZE_LABEL_MIN_WIDTH {
-                let size = format!("  {}", format_size(node.logical_size, unit));
-                runs.push(TextRun {
-                    len: size.len(),
-                    font: base_font.clone(),
-                    color: solid(p.text_muted),
-                    ..TextRun::default()
-                });
-                text.push_str(&size);
-            }
+            let fonts = (&bold_font, &base_font);
+            let (text, runs) = folder_header_text(node, hdr.w, unit, fonts, p);
             let line = text_sys.shape_line(SharedString::from(text), font_size, &runs, None);
             Some(ShapedFolderHeader {
                 x: hdr.x,
@@ -434,6 +462,34 @@ fn shape_folder_headers(
             })
         })
         .collect()
+}
+
+/// A folder header's text: the name in bold, then the size when the header is wide enough.
+fn folder_header_text(
+    node: &file_manager_disk::FileNode,
+    width: f32,
+    unit: SizeUnit,
+    (bold_font, base_font): (&gpui_kit::Font, &gpui_kit::Font),
+    p: Palette,
+) -> (String, Vec<TextRun>) {
+    let mut text = node.name.replace('\n', " ");
+    let mut runs = vec![TextRun {
+        len: text.len(),
+        font: bold_font.clone(),
+        color: solid(p.text_primary),
+        ..TextRun::default()
+    }];
+    if width >= FOLDER_SIZE_LABEL_MIN_WIDTH {
+        let size = format!("  {}", format_size(node.logical_size, unit));
+        runs.push(TextRun {
+            len: size.len(),
+            font: base_font.clone(),
+            color: solid(p.text_muted),
+            ..TextRun::default()
+        });
+        text.push_str(&size);
+    }
+    (text, runs)
 }
 
 struct TreemapPaintContext {

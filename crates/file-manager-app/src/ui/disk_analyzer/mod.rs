@@ -126,41 +126,7 @@ fn render_main_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> 
         && da.tree.is_none()
         && !da.scanning
     {
-        let err_msg: SharedString = err.clone().into();
-        return v_flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .px_6()
-            .child(
-                Icon::new(LucideIcon::TriangleAlert)
-                    .large()
-                    .text_color(solid(p.status_error)),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .text_color(solid(p.text_primary))
-                    .child("Scan failed"),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(solid(p.text_muted))
-                    .child(err_msg),
-            )
-            .child(
-                Button::new("da-retry-err")
-                    .with_size(Size::Small)
-                    .primary()
-                    .label("Retry Scan")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.rescan_disk_analyzer(cx);
-                    })),
-            )
-            .into_any_element();
+        return render_scan_failed(err, p, cx).into_any_element();
     }
 
     if da.tree.is_none() {
@@ -168,64 +134,100 @@ fn render_main_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> 
     }
 
     match da.active_tab {
-        DiskAnalyzerTab::Tree => {
-            if da.show_treemap {
-                v_resizable("da-tree-treemap-split")
-                    .with_handle_appearance(crisp_resize_handle_appearance(p))
-                    .child(
-                        resizable_panel()
-                            .size(px(360.))
-                            .size_range(px(160.)..px(1400.))
-                            .child(render_tree_table(ws, p, cx)),
-                    )
-                    .child(
-                        resizable_panel()
-                            .size_range(px(160.)..px(1200.))
-                            .child(render_treemap_pane(ws, p, cx)),
-                    )
-                    .into_any_element()
-            } else {
-                render_tree_table(ws, p, cx).into_any_element()
-            }
+        DiskAnalyzerTab::Tree if da.show_treemap => {
+            render_tree_and_treemap(ws, p, cx).into_any_element()
         }
+        DiskAnalyzerTab::Tree => render_tree_table(ws, p, cx).into_any_element(),
         DiskAnalyzerTab::TopFiles => render_top_files_view(ws, p, cx).into_any_element(),
         DiskAnalyzerTab::Extensions => render_extensions_view(ws, p, cx).into_any_element(),
     }
 }
 
-fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
-    let scanning = ws.disk_analyzer.scanning;
+/// "Scan failed", the error, and Retry Scan.
+fn render_scan_failed(err: &str, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let err_msg: SharedString = err.to_string().into();
     v_flex()
         .size_full()
         .items_center()
         .justify_center()
-        .gap_2p5()
+        .gap_2()
         .px_6()
         .child(
-            div()
-                .w(px(44.))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(cx.theme().radius_lg)
-                .bg(soft_tint(p.accent_primary, 0.12))
-                .child(
-                    Icon::new(LucideIcon::HardDrive)
-                        .large()
-                        .text_color(solid(p.accent_primary)),
-                ),
+            Icon::new(LucideIcon::TriangleAlert)
+                .large()
+                .text_color(solid(p.status_error)),
         )
         .child(
             div()
                 .text_sm()
                 .font_semibold()
                 .text_color(solid(p.text_primary))
-                .child(if scanning {
-                    "Analyzing disk usage..."
-                } else {
-                    "Analyze disk space across drives or folders"
-                }),
+                .child("Scan failed"),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_muted))
+                .child(err_msg),
+        )
+        .child(
+            Button::new("da-retry-err")
+                .with_size(Size::Small)
+                .primary()
+                .label("Retry Scan")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.rescan_disk_analyzer(cx);
+                })),
+        )
+}
+
+/// The tree table above the treemap, split by a draggable divider.
+fn render_tree_and_treemap(
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    v_resizable("da-tree-treemap-split")
+        .with_handle_appearance(crisp_resize_handle_appearance(p))
+        .child(
+            resizable_panel()
+                .size(px(360.))
+                .size_range(px(160.)..px(1400.))
+                .child(render_tree_table(ws, p, cx)),
+        )
+        .child(
+            resizable_panel()
+                .size_range(px(160.)..px(1200.))
+                .child(render_treemap_pane(ws, p, cx)),
+        )
+}
+
+fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let scanning = ws.disk_analyzer.scanning;
+    let (title, detail) = if scanning {
+        (
+            "Analyzing disk usage...",
+            "Reading folder hierarchy and computing real disk sizes.",
+        )
+    } else {
+        (
+            "Analyze disk space across drives or folders",
+            "Select a drive above, scan all fixed drives, or pick any folder to visualize storage with an interactive Treemap.",
+        )
+    };
+    v_flex()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_2p5()
+        .px_6()
+        .child(drive_badge(p, cx))
+        .child(
+            div()
+                .text_sm()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(title),
         )
         .child(
             div()
@@ -233,40 +235,54 @@ fn render_empty_state(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
                 .text_center()
                 .text_xs()
                 .text_color(solid(p.text_muted))
-                .child(if scanning {
-                    "Reading folder hierarchy and computing real disk sizes."
-                } else {
-                    "Select a drive above, scan all fixed drives, or pick any folder to visualize storage with an interactive Treemap."
-                }),
+                .child(detail),
         )
-        .when(!scanning, |el| {
-            el.child(
-                h_flex()
-                    .pt_1()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        Button::new("da-empty-all")
-                            .with_size(Size::Small)
-                            .primary()
-                            .icon(LucideIcon::Monitor)
-                            .label("Scan All Drives")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_disk_scan(DiskScanTarget::AllFixedDrives, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("da-empty-folder")
-                            .with_size(Size::Small)
-                            .outline()
-                            .icon(LucideIcon::FolderOpen)
-                            .label("Pick Folder...")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.pick_disk_analyzer_folder(cx);
-                            })),
-                    ),
-            )
-        })
+        .when(!scanning, |el| el.child(render_scan_choices(cx)))
+}
+
+/// The hard drive icon on an accent-tinted square.
+fn drive_badge(p: Palette, cx: &gpui_kit::App) -> impl IntoElement {
+    div()
+        .w(px(44.))
+        .h(px(44.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius_lg)
+        .bg(soft_tint(p.accent_primary, 0.12))
+        .child(
+            Icon::new(LucideIcon::HardDrive)
+                .large()
+                .text_color(solid(p.accent_primary)),
+        )
+}
+
+/// Scan All Drives and Pick Folder...
+fn render_scan_choices(cx: &mut Context<Workspace>) -> impl IntoElement {
+    h_flex()
+        .pt_1()
+        .gap_2()
+        .items_center()
+        .child(
+            Button::new("da-empty-all")
+                .with_size(Size::Small)
+                .primary()
+                .icon(LucideIcon::Monitor)
+                .label("Scan All Drives")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.start_disk_scan(DiskScanTarget::AllFixedDrives, cx);
+                })),
+        )
+        .child(
+            Button::new("da-empty-folder")
+                .with_size(Size::Small)
+                .outline()
+                .icon(LucideIcon::FolderOpen)
+                .label("Pick Folder...")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.pick_disk_analyzer_folder(cx);
+                })),
+        )
 }
 
 fn format_parent_prefix(parent: &str) -> String {
