@@ -76,93 +76,131 @@ fn render_top_file_rows(
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<impl IntoElement + use<>> {
-    let p = ws.palette();
-    let unit = ws.settings.size_unit;
-    let da = &ws.disk_analyzer;
-    let Some(tree) = &da.tree else {
-        return Vec::new();
-    };
-    let selected = da.selected_node;
-
+    let ws: &Workspace = ws;
     range
-        .filter_map(|ix| {
-            let node_id = *da.top_files.get(ix)?;
-            let node = tree.get(node_id)?;
-            let is_selected = selected == Some(node_id);
-            let ext = tree.ext_str(node_id);
-            let color = color_for_extension(ext);
-            let ext_badge: SharedString = if ext.is_empty() {
-                "—".into()
-            } else {
-                format!(".{ext}").into()
-            };
-            let parent_text: SharedString = tree
-                .full_path(node_id)
-                .and_then(|fp| fp.parent().map(|pr| pr.to_string_lossy().into_owned()))
-                .unwrap_or_default()
-                .into();
-            let name_ss = SharedString::new(Arc::clone(&node.name));
-            let size_ss: SharedString = format_size(node.logical_size, unit).into();
-            let alloc_ss: SharedString = format_size(node.allocated_size, unit).into();
-            let mod_ss: SharedString = format_timestamp(node.modified_ts).into();
-            let rank_ss: SharedString = format!("{}", ix + 1).into();
-
-            Some(
-                disk_node_row(
-                    ("da-file-row", ix),
-                    node_id,
-                    is_selected,
-                    Workspace::show_disk_node_in_pane,
-                    p,
-                    cx,
-                )
-                .hover(move |s| {
-                    if is_selected {
-                        s
-                    } else {
-                        s.bg(solid(p.bg_elevated))
-                    }
-                })
-                .child(cell(46., p.text_muted, rank_ss))
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w(col_width(140.))
-                        .px_1p5()
-                        .gap_2()
-                        .items_center()
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .w(px(7.))
-                                .h(px(7.))
-                                .flex_shrink_0()
-                                .rounded(px(2.))
-                                .bg(solid(color)),
-                        )
-                        .child(
-                            crate::ui::file_name_label(name_ss)
-                                .flex_shrink_0()
-                                .max_w(px(300.))
-                                .text_xs()
-                                .font_medium()
-                                .text_color(solid(p.text_primary)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(solid(p.text_muted))
-                                .child(parent_text),
-                        ),
-                )
-                .child(cell(76., p.text_secondary, ext_badge).truncate())
-                .child(num_cell(96., p.text_primary, size_ss).font_medium())
-                .child(num_cell(96., p.text_secondary, alloc_ss))
-                .child(num_cell(128., p.text_muted, mod_ss)),
-            )
-        })
+        .filter_map(|ix| render_top_file_row(ws, ix, cx))
         .collect()
+}
+
+/// Row `ix` of the largest files: rank, name with its folder, extension, sizes and date.
+/// Clicking it shows the file in the pane.
+fn render_top_file_row(
+    ws: &Workspace,
+    ix: usize,
+    cx: &mut Context<Workspace>,
+) -> Option<gpui_kit::Stateful<gpui_kit::Div>> {
+    let p = ws.palette();
+    let da = &ws.disk_analyzer;
+    let tree = da.tree.as_ref()?;
+    let node_id = *da.top_files.get(ix)?;
+    let node = tree.get(node_id)?;
+    let is_selected = da.selected_node == Some(node_id);
+    let ext = tree.ext_str(node_id);
+    let name = SharedString::new(Arc::clone(&node.name));
+    let color = color_for_extension(ext);
+    let name_cell = top_file_name_cell(name, parent_folder_text(tree, node_id), color, p);
+    let row = disk_node_row(
+        ("da-file-row", ix),
+        node_id,
+        is_selected,
+        Workspace::show_disk_node_in_pane,
+        p,
+        cx,
+    )
+    .hover(move |s| {
+        if is_selected {
+            s
+        } else {
+            s.bg(solid(p.bg_elevated))
+        }
+    })
+    .child(cell(46., p.text_muted, format!("{}", ix + 1).into()))
+    .child(name_cell)
+    .child(cell(76., p.text_secondary, extension_badge(ext)).truncate())
+    .children(top_file_total_cells(node, ws.settings.size_unit, p));
+    Some(row)
+}
+
+/// ".ext", or a dash for a file without an extension.
+fn extension_badge(ext: &str) -> SharedString {
+    if ext.is_empty() {
+        "—".into()
+    } else {
+        format!(".{ext}").into()
+    }
+}
+
+/// The folder holding `node_id`, or empty.
+fn parent_folder_text(tree: &DiskTree, node_id: NodeId) -> SharedString {
+    tree.full_path(node_id)
+        .and_then(|fp| fp.parent().map(|pr| pr.to_string_lossy().into_owned()))
+        .unwrap_or_default()
+        .into()
+}
+
+/// Colour swatch, file name, and its folder in muted text.
+fn top_file_name_cell(
+    name: SharedString,
+    parent_text: SharedString,
+    color: u32,
+    p: Palette,
+) -> impl IntoElement {
+    h_flex()
+        .flex_1()
+        .min_w(col_width(140.))
+        .px_1p5()
+        .gap_2()
+        .items_center()
+        .overflow_hidden()
+        .child(
+            div()
+                .w(px(7.))
+                .h(px(7.))
+                .flex_shrink_0()
+                .rounded(px(2.))
+                .bg(solid(color)),
+        )
+        .child(
+            crate::ui::file_name_label(name)
+                .flex_shrink_0()
+                .max_w(px(300.))
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .text_color(solid(p.text_muted))
+                .child(parent_text),
+        )
+}
+
+/// Total Size, Allocated and Modified cells.
+fn top_file_total_cells(
+    node: &file_manager_disk::FileNode,
+    unit: SizeUnit,
+    p: Palette,
+) -> [gpui_kit::Div; 3] {
+    [
+        num_cell(
+            96.,
+            p.text_primary,
+            format_size(node.logical_size, unit).into(),
+        )
+        .font_medium(),
+        num_cell(
+            96.,
+            p.text_secondary,
+            format_size(node.allocated_size, unit).into(),
+        ),
+        num_cell(
+            128.,
+            p.text_muted,
+            format_timestamp(node.modified_ts).into(),
+        ),
+    ]
 }

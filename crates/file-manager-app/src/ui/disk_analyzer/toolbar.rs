@@ -132,6 +132,7 @@ fn target_chip(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
+    let (bg, border, text) = target_chip_colors(active, p);
     h_flex()
         .id(id)
         .h(px(26.))
@@ -141,24 +142,12 @@ fn target_chip(
         .items_center()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .bg(if active {
-            soft_tint(p.accent_primary, 0.16)
-        } else {
-            solid(p.bg_base)
-        })
+        .bg(bg)
         .border_1()
-        .border_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.border_subtle)
-        })
+        .border_color(border)
         .text_xs()
         .font_medium()
-        .text_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.text_secondary)
-        })
+        .text_color(text)
         .hover(move |s| {
             if active {
                 s
@@ -171,6 +160,23 @@ fn target_chip(
         .on_click(on_click)
         .child(Icon::new(icon).xsmall())
         .child(label.into())
+}
+
+/// Background, border and text colour of a chip: accent when `active`.
+fn target_chip_colors(
+    active: bool,
+    p: Palette,
+) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
+    if active {
+        let accent = solid(p.accent_primary);
+        (soft_tint(p.accent_primary, 0.16), accent, accent)
+    } else {
+        (
+            solid(p.bg_base),
+            solid(p.border_subtle),
+            solid(p.text_secondary),
+        )
+    }
 }
 
 pub(super) fn render_scan_progress_bar(

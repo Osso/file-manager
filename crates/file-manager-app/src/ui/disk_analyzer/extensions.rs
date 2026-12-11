@@ -67,118 +67,146 @@ fn render_extension_rows(
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<impl IntoElement + use<>> {
-    let p = ws.palette();
-    let unit = ws.settings.size_unit;
-    let da = &ws.disk_analyzer;
-
+    let ws: &Workspace = ws;
     range
         .filter_map(|ix| {
-            let stat = da.ext_stats.get(ix)?;
-            let raw_ext = stat.ext.trim_start_matches('.').to_string();
-            let color = if stat.ext == "(no extension)" {
-                0x52525b
-            } else {
-                color_for_extension(&raw_ext)
-            };
-            let ext_ss: SharedString = stat.ext.clone().into();
-            let pct = stat.percent_of_total;
-            let pct_ss: SharedString = format!("{pct:.1}%").into();
-            let size_ss: SharedString = format_size(stat.logical_size, unit).into();
-            let alloc_ss: SharedString = format_size(stat.allocated_size, unit).into();
-            let count_ss: SharedString = format_count(stat.file_count).into();
-            let clickable_ext = if stat.ext == "(no extension)" {
-                None
-            } else {
-                Some(raw_ext)
-            };
-
-            Some(
-                h_flex()
-                    .id(("da-ext-row", ix))
-                    .w_full()
-                    .h(px(ROW_HEIGHT))
-                    .px_2()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(solid(p.border_subtle))
-                    .cursor_pointer()
-                    .when(ix == da.ext_cursor, |el| {
-                        el.bg(soft_tint(
-                            p.accent_primary,
-                            if p.is_dark { 0.16 } else { 0.12 },
-                        ))
-                    })
-                    .hover(move |s| s.bg(solid(p.bg_elevated)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some(ref ext) = clickable_ext {
-                                this.set_disk_ext_filter(Some(ext.clone()), true, cx);
-                            }
-                        }),
-                    )
-                    .child(
-                        h_flex()
-                            .w(col_width(160.))
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .w(px(8.))
-                                    .h(px(8.))
-                                    .flex_shrink_0()
-                                    .rounded(px(2.))
-                                    .bg(solid(color)),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(solid(p.text_primary))
-                                    .child(ext_ss),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w(col_width(140.))
-                            .px_1p5()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .h(px(7.))
-                                    .rounded(px(2.))
-                                    .bg(solid(p.bg_elevated))
-                                    .overflow_hidden()
-                                    .child(
-                                        div()
-                                            .h_full()
-                                            .w(relative((pct / 100.0).clamp(0.0, 1.0)))
-                                            .bg(solid(color)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .w(col_width(44.))
-                                    .flex_shrink_0()
-                                    .whitespace_nowrap()
-                                    .text_right()
-                                    .text_xs()
-                                    .text_color(solid(p.text_secondary))
-                                    .child(pct_ss),
-                            ),
-                    )
-                    .child(num_cell(110., p.text_primary, size_ss).font_medium())
-                    .child(num_cell(110., p.text_secondary, alloc_ss))
-                    .child(num_cell(96., p.text_muted, count_ss)),
-            )
+            let stat = ws.disk_analyzer.ext_stats.get(ix)?;
+            Some(render_extension_row(ws, ix, stat, cx))
         })
         .collect()
+}
+
+/// Row `ix`: colour swatch and extension, share bar, sizes and file count. Clicking it filters
+/// the analyzer to the extension (not for "(no extension)").
+fn render_extension_row(
+    ws: &Workspace,
+    ix: usize,
+    stat: &file_manager_disk::ExtensionStat,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let p = ws.palette();
+    let (color, clickable_ext) = extension_color_and_filter(stat);
+    h_flex()
+        .id(("da-ext-row", ix))
+        .w_full()
+        .h(px(ROW_HEIGHT))
+        .px_2()
+        .items_center()
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .cursor_pointer()
+        .when(ix == ws.disk_analyzer.ext_cursor, |el| {
+            el.bg(soft_tint(
+                p.accent_primary,
+                if p.is_dark { 0.16 } else { 0.12 },
+            ))
+        })
+        .hover(move |s| s.bg(solid(p.bg_elevated)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, _, cx| {
+                if let Some(ref ext) = clickable_ext {
+                    this.set_disk_ext_filter(Some(ext.clone()), true, cx);
+                }
+            }),
+        )
+        .child(extension_name_cell(stat.ext.clone().into(), color, p))
+        .child(extension_share_cell(stat.percent_of_total, color, p))
+        .children(extension_total_cells(stat, ws.settings.size_unit, p))
+}
+
+/// The swatch colour of `stat`, and the extension a click filters to: grey and none for
+/// "(no extension)".
+fn extension_color_and_filter(stat: &file_manager_disk::ExtensionStat) -> (u32, Option<String>) {
+    let raw_ext = stat.ext.trim_start_matches('.').to_string();
+    if stat.ext == "(no extension)" {
+        (0x52525b, None)
+    } else {
+        (color_for_extension(&raw_ext), Some(raw_ext))
+    }
+}
+
+/// Total Size, Allocated and Files cells.
+fn extension_total_cells(
+    stat: &file_manager_disk::ExtensionStat,
+    unit: SizeUnit,
+    p: Palette,
+) -> [gpui_kit::Div; 3] {
+    [
+        num_cell(
+            110.,
+            p.text_primary,
+            format_size(stat.logical_size, unit).into(),
+        )
+        .font_medium(),
+        num_cell(
+            110.,
+            p.text_secondary,
+            format_size(stat.allocated_size, unit).into(),
+        ),
+        num_cell(96., p.text_muted, format_count(stat.file_count).into()),
+    ]
+}
+
+/// The extension's colour swatch and name.
+fn extension_name_cell(ext: SharedString, color: u32, p: Palette) -> impl IntoElement {
+    h_flex()
+        .w(col_width(160.))
+        .flex_shrink_0()
+        .px_1p5()
+        .gap_2()
+        .items_center()
+        .child(
+            div()
+                .w(px(8.))
+                .h(px(8.))
+                .flex_shrink_0()
+                .rounded(px(2.))
+                .bg(solid(color)),
+        )
+        .child(
+            div()
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary))
+                .child(ext),
+        )
+}
+
+/// A bar filled to `pct` percent and the percentage.
+fn extension_share_cell(pct: f32, color: u32, p: Palette) -> impl IntoElement {
+    let pct_ss: SharedString = format!("{pct:.1}%").into();
+    h_flex()
+        .flex_1()
+        .min_w(col_width(140.))
+        .px_1p5()
+        .gap_2()
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .h(px(7.))
+                .rounded(px(2.))
+                .bg(solid(p.bg_elevated))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative((pct / 100.0).clamp(0.0, 1.0)))
+                        .bg(solid(color)),
+                ),
+        )
+        .child(
+            div()
+                .w(col_width(44.))
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .text_right()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(pct_ss),
+        )
 }
 
 pub(super) fn col_hdr_static(
