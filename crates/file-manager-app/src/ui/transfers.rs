@@ -29,63 +29,69 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
         .absolute()
         .right(px(16.))
         .bottom(px(34.))
-        .child(
-            h_flex()
-                .w_full()
-                .h(px(36.))
-                .px_3()
-                .items_center()
-                .justify_between()
-                .bg(solid(p.bg_elevated))
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_semibold()
-                        .text_color(solid(p.text_secondary))
-                        .child("TRANSFERS"),
-                )
-                .when(cursor.is_some(), |el| {
-                    el.child(
-                        div()
-                            .flex_1()
-                            .px_2()
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(solid(p.text_muted))
-                            .child("↑↓ · P pause · Del cancel · Esc"),
-                    )
-                })
-                .when(has_finished, |el| {
-                    el.child(
-                        gpui_kit::base::Button::new("xfer-clear-done")
-                            // Button sets a line height of 1; keep the text default.
-                            .line_height(gpui_kit::phi())
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded(cx.theme().radius)
-                            .cursor_pointer()
-                            .text_size(px(12.))
-                            .text_color(solid(p.text_muted))
-                            .hover(move |s| {
-                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                            })
-                            .focus_visible(move |s| {
-                                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.clear_finished_transfers(cx);
-                            }))
-                            .child("Clear finished"),
-                    )
-                }),
-        )
+        .child(render_drawer_header(cursor.is_some(), has_finished, p, cx))
         .children(ws.transfers.iter().enumerate().map(|(idx, job)| {
             render_transfer_row(idx, job, unit, p, cx).when(cursor == Some(idx), |row| {
                 row.bg(soft_tint(p.accent_primary, 0.12))
             })
         }))
+}
+
+/// "TRANSFERS", the keys while a job has the keyboard cursor, and "Clear finished".
+fn render_drawer_header(
+    has_cursor: bool,
+    has_finished: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    h_flex()
+        .w_full()
+        .h(px(36.))
+        .px_3()
+        .items_center()
+        .justify_between()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_semibold()
+                .text_color(solid(p.text_secondary))
+                .child("TRANSFERS"),
+        )
+        .when(has_cursor, |el| {
+            el.child(
+                div()
+                    .flex_1()
+                    .px_2()
+                    .truncate()
+                    .text_size(px(11.))
+                    .text_color(solid(p.text_muted))
+                    .child("↑↓ · P pause · Del cancel · Esc"),
+            )
+        })
+        .when(has_finished, |el| {
+            el.child(render_clear_finished_button(p, cx))
+        })
+}
+
+fn render_clear_finished_button(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    gpui_kit::base::Button::new("xfer-clear-done")
+        // Button sets a line height of 1; keep the text default.
+        .line_height(gpui_kit::phi())
+        .px_1p5()
+        .py_0p5()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .text_size(px(12.))
+        .text_color(solid(p.text_muted))
+        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+        .focus_visible(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.clear_finished_transfers(cx);
+        }))
+        .child("Clear finished")
 }
 
 /// Status text and progress-bar color for one transfer.
@@ -135,16 +141,7 @@ fn render_transfer_row(
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let snap = &job.snapshot;
-    let job_id = snap.job_id;
-    let frac = snap.fraction();
-    let is_paused = matches!(snap.status, TransferStatus::Paused);
-    let is_terminal = snap.status.is_terminal();
-
     let (status_text, bar_hex) = transfer_status_line(snap, unit, p);
-
-    let title: SharedString = snap.title.clone().into();
-    let current: SharedString = snap.current_item.clone().into();
-
     v_flex()
         .id(("xfer-item", idx))
         .w_full()
@@ -152,65 +149,7 @@ fn render_transfer_row(
         .gap_1p5()
         .border_b_1()
         .border_color(solid(p.border_subtle))
-        .child(
-            h_flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(title),
-                )
-                .child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .gap_0p5()
-                        .when(!is_terminal, |el| {
-                            el.child(
-                                Button::new(("xfer-pause", idx))
-                                    .with_size(Size::XSmall)
-                                    .ghost()
-                                    .icon(if is_paused {
-                                        LucideIcon::Play
-                                    } else {
-                                        LucideIcon::Pause
-                                    })
-                                    .tooltip(if is_paused { "Resume" } else { "Pause" })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.toggle_pause_transfer(job_id, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new(("xfer-cancel", idx))
-                                    .with_size(Size::XSmall)
-                                    .ghost()
-                                    .icon(LucideIcon::X)
-                                    .tooltip("Cancel")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.cancel_transfer(job_id, cx);
-                                    })),
-                            )
-                        })
-                        .when(is_terminal, |el| {
-                            el.child(
-                                Button::new(("xfer-dismiss", idx))
-                                    .with_size(Size::XSmall)
-                                    .ghost()
-                                    .icon(LucideIcon::X)
-                                    .tooltip("Dismiss")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.dismiss_transfer(job_id, cx);
-                                    })),
-                            )
-                        }),
-                ),
-        )
+        .child(render_job_title(idx, snap, p, cx))
         .child(
             div()
                 .w_full()
@@ -218,33 +157,127 @@ fn render_transfer_row(
                 .rounded(px(2.))
                 .bg(solid(p.bg_base))
                 .overflow_hidden()
-                .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
-        )
-        .child(
-            h_flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(13.))
-                        .text_color(solid(p.text_muted))
-                        .child(status_text),
-                )
-                .when(!current.is_empty() && !is_terminal, |el| {
-                    el.child(
-                        div()
-                            .max_w(px(130.))
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(solid(p.text_secondary))
-                            .child(current),
-                    )
-                }),
+                        .h_full()
+                        .w(relative(snap.fraction()))
+                        .bg(solid(bar_hex)),
+                ),
         )
+        .child(render_job_status(snap, status_text, p))
+}
+
+/// The job's title and its buttons.
+fn render_job_title(
+    idx: usize,
+    snap: &TransferSnapshot,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let title: SharedString = snap.title.clone().into();
+    h_flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary))
+                .child(title),
+        )
+        .child(render_job_buttons(idx, snap, cx))
+}
+
+/// Pause or Resume and Cancel while the job runs; Dismiss once it has ended.
+fn render_job_buttons(
+    idx: usize,
+    snap: &TransferSnapshot,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let job_id = snap.job_id;
+    let is_terminal = snap.status.is_terminal();
+    h_flex()
+        .flex_shrink_0()
+        .gap_0p5()
+        .when(!is_terminal, |el| {
+            el.child(render_pause_button(idx, snap, cx)).child(
+                job_button(("xfer-cancel", idx), "Cancel")
+                    .on_click(cx.listener(move |this, _, _, cx| this.cancel_transfer(job_id, cx))),
+            )
+        })
+        .when(is_terminal, |el| {
+            el.child(
+                job_button(("xfer-dismiss", idx), "Dismiss")
+                    .on_click(cx.listener(move |this, _, _, cx| this.dismiss_transfer(job_id, cx))),
+            )
+        })
+}
+
+/// Pause, or Resume while paused.
+fn render_pause_button(
+    idx: usize,
+    snap: &TransferSnapshot,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let job_id = snap.job_id;
+    let (icon, tooltip) = if matches!(snap.status, TransferStatus::Paused) {
+        (LucideIcon::Play, "Resume")
+    } else {
+        (LucideIcon::Pause, "Pause")
+    };
+    Button::new(("xfer-pause", idx))
+        .with_size(Size::XSmall)
+        .ghost()
+        .icon(icon)
+        .tooltip(tooltip)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.toggle_pause_transfer(job_id, cx);
+        }))
+}
+
+/// A small ghost × button with `tooltip`.
+fn job_button(id: (&'static str, usize), tooltip: &'static str) -> Button {
+    Button::new(id)
+        .with_size(Size::XSmall)
+        .ghost()
+        .icon(LucideIcon::X)
+        .tooltip(tooltip)
+}
+
+/// The status line, and the item being copied while the job runs.
+fn render_job_status(
+    snap: &TransferSnapshot,
+    status_text: SharedString,
+    p: Palette,
+) -> impl IntoElement {
+    let current: SharedString = snap.current_item.clone().into();
+    h_flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .text_color(solid(p.text_muted))
+                .child(status_text),
+        )
+        .when(!current.is_empty() && !snap.status.is_terminal(), |el| {
+            el.child(
+                div()
+                    .max_w(px(130.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(solid(p.text_secondary))
+                    .child(current),
+            )
+        })
 }
 
 /// Renders the interactive File Conflict Resolution modal (`Overwrite | Skip | Keep Both | Cancel`).
@@ -254,22 +287,6 @@ pub fn render_conflict_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let unit = ws.settings.size_unit;
-
-    let item_name: SharedString = prompt
-        .dest_path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| prompt.dest_path.display().to_string())
-        .into();
-    let size_label = |bytes: u64| -> SharedString {
-        if prompt.is_dir {
-            "Folder".into()
-        } else {
-            format_size(bytes, unit).into()
-        }
-    };
-
     div()
         .id("conflict-modal-overlay")
         .absolute()
@@ -283,42 +300,71 @@ pub fn render_conflict_modal(
             modal_card("conflict-card", 500., p, cx)
                 .relative()
                 .child(render_conflict_header(p))
-                .child(
-                    v_flex()
-                        .p_4()
-                        .gap_3()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(solid(p.text_secondary))
-                                .child(format!(
-                                    "The destination already contains an item named \"{item_name}\"."
-                                )),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2p5()
-                                .child(compare_card(
-                                    "Source (Incoming)",
-                                    size_label(prompt.source_size),
-                                    format_timestamp(prompt.source_modified_secs).into(),
-                                    p.status_info,
-                                    p,
-                                    cx,
-                                ))
-                                .child(compare_card(
-                                    "Destination (Existing)",
-                                    size_label(prompt.dest_size),
-                                    format_timestamp(prompt.dest_modified_secs).into(),
-                                    p.status_warning,
-                                    p,
-                                    cx,
-                                )),
-                        )
-                        .child(render_apply_all_toggle(ws.conflict_apply_to_all, p, cx))
-                        .child(render_conflict_actions(p, cx)),
-                ),
+                .child(render_conflict_body(ws, prompt, cx)),
         )
+}
+
+/// The clashing name, the two items side by side, "apply to all" and the buttons.
+fn render_conflict_body(
+    ws: &Workspace,
+    prompt: &ConflictPrompt,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let item_name: SharedString = prompt
+        .dest_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| prompt.dest_path.display().to_string())
+        .into();
+    v_flex()
+        .p_4()
+        .gap_3()
+        .child(
+            div()
+                .text_xs()
+                .text_color(solid(p.text_secondary))
+                .child(format!(
+                    "The destination already contains an item named \"{item_name}\"."
+                )),
+        )
+        .child(render_compare_cards(prompt, ws.settings.size_unit, p, cx))
+        .child(render_apply_all_toggle(ws.conflict_apply_to_all, p, cx))
+        .child(render_conflict_actions(p, cx))
+}
+
+/// The incoming and the existing item's size ("Folder" for folders) and date.
+fn render_compare_cards(
+    prompt: &ConflictPrompt,
+    unit: SizeUnit,
+    p: Palette,
+    cx: &gpui_kit::App,
+) -> impl IntoElement {
+    let size_label = |bytes: u64| -> SharedString {
+        if prompt.is_dir {
+            "Folder".into()
+        } else {
+            format_size(bytes, unit).into()
+        }
+    };
+    h_flex()
+        .gap_2p5()
+        .child(compare_card(
+            "Source (Incoming)",
+            size_label(prompt.source_size),
+            format_timestamp(prompt.source_modified_secs).into(),
+            p.status_info,
+            p,
+            cx,
+        ))
+        .child(compare_card(
+            "Destination (Existing)",
+            size_label(prompt.dest_size),
+            format_timestamp(prompt.dest_modified_secs).into(),
+            p.status_warning,
+            p,
+            cx,
+        ))
 }
 
 fn render_conflict_header(p: Palette) -> impl IntoElement {
@@ -351,11 +397,6 @@ fn render_apply_all_toggle(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let (box_bg, box_border) = if apply_all {
-        (soft_tint(p.accent_primary, 0.22), solid(p.accent_primary))
-    } else {
-        (solid(p.bg_base), solid(p.border))
-    };
     h_flex()
         .id("conflict-apply-all")
         .py_1()
@@ -368,31 +409,39 @@ fn render_apply_all_toggle(
                 this.toggle_conflict_apply_all(cx);
             }),
         )
-        .child(
-            div()
-                .w(px(14.))
-                .h(px(14.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(3.))
-                .bg(box_bg)
-                .border_1()
-                .border_color(box_border)
-                .when(apply_all, |el| {
-                    el.child(
-                        Icon::new(LucideIcon::Check)
-                            .xsmall()
-                            .text_color(solid(p.accent_primary)),
-                    )
-                }),
-        )
+        .child(render_check_box(apply_all, p))
         .child(
             div()
                 .text_xs()
                 .text_color(solid(p.text_secondary))
                 .child("Apply this decision to all remaining conflicts"),
         )
+}
+
+/// A 14 px box, accent-tinted with a check mark when `checked`.
+fn render_check_box(checked: bool, p: Palette) -> impl IntoElement {
+    let (box_bg, box_border) = if checked {
+        (soft_tint(p.accent_primary, 0.22), solid(p.accent_primary))
+    } else {
+        (solid(p.bg_base), solid(p.border))
+    };
+    div()
+        .w(px(14.))
+        .h(px(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .bg(box_bg)
+        .border_1()
+        .border_color(box_border)
+        .when(checked, |el| {
+            el.child(
+                Icon::new(LucideIcon::Check)
+                    .xsmall()
+                    .text_color(solid(p.accent_primary)),
+            )
+        })
 }
 
 /// Key hint plus the Cancel / Skip / Keep Both / Overwrite buttons.
@@ -447,25 +496,7 @@ fn compare_card(
         .bg(solid(p.bg_base))
         .border_1()
         .border_color(solid(p.border_subtle))
-        .child(
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(
-                    div()
-                        .w(px(6.))
-                        .h(px(6.))
-                        .rounded(px(999.))
-                        .bg(solid(dot_hex)),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child(heading),
-                ),
-        )
+        .child(render_card_heading(heading, dot_hex, p))
         .child(
             div()
                 .text_xs()
@@ -477,5 +508,26 @@ fn compare_card(
                 .text_size(px(13.))
                 .text_color(solid(p.text_muted))
                 .child(time_text),
+        )
+}
+
+/// A coloured dot before the card's heading.
+fn render_card_heading(heading: &'static str, dot_hex: u32, p: Palette) -> impl IntoElement {
+    h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(
+            div()
+                .w(px(6.))
+                .h(px(6.))
+                .rounded(px(999.))
+                .bg(solid(dot_hex)),
+        )
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(heading),
         )
 }
