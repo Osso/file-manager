@@ -137,8 +137,7 @@ pub fn decode_local_image(
         }
     }
 
-    let image = reader
-        .decode()
+    let image = file_manager_platform::decode_oriented_image(path)
         .map_err(|e| format!("Cannot decode image: {e}"))?;
     Ok(render_static_image(image, max_dim))
 }

@@ -22,8 +22,8 @@ pub use launch::{
     move_to_trash_recorded, open_in_editor, open_item, open_terminal_here,
 };
 pub use linux_desktop::{
-    DesktopAppEntry, FilterMatcher, MimeDb, launch_with_desktop_app, list_gtk_bookmarks,
-    list_open_with_apps, mime_db, mime_type_for_path, set_linux_icon_theme,
+    DesktopAppEntry, FilterMatcher, MimeDb, decode_oriented_image, launch_with_desktop_app,
+    list_gtk_bookmarks, list_open_with_apps, mime_db, mime_type_for_path, set_linux_icon_theme,
 };
 pub use pdf_render::{RenderedPdfPage, render_pdf_page_from_bytes, render_pdf_page_from_path};
 pub use scripts::{discover_directory_scripts, run_custom_script};

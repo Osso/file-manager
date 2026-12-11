@@ -6,9 +6,9 @@ mod mime;
 mod open_with;
 
 pub use icons::{
-    decode_image_file_to_bgra, extract_linux_system_icon, extract_linux_thumbnail,
-    freedesktop_icon_candidates, parse_gtk_settings_icon_theme, parse_index_theme_inherits,
-    parse_kde_icon_theme, set_linux_icon_theme,
+    decode_image_file_to_bgra, decode_oriented_image, extract_linux_system_icon,
+    extract_linux_thumbnail, freedesktop_icon_candidates, parse_gtk_settings_icon_theme,
+    parse_index_theme_inherits, parse_kde_icon_theme, set_linux_icon_theme,
 };
 pub use mime::{FilterMatcher, MimeDb, mime_db, mime_type_for_path};
 pub use open_with::{

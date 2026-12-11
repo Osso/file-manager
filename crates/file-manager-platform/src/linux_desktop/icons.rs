@@ -159,9 +159,24 @@ fn icon_names_for_extension(ext: &str) -> Vec<&'static str> {
     }
 }
 
+/// The image in `path`, its format read from the content (a WebP saved as `.png` still
+/// decodes), turned upright by its EXIF orientation as image viewers show it. As
+/// `ImageReader::decode`, an image larger than the default memory limit (512 MiB) is refused.
+pub fn decode_oriented_image(path: &Path) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder as _;
+    let mut decoder = image::ImageReader::open(path)?
+        .with_guessed_format()?
+        .into_decoder()?;
+    image::Limits::default().reserve(decoder.total_bytes())?;
+    let orientation = decoder.orientation()?;
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
 /// Decodes a local PNG/image file into a `RawBgraImage`, resizing down to `max_px` preserving aspect.
 pub fn decode_image_file_to_bgra(path: &Path, max_px: u32) -> Option<RawBgraImage> {
-    let img = image::open(path).ok()?;
+    let img = decode_oriented_image(path).ok()?;
     let resized = if img.width() > max_px || img.height() > max_px {
         img.thumbnail(max_px.max(16), max_px.max(16))
     } else {
@@ -513,5 +528,44 @@ mod tests {
 
         let kde = "[General]\nName=KDE\n[Icons]\nTheme=breeze-dark\n";
         assert_eq!(parse_kde_icon_theme(kde).as_deref(), Some("breeze-dark"));
+    }
+
+    /// A 4x2 JPEG whose EXIF says "rotate 90 degrees clockwise" (orientation 6), saved with
+    /// a `.png` name.
+    fn write_rotated_jpeg_named_png(path: &Path) {
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(4, 2, image::Rgb([200, 10, 10]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpeg),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        // APP1 "Exif": little-endian TIFF, one IFD entry 0x0112 (Orientation) SHORT = 6.
+        let tiff: [u8; 26] = [
+            b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0,
+            0,
+        ];
+        let mut app1 = b"Exif\0\0".to_vec();
+        app1.extend_from_slice(&tiff);
+        let len = (app1.len() + 2) as u16;
+        let mut bytes = jpeg[..2].to_vec();
+        bytes.extend_from_slice(&[0xFF, 0xE1]);
+        bytes.extend_from_slice(&len.to_be_bytes());
+        bytes.extend_from_slice(&app1);
+        bytes.extend_from_slice(&jpeg[2..]);
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    /// A phone photo turned by its EXIF tag is drawn upright, and a file whose name lies
+    /// about its format still decodes.
+    #[test]
+    fn a_thumbnail_follows_exif_orientation_and_the_real_format() {
+        let dir = std::env::temp_dir().join(format!("fm-exif-thumb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("photo.png");
+        write_rotated_jpeg_named_png(&path);
+        let size = decode_image_file_to_bgra(&path, 64).map(|img| (img.width, img.height));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(size, Some((2, 4)));
     }
 }
