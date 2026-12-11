@@ -29,7 +29,7 @@ pub fn render_svg(
     resources_dir: Option<&Path>,
     max_dim: u32,
 ) -> Result<(RawBgraImage, u32, u32), String> {
-    use resvg::{tiny_skia, usvg};
+    use resvg::usvg;
     let too_large = || format!("SVG larger than {} MB.", MAX_SVG_FILE_BYTES / (1024 * 1024));
     if bytes.len() > MAX_SVG_FILE_BYTES {
         return Err(too_large());
@@ -50,16 +50,25 @@ pub fn render_svg(
     let tree =
         usvg::Tree::from_data(bytes, &options).map_err(|e| format!("Cannot read SVG: {e}"))?;
     let size = tree.size();
+    let image = draw_svg_tree(&tree, max_dim)?;
+    let (orig_w, orig_h) = (size.width().round() as u32, size.height().round() as u32);
+    Ok((image, orig_w, orig_h))
+}
+
+/// `tree` drawn with its longer side `max_dim` px, as straight (not premultiplied) BGRA, which
+/// GPUI wants.
+fn draw_svg_tree(tree: &resvg::usvg::Tree, max_dim: u32) -> Result<RawBgraImage, String> {
+    use resvg::tiny_skia;
+    let size = tree.size();
     let scale = max_dim as f32 / size.width().max(size.height());
     let width = ((size.width() * scale).round() as u32).max(1);
     let height = ((size.height() * scale).round() as u32).max(1);
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("Cannot draw this SVG.")?;
     resvg::render(
-        &tree,
+        tree,
         tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    // GPUI wants straight (not premultiplied) BGRA.
     let bgra = pixmap
         .pixels()
         .iter()
@@ -68,16 +77,11 @@ pub fn render_svg(
             [c.blue(), c.green(), c.red(), c.alpha()]
         })
         .collect();
-    let (orig_w, orig_h) = (size.width().round() as u32, size.height().round() as u32);
-    Ok((
-        RawBgraImage {
-            width,
-            height,
-            bgra,
-        },
-        orig_w,
-        orig_h,
-    ))
+    Ok(RawBgraImage {
+        width,
+        height,
+        bgra,
+    })
 }
 
 /// The gzip data in `bytes` unpacked, or `None` when it is longer than `limit` bytes.
