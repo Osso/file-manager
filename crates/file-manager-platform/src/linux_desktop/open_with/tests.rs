@@ -181,6 +181,46 @@ fn a_hidden_user_copy_hides_the_system_app() {
     std::fs::remove_dir_all(system).unwrap();
 }
 
+/// The Desktop Entry spec: a `NoDisplay=true` app is kept out of menus but opens the types it
+/// lists (Java for `.jar`). It was left out of Open With entirely.
+#[test]
+fn a_no_display_app_is_offered_only_for_the_types_it_lists() {
+    let entry = |name: &str, extra: &str| {
+        let text =
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec={name} %f\n{extra}");
+        let id = format!("{name}.desktop");
+        (
+            0,
+            parse_desktop_entry(&id, Path::new("/a/x.desktop"), &text, "").unwrap(),
+        )
+    };
+    let apps = || {
+        vec![
+            entry(
+                "java",
+                "NoDisplay=true\nMimeType=application/x-java-archive;\n",
+            ),
+            entry(
+                "helper",
+                "NoDisplay=true\nMimeType=x-scheme-handler/fm-test;\n",
+            ),
+            entry("ark", "MimeType=application/zip;\n"),
+        ]
+    };
+    let names = |mime: &str| -> Vec<String> {
+        offered_apps(apps(), mime, &[])
+            .into_iter()
+            .map(|app| app.name)
+            .collect()
+    };
+    assert_eq!(names("application/x-java-archive"), ["java", "ark"]);
+    assert_eq!(
+        names("text/plain"),
+        ["ark"],
+        "listed nowhere: only shown apps"
+    );
+}
+
 /// `Path=` is the folder the app runs in, so an `Exec` relative to it starts.
 #[test]
 fn an_app_runs_in_its_path_folder() {
@@ -225,6 +265,7 @@ fn exec_field_codes_encode_uris_and_unescape_percent() {
         mime_types: Vec::new(),
         terminal: false,
         working_dir: None,
+        no_display: false,
     };
     let expand = |exec: &str| expand_desktop_exec(&app(exec, Some("app-icon")), file);
     assert_eq!(

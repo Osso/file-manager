@@ -107,7 +107,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 
 - [x] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
 - [x] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
-- [ ] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
+- [x] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
 - [ ] Open With / Open in Editor / Open in Terminal: report an app that starts and exits with an error, same as scripts (user decision 2026-12-11; waits for the scripts answer)
 - [ ] Closing the last tab closes the window (user decision 2026-12-11)
 - [x] Group by Date: the group order follows the sort direction (user-approved 2026-12-11)
@@ -131,6 +131,11 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] The MIME database reloads when its files change (user decision 2026-12-11)
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
+- [ ] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)
+- [ ] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11)
+- [ ] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
+- [ ] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
+- [ ] Tabs per window: user said "cap the tabs at 8" (2026-12-11); asked whether that limits open tabs or saved ones
 - config.toml deleted while running: every window resets to defaults and a starter file is written (user decision 2026-12-11: keep)
 - Transfers into one folder at once: the later file replaces the earlier, as cp/mv do (user decision 2026-12-11, confirms 2026-12-10 "keep as is"; paste hunt #3)
 

@@ -21,6 +21,9 @@ pub struct DesktopAppEntry {
     pub terminal: bool,
     /// The `Path` key: the folder the app runs in.
     pub working_dir: Option<PathBuf>,
+    /// `NoDisplay=true`: kept out of menus, but offered for the types it lists (the Desktop
+    /// Entry spec: such an entry exists to open those files, e.g. Java for `.jar`).
+    pub no_display: bool,
 }
 
 /// Parses a Freedesktop `.desktop` file into a `DesktopAppEntry` if it is a launchable
@@ -41,9 +44,9 @@ pub fn parse_desktop_entry(
             mime_types: Vec::new(),
             terminal: false,
             working_dir: None,
+            no_display: false,
         },
         entry_type: String::new(),
-        no_display: false,
         hidden: false,
         only_show_in: None,
         not_show_in: Vec::new(),
@@ -57,19 +60,17 @@ pub fn parse_desktop_entry(
     let DesktopKeys {
         app,
         entry_type,
-        no_display,
         hidden,
         ..
     } = keys;
     let launchable = entry_type == "Application" && !app.name.is_empty() && !app.exec.is_empty();
-    (launchable && shown && !no_display && !hidden).then_some(app)
+    (launchable && shown && !hidden).then_some(app)
 }
 
 /// The `[Desktop Entry]` keys read so far.
 struct DesktopKeys {
     app: DesktopAppEntry,
     entry_type: String,
-    no_display: bool,
     hidden: bool,
     only_show_in: Option<Vec<String>>,
     not_show_in: Vec<String>,
@@ -112,7 +113,7 @@ impl DesktopKeys {
             "Exec" => app.exec = unescape_key_value(val),
             "Terminal" => app.terminal = is_true(),
             "Path" if !val.is_empty() => app.working_dir = Some(PathBuf::from(val)),
-            "NoDisplay" => self.no_display = is_true(),
+            "NoDisplay" => app.no_display = is_true(),
             "Hidden" => self.hidden = is_true(),
             "OnlyShowIn" => self.only_show_in = Some(desktop_list(val)),
             "NotShowIn" => self.not_show_in = desktop_list(val),
@@ -465,7 +466,7 @@ fn installed_apps(app_dirs: Vec<PathBuf>, current_desktop: &str) -> Vec<(usize, 
     search_dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
 
     // An id found again in a later folder is hidden by the first one, even when that first
-    // file is no app to offer (`Hidden=true`, `NoDisplay=true`): that is how a user hides one.
+    // file is no app to offer (`Hidden=true`): that is how a user hides one.
     let mut seen_ids = HashSet::new();
     let mut apps = Vec::new();
     for (level, dir) in search_dirs.into_iter().enumerate() {
@@ -523,17 +524,33 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
         mime,
     );
 
-    let mut apps = installed_apps(app_dirs, &current_desktop);
-    apps.sort_by_cached_key(|(level, app)| {
-        let lists_type = app.mime_types.iter().any(|m| m == mime);
-        let lists_family = app
-            .mime_types
-            .iter()
-            .any(|m| lists_family_type(mime_db(), mime, m));
-        let rank = handler_rank(&lists, &app.desktop_id, *level, lists_type, lists_family);
-        (rank, app.name.to_ascii_lowercase())
-    });
-    apps.into_iter().take(40).map(|(_, app)| app).collect()
+    offered_apps(installed_apps(app_dirs, &current_desktop), mime, &lists)
+}
+
+/// The apps Open With offers for a `mime` file, best first: ranked by the mimeapps `lists`
+/// and the types each app lists; a `NoDisplay` app only when it lists the type or its family.
+fn offered_apps(
+    apps: Vec<(usize, DesktopAppEntry)>,
+    mime: &str,
+    lists: &[MimeappsList],
+) -> Vec<DesktopAppEntry> {
+    let mut ranked: Vec<_> = apps
+        .into_iter()
+        .filter_map(|(level, app)| {
+            let lists_type = app.mime_types.iter().any(|m| m == mime);
+            let lists_family = app
+                .mime_types
+                .iter()
+                .any(|m| lists_family_type(mime_db(), mime, m));
+            if app.no_display && !lists_type && !lists_family {
+                return None;
+            }
+            let rank = handler_rank(lists, &app.desktop_id, level, lists_type, lists_family);
+            Some(((rank, app.name.to_ascii_lowercase()), app))
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.0.cmp(&b.0));
+    ranked.into_iter().take(40).map(|(_, app)| app).collect()
 }
 
 /// Whether an app that lists `listed` fits a `mime` file through the type's family, as the
