@@ -91,6 +91,25 @@ fn removing_what_is_missing_keeps_what_a_partial_delete_left() {
     assert_eq!(tree.get(tree.root).unwrap().logical_size, 0);
 }
 
+/// A delete that failed left items it could not reach; reading them failed with "permission
+/// denied", which was taken as gone.
+#[test]
+fn an_item_that_cannot_be_read_is_not_taken_as_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("fm_disk_modified_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("locked")).unwrap();
+    std::fs::write(dir.join("locked/kept.bin"), "x").unwrap();
+    std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o600)).unwrap();
+    let kept = disk_modified(&dir.join("locked/kept.bin"));
+    let missing = disk_modified(&dir.join("gone.bin"));
+    let present = disk_modified(&dir.join("locked"));
+    std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(kept, Some(0));
+    assert_eq!(missing, None);
+    assert!(present.is_some_and(|t| t > 0));
+}
+
 #[test]
 fn a_deep_chain_has_its_full_path_and_soft_delete_reaches_the_root() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);

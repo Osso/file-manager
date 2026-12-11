@@ -137,8 +137,7 @@ impl DiskAnalyzerState {
             && node_id != tree_arc.root
         {
             let tree_mut = Arc::make_mut(tree_arc);
-            let modified = |p: &Path| p.symlink_metadata().ok().map(|meta| modified_secs(&meta));
-            if tree_mut.remove_missing(node_id, &modified) {
+            if tree_mut.remove_missing(node_id, &disk_modified) {
                 self.tree_version = self.tree_version.wrapping_add(1);
             }
             let dropped = |id: Option<NodeId>| {

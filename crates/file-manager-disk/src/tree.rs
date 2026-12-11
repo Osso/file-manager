@@ -167,6 +167,17 @@ pub fn modified_secs(meta: &std::fs::Metadata) -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// The modification time of `path` for [`DiskTree::remove_missing`]: `None` only when it is
+/// not there; 0 (no time) when it is there but cannot be read, as under a folder without
+/// search permission, so it is kept.
+pub fn disk_modified(path: &Path) -> Option<i64> {
+    match path.symlink_metadata() {
+        Ok(meta) => Some(modified_secs(&meta)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some(0),
+    }
+}
+
 /// Arena-backed filesystem snapshot for Disk Space Analyzer.
 #[derive(Debug, Clone)]
 pub struct DiskTree {
