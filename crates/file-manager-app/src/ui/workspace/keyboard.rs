@@ -83,26 +83,24 @@ impl Workspace {
         self.modal_takes_focus() && !activation && self.modal_focus.contains_focused(window, cx)
     }
 
-    /// Trash view: ↑ / ↓ / Home / End move the cursor and select its item (Shift extends the
-    /// selection, Ctrl+↑ / ↓ move only the cursor), Ctrl+Space selects or unselects the cursor
-    /// item, Enter restores the selected items. Delete and Shift+Delete arrive as actions (see
-    /// `bind_workspace_actions`).
+    /// Trash view: the list keys of [`move_trash_selection`]; Enter restores the selected items.
+    /// Delete and Shift+Delete arrive as actions (see `bind_workspace_actions`).
     fn handle_trash_key(&mut self, key: &str, mods: gpui_kit::Modifiers, cx: &mut Context<Self>) {
+        if key == "enter" && !mods.modified() {
+            return self.restore_selected_trash_items();
+        }
         let total = self.trash_items.len();
-        let selection = &mut self.trash_selection;
-        let step = if key == "up" { -1 } else { 1 };
-        let moved = match key {
-            "up" | "down" if mods.control => selection.move_focus(step, total),
-            "up" | "down" => selection.move_cursor(step, total, mods.shift),
-            "home" | "end" => selection.select_to_boundary(key == "end", total, mods.shift),
-            "space" if mods.control => selection.toggle_at_cursor(),
-            "enter" if !mods.modified() => return self.restore_selected_trash_items(),
-            _ => return,
-        };
+        let moved = move_trash_selection(
+            &mut self.trash_selection,
+            key,
+            mods.control,
+            mods.shift,
+            total,
+        );
         if let Some(row) = moved {
             self.trash_scroll.scroll_to_item(row);
+            cx.notify();
         }
-        cx.notify();
     }
 
     /// Open With: ↑ / ↓ / Home / End move the highlight, Enter launches the highlighted app.
@@ -554,6 +552,37 @@ impl Workspace {
         let found = pane.find_type_ahead(ch);
         self.type_ahead_buf = ch.to_string();
         found
+    }
+}
+
+/// The Trash list keys, as in the file list: ↑ / ↓ / PageUp / PageDown / Home / End move the
+/// cursor and select its item (Shift extends the selection), Ctrl+Home / End do the same,
+/// Ctrl+Shift+↑ / ↓ extend to the first / last item, Ctrl+↑ / ↓ move only the cursor and
+/// Ctrl+Space selects or unselects the cursor item. The row to scroll to, if any.
+pub(super) fn move_trash_selection(
+    selection: &mut file_manager_core::SelectionSet,
+    key: &str,
+    control: bool,
+    shift: bool,
+    total: usize,
+) -> Option<usize> {
+    let step = match key {
+        "up" => -1,
+        "pageup" => -(crate::ui::PAGE_STEP as isize),
+        "pagedown" => crate::ui::PAGE_STEP as isize,
+        _ => 1,
+    };
+    match key {
+        "up" | "down" if control && shift => {
+            selection.select_to_boundary(key == "down", total, true)
+        }
+        "up" | "down" if control => selection.move_focus(step, total),
+        "up" | "down" => selection.move_cursor(step, total, shift),
+        // Ctrl+PageUp / PageDown switch tabs.
+        "pageup" | "pagedown" if !control => selection.move_cursor(step, total, shift),
+        "home" | "end" => selection.select_to_boundary(key == "end", total, shift),
+        "space" if control => selection.toggle_at_cursor(),
+        _ => None,
     }
 }
 

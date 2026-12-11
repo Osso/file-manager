@@ -106,7 +106,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] A new or renamed item that is not listed (hidden dotfile, or the quick filter excludes it): nothing is selected, instead of the item at the old cursor position (user-approved 2026-12-10, hunt #4)
 
 - [x] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
-- [ ] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
+- [x] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
 - [ ] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
 - [ ] Open With / Open in Editor / Open in Terminal: report an app that starts and exits with an error, same as scripts (user decision 2026-12-11; waits for the scripts answer)
 - [ ] Closing the last tab closes the window (user decision 2026-12-11)
@@ -117,7 +117,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Icon themes: follow index.theme directories and draw SVG icons (user-approved 2026-12-11, thumbnail hunt #7)
 - [ ] Folder sizes stop at mount points (by the mount list, so btrfs subvolumes still count), like du -x (user-approved 2026-12-11)
 - [ ] Drive usage bars / free space refresh after transfers end (user-approved 2026-12-11)
-- [ ] Trash keys match the file list: PageUp/PageDown, Ctrl+Shift+↑/↓ extend, Ctrl+Home/End move only the cursor (user-approved 2026-12-11)
+- [x] Trash keys match the file list: PageUp/PageDown, Ctrl+Shift+↑/↓ extend, Ctrl+Home/End move only the cursor (user-approved 2026-12-11)
 - [ ] A conflict prompt raised while typing in the address bar keeps the typed address; it is back when the prompt is answered (user-approved 2026-12-11)
 - [ ] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11)
 - [ ] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)

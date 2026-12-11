@@ -210,6 +210,12 @@ fn render_trash_row(
         .border_b_1()
         .border_color(underline)
         .when(!selected, |el| el.hover(move |s| s.bg(p.hover_bg())))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                this.click_trash_row(i, ev, window, cx);
+            }),
+        )
         .child(render_trash_row_name(item, p))
         .child(
             div()

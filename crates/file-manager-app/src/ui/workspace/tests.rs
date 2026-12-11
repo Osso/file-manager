@@ -2,6 +2,7 @@
 
 use super::background::reselect_trash_items;
 use super::file_operations::group_paths_into_new_folder;
+use super::keyboard::move_trash_selection;
 use super::marquee::{MarqueeRect, compute_marquee_hits};
 use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
@@ -498,4 +499,49 @@ fn a_trash_reload_keeps_the_selected_items_and_the_cursor_row() {
         reselect_trash_items(&first, &old, &[]),
         SelectionSet::default()
     );
+}
+
+/// The Trash list keys match the file list (user-approved 2026-12-11).
+#[test]
+fn trash_keys_page_and_extend_like_the_file_list() {
+    let page = crate::ui::PAGE_STEP;
+    let rows = |sel: &SelectionSet| sel.selected.iter().copied().collect::<Vec<_>>();
+    let mut sel = SelectionSet::default();
+    sel.select_only(0);
+
+    assert_eq!(
+        move_trash_selection(&mut sel, "pagedown", false, false, 40),
+        Some(page)
+    );
+    assert_eq!(rows(&sel), [page]);
+    assert_eq!(
+        move_trash_selection(&mut sel, "pageup", false, true, 40),
+        Some(0)
+    );
+    assert_eq!(
+        rows(&sel),
+        (0..=page).collect::<Vec<_>>(),
+        "Shift+PageUp extends"
+    );
+    assert_eq!(
+        move_trash_selection(&mut sel, "pagedown", true, false, 40),
+        None,
+        "Ctrl+PageDown switches tabs"
+    );
+
+    sel.select_only(37);
+    assert_eq!(
+        move_trash_selection(&mut sel, "down", true, true, 40),
+        Some(39)
+    );
+    assert_eq!(
+        rows(&sel),
+        [37, 38, 39],
+        "Ctrl+Shift+Down extends to the last item"
+    );
+    assert_eq!(
+        move_trash_selection(&mut sel, "up", true, false, 40),
+        Some(38)
+    );
+    assert_eq!(rows(&sel), [37, 38, 39], "Ctrl+Up moves only the cursor");
 }

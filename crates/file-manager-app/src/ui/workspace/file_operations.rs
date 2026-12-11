@@ -389,6 +389,26 @@ impl Workspace {
         self.spawn_trash_action("purge", move || purge_trash_items(&ids).map(|_| done));
     }
 
+    /// A click on Trash row `row`: selects it; Ctrl toggles it, Shift extends to it, as in the
+    /// file list.
+    pub fn click_trash_row(
+        &mut self,
+        row: usize,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selection = &mut self.trash_selection;
+        let (shift, control) = (ev.modifiers.shift, ev.modifiers.control);
+        // The file list keeps a multi-selection until mouse-up for a drag; Trash rows do not
+        // drag.
+        if super::selection::apply_entry_left_mouse_down_selection(selection, row, shift, control) {
+            selection.select_only(row);
+        }
+        self.focus_handle.focus(window, cx);
+        cx.notify();
+    }
+
     /// The selected Trash items (id, name), in list order.
     pub(super) fn selected_trash_entries(&self) -> Vec<(OsString, String)> {
         self.trash_selection
