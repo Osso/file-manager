@@ -1,5 +1,6 @@
 //! Workspace regression tests.
 
+use super::address_bar::address_target;
 use super::background::reselect_trash_items;
 use super::file_operations::group_paths_into_new_folder;
 use super::keyboard::move_trash_selection;
@@ -561,4 +562,23 @@ fn trash_keys_page_and_extend_like_the_file_list() {
         Some(38)
     );
     assert_eq!(rows(&sel), [37, 38, 39], "Ctrl+Up moves only the cursor");
+}
+
+/// User decision 2026-12-11: a file's path typed in the address bar opened it as a folder and
+/// showed a listing error; now its folder opens with the file selected.
+#[test]
+fn a_typed_file_path_opens_its_folder_with_the_file_selected() {
+    let dir = std::env::temp_dir().join(format!("fm-address-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("notes.txt"), "x").unwrap();
+    let typed = |raw: &str| address_target(raw, Some(&dir));
+    let file = typed("notes.txt");
+    let folder = typed("sub");
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(
+        file,
+        Ok(Some((Location::local(&dir), Some("notes.txt".to_string()))))
+    );
+    assert_eq!(folder, Ok(Some((Location::local(dir.join("sub")), None))));
 }

@@ -41,7 +41,7 @@ impl Workspace {
             .find(|t| t.model.id == tab_id)
             .and_then(|t| t.model.pane.location.as_local_path().map(Path::to_path_buf));
         match address_target(raw, shown.as_deref()) {
-            Ok(Some(target)) => self.navigate_pane(target, window, cx),
+            Ok(Some((target, select))) => self.navigate_pane_selecting(target, select, window, cx),
             Ok(None) => cx.notify(),
             Err(message) => {
                 self.show_toast(message, ToastKind::Error, cx);
@@ -161,23 +161,30 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
     });
 }
 
-/// Where the address `raw` typed over the folder `shown` leads: an archive file opens as a
-/// folder. `None` for empty text; an error for a path that does not exist, or a relative one
-/// with no folder on disk shown.
-fn address_target(raw: &str, shown: Option<&Path>) -> Result<Option<Location>, String> {
+/// Where the address `raw` typed over the folder `shown` leads, and the item to select there:
+/// an archive file opens as a folder, another file opens its folder with the file selected.
+/// `None` for empty text; an error for a path that does not exist, or a relative one with no
+/// folder on disk shown.
+pub(super) fn address_target(
+    raw: &str,
+    shown: Option<&Path>,
+) -> Result<Option<(Location, Option<String>)>, String> {
     if raw.trim().is_empty() {
         return Ok(None);
     }
     let target = Location::parse_user_input(raw, shown)
         .ok_or("A relative path needs a folder on disk shown.")?;
     let Some(local) = target.as_local_path() else {
-        return Ok(Some(target));
+        return Ok(Some((target, None)));
     };
     if !local.exists() {
         return Err(format!("Path not found: {}", local.display()));
     }
-    if local.is_file() && is_supported_archive(local) {
-        return Ok(Some(Location::archive(local, "")));
+    if local.is_dir() {
+        return Ok(Some((target, None)));
     }
-    Ok(Some(target))
+    if is_supported_archive(local) {
+        return Ok(Some((Location::archive(local, ""), None)));
+    }
+    Ok(Some(parent_selecting(local)))
 }
