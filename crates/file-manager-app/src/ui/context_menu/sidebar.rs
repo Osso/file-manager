@@ -87,7 +87,7 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
             MenuAction::OpenTerminal(vol.root_path.clone()),
         ),
     ]);
-    if vol.root_path != std::path::Path::new("/") {
+    if vol.can_unmount {
         rows.extend([
             MenuRow::Separator,
             MenuRow::item(

@@ -318,6 +318,7 @@ mod tests {
             kind: DriveKind::Fixed,
             total_bytes: total_gb * gb,
             free_bytes: free_gb * gb,
+            can_unmount: true,
         }
     }
 

@@ -171,6 +171,9 @@ pub struct VolumeInfo {
     pub kind: DriveKind,
     pub total_bytes: u64,
     pub free_bytes: u64,
+    /// Unmount and Eject can act on it: a block device (they go through udisksctl), not `/`.
+    /// Network and FUSE mounts are not.
+    pub can_unmount: bool,
 }
 
 impl VolumeInfo {

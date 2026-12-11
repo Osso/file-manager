@@ -18,6 +18,24 @@ fn the_mount_source_is_the_last_mount_on_that_folder() {
     );
 }
 
+/// Two mounts stacked on one folder: only the later one is in effect, so the drive list
+/// keeps that line (the one Unmount acts on) and drops the hidden one.
+#[test]
+fn a_hidden_mount_is_not_listed() {
+    let mounts = b"/dev/sda1 / ext4 rw 0 0\n\
+                  /dev/sdc1 /mnt/data ext4 rw 0 0\n\
+                  /dev/sdb1 /mnt/usb vfat rw 0 0\n\
+                  /dev/sdd1 /mnt/data ext4 rw 0 0\n";
+    assert_eq!(
+        super::linux_mounts::visible_mount_lines(mounts),
+        [
+            &b"/dev/sda1 / ext4 rw 0 0"[..],
+            b"/dev/sdb1 /mnt/usb vfat rw 0 0",
+            b"/dev/sdd1 /mnt/data ext4 rw 0 0",
+        ]
+    );
+}
+
 fn non_utf8_path(bytes: &[u8]) -> std::path::PathBuf {
     use std::os::unix::ffi::OsStrExt as _;
     std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes))

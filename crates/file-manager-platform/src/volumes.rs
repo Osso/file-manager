@@ -122,6 +122,23 @@ mod linux_mounts {
 
     pub(super) use file_manager_core::mount_table::{mount_fields, unescape_proc_mount_field};
 
+    /// The lines of mount-table text whose mount is in effect, in table order: a later mount
+    /// on the same folder hides an earlier one, pseudo file systems included.
+    pub(super) fn visible_mount_lines(mounts: &[u8]) -> Vec<&[u8]> {
+        let lines: Vec<&[u8]> = mounts.split(|&b| b == b'\n').collect();
+        let last: std::collections::HashMap<&[u8], usize> = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, line)| Some((mount_fields(line).nth(1)?, i)))
+            .collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(i, line)| mount_fields(line).nth(1).is_some_and(|m| last[m] == *i))
+            .map(|(_, line)| *line)
+            .collect()
+    }
+
     pub(super) fn is_pseudo_fs(fs_type: &str) -> bool {
         matches!(
             fs_type,
@@ -236,7 +253,7 @@ mod linux_impl {
 
     use super::linux_mounts::{
         classify_linux_drive_kind, is_internal_mount_point, is_pseudo_fs, label_for_mount,
-        mount_fields, unescape_proc_mount_field,
+        mount_fields, unescape_proc_mount_field, visible_mount_lines,
     };
 
     fn query_statvfs(path: &Path) -> Option<(u64, u64)> {
@@ -318,6 +335,7 @@ mod linux_impl {
             return None;
         }
         Some(VolumeInfo {
+            can_unmount: device.starts_with("/dev/") && root_path != Path::new("/"),
             root_path,
             kind: classify_linux_drive_kind(device, &mount_point, fs_type),
             label: volume_label(device, &mount_point, by_label),
@@ -332,25 +350,23 @@ mod linux_impl {
         let content = std::fs::read("/proc/mounts")
             .map_err(|e| format!("Cannot list drives: /proc/mounts: {e}"))?;
         let by_label = disk_labels_by_device();
-        let mut seen_mounts: HashSet<PathBuf> = HashSet::new();
         let mut seen_devices: HashSet<String> = HashSet::new();
         let mut volumes: Vec<VolumeInfo> = Vec::new();
 
-        for line in content.split(|&b| b == b'\n') {
+        for line in visible_mount_lines(&content) {
             let Some((device, mount_point, fs_type)) = parse_mount_line(line) else {
                 continue;
             };
             // Skip duplicate bind-mounts of the same block device (keep first / root mount).
             let is_block = device.starts_with("/dev/");
-            if seen_mounts.contains(&mount_point) || (is_block && seen_devices.contains(&device)) {
+            if is_block && seen_devices.contains(&device) {
                 continue;
             }
             // Unmounted since the table was read, or not a real drive: a later line for the same
-            // mount point or device may still be one.
+            // device may still be one.
             let Some(volume) = mounted_volume(&device, mount_point, &fs_type, &by_label) else {
                 continue;
             };
-            seen_mounts.insert(volume.root_path.clone());
             if is_block {
                 seen_devices.insert(device);
             }

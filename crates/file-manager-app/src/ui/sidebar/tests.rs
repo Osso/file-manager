@@ -10,6 +10,7 @@ fn volume(root: &str) -> VolumeInfo {
         kind: DriveKind::Fixed,
         total_bytes: 0,
         free_bytes: 0,
+        can_unmount: true,
     }
 }
 

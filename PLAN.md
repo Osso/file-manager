@@ -243,10 +243,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Unmount/Eject does not check running transfers, extractions or compressions on the drive; a paused or prompting job can lose its drive mid-way (unmount hunt #1); windows do not see each other's jobs
 - [ ] A drive unmounted and another mounted at the same path between two mount-table reads is not noticed: panes keep the old listing and watcher (unmount hunt #3)
 - [ ] The disk analyzer is not cancelled or marked stale when its drive is unmounted; folders that vanish mid-scan count as empty, not unreadable (unmount hunt #4; inferred)
-- [ ] Two mounts stacked on one mount point: the sidebar row shows the first (hidden) device, Unmount acts on the last (unmount hunt #5)
+- [x] Two mounts stacked on one mount point: the sidebar row shows the first (hidden) device, Unmount acts on the last (unmount hunt #5). Done 2026-12-11: only the mount in effect is listed
 - [ ] No in-flight guard for Unmount or LUKS unlock: a second request for the same drive runs too, and its error toast can hide the first one's success (unmount hunt #6; inferred)
 - [ ] A LUKS drive unlocked but not mounted has no row anywhere; Unmount can leave one when the backing device is not found (lock step skipped silently) (unmount hunt #7; inferred)
-- [ ] Unmount/Eject are offered for network and FUSE mounts, which unmount_volume rejects as "not a mounted drive" (unmount hunt #8)
+- [x] Unmount/Eject are offered for network and FUSE mounts, which unmount_volume rejects as "not a mounted drive" (unmount hunt #8). Done 2026-12-11 (Supervisor decision: hide them; another unmount backend is new scope)
 - [x] A failed redo of an overwriting Move or Copy has already trashed the replaced files it restored on undo; the entry is dropped (ctxmenu hunt #2). Done 2026-12-11: redo checks first; it also refreshes the replaced files' Trash ids
 - [ ] Undo/redo failures half-way (Copy with Overwrite, multi-item Trash restore) drop the entry with part of it applied (ctxmenu hunt #6; the drop-on-failure rule is approved)
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast

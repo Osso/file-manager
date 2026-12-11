@@ -20,7 +20,7 @@ use gpui_kit::{
     px,
 };
 use gpui_kit::{Div, ScrollHandle, Stateful};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::theme::{full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
@@ -582,6 +582,34 @@ mod tests {
         assert_eq!(open.len(), 1, "opening it stays listed everywhere");
     }
 
+    /// Unmount and Eject are listed only for drives they can act on: not for a network
+    /// mount such as sshfs, which udisksctl cannot unmount.
+    #[test]
+    fn unmount_is_listed_only_for_drives_it_can_unmount() {
+        let drive = |root: &str, can_unmount| VolumeInfo {
+            root_path: root.into(),
+            short_name: root.into(),
+            label: String::new(),
+            file_system: "EXT4".into(),
+            kind: file_manager_core::DriveKind::Fixed,
+            total_bytes: 0,
+            free_bytes: 0,
+            can_unmount,
+        };
+        let volumes = [drive("/mnt/usb", true), drive("/mnt/remote", false)];
+        let titles: Vec<String> = filtered_palette_items("drive:", &volumes, &[], &[], false)
+            .into_iter()
+            .map(|i| i.title.to_string())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Unmount Drive: Local Disk (/mnt/usb)",
+                "Eject Drive: Local Disk (/mnt/usb)"
+            ]
+        );
+    }
+
     #[test]
     fn every_disk_analyzer_target_has_an_entry() {
         let data = VolumeInfo {
@@ -592,6 +620,7 @@ mod tests {
             kind: file_manager_core::DriveKind::Fixed,
             total_bytes: 0,
             free_bytes: 0,
+            can_unmount: true,
         };
         let found: Vec<_> = filtered_palette_items(
             "analyze space:",
@@ -665,6 +694,7 @@ mod tests {
             kind: file_manager_core::DriveKind::Fixed,
             total_bytes: 1000,
             free_bytes,
+            can_unmount: true,
         };
         let highlighted = PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(
             drive(500),

@@ -413,7 +413,7 @@ pub fn all_palette_items(
             volume.clone(),
         ))),
     }));
-    for volume in volumes.iter().filter(|v| v.root_path != Path::new("/")) {
+    for volume in volumes.iter().filter(|v| v.can_unmount) {
         for (verb, icon, eject) in [
             ("Unmount", LucideIcon::Eject, false),
             ("Eject", LucideIcon::PowerOff, true),
