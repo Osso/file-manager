@@ -43,8 +43,18 @@ impl Workspace {
             BgEvent::ShellOpFinished { result, refresh } => {
                 self.finish_shell_op(result, refresh, cx)
             }
+            BgEvent::PermanentDeleteFinished { result, deleted } => {
+                self.forget_pins_after_deletes(&deleted, cx);
+                self.finish_shell_op(result.map(Some), true, cx)
+            }
             BgEvent::TrashFinished { undo, result } => {
                 if let Some(undo) = undo {
+                    // Only items that actually moved to the Trash lose their pin; the
+                    // undo entry names them. Undo of this Trash restores the folder,
+                    // not the pin.
+                    if let UndoAction::Trash { paths, .. } = &undo {
+                        self.forget_pins_after_deletes(paths, cx);
+                    }
                     self.undo_history.push(undo);
                 }
                 self.refresh_pane(cx);

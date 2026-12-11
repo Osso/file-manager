@@ -37,6 +37,36 @@ impl Workspace {
         }
     }
 
+    /// Follows pins (and their Favorites keys) through every `(old, new)` rename or move the
+    /// app itself finished, then saves settings once; a failed save shows its toast.
+    pub(super) fn follow_pins_after_moves(
+        &mut self,
+        pairs: &[(PathBuf, PathBuf)],
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        for (old, new) in pairs {
+            changed |= self.settings.rewrite_pinned_after_move(old, new);
+        }
+        if changed {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+
+    /// Drops pins at or under every finished deletion, then saves settings once. Only
+    /// paths that actually went are passed: a failed delete keeps its pin.
+    pub(super) fn forget_pins_after_deletes(&mut self, gone: &[PathBuf], cx: &mut Context<Self>) {
+        let mut changed = false;
+        for path in gone {
+            changed |= self.settings.remove_pinned_at_or_under(path);
+        }
+        if changed {
+            self.save_settings(cx);
+            cx.notify();
+        }
+    }
+
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.settings.show_sidebar = !self.settings.show_sidebar;
         self.save_settings(cx);

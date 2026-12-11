@@ -204,6 +204,10 @@ impl Workspace {
             UndoAction::BulkRename { pairs } => pairs.len(),
             _ => 0,
         };
+        // Pins follow the finished renames.
+        if let UndoAction::BulkRename { pairs } = &undo_action {
+            self.follow_pins_after_moves(pairs, cx);
+        }
         self.undo_history.push(undo_action);
         self.close_bulk_rename(window, cx);
         if let Some(tab) = self.active_tab_mut() {

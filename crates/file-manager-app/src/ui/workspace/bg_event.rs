@@ -27,6 +27,11 @@ pub(super) enum BgEvent {
         result: Result<Option<String>, String>,
         refresh: bool,
     },
+    /// A permanent delete ended; `deleted`: the paths that are gone, so their pins go too.
+    PermanentDeleteFinished {
+        result: Result<String, String>,
+        deleted: Vec<PathBuf>,
+    },
     GlobalSearchReady {
         generation: u64,
         outcome: Result<SearchOutcome, String>,

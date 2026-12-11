@@ -212,6 +212,14 @@ impl Workspace {
         let Some((path, undo_action, success_toast)) = done else {
             return;
         };
+        // A pin follows the item this prompt renamed or grouped into a new folder.
+        match &undo_action {
+            UndoAction::Rename { from, to } => {
+                self.follow_pins_after_moves(&[(from.clone(), to.clone())], cx)
+            }
+            UndoAction::GroupIntoFolder { pairs, .. } => self.follow_pins_after_moves(pairs, cx),
+            _ => {}
+        }
         self.undo_history.push(undo_action);
         let name = path
             .file_name()
@@ -340,9 +348,22 @@ impl Workspace {
         };
         cx.notify();
         let total = paths.len();
-        self.spawn_shell_op("Delete worker failed", true, move || {
-            delete_permanently_batch(&paths)
-                .map(|()| Some(format!("Permanently deleted {total} item(s)")))
+        // The worker reports back which paths are gone, so only those lose their pin;
+        // a path it could not delete keeps its pin (the batch error names it).
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn(async move {
+            let paths_for_op = paths.clone();
+            let result =
+                tokio::task::spawn_blocking(move || delete_permanently_batch(&paths_for_op))
+                    .await
+                    .unwrap_or_else(|e| Err(format!("Delete worker failed: {e}")));
+            let deleted: Vec<PathBuf> = paths
+                .iter()
+                .filter(|p| p.symlink_metadata().is_err())
+                .cloned()
+                .collect();
+            let result = result.map(|()| format!("Permanently deleted {total} item(s)"));
+            let _ = tx.unbounded_send(BgEvent::PermanentDeleteFinished { result, deleted });
         });
     }
 
