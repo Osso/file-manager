@@ -135,7 +135,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11)
 - [ ] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
 - [ ] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
-- [ ] A session saves at most 8 tabs per window (was 32), the active one always kept (user decision 2026-12-11)
+- [x] A session saves at most 8 tabs per window (was 32), the active one always kept (user decision 2026-12-11)
 - [ ] Folder picker returns only a folder the user picked (click or keyboard), else the folder shown: no automatic Columns first-entry or Up/Back preselection (user-approved 2026-12-11)
 - config.toml deleted while running: every window resets to defaults and a starter file is written (user decision 2026-12-11: keep)
 - Transfers into one folder at once: the later file replaces the earlier, as cp/mv do (user decision 2026-12-11, confirms 2026-12-10 "keep as is"; paste hunt #3)

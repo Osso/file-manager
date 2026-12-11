@@ -8,7 +8,7 @@ use crate::location::{Location, SearchScope};
 use crate::settings::AppSettings;
 
 const SESSION_SCHEMA_VERSION: u32 = 2;
-const MAX_SAVED_TABS: usize = 32;
+const MAX_SAVED_TABS: usize = 8;
 
 /// Persisted state of one explorer pane (location, layout mode, sort order, hidden visibility).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,12 +178,21 @@ impl SavedWindow {
     /// Filters invalid coordinates, ephemeral search views, and stale deleted paths.
     fn sanitize(mut self) -> Self {
         self.window = self.window.filter(|g| g.is_valid());
-        self.tabs.truncate(MAX_SAVED_TABS);
+        self.keep_first_tabs_and_the_active_one();
         for tab in &mut self.tabs {
             tab.location = sanitize_location(tab.location.clone());
         }
-        self.active_tab_index = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
         self
+    }
+
+    /// Keeps the first [`MAX_SAVED_TABS`] tabs; an active tab past them takes the last place.
+    fn keep_first_tabs_and_the_active_one(&mut self) {
+        let active = self.active_tab_index.min(self.tabs.len().saturating_sub(1));
+        if active >= MAX_SAVED_TABS {
+            self.tabs.swap(MAX_SAVED_TABS - 1, active);
+        }
+        self.tabs.truncate(MAX_SAVED_TABS);
+        self.active_tab_index = active.min(MAX_SAVED_TABS - 1);
     }
 }
 
@@ -412,6 +421,39 @@ mod tests {
             locations,
             [Location::local("/tmp/ok"), Location::local("/tmp/ok")]
         );
+    }
+
+    /// User decision 2026-12-11: at most 8 tabs per window are restored (was 32); an active tab
+    /// past them is kept, as the last one.
+    #[test]
+    fn a_window_restores_its_first_eight_tabs_and_the_active_one() {
+        let root = std::env::temp_dir().join(format!("fm-session-cap-{}", std::process::id()));
+        let dir = |i: usize| root.join(format!("t{i}"));
+        (0..12).for_each(|i| std::fs::create_dir_all(dir(i)).unwrap());
+        let tab = |i: usize| SavedPaneState {
+            location: Location::local(dir(i)),
+            view_mode: ViewMode::Details,
+            sort: SortSpec::default(),
+            show_hidden: false,
+        };
+        let restored = |active_tab_index: usize| {
+            let window = SavedWindow {
+                active_tab_index,
+                tabs: (0..12).map(tab).collect(),
+                window: None,
+            }
+            .sanitize();
+            let tabs: Vec<Location> = window.tabs.into_iter().map(|t| t.location).collect();
+            (tabs, window.active_tab_index)
+        };
+        let first = |n: usize| (0..n).map(|i| Location::local(dir(i))).collect::<Vec<_>>();
+        let (early, late) = (restored(3), restored(10));
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(early, (first(8), 3));
+        let mut with_active = first(7);
+        with_active.push(Location::local(dir(10)));
+        assert_eq!(late, (with_active, 7));
     }
 
     #[test]
