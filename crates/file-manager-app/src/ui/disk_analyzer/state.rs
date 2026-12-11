@@ -68,6 +68,9 @@ pub struct DiskAnalyzerState {
     pub ext_cursor: usize,
     pub confirm_trash: Option<DiskTrashConfirm>,
     pub trashing: bool,
+    /// Items deleted while a scan ran: the scan may have listed them before they went, so
+    /// they are dropped from its tree when it finishes.
+    pub deleted_during_scan: Vec<PathBuf>,
     _filter_sub: Subscription,
 }
 
@@ -123,6 +126,7 @@ impl DiskAnalyzerState {
             ext_cursor: 0,
             confirm_trash: None,
             trashing: false,
+            deleted_during_scan: Vec::new(),
             _filter_sub: filter_sub,
         }
     }

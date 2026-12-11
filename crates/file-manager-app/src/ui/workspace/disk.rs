@@ -60,6 +60,7 @@ impl Workspace {
 
         self.disk_analyzer.target = Some(target.clone());
         self.disk_analyzer.scanning = true;
+        self.disk_analyzer.deleted_during_scan.clear();
         self.disk_analyzer.progress = None;
         self.disk_analyzer.error = None;
         self.disk_analyzer.dismiss_trash_prompt();
@@ -503,6 +504,9 @@ impl Workspace {
                 self.disk_analyzer.list_hovered = None;
                 self.disk_analyzer.dismiss_trash_prompt();
                 self.close_disk_node_menu();
+                for path in std::mem::take(&mut self.disk_analyzer.deleted_during_scan) {
+                    self.disk_analyzer.forget_deleted_items(&path);
+                }
                 self.rebuild_disk_views();
                 cx.notify();
             }
@@ -551,6 +555,9 @@ impl Workspace {
         self.disk_analyzer.confirm_trash = None;
         // A failed delete may still have taken part of a folder.
         self.disk_analyzer.forget_deleted_items(&path);
+        if self.disk_analyzer.scanning {
+            self.disk_analyzer.deleted_during_scan.push(path.clone());
+        }
         self.rebuild_disk_views();
         if let Some(parent) = path.parent() {
             self.refresh_panes_showing(parent, cx);
