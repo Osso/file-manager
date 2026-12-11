@@ -405,49 +405,25 @@ fn shape_folder_headers(
         .iter()
         .filter_map(|hdr| {
             let node = tree.get(hdr.node_id)?;
-            let name_str = node.name.replace('\n', " ");
-            let show_size = hdr.w >= FOLDER_SIZE_LABEL_MIN_WIDTH;
-            let (full_text, runs) = if show_size {
-                let size_suffix = format!("  {}", format_size(node.logical_size, unit));
-                let name_len = name_str.len();
-                let suffix_len = size_suffix.len();
-                let combined = format!("{name_str}{size_suffix}");
-                (
-                    SharedString::from(combined),
-                    vec![
-                        TextRun {
-                            len: name_len,
-                            font: bold_font.clone(),
-                            color: solid(p.text_primary),
-                            background_color: None,
-                            underline: None,
-                            strikethrough: None,
-                        },
-                        TextRun {
-                            len: suffix_len,
-                            font: base_font.clone(),
-                            color: solid(p.text_muted),
-                            background_color: None,
-                            underline: None,
-                            strikethrough: None,
-                        },
-                    ],
-                )
-            } else {
-                let name_len = name_str.len();
-                (
-                    SharedString::from(name_str),
-                    vec![TextRun {
-                        len: name_len,
-                        font: bold_font.clone(),
-                        color: solid(p.text_primary),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    }],
-                )
-            };
-            let line = text_sys.shape_line(full_text, font_size, &runs, None);
+            // The name in bold, then the size when the header is wide enough.
+            let mut text = node.name.replace('\n', " ");
+            let mut runs = vec![TextRun {
+                len: text.len(),
+                font: bold_font.clone(),
+                color: solid(p.text_primary),
+                ..TextRun::default()
+            }];
+            if hdr.w >= FOLDER_SIZE_LABEL_MIN_WIDTH {
+                let size = format!("  {}", format_size(node.logical_size, unit));
+                runs.push(TextRun {
+                    len: size.len(),
+                    font: base_font.clone(),
+                    color: solid(p.text_muted),
+                    ..TextRun::default()
+                });
+                text.push_str(&size);
+            }
+            let line = text_sys.shape_line(SharedString::from(text), font_size, &runs, None);
             Some(ShapedFolderHeader {
                 x: hdr.x,
                 y: hdr.y,
