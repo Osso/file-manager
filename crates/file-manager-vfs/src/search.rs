@@ -138,12 +138,14 @@ impl<'a> Walker<'a> {
         let items = std::fs::read_dir(self.root)
             .map_err(|e| format!("Cannot search {}: {e}", self.root.display()))?;
         let mut seed_dirs = Vec::new();
+        let mut unreadable_item = false;
         for item in items {
             if self.cancel.load(Ordering::Relaxed) {
                 break;
             }
-            seed_dirs.extend(self.visit(item));
+            seed_dirs.extend(self.visit(item, &mut unreadable_item));
         }
+        self.count_unreadable(unreadable_item);
         Ok(seed_dirs)
     }
 
@@ -182,14 +184,16 @@ impl<'a> Walker<'a> {
             let Some(items) = self.open_folder(&dir, depth) else {
                 continue;
             };
+            let mut unreadable_item = false;
             for item in items {
                 if self.should_stop() {
                     return;
                 }
-                if let Some(folder) = self.visit(item) {
+                if let Some(folder) = self.visit(item, &mut unreadable_item) {
                     stack.push((folder, depth + 1));
                 }
             }
+            self.count_unreadable(unreadable_item);
         }
     }
 
@@ -211,10 +215,14 @@ impl<'a> Walker<'a> {
     }
 
     /// Records one folder item if it matches; returns it when it is a folder to search (not a
-    /// link to one).
-    fn visit(&self, item: std::io::Result<std::fs::DirEntry>) -> Option<PathBuf> {
-        let path = self.readable_item_path(item)?;
-        let meta = self.item_metadata(&path)?;
+    /// link to one). An item that cannot be read sets `unreadable_item`.
+    fn visit(
+        &self,
+        item: std::io::Result<std::fs::DirEntry>,
+        unreadable_item: &mut bool,
+    ) -> Option<PathBuf> {
+        let path = readable_item_path(item, unreadable_item)?;
+        let meta = item_metadata(&path, unreadable_item)?;
         self.record(&path, &meta);
         (meta.is_dir() && !meta.file_type().is_symlink() && self.first_visit(&meta)).then_some(path)
     }
@@ -228,27 +236,10 @@ impl<'a> Walker<'a> {
             .insert((meta.dev(), meta.ino()))
     }
 
-    /// The path of a listed item, or `None` for a pseudo folder (`/proc`…) or an item that
-    /// could not be read (counted as a folder not fully searched).
-    fn readable_item_path(&self, item: std::io::Result<std::fs::DirEntry>) -> Option<PathBuf> {
-        let Ok(item) = item else {
+    /// A folder with items that could not be read counts once as not fully searched.
+    fn count_unreadable(&self, unreadable_item: bool) {
+        if unreadable_item {
             self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
-            return None;
-        };
-        let path = item.path();
-        (!is_linux_virtual_pseudo_dir(&path)).then_some(path)
-    }
-
-    /// Metadata of `path` (not following links); `None` when it is gone, or when it cannot
-    /// be read, which is counted.
-    fn item_metadata(&self, path: &Path) -> Option<std::fs::Metadata> {
-        match std::fs::symlink_metadata(path) {
-            Ok(meta) => Some(meta),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => {
-                self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
-                None
-            }
         }
     }
 
@@ -275,7 +266,8 @@ impl<'a> Walker<'a> {
         };
         let name = name_os.to_string_lossy();
         let name_lower = name.to_lowercase();
-        let is_dir = meta.is_dir();
+        // As the result entry has it: a link to a folder is a folder to dir:, file: and ext:.
+        let is_dir = crate::local::is_folder(path, meta);
         let size = if is_dir { 0 } else { meta.len() };
 
         if !query.matches_fast(QueryCandidate {
@@ -306,6 +298,33 @@ impl<'a> Walker<'a> {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.len() < self.collect_cap {
             guard.push((rank, entry));
+        }
+    }
+}
+
+/// The path of a listed item, or `None` for a pseudo folder (`/proc`…) or an item that could
+/// not be read (sets `unreadable_item`).
+fn readable_item_path(
+    item: std::io::Result<std::fs::DirEntry>,
+    unreadable_item: &mut bool,
+) -> Option<PathBuf> {
+    let Ok(item) = item else {
+        *unreadable_item = true;
+        return None;
+    };
+    let path = item.path();
+    (!is_linux_virtual_pseudo_dir(&path)).then_some(path)
+}
+
+/// Metadata of `path` (not following links); `None` when it is gone, or when it cannot be
+/// read (sets `unreadable_item`).
+fn item_metadata(path: &Path, unreadable_item: &mut bool) -> Option<std::fs::Metadata> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => Some(meta),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => {
+            *unreadable_item = true;
+            None
         }
     }
 }
@@ -473,6 +492,56 @@ mod tests {
                 Some("1 folder could not be read")
             );
         }
+    }
+
+    /// A file that cannot be examined makes its folder count once, not once per file.
+    #[test]
+    fn a_folder_with_unreadable_items_counts_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("fm-search-noexec-{}", std::process::id()));
+        let open = root.join("open");
+        std::fs::create_dir_all(&open).unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(open.join(name), b"x").unwrap();
+        }
+        // Read but not search permission: the names list, their metadata does not.
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let stat_fails = std::fs::symlink_metadata(open.join("a.txt")).is_err();
+        let cancel = AtomicBool::new(false);
+        let res = execute_search("txt", &SearchScope::Folder(root.clone()), 100, &cancel);
+        std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        if stat_fails {
+            assert_eq!(
+                res.unwrap().unreadable_note().as_deref(),
+                Some("1 folder could not be read")
+            );
+        }
+    }
+
+    /// A link to a folder is a folder to `dir:`, `file:` and `ext:`, as its result row says.
+    #[test]
+    fn a_folder_link_is_a_folder_to_the_type_filters() {
+        let root = std::env::temp_dir().join(format!("fm-search-link-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("Music")).unwrap();
+        std::fs::write(root.join("zzz.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(root.join("Music"), root.join("zzz-link")).unwrap();
+        std::os::unix::fs::symlink(root.join("Music"), root.join("dir.rs")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let scope = SearchScope::Folder(root.clone());
+        let names = |query: &str| -> Vec<String> {
+            let found = execute_search(query, &scope, 100, &cancel).unwrap().entries;
+            let mut names: Vec<String> = found.into_iter().map(|e| e.name).collect();
+            names.sort();
+            names
+        };
+        let dirs = names("dir: zzz");
+        let files = names("file: zzz");
+        let rust = names("ext:rs");
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(dirs, ["zzz-link"]);
+        assert_eq!(files, ["zzz.txt"]);
+        assert!(rust.is_empty(), "{rust:?}");
     }
 
     #[test]

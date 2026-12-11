@@ -22,12 +22,17 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
     Ok(entries)
 }
 
+/// Whether `path`, with its `symlink_metadata` `meta`, is a folder: a link to a folder lists,
+/// sorts, filters, searches and opens as a folder ("Folder Link").
+pub(crate) fn is_folder(path: &Path, meta: &Metadata) -> bool {
+    meta.is_dir() || (meta.file_type().is_symlink() && path.is_dir())
+}
+
 /// The listing entry for `path` named `name`, from its `symlink_metadata`. Directory listings
 /// and search results share it so both classify and flag entries the same way.
 pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) -> FileEntry {
     let is_symlink = meta.file_type().is_symlink();
-    // A link to a folder lists, sorts, filters and opens as a folder ("Folder Link").
-    let is_dir = meta.is_dir() || (is_symlink && path.is_dir());
+    let is_dir = is_folder(path, meta);
     let mut flags = EntryFlags::empty();
     if is_dir {
         flags |= EntryFlags::IS_DIR;

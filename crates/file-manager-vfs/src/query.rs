@@ -172,6 +172,9 @@ impl ParsedQuery {
 pub fn parse_query(raw: &str) -> Result<ParsedQuery, String> {
     let mut q = ParsedQuery::default();
     for token in tokenize_query(raw) {
+        if token.body.is_empty() && token.negated {
+            return Err("! needs a word or filter right after it, e.g. !draft".to_string());
+        }
         if token.body.is_empty() {
             continue;
         }
@@ -287,7 +290,24 @@ fn tokenize_query(raw: &str) -> Vec<Token> {
     let mut started = false;
     let mut in_quotes = false;
 
-    for ch in raw.chars() {
+    // Characters before `resume` are already in a `/regex/` token.
+    let mut resume = 0;
+    for (at, ch) in raw.char_indices() {
+        if at < resume {
+            continue;
+        }
+        // A `/regex/` keeps its spaces: it runs to the `/` that ends a word.
+        if ch == '/'
+            && !in_quotes
+            && cur.body.is_empty()
+            && !cur.quoted
+            && let Some(len) = regex_literal_len(&raw[at..])
+        {
+            cur.body.push_str(&raw[at..at + len]);
+            started = true;
+            resume = at + len;
+            continue;
+        }
         match ch {
             '"' => {
                 in_quotes = !in_quotes;
@@ -314,6 +334,31 @@ fn tokenize_query(raw: &str) -> Vec<Token> {
         out.push(cur);
     }
     out
+}
+
+/// The length of the `/regex/` at the start of `text`: up to the first later `/` that is not
+/// escaped and ends a word (end of text or whitespace after it). `None` when no `/` closes it,
+/// so `/home docs` stays two words.
+fn regex_literal_len(text: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (at, ch) in text.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '/' => {
+                let end = at + 1;
+                let ends_word = text[end..].chars().next().is_none_or(char::is_whitespace);
+                if ends_word && end >= 3 {
+                    return Some(end);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn parse_size_comparison(raw: &str) -> Option<SizeComparison> {
@@ -392,6 +437,33 @@ mod tests {
             is_dir: false,
             size: 1_550_000,
         }));
+    }
+
+    /// A `/regex/` keeps its spaces; a `/` that never closes leaves plain words, as before.
+    #[test]
+    fn a_regex_with_spaces_is_one_term() {
+        let q = parse_query("/a b/ !/old copy/ docs").unwrap();
+        assert_eq!(q.regexes.len(), 1);
+        assert!(q.regexes[0].is_match("a b.txt"));
+        assert_eq!(q.exclude_regexes.len(), 1);
+        assert!(q.exclude_regexes[0].is_match("my old copy.txt"));
+        assert_eq!(q.include_terms, ["docs"]);
+        let q = parse_query("/home docs").unwrap();
+        assert!(q.regexes.is_empty());
+        assert_eq!(q.include_terms, ["/home", "docs"]);
+        let q = parse_query(r"/a\/ b/").unwrap();
+        assert!(q.regexes[0].is_match("a/ b"));
+    }
+
+    /// A `!` with nothing after it is an error, not dropped: `! draft` would otherwise find
+    /// `draft` instead of leaving it out.
+    #[test]
+    fn a_bare_exclamation_mark_is_an_error() {
+        for query in ["! draft", "!", "report !"] {
+            let err = parse_query(query).unwrap_err();
+            assert!(err.contains("! needs a word"), "{query}: {err}");
+        }
+        assert!(parse_query("!draft").is_ok());
     }
 
     #[test]
