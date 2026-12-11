@@ -105,7 +105,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Create Symlink/Hardlink Here and Paste as Link: Ctrl+Z moves the created links to the Trash (as for copies); the new link is selected (user-approved 2026-12-10, hunt #6)
 - [x] A new or renamed item that is not listed (hidden dotfile, or the quick filter excludes it): nothing is selected, instead of the item at the old cursor position (user-approved 2026-12-10, hunt #4)
 
-- [ ] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
+- [x] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
 - [ ] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
 - [ ] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
 - [ ] Open With / Open in Editor / Open in Terminal: report an app that starts and exits with an error, same as scripts (user decision 2026-12-11; waits for the scripts answer)

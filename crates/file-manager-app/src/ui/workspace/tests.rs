@@ -485,9 +485,10 @@ fn a_trash_reload_keeps_the_selected_items_and_the_cursor_row() {
     assert_eq!(kept.selected.iter().copied().collect::<Vec<_>>(), [2, 3]);
     assert_eq!(kept.cursor, Some(3));
 
-    // Every selected item gone: the cursor row (clamped to the last) is selected.
+    // Every selected item gone: nothing is selected, the cursor stays (clamped to the last
+    // row), so a held Delete stops there.
     let kept = reselect_trash_items(&selection, &old, &trashed(&["a"]));
-    assert_eq!(kept.selected.iter().copied().collect::<Vec<_>>(), [0]);
+    assert!(kept.selected.is_empty());
     assert_eq!(kept.cursor, Some(0));
 
     // The first listing selects the first row; an empty Trash selects nothing.

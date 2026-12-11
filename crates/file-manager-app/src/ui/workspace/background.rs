@@ -495,9 +495,10 @@ impl Workspace {
     }
 }
 
-/// The Trash selection after a reload from `old` to `new`: the same items stay selected; the
-/// cursor stays on its row (the last one when the list got shorter) and is selected when
-/// nothing else is.
+/// The Trash selection after a reload from `old` to `new`: the same items stay selected and the
+/// cursor stays on its row (the last one when the list got shorter). Items deleted or restored
+/// leave nothing selected, so a held Delete stops instead of emptying the Trash; only the first
+/// listing selects its first row.
 pub(super) fn reselect_trash_items(
     selection: &SelectionSet,
     old: &[TrashEntry],
@@ -520,7 +521,7 @@ pub(super) fn reselect_trash_items(
         anchor: Some(cursor),
         cursor: Some(cursor),
     };
-    if kept.selected.is_empty() {
+    if old.is_empty() {
         kept.select_only(cursor);
     }
     kept
