@@ -1,6 +1,8 @@
 //! External open/save file picker behavior.
 
 use super::*;
+use gpui_kit::Div;
+use gpui_kit::component::ActiveTheme as _;
 
 impl Workspace {
     /// Ctrl+Enter (or Enter on an item that ends the dialog): returns the save path, the chosen
@@ -230,6 +232,127 @@ fn save_file_name(raw: &str) -> Result<&str, &'static str> {
         return Err("A file name cannot contain / or be . or ..");
     }
     Ok(name)
+}
+
+/// Bottom bar of picker mode: title, optional save-name field, Cancel and confirm buttons.
+pub(super) fn render_file_picker_bar(
+    picker: &FilePickerState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let (title_hint, confirm_label) = picker_labels(&picker.options);
+    h_flex()
+        .id("file-picker-bar")
+        .w_full()
+        .h(px(46.))
+        .px_3p5()
+        .gap_3()
+        .items_center()
+        .justify_between()
+        .bg(solid(p.bg_elevated))
+        .border_t_1()
+        .border_color(solid(p.border))
+        .child(
+            div()
+                .text_xs()
+                .font_semibold()
+                .text_color(solid(p.text_primary))
+                .child(title_hint),
+        )
+        .children(picker_filter_hints(picker, p))
+        .when_some(picker.save_input.as_ref(), |bar, inp| {
+            bar.child(render_save_name_field(inp, p, cx))
+        })
+        .child(render_picker_buttons(confirm_label, cx))
+}
+
+/// The active filter's name, and "Ctrl+T: next filter" when there is another to switch to.
+fn picker_filter_hints(picker: &FilePickerState, p: Palette) -> Vec<Div> {
+    let can_cycle = picker.filters.len() >= 2 && !picker.options.directory;
+    let label = picker_filter_label(picker).map(|label| {
+        div()
+            .truncate()
+            .text_xs()
+            .text_color(solid(p.text_muted))
+            .child(label)
+    });
+    let hint = can_cycle.then(|| {
+        div()
+            .flex_shrink_0()
+            .text_xs()
+            .text_color(solid(p.text_muted))
+            .child("Ctrl+T: next filter")
+    });
+    label.into_iter().chain(hint).collect()
+}
+
+/// The active filter's name for the picker bar, when there is one.
+fn picker_filter_label(picker: &FilePickerState) -> Option<String> {
+    picker
+        .active_filter
+        .and_then(|index| picker.filters.get(index))
+        .map(|filter| filter.name.clone())
+}
+
+/// The bar's title (the portal's, else one for the picker kind) and the confirm button label.
+fn picker_labels(options: &FilePickerOptions) -> (SharedString, &'static str) {
+    let (default_title, confirm_label) = if options.save {
+        ("Save File", "Save")
+    } else if options.directory {
+        ("Choose Folder", "Select Folder")
+    } else if options.multiple {
+        ("Choose Files", "Open")
+    } else {
+        ("Choose File", "Open")
+    };
+    let title = options
+        .title
+        .clone()
+        .unwrap_or_else(|| default_title.to_string());
+    (title.into(), confirm_label)
+}
+
+fn render_save_name_field(
+    inp: &Entity<InputState>,
+    p: Palette,
+    cx: &Context<Workspace>,
+) -> impl IntoElement {
+    div()
+        .flex_1()
+        .max_w(px(420.))
+        .h(px(30.))
+        .px_2()
+        .rounded(cx.theme().radius_lg)
+        .bg(solid(p.bg_base))
+        .border_1()
+        .border_color(solid(p.border))
+        .child(Input::new(inp).with_size(Size::Small).appearance(false))
+}
+
+fn render_picker_buttons(
+    confirm_label: &'static str,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    h_flex()
+        .gap_2()
+        .items_center()
+        .child(
+            Button::new("picker-cancel")
+                .with_size(Size::Small)
+                .label("Cancel")
+                .on_click(cx.listener(|this, _, _, _| {
+                    this.cancel_file_picker();
+                })),
+        )
+        .child(
+            Button::new("picker-confirm")
+                .with_size(Size::Small)
+                .primary()
+                .label(confirm_label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirm_file_picker(cx);
+                })),
+        )
 }
 
 #[cfg(test)]

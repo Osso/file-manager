@@ -1,5 +1,6 @@
 //! GPUI workspace layout and rendering.
 
+use super::file_picker::render_file_picker_bar;
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Div, Stateful};
@@ -191,16 +192,13 @@ fn bind_workspace_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     bind_item_actions(el, cx)
 }
 
-/// Tabs, back/forward/up, the address bar and refresh.
-fn bind_tab_and_navigation_actions(
-    el: Stateful<Div>,
-    cx: &mut Context<Workspace>,
-) -> Stateful<Div> {
+/// Ctrl+T opens a tab. In a picker with 2+ filters, Ctrl+T / Ctrl+Shift+T switch the filter
+/// instead; otherwise those actions go on to the other bindings of the keys.
+fn bind_new_tab_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
     el.on_action(unblocked::<NewTab>(cx, |this, window, cx| {
         this.open_new_tab(Location::home(), window, cx);
     }))
     .on_action(cx.listener(|this, _: &NextPickerFilter, _, cx| {
-        // Not a filter switch (no picker, fewer than 2 filters): Ctrl+T keeps opening a tab.
         if !this.cycle_picker_filter(1, cx) {
             cx.propagate();
         }
@@ -210,36 +208,44 @@ fn bind_tab_and_navigation_actions(
             cx.propagate();
         }
     }))
-    .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {
-        this.close_tab_at(this.active_tab_index, window, cx);
-    }))
-    .on_action(unblocked::<NextTab>(cx, |this, window, cx| {
-        if !this.tabs.is_empty() {
-            let next = (this.active_tab_index + 1) % this.tabs.len();
-            this.select_tab(next, window, cx);
-        }
-    }))
-    .on_action(unblocked::<PrevTab>(cx, |this, window, cx| {
-        if !this.tabs.is_empty() {
-            let len = this.tabs.len();
-            this.select_tab((this.active_tab_index + len - 1) % len, window, cx);
-        }
-    }))
-    .on_action(cx.listener(|this, tab: &SelectTabNumber, window, cx| {
-        if !this.is_modal_blocking() {
-            this.select_tab(tab.0 - 1, window, cx);
-        }
-    }))
-    .on_action(unblocked::<FocusAddressBar>(
-        cx,
-        Workspace::begin_edit_address,
-    ))
-    .on_action(unblocked::<GoBack>(cx, Workspace::go_back))
-    .on_action(unblocked::<GoForward>(cx, Workspace::go_forward))
-    .on_action(unblocked::<GoUp>(cx, Workspace::go_up))
-    .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
-        this.refresh_pane(cx)
-    }))
+}
+
+/// Tabs, back/forward/up, the address bar and refresh.
+fn bind_tab_and_navigation_actions(
+    el: Stateful<Div>,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    bind_new_tab_actions(el, cx)
+        .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {
+            this.close_tab_at(this.active_tab_index, window, cx);
+        }))
+        .on_action(unblocked::<NextTab>(cx, |this, window, cx| {
+            if !this.tabs.is_empty() {
+                let next = (this.active_tab_index + 1) % this.tabs.len();
+                this.select_tab(next, window, cx);
+            }
+        }))
+        .on_action(unblocked::<PrevTab>(cx, |this, window, cx| {
+            if !this.tabs.is_empty() {
+                let len = this.tabs.len();
+                this.select_tab((this.active_tab_index + len - 1) % len, window, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, tab: &SelectTabNumber, window, cx| {
+            if !this.is_modal_blocking() {
+                this.select_tab(tab.0 - 1, window, cx);
+            }
+        }))
+        .on_action(unblocked::<FocusAddressBar>(
+            cx,
+            Workspace::begin_edit_address,
+        ))
+        .on_action(unblocked::<GoBack>(cx, Workspace::go_back))
+        .on_action(unblocked::<GoForward>(cx, Workspace::go_forward))
+        .on_action(unblocked::<GoUp>(cx, Workspace::go_up))
+        .on_action(unblocked::<RefreshPane>(cx, |this, _, cx| {
+            this.refresh_pane(cx)
+        }))
 }
 
 /// Favorites, global search, the palette, bulk rename, settings, Escape and Quit.
@@ -616,126 +622,6 @@ impl Workspace {
             }
         }
     }
-}
-
-/// Bottom bar of picker mode: title, optional save-name field, Cancel and confirm buttons.
-fn render_file_picker_bar(
-    picker: &FilePickerState,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let (title_hint, confirm_label) = picker_labels(&picker.options);
-    let filter_label = picker_filter_label(picker);
-    let can_cycle = picker.filters.len() >= 2 && !picker.options.directory;
-    h_flex()
-        .id("file-picker-bar")
-        .w_full()
-        .h(px(46.))
-        .px_3p5()
-        .gap_3()
-        .items_center()
-        .justify_between()
-        .bg(solid(p.bg_elevated))
-        .border_t_1()
-        .border_color(solid(p.border))
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(solid(p.text_primary))
-                .child(title_hint),
-        )
-        .when_some(filter_label.as_deref(), |bar, label| {
-            bar.child(
-                div()
-                    .truncate()
-                    .text_xs()
-                    .text_color(solid(p.text_muted))
-                    .child(label.to_string()),
-            )
-        })
-        .when(can_cycle, |bar| {
-            bar.child(
-                div()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(solid(p.text_muted))
-                    .child("Ctrl+T: next filter"),
-            )
-        })
-        .when_some(picker.save_input.as_ref(), |bar, inp| {
-            bar.child(render_save_name_field(inp, p, cx))
-        })
-        .child(render_picker_buttons(confirm_label, cx))
-}
-
-/// The active filter's name for the picker bar, when there is one.
-fn picker_filter_label(picker: &FilePickerState) -> Option<String> {
-    picker
-        .active_filter
-        .and_then(|index| picker.filters.get(index))
-        .map(|filter| filter.name.clone())
-}
-
-/// The bar's title (the portal's, else one for the picker kind) and the confirm button label.
-fn picker_labels(options: &FilePickerOptions) -> (SharedString, &'static str) {
-    let (default_title, confirm_label) = if options.save {
-        ("Save File", "Save")
-    } else if options.directory {
-        ("Choose Folder", "Select Folder")
-    } else if options.multiple {
-        ("Choose Files", "Open")
-    } else {
-        ("Choose File", "Open")
-    };
-    let title = options
-        .title
-        .clone()
-        .unwrap_or_else(|| default_title.to_string());
-    (title.into(), confirm_label)
-}
-
-fn render_save_name_field(
-    inp: &Entity<InputState>,
-    p: Palette,
-    cx: &Context<Workspace>,
-) -> impl IntoElement {
-    div()
-        .flex_1()
-        .max_w(px(420.))
-        .h(px(30.))
-        .px_2()
-        .rounded(cx.theme().radius_lg)
-        .bg(solid(p.bg_base))
-        .border_1()
-        .border_color(solid(p.border))
-        .child(Input::new(inp).with_size(Size::Small).appearance(false))
-}
-
-fn render_picker_buttons(
-    confirm_label: &'static str,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    h_flex()
-        .gap_2()
-        .items_center()
-        .child(
-            Button::new("picker-cancel")
-                .with_size(Size::Small)
-                .label("Cancel")
-                .on_click(cx.listener(|this, _, _, _| {
-                    this.cancel_file_picker();
-                })),
-        )
-        .child(
-            Button::new("picker-confirm")
-                .with_size(Size::Small)
-                .primary()
-                .label(confirm_label)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.confirm_file_picker(cx);
-                })),
-        )
 }
 
 /// Bottom-right toast banner, lifted when the transfer drawer is hidden; click dismisses it.
