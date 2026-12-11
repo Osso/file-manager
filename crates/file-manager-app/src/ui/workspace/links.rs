@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme::count_noun;
+use std::ffi::OsString;
 
 impl Workspace {
     pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
@@ -85,16 +86,15 @@ impl Workspace {
 }
 
 /// "photo - symlink.jpg" for `target` photo.jpg and `suffix` "symlink" (a folder keeps no
-/// extension).
-fn link_name_beside(target: &Path, suffix: &str) -> String {
-    let stem = target
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("link");
-    match target.extension().and_then(|e| e.to_str()) {
-        Some(ext) if !target.is_dir() => format!("{stem} - {suffix}.{ext}"),
-        _ => format!("{stem} - {suffix}"),
+/// extension). A name that is not UTF-8 keeps its bytes.
+fn link_name_beside(target: &Path, suffix: &str) -> OsString {
+    let mut name = target.file_stem().unwrap_or_default().to_os_string();
+    name.push(format!(" - {suffix}"));
+    if let Some(ext) = target.extension().filter(|_| !target.is_dir()) {
+        name.push(".");
+        name.push(ext);
     }
+    name
 }
 
 fn make_link(target: &Path, dest: &Path, hardlink: bool) -> Result<(), String> {
@@ -126,4 +126,25 @@ fn link_into(
         }
     }
     (created, failures)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    /// A link beside a file keeps its name and extension, also a name that is not UTF-8.
+    #[test]
+    fn link_names_keep_the_target_name() {
+        assert_eq!(
+            link_name_beside(Path::new("/nonexistent/photo.jpg"), "symlink"),
+            "photo - symlink.jpg"
+        );
+        let latin1 = Path::new(OsStr::from_bytes(b"/nonexistent/caf\xe9.txt"));
+        assert_eq!(
+            link_name_beside(latin1, "hardlink").as_bytes(),
+            b"caf\xe9 - hardlink.txt"
+        );
+    }
 }
