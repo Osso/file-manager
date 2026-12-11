@@ -114,7 +114,21 @@ pub(super) fn render_inline_preview(
                     )),
             )
             .into_any_element(),
-        _ => render_icon_box(icon, icon_hex, cx).into_any_element(),
+        // The reason, as QuickLook shows it: a damaged file must not look like any other.
+        PreviewPayload::Unsupported { reason } => v_flex()
+            .items_center()
+            .gap_1p5()
+            .child(render_icon_box(icon, icon_hex, cx))
+            .child(
+                div()
+                    .px_2()
+                    .text_center()
+                    .text_size(px(12.))
+                    .text_color(solid(p.text_muted))
+                    .child(reason.clone()),
+            )
+            .into_any_element(),
+        PreviewPayload::Loading => render_icon_box(icon, icon_hex, cx).into_any_element(),
     }
 }
 
