@@ -204,7 +204,10 @@ fn render_job_buttons(
         .flex_shrink_0()
         .gap_0p5()
         .when(!is_terminal && snap.kind.pausable(), |el| {
-            el.child(render_pause_button(idx, snap, cx)).child(
+            el.child(render_pause_button(idx, snap, cx))
+        })
+        .when(!is_terminal, |el| {
+            el.child(
                 job_button(("xfer-cancel", idx), "Cancel")
                     .on_click(cx.listener(move |this, _, _, cx| this.cancel_transfer(job_id, cx))),
             )

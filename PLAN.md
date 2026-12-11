@@ -127,6 +127,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
 - [ ] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11)
 - [x] Copy with Overwrite trashes the old file first; Ctrl+Z restores it (user-approved 2026-12-11, paste hunt #1)
+- [ ] Extraction of an encrypted archive makes its folder before the password is asked; Cancel at the prompt leaves it empty (verifier batch 84)
 - [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
 - [x] The MIME database reloads when its files change (user decision 2026-12-11)
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)

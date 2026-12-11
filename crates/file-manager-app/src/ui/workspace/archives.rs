@@ -191,11 +191,10 @@ impl Workspace {
             Err(err) if err.starts_with(EXTRACT_CANCELLED) => {
                 (TransferStatus::Cancelled, err.clone(), ToastKind::Info)
             }
-            Err(err) => (
-                TransferStatus::Failed(err.clone()),
-                err.clone(),
-                ToastKind::Error,
-            ),
+            Err(err) => {
+                let err = strip_archive_password_prefix(err).to_string();
+                (TransferStatus::Failed(err.clone()), err, ToastKind::Error)
+            }
         };
         job.snapshot.status = status;
         match &result {
@@ -209,6 +208,9 @@ impl Workspace {
         }
         self.show_toast(msg, kind, cx);
         self.dismiss_transfer_later(job_id, window, cx);
+        self.relist_drives();
+        // A quit or window close that cancelled this extraction waits for it to end.
+        self.proceed_with_quit(window, cx);
         cx.notify();
     }
 
