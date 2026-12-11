@@ -153,6 +153,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] F2 during a Columns load does nothing, silently (rename hunt #7a)
 - [ ] Bulk rename: kebab/snake case of a punctuation-only stem (`---.txt`) gives a hidden `.txt`; with no rules a name with leading/trailing spaces still counts as changed (rename hunt #8a/b)
 - [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
+- [ ] A config notice ("out of range") stays after a Settings save writes the fixed value: the own-save reload is skipped (settings hunt)
+- [ ] Two pinned folders with the same name give two identical "Go to <name>" palette rows (settings hunt)
+- [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
+- [ ] The `FilesSystem` theme reads the OS light/dark mode only on load and save, not live (settings hunt)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
@@ -168,6 +172,11 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Trash view: no PageUp/PageDown, Ctrl+Shift+arrows do not extend, Ctrl+Home/End replace the selection (keys hunt #5)
 - [ ] A transfer conflict prompt discards a half-typed address (keys hunt #4)
 - [ ] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) keeps the default mode and reports Completed; only stderr says so (transfer hunt #8)
+- [ ] Drag: Ctrl/Shift copy and move, same-drive move / other-drive copy default (views hunt #1); drop on sidebar places and tabs (views hunt #2)
+- [ ] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1)
+- [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
+- [ ] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
+- [ ] The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)
 
 ## Blocked
 
