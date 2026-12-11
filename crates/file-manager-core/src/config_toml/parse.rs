@@ -123,6 +123,8 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
 struct IgnoredNames {
     sections: Vec<String>,
     folders: Vec<String>,
+    /// `pinned_folders` entries listed again after their first place.
+    repeated_pins: Vec<String>,
 }
 
 /// Replaces `field` with `value` when the config sets it.
@@ -151,9 +153,8 @@ fn apply_appearance(s: &mut AppSettings, a: TomlAppearance) {
     set(&mut s.row_radius, a.row_radius);
 }
 
-fn apply_layout(s: &mut AppSettings, l: TomlLayout, ignored: &mut IgnoredNames) {
-    let sections = &mut ignored.sections;
-    let folders = &mut ignored.folders;
+fn apply_layout(s: &mut AppSettings, mut l: TomlLayout, ignored: &mut IgnoredNames) {
+    apply_sidebar_lists(s, &mut l, ignored);
     set(&mut s.size_unit, l.size_unit);
     set(&mut s.default_view_mode, l.default_view_mode);
     set(&mut s.default_group_by, l.default_group_by);
@@ -161,32 +162,51 @@ fn apply_layout(s: &mut AppSettings, l: TomlLayout, ignored: &mut IgnoredNames) 
     set(&mut s.show_hidden_files, l.show_hidden_files);
     set(&mut s.show_file_extensions, l.show_file_extensions);
     set(&mut s.show_sidebar, l.show_sidebar);
-    set(
-        &mut s.sidebar_section_order,
-        l.sidebar_section_order.map(|n| known_names(n, sections)),
-    );
-    set(
-        &mut s.hidden_sidebar_sections,
-        l.hidden_sidebar_sections.map(|n| known_names(n, sections)),
-    );
-    set(
-        &mut s.collapsed_sidebar_sections,
-        l.collapsed_sidebar_sections
-            .map(|n| known_names(n, sections)),
-    );
-    set(
-        &mut s.quick_access_order,
-        l.quick_access_order.map(|n| known_names(n, folders)),
-    );
-    set(
-        &mut s.hidden_quick_access,
-        l.hidden_quick_access.map(|n| known_names(n, folders)),
-    );
-    set(&mut s.pinned_folders, l.pinned_folders);
     set(&mut s.details_col_name, l.details_col_name);
     set(&mut s.details_col_modified, l.details_col_modified);
     set(&mut s.details_col_type, l.details_col_type);
     set(&mut s.details_col_size, l.details_col_size);
+}
+
+/// The sidebar's section and Quick Access lists (unknown names go to `ignored`) and the pinned
+/// folders (repeats go to `ignored`).
+fn apply_sidebar_lists(s: &mut AppSettings, l: &mut TomlLayout, ignored: &mut IgnoredNames) {
+    let sections = &mut ignored.sections;
+    let folders = &mut ignored.folders;
+    set(
+        &mut s.sidebar_section_order,
+        l.sidebar_section_order
+            .take()
+            .map(|n| known_names(n, sections)),
+    );
+    set(
+        &mut s.hidden_sidebar_sections,
+        l.hidden_sidebar_sections
+            .take()
+            .map(|n| known_names(n, sections)),
+    );
+    set(
+        &mut s.collapsed_sidebar_sections,
+        l.collapsed_sidebar_sections
+            .take()
+            .map(|n| known_names(n, sections)),
+    );
+    set(
+        &mut s.quick_access_order,
+        l.quick_access_order.take().map(|n| known_names(n, folders)),
+    );
+    set(
+        &mut s.hidden_quick_access,
+        l.hidden_quick_access
+            .take()
+            .map(|n| known_names(n, folders)),
+    );
+    set(
+        &mut s.pinned_folders,
+        l.pinned_folders
+            .take()
+            .map(|pins| first_of_each(pins, &mut ignored.repeated_pins)),
+    );
 }
 
 fn apply_behavior(s: &mut AppSettings, b: TomlBehavior) {
@@ -200,6 +220,21 @@ fn apply_tools(s: &mut AppSettings, t: TomlTools) {
     set(&mut s.editor_command, t.editor_command);
     set(&mut s.quicklook_video_muted, t.quicklook_video_muted);
     set(&mut s.quicklook_video_volume, t.quicklook_video_volume);
+}
+
+/// `pins` in order without repeats; each repeat is named in `repeated`. A folder pinned twice
+/// would share one key, and moving or unpinning one copy would act on the other.
+fn first_of_each(pins: Vec<PathBuf>, repeated: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    pins.into_iter()
+        .filter(|pin| {
+            let first = seen.insert(pin.clone());
+            if !first {
+                repeated.push(pin.display().to_string());
+            }
+            first
+        })
+        .collect()
 }
 
 /// What the config set that was not used: values out of range (now clamped), unknown sidebar
@@ -221,6 +256,12 @@ fn config_notice(
         if !names.is_empty() {
             notices.push(format!("ignored unknown {what}: {}", names.join(", ")));
         }
+    }
+    if !ignored.repeated_pins.is_empty() {
+        notices.push(format!(
+            "ignored repeated pinned_folders: {}",
+            ignored.repeated_pins.join(", ")
+        ));
     }
     if !unpinned_keys.is_empty() {
         let keys: Vec<String> = unpinned_keys.iter().map(char::to_string).collect();
@@ -448,6 +489,25 @@ terminal = true
         assert_eq!(
             parsed.notice.as_deref(),
             Some("ignored favorite_keys z (their folders are not in pinned_folders)")
+        );
+    }
+
+    /// A folder listed twice in pinned_folders is pinned once, and the notice names it.
+    #[test]
+    fn a_repeated_pinned_folder_is_pinned_once() {
+        let parsed =
+            parse_config_toml("[layout]\npinned_folders = [\"/srv/a\", \"/srv/b\", \"/srv/a\"]\n")
+                .unwrap();
+        let pins: Vec<&str> = parsed
+            .settings
+            .pinned_folders
+            .iter()
+            .map(|p| p.to_str().unwrap())
+            .collect();
+        assert_eq!(pins, ["/srv/a", "/srv/b"]);
+        assert_eq!(
+            parsed.notice.as_deref(),
+            Some("ignored repeated pinned_folders: /srv/a")
         );
     }
 
