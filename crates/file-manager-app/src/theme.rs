@@ -354,8 +354,9 @@ pub fn format_size(bytes: u64, unit: SizeUnit) -> String {
         val /= base;
         idx += 1;
     }
-    // Three significant digits, judged after rounding: 1023.9 KiB is "1.00 MiB", not
-    // "1024 KiB", and 99.96 KB is "100 KB", not "100.0 KB".
+    // At least three significant digits, judged after rounding (binary values from 1000 to
+    // 1023 keep four): 1023.9 KiB is "1.00 MiB", not "1024 KiB", and 99.96 KB is "100 KB",
+    // not "100.0 KB".
     if val.round() >= base && idx + 1 < suffixes.len() {
         val /= base;
         idx += 1;
