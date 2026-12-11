@@ -27,4 +27,4 @@ The interface size scales the whole interface, and the navigation toolbar uses t
 
 ## Known gaps
 
-- Fixed pixel sizes in modals, QuickLook, the disk analyzer and bulk rename are not scaled; their text follows the base size.
+- Fixed pixel sizes in modals, QuickLook, the disk analyzer and bulk rename are not scaled; their text follows the base size. Exception: the disk analyzer's table columns are sized in rem, so they grow with the text.

@@ -119,7 +119,7 @@ fn render_extension_rows(
                     )
                     .child(
                         h_flex()
-                            .w(px(160.))
+                            .w(col_width(160.))
                             .flex_shrink_0()
                             .px_1p5()
                             .gap_2()
@@ -144,7 +144,7 @@ fn render_extension_rows(
                     .child(
                         h_flex()
                             .flex_1()
-                            .min_w(px(140.))
+                            .min_w(col_width(140.))
                             .px_1p5()
                             .gap_2()
                             .items_center()
@@ -164,7 +164,7 @@ fn render_extension_rows(
                             )
                             .child(
                                 div()
-                                    .w(px(44.))
+                                    .w(col_width(44.))
                                     .flex_shrink_0()
                                     .text_right()
                                     .text_xs()
@@ -195,8 +195,8 @@ pub(super) fn col_hdr_static(
         .font_semibold()
         .text_color(solid(p.text_secondary));
     let sized = match fixed_width {
-        Some(w) => base.w(px(w)).flex_shrink_0(),
-        None => base.flex_1().min_w(px(140.)),
+        Some(w) => base.w(col_width(w)).flex_shrink_0(),
+        None => base.flex_1().min_w(col_width(140.)),
     };
     let aligned = if align_right {
         sized.justify_end()

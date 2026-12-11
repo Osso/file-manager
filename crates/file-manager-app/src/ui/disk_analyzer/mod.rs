@@ -15,7 +15,7 @@ use file_manager_disk::{
 };
 use gpui_kit::{
     BorderStyle, Bounds, ContentMask, Context, Div, Entity, FontWeight, MouseButton,
-    MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString,
+    MouseDownEvent, MouseMoveEvent, PaintQuad, Pixels, Point, Rems, ShapedLine, SharedString,
     Size as GpuiSize, Subscription, TextAlign, TextRun, UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
     canvas,
@@ -29,7 +29,7 @@ use gpui_kit::{
     },
     div, fill, outline, point,
     prelude::*,
-    px, relative, uniform_list,
+    px, relative, rems, uniform_list,
 };
 
 use crate::theme::{
@@ -52,7 +52,7 @@ use trash::render_trash_confirm_bar;
 mod tree;
 #[cfg(test)]
 use tree::tree_has_volume_capacity_columns;
-use tree::{cell, disk_node_row, num_cell, render_tree_table, resolve_node_capacity};
+use tree::{cell, col_width, disk_node_row, num_cell, render_tree_table, resolve_node_capacity};
 mod treemap;
 use treemap::render_treemap_pane;
 mod top_files;

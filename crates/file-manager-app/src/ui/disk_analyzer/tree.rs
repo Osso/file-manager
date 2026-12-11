@@ -208,8 +208,8 @@ fn size_header_cell(
     align_right: bool,
 ) -> gpui_kit::Stateful<Div> {
     let sized = match fixed_width {
-        Some(w) => cell.w(px(w)).flex_shrink_0(),
-        None => cell.flex_1().min_w(px(180.)),
+        Some(w) => cell.w(col_width(w)).flex_shrink_0(),
+        None => cell.flex_1().min_w(col_width(180.)),
     };
     if align_right {
         sized.justify_end()
@@ -457,11 +457,21 @@ pub(super) fn disk_node_row(
         )
 }
 
-/// Fixed-width text cell of a table row.
+/// Root text size at the default font size (15 px + 0.5) and the Normal interface size.
+const DEFAULT_REM_PX: f32 = 15.5;
+
+/// A column width given in pixels at the default text size; it grows and shrinks with the
+/// text (font size and interface size), so sizes, counts and dates keep fitting.
+pub(super) fn col_width(px_at_default: f32) -> Rems {
+    rems(px_at_default / DEFAULT_REM_PX)
+}
+
+/// Fixed-width, single-line text cell of a table row.
 pub(super) fn cell(width: f32, color: u32, text: SharedString) -> Div {
     div()
-        .w(px(width))
+        .w(col_width(width))
         .flex_shrink_0()
+        .whitespace_nowrap()
         .px_1p5()
         .text_xs()
         .text_color(solid(color))
@@ -476,7 +486,7 @@ pub(super) fn num_cell(width: f32, color: u32, text: SharedString) -> Div {
 /// Usage bar plus its percentage label.
 fn render_usage_cell(pct: f32, bar_hex: u32, pct_label: SharedString, p: Palette) -> Div {
     h_flex()
-        .w(px(120.))
+        .w(col_width(120.))
         .flex_shrink_0()
         .px_1p5()
         .gap_1p5()
@@ -497,7 +507,7 @@ fn render_usage_cell(pct: f32, bar_hex: u32, pct_label: SharedString, p: Palette
         )
         .child(
             div()
-                .w(px(46.))
+                .w(col_width(46.))
                 .flex_shrink_0()
                 .whitespace_nowrap()
                 .text_right()
