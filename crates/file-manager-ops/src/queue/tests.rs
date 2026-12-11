@@ -2,6 +2,7 @@ use super::*;
 use futures_channel::mpsc::unbounded;
 
 mod moves;
+mod overwrites;
 
 #[test]
 fn copies_moves_and_resolves_keep_both_conflicts() {
@@ -393,7 +394,7 @@ fn a_source_inside_another_source_through_a_link_is_copied_once() {
     assert_eq!(snapshot.status, TransferStatus::Completed);
     assert_eq!(names, ["proj"]);
     assert!(
-        matches!(&undo, Some(UndoAction::Copy { created }) if created.len() == 1),
+        matches!(&undo, Some(UndoAction::Copy { created, .. }) if created.len() == 1),
         "{undo:?}"
     );
 }

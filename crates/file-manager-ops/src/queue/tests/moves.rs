@@ -139,7 +139,8 @@ fn a_move_merge_leaves_skipped_files_in_the_source() {
         Some((
             TransferStatus::Completed,
             Some(UndoAction::Move {
-                pairs: vec![(src.join("folder/other.txt"), dst.join("folder/other.txt"))]
+                pairs: vec![(src.join("folder/other.txt"), dst.join("folder/other.txt"))],
+                replaced: vec![],
             })
         ))
     );
@@ -250,7 +251,9 @@ fn a_cancelled_copy_can_still_undo_the_items_it_finished() {
         Some((
             TransferStatus::Cancelled,
             Some(UndoAction::Copy {
-                created: vec![dst.join("a.txt")]
+                created: vec![dst.join("a.txt")],
+                replaced: vec![],
+                created_trash_ids: vec![],
             })
         ))
     );
@@ -273,7 +276,7 @@ fn undo_after_merging_into_an_existing_folder_keeps_what_was_there() {
     let (snapshot, copy_undo) =
         run_to_finish(TransferKind::Copy, vec![src.join("folder")], dst.clone());
     assert_eq!(snapshot.status, TransferStatus::Completed);
-    let Some(UndoAction::Copy { mut created }) = copy_undo else {
+    let Some(UndoAction::Copy { mut created, .. }) = copy_undo else {
         panic!("copy undo expected");
     };
     created.sort();
@@ -337,7 +340,7 @@ fn move_renames_into_place_and_records_undo_pairs() {
         b"inner"
     );
     match undo_action {
-        Some(UndoAction::Move { pairs }) => assert_eq!(
+        Some(UndoAction::Move { pairs, .. }) => assert_eq!(
             pairs,
             vec![
                 (sources[0].clone(), dst_dir.join("a.txt")),

@@ -125,6 +125,7 @@ fn a_move_undo_across_drives_brings_links_back_as_links() {
             (here.join("dir"), there.join("dir")),
             (here.join("dangling"), there.join("dangling")),
         ],
+        replaced: Vec::new(),
     });
     let result = history.undo();
     let gone = !there.join("dir").exists() && there.join("dangling").symlink_metadata().is_err();
@@ -157,7 +158,10 @@ fn a_move_undo_that_fails_part_way_puts_back_what_it_moved() {
     ];
     std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o500)).unwrap();
     let mut history = UndoHistory::default();
-    history.push(UndoAction::Move { pairs });
+    history.push(UndoAction::Move {
+        pairs,
+        replaced: Vec::new(),
+    });
     let result = history.undo();
     std::fs::set_permissions(dir.join("locked"), std::fs::Permissions::from_mode(0o700)).unwrap();
     assert!(result.is_err());
@@ -284,6 +288,7 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     let mut history = UndoHistory::default();
     history.push(UndoAction::Move {
         pairs: pairs.clone(),
+        replaced: Vec::new(),
     });
     // Undo with the moved items not where the move put them: nothing to move back.
     let err = history.undo().unwrap_err();
@@ -295,7 +300,10 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     assert_eq!(names_in(&dir), ["a", "b", "to"]);
     std::fs::rename(dir.join("a"), dir.join("to/a")).unwrap();
     std::fs::rename(dir.join("b"), dir.join("to/b")).unwrap();
-    history.push(UndoAction::Move { pairs });
+    history.push(UndoAction::Move {
+        pairs,
+        replaced: Vec::new(),
+    });
 
     history.undo().unwrap();
     std::fs::remove_file(dir.join("a")).unwrap();
@@ -367,6 +375,7 @@ fn undo_and_redo_rename_and_move_round_trip() {
     std::fs::rename(&f2, &moved).unwrap();
     hist.push(UndoAction::Move {
         pairs: vec![(f2.clone(), moved.clone())],
+        replaced: Vec::new(),
     });
     hist.undo().unwrap();
     assert!(f2.exists() && !moved.exists());

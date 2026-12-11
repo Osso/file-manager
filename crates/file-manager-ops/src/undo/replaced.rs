@@ -1,0 +1,226 @@
+//! Destination files an overwrite replaced: trashed first, restored by undo/redo.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use file_manager_platform::{list_trash_items, move_to_trash_recorded, restore_trash_items};
+
+use super::UndoAction;
+
+/// One destination file an overwrite replaced, in the Trash under `trash_id` (exact:
+/// two entries for one path can share a whole-second timestamp; `since_secs` only
+/// feeds the newest-entry note in restore errors).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplacedItem {
+    pub path: PathBuf,
+    pub since_secs: i64,
+    pub trash_id: OsString,
+}
+
+pub(super) fn newest_trash_id(path: &Path, since_secs: i64) -> Result<OsString, String> {
+    newest_trash_id_excluding(path, since_secs, &[])
+}
+
+pub(super) fn newest_trash_id_excluding(
+    path: &Path,
+    since_secs: i64,
+    exclude: &[OsString],
+) -> Result<OsString, String> {
+    let items = list_trash_items().map_err(|err| format!("Cannot read the Trash: {err}"))?;
+    items
+        .iter()
+        .filter(|item| {
+            item.original_path == *path
+                && item.deleted_secs >= since_secs
+                && !exclude.contains(&item.id)
+        })
+        .max_by_key(|item| item.deleted_secs)
+        .map(|item| item.id.clone())
+        .ok_or_else(|| {
+            format!(
+                "Cannot replace \"{}\": the Trash did not record it.",
+                path.display()
+            )
+        })
+}
+
+pub(super) fn trash_ids_recorded(
+    recorded: &[PathBuf],
+    since_secs: i64,
+    exclude: &[OsString],
+) -> Result<Vec<OsString>, String> {
+    let mut ids = Vec::new();
+    for path in recorded {
+        match newest_trash_id_excluding(path, since_secs, exclude) {
+            Ok(id) => ids.push(id),
+            Err(_) if path.symlink_metadata().is_err() => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(ids)
+}
+
+pub(super) fn trash_for_redo(path: &Path) -> Result<OsString, String> {
+    let since_secs = now_secs();
+    let (_, result) = move_to_trash_recorded(&[path.to_path_buf()]);
+    if let Err(err) = result {
+        return Err(format!(
+            "Cannot redo: \"{}\" could not be moved to the Trash: {err}",
+            path.display()
+        ));
+    }
+    if path.symlink_metadata().is_ok() {
+        return Err(format!(
+            "Cannot redo: \"{}\" was not moved to the Trash.",
+            path.display()
+        ));
+    }
+    newest_trash_id(path, since_secs).map_err(|err| {
+        format!(
+            "Cannot redo: \"{}\" could not be found in the Trash: {err}",
+            path.display()
+        )
+    })
+}
+
+pub(super) fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Trashes `dst` (about to be overwritten), recording it in `replaced` for undo and
+/// returning the path the Trash recorded. A failed trash replaces nothing.
+pub(crate) fn trash_replaced(
+    dst: &Path,
+    replaced: &mut Vec<ReplacedItem>,
+) -> Result<PathBuf, String> {
+    let since_secs = now_secs();
+    let (moved, result) = move_to_trash_recorded(&[dst.to_path_buf()]);
+    result.map_err(|err| format!("Cannot replace \"{}\": {err}", dst.display()))?;
+    let [recorded] = moved.as_slice() else {
+        return Err(format!(
+            "Cannot replace \"{}\": the Trash did not record it.",
+            dst.display()
+        ));
+    };
+    let recorded = recorded.clone();
+    let trash_id = newest_trash_id(&recorded, since_secs)?;
+    replaced.push(ReplacedItem {
+        path: recorded.clone(),
+        since_secs,
+        trash_id,
+    });
+    Ok(recorded)
+}
+
+/// Undoes an overwriting copy: trashes the copies, restores what they replaced, and
+/// returns the redo entry with the copies' Trash ids refreshed to where undo left them.
+pub(super) fn undo_overwritten_copy(
+    created: &[PathBuf],
+    replaced: &[ReplacedItem],
+    created_trash_ids: &[OsString],
+) -> Result<Option<UndoAction>, String> {
+    let trash_ids = undo_copies_replacing(created, replaced, created_trash_ids)?;
+    Ok(Some(UndoAction::Copy {
+        created: created.to_vec(),
+        replaced: replaced.to_vec(),
+        created_trash_ids: trash_ids,
+    }))
+}
+
+pub(super) fn undo_copies_replacing(
+    created: &[PathBuf],
+    replaced: &[ReplacedItem],
+    previous_ids: &[OsString],
+) -> Result<Vec<OsString>, String> {
+    let existing: Vec<PathBuf> = created
+        .iter()
+        .filter(|p| p.symlink_metadata().is_ok())
+        .cloned()
+        .collect();
+    let since_secs = now_secs();
+    let (moved, result) = move_to_trash_recorded(&existing);
+    result?;
+    let exclude: Vec<OsString> = replaced.iter().map(|item| item.trash_id.clone()).collect();
+    let ids = if moved.is_empty() {
+        previous_ids.to_vec()
+    } else {
+        trash_ids_recorded(&moved, since_secs, &exclude)?
+    };
+    restore_replaced(replaced)?;
+    Ok(ids)
+}
+
+pub(super) fn redo_overwritten_copy(
+    created: &[PathBuf],
+    replaced: &[ReplacedItem],
+    created_trash_ids: &[OsString],
+) -> Result<(), String> {
+    trash_restored(replaced)?;
+    match restore_trash_items(created_trash_ids) {
+        Ok(_) => Ok(()),
+        Err(err) => Err(restore_failed(created, &err)),
+    }
+}
+
+/// Trashes the files undo restored for `replaced`, so redo puts them back in the Trash
+/// where undo found them. Each is named in the error when the Trash refuses it.
+pub(super) fn trash_restored(replaced: &[ReplacedItem]) -> Result<(), String> {
+    for item in replaced {
+        trash_for_redo(&item.path)?;
+    }
+    Ok(())
+}
+
+/// Restores every replaced file by its recorded id (same-second entries for one path
+/// must not be confused), naming the item on failure.
+pub(super) fn restore_replaced(replaced: &[ReplacedItem]) -> Result<(), String> {
+    if replaced.is_empty() {
+        return Ok(());
+    }
+    let paths: Vec<PathBuf> = replaced.iter().map(|item| item.path.clone()).collect();
+    let ids: Vec<OsString> = replaced.iter().map(|item| item.trash_id.clone()).collect();
+    restore_trash_items(&ids).map_err(|err| restore_failed(&paths, &err))?;
+    Ok(())
+}
+
+/// The error for a failed restore: names each item still missing from its place.
+pub(super) fn restore_failed(paths: &[PathBuf], err: &str) -> String {
+    let missing: Vec<String> = paths
+        .iter()
+        .filter(|p| p.symlink_metadata().is_err())
+        .map(|p| format!("\"{}\"", p.display()))
+        .collect();
+    if missing.is_empty() {
+        err.to_string()
+    } else {
+        format!("{err}; {}", newest_trash_note(paths))
+    }
+}
+
+/// The still-missing paths, each with its newest Trash entry's age, so the error names
+/// where the file that did not come back is.
+pub(super) fn newest_trash_note(paths: &[PathBuf]) -> String {
+    let listed = list_trash_items().unwrap_or_default();
+    let parts: Vec<String> = paths
+        .iter()
+        .filter(|p| p.symlink_metadata().is_err())
+        .map(|p| {
+            let newest = listed
+                .iter()
+                .filter(|item| item.original_path == **p)
+                .max_by_key(|item| item.deleted_secs);
+            match newest {
+                Some(item) => format!(
+                    "\"{}\" is still in the Trash as \"{}\" (trashed at {})",
+                    p.display(),
+                    item.name,
+                    item.deleted_secs
+                ),
+                None => format!("\"{}\" is no longer in the Trash", p.display()),
+            }
+        })
+        .collect();
+    parts.join("; ")
+}

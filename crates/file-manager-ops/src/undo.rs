@@ -1,7 +1,15 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_trashed_since};
 use uuid::Uuid;
+
+mod replaced;
+
+use replaced::{redo_overwritten_copy, restore_replaced, undo_overwritten_copy};
+
+pub use replaced::ReplacedItem;
+pub(crate) use replaced::trash_replaced;
 
 /// Reversible filesystem transaction recorded for `Ctrl+Z` / `Ctrl+Y`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +23,8 @@ pub enum UndoAction {
     },
     Move {
         pairs: Vec<(PathBuf, PathBuf)>,
+        /// Destination files the move overwrote, in the Trash; undo restores them.
+        replaced: Vec<ReplacedItem>,
     },
     GroupIntoFolder {
         folder: PathBuf,
@@ -22,6 +32,11 @@ pub enum UndoAction {
     },
     Copy {
         created: Vec<PathBuf>,
+        /// Destination files the copy overwrote, in the Trash; undo restores them.
+        replaced: Vec<ReplacedItem>,
+        /// The Trash ids undo recorded for the copies it trashed, for redo to restore
+        /// them by id; empty in a fresh copy entry, where nothing was trashed yet.
+        created_trash_ids: Vec<OsString>,
     },
     /// Symlinks or hardlinks made by Create … Here or Paste as Link.
     CreateLinks {
@@ -43,10 +58,7 @@ pub enum UndoAction {
 /// Moves `paths` to the Trash. Returns the undo action for the items that moved (`None` when
 /// none did) and the error for those that did not.
 pub fn trash_with_undo(paths: &[PathBuf]) -> (Option<UndoAction>, Result<(), String>) {
-    // The Trash keeps whole seconds; anything trashed in this second or later is a candidate.
-    let since_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64);
+    let since_secs = replaced::now_secs();
     let (moved, result) = move_to_trash_recorded(paths);
     let undo = (!moved.is_empty()).then_some(UndoAction::Trash {
         paths: moved,
@@ -60,7 +72,7 @@ impl UndoAction {
         match self {
             Self::Rename { to, .. } => format!("Rename \"{}\"", file_name_of(to)),
             Self::BulkRename { pairs } => format!("Bulk Rename {} item(s)", pairs.len()),
-            Self::Move { pairs } => format!("Move {} item(s)", pairs.len()),
+            Self::Move { pairs, .. } => format!("Move {} item(s)", pairs.len()),
             Self::GroupIntoFolder { folder, pairs } => {
                 format!(
                     "Group {} item(s) into \"{}\"",
@@ -68,7 +80,7 @@ impl UndoAction {
                     file_name_of(folder)
                 )
             }
-            Self::Copy { created } => format!("Copy {} item(s)", created.len()),
+            Self::Copy { created, .. } => format!("Copy {} item(s)", created.len()),
             Self::CreateLinks { created } => format!("Create {} link(s)", created.len()),
             Self::CreateDir { path } => format!("Create folder \"{}\"", file_name_of(path)),
             Self::CreateFile { path } => format!("Create file \"{}\"", file_name_of(path)),
@@ -89,21 +101,26 @@ impl UndoAction {
                     .collect();
                 rename_pairs_two_phase(&reversed)?;
             }
-            Self::Move { pairs } => move_pairs_back(pairs, "undo move")?,
+            Self::Move { pairs, replaced } => {
+                move_pairs_back(pairs, "undo move")?;
+                restore_replaced(replaced)?;
+            }
             Self::GroupIntoFolder { folder, pairs } => {
                 move_pairs_back(pairs, "undo grouping")?;
                 remove_group_folder(folder);
             }
-            Self::Copy { created } | Self::CreateLinks { created } => {
+            Self::Copy {
+                created,
+                replaced,
+                created_trash_ids,
+            } => return undo_overwritten_copy(created, replaced, created_trash_ids),
+            Self::CreateLinks { created } => {
                 trash_existing_copies(created)?;
-                // Undo moves copies and links to Trash and is not directly redoable.
+                // Undo moves links to Trash and is not directly redoable.
                 return Ok(None);
             }
             Self::CreateDir { path } => undo_create_dir(path)?,
-            Self::CreateFile { path } => {
-                check_still_created(path, std::fs::FileType::is_file, "file")?;
-                move_to_trash(std::slice::from_ref(path))?;
-            }
+            Self::CreateFile { path } => undo_create_file(path)?,
             Self::Trash { paths, since_secs } => {
                 restore_trashed_since(paths, *since_secs)?;
             }
@@ -117,10 +134,9 @@ impl UndoAction {
         let result = match self {
             Self::Rename { from, to } => rename_checked(from, to, "redo"),
             Self::BulkRename { pairs } => rename_pairs_two_phase(pairs),
-            Self::Move { pairs } => relocate_all(
-                pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
-                "redo move",
-            ),
+            Self::Move {
+                pairs, replaced, ..
+            } => redo_move_with_replaced(pairs, replaced),
             // `relocate` recreates the folder as the first item's parent, after the checks.
             Self::GroupIntoFolder { pairs, .. } => relocate_all(
                 pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
@@ -135,8 +151,13 @@ impl UndoAction {
                 .open(path)
                 .map(drop)
                 .map_err(|e| format!("Failed to redo file creation: {e}")),
-            Self::Copy { .. } | Self::CreateLinks { .. } => {
-                Err("Redoing an undone copy is not supported.".to_string())
+            Self::Copy {
+                created,
+                replaced,
+                created_trash_ids,
+            } => redo_overwritten_copy(created, replaced, created_trash_ids),
+            Self::CreateLinks { .. } => {
+                Err("Redoing an undone link creation is not supported.".to_string())
             }
             Self::Trash { paths, .. } => return redo_trash(paths),
         };
@@ -156,6 +177,11 @@ fn trash_existing_copies(created: &[PathBuf]) -> Result<(), String> {
         move_to_trash(&existing)?;
     }
     Ok(())
+}
+
+fn undo_create_file(path: &PathBuf) -> Result<(), String> {
+    check_still_created(path, std::fs::FileType::is_file, "file")?;
+    move_to_trash(std::slice::from_ref(path))
 }
 
 /// Renames `src` back or again to `dst` for `verb` ("undo"/"redo"): `src` must still exist and
@@ -201,6 +227,20 @@ fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
         }
         Err(e) => Err(format!("Failed to undo folder creation: {e}")),
     }
+}
+
+/// Redoes a move that overwrote files: trashes the restored replaced files, then moves
+/// the items back to their destinations. A destination the restore filled is free again
+/// once its file is in the Trash, so the checks inside `relocate_all` see it free.
+fn redo_move_with_replaced(
+    pairs: &[(PathBuf, PathBuf)],
+    replaced: &[ReplacedItem],
+) -> Result<(), String> {
+    replaced::trash_restored(replaced)?;
+    relocate_all(
+        pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
+        "redo move",
+    )
 }
 
 /// Moves `paths` to the Trash again. An item gone since the undo stops it before anything

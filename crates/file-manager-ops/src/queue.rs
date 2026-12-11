@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::conflict::{
     ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path,
 };
-use crate::undo::UndoAction;
+use crate::undo::{ReplacedItem, UndoAction};
 
 mod copy;
 mod moving;
@@ -218,6 +218,8 @@ struct WorkerState {
     current_item: String,
     sticky_conflict: Option<ConflictResolution>,
     left_out: LeftOut,
+    /// Destination files overwrites replaced (now in the Trash), for the undo entry.
+    replaced: Vec<ReplacedItem>,
 }
 
 impl WorkerState {
@@ -246,6 +248,7 @@ impl WorkerState {
             current_item: String::new(),
             sticky_conflict: None,
             left_out: LeftOut::default(),
+            replaced: Vec::new(),
         }
     }
 
@@ -407,7 +410,8 @@ fn run_transfer_worker(
     let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
     let result = transfer_sources(&mut state, &sources, &dest_dir, &mut done);
     // A cancelled or failed job can still undo the items it finished.
-    state.finish(result, undo_for_transfer(kind, done));
+    let undo_action = undo_for_transfer(kind, done, std::mem::take(&mut state.replaced));
+    state.finish(result, undo_action);
 }
 
 /// `sources` without repeats and without any path inside another source (a search listing can
@@ -495,16 +499,36 @@ fn transfer_source(
     }
 }
 
-fn undo_for_transfer(kind: TransferKind, done: Vec<(PathBuf, PathBuf)>) -> Option<UndoAction> {
-    if done.is_empty() {
+fn undo_for_transfer(
+    kind: TransferKind,
+    done: Vec<(PathBuf, PathBuf)>,
+    replaced: Vec<ReplacedItem>,
+) -> Option<UndoAction> {
+    if done.is_empty() && replaced.is_empty() {
         return None;
     }
     Some(match kind {
         TransferKind::Copy => UndoAction::Copy {
             created: done.into_iter().map(|(_, dest)| dest).collect(),
+            replaced,
+            created_trash_ids: Vec::new(),
         },
-        TransferKind::Move => UndoAction::Move { pairs: done },
+        TransferKind::Move => UndoAction::Move {
+            pairs: done,
+            replaced,
+        },
     })
+}
+
+/// Trashes the file at `dst` that an overwrite is about to replace, recording it in the
+/// worker state for undo; a destination with nothing there is left alone. Returns the
+/// path the Trash recorded, to use as the destination from here on. When the Trash
+/// refuses, the item fails and nothing is replaced.
+fn trash_overwritten(state: &mut WorkerState, dst: &Path) -> Result<PathBuf, WorkerStop> {
+    if fs::symlink_metadata(dst).is_err() {
+        return Ok(dst.to_path_buf());
+    }
+    crate::undo::trash_replaced(dst, &mut state.replaced).map_err(WorkerStop::Failed)
 }
 
 /// Where `src` goes in `dest_dir`, or `None` when it is left out (gone, a type clash, skipped,

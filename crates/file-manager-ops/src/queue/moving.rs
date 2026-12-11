@@ -20,14 +20,22 @@ pub(super) fn move_entry(
         transfer_dir_contents(state, TransferKind::Move, src, dest, written)?;
         return remove_emptied_source(src);
     }
-    match fs::rename(src, dest) {
+    // A destination already there goes to the Trash first, so undo restores it instead of
+    // the rename replacing it for good; from here on the Trash's recorded path is the
+    // destination being written.
+    let dest = if fs::symlink_metadata(dest).is_ok() {
+        trash_overwritten(state, dest)?
+    } else {
+        dest.to_path_buf()
+    };
+    match fs::rename(src, &dest) {
         Ok(()) => {
-            written.push((src.to_path_buf(), dest.to_path_buf()));
+            written.push((src.to_path_buf(), dest.clone()));
             state.current_item = src
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            state.count_done(dest);
+            state.count_done(&dest);
             return Ok(());
         }
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -39,9 +47,9 @@ pub(super) fn move_entry(
         Err(_) => {}
     }
     if src_is_folder {
-        move_folder_across_devices(state, src, dest, written)
+        move_folder_across_devices(state, src, &dest, written)
     } else {
-        move_file_across_devices(state, src, dest, written)
+        move_file_across_devices(state, src, &dest, written)
     }
 }
 
