@@ -191,3 +191,31 @@ fn probe_finds_an_audio_track_only_when_there_is_one() {
     assert!(!probe_has_audio(&silent).unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A FIFO named like a video: ffprobe waited for a writer forever, and the player never
+/// answered again.
+#[test]
+fn a_pipe_named_like_a_video_is_refused_without_reading_it() {
+    let dir = std::env::temp_dir().join(format!("fm-video-fifo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let fifo = dir.join("clip.mp4");
+    let c_path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: a valid NUL-terminated path.
+    assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let options = VideoStartOptions {
+        initial_muted: true,
+        initial_volume: 0.0,
+        loop_playback: false,
+    };
+    std::thread::spawn(move || {
+        let _ = tx.send(Playback::open(fifo, &options).err());
+    });
+    let err = rx.recv_timeout(std::time::Duration::from_secs(5));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        err.expect("opening the pipe hung").as_deref(),
+        Some("Pipes, sockets and devices have no preview.")
+    );
+}

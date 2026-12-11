@@ -330,6 +330,11 @@ struct Playback {
 impl Playback {
     /// A paused playback of `path` at the start, sized to fit `MAX_W` x `MAX_H`.
     fn open(path: PathBuf, options: &VideoStartOptions) -> Result<Self, String> {
+        // ffprobe on a FIFO waits for a writer forever, and a device can be endless.
+        let meta = std::fs::metadata(&path).map_err(|err| format!("Cannot read file: {err}"))?;
+        if !meta.is_file() {
+            return Err("Pipes, sockets and devices have no preview.".to_string());
+        }
         let (native_w, native_h, duration_secs) = probe_video(&path)?;
         let has_audio = probe_has_audio(&path)?;
         let (out_w, out_h) = fit_video_dimensions(native_w, native_h, MAX_W, MAX_H);
