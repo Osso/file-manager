@@ -4,6 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use file_manager_core::{EntryFlags, FileEntry, Location, classify_extension};
 
+/// The entries of the local folder `dir`. A folder that can be read but not searched
+/// (`r--`: names readable, items not) is an error, not an empty listing; an item gone since
+/// the folder was read is left out, and one that cannot be inspected for another reason is
+/// left out and logged.
 pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
     let read_dir = std::fs::read_dir(dir)
         .map_err(|e| format!("Failed to read directory \"{}\": {e}", dir.display()))?;
@@ -13,10 +17,17 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
         let Ok(item) = item else { continue };
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        entries.push(entry_from_metadata(&path, name, &meta));
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) => entries.push(entry_from_metadata(&path, name, &meta)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                return Err(format!(
+                    "Cannot read the items in \"{}\": {e}",
+                    dir.display()
+                ));
+            }
+            Err(e) => eprintln!("file-manager: cannot inspect {}: {e}", path.display()),
+        }
     }
 
     Ok(entries)
@@ -123,5 +134,23 @@ mod tests {
         assert!(shown[2..].iter().all(|(_, is_dir, _)| !is_dir), "{shown:?}");
         let link = &entries[1];
         assert!(link.is_symlink() && link.kind == FileKind::Folder && link.size.is_none());
+    }
+
+    /// A folder whose names can be read but whose items cannot (mode r--) is an error,
+    /// not an empty folder.
+    #[test]
+    fn a_folder_that_cannot_be_searched_is_an_error_not_empty() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = std::env::temp_dir().join(format!("fm_local_nox_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let listed = list_local_dir(&dir);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let err = listed.unwrap_err();
+        assert!(err.contains("Permission denied"), "{err}");
     }
 }
