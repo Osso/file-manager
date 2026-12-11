@@ -240,6 +240,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
 - [ ] A copy to a drive that rejects chmod clones the growing `permissions_not_kept` list into every progress snapshot (up to 20 a second): quadratic for many files (verifier batch 85; inferred)
 - [ ] The Theme row's "Overridden by theme_file" note shows even when the saved pill already matches the forced mode (verifier batch 85)
+- [ ] A launched app that fails while a child it started still holds its stderr gets a toast without the last stderr line: the `tail -c` helper forwards only at end-of-file, and the reaper waits 250 ms (verifier batch 87 #3, run: `sh -c 'echo boom >&2; (sleep 4 &); exit 3'`). A streaming reader that ignores EPIPE (for example a helper mode of the app binary) would fix it
 - [ ] Unmount/Eject does not check running transfers, extractions or compressions on the drive; a paused or prompting job can lose its drive mid-way (unmount hunt #1); windows do not see each other's jobs. User 2026-12-11: ask "cancel jobs and unmount?" (branch unmount-jobs)
 - [ ] A drive unmounted and another mounted at the same path between two mount-table reads is not noticed: panes keep the old listing and watcher (unmount hunt #3)
 - [ ] The disk analyzer is not cancelled or marked stale when its drive is unmounted; folders that vanish mid-scan count as empty, not unreadable (unmount hunt #4; inferred)
