@@ -73,7 +73,7 @@ impl AppEventContext {
             AppEvent::Command(AppCommand::ForceQuit) => {
                 // Every open window comes back at the next start.
                 self.update_each_workspace(cx, |ws, window, cx| {
-                    ws.save_session(Some(window), cx);
+                    ws.save_session_at_quit(window, cx);
                 });
                 cx.quit();
             }

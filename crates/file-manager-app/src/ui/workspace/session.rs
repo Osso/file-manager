@@ -53,6 +53,17 @@ impl Workspace {
         self.persist_session_snapshot(cx);
     }
 
+    /// Saves the session as the app quits. A toast would not be seen, so a failure goes to
+    /// stderr.
+    pub fn save_session_at_quit(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.capture_window_geometry(window, None);
+        if self.record_session_snapshot(cx)
+            && let Err(err) = write_open_window_sessions(cx)
+        {
+            eprintln!("file-manager: the session was not saved at quit: {err}");
+        }
+    }
+
     /// Writes this window's tabs, with those of the other open windows, to `session.json`.
     fn persist_session_snapshot(&mut self, cx: &mut Context<Self>) {
         if self.record_session_snapshot(cx)

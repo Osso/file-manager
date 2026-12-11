@@ -274,7 +274,7 @@ fn register_window_close_handler(
             }
             windows.borrow_mut().retain(|w| w.handle != handle);
             if windows.borrow().is_empty() {
-                workspace.update(cx, |ws, cx| ws.save_session(Some(window), cx));
+                workspace.update(cx, |ws, cx| ws.save_session_at_quit(window, cx));
                 cx.quit();
             } else {
                 forget_window_session(handle.window_id(), cx);
