@@ -1,6 +1,5 @@
 //! Shared parallel directory traversal, counters, and tree construction.
 
-use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -151,9 +150,9 @@ where
             started,
             on_event,
             counted_hard_links: Default::default(),
-            seen_dirs: Mutex::new(HashSet::from([root_dir])),
+            seen_dirs: Mutex::default(),
         };
-        walk_dir_recursive(root_path, &context, 0)
+        walk_dir_recursive(root_path, root_dir, &context, 0)
     });
 
     if cancel.load(Ordering::Relaxed) {

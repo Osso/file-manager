@@ -24,13 +24,16 @@ pub(super) struct WalkContext<'a, F> {
     /// `(dev, ino)` of every multiply-linked file already counted, so a hard link adds its
     /// size once (on the first path the walk reaches), like `du`.
     pub(super) counted_hard_links: Mutex<HashSet<(u64, u64)>>,
-    /// `(dev, ino)` of each folder walked, the root first: a bind mount shows a folder again
-    /// under another path, which then lists as an empty folder instead of counting it twice.
+    /// `(dev, ino)` of each folder walked: a bind mount shows a folder again under another
+    /// path, which then lists as an empty folder instead of counting it twice.
     pub(super) seen_dirs: Mutex<HashSet<(u64, u64)>>,
 }
 
+/// Lists the folder `dir_path`, whose `(dev, ino)` is `dir`, and every folder below it; a
+/// folder already walked under another path (a bind mount) lists as empty.
 pub(super) fn walk_dir_recursive<F>(
     dir_path: &Path,
+    dir: (u64, u64),
     context: &WalkContext<'_, F>,
     depth: u16,
 ) -> (Vec<TempNode>, bool)
@@ -44,6 +47,11 @@ where
     if depth > 128 {
         context.counters.denied.fetch_add(1, Ordering::Relaxed);
         return (Vec::new(), true);
+    }
+    // Checked after the depth cap, so a path too deep to read does not take the folder from
+    // a path that can read it.
+    if !is_first_walk(dir, context) {
+        return (Vec::new(), false);
     }
 
     // A folder removed since its parent was listed is simply gone; any other error leaves it
@@ -68,8 +76,8 @@ where
 
     let scanned: Vec<TempNode> = subdirs
         .into_par_iter()
-        .map(|(name, child_path, modified_ts, mut flags)| {
-            let (children, denied) = walk_dir_recursive(&child_path, context, depth + 1);
+        .map(|(name, child_path, modified_ts, mut flags, dir)| {
+            let (children, denied) = walk_dir_recursive(&child_path, dir, context, depth + 1);
             if denied {
                 flags |= NodeFlags::ACCESS_DENIED;
             }
@@ -81,7 +89,8 @@ where
     (files, incomplete)
 }
 
-type PendingDirectory = (OsString, PathBuf, i64, NodeFlags);
+/// Name, path, time, flags and `(dev, ino)` of a folder still to walk.
+type PendingDirectory = (OsString, PathBuf, i64, NodeFlags, (u64, u64));
 
 /// The node for a file, counted in the scan totals; a hard link to a file already counted
 /// adds no size.
@@ -149,10 +158,17 @@ fn collect_directory_entries<F>(
         }
         flags |= NodeFlags::DIR;
         context.counters.dirs.fetch_add(1, Ordering::Relaxed);
-        if flags.contains(NodeFlags::SYMLINK) || !is_first_walk(&meta, context) {
+        if flags.contains(NodeFlags::SYMLINK) {
             files.push(TempNode::folder(name, modified_ts, flags, Vec::new()));
         } else {
-            subdirs.push((name, child_path, modified_ts, flags));
+            use std::os::unix::fs::MetadataExt;
+            subdirs.push((
+                name,
+                child_path,
+                modified_ts,
+                flags,
+                (meta.dev(), meta.ino()),
+            ));
         }
     }
     (files, subdirs, incomplete)
@@ -181,14 +197,13 @@ fn read_scannable_metadata<F>(
     Ok(Some(metadata))
 }
 
-/// Whether the folder `meta` describes is reached for the first time (see `seen_dirs`).
-fn is_first_walk<F>(meta: &std::fs::Metadata, context: &WalkContext<'_, F>) -> bool {
-    use std::os::unix::fs::MetadataExt;
+/// Whether the folder `dir` (`(dev, ino)`) is walked for the first time (see `seen_dirs`).
+fn is_first_walk<F>(dir: (u64, u64), context: &WalkContext<'_, F>) -> bool {
     context
         .seen_dirs
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert((meta.dev(), meta.ino()))
+        .insert(dir)
 }
 
 /// True for a further path to a hard-linked file whose size an earlier path already counted.
