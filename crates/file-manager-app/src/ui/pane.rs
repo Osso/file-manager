@@ -1,7 +1,7 @@
-use file_manager_core::{GroupBy, Location, PaneModel, SizeUnit, ViewMode};
+use file_manager_core::{BreadcrumbSegment, GroupBy, Location, PaneModel, SizeUnit, ViewMode};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, MouseButton, MouseDownEvent, Point, ScrollEvent,
-    SharedString, Stateful, Window,
+    AnyElement, Context, Div, ElementId, FontWeight, MouseButton, MouseDownEvent, Point,
+    ScrollEvent, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Size, StyledExt as _, h_flex, input::Input, tooltip::Tooltip, v_flex,
@@ -89,18 +89,20 @@ fn render_pane_footer(ws: &Workspace, model: &PaneModel, p: Palette) -> impl Int
                 .child(pane_summary(model, ws.settings.size_unit)),
         )
         .when(!model.quick_filter.trim().is_empty(), |inner| {
-            inner.child(
-                div()
-                    .px(ws.ui_px(4.))
-                    .rounded(ws.radius())
-                    .bg(solid(p.bg_elevated))
-                    .border_1()
-                    .border_color(solid(p.border))
-                    .text_xs()
-                    .text_color(solid(p.text_secondary))
-                    .child("Filtered"),
-            )
+            inner.child(filtered_badge(ws, p))
         })
+}
+
+fn filtered_badge(ws: &Workspace, p: Palette) -> impl IntoElement {
+    div()
+        .px(ws.ui_px(4.))
+        .rounded(ws.radius())
+        .bg(solid(p.bg_elevated))
+        .border_1()
+        .border_color(solid(p.border))
+        .text_xs()
+        .text_color(solid(p.text_secondary))
+        .child("Filtered")
 }
 
 /// "12 items  •  2 selected (3.4 MB)", the pane error, or the loading notice.
@@ -130,106 +132,16 @@ fn is_special_location(location: &Location) -> bool {
 /// Navigation toolbar: history buttons, path bar, filter and view controls.
 /// Drawn once, full width above the sidebar, so a long path gets the whole window width.
 pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyElement {
-    let p = ws.palette();
     let Some(tab) = ws.active_tab() else {
         return div().into_any_element();
     };
     let pane_ui = &tab.ui;
     let model = &tab.model.pane;
-    let can_back = model.can_go_back();
-    let can_forward = model.can_go_forward();
-    let can_up = model.can_go_up();
-    let view_mode = model.view_mode.for_location(&model.location);
-    let group_by = model.group_by;
-    let show_hidden = model.show_hidden;
-    let is_special_view = is_special_location(&model.location);
-    let filter_non_empty = !model.quick_filter.trim().is_empty();
     let editing_address = pane_ui.editing_address;
-    let control_h = ws.ui_px(CONTROL_HEIGHT);
-
-    let full_path_str = model.location.display_path();
-    {
-        let mut last_path = pane_ui.crumb_last_path.borrow_mut();
-        if *last_path != full_path_str {
-            *last_path = full_path_str.clone();
-            pane_ui.crumb_pin_end.set(true);
-        }
-    }
-    if !editing_address && pane_ui.crumb_pin_end.get() {
-        pane_ui.crumb_scroll.set_offset(Point {
-            x: px(-1_000_000.0),
-            y: px(0.0),
-        });
-    }
-    let full_path: SharedString = full_path_str.into();
-
-    let address_bar = if editing_address {
-        render_address_editor(ws, pane_ui, full_path, cx)
-    } else {
-        render_breadcrumb_bar(ws, model, pane_ui, full_path, cx)
-    };
-
-    let show_filter =
-        !is_special_view && (pane_ui.filter_open || filter_non_empty || ws.file_picker.is_some());
-
     v_flex()
         .w_full()
         .flex_shrink_0()
-        .child(
-            h_flex()
-                .w_full()
-                .h(ws.ui_px(CONTROL_HEIGHT + 12.))
-                .px(ws.ui_px(8.))
-                .gap(ws.ui_px(8.))
-                .flex_shrink_0()
-                .items_center()
-                .bg(p.chrome_bg())
-                .border_b_1()
-                .border_color(p.border_cut())
-                .child(render_history_buttons(
-                    ws,
-                    [can_back, can_forward, can_up],
-                    cx,
-                ))
-                .child(address_bar)
-                // Hidden until `/` (always shown in the Open/Save picker) so the path bar
-                // keeps its width in narrow windows.
-                .when(show_filter, |el| {
-                    el.child(render_filter_box(ws, filter_non_empty, cx))
-                })
-                .when(!is_special_view, |el| {
-                    let local = matches!(model.location, Location::Local(_));
-                    el.child(render_view_mode_group(ws, view_mode, local, cx))
-                        .child(
-                            toggle_control(ws, "toolbar-106", group_by != GroupBy::None)
-                                .px(ws.ui_px(8.))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.cycle_pane_group_by(cx);
-                                }))
-                                .child(match group_by {
-                                    GroupBy::None => "Group",
-                                    GroupBy::Type => "Type",
-                                    GroupBy::DateModified => "Date",
-                                }),
-                        )
-                        .child(
-                            toggle_control(ws, "toolbar-107", show_hidden)
-                                .w(control_h)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_hidden_for_pane(cx);
-                                }))
-                                .child(chrome_icon(
-                                    ws,
-                                    if show_hidden {
-                                        LucideIcon::Eye
-                                    } else {
-                                        LucideIcon::EyeOff
-                                    },
-                                    ICON_SIZE,
-                                )),
-                        )
-                }),
-        )
+        .child(render_toolbar_row(ws, model, pane_ui, cx))
         // Candidates of an ambiguous Tab completion in the address bar
         .when(
             editing_address && !pane_ui.address_candidates.is_empty(),
@@ -238,57 +150,166 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
         .into_any_element()
 }
 
+fn render_toolbar_row(
+    ws: &Workspace,
+    model: &PaneModel,
+    pane_ui: &PaneUiState,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let is_special_view = is_special_location(&model.location);
+    let filter_non_empty = !model.quick_filter.trim().is_empty();
+    let show_filter =
+        !is_special_view && (pane_ui.filter_open || filter_non_empty || ws.file_picker.is_some());
+    let enabled = [
+        model.can_go_back(),
+        model.can_go_forward(),
+        model.can_go_up(),
+    ];
+    h_flex()
+        .w_full()
+        .h(ws.ui_px(CONTROL_HEIGHT + 12.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
+        .flex_shrink_0()
+        .items_center()
+        .bg(p.chrome_bg())
+        .border_b_1()
+        .border_color(p.border_cut())
+        .child(render_history_buttons(ws, enabled, cx))
+        .child(render_address_bar(ws, model, pane_ui, cx))
+        // Hidden until `/` (always shown in the Open/Save picker) so the path bar
+        // keeps its width in narrow windows.
+        .when(show_filter, |el| {
+            el.child(render_filter_box(ws, pane_ui, filter_non_empty, cx))
+        })
+        .when(!is_special_view, |el| {
+            el.children(render_view_controls(ws, model, cx))
+        })
+}
+
+/// The path field while editing, otherwise the breadcrumbs.
+fn render_address_bar(
+    ws: &Workspace,
+    model: &PaneModel,
+    pane_ui: &PaneUiState,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let full_path: SharedString = pin_breadcrumbs_on_new_path(model, pane_ui).into();
+    if pane_ui.editing_address {
+        render_address_editor(ws, pane_ui, full_path, cx)
+    } else {
+        render_breadcrumb_bar(ws, model, pane_ui, full_path, cx)
+    }
+}
+
+/// The path shown; a new one pins the breadcrumbs to their end (the current folder), and
+/// while pinned and not editing, the breadcrumbs scroll there.
+fn pin_breadcrumbs_on_new_path(model: &PaneModel, pane_ui: &PaneUiState) -> String {
+    let full_path_str = model.location.display_path();
+    {
+        let mut last_path = pane_ui.crumb_last_path.borrow_mut();
+        if *last_path != full_path_str {
+            *last_path = full_path_str.clone();
+            pane_ui.crumb_pin_end.set(true);
+        }
+    }
+    if !pane_ui.editing_address && pane_ui.crumb_pin_end.get() {
+        pane_ui.crumb_scroll.set_offset(Point {
+            x: px(-1_000_000.0),
+            y: px(0.0),
+        });
+    }
+    full_path_str
+}
+
+/// The view mode buttons, the Group toggle and the hidden-files toggle.
+fn render_view_controls(
+    ws: &Workspace,
+    model: &PaneModel,
+    cx: &mut Context<Workspace>,
+) -> [AnyElement; 3] {
+    let view_mode = model.view_mode.for_location(&model.location);
+    let group_by = model.group_by;
+    let show_hidden = model.show_hidden;
+    let local = matches!(model.location, Location::Local(_));
+    let group_label = match group_by {
+        GroupBy::None => "Group",
+        GroupBy::Type => "Type",
+        GroupBy::DateModified => "Date",
+    };
+    let hidden_icon = if show_hidden {
+        LucideIcon::Eye
+    } else {
+        LucideIcon::EyeOff
+    };
+    [
+        render_view_mode_group(ws, view_mode, local, cx).into_any_element(),
+        toggle_control(ws, "toolbar-106", group_by != GroupBy::None)
+            .px(ws.ui_px(8.))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.cycle_pane_group_by(cx);
+            }))
+            .child(group_label)
+            .into_any_element(),
+        toggle_control(ws, "toolbar-107", show_hidden)
+            .w(ws.ui_px(CONTROL_HEIGHT))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.toggle_hidden_for_pane(cx);
+            }))
+            .child(chrome_icon(ws, hidden_icon, ICON_SIZE))
+            .into_any_element(),
+    ]
+}
+
+type Go = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
+
+const HISTORY_BUTTONS: [(&str, LucideIcon, &str, Go); 3] = [
+    (
+        "toolbar-1",
+        LucideIcon::ArrowLeft,
+        "Back (Alt+Left)",
+        Workspace::go_back,
+    ),
+    (
+        "toolbar-2",
+        LucideIcon::ArrowRight,
+        "Forward (Alt+Right)",
+        Workspace::go_forward,
+    ),
+    (
+        "toolbar-3",
+        LucideIcon::ArrowUp,
+        "Up (Alt+Up)",
+        Workspace::go_up,
+    ),
+];
+
 /// Back, forward and up buttons.
 fn render_history_buttons(
     ws: &Workspace,
     enabled: [bool; 3],
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let [can_back, can_forward, can_up] = enabled;
     h_flex()
         .flex_shrink_0()
         .items_center()
         .gap(ws.ui_px(2.))
-        .child(icon_button(
-            ws,
-            "toolbar-1",
-            LucideIcon::ArrowLeft,
-            "Back (Alt+Left)",
-            can_back,
-            move |this, window, cx| this.go_back(window, cx),
-            cx,
-        ))
-        .child(icon_button(
-            ws,
-            "toolbar-2",
-            LucideIcon::ArrowRight,
-            "Forward (Alt+Right)",
-            can_forward,
-            move |this, window, cx| this.go_forward(window, cx),
-            cx,
-        ))
-        .child(icon_button(
-            ws,
-            "toolbar-3",
-            LucideIcon::ArrowUp,
-            "Up (Alt+Up)",
-            can_up,
-            move |this, window, cx| this.go_up(window, cx),
-            cx,
+        .children(HISTORY_BUTTONS.into_iter().zip(enabled).map(
+            |((id, icon, tooltip, go), enabled)| {
+                icon_button(ws, id, icon, tooltip, enabled, go, cx)
+            },
         ))
 }
 
 /// Quick filter box: search icon, input and a clear button while it holds text.
 fn render_filter_box(
     ws: &Workspace,
+    pane_ui: &PaneUiState,
     filter_non_empty: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let Some(tab) = ws.active_tab() else {
-        return div().into_any_element();
-    };
-    let pane_ui = &tab.ui;
     h_flex()
         .w(ws.ui_px(186.))
         .h(ws.ui_px(CONTROL_HEIGHT))
@@ -317,28 +338,33 @@ fn render_filter_box(
             .min_w_0(),
         )
         .when(filter_non_empty, |inner| {
-            inner.child(
-                div()
-                    .id("toolbar-104")
-                    .size(ws.ui_px(CONTROL_HEIGHT - 16.))
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .rounded(ws.radius())
-                    .cursor_pointer()
-                    .text_color(solid(p.text_muted))
-                    .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.clear_pane_filter(window, cx);
-                        }),
-                    )
-                    .child(chrome_icon(ws, LucideIcon::X, 12.)),
-            )
+            inner.child(render_filter_clear_button(ws, p, cx))
         })
-        .into_any_element()
+}
+
+fn render_filter_clear_button(
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    div()
+        .id("toolbar-104")
+        .size(ws.ui_px(CONTROL_HEIGHT - 16.))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .text_color(solid(p.text_muted))
+        .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                this.clear_pane_filter(window, cx);
+            }),
+        )
+        .child(chrome_icon(ws, LucideIcon::X, 12.))
 }
 
 /// Outlined segmented group of the view mode buttons; Columns only for local folders.
@@ -500,7 +526,6 @@ fn render_address_candidates(ws: &Workspace, candidates: &[String]) -> impl Into
         }))
 }
 
-/// Typed text and inline suggestion, when the cursor sits at the end of the address.
 /// The editable path field with Tab completion and an inline ghost suggestion.
 fn render_address_editor(
     ws: &Workspace,
@@ -532,27 +557,34 @@ fn render_address_editor(
         .border_1()
         .border_color(solid(p.accent_primary))
         .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
-        .child(
-            div()
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .child(
-                    full_hit_input(
-                        "toolbar-101",
-                        &pane_ui.address_input,
-                        Input::new(&pane_ui.address_input)
-                            .with_size(Size::Small)
-                            .appearance(false),
-                    )
-                    .size_full(),
-                )
-                .when_some(address_ghost(pane_ui, cx), |el, (typed, rest)| {
-                    el.child(render_address_ghost(typed, rest, p))
-                }),
-        )
+        .child(render_address_input(pane_ui, p, cx))
         .into_any_element()
+}
+
+/// The path input with the inline suggestion drawn over it.
+fn render_address_input(
+    pane_ui: &PaneUiState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .child(
+            full_hit_input(
+                "toolbar-101",
+                &pane_ui.address_input,
+                Input::new(&pane_ui.address_input)
+                    .with_size(Size::Small)
+                    .appearance(false),
+            )
+            .size_full(),
+        )
+        .when_some(address_ghost(pane_ui, cx), |el, (typed, rest)| {
+            el.child(render_address_ghost(typed, rest, p))
+        })
 }
 
 /// Clickable breadcrumbs; clicking the last crumb or the empty area starts path editing.
@@ -565,8 +597,6 @@ fn render_breadcrumb_bar(
 ) -> AnyElement {
     let p = ws.palette();
     let control_h = ws.ui_px(CONTROL_HEIGHT);
-    let crumbs = model.location.breadcrumbs();
-    let last_idx = crumbs.len().saturating_sub(1);
     let tooltip_path = full_path;
 
     h_flex()
@@ -598,73 +628,103 @@ fn render_breadcrumb_bar(
         // Horizontally scrollable breadcrumb viewport: starts pinned to the rightmost/current
         // folder on navigation (clamped to 0 when the path fits), and lets the user scroll
         // smoothly left/right with the mouse wheel while hovering the address bar.
-        .child(
-            h_flex()
-                .id("toolbar-105")
-                .min_w_0()
-                .h_full()
-                .overflow_x_scroll()
-                .track_scroll(&pane_ui.crumb_scroll)
-                .items_center()
-                .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
-                    this.unpin_pane_breadcrumbs();
-                    cx.stop_propagation();
-                }))
-                .children(crumbs.into_iter().enumerate().map(|(i, seg)| {
-                    let is_last = i == last_idx;
-                    let target = seg.target;
-                    let label: SharedString = seg.label.into();
-
-                    h_flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .when(i > 0, |el| {
-                            el.child(
-                                chrome_icon(ws, LucideIcon::ChevronRight, 12.)
-                                    .text_color(solid(p.text_muted)),
-                            )
-                        })
-                        .child(
-                            div()
-                                .id(("crumb", i))
-                                .h(ws.ui_px(CONTROL_HEIGHT - 6.))
-                                .px(ws.ui_px(6.))
-                                .flex()
-                                .items_center()
-                                .rounded(ws.radius())
-                                .cursor_pointer()
-                                .text_sm()
-                                .when(is_last, |el| el.font_semibold())
-                                .when(!is_last, |el| el.font_medium())
-                                .text_color(if is_last {
-                                    solid(p.text_primary)
-                                } else {
-                                    solid(p.text_secondary)
-                                })
-                                .hover(move |s| {
-                                    s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-                                })
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                                        window.prevent_default();
-                                        if is_last {
-                                            this.begin_edit_address(window, cx);
-                                        } else {
-                                            this.navigate_pane(target.clone(), window, cx);
-                                        }
-                                    }),
-                                )
-                                .child(label),
-                        )
-                })),
-        )
+        .child(render_crumb_viewport(ws, model, pane_ui, cx))
         // Guaranteed empty right-side click area so the user can always click to edit and
         // select the entire path even when breadcrumbs overflow.
         .child(div().flex_1().min_w(px(36.)).h_full().flex_shrink_0())
         .into_any_element()
 }
 
+/// Typed text and inline suggestion, when the cursor sits at the end of the address.
+/// The breadcrumbs in a strip that scrolls sideways; scrolling it unpins it from the end.
+fn render_crumb_viewport(
+    ws: &Workspace,
+    model: &PaneModel,
+    pane_ui: &PaneUiState,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let crumbs = model.location.breadcrumbs();
+    let last_idx = crumbs.len().saturating_sub(1);
+    h_flex()
+        .id("toolbar-105")
+        .min_w_0()
+        .h_full()
+        .overflow_x_scroll()
+        .track_scroll(&pane_ui.crumb_scroll)
+        .items_center()
+        .on_scroll(cx.listener(move |this, _: &ScrollEvent, _, cx| {
+            this.unpin_pane_breadcrumbs();
+            cx.stop_propagation();
+        }))
+        .children(
+            crumbs
+                .into_iter()
+                .enumerate()
+                .map(|(i, seg)| render_crumb(ws, i, seg, i == last_idx, cx)),
+        )
+}
+
+/// Crumb `i`, after a chevron unless first.
+fn render_crumb(
+    ws: &Workspace,
+    i: usize,
+    seg: BreadcrumbSegment,
+    is_last: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let p = ws.palette();
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .when(i > 0, |el| {
+            el.child(chrome_icon(ws, LucideIcon::ChevronRight, 12.).text_color(solid(p.text_muted)))
+        })
+        .child(render_crumb_label(ws, i, seg, is_last, cx))
+}
+
+/// A crumb's name: a click opens its folder; on the last crumb (the folder shown) it starts
+/// editing the path.
+fn render_crumb_label(
+    ws: &Workspace,
+    i: usize,
+    seg: BreadcrumbSegment,
+    is_last: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let p = ws.palette();
+    let target = seg.target;
+    let (weight, color) = if is_last {
+        (FontWeight::SEMIBOLD, p.text_primary)
+    } else {
+        (FontWeight::MEDIUM, p.text_secondary)
+    };
+    div()
+        .id(("crumb", i))
+        .h(ws.ui_px(CONTROL_HEIGHT - 6.))
+        .px(ws.ui_px(6.))
+        .flex()
+        .items_center()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .text_sm()
+        .font_weight(weight)
+        .text_color(solid(color))
+        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                window.prevent_default();
+                if is_last {
+                    this.begin_edit_address(window, cx);
+                } else {
+                    this.navigate_pane(target.clone(), window, cx);
+                }
+            }),
+        )
+        .child(SharedString::from(seg.label))
+}
+
+/// Typed text and inline suggestion, when the cursor sits at the end of the address.
 fn address_ghost(pane_ui: &PaneUiState, cx: &Context<Workspace>) -> Option<(String, String)> {
     let rest = pane_ui.address_suggestion.clone()?;
     let input = pane_ui.address_input.read(cx);
