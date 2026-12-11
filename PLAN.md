@@ -142,17 +142,22 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
 - [ ] A failed settings save is not rolled back: 28 of the 30 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert
-- [ ] A cold `--new-window` launch may overwrite the saved session before it is read (config hunt #3, 2026-12-11; not checked)
 - [ ] Search: a folder below the 64-level depth limit is reported as "could not be read" (search hunt #5)
 - [ ] Path completion hides folder names that are not UTF-8, and the visited-folder suggestion turns their bytes into U+FFFD (search hunt #6); the address bar holds a `String`, so a fix needs a display decision
 - [ ] The quick filter can select the row at the old cursor index, not the cursor row, after Ctrl+arrow moved the cursor away from the selection (search hunt #8); the fallback is intended when no cursor row survives
 - [ ] Undo of a Trash restores the newest Trash item with the same original path deleted since the action, not the exact item (transfer hunt #5; inferred, not run)
 - [ ] Undo of a Copy trashes whatever is at the copied path now, also a file made there after the copy (transfer hunt #1b)
 - [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
+- [ ] A watched folder deleted and made again within the debounce keeps a dead watcher until F5 (nav hunt #6; inferred, not run)
+- [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
 - [ ] Copy/Move with Overwrite destroys the replaced file, and Ctrl+Z then trashes the copy (transfer hunt #1): trash the replaced file so undo can restore it, refuse, or keep
+- [ ] A cold `--new-window` (no instance running) opens one window and its first save drops the other saved windows from session.json (nav hunt #1, traced): restore them plus the new one, or never save
+- [ ] A session keeps 32 tabs per window: tabs past 32 are dropped at the next start and the active one can change (nav hunt #2, run)
+- [ ] Restored tabs start ungrouped: neither the tab's Group By nor `default_group_by` applies (nav hunt #3)
+- [ ] A file path typed in the address bar opens a listing error (nav hunt #5): open the parent with the file selected, or open the file
 - [ ] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) keeps the default mode and reports Completed; only stderr says so (transfer hunt #8)
 
 ## Blocked
