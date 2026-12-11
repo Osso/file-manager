@@ -153,6 +153,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
+- [ ] An open context menu takes no keys but Escape (no arrows/Enter); pinned-folder and bookmark rows have no context menu (ctxmenu hunt #3/#5; the menu key itself was declined)
 - [ ] Command palette and global search: Tab is not kept inside the overlay, and Home/End/PageUp/PageDown move the text caret, not the list (palette hunt #6; where Tab lands not checked)
 - [x] QuickLook: Shift+↑/↓ scroll a zoomed PDF page or a text, code or Markdown preview by a line, Shift+PageUp/PageDown by a screen (user choice 2026-12-10); ↑/↓ still change the file
 
@@ -239,6 +240,16 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
 - [ ] A copy to a drive that rejects chmod clones the growing `permissions_not_kept` list into every progress snapshot (up to 20 a second): quadratic for many files (verifier batch 85; inferred)
 - [ ] The Theme row's "Overridden by theme_file" note shows even when the saved pill already matches the forced mode (verifier batch 85)
+- [ ] Unmount/Eject does not check running transfers, extractions or compressions on the drive; a paused or prompting job can lose its drive mid-way (unmount hunt #1); windows do not see each other's jobs
+- [ ] A drive unmounted and another mounted at the same path between two mount-table reads is not noticed: panes keep the old listing and watcher (unmount hunt #3)
+- [ ] The disk analyzer is not cancelled or marked stale when its drive is unmounted; folders that vanish mid-scan count as empty, not unreadable (unmount hunt #4; inferred)
+- [ ] Two mounts stacked on one mount point: the sidebar row shows the first (hidden) device, Unmount acts on the last (unmount hunt #5)
+- [ ] No in-flight guard for Unmount or LUKS unlock: a second request for the same drive runs too, and its error toast can hide the first one's success (unmount hunt #6; inferred)
+- [ ] A LUKS drive unlocked but not mounted has no row anywhere; Unmount can leave one when the backing device is not found (lock step skipped silently) (unmount hunt #7; inferred)
+- [ ] Unmount/Eject are offered for network and FUSE mounts, which unmount_volume rejects as "not a mounted drive" (unmount hunt #8)
+- [ ] A failed redo of an overwriting Move or Copy has already trashed the replaced files it restored on undo; the entry is dropped (ctxmenu hunt #2)
+- [ ] Undo/redo failures half-way (Copy with Overwrite, multi-item Trash restore) drop the entry with part of it applied (ctxmenu hunt #6; the drop-on-failure rule is approved)
+- [ ] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4)
 - [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
 
 ## Waiting for user decisions (asked 2026-12-11)
