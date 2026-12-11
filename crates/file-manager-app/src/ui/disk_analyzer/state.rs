@@ -4,6 +4,16 @@ use std::path::Path;
 
 use super::*;
 
+/// The folder `target` scans, when deleting `deleted` took it off the disk.
+fn deleted_scan_root(target: Option<&DiskScanTarget>, deleted: &Path) -> Option<PathBuf> {
+    let root = match target? {
+        DiskScanTarget::Folder(path) => path,
+        DiskScanTarget::Volume(vol) => &vol.root_path,
+        DiskScanTarget::AllFixedDrives => return None,
+    };
+    (root.starts_with(deleted) && disk_modified(root).is_none()).then(|| root.clone())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DiskAnalyzerTab {
     #[default]
@@ -134,9 +144,17 @@ impl DiskAnalyzerState {
     /// Drops what a delete or trash of `path` took off the disk from the tree on screen, which
     /// may be a newer scan than the one it was deleted from: the item, or what is gone under it
     /// when the delete failed part of the way. A selection or treemap root on a dropped node
-    /// moves to the root.
+    /// moves to the root. When the delete took the folder the tree is a scan of, the tree goes
+    /// and the analyzer says so.
     pub fn forget_deleted_items(&mut self, path: &Path) {
-        if let Some(ref mut tree_arc) = self.tree
+        if self.tree.is_some()
+            && let Some(root) = deleted_scan_root(self.tree_target.as_ref(), path)
+        {
+            self.tree = None;
+            self.selected_node = None;
+            self.treemap_root = None;
+            self.error = Some(format!("{} was deleted", root.display()));
+        } else if let Some(ref mut tree_arc) = self.tree
             && let Some(node_id) = tree_arc.find_path(path)
             && node_id != tree_arc.root
         {
@@ -228,5 +246,36 @@ impl DiskAnalyzerState {
             }
             cursor = tree.get(pid).and_then(|n| n.parent);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_delete_takes_the_scanned_folder_only_once_it_and_its_parents_are_gone() {
+        let dir = std::env::temp_dir().join(format!("fm-deleted-root-{}", std::process::id()));
+        let parent = dir.join("parent");
+        let root = parent.join("scanned");
+        std::fs::create_dir_all(&root).unwrap();
+        let target = DiskScanTarget::Folder(root.clone());
+
+        // Still on disk (a failed delete): the tree stays.
+        assert_eq!(deleted_scan_root(Some(&target), &parent), None);
+        std::fs::remove_dir_all(&parent).unwrap();
+        assert_eq!(deleted_scan_root(Some(&target), &root), Some(root.clone()));
+        assert_eq!(
+            deleted_scan_root(Some(&target), &parent),
+            Some(root.clone())
+        );
+        // A delete beside or under the scanned folder does not take it.
+        assert_eq!(deleted_scan_root(Some(&target), &dir.join("other")), None);
+        assert_eq!(deleted_scan_root(Some(&target), &root.join("child")), None);
+        assert_eq!(
+            deleted_scan_root(Some(&DiskScanTarget::AllFixedDrives), &root),
+            None
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
