@@ -11,6 +11,9 @@ pub struct WatchEvent {
 /// Quiet period that groups a burst of Linux file events into one change.
 const DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(120);
 
+/// Shortest time between two changes of one folder that keeps changing (a download, a log).
+const MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Live OS directory watcher with automatic debouncing and instant, deadlock-free cancellation.
 pub struct DirectoryWatcher {
     stop_flag: Arc<AtomicBool>,
@@ -18,9 +21,10 @@ pub struct DirectoryWatcher {
 }
 
 impl DirectoryWatcher {
-    /// Linux: inotify events are debounced on the trailing edge. A burst (for example a file's
-    /// Create followed by its Modify) emits one change [`DEBOUNCE`] after its first event, so the
-    /// handler sees the burst's final state, not a half-written file.
+    /// Linux: a burst of inotify events (for example a file's Create followed by its Modify)
+    /// emits one change [`DEBOUNCE`] after its first event, so the handler sees the burst's
+    /// final state, not a half-written file. While events keep coming, changes follow at most
+    /// once per [`MIN_INTERVAL`], and once more after the last event.
     pub fn start(
         directory: PathBuf,
         on_change: impl Fn(WatchEvent) + Send + 'static,
@@ -61,9 +65,10 @@ impl DirectoryWatcher {
     }
 }
 
-/// Starts the thread that turns each burst of events sent on the returned sender into one
-/// `on_change` call for `directory`, [`DEBOUNCE`] after the burst's first event. It ends when
-/// the sender is dropped, and calls nothing once `stop` is set.
+/// Starts the thread that turns the events sent on the returned sender into `on_change` calls
+/// for `directory`: [`DEBOUNCE`] after the first event, then at most once per [`MIN_INTERVAL`]
+/// while events keep coming. It ends when the sender is dropped, and calls nothing once `stop`
+/// is set.
 fn spawn_debounce_thread(
     directory: PathBuf,
     stop: Arc<AtomicBool>,
@@ -75,17 +80,45 @@ fn spawn_debounce_thread(
         .spawn(move || {
             while rx.recv().is_ok() {
                 std::thread::sleep(DEBOUNCE);
-                while rx.try_recv().is_ok() {}
-                if stop.load(Ordering::Acquire) {
+                if report_changes(&rx, &stop, &directory, &on_change).is_break() {
                     return;
                 }
-                on_change(WatchEvent {
-                    directory: directory.clone(),
-                });
             }
         })
         .map_err(|e| format!("Failed spawning watcher thread: {e}"))?;
     Ok(tx)
+}
+
+/// Reports a change, then one per [`MIN_INTERVAL`] while events keep coming. `Break` when the
+/// watcher stopped or was dropped.
+fn report_changes(
+    rx: &std::sync::mpsc::Receiver<()>,
+    stop: &AtomicBool,
+    directory: &std::path::Path,
+    on_change: &impl Fn(WatchEvent),
+) -> std::ops::ControlFlow<()> {
+    use std::sync::mpsc::RecvTimeoutError;
+    use std::time::Instant;
+    loop {
+        while rx.try_recv().is_ok() {}
+        if stop.load(Ordering::Acquire) {
+            return std::ops::ControlFlow::Break(());
+        }
+        on_change(WatchEvent {
+            directory: directory.to_path_buf(),
+        });
+        // An event in the next interval is shown at its end, and not before its own burst
+        // has had DEBOUNCE to finish.
+        let next = Instant::now() + MIN_INTERVAL;
+        match rx.recv_timeout(MIN_INTERVAL) {
+            Ok(()) => {
+                let due = next.max(Instant::now() + DEBOUNCE);
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+            Err(RecvTimeoutError::Timeout) => return std::ops::ControlFlow::Continue(()),
+            Err(RecvTimeoutError::Disconnected) => return std::ops::ControlFlow::Break(()),
+        }
+    }
 }
 
 impl Drop for DirectoryWatcher {
@@ -127,6 +160,38 @@ mod tests {
             rx.recv_timeout(Duration::from_millis(400)).is_err(),
             "one burst emits one change"
         );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A folder written to every 50 ms for 2.5 s was listed again about 8 times a second.
+    #[test]
+    fn a_folder_that_keeps_changing_is_reported_at_most_once_a_second() {
+        let dir = std::env::temp_dir().join(format!("fm-watch-stream-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let _watcher = DirectoryWatcher::start(dir.clone(), move |_| {
+            let _ = tx.send(std::time::Instant::now());
+        })
+        .unwrap();
+
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(2500) {
+            std::fs::write(
+                dir.join("download.part"),
+                start.elapsed().as_millis().to_string(),
+            )
+            .unwrap();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut changes = Vec::new();
+        while let Ok(at) = rx.recv_timeout(Duration::from_millis(1500)) {
+            changes.push(at.duration_since(start));
+        }
+
+        assert!(changes[0] < Duration::from_millis(500), "{changes:?}");
+        assert!((3..=4).contains(&changes.len()), "{changes:?}");
+        let last_write = Duration::from_millis(2500);
+        assert!(*changes.last().unwrap() > last_write, "{changes:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
