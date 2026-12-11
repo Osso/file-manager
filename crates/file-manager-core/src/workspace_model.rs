@@ -6,7 +6,7 @@ use jiff::ZonedDateTime;
 use uuid::Uuid;
 
 use crate::config_toml::GroupBy;
-use crate::entry::{FileEntry, FileKind, SortSpec, ViewMode, match_key};
+use crate::entry::{FileEntry, FileKind, SortColumn, SortSpec, ViewMode, match_key};
 use crate::location::Location;
 
 mod selection;
@@ -14,15 +14,21 @@ mod selection;
 pub use selection::SelectionSet;
 
 /// Sorts `filtered` (positions in `entries`) into `group_by` groups, keeping the order within a
-/// group, and returns the rows: each group's header, then its entries.
+/// group, and returns the rows: each group's header, then its entries. Date groups run oldest
+/// first when the Modified sort is ascending; see `date_groups_reversed`.
 fn grouped_rows(
     entries: &[FileEntry],
     filtered: &mut [usize],
     group_by: GroupBy,
+    sort: SortSpec,
+    now: &ZonedDateTime,
 ) -> Vec<DetailsDisplayRow> {
-    let now = ZonedDateTime::now();
-    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, &now);
-    filtered.sort_by_key(|&idx| bucket(idx).0);
+    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, now);
+    if date_groups_reversed(group_by, sort) {
+        filtered.sort_by_key(|&idx| std::cmp::Reverse(bucket(idx).0));
+    } else {
+        filtered.sort_by_key(|&idx| bucket(idx).0);
+    }
     let mut rows = Vec::with_capacity(filtered.len() + 10);
     let mut start = 0;
     for group in filtered.chunk_by(|&a, &b| bucket(a).0 == bucket(b).0) {
@@ -34,6 +40,12 @@ fn grouped_rows(
         start += group.len();
     }
     rows
+}
+
+/// Whether date groups run oldest first: only an ascending Modified sort reverses them.
+/// Descending Modified and every other column keep the newest-first group order.
+fn date_groups_reversed(group_by: GroupBy, sort: SortSpec) -> bool {
+    group_by == GroupBy::DateModified && sort.column == SortColumn::Modified && !sort.descending
 }
 
 /// One virtualized row in the Details view (either a group header or an entry index into `filtered_indices`).
@@ -509,7 +521,13 @@ impl PaneModel {
                 .map(DetailsDisplayRow::Entry)
                 .collect()
         } else {
-            grouped_rows(&self.entries, &mut self.filtered_indices, self.group_by)
+            grouped_rows(
+                &self.entries,
+                &mut self.filtered_indices,
+                self.group_by,
+                self.sort,
+                &ZonedDateTime::now(),
+            )
         };
         self.restore_selection(saved);
         self.select_first_column_entry();
@@ -691,5 +709,7 @@ impl TabModel {
     }
 }
 
+#[cfg(test)]
+mod group_order_tests;
 #[cfg(test)]
 mod tests;
