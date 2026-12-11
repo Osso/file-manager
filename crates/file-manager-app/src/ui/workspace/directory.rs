@@ -84,8 +84,6 @@ impl Workspace {
             return;
         }
 
-        pane.loading = true;
-        pane.error = None;
         let tx = self.bg_tx.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         if matches!(location, Location::Search { .. }) {

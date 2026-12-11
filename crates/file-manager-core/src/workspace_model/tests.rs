@@ -189,6 +189,24 @@ fn columns_select_the_first_entry_again_after_a_filter_that_matched_nothing() {
     assert_eq!(selected_names(&pane), ["a"]);
 }
 
+/// `loading` means the entries are not the location's yet: set by each change of location,
+/// cleared by its listing, so a reload of the same folder leaves the shown entries usable.
+#[test]
+fn a_pane_loads_only_until_its_location_is_listed() {
+    let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Columns, false);
+    assert!(pane.loading, "a new pane has no listing yet");
+    pane.set_entries(["a", "b"].map(file).to_vec());
+    assert!(!pane.loading);
+    assert!(pane.navigate_to(Location::local("/tmp/other")));
+    assert!(pane.loading, "the entries shown are the previous folder's");
+    pane.set_entries(["c"].map(file).to_vec());
+    assert!(pane.go_back().is_some());
+    assert!(pane.loading, "Back");
+    pane.set_entries(["a", "b"].map(file).to_vec());
+    assert!(pane.go_forward().is_some());
+    assert!(pane.loading, "Forward");
+}
+
 /// A folder picker pane selects nothing on its own: not the first entry in Columns, not the
 /// folder left by Up or Back (user decision 2026-12-11), so confirming returns the folder shown.
 #[test]

@@ -225,9 +225,8 @@ impl Workspace {
         } else if let Some(name) = select {
             match tab.model.pane.select_names(std::slice::from_ref(&name)) {
                 Some(idx) => tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center),
-                // Still listing this folder: select it when the listing arrives.
-                None if tab.model.pane.loading => tab.model.pane.pending_select_names = vec![name],
-                None => {}
+                // Not listed yet: the next listing of this folder selects it.
+                None => tab.model.pane.pending_select_names = vec![name],
             }
         }
         let ui = &mut tab.ui;

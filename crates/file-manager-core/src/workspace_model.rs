@@ -164,6 +164,9 @@ pub struct PaneModel {
     pub selection: SelectionSet,
     /// Cached byte total of selected entries so status-bar rendering stays O(1) on 100k+ items.
     pub selected_bytes: u64,
+    /// The entries are not this location's yet: set when the location changes, cleared when
+    /// its listing arrives. A reload of the same location keeps it clear, so the entries
+    /// shown (this folder's) stay usable while the new listing is read.
     pub loading: bool,
     pub error: Option<String>,
     /// What the listing left out, appended to the item count (search: "1000 items of 2345
@@ -226,7 +229,7 @@ impl PaneModel {
             details_rows: Vec::new(),
             selection: SelectionSet::default(),
             selected_bytes: 0,
-            loading: false,
+            loading: true,
             error: None,
             listing_note: None,
             load_generation: 0,
@@ -272,6 +275,7 @@ impl PaneModel {
         self.quick_filter.clear();
         self.selection.clear();
         self.selected_bytes = 0;
+        self.loading = true;
         self.error = None;
         // A name to select belongs to the folder it was set for.
         self.pending_select_names.clear();
@@ -319,6 +323,7 @@ impl PaneModel {
         self.quick_filter.clear();
         self.selection.clear();
         self.selected_bytes = 0;
+        self.loading = true;
         self.error = None;
         self.pending_select_names = child_name.filter(|_| self.preselects).into_iter().collect();
         self.clear_entries_if_search_target();
@@ -332,6 +337,7 @@ impl PaneModel {
         self.quick_filter.clear();
         self.selection.clear();
         self.selected_bytes = 0;
+        self.loading = true;
         self.error = None;
         self.pending_select_names.clear();
         self.clear_entries_if_search_target();
