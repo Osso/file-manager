@@ -95,12 +95,7 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
             "--initial-name" => set_if_given(&mut picker_opts.initial_name, iter.next().map(text)),
             "--title" => set_if_given(&mut picker_opts.title, iter.next().map(text)),
             "--new-window" | "-n" => force_new_window = true,
-            "--select" => {
-                select_mode = true;
-                if let Some(next) = iter.next() {
-                    positional = Some(PathBuf::from(next));
-                }
-            }
+            "--select" => select_mode = true,
             _ if arg.as_encoded_bytes().starts_with(b"-") => {
                 return Err(format!("Unknown option: {}", arg.to_string_lossy()));
             }
@@ -108,7 +103,8 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
         }
     }
 
-    let path = positional.filter(|path| !path.as_os_str().is_empty());
+    // A running instance opens it too, from its own folder.
+    let path = positional.map(|path| absolute_path(&path)).transpose()?;
     if picker_mode {
         if let Some(path) = path {
             set_picker_start(&mut picker_opts, path);
@@ -121,6 +117,24 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
         Some(path) => LaunchIntent::OpenLocation(path),
     };
     Ok((intent, force_new_window))
+}
+
+/// `path` from the current folder, with `.` and `..` resolved by name (as `cd` does).
+fn absolute_path(path: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let joined = std::path::absolute(path)
+        .map_err(|e| format!("Cannot resolve \"{}\": {e}", path.display()))?;
+    let mut out = PathBuf::new();
+    for part in joined.components() {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    Ok(out)
 }
 
 /// A value flag's value; a flag given last without a value keeps any earlier value.
@@ -427,8 +441,53 @@ mod tests {
             Err("Unknown option: --file-pikcer".to_string())
         );
         assert_eq!(
-            parse(&args(&["--new-window", "--", "-photos"])),
-            (LaunchIntent::OpenLocation(PathBuf::from("-photos")), true)
+            parse(&args(&["--new-window", "--", "/srv/-photos"])),
+            (
+                LaunchIntent::OpenLocation(PathBuf::from("/srv/-photos")),
+                true
+            )
+        );
+        assert_eq!(
+            parse(&args(&["--select", "--", "/srv/-weird.pdf"])),
+            (
+                LaunchIntent::SelectFile(PathBuf::from("/srv/-weird.pdf")),
+                false
+            )
+        );
+    }
+
+    /// The report: `file-manager .` from a terminal opened the running instance's own folder.
+    #[test]
+    fn a_relative_path_is_made_absolute_from_the_current_folder() {
+        let cwd = std::env::current_dir().unwrap();
+        let parent = cwd.parent().unwrap().to_path_buf();
+        assert_eq!(
+            parse(&args(&["."])).0,
+            LaunchIntent::OpenLocation(cwd.clone())
+        );
+        assert_eq!(
+            parse(&args(&["../x/./y", "--new-window"])),
+            (LaunchIntent::OpenLocation(parent.join("x/y")), true)
+        );
+        assert_eq!(
+            parse(&args(&["--select", "notes.txt"])).0,
+            LaunchIntent::SelectFile(cwd.join("notes.txt"))
+        );
+    }
+
+    /// The report: `--select` took the next argument as its file, even a flag.
+    #[test]
+    fn select_does_not_take_the_next_flag_as_its_file() {
+        assert_eq!(
+            parse(&args(&["--select", "--new-window", "/srv/data/a.pdf"])),
+            (
+                LaunchIntent::SelectFile(PathBuf::from("/srv/data/a.pdf")),
+                true
+            )
+        );
+        assert_eq!(
+            parse(&args(&["/srv/data/a.pdf", "--select", "/srv/b.pdf"])).0,
+            LaunchIntent::SelectFile(PathBuf::from("/srv/data/a.pdf"))
         );
     }
 
