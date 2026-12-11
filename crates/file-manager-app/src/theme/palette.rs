@@ -326,7 +326,13 @@ pub fn resolve_palette_with_overrides(
     if let Some(dark) = theme_mode_override {
         p.is_dark = dark;
     }
+    apply_color_overrides(&mut p, colors);
+    apply_accent_overrides(&mut p, colors);
+    p
+}
 
+/// `[colors]` values in place of the theme's, except the accent family.
+fn apply_color_overrides(p: &mut Palette, colors: &ColorOverrides) {
     p.bg_base = colors.bg_base.unwrap_or(p.bg_base);
     p.bg_surface = colors.bg_surface.unwrap_or(p.bg_surface);
     p.bg_elevated = colors.bg_elevated.unwrap_or(p.bg_elevated);
@@ -337,20 +343,6 @@ pub fn resolve_palette_with_overrides(
     p.text_primary = colors.text_primary.unwrap_or(p.text_primary);
     p.text_secondary = colors.text_secondary.unwrap_or(p.text_secondary);
     p.text_muted = colors.text_muted.unwrap_or(p.text_muted);
-    if let Some(v) = colors.accent {
-        p.accent_primary = v;
-        p.accent_hover = colors
-            .accent_hover
-            .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { 0.14 } else { -0.14 }));
-        p.accent_active = colors
-            .accent_active
-            .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 }));
-        p.accent_fg = colors.accent_fg.unwrap_or_else(|| contrast_fg_for_hex(v));
-    } else {
-        p.accent_hover = colors.accent_hover.unwrap_or(p.accent_hover);
-        p.accent_active = colors.accent_active.unwrap_or(p.accent_active);
-        p.accent_fg = colors.accent_fg.unwrap_or(p.accent_fg);
-    }
     p.status_success = colors.status_success.unwrap_or(p.status_success);
     p.status_warning = colors.status_warning.unwrap_or(p.status_warning);
     p.status_error = colors.status_error.unwrap_or(p.status_error);
@@ -366,5 +358,22 @@ pub fn resolve_palette_with_overrides(
     p.danger_hover = colors.danger_hover.unwrap_or(p.danger_hover);
     p.danger_active = colors.danger_active.unwrap_or(p.danger_active);
     p.danger_fg = colors.danger_fg.unwrap_or(p.danger_fg);
-    p
+}
+
+/// The `[colors]` accent; hover, active and text colours not given are derived from it.
+fn apply_accent_overrides(p: &mut Palette, colors: &ColorOverrides) {
+    if let Some(v) = colors.accent {
+        p.accent_primary = v;
+        p.accent_hover = colors
+            .accent_hover
+            .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { 0.14 } else { -0.14 }));
+        p.accent_active = colors
+            .accent_active
+            .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 }));
+        p.accent_fg = colors.accent_fg.unwrap_or_else(|| contrast_fg_for_hex(v));
+    } else {
+        p.accent_hover = colors.accent_hover.unwrap_or(p.accent_hover);
+        p.accent_active = colors.accent_active.unwrap_or(p.accent_active);
+        p.accent_fg = colors.accent_fg.unwrap_or(p.accent_fg);
+    }
 }
