@@ -59,62 +59,79 @@ impl LaunchIntent {
 /// space or a quote, open as given. An unknown option is an error; after `--` every argument is
 /// a path. Only the first path opens.
 pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String> {
-    let mut force_new_window = false;
-    let mut select_mode = false;
-    let mut picker_mode = false;
-    let mut picker_opts = FilePickerOptions::default();
-    let mut positional: Option<PathBuf> = None;
-    let text = |value: &OsString| value.to_string_lossy().into_owned();
-
-    let mut iter = args.iter();
-    let mut paths_only = false;
-    while let Some(arg) = iter.next() {
-        if paths_only {
-            add_path(&mut positional, arg);
-            continue;
-        }
-        let flag = arg
-            .to_str()
-            .map(str::to_ascii_lowercase)
-            .unwrap_or_default();
-        match flag.as_str() {
-            "--" => paths_only = true,
-            "--file-picker" => picker_mode = true,
-            "--save-picker" => {
-                picker_mode = true;
-                picker_opts.save = true;
-            }
-            "--multiple" => picker_opts.multiple = true,
-            "--directory" | "--dir-picker" => {
-                picker_mode = true;
-                picker_opts.directory = true;
-            }
-            "--output-file" => picker_opts.output_file = Some(value_of(arg, &mut iter)?.into()),
-            "--initial-name" => picker_opts.initial_name = Some(text(value_of(arg, &mut iter)?)),
-            "--title" => picker_opts.title = Some(text(value_of(arg, &mut iter)?)),
-            "--new-window" | "-n" => force_new_window = true,
-            "--select" => select_mode = true,
-            _ if arg.as_encoded_bytes().starts_with(b"-") => {
-                return Err(format!("Unknown option: {}", arg.to_string_lossy()));
-            }
-            _ => add_path(&mut positional, arg),
-        }
-    }
-
+    let cli = CliArgs::read(args)?;
     // A running instance opens it too, from its own folder.
-    let path = positional.map(|path| absolute_path(&path)).transpose()?;
-    if picker_mode {
+    let path = cli.path.map(|path| absolute_path(&path)).transpose()?;
+    if cli.picker_mode {
+        let mut picker = cli.picker;
         if let Some(path) = path {
-            set_picker_start(&mut picker_opts, path);
+            set_picker_start(&mut picker, path);
         }
-        return Ok((LaunchIntent::FilePicker(picker_opts), true));
+        return Ok((LaunchIntent::FilePicker(picker), true));
     }
     let intent = match path {
         None => LaunchIntent::OpenDefault,
-        Some(path) if select_mode || path.is_file() => LaunchIntent::SelectFile(path),
+        Some(path) if cli.select_mode || path.is_file() => LaunchIntent::SelectFile(path),
         Some(path) => LaunchIntent::OpenLocation(path),
     };
-    Ok((intent, force_new_window))
+    Ok((intent, cli.force_new_window))
+}
+
+/// The command line as given: its flags and its first path.
+#[derive(Default)]
+struct CliArgs {
+    force_new_window: bool,
+    select_mode: bool,
+    picker_mode: bool,
+    picker: FilePickerOptions,
+    path: Option<PathBuf>,
+}
+
+impl CliArgs {
+    fn read(args: &[OsString]) -> Result<Self, String> {
+        let mut cli = Self::default();
+        let mut rest = args.iter();
+        while let Some(arg) = rest.next() {
+            let flag = arg
+                .to_str()
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if flag == "--" {
+                rest.by_ref().for_each(|arg| add_path(&mut cli.path, arg));
+            } else if !cli.apply_flag(&flag, arg, &mut rest)? {
+                if arg.as_encoded_bytes().starts_with(b"-") {
+                    return Err(format!("Unknown option: {}", arg.to_string_lossy()));
+                }
+                add_path(&mut cli.path, arg);
+            }
+        }
+        Ok(cli)
+    }
+
+    /// Applies the option `flag` (lowercased `arg`), taking its value from `rest`; `false` when
+    /// it is no known option.
+    fn apply_flag<'a>(
+        &mut self,
+        flag: &str,
+        arg: &OsString,
+        rest: &mut impl Iterator<Item = &'a OsString>,
+    ) -> Result<bool, String> {
+        let text = |value: &OsString| value.to_string_lossy().into_owned();
+        let picker = &mut self.picker;
+        match flag {
+            "--file-picker" => self.picker_mode = true,
+            "--save-picker" => (self.picker_mode, picker.save) = (true, true),
+            "--multiple" => picker.multiple = true,
+            "--directory" | "--dir-picker" => (self.picker_mode, picker.directory) = (true, true),
+            "--output-file" => picker.output_file = Some(value_of(arg, rest)?.into()),
+            "--initial-name" => picker.initial_name = Some(text(value_of(arg, rest)?)),
+            "--title" => picker.title = Some(text(value_of(arg, rest)?)),
+            "--new-window" | "-n" => self.force_new_window = true,
+            "--select" => self.select_mode = true,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
 }
 
 /// `path` from the current folder, with `.` and `..` resolved by name (as `cd` does).
