@@ -134,6 +134,42 @@ fn default_bounds(cascade_offset: f32, cx: &App) -> WindowBounds {
     }
 }
 
+pub(crate) struct StartupWindows {
+    restore_windows: bool,
+    new_window: bool,
+}
+
+impl StartupWindows {
+    /// The startup windows for a launch: the saved windows restore when this process owns
+    /// `session.json` and restoring is on (`restore`), and then a `--new-window` launch
+    /// opens its own window too. A cold `--new-window` (this process owns the socket, so no
+    /// instance was running) restores the saved windows and opens its window too; restoring
+    /// them without its own window, or without restoring, would let its first save drop the
+    /// saved windows from `session.json`.
+    pub(crate) fn for_launch(restore: bool, new_window: bool) -> Self {
+        Self {
+            restore_windows: restore,
+            new_window,
+        }
+    }
+
+    /// Whether the saved windows restore at startup.
+    pub(crate) fn restore(&self) -> bool {
+        self.restore_windows
+    }
+
+    /// Whether the launch opens its own window beside the restored ones.
+    pub(crate) fn extra_window(&self) -> bool {
+        self.restore_windows && self.new_window
+    }
+
+    /// Whether `intent` opens in a window of its own: the restored windows exist and this
+    /// launch asked for one.
+    fn opens_separately(&self, saved_windows: usize) -> bool {
+        self.extra_window() && saved_windows > 0
+    }
+}
+
 pub(crate) struct WorkspaceWindowRequest {
     pub(crate) config_load: ConfigLoadResult,
     pub(crate) system_is_dark: bool,
@@ -205,37 +241,96 @@ fn track_opened_window(
     cx.update(|cx| register_window_close_handler(handle, workspace, windows, cx));
 }
 
-/// Opens the startup windows: with `restore`, one per saved window, the first also showing
-/// `intent`; otherwise one window with `intent` at the last saved bounds.
+/// Opens the startup windows: with `plan.restore()`, one per saved window; the first carries
+/// `intent` (and an explicit launch target also opens there, after its saved tabs) unless
+/// `plan.extra_window()` asks for a separate window for it, as a cold `--new-window` does.
+/// Without a restore, one window with `intent` at the last saved bounds.
 pub(crate) fn open_startup_windows(
     config_load: ConfigLoadResult,
     system_is_dark: bool,
     intent: LaunchIntent,
-    restore: bool,
+    plan: StartupWindows,
     mut startup_errors: Vec<String>,
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
     let saved = load_saved_windows(&mut startup_errors, cx);
-    let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
     let saved_geometry = saved.first().and_then(|w| w.window);
-    if restore {
-        begin_window_restore(saved.len(), cx);
+    let saved_window_count = saved.len();
+    let separate_window = plan.opens_separately(saved_window_count);
+    let first_intent = if separate_window {
+        LaunchIntent::OpenDefault
+    } else {
+        intent.clone()
+    };
+    let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
+    if plan.restore() {
+        begin_window_restore(saved_window_count, cx);
     }
-    let mut restored = saved.into_iter().filter(|_| restore);
+    let mut restored = saved.into_iter().filter(|_| plan.restore());
+    open_first_startup_window(
+        &config_load,
+        system_is_dark,
+        FirstStartupWindow {
+            intent: first_intent,
+            session: restored.next(),
+            startup_error,
+            saved_geometry,
+        },
+        &windows,
+        cx,
+    );
+    open_restored_windows(restored, &config_load, system_is_dark, &windows, cx);
+    open_extra_startup_window(
+        &config_load,
+        system_is_dark,
+        intent,
+        saved_window_count,
+        &windows,
+        cx,
+    );
+}
+
+/// The first startup window: `intent` (or `OpenDefault` when the launch opens its own
+/// window), its saved tabs, why the restore failed, and the bounds to start at.
+struct FirstStartupWindow {
+    intent: LaunchIntent,
+    session: Option<SavedWindow>,
+    startup_error: Option<String>,
+    saved_geometry: Option<WindowGeometry>,
+}
+
+/// Opens the first startup window (see [`open_startup_windows`]).
+fn open_first_startup_window(
+    config_load: &ConfigLoadResult,
+    system_is_dark: bool,
+    first: FirstStartupWindow,
+    windows: &Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut App,
+) {
     open_workspace_window(
         WorkspaceWindowRequest {
             config_load: config_load.clone(),
             system_is_dark,
-            intent,
-            session: restored.next(),
-            startup_error,
-            saved_geometry,
+            intent: first.intent,
+            session: first.session,
+            startup_error: first.startup_error,
+            saved_geometry: first.saved_geometry,
             cascade_offset: 0.0,
         },
         windows.clone(),
         cx,
     );
+}
+
+/// Opens the saved windows after the first, each with its saved tabs.
+fn open_restored_windows(
+    restored: impl Iterator<Item = SavedWindow>,
+    config_load: &ConfigLoadResult,
+    system_is_dark: bool,
+    windows: &Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut App,
+) {
     for session in restored {
         open_workspace_window(
             WorkspaceWindowRequest {
@@ -251,6 +346,30 @@ pub(crate) fn open_startup_windows(
             cx,
         );
     }
+}
+
+/// Opens the launch's own window after the restored ones, cascaded past them.
+fn open_extra_startup_window(
+    config_load: &ConfigLoadResult,
+    system_is_dark: bool,
+    intent: LaunchIntent,
+    saved_window_count: usize,
+    windows: &Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut App,
+) {
+    open_workspace_window(
+        WorkspaceWindowRequest {
+            config_load: config_load.clone(),
+            system_is_dark,
+            intent,
+            session: None,
+            startup_error: None,
+            saved_geometry: None,
+            cascade_offset: (saved_window_count as f32 * 28.0).min(168.0),
+        },
+        windows.clone(),
+        cx,
+    );
 }
 
 /// The windows saved by the last session; none when it cannot be read, with the reason added
