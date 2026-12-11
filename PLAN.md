@@ -189,6 +189,13 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Undo of a Trash restores the newest Trash item with the same original path deleted since the action, not the exact item (transfer hunt #5; inferred, not run)
 - [ ] Undo of a Copy trashes whatever is at the copied path now, also a file made there after the copy (transfer hunt #1b)
 - [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
+- [x] Disk analyzer: a rescan of another target showed the new target's capacity on the old tree (analyzer hunt #5, 2026-12-11)
+- [x] Disk analyzer is a tab of its own; folders opened from it open in other tabs (analyzer hunt #6; user decision 2026-12-11)
+- [x] Analyze Folder keeps walking into drives mounted inside the folder (analyzer hunt #4; user decision 2026-12-11: keep, no change)
+- [ ] Disk analyzer: trashing the path that carries a hard-linked file's size leaves the totals wrong until Rescan (analyzer hunt #2)
+- [ ] Disk analyzer: rebuild_views (`ui/disk_analyzer/state.rs`) runs on the UI thread and freezes it on scans of millions of files (analyzer hunt #1; performance)
+- [ ] Disk analyzer: All Drives skips btrfs subvolumes and internal mounts (analyzer hunt #3)
+- [ ] Disk analyzer: the tree does not follow changes made outside the analyzer until Rescan (analyzer hunt #7)
 - [x] A watched folder deleted and made again keeps a dead watcher until F5 (nav hunt #6; fixed, see watcher: watch a folder made again)
 - [ ] Single rename can replace a file another program creates between the exists check and rename(2) (rename hunt #6; a race, inferred); needs renameat2(RENAME_NOREPLACE)
 - [ ] F2 during a Columns load does nothing, silently (rename hunt #7a)
