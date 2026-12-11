@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 
+use super::icon_theme::{clear_icon_theme_cache, find_themed_icon, parsed_icon_theme};
 use super::{file_uri, key_file_entries};
 
 type ThemePathCache = HashMap<(String, String, i32), Option<PathBuf>>;
@@ -42,6 +43,7 @@ pub fn set_linux_icon_theme(theme_name: &str) {
     if *theme != normalized {
         *theme = normalized;
         path_cache().clear();
+        clear_icon_theme_cache();
     }
 }
 
@@ -241,11 +243,10 @@ fn linux_icon_search_roots() -> Vec<PathBuf> {
         roots.push(PathBuf::from("/usr/local/share/icons"));
         roots.push(PathBuf::from("/usr/share/icons"));
     }
-    roots.push(PathBuf::from("/usr/share/pixmaps"));
     roots
 }
 
-fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
+pub(super) fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
     let mut chain = Vec::new();
     let mut queue = std::collections::VecDeque::new();
     let mut visited = HashSet::new();
@@ -256,7 +257,7 @@ fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
             continue;
         }
         chain.push(theme.clone());
-        let parents = theme_parents(&theme, roots);
+        let parents = parsed_icon_theme(&theme, roots).inherits.clone();
         queue.extend(
             parents
                 .into_iter()
@@ -264,67 +265,10 @@ fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
         );
     }
 
-    for fallback in ["Adwaita", "breeze-dark", "breeze", "Papirus", "hicolor"] {
-        if visited.insert(fallback.to_string()) {
-            chain.push(fallback.to_string());
-        }
+    if visited.insert("hicolor".to_string()) {
+        chain.push("hicolor".to_string());
     }
     chain
-}
-
-/// The themes `theme` inherits from, read from the first of `roots` that has its `index.theme`.
-fn theme_parents(theme: &str, roots: &[PathBuf]) -> Vec<String> {
-    roots
-        .iter()
-        .find_map(|root| std::fs::read_to_string(root.join(theme).join("index.theme")).ok())
-        .map(|raw| parse_index_theme_inherits(&raw))
-        .unwrap_or_default()
-}
-
-fn find_icon_png_in_theme(theme_dir: &Path, icon_name: &str, size_px: i32) -> Option<PathBuf> {
-    let sizes: &[&str] = if size_px > 36 {
-        &[
-            "48x48", "64x64", "32x32", "128x128", "48", "64", "32", "24x24",
-        ]
-    } else {
-        &[
-            "32x32", "24x24", "48x48", "22x22", "16x16", "32", "24", "48", "64x64",
-        ]
-    };
-    let categories = [
-        "mimetypes",
-        "places",
-        "apps",
-        "status",
-        "devices",
-        "actions",
-    ];
-    let png_name = format!("{icon_name}.png");
-
-    for sz in sizes {
-        for cat in categories {
-            let p1 = theme_dir.join(sz).join(cat).join(&png_name);
-            if p1.is_file() {
-                return Some(p1);
-            }
-            let p2 = theme_dir.join(cat).join(sz).join(&png_name);
-            if p2.is_file() {
-                return Some(p2);
-            }
-        }
-    }
-    None
-}
-
-/// The PNG for `icon_name` in `theme` or the themes it inherits, each looked up under every
-/// icon root in turn.
-fn find_themed_icon(theme: &str, icon_name: &str, size_px: i32) -> Option<PathBuf> {
-    let roots = linux_icon_search_roots();
-    collect_theme_chain(theme, &roots)
-        .iter()
-        .flat_map(|theme| roots.iter().map(move |root| root.join(theme)))
-        .filter(|theme_dir| theme_dir.is_dir())
-        .find_map(|theme_dir| find_icon_png_in_theme(&theme_dir, icon_name, size_px))
 }
 
 /// The system icon theme read from the desktop settings, kept until
@@ -341,6 +285,7 @@ fn detected_theme() -> MutexGuard<'static, Option<String>> {
 /// again (a Refresh picks up a theme changed there).
 pub fn redetect_system_icon_theme() {
     *detected_theme() = None;
+    clear_icon_theme_cache();
 }
 
 /// The configured icon theme, or for `auto` the system one (detected once, outside the lock
@@ -367,7 +312,8 @@ fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
         return hit;
     }
 
-    let found = find_themed_icon(&effective_theme, icon_name, size_px).or_else(|| {
+    let roots = linux_icon_search_roots();
+    let found = find_themed_icon(&effective_theme, icon_name, size_px, &roots).or_else(|| {
         let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.png"));
         pixmap.is_file().then_some(pixmap)
     });
@@ -380,12 +326,29 @@ fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
     found
 }
 
-/// Resolves a Linux Freedesktop icon theme PNG into `RawBgraImage`.
+/// Whether `path` names an SVG file.
+fn has_svg_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+}
+
+/// The icon file at `path` as BGRA: an SVG is drawn at `max_px`, another image decoded to it.
+fn decode_icon_file(path: &Path, max_px: u32) -> Option<RawBgraImage> {
+    if has_svg_extension(path) {
+        svg_thumbnail(path, max_px)
+    } else {
+        decode_image_file_to_bgra(path, max_px)
+    }
+}
+
+/// Resolves a Linux Freedesktop icon theme file into `RawBgraImage` (an SVG is drawn at the
+/// requested size).
 pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBgraImage> {
     let max_px = size_px.clamp(16, 128) as u32;
     for candidate in freedesktop_icon_candidates(target) {
         if let Some(icon_path) = resolve_linux_icon_file(candidate, size_px)
-            && let Some(img) = decode_image_file_to_bgra(&icon_path, max_px)
+            && let Some(img) = decode_icon_file(&icon_path, max_px)
         {
             return Some(img);
         }
@@ -450,7 +413,7 @@ fn svg_thumbnail(path: &Path, max_px: u32) -> Option<RawBgraImage> {
     match crate::svg::render_svg_file(path, max_px) {
         Ok((img, ..)) => Some(img),
         Err(e) => {
-            eprintln!("file-manager: no thumbnail for {}: {e}", path.display());
+            eprintln!("file-manager: cannot draw {}: {e}", path.display());
             None
         }
     }
@@ -593,5 +556,116 @@ mod tests {
         let size = decode_image_file_to_bgra(&path, 64).map(|img| (img.width, img.height));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(size, Some((2, 4)));
+    }
+
+    /// An index.theme with Fixed 16/48, Scalable and Threshold dirs under `root/<theme>`.
+    fn write_icon_theme_fixture(root: &Path, theme: &str, inherits: &str) {
+        let theme_dir = root.join(theme);
+        std::fs::create_dir_all(&theme_dir).unwrap();
+        std::fs::write(
+            theme_dir.join("index.theme"),
+            format!(
+                "[Icon Theme]\nName={theme}\nInherits={inherits}\n\
+                 Directories=16x16/places,48x48/places,scalable/places,32x32/places\n\
+                 [16x16/places]\nSize=16\nType=Fixed\n\
+                 [48x48/places]\nSize=48\nType=Fixed\n\
+                 [scalable/places]\nSize=128\nMinSize=64\nMaxSize=512\nType=Scalable\n\
+                 [32x32/places]\nSize=32\nThreshold=4\nType=Threshold\n"
+            ),
+        )
+        .unwrap();
+        for (subdir, name) in [
+            ("16x16/places", "folder.png"),
+            ("48x48/places", "folder.png"),
+            ("scalable/places", "folder.svg"),
+            ("32x32/places", "folder.png"),
+        ] {
+            let dir = theme_dir.join(subdir);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(name), b"icon").unwrap();
+        }
+    }
+
+    /// A temp icon root holding `Child` (inheriting `Parent`, plus `hicolor`) and `Parent`.
+    fn icon_theme_fixture_root(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("fm-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        write_icon_theme_fixture(&root, "Child", "Parent");
+        write_icon_theme_fixture(&root, "Parent", "hicolor");
+        write_icon_theme_fixture(&root, "hicolor", "");
+        root
+    }
+
+    /// Fixed dirs at 16/48, a Scalable dir and a Threshold dir: exact and closest matches.
+    #[test]
+    fn finds_the_exact_and_closest_directory_per_the_spec() {
+        let root = icon_theme_fixture_root("spec-lookup");
+        let roots = vec![root.clone()];
+        let found = |icon, size| find_themed_icon("Child", icon, size, &roots);
+        let show = |icon, size| {
+            found(icon, size)
+                .map(|p| p.display().to_string())
+                .unwrap_or_default()
+        };
+        assert!(
+            show("folder", 48).ends_with("Child/48x48/places/folder.png"),
+            "{}",
+            show("folder", 48)
+        );
+        assert!(
+            show("folder", 16).ends_with("Child/16x16/places/folder.png"),
+            "{}",
+            show("folder", 16)
+        );
+        assert!(
+            show("folder", 128).ends_with("Child/scalable/places/folder.svg"),
+            "{}",
+            show("folder", 128)
+        );
+        assert!(
+            show("folder", 17).ends_with("Child/16x16/places/folder.png"),
+            "{}",
+            show("folder", 17)
+        );
+        assert!(
+            show("folder", 30).ends_with("Child/32x32/places/folder.png"),
+            "{}",
+            show("folder", 30)
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// An icon only the parent theme has is found through Inherits, and through hicolor last.
+    #[test]
+    fn inherits_reaches_parent_and_then_hicolor() {
+        let root = icon_theme_fixture_root("inherits-lookup");
+        let roots = vec![root.clone()];
+        let parent_only = roots[0].join("Parent/48x48/places/parentonly.png");
+        std::fs::create_dir_all(parent_only.parent().unwrap()).unwrap();
+        std::fs::write(&parent_only, b"icon").unwrap();
+        let hicolor_only = roots[0].join("hicolor/48x48/places/hiconly.png");
+        std::fs::create_dir_all(hicolor_only.parent().unwrap()).unwrap();
+        std::fs::write(&hicolor_only, b"icon").unwrap();
+        let found_parent = find_themed_icon("Child", "parentonly", 48, &roots);
+        let found_hicolor = find_themed_icon("Child", "hiconly", 48, &roots);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found_parent, Some(parent_only));
+        assert_eq!(found_hicolor, Some(hicolor_only));
+    }
+
+    /// An SVG icon file is drawn at the requested size, like a PNG icon is decoded to it.
+    #[test]
+    fn an_svg_icon_file_is_drawn_at_the_requested_size() {
+        let dir = std::env::temp_dir().join(format!("fm-svg-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("folder.svg");
+        std::fs::write(
+            &path,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="24"><rect width="48" height="24" fill="#ff0000"/></svg>"##,
+        )
+        .unwrap();
+        let drawn = decode_icon_file(&path, 96).map(|img| (img.width, img.height));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(drawn, Some((96, 48)));
     }
 }
