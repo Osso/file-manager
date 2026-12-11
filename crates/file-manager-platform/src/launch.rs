@@ -481,31 +481,56 @@ pub fn delete_permanently_batch(paths: &[PathBuf]) -> Result<(), String> {
     ))
 }
 
+/// Removes `path` and, for a folder, everything in it, going on past items that cannot go:
+/// the error names each of them (a folder left non-empty by them is not named again).
 fn delete_permanently_local(path: &Path) -> Result<(), String> {
-    let mut stack: Vec<(PathBuf, bool)> = vec![(path.to_path_buf(), false)];
-    while let Some((cur, ready)) = stack.pop() {
-        if ready {
-            std::fs::remove_dir(&cur)
-                .map_err(|e| format!("Failed to delete folder \"{}\": {e}", cur.display()))?;
-            continue;
-        }
-        let meta = std::fs::symlink_metadata(&cur)
-            .map_err(|e| format!("Failed to inspect \"{}\": {e}", cur.display()))?;
-        if meta.is_dir() {
-            stack.push((cur.clone(), true));
-            let entries = std::fs::read_dir(&cur)
-                .map_err(|e| format!("Failed to read \"{}\": {e}", cur.display()))?;
-            for entry in entries {
-                let entry =
-                    entry.map_err(|e| format!("Failed to read \"{}\": {e}", cur.display()))?;
-                stack.push((entry.path(), false));
-            }
-        } else {
-            std::fs::remove_file(&cur)
-                .map_err(|e| format!("Failed to delete \"{}\": {e}", cur.display()))?;
-        }
+    let mut failures = Vec::new();
+    delete_tree(path, &mut failures);
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
     }
-    Ok(())
+}
+
+/// [`delete_permanently_local`]'s walk; says whether `path` is gone. Links are removed, not
+/// followed.
+fn delete_tree(path: &Path, failures: &mut Vec<String>) -> bool {
+    let removed = match std::fs::symlink_metadata(path) {
+        Err(e) => Err(format!("Failed to inspect \"{}\": {e}", path.display())),
+        Ok(meta) if meta.is_dir() => {
+            if !delete_folder_contents(path, failures) {
+                return false;
+            }
+            std::fs::remove_dir(path)
+                .map_err(|e| format!("Failed to delete folder \"{}\": {e}", path.display()))
+        }
+        Ok(_) => std::fs::remove_file(path)
+            .map_err(|e| format!("Failed to delete \"{}\": {e}", path.display())),
+    };
+    removed.map_err(|err| failures.push(err)).is_ok()
+}
+
+/// Deletes every item in the folder `dir`; says whether all of them went.
+fn delete_folder_contents(dir: &Path, failures: &mut Vec<String>) -> bool {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            failures.push(format!("Failed to read \"{}\": {e}", dir.display()));
+            return false;
+        }
+    };
+    let mut all_gone = true;
+    for entry in entries {
+        all_gone &= match entry {
+            Ok(entry) => delete_tree(&entry.path(), failures),
+            Err(e) => {
+                failures.push(format!("Failed to read \"{}\": {e}", dir.display()));
+                false
+            }
+        };
+    }
+    all_gone
 }
 
 #[cfg(test)]
