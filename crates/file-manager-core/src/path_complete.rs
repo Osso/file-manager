@@ -59,10 +59,12 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
 /// matching the last typed segment. `~/` input matches against the expanded home path.
 pub fn suggest_path(typed: &str, recent: &[String], home: Option<&Path>) -> Option<String> {
     let expanded = expand_home(typed, home)?;
+    // After a bare `~`, only a `/` continues the home folder: `/home/u2` does not extend `~`.
+    let continues = |rest: &&str| !rest.is_empty() && (typed != "~" || rest.starts_with('/'));
     let from_recent = recent
         .iter()
-        .find(|path| path.len() > expanded.len() && path.starts_with(expanded.as_str()))
-        .map(|path| path[expanded.len()..].to_string());
+        .find_map(|path| path.strip_prefix(expanded.as_str()).filter(continues))
+        .map(str::to_string);
     from_recent.or_else(|| suggest_from_directory(typed, home))
 }
 
@@ -84,7 +86,10 @@ fn expand_home(typed: &str, home: Option<&Path>) -> Option<String> {
     if typed.starts_with('/') {
         return Some(typed.to_string());
     }
-    let rest = typed.strip_prefix('~')?;
+    // `~name` is another user's home, which is not looked up.
+    let rest = typed
+        .strip_prefix('~')
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
     Some(format!("{}{rest}", home?.display()))
 }
 
@@ -237,6 +242,23 @@ mod tests {
         );
     }
 
+    /// `~` suggests only inside the home folder, not a sibling whose name starts the same.
+    #[test]
+    fn a_bare_tilde_suggests_only_inside_home() {
+        let dir = fixture();
+        let home = dir.path().join("u");
+        let sibling = format!("{}2/Music", home.display());
+        let inside = format!("{}/Music", home.display());
+        assert_eq!(
+            suggest_path("~", std::slice::from_ref(&sibling), Some(&home)),
+            None
+        );
+        assert_eq!(
+            suggest_path("~", &[sibling, inside], Some(&home)),
+            Some("/Music".to_string())
+        );
+    }
+
     #[test]
     fn no_suggestion_without_a_longer_match() {
         let dir = fixture();
@@ -255,6 +277,7 @@ mod tests {
             None
         );
         assert_eq!(suggest_path("Home", &recent, Some(dir.path())), None);
+        assert_eq!(suggest_path("~user/Mu", &recent, Some(dir.path())), None);
         assert_eq!(suggest_path("", &recent, Some(dir.path())), None);
     }
 
