@@ -16,7 +16,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 7 (2026-12-11, ae8066e): LENGTH `ui/views/{grid,compact,trash}.rs`, `ui/columns.rs` (10)
 - [x] Slice 8 (2026-12-11, 0ed36b6 aa95d51): LENGTH `ui/disk_analyzer/{extensions,top_files,toolbar}.rs`, `ui/context_menu/render.rs`, `ui/modals/{favorites,mod,prompts,settings}.rs`, `ui/views/{shared,layout}.rs` (11)
 - [x] Slice 9 (2026-12-11, 644c1a4 2f16dd7 5c046c6 ae30d8b + volumes): LENGTH `ui/context_menu/entry.rs` (2), `config_toml/parse.rs`, disk `walk/unix.rs` and `scanner/mod.rs`, `svg.rs`, `volumes.rs` udisks_unlock (7)
-- [ ] Slice 10+: remaining LENGTH (16 after slice 9): startup/keymap, workspace lifecycle/marquee/background/archives, theme, settings default, config theme named(); `DiskAnalyzerState::new` and the preview syntax/extension tables stay
+- [ ] Slice 10+: remaining LENGTH (16 after slice 9; marquee/archives/background d9e2b2c, startup/keymap ec12056): workspace lifecycle, theme, settings default, config theme named(); `DiskAnalyzerState::new` and the preview syntax/extension tables stay
 - [x] COMPLEXITY `execute_palette_command`: split by command group in slice 5 (aeb2695)
 - [ ] COMPLEXITY dispatch matches `execute_action` (44), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
 - Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
@@ -93,6 +93,10 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Disk analyzer: ←/→ switch tabs (Top Files and Extensions; in Tree they stay expand/collapse); the treemap header names the selected item when nothing is hovered (the cell outline was already drawn) (user-approved 2026-12-10)
 - [x] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
 - [x] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09). Done 2026-12-11 (branch picker-filters): `--filters`/`--current-filter` (globs case-sensitive, MIME from shared-mime-info incl. subclasses/aliases), folders always shown, Ctrl+T/Ctrl+Shift+T cycle; backend exports TERMFILECHOOSER_FILTERS / TERMFILECHOOSER_CURRENT_FILTER (xdg-desktop-portal-termfilechooser 5031652)
+  - [x] Fix (5975619): a tab opened in the picker gets the active filter; a folder picker resolves no filters (Ctrl+T opens a tab, no name); glob-only filters skip the MIME lookup
+  - [ ] `mime:` filters cost ~100-160 µs per non-matching name (globs2 scanned linearly, up to 4 passes): ~1-2 s for a 10k-file folder. Index the `*.ext` rules by suffix
+  - [ ] Glob dialect differs from GTK fnmatch: `[^a]` does not negate (`[!a]` does), `\*` is no escape, `**.txt` is rejected. Decide whether to match GTK
+  - [ ] The MIME db is read once per process, so Open With misses shared-mime-info updates made mid-session (before: re-read per call)
 
 - [x] Password prompts (archive, LUKS): Alt+V shows or hides the password; the eye button is not in the Tab order (user-approved 2026-12-10)
 - [x] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete removes them permanently at once, with no question (user decision 2026-12-10)
