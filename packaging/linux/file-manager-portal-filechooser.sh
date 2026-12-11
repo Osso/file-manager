@@ -40,7 +40,9 @@ if [ -n "${TERMFILECHOOSER_TITLE:-}" ]; then
 fi
 if [ -n "${TERMFILECHOOSER_FILTERS:-}" ]; then
     set -- "$@" --filters "$TERMFILECHOOSER_FILTERS"
-    set -- "$@" --current-filter "${TERMFILECHOOSER_CURRENT_FILTER:-}"
+fi
+if [ -n "${TERMFILECHOOSER_CURRENT_FILTER:-}" ]; then
+    set -- "$@" --current-filter "$TERMFILECHOOSER_CURRENT_FILTER"
 fi
 
 # The portal service PATH may not include ~/.local/bin; use the binary installed beside this script.
