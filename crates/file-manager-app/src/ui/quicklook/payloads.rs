@@ -57,17 +57,6 @@ fn payload_badge(entry: &FileEntry, payload: &PreviewPayload, unit: SizeUnit) ->
             page_count,
             ..
         } => pdf_badge(*page_index, *page_count),
-        PreviewPayload::Code {
-            language,
-            lines,
-            truncated,
-            not_utf8,
-        } => code_badge(language, lines.len(), *truncated, *not_utf8),
-        PreviewPayload::Markdown {
-            truncated,
-            not_utf8,
-            ..
-        } => markdown_badge(*truncated, *not_utf8),
         PreviewPayload::FolderSummary {
             total_items,
             more,
@@ -76,7 +65,25 @@ fn payload_badge(entry: &FileEntry, payload: &PreviewPayload, unit: SizeUnit) ->
             ..
         } => folder_badge_text((*total_items, *more), *folders, *files),
         PreviewPayload::ShellThumbnail { subtitle, .. } => subtitle.clone().into(),
-        _ => entry.type_label.clone().into(),
+        _ => text_badge(payload).unwrap_or_else(|| entry.type_label.clone().into()),
+    }
+}
+
+/// The badge of a code or Markdown preview; `None` for other previews.
+fn text_badge(payload: &PreviewPayload) -> Option<SharedString> {
+    match payload {
+        PreviewPayload::Code {
+            language,
+            lines,
+            truncated,
+            not_utf8,
+        } => Some(code_badge(language, lines.len(), *truncated, *not_utf8)),
+        PreviewPayload::Markdown {
+            truncated,
+            not_utf8,
+            ..
+        } => Some(markdown_badge(*truncated, *not_utf8)),
+        _ => None,
     }
 }
 

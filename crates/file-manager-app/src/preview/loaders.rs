@@ -94,49 +94,63 @@ fn local_text_payload(
 ) -> Option<PreviewPayload> {
     let lossy_allowed =
         is_text_or_code_extension(ext) || matches!(kind, FileKind::Code | FileKind::Document);
-    // 2. Markdown documents rendered via GPUI `TextView::markdown`.
-    if matches!(ext, "md" | "markdown")
-        && let Some((decoded, truncated)) =
-            preview_prefix(head, TEXT_PREVIEW_MAX_BYTES, lossy_allowed)
-    {
-        return Some(PreviewPayload::Markdown {
-            source: decoded.text,
-            truncated,
-            not_utf8: decoded.lossy,
-        });
-    }
+    markdown_payload(head, ext, lossy_allowed)
+        .or_else(|| source_code_payload(head, ext, lossy_allowed, palette))
+        .or_else(|| plain_text_payload(head, lossy_allowed, palette))
+}
 
-    // 3. Text & source code with lightweight, zero-latency syntax highlighting.
-    if is_text_or_code_extension(ext)
-        && let Some((decoded, truncated)) =
-            preview_prefix(head, TEXT_PREVIEW_MAX_BYTES, lossy_allowed)
-    {
-        let language = language_label(ext);
-        return Some(code_payload(
-            language,
-            &decoded.text,
-            ext,
-            CODE_PREVIEW_MAX_LINES,
-            truncated,
-            decoded.lossy,
-            palette,
-        ));
+/// Step 2: a Markdown document, rendered via GPUI `TextView::markdown`.
+fn markdown_payload(head: &[u8], ext: &str, lossy_allowed: bool) -> Option<PreviewPayload> {
+    if !matches!(ext, "md" | "markdown") {
+        return None;
     }
+    let (decoded, truncated) = preview_prefix(head, TEXT_PREVIEW_MAX_BYTES, lossy_allowed)?;
+    Some(PreviewPayload::Markdown {
+        source: decoded.text,
+        truncated,
+        not_utf8: decoded.lossy,
+    })
+}
 
-    // 4. Text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
-    // which every file has.
-    if let Some((decoded, truncated)) = preview_prefix(head, PLAIN_TEXT_MAX_BYTES, lossy_allowed) {
-        return Some(code_payload(
-            "Plain Text",
-            &decoded.text,
-            "",
-            PLAIN_TEXT_MAX_LINES,
-            truncated,
-            decoded.lossy,
-            palette,
-        ));
+/// Step 3: text and source code, with lightweight, zero-latency syntax highlighting.
+fn source_code_payload(
+    head: &[u8],
+    ext: &str,
+    lossy_allowed: bool,
+    palette: Palette,
+) -> Option<PreviewPayload> {
+    if !is_text_or_code_extension(ext) {
+        return None;
     }
-    None
+    let (decoded, truncated) = preview_prefix(head, TEXT_PREVIEW_MAX_BYTES, lossy_allowed)?;
+    Some(code_payload(
+        language_label(ext),
+        &decoded.text,
+        ext,
+        CODE_PREVIEW_MAX_LINES,
+        truncated,
+        decoded.lossy,
+        palette,
+    ))
+}
+
+/// Step 4: text in a file of any other type (e.g. LICENSE, Dockerfile). Before the themed icon,
+/// which every file has.
+fn plain_text_payload(
+    head: &[u8],
+    lossy_allowed: bool,
+    palette: Palette,
+) -> Option<PreviewPayload> {
+    let (decoded, truncated) = preview_prefix(head, PLAIN_TEXT_MAX_BYTES, lossy_allowed)?;
+    Some(code_payload(
+        "Plain Text",
+        &decoded.text,
+        "",
+        PLAIN_TEXT_MAX_LINES,
+        truncated,
+        decoded.lossy,
+        palette,
+    ))
 }
 
 /// The first bytes of `path` for the text previews. Opening a FIFO waits for a writer, and a
