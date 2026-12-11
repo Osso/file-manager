@@ -120,7 +120,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Drive usage bars / free space refresh after transfers end (user-approved 2026-12-11)
 - [x] Trash keys match the file list: PageUp/PageDown, Ctrl+Shift+↑/↓ extend, Ctrl+Home/End select the first/last item as in the file list (user-approved 2026-12-11; the earlier wording "move only the cursor" did not match the file list, which selects)
 - [x] A conflict prompt raised while typing in the address bar keeps the typed address; it is back when the prompt is answered (user-approved 2026-12-11)
-- [ ] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11)
+- [x] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11). Done 2026-12-11 (branch override-pills): the Theme row names a theme_file mode override ("forces dark/light mode"), the Accent row names the winning `[colors]` or theme_file accent with its hex; pills stay clickable
 - [x] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)
 - [x] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
 - [x] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
@@ -243,7 +243,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A transfer conflict prompt discards a half-typed address (keys hunt #4)
 - [x] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) warns in the finished Transfers row instead of only stderr; job still Completed (transfer hunt #8)
 - [x] Drag: Ctrl copy at drop, always move otherwise (views hunt #1; Shift not bound); drop on sidebar places and tabs (views hunt #2)
-- [ ] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1)
+- [x] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1). Done 2026-12-11 (branch override-pills): the rows now say which override wins and what it forces
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [x] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
 - [x] ~~The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)~~ (scripts removed 2026-12-11)

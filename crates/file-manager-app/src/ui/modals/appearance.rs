@@ -7,11 +7,21 @@ pub(super) fn render_appearance_section(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let (theme_override_note, accent_override_note) = crate::theme::override_notes(
+        &ws.effective_colors,
+        &ws.settings.colors,
+        ws.theme_mode_override,
+        ws.active_theme_name.as_deref(),
+    );
     let theme_subtitle: SharedString = if ws.settings.theme == ThemePreset::FilesSystem {
         let mode_label = if ws.system_is_dark { "Dark" } else { "Light" };
         format!("Follows OS system mode using the Files palette (currently {mode_label}).").into()
     } else {
         "Files palettes appear first, followed by Obsidian Dark.".into()
+    };
+    let theme_subtitle = match theme_override_note {
+        Some(note) => format!("{theme_subtitle}\n{note}").into(),
+        None => theme_subtitle,
     };
 
     let config_path_display: SharedString = file_manager_core::AppSettings::config_path()
@@ -57,7 +67,7 @@ pub(super) fn render_appearance_section(
                 // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
                 .child(render_theme_palette(ws, p, cx, theme_subtitle))
                 // Accent selector (Files colors first, then Obsidian colors)
-                .child(render_accent_palette(ws, p, cx))
+                .child(render_accent_palette(ws, p, cx, accent_override_note))
                 // File & Folder Icon Style selector (Freedesktop icon themes)
                 .child(render_icon_style(ws, p, cx))
                 // Size unit
@@ -335,13 +345,16 @@ fn render_accent_palette(
     ws: &Workspace,
     p: Palette,
     cx: &mut Context<Workspace>,
+    override_note: Option<String>,
 ) -> impl IntoElement + use<> {
+    let subtitle: SharedString = match override_note {
+        Some(note) => {
+            format!("Files accents appear first, followed by Obsidian accents.\n{note}").into()
+        }
+        None => "Files accents appear first, followed by Obsidian accents.".into(),
+    };
     setting_section(p)
-        .child(setting_label(
-            "Accent Color",
-            "Files accents appear first, followed by Obsidian accents.",
-            p,
-        ))
+        .child(setting_label_shared("Accent Color", subtitle, p))
         .child(
             h_flex().flex_wrap().gap_1p5().children(
                 AccentPreset::ALL
