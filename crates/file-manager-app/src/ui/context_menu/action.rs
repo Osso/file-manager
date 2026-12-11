@@ -16,9 +16,6 @@ pub(super) fn execute_action(
         MenuAction::SetGroupBy(group_by) => ws.set_pane_group_by(group_by, cx),
         MenuAction::OpenTerminal(path) => ws.open_terminal_at(&path),
         MenuAction::OpenEditor(path) => ws.open_editor_at(&path),
-        MenuAction::RunCustomScript(script, cwd, selected) => {
-            ws.run_custom_script_action(*script, cwd, selected, cx);
-        }
         MenuAction::TrashSelected => ws.trash_selected(cx),
         MenuAction::PermanentDeleteSelected => ws.prompt_permanent_delete(cx),
         MenuAction::RefreshPane => ws.refresh_pane(cx),

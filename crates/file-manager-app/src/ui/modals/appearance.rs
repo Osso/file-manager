@@ -43,7 +43,7 @@ pub(super) fn render_appearance_section(
                 .border_1()
                 .border_color(solid(p.border_subtle))
                 .overflow_hidden()
-                // Live-reloaded config.toml bar (custom colors, theme_file, fonts, scripts)
+                // Live-reloaded config.toml bar (custom colors, theme_file, fonts)
                 .child(render_config_controls(
                     ws,
                     p,

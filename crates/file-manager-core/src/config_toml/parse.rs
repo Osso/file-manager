@@ -1,6 +1,6 @@
 //! Deserialize and apply the sectioned TOML configuration.
 
-use super::{ColorOverrides, CustomScript, GroupBy};
+use super::{ColorOverrides, GroupBy};
 use crate::entry::ViewMode;
 use crate::settings::{AccentPreset, AppSettings, IconStyle, InterfaceSize, SizeUnit, ThemePreset};
 use serde::Deserialize;
@@ -15,7 +15,6 @@ struct TomlConfigDocument {
     layout: TomlLayout,
     behavior: TomlBehavior,
     tools: TomlTools,
-    scripts: Vec<CustomScript>,
     favorite_keys: BTreeMap<String, PathBuf>,
 }
 
@@ -104,7 +103,6 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     let mut ignored = IgnoredNames::default();
     let mut settings = AppSettings {
         colors: doc.colors,
-        scripts: doc.scripts,
         favorite_keys: parse_favorite_keys(doc.favorite_keys)?,
         ..AppSettings::default()
     };
@@ -347,24 +345,22 @@ show_tabs = false
 show_sidbar = false
 [colors]
 acent = "#ffffff"
-[[scripts]]
-name = "Echo"
-command = "echo"
-targt = "files"
+[tools]
+terminal_comand = "kitty"
 "##;
         let err = parse_config_toml(raw).unwrap_err();
         for key in [
             "show_tabs",
             "layout.show_sidbar",
             "colors.acent",
-            "scripts.0.targt",
+            "tools.terminal_comand",
         ] {
             assert!(err.contains(key), "{key} missing from {err}");
         }
     }
 
     #[test]
-    fn parses_sectioned_config_toml_with_colors_and_scripts() {
+    fn parses_sectioned_config_toml_with_colors() {
         let raw = r##"
 [appearance]
 theme = "obsidian_dark"
@@ -392,14 +388,6 @@ show_hidden_files = true
 [tools]
 terminal_command = "kitty"
 editor_command = "nvim"
-
-[[scripts]]
-name = "Compress Image"
-command = "oxipng"
-args = ["-o", "4"]
-extensions = ["png"]
-target = "files"
-terminal = true
 "##;
         let s = parse_config_toml(raw).unwrap().settings;
         assert_eq!(s.theme, ThemePreset::ObsidianDark);
@@ -424,9 +412,6 @@ terminal = true
         assert!(s.show_hidden_files);
         assert_eq!(s.terminal_command, "kitty");
         assert_eq!(s.editor_command, "nvim");
-        assert_eq!(s.scripts.len(), 1);
-        assert_eq!(s.scripts[0].name, "Compress Image");
-        assert!(s.scripts[0].terminal);
     }
 
     #[test]

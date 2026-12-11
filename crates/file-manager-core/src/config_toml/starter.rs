@@ -6,7 +6,7 @@ pub(super) const STARTER_TEMPLATE: &str = r###"# ===============================
 # ~/.config/file-manager/config.toml  ($XDG_CONFIG_HOME/file-manager/config.toml)
 #
 # Save this file in any editor (Neovim, VS Code, Nano, etc.) to reload colors,
-# typography, layout, and scripts instantly without restarting File Manager.
+# typography and layout instantly without restarting File Manager.
 # Changes made in the Settings UI preserve your comments in this file.
 
 [appearance]
@@ -76,15 +76,4 @@ terminal_command = ""  # empty: $TERMINAL, then xdg-terminal-exec; commands run 
 editor_command = "code"
 quicklook_video_muted = true
 quicklook_video_volume = 70
-
-# Custom context-menu scripts can be placed as executables in <config_dir>/scripts/
-# OR declared explicitly below:
-# [[scripts]]
-# name = "Optimize PNG"
-# command = "oxipng"
-# args = ["-o", "4"]
-# extensions = ["png"]
-# target = "files"       # "any" | "files" | "folders" | "background"
-# terminal = false
-# confirm = false
 "###;

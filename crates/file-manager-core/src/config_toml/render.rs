@@ -3,7 +3,7 @@
 use super::{format_hex_color, starter::STARTER_TEMPLATE};
 use crate::entry::KnownFolderKind;
 use crate::settings::{AppSettings, SidebarSection};
-use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value as TomlValue};
+use toml_edit::{Array, DocumentMut, Item, Table, Value as TomlValue};
 
 /// Generates a clean, commented starter `config.toml` tailored for dotfiles.
 pub fn render_starter_config_toml(settings: &AppSettings) -> String {
@@ -102,7 +102,6 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, settings: &AppSettings) {
     update_layout(doc, settings);
     update_behavior(doc, settings);
     update_tools(doc, settings);
-    update_scripts(doc, settings);
     update_favorite_keys(doc, settings);
 }
 
@@ -206,39 +205,6 @@ fn update_favorite_keys(doc: &mut DocumentMut, settings: &AppSettings) {
     }
 }
 
-/// Writes `[[scripts]]` only into a document that has none. The GUI never changes scripts, so
-/// the ones a user wrote stay exactly as written, comments included.
-fn update_scripts(doc: &mut DocumentMut, settings: &AppSettings) {
-    if settings.scripts.is_empty() || doc.contains_key("scripts") {
-        return;
-    }
-    let mut scripts = ArrayOfTables::new();
-    for script in &settings.scripts {
-        scripts.push(render_script_table(script));
-    }
-    doc["scripts"] = Item::ArrayOfTables(scripts);
-}
-
-fn render_script_table(script: &super::CustomScript) -> Table {
-    let mut table = Table::new();
-    table["name"] = toml_edit::value(script.name.as_str());
-    table["command"] = toml_edit::value(script.command.as_str());
-    if !script.args.is_empty() {
-        table["args"] = toml_str_array(script.args.iter().cloned());
-    }
-    if !script.extensions.is_empty() {
-        table["extensions"] = toml_str_array(script.extensions.iter().cloned());
-    }
-    table["target"] = toml_edit::value(script.target.as_toml_str());
-    if script.terminal {
-        table["terminal"] = toml_edit::value(true);
-    }
-    if script.confirm {
-        table["confirm"] = toml_edit::value(true);
-    }
-    table
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,22 +277,6 @@ success = "#00ff00"
         assert_eq!(reloaded.default_view_mode, ViewMode::Grid);
         assert_eq!(reloaded.terminal_command, "foot");
         assert_eq!(reloaded.colors.accent, Some(0x112233));
-    }
-
-    #[test]
-    fn a_save_keeps_scripts_as_written() {
-        let initial = r##"
-# Shrink images for the web
-[[scripts]]
-name = "Shrink"   # keep it short
-command = "magick"
-args = ["{path}", "-resize", "50%", "{path}"]
-"##;
-        let mut settings = parse_config_toml(initial).unwrap().settings;
-        settings.show_sidebar = false;
-        let updated = render_settings_preserving_comments(Some(initial), &settings);
-        assert!(updated.contains(initial.trim()), "{updated}");
-        assert_eq!(parse_config_toml(&updated).unwrap().settings, settings);
     }
 
     #[test]

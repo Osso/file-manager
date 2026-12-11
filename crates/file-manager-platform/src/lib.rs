@@ -5,7 +5,6 @@ pub mod dialogs;
 pub mod launch;
 pub mod linux_desktop;
 pub mod pdf_render;
-pub mod scripts;
 pub mod shell_worker;
 pub mod single_instance;
 pub mod svg;
@@ -27,7 +26,6 @@ pub use linux_desktop::{
     redetect_system_icon_theme, set_linux_icon_theme,
 };
 pub use pdf_render::{RenderedPdfPage, render_pdf_page_from_bytes, render_pdf_page_from_path};
-pub use scripts::{discover_directory_scripts, run_custom_script};
 pub use shell_worker::{RawBgraImage, ShellWorker, SystemIconRequest};
 pub use single_instance::{
     FilePickerOptions, LaunchIntent, ServerStart, SingleInstanceGuard, is_app_instance_running,

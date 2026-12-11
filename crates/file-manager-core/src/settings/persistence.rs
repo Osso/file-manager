@@ -37,11 +37,6 @@ impl AppSettings {
         Self::config_dir().join("themes")
     }
 
-    /// Returns the `<config_dir>/scripts` directory for auto-discovered user context-menu scripts.
-    pub fn scripts_dir() -> PathBuf {
-        Self::config_dir().join("scripts")
-    }
-
     /// Ensures `<config_dir>/config.toml` exists on disk (writing the commented starter template
     /// if missing) so users can open and edit it immediately.
     pub fn ensure_config_file_exists(&self) -> Result<PathBuf, String> {

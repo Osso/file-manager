@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path) -> Vec<MenuRow> {
-    let mut rows = vec![
+    vec![
         MenuRow::item(
             "ctx-bg-paste",
             "Paste",
@@ -94,27 +94,5 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             LucideIcon::Pin,
             MenuAction::Sidebar(SidebarAction::PinFolder(directory.to_path_buf())),
         ),
-    ];
-    let bg_scripts: Vec<CustomScript> = ws
-        .all_custom_scripts()
-        .into_iter()
-        .filter(|s| s.matches_selection(true, false, false, &[]))
-        .collect();
-    if !bg_scripts.is_empty() {
-        rows.push(MenuRow::Separator);
-        for script in bg_scripts {
-            let label: SharedString = format!("Script: {}", script.name).into();
-            rows.push(MenuRow::item(
-                "ctx-bg-custom-script",
-                label,
-                LucideIcon::Terminal,
-                MenuAction::RunCustomScript(
-                    Box::new(script),
-                    directory.to_path_buf(),
-                    vec![directory.to_path_buf()],
-                ),
-            ));
-        }
-    }
-    rows
+    ]
 }
