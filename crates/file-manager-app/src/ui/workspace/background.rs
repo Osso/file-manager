@@ -381,15 +381,16 @@ impl Workspace {
             Ok(mut page) => {
                 self.cache_pdf_page(&page);
                 let PreviewPayload::Pdf {
-                    page_index: rendered_idx,
                     ref mut loading_page,
                     ..
                 } = page
                 else {
                     return cx.notify();
                 };
-                // A slow page that lands after a later page turn is only cached.
-                if self.loading_pdf_page().and_then(|loading| *loading) == Some(rendered_idx) {
+                // A slow page that lands after a later page turn is only cached. The page asked
+                // for is matched, not the one rendered: past the end of a PDF that lost pages,
+                // poppler renders the last one, which must still end the wait.
+                if self.loading_pdf_page().and_then(|loading| *loading) == Some(page_index) {
                     *loading_page = None;
                     self.replace_preview_payload(page);
                 }
