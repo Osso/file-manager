@@ -53,8 +53,14 @@ impl ColumnSlot {
         if self.key == key {
             return None;
         }
-        self.generation = self.generation.wrapping_add(1);
+        let same_request = self.key.as_ref().map(|(_, r)| r) == key.as_ref().map(|(_, r)| r);
         self.key = key;
+        if same_request {
+            // The pane reloaded (a change in its folder): the column shows its content and
+            // keeps its watcher while the fresh one loads, instead of going blank.
+            return self.reload();
+        }
+        self.generation = self.generation.wrapping_add(1);
         self.content = None;
         self.watcher = None;
         self.key
@@ -126,12 +132,8 @@ fn requests(pane: &PaneModel) -> (Option<Request>, Option<Request>) {
             .as_local_path()
             .map(|path| directory_request(pane, path.to_path_buf()))
     });
-    let preview = if pane.loading {
-        None
-    } else {
-        pane.primary_selected_entry()
-    };
-    let preview = preview.and_then(|entry| {
+    // While a new folder loads its selection is empty; a reload keeps the selected item.
+    let preview = pane.primary_selected_entry().and_then(|entry| {
         let path = entry.location.as_local_path()?.to_path_buf();
         Some(if entry.is_dir() {
             directory_request(pane, path)
@@ -186,14 +188,18 @@ impl Workspace {
         let jobs: Vec<_> = [(ColumnSide::Parent, parent), (ColumnSide::Preview, preview)]
             .into_iter()
             .filter_map(|(column, request)| {
-                let (generation, request) =
-                    state.slot_mut(column).request(load_generation, request)?;
-                state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
-                Some((column, generation, request))
+                let slot = state.slot_mut(column);
+                let (generation, request) = slot.request(load_generation, request)?;
+                // A reload keeps the content on show, the watcher and the scroll position.
+                let fresh = slot.content.is_none();
+                if fresh {
+                    state.scroll(column).scroll_to_item(0, ScrollStrategy::Top);
+                }
+                Some((column, generation, request, fresh))
             })
             .collect();
-        for (column, generation, request) in jobs {
-            if let Request::Directory { path, .. } = &request {
+        for (column, generation, request, fresh) in jobs {
+            if fresh && let Request::Directory { path, .. } = &request {
                 self.watch_column_folder(tab_id, column, path.clone(), cx);
             }
             self.spawn_column_load(tab_id, pane_id, column, generation, request);
@@ -545,5 +551,22 @@ mod tests {
             new_generation,
             ColumnContent::Preview(PreviewPayload::Loading)
         ));
+    }
+
+    /// A reload of the pane asks the same column again: the column keeps what it shows until
+    /// the new content lands, and the old answer is dropped.
+    #[test]
+    fn a_pane_reload_keeps_the_column_content_until_the_new_one_lands() {
+        let mut slot = ColumnSlot::default();
+        let file = Request::File {
+            path: PathBuf::from("alpha.txt"),
+            kind: FileKind::Document,
+        };
+        let (first, _) = slot.request(1, Some(file.clone())).unwrap();
+        assert!(slot.accept(first, ColumnContent::Preview(PreviewPayload::Loading)));
+        let (second, _) = slot.request(2, Some(file)).unwrap();
+        assert!(slot.content.is_some(), "shown until the reload lands");
+        assert!(!slot.accept(first, ColumnContent::Preview(PreviewPayload::Loading)));
+        assert!(slot.accept(second, ColumnContent::Preview(PreviewPayload::Loading)));
     }
 }
