@@ -452,19 +452,21 @@ impl Workspace {
         } = confirm;
         tokio_runtime().spawn(async move {
             let path_for_op = path.clone();
-            let result = tokio::task::spawn_blocking(move || {
+            // A Trash move is undoable, as from a pane.
+            let (undo, result) = tokio::task::spawn_blocking(move || {
                 if permanent {
-                    delete_permanently_batch(&[path_for_op])
+                    (None, delete_permanently_batch(&[path_for_op]))
                 } else {
-                    move_to_trash(&[path_for_op])
+                    file_manager_ops::trash_with_undo(&[path_for_op])
                 }
             })
             .await
-            .unwrap_or_else(|e| Err(format!("Delete worker panicked: {e}")));
+            .unwrap_or_else(|e| (None, Err(format!("Delete worker panicked: {e}"))));
             let _ = tx.unbounded_send(BgEvent::Disk(DiskEvent::TrashFinished {
                 path,
                 name,
                 permanent,
+                undo,
                 result,
             }));
         });

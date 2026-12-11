@@ -151,6 +151,8 @@ pub(super) enum DiskEvent {
         path: PathBuf,
         name: String,
         permanent: bool,
+        /// Present when something moved to the Trash.
+        undo: Option<UndoAction>,
         result: Result<(), String>,
     },
 }

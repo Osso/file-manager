@@ -128,8 +128,14 @@ impl Workspace {
                 path,
                 name,
                 permanent,
+                undo,
                 result,
-            } => self.apply_disk_trash_result((path, name), permanent, result, cx),
+            } => {
+                if let Some(undo) = undo {
+                    self.undo_history.push(undo);
+                }
+                self.apply_disk_trash_result((path, name), permanent, result, cx)
+            }
         }
     }
 
