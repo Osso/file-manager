@@ -58,6 +58,15 @@ impl Workspace {
     }
 
     pub(super) fn reload_pane_by_id(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
+        // A pane moved to another folder: a click there does not complete one made before.
+        // A refresh of the same folder keeps it, so a double-click survives the refresh.
+        if self
+            .tabs
+            .iter()
+            .any(|t| t.model.id == tab_id && t.model.pane.loading)
+        {
+            self.entry_double_click.reset();
+        }
         self.cancel_pane_jobs(tab_id);
         // A pane moved to another folder has no selection yet: QuickLook stops its video and
         // drops the old item instead of keeping it until the listing arrives.

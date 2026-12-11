@@ -211,6 +211,9 @@ impl Workspace {
     ) {
         self.pending_collapse_selection = None;
         let grid_cols = self.grid_view_columns();
+        let listing_on_its_way = self
+            .active_tab()
+            .is_some_and(|tab| self.listings_in_flight.contains_key(&tab.model.id));
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -221,8 +224,11 @@ impl Workspace {
         } else if let Some(name) = select {
             match tab.model.pane.select_names(std::slice::from_ref(&name)) {
                 Some(idx) => tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center),
-                // Not listed yet: the next listing of this folder selects it.
-                None => tab.model.pane.pending_select_names = vec![name],
+                // Not listed yet: the listing on its way selects it. With none on its way the
+                // name is not here (hidden, filtered out), and a later refresh must not clear
+                // the selection looking for it.
+                None if listing_on_its_way => tab.model.pane.pending_select_names = vec![name],
+                None => {}
             }
         }
         let ui = &mut tab.ui;
