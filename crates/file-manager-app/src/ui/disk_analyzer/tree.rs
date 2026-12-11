@@ -15,7 +15,7 @@ pub(super) fn render_tree_table(
     let da = &ws.disk_analyzer;
     let row_count = da.visible_rows.len();
     let show_volume_cols = da.tree.as_ref().is_some_and(|tree| {
-        tree_has_volume_capacity_columns(da.target.as_ref(), tree, &ws.volumes)
+        tree_has_volume_capacity_columns(da.tree_target.as_ref(), tree, &ws.volumes)
     });
 
     v_flex()
@@ -308,7 +308,9 @@ fn render_tree_rows(
     let Some(tree) = &da.tree else {
         return Vec::new();
     };
-    let scan_target = da.target.as_ref();
+    // What the tree on screen is a scan of: during a rescan of another target, `target`
+    // is already the new one.
+    let scan_target = da.tree_target.as_ref();
     let rows = TreeRowContext {
         tree,
         volumes: &ws.volumes,

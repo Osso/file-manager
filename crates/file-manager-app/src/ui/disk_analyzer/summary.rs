@@ -21,7 +21,7 @@ pub(super) fn render_summary_footer(
     let total_alloc = root.map(|r| r.allocated_size).unwrap_or(0);
     let root_capacity = root.and_then(|r| {
         resolve_node_capacity(
-            da.target.as_ref(),
+            da.tree_target.as_ref(),
             tree,
             &ws.volumes,
             tree.root,
