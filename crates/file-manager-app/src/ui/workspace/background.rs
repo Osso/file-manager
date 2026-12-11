@@ -41,6 +41,11 @@ impl Workspace {
                 self.discovered_scripts = discovered_scripts;
                 cx.notify();
             }
+            BgEvent::UnmountFinished {
+                mount_point,
+                moved,
+                result,
+            } => self.apply_unmount_result(&mount_point, moved, result, window, cx),
             BgEvent::MountsChanged(points) => self.reload_panes_on_mounts(&points, cx),
             BgEvent::VolumesListed(volumes, locked_luks) => {
                 self.apply_volumes_listed(volumes, locked_luks, cx)

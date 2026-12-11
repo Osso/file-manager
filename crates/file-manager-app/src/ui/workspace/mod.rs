@@ -237,6 +237,13 @@ enum BgEvent {
         gtk_bookmarks: (Vec<(String, PathBuf)>, Option<String>),
         discovered_scripts: Vec<CustomScript>,
     },
+    /// How the unmount of `mount_point` ended; `moved`: the panes it sent Home, to send back
+    /// because the drive is still mounted.
+    UnmountFinished {
+        mount_point: PathBuf,
+        moved: Vec<Uuid>,
+        result: Result<String, String>,
+    },
     /// Drives mounted or unmounted at these mount points.
     MountsChanged(Vec<PathBuf>),
     /// Mounted drives and locked LUKS drives: at startup, then at each mount table change.

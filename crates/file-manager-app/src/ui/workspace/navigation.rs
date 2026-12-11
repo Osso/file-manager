@@ -238,23 +238,43 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(tab) = self.active_tab_mut() else {
+        let Some(tab_id) = self.active_tab().map(|t| t.model.id) else {
             return;
         };
-        let tab_id = tab.model.id;
-        if let Some(loc) = step(&mut tab.model.pane) {
-            let display = loc.display_path();
-            let ui = &mut tab.ui;
-            ui.editing_address = false;
-            ui.address_input
-                .update(cx, |s, cx| s.set_value(display, window, cx));
-            ui.filter_input
-                .update(cx, |s, cx| s.set_value("", window, cx));
-            self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id, cx);
+        if self.step_pane(tab_id, step, window, cx) {
             self.save_session(Some(window), cx);
             cx.notify();
         }
+    }
+
+    /// Moves pane `tab_id` with `step`. When it moved, shows the new path in the address bar,
+    /// clears the filter, and reloads and watches the new folder; a restored tab not yet opened
+    /// loads when it is. Whether the pane moved.
+    pub(super) fn step_pane(
+        &mut self,
+        tab_id: Uuid,
+        step: impl FnOnce(&mut PaneModel) -> Option<Location>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
+            return false;
+        };
+        let Some(loc) = step(&mut tab.model.pane) else {
+            return false;
+        };
+        let display = loc.display_path();
+        let ui = &mut tab.ui;
+        ui.editing_address = false;
+        ui.address_input
+            .update(cx, |s, cx| s.set_value(display, window, cx));
+        ui.filter_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        if !self.deferred_panes.contains(&tab_id) {
+            self.reload_pane_by_id(tab_id, cx);
+            self.rebind_watcher(tab_id, cx);
+        }
+        true
     }
 
     pub fn refresh_pane(&mut self, cx: &mut Context<Self>) {
