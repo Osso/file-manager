@@ -90,6 +90,16 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Empty Trash deletes everything with no question: kept, the Trash view asks no confirmations (user decision 2026-12-10)
 - [x] Error toasts stay until clicked or dismissed with Escape (after any open layer); other toasts still clear after 3.2 s (user-approved 2026-12-10)
 
+- [x] File names cut in the middle (Finder style), so the extension stays visible (user request 2026-12-10)
+- [ ] Full name in a tooltip over a cut file name, only when it is cut (user-approved 2026-12-10)
+- [ ] A folder that changes all the time refreshes at most once a second, plus once when it stops (user-approved 2026-12-10)
+- [ ] A failed Unmount/Eject moves the tabs it moved to Home back to their folders (user-approved 2026-12-10)
+- [ ] A tab whose folder is deleted outside the app goes to the nearest parent that exists (user-approved 2026-12-10)
+- [ ] Only the instance that owns the single-instance socket saves session.json (user-approved 2026-12-10)
+- [ ] `confirm = true` on a [[scripts]] entry asks before running: script name and item count, Enter runs, Escape cancels (user-approved 2026-12-10)
+- [ ] `quick_access_order` uses lowercase names like the other lists (user-approved 2026-12-10)
+- [x] Subfolder changes are not watched; sizes update on F5 (user decision 2026-12-10)
+
 ## Deferred (low value)
 
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
