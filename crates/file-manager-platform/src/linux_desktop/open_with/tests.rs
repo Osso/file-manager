@@ -1,0 +1,275 @@
+use super::*;
+
+#[test]
+fn parses_desktop_entries_exec_and_mimeapps() {
+    let desktop = r#"
+[Desktop Entry]
+Type=Application
+Name=Neovim
+Exec=nvim %F
+Terminal=true
+MimeType=text/plain;text/x-rust;application/json;
+"#;
+    let app = parse_desktop_entry("nvim.desktop", Path::new("/a/nvim.desktop"), desktop).unwrap();
+    assert_eq!(app.name, "Neovim");
+    assert!(app.terminal);
+    assert!(app.mime_types.contains(&"text/plain".to_string()));
+
+    let expanded = expand_desktop_exec(&app, Path::new("/tmp/hello world.rs"));
+    assert_eq!(expanded, vec!["nvim", "/tmp/hello world.rs"]);
+
+    let mimeapps = concat!(
+        "[Default Applications]\ntext/plain=code.desktop;nvim.desktop;\n",
+        "[Removed Associations]\ntext/plain=gedit.desktop;\n",
+    );
+    assert_eq!(
+        parse_mimeapps(mimeapps, "text/plain"),
+        MimeAssociations {
+            defaults: vec!["code.desktop".into(), "nvim.desktop".into()],
+            added: Vec::new(),
+            removed: vec!["gedit.desktop".into()],
+        }
+    );
+}
+
+#[test]
+fn mimeapps_rank_follows_the_spec_levels() {
+    let dir = std::env::temp_dir().join(format!("fm-mimeapps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, raw: &str| {
+        std::fs::write(dir.join(name), raw).unwrap();
+        dir.join(name)
+    };
+    let file = |path, level, desktop_specific| MimeappsFile {
+        path,
+        level,
+        desktop_specific,
+    };
+    let files = [
+        // A desktop-specific list: only its defaults count.
+        file(
+            write(
+                "niri.list",
+                "[Default Applications]\ntext/plain=zed.desktop;\n\
+                 [Removed Associations]\ntext/plain=kate.desktop;\n",
+            ),
+            0,
+            true,
+        ),
+        file(
+            write(
+                "user.list",
+                "[Added Associations]\ntext/plain=kate.desktop;\n\
+                 [Removed Associations]\ntext/plain=gedit.desktop;\n",
+            ),
+            0,
+            false,
+        ),
+        file(
+            write(
+                "system.list",
+                "[Default Applications]\ntext/plain=gedit.desktop;nano.desktop;\n\
+                 [Added Associations]\ntext/plain=mousepad.desktop;\n\
+                 [Removed Associations]\ntext/plain=vim.desktop;\n",
+            ),
+            1,
+            false,
+        ),
+        file(dir.join("missing.list"), 1, false),
+    ];
+    let lists = read_mimeapps(&files, "text/plain");
+    std::fs::remove_dir_all(&dir).unwrap();
+    let rank = |id, level, lists_type| handler_rank(&lists, id, level, lists_type, false);
+
+    assert_eq!(
+        rank("zed.desktop", 1, false),
+        (0, 0, 0, 0),
+        "desktop-specific default"
+    );
+    assert_eq!(
+        rank("nano.desktop", 1, false),
+        (0, 2, 1, 0),
+        "lower default before added"
+    );
+    assert_eq!(
+        rank("kate.desktop", 1, false),
+        (1, 0, 1, 0),
+        "not removed by niri.list"
+    );
+    assert_eq!(
+        rank("gedit.desktop", 1, true),
+        (3, 0, 0, 0),
+        "user removal beats a default"
+    );
+    // The system list applies to apps in its folder or a later one only.
+    assert_eq!(rank("vim.desktop", 1, true), (3, 0, 0, 0));
+    assert_eq!(
+        rank("vim.desktop", 0, true),
+        (1, 0, usize::MAX, 0),
+        "a user copy"
+    );
+    assert_eq!(rank("mousepad.desktop", 1, false), (1, 1, 2, 0));
+    assert_eq!(
+        rank("mousepad.desktop", 0, false),
+        (3, 0, 0, 0),
+        "a user copy shadows it"
+    );
+    // Folder order: a user app that lists the type comes before a system addition, which
+    // comes before a system app that lists the type.
+    let user_native = rank("user-editor.desktop", 0, true);
+    assert!(user_native < rank("mousepad.desktop", 1, false));
+    assert!(rank("mousepad.desktop", 1, false) < rank("system-editor.desktop", 1, true));
+}
+
+#[test]
+fn mimeapps_files_put_desktop_specific_lists_first_in_each_folder() {
+    let files = mimeapps_files(
+        &[PathBuf::from("/c")],
+        &[PathBuf::from("/a"), PathBuf::from("/b")],
+        "niri:GNOME",
+    );
+    let names: Vec<(String, usize, bool)> = files
+        .into_iter()
+        .map(|f| (f.path.display().to_string(), f.level, f.desktop_specific))
+        .collect();
+    let expect = |p: &str, level, specific| (p.to_string(), level, specific);
+    assert_eq!(
+        names,
+        vec![
+            expect("/c/niri-mimeapps.list", 0, true),
+            expect("/c/gnome-mimeapps.list", 0, true),
+            expect("/c/mimeapps.list", 0, false),
+            expect("/a/niri-mimeapps.list", 0, true),
+            expect("/a/gnome-mimeapps.list", 0, true),
+            expect("/a/mimeapps.list", 0, false),
+            expect("/b/niri-mimeapps.list", 1, true),
+            expect("/b/gnome-mimeapps.list", 1, true),
+            expect("/b/mimeapps.list", 1, false),
+        ]
+    );
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fm-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// A `Hidden=true` copy in the user's folder hides the system app of the same id.
+#[test]
+fn a_hidden_user_copy_hides_the_system_app() {
+    let (user, system) = (temp_dir("apps-user"), temp_dir("apps-system"));
+    let app = "[Desktop Entry]\nType=Application\nName=Masked\nExec=masked %f\n";
+    std::fs::write(system.join("fm-masked.desktop"), app).unwrap();
+    std::fs::write(system.join("fm-shown.desktop"), app).unwrap();
+    std::fs::write(
+        user.join("fm-masked.desktop"),
+        format!("{app}Hidden=true\n"),
+    )
+    .unwrap();
+    // A folder with an app's name is no desktop file: it hides nothing.
+    std::fs::create_dir_all(user.join("fm-shown.desktop")).unwrap();
+
+    let ids: Vec<String> = installed_apps(vec![user.clone(), system.clone()])
+        .into_iter()
+        .map(|(_, app)| app.desktop_id)
+        .filter(|id| id.starts_with("fm-"))
+        .collect();
+    assert_eq!(ids, ["fm-shown.desktop"]);
+    std::fs::remove_dir_all(user).unwrap();
+    std::fs::remove_dir_all(system).unwrap();
+}
+
+/// `Path=` is the folder the app runs in, so an `Exec` relative to it starts.
+#[test]
+fn an_app_runs_in_its_path_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = temp_dir("app-path");
+    let script = dir.join("run.sh");
+    std::fs::write(&script, "#!/bin/sh\npwd > \"$1.out\"\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Rel\nExec=./run.sh %f\nPath={}\n",
+        dir.display()
+    );
+    let app = parse_desktop_entry("rel.desktop", &dir.join("rel.desktop"), &entry).unwrap();
+    // In another folder: an app without `Path` runs in the file's folder.
+    let docs = dir.join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+
+    launch_with_desktop_app(&app, &docs.join("in.txt"), "").unwrap();
+    let out = docs.join("in.txt.out");
+    for _ in 0..100 {
+        if std::fs::read_to_string(&out).is_ok_and(|text| text.ends_with('\n')) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap().trim(),
+        dir.to_str().unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn exec_field_codes_encode_uris_and_unescape_percent() {
+    let file = Path::new("/tmp/my file#1.mp4");
+    let app = |exec: &str, icon: Option<&str>| DesktopAppEntry {
+        desktop_id: "app.desktop".into(),
+        location: "/usr/share/applications/app.desktop".into(),
+        name: "My App".into(),
+        icon: icon.map(String::from),
+        exec: exec.into(),
+        mime_types: Vec::new(),
+        terminal: false,
+        working_dir: None,
+    };
+    let expand = |exec: &str| expand_desktop_exec(&app(exec, Some("app-icon")), file);
+    assert_eq!(
+        expand("vlc --started-from-file %U"),
+        vec![
+            "vlc",
+            "--started-from-file",
+            "file:///tmp/my%20file%231.mp4"
+        ]
+    );
+    // %i is `--icon <Icon>` (nothing without one), %c the name, %k the .desktop file.
+    assert_eq!(
+        expand("app %i --title=%c -k %k %f"),
+        vec![
+            "app",
+            "--icon",
+            "app-icon",
+            "--title=My App",
+            "-k",
+            "/usr/share/applications/app.desktop",
+            "/tmp/my file#1.mp4"
+        ]
+    );
+    assert_eq!(
+        expand_desktop_exec(&app("app %i %f", None), file),
+        vec!["app", "/tmp/my file#1.mp4"]
+    );
+    assert_eq!(
+        expand("sh -c 'echo 100%%'"),
+        vec!["sh", "-c", "echo 100%", "/tmp/my file#1.mp4"]
+    );
+    // A backslash escapes outside quotes too; a quoted empty string is an argument.
+    assert_eq!(
+        expand(r#"app a\ b "" "x\"y" %f"#),
+        vec!["app", "a b", "", "x\"y", "/tmp/my file#1.mp4"]
+    ); // The thumbnail-spec form: unchanged so existing ~/.cache/thumbnails names still match.
+    use std::os::unix::ffi::OsStrExt as _;
+    let latin1 = Path::new(std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9.txt"));
+    let args = expand_desktop_exec(&app("app --file=%f", None), latin1);
+    assert_eq!(
+        args[1].as_bytes(),
+        b"--file=/tmp/caf\xe9.txt",
+        "a name that is not UTF-8 reaches the app unchanged"
+    );
+    assert_eq!(
+        file_uri(Path::new("/home/a b/é~x.png")),
+        "file:///home/a%20b/%C3%A9~x.png"
+    );
+}
