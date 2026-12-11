@@ -30,6 +30,7 @@ mod appearance;
 mod favorites;
 mod interface;
 mod prompts;
+mod properties;
 mod search;
 mod settings;
 mod state;
@@ -42,6 +43,7 @@ use prompts::{
     render_delete_confirm_card, render_open_with_card, render_quit_transfers_card,
     render_replace_confirm_card, render_text_prompt_card,
 };
+use properties::render_properties_card;
 use search::render_search_section;
 use settings::render_settings_card;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
@@ -110,6 +112,9 @@ fn render_modal_card(
         } => render_open_with_card(path, apps, *cursor, scroll, p, cx).into_any_element(),
         ActiveModal::Favorites { cursor, scroll } => {
             render_favorites_card(ws, *cursor, scroll, p, cx).into_any_element()
+        }
+        ActiveModal::Properties { path } => {
+            render_properties_card(ws, path, p, cx).into_any_element()
         }
     }
 }

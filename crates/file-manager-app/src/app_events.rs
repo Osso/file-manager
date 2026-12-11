@@ -79,6 +79,13 @@ impl AppEventContext {
             AppEvent::Command(AppCommand::CloseWindow(handle)) => {
                 close_window(handle, &self.windows, cx)
             }
+            AppEvent::Command(AppCommand::OpenNewWindow(path)) => self.route_external_intent(
+                LaunchIntent::OpenNewWindow {
+                    location: Some((*path).clone()),
+                    select_file: None,
+                },
+                cx,
+            ),
             AppEvent::ExternalIntent(intent) => {
                 self.route_external_intent(intent, cx);
             }

@@ -32,7 +32,10 @@ use background::build_background_rows;
 use disk::build_disk_node_rows;
 use entry::build_entry_rows;
 pub use render::render_context_menu;
-use sidebar::{build_known_folder_rows, build_sidebar_section_rows, build_volume_rows};
+use sidebar::{
+    build_bookmark_folder_rows, build_known_folder_rows, build_pinned_folder_rows,
+    build_sidebar_section_rows, build_volume_rows,
+};
 use types::{
     ClipboardAction, DiskAction, ItemAction, MenuAction, MenuIcon, MenuRow, SidebarAction,
 };
@@ -43,6 +46,8 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
         ContextMenuTarget::Entry { entry } => build_entry_rows(ws, entry),
         ContextMenuTarget::PaneBackground { directory } => build_background_rows(ws, directory),
         ContextMenuTarget::KnownFolder(folder) => build_known_folder_rows(ws, folder),
+        ContextMenuTarget::PinnedFolder(path) => build_pinned_folder_rows(ws, path),
+        ContextMenuTarget::BookmarkFolder(path) => build_bookmark_folder_rows(ws, path),
         ContextMenuTarget::Volume(vol) => build_volume_rows(ws, vol),
         ContextMenuTarget::SidebarSection(section) => build_sidebar_section_rows(ws, section),
         ContextMenuTarget::SidebarBackground => vec![MenuRow::item(

@@ -234,6 +234,8 @@ pub enum AppCommand {
     TryForceQuit,
     /// Closes this window as its close button does: asks first while its transfers run.
     CloseWindow(gpui_kit::AnyWindowHandle),
+    /// A window asked to open `path` in a fresh window, beside the restored ones.
+    OpenNewWindow(Box<std::path::PathBuf>),
 }
 
 /// Shared process-level control state stored as a GPUI `Global`.

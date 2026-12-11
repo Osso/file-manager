@@ -97,6 +97,20 @@ impl Workspace {
         }
     }
 
+    /// Opens `path` in a new window through the same routing as a second launch.
+    pub fn open_in_new_window(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        Self::send_app_command(AppCommand::OpenNewWindow(Box::new(path)), cx);
+    }
+
+    /// Shows the Properties dialog for `path`.
+    pub fn open_properties(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.active_modal = Some(ActiveModal::Properties {
+            path: path.to_path_buf(),
+        });
+        self.modal_subs.clear();
+        cx.notify();
+    }
+
     /// Pins the selected folder to the sidebar's Favorites.
     pub fn pin_selected_folder(&mut self, cx: &mut Context<Self>) {
         let folder = self
