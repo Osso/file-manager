@@ -161,7 +161,8 @@ fn render_sidebar_section(
             Some(section.into_any_element())
         }
         SidebarSection::Pinned => {
-            if ws.settings.pinned_folders.is_empty() {
+            // GTK bookmarks are listed in this section too.
+            if ws.settings.pinned_folders.is_empty() && ws.shown_gtk_bookmarks().is_empty() {
                 return None;
             }
             Some(render_pinned_section(ws, current_loc, collapsed, p, cx).into_any_element())
