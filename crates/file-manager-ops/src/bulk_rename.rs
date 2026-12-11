@@ -117,8 +117,31 @@ pub fn preview_bulk_rename(
             row.conflict = Some("Duplicate target name in batch".to_string());
         }
     }
-
+    mark_items_in_renamed_folders(&mut rows);
     Ok(rows)
+}
+
+/// An item renamed inside a folder renamed in the same batch is a conflict: the folder's
+/// rename moves it away from the path its own rename uses.
+fn mark_items_in_renamed_folders(rows: &mut [BulkRenamePreviewRow]) {
+    let renamed: HashSet<PathBuf> = rows
+        .iter()
+        .filter(|row| row.changed)
+        .map(|row| row.source.clone())
+        .collect();
+    for row in rows
+        .iter_mut()
+        .filter(|row| row.changed && row.conflict.is_none())
+    {
+        if row
+            .source
+            .ancestors()
+            .skip(1)
+            .any(|dir| renamed.contains(dir))
+        {
+            row.conflict = Some("Inside a folder renamed in this batch".to_string());
+        }
+    }
 }
 
 /// The preview of renaming `src` by `spec`, with `counter_val` for its counter token; a
@@ -481,6 +504,34 @@ mod tests {
                 ("B.txt", Some("Target already exists on disk"))
             ]
         );
+    }
+
+    /// A folder and an item inside it renamed together left the item under a temporary name.
+    #[test]
+    fn an_item_inside_a_renamed_folder_is_a_conflict() {
+        let dir = std::env::temp_dir().join(format!("fm-bulk-nested-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/f.txt"), "x").unwrap();
+        let spec = BulkRenameSpec {
+            casing: RenameCasing::Uppercase,
+            ..BulkRenameSpec::default()
+        };
+        let sources = [dir.join("sub/f.txt"), dir.join("sub")];
+        let rows = preview_bulk_rename(&sources, &spec).unwrap();
+        let conflicts: Vec<_> = rows.iter().map(|r| r.conflict.as_deref()).collect();
+        let result = execute_bulk_rename(&rows);
+        let left: Vec<_> = std::fs::read_dir(dir.join("sub"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            conflicts,
+            [Some("Inside a folder renamed in this batch"), None]
+        );
+        assert!(result.is_err());
+        assert_eq!(left, ["f.txt"]);
     }
 
     #[test]
