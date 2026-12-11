@@ -304,3 +304,27 @@ fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A 7z entry's kind comes from the Unix mode p7zip stores in the high 16 attribute bits:
+/// FIFOs, character and block devices and sockets are left out; a regular file, a mode with
+/// permissions only, or no Unix mode at all is a file.
+#[test]
+fn sevenz_special_entries_come_from_the_unix_mode() {
+    let kind_for = |attributes: Option<u32>| {
+        let entry = sevenz_rust2::ArchiveEntry {
+            name: "e".to_string(),
+            has_windows_attributes: attributes.is_some(),
+            windows_attributes: attributes.unwrap_or(0),
+            ..Default::default()
+        };
+        sevenz_raw_entry(&entry).kind
+    };
+    let unix = |mode: u32| Some((mode << 16) | 0x8000);
+    for special in [0o010644, 0o020644, 0o060644, 0o140644] {
+        assert_eq!(kind_for(unix(special)), EntryKind::Special, "{special:o}");
+    }
+    assert_eq!(kind_for(unix(0o120777)), EntryKind::Symlink(None));
+    for file in [unix(0o100644), unix(0o644), None] {
+        assert_eq!(kind_for(file), EntryKind::File, "{file:?}");
+    }
+}

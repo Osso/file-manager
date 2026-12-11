@@ -387,14 +387,16 @@ fn a_column_drag_in_a_narrow_pane_keeps_the_other_saved_widths() {
         compute_column_resize_drag(&narrow, -5.0),
         (195, 164, 144, 106)
     );
-    let type_drag = ColumnResizeState {
-        divider: ColumnDivider::Type,
-        ..narrow
+    let drag = |divider: ColumnDivider, dx: f32| {
+        let resize = ColumnResizeState {
+            divider,
+            ..narrow.clone()
+        };
+        compute_column_resize_drag(&resize, dx)
     };
-    assert_eq!(
-        compute_column_resize_drag(&type_drag, -10.0),
-        (200, 164, 90, 106)
-    );
+    assert_eq!(drag(ColumnDivider::Modified, -10.0), (200, 110, 144, 106));
+    assert_eq!(drag(ColumnDivider::Type, -10.0), (200, 164, 90, 106));
+    assert_eq!(drag(ColumnDivider::Size, -10.0), (200, 164, 144, 70));
 }
 
 #[test]
