@@ -183,6 +183,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
 - [ ] A failed settings save is not rolled back: 28 of the 30 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert
+- [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
+- [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
 - [ ] Search: a folder below the 64-level depth limit is reported as "could not be read" (search hunt #5)
 - [ ] Path completion hides folder names that are not UTF-8, and the visited-folder suggestion turns their bytes into U+FFFD (search hunt #6); the address bar holds a `String`, so a fix needs a display decision
 - [ ] The quick filter can select the row at the old cursor index, not the cursor row, after Ctrl+arrow moved the cursor away from the selection (search hunt #8); the fallback is intended when no cursor row survives
