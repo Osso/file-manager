@@ -8,8 +8,12 @@ never removes the old one. Usage: prune-stale-build-dirs.py <target> <cargo-json
   output is in <cargo-json> did not use it. One build uses several hash folders of the same
   crate, and cargo does not touch a fresh unit, so folder times cannot tell. Every release
   build of this checkout must be the deploy.sh command, or its folders are pruned here.
-- other profiles (clippy, tests): a hash folder untouched for more than an hour is removed
-  when the same crate has a newer one; at worst cargo rebuilds that unit.
+- other profiles (clippy, tests): a hash folder is stale when cargo has not read its
+  fingerprint for MAX_IDLE_DAYS. Every build reads the fingerprint of every unit it uses, and
+  with relatime (this disk) a read moves the access time when it is a day old, so a unit used
+  in the last MAX_IDLE_DAYS - 1 days is kept. Write times cannot tell: one crate has several
+  live units (build script, its run, check and test libraries), each in its own hash folder,
+  and cargo does not write a fresh unit. On a noatime mount every unit would look idle.
 """
 
 import json
@@ -18,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-MAX_AGE_SECS = 3600
+MAX_IDLE_DAYS = 4
 
 
 def used_build_dirs(cargo_json: Path, build: Path) -> set[Path]:
@@ -64,16 +68,17 @@ def last_used(hash_dir: Path) -> float:
     return max(d.stat().st_mtime for d in dirs)
 
 
-def older_siblings(build: Path) -> list[Path]:
-    """Hash folders untouched for an hour that have a newer sibling."""
-    now = time.time()
-    stale = []
-    for crate in build.iterdir():
-        hashes = sorted(
-            ((last_used(h), h) for h in crate.iterdir() if h.is_dir()), reverse=True
-        )
-        stale += [h for used, h in hashes[1:] if now - used > MAX_AGE_SECS]
-    return stale
+def idle_units(build: Path) -> list[Path]:
+    """Hash folders whose fingerprint cargo has not read for MAX_IDLE_DAYS."""
+    oldest_read = time.time() - MAX_IDLE_DAYS * 86400
+    return [h for h in build.glob("*/*") if h.is_dir() and last_read(h) < oldest_read]
+
+
+def last_read(hash_dir: Path) -> float:
+    """Newest access time of the unit's fingerprint files (0 when it has none)."""
+    fingerprint = hash_dir / "fingerprint"
+    files = list(fingerprint.iterdir()) if fingerprint.is_dir() else []
+    return max((f.stat().st_atime for f in files), default=0.0)
 
 
 def main() -> None:
@@ -83,7 +88,7 @@ def main() -> None:
     stale = [h for h in release.glob("*/*") if h.is_dir() and h not in used]
     for build in target.glob("*/build"):
         if build.resolve() != release:
-            stale += older_siblings(build)
+            stale += idle_units(build)
     freed = 0
     for hash_dir in stale:
         freed += sum(f.stat().st_size for f in hash_dir.rglob("*") if f.is_file())
