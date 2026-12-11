@@ -12,7 +12,9 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{Palette, count_noun, file_kind_visual, format_size, soft_tint, solid};
+use crate::theme::{
+    Palette, count_items, count_noun, file_kind_visual, format_size, soft_tint, solid,
+};
 use file_manager_core::FileKind;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -94,6 +96,7 @@ pub(super) fn render_inline_preview(
             .into_any_element(),
         PreviewPayload::FolderSummary {
             total_items,
+            more,
             files,
             folders,
             immediate_bytes,
@@ -107,7 +110,7 @@ pub(super) fn render_inline_preview(
                     .text_color(solid(p.text_secondary))
                     .child(format!(
                         "{} ({}, {} • {})",
-                        count_noun(*total_items, "item"),
+                        count_items(*total_items, *more),
                         count_noun(*folders, "dir"),
                         count_noun(*files, "file"),
                         format_size(*immediate_bytes, unit)

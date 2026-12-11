@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::preview::HighlightedLine;
-use crate::theme::count_noun;
+use crate::theme::{count_items, count_noun};
 use gpui_kit::RenderImage;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -87,12 +87,13 @@ fn payload_badge(entry: &FileEntry, payload: &PreviewPayload, unit: SizeUnit) ->
         }
         PreviewPayload::FolderSummary {
             total_items,
+            more,
             folders,
             files,
             ..
         } => format!(
             "{} ({}, {})",
-            count_noun(*total_items, "item"),
+            count_items(*total_items, *more),
             count_noun(*folders, "folder"),
             count_noun(*files, "file")
         )
@@ -187,11 +188,13 @@ pub(super) fn render_preview_body(
         } => render_code_body(lines, *truncated, &ws.quicklook_scroll, p, cx).into_any_element(),
         PreviewPayload::FolderSummary {
             total_items,
+            more,
             files,
             folders,
             immediate_bytes,
         } => render_folder_summary(
-            [*total_items, *files, *folders],
+            (*total_items, *more),
+            [*files, *folders],
             *immediate_bytes,
             unit,
             p,
@@ -332,7 +335,8 @@ fn render_code_body(
 }
 
 fn render_folder_summary(
-    [total_items, files, folders]: [usize; 3],
+    (total_items, more): (usize, bool),
+    [files, folders]: [usize; 2],
     immediate_bytes: u64,
     unit: SizeUnit,
     p: Palette,
@@ -365,7 +369,7 @@ fn render_folder_summary(
                 .text_sm()
                 .font_semibold()
                 .text_color(solid(p.text_primary))
-                .child(format!("Contains {}", count_noun(total_items, "item"))),
+                .child(format!("Contains {}", count_items(total_items, more))),
         )
         .child(
             div()

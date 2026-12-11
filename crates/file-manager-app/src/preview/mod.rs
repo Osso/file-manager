@@ -85,6 +85,8 @@ pub enum PreviewPayload {
     },
     FolderSummary {
         total_items: usize,
+        /// The folder holds more than the `total_items` counted (a very large folder).
+        more: bool,
         files: usize,
         folders: usize,
         immediate_bytes: u64,

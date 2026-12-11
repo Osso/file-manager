@@ -705,6 +705,15 @@ pub fn format_size(bytes: u64, unit: SizeUnit) -> String {
 }
 
 /// `"1 item"`, `"1,234 items"`: a grouped count followed by the singular or plural noun.
+/// `count` items, or `count`+ when `more` were not counted ("10,000+ items").
+pub fn count_items(count: usize, more: bool) -> String {
+    if more {
+        format!("{}+ items", format_count(count as u64))
+    } else {
+        count_noun(count, "item")
+    }
+}
+
 pub fn count_noun(count: usize, noun: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };
     format!("{} {noun}{plural}", format_count(count as u64))

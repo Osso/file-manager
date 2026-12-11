@@ -197,6 +197,7 @@ fn load_archive_folder_summary(archive_path: &Path, inner_path: &str) -> Preview
             let immediate_bytes = entries.iter().filter_map(|e| e.size).sum();
             PreviewPayload::FolderSummary {
                 total_items: entries.len(),
+                more: false,
                 files,
                 folders,
                 immediate_bytes,
@@ -322,7 +323,8 @@ fn load_folder_summary(path: &Path) -> PreviewPayload {
     let mut files = 0usize;
     let mut folders = 0usize;
     let mut immediate_bytes = 0u64;
-    for entry in rd.flatten().take(FOLDER_SUMMARY_MAX_ENTRIES) {
+    let mut entries = rd.flatten();
+    for entry in entries.by_ref().take(FOLDER_SUMMARY_MAX_ENTRIES) {
         if let Ok(meta) = entry.metadata() {
             if meta.is_dir() {
                 folders += 1;
@@ -334,6 +336,7 @@ fn load_folder_summary(path: &Path) -> PreviewPayload {
     }
     PreviewPayload::FolderSummary {
         total_items: files + folders,
+        more: entries.next().is_some(),
         files,
         folders,
         immediate_bytes,
@@ -466,6 +469,27 @@ fn language_label(ext: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder over the counting limit was summarised with exact-looking counts.
+    #[test]
+    fn a_folder_over_the_limit_is_summarised_as_partial() {
+        let dir = std::env::temp_dir().join(format!("fm_big_folder_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..FOLDER_SUMMARY_MAX_ENTRIES {
+            std::fs::File::create(dir.join(i.to_string())).unwrap();
+        }
+        let summary = |dir| match load_folder_summary(dir) {
+            PreviewPayload::FolderSummary {
+                total_items, more, ..
+            } => (total_items, more),
+            _ => panic!("no folder summary"),
+        };
+        assert_eq!(summary(&dir), (FOLDER_SUMMARY_MAX_ENTRIES, false));
+
+        std::fs::File::create(dir.join("one-more")).unwrap();
+        assert_eq!(summary(&dir), (FOLDER_SUMMARY_MAX_ENTRIES, true));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn utf8_prefix_keeps_text_when_the_limit_splits_a_character() {
