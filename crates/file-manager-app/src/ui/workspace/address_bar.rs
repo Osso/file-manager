@@ -33,6 +33,8 @@ impl Workspace {
             ui.address_candidates.clear();
             ui.address_suggestion = None;
         }
+        // The field is no longer drawn: keys left on it would reach no workspace binding.
+        self.focus_handle.focus(window, cx);
         let shown = self
             .tabs
             .iter()
