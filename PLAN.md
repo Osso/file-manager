@@ -16,10 +16,10 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 7 (2026-12-11, ae8066e): LENGTH `ui/views/{grid,compact,trash}.rs`, `ui/columns.rs` (10)
 - [x] Slice 8 (2026-12-11, 0ed36b6 aa95d51): LENGTH `ui/disk_analyzer/{extensions,top_files,toolbar}.rs`, `ui/context_menu/render.rs`, `ui/modals/{favorites,mod,prompts,settings}.rs`, `ui/views/{shared,layout}.rs` (11)
 - [x] Slice 9 (2026-12-11, 644c1a4 2f16dd7 5c046c6 ae30d8b + volumes): LENGTH `ui/context_menu/entry.rs` (2), `config_toml/parse.rs`, disk `walk/unix.rs` and `scanner/mod.rs`, `svg.rs`, `volumes.rs` udisks_unlock (7)
-- [ ] Slice 10+: remaining LENGTH (16 after slice 9; marquee/archives/background d9e2b2c, startup/keymap ec12056): workspace lifecycle, theme, settings default, config theme named(); `DiskAnalyzerState::new` and the preview syntax/extension tables stay
+- [x] Slice 10 (2026-12-11, b469781 d9e2b2c ec12056 d8a5b01 9d8fc0f): LENGTH + COMPLEXITY `single_instance::apply_flag`, workspace marquee/archives/background, app_startup run/key bindings, theme `apply_theme`, palette `resolve_palette` (consts)
 - [x] COMPLEXITY `execute_palette_command`: split by command group in slice 5 (aeb2695)
-- [ ] COMPLEXITY dispatch matches `execute_action` (44), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
-- Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
+- [x] COMPLEXITY dispatch matches split by area with nested enums: `handle_bg_event` (e07148b, BgEvent), `execute_action` (581f25d, MenuAction)
+- Kept (audit 2026-12-11 after 581f25d: LENGTH 9, COMPLEXITY 2, STATE 4): data tables `language_label`, `icon_names_for_extension`, `is_text_or_code_extension`, syntax `for_extension`/`is_keyword`, `all_palette_items`, `ColorOverrides::named`; struct literals `Workspace::new`, `DiskAnalyzerState::new`, `AppSettings::default`; STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
 
 ## Disk analyzer hunt (2026-12-10) — deferred
 
@@ -144,4 +144,4 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 ## Blocked
 
-- aso unreachable (DNS); deploy there when it resolves
+- aso is off (user, 2026-12-11): deploy and test on agent-server only
