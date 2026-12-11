@@ -23,11 +23,13 @@ pub struct DesktopAppEntry {
     pub working_dir: Option<PathBuf>,
 }
 
-/// Parses a Freedesktop `.desktop` file into a `DesktopAppEntry` if it is a launchable Application.
+/// Parses a Freedesktop `.desktop` file into a `DesktopAppEntry` if it is a launchable
+/// Application shown on `current_desktop` (the `$XDG_CURRENT_DESKTOP` list).
 pub fn parse_desktop_entry(
     desktop_id: &str,
     location: &Path,
     content: &str,
+    current_desktop: &str,
 ) -> Option<DesktopAppEntry> {
     let mut keys = DesktopKeys {
         app: DesktopAppEntry {
@@ -43,20 +45,24 @@ pub fn parse_desktop_entry(
         entry_type: String::new(),
         no_display: false,
         hidden: false,
+        only_show_in: None,
+        not_show_in: Vec::new(),
     };
     for (section, key, val) in key_file_entries(content) {
         if section == "[Desktop Entry]" {
             keys.apply(key.trim(), val.trim());
         }
     }
+    let shown = keys.shown_on(current_desktop);
     let DesktopKeys {
         app,
         entry_type,
         no_display,
         hidden,
+        ..
     } = keys;
     let launchable = entry_type == "Application" && !app.name.is_empty() && !app.exec.is_empty();
-    (launchable && !no_display && !hidden).then_some(app)
+    (launchable && shown && !no_display && !hidden).then_some(app)
 }
 
 /// The `[Desktop Entry]` keys read so far.
@@ -65,9 +71,29 @@ struct DesktopKeys {
     entry_type: String,
     no_display: bool,
     hidden: bool,
+    only_show_in: Option<Vec<String>>,
+    not_show_in: Vec<String>,
 }
 
 impl DesktopKeys {
+    /// Whether `OnlyShowIn`/`NotShowIn` allow the app on `current_desktop`, as GLib decides:
+    /// the first of its desktops either key names wins; with no match, only an app without
+    /// `OnlyShowIn` shows.
+    fn shown_on(&self, current_desktop: &str) -> bool {
+        let only = self.only_show_in.as_deref().unwrap_or_default();
+        current_desktop
+            .split(':')
+            .find_map(|desktop| {
+                let listed = |list: &[String]| list.iter().any(|d| d == desktop);
+                if listed(only) {
+                    Some(true)
+                } else {
+                    listed(&self.not_show_in).then_some(false)
+                }
+            })
+            .unwrap_or(self.only_show_in.is_none())
+    }
+
     fn apply(&mut self, key: &str, val: &str) {
         let app = &mut self.app;
         let is_true = || val.eq_ignore_ascii_case("true");
@@ -80,6 +106,8 @@ impl DesktopKeys {
             "Path" if !val.is_empty() => app.working_dir = Some(PathBuf::from(val)),
             "NoDisplay" => self.no_display = is_true(),
             "Hidden" => self.hidden = is_true(),
+            "OnlyShowIn" => self.only_show_in = Some(desktop_list(val)),
+            "NotShowIn" => self.not_show_in = desktop_list(val),
             "MimeType" => app.mime_types.extend(
                 val.split(';')
                     .map(str::trim)
@@ -89,6 +117,14 @@ impl DesktopKeys {
             _ => {}
         }
     }
+}
+
+/// The desktop names in a `;`-separated `OnlyShowIn`/`NotShowIn` value.
+fn desktop_list(val: &str) -> Vec<String> {
+    val.split(';')
+        .filter(|d| !d.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Replaces the field codes in one `Exec` argument: `%f`/`%F` with `path`, `%u`/`%U` with
@@ -360,7 +396,7 @@ fn mimeapps_files(
 /// defaults and MIME matches first. Returns an empty list on non-Linux platforms.
 /// Every app in `app_dirs` and the Flatpak export folders, each with the index of the folder
 /// it was found in; the first folder holding an id wins.
-fn installed_apps(app_dirs: Vec<PathBuf>) -> Vec<(usize, DesktopAppEntry)> {
+fn installed_apps(app_dirs: Vec<PathBuf>, current_desktop: &str) -> Vec<(usize, DesktopAppEntry)> {
     // Flatpak's profile script adds its exports to XDG_DATA_DIRS; a session started without
     // it still finds the installed apps.
     let mut search_dirs = app_dirs;
@@ -389,7 +425,7 @@ fn installed_apps(app_dirs: Vec<PathBuf>) -> Vec<(usize, DesktopAppEntry)> {
             let Ok(content) = std::fs::read_to_string(&entry_path) else {
                 continue;
             };
-            if let Some(app) = parse_desktop_entry(&id, &entry_path, &content) {
+            if let Some(app) = parse_desktop_entry(&id, &entry_path, &content, current_desktop) {
                 apps.push((level, app));
             }
             seen_ids.insert(id);
@@ -426,7 +462,7 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
         mime,
     );
 
-    let mut apps = installed_apps(app_dirs);
+    let mut apps = installed_apps(app_dirs, &current_desktop);
     apps.sort_by_cached_key(|(level, app)| {
         let lists_type = app.mime_types.iter().any(|m| m == mime);
         let lists_family = app.mime_types.iter().any(|m| {

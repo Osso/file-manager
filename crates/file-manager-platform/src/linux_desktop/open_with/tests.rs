@@ -10,7 +10,8 @@ Exec=nvim %F
 Terminal=true
 MimeType=text/plain;text/x-rust;application/json;
 "#;
-    let app = parse_desktop_entry("nvim.desktop", Path::new("/a/nvim.desktop"), desktop).unwrap();
+    let app =
+        parse_desktop_entry("nvim.desktop", Path::new("/a/nvim.desktop"), desktop, "").unwrap();
     assert_eq!(app.name, "Neovim");
     assert!(app.terminal);
     assert!(app.mime_types.contains(&"text/plain".to_string()));
@@ -170,7 +171,7 @@ fn a_hidden_user_copy_hides_the_system_app() {
     // A folder with an app's name is no desktop file: it hides nothing.
     std::fs::create_dir_all(user.join("fm-shown.desktop")).unwrap();
 
-    let ids: Vec<String> = installed_apps(vec![user.clone(), system.clone()])
+    let ids: Vec<String> = installed_apps(vec![user.clone(), system.clone()], "")
         .into_iter()
         .map(|(_, app)| app.desktop_id)
         .filter(|id| id.starts_with("fm-"))
@@ -192,7 +193,7 @@ fn an_app_runs_in_its_path_folder() {
         "[Desktop Entry]\nType=Application\nName=Rel\nExec=./run.sh %f\nPath={}\n",
         dir.display()
     );
-    let app = parse_desktop_entry("rel.desktop", &dir.join("rel.desktop"), &entry).unwrap();
+    let app = parse_desktop_entry("rel.desktop", &dir.join("rel.desktop"), &entry, "").unwrap();
     // In another folder: an app without `Path` runs in the file's folder.
     let docs = dir.join("docs");
     std::fs::create_dir_all(&docs).unwrap();
@@ -272,4 +273,28 @@ fn exec_field_codes_encode_uris_and_unescape_percent() {
         file_uri(Path::new("/home/a b/é~x.png")),
         "file:///home/a%20b/%C3%A9~x.png"
     );
+}
+
+/// An app for another desktop (`OnlyShowIn=KDE;` under niri) was offered in Open With.
+#[test]
+fn only_show_in_and_not_show_in_follow_the_current_desktop() {
+    let shown = |keys: &str, current: &str| {
+        let entry = format!("[Desktop Entry]\nType=Application\nName=A\nExec=a %f\n{keys}\n");
+        parse_desktop_entry("a.desktop", Path::new("/a/a.desktop"), &entry, current).is_some()
+    };
+    assert!(shown("", "niri"));
+    assert!(!shown("OnlyShowIn=KDE;", "niri"));
+    assert!(!shown("OnlyShowIn=KDE;", ""));
+    assert!(shown("OnlyShowIn=KDE;GNOME;", "ubuntu:GNOME"));
+    assert!(!shown("NotShowIn=GNOME;", "ubuntu:GNOME"));
+    assert!(shown("NotShowIn=GNOME;", "niri"));
+    // The first current desktop either key names decides.
+    assert!(shown(
+        "OnlyShowIn=ubuntu;\nNotShowIn=GNOME;",
+        "ubuntu:GNOME"
+    ));
+    assert!(!shown(
+        "OnlyShowIn=GNOME;\nNotShowIn=ubuntu;",
+        "ubuntu:GNOME"
+    ));
 }
