@@ -267,6 +267,32 @@ mod tests {
         assert!(status.success());
     }
 
+    /// A scan that finished within the progress throttle never sent its counts, so the All
+    /// Drives sum missed that drive until the whole scan ended.
+    #[test]
+    fn a_scan_sends_its_final_counts() {
+        let root = std::env::temp_dir().join(format!("fm_disk_final_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        for name in ["a", "b", "sub/c"] {
+            std::fs::write(root.join(name), "xy").unwrap();
+        }
+        let last = Arc::new(std::sync::Mutex::new(None));
+        let sink = {
+            let last = Arc::clone(&last);
+            Arc::new(move |event| {
+                if let DiskScanEvent::Progress(p) = event {
+                    *last.lock().unwrap() =
+                        Some((p.files_scanned, p.dirs_scanned, p.bytes_scanned));
+                }
+            })
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result = walk::scan_directory_parallel(&root, false, &cancel, Instant::now(), &sink);
+        std::fs::remove_dir_all(&root).unwrap();
+        result.unwrap();
+        assert_eq!(*last.lock().unwrap(), Some((3, 1, 6)));
+    }
+
     /// The root showed only the newest time of its contents: no time for an empty folder.
     #[test]
     fn an_empty_root_shows_its_own_time() {

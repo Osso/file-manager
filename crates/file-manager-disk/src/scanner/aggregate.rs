@@ -99,24 +99,22 @@ where
             on_event(event);
             return;
         };
-        let total = {
-            let mut counts = counts.lock().unwrap_or_else(PoisonError::into_inner);
-            counts[ix] = [
-                progress.files_scanned,
-                progress.dirs_scanned,
-                progress.bytes_scanned,
-                progress.denied_count,
-            ];
-            counts.iter().fold([0u64; 4], |sum, drive| {
-                std::array::from_fn(|i| sum[i] + drive[i])
-            })
-        };
+        // Sent under the lock, so sums reach the UI in the order they were made.
+        let mut counts = counts.lock().unwrap_or_else(PoisonError::into_inner);
+        counts[ix] = [
+            progress.files_scanned,
+            progress.dirs_scanned,
+            progress.bytes_scanned,
+            progress.denied_count,
+        ];
         [
             progress.files_scanned,
             progress.dirs_scanned,
             progress.bytes_scanned,
             progress.denied_count,
-        ] = total;
+        ] = counts.iter().fold([0u64; 4], |sum, drive| {
+            std::array::from_fn(|i| sum[i] + drive[i])
+        });
         on_event(DiskScanEvent::Progress(progress));
     }
 }

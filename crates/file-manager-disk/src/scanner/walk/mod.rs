@@ -49,6 +49,14 @@ impl WalkCounters {
         {
             return;
         }
+        self.report(now_ms, on_event, path_hint);
+    }
+
+    /// Sends the counts now, with `path_hint` as the current path when it can be set.
+    fn report<F>(&self, now_ms: u64, on_event: &F, path_hint: Option<&Path>)
+    where
+        F: Fn(DiskScanEvent),
+    {
         // A poisoned lock still holds a whole path (each update is one assignment), so it is
         // used as it is.
         if let Some(p) = path_hint {
@@ -158,6 +166,13 @@ where
     if cancel.load(Ordering::Relaxed) {
         return Err("Scan cancelled.".to_string());
     }
+    // The last counts, which the throttle may have held back: All Drives adds them up while
+    // other drives still scan.
+    counters.report(
+        started.elapsed().as_millis() as u64,
+        on_event.as_ref(),
+        None,
+    );
 
     let mut tree = build_walk_tree(root_path, root_children, root_incomplete, &counters);
     // The root shows its own time too, as every other folder does.
