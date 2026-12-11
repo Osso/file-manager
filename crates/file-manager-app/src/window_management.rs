@@ -257,11 +257,11 @@ pub(crate) fn open_startup_windows(
     let saved = load_saved_windows(&mut startup_errors, cx);
     let saved_geometry = saved.first().and_then(|w| w.window);
     let saved_window_count = saved.len();
-    let separate_window = plan.opens_separately(saved_window_count);
-    let first_intent = if separate_window {
-        LaunchIntent::OpenDefault
+    // A launch in a window of its own leaves the first window to its saved tabs.
+    let (first_intent, own_window_intent) = if plan.opens_separately(saved_window_count) {
+        (LaunchIntent::OpenDefault, Some(intent))
     } else {
-        intent.clone()
+        (intent, None)
     };
     let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
     if plan.restore() {
@@ -281,14 +281,16 @@ pub(crate) fn open_startup_windows(
         cx,
     );
     open_restored_windows(restored, &config_load, system_is_dark, &windows, cx);
-    open_extra_startup_window(
-        &config_load,
-        system_is_dark,
-        intent,
-        saved_window_count,
-        &windows,
-        cx,
-    );
+    if let Some(intent) = own_window_intent {
+        open_extra_startup_window(
+            &config_load,
+            system_is_dark,
+            intent,
+            saved_window_count,
+            &windows,
+            cx,
+        );
+    }
 }
 
 /// The first startup window: `intent` (or `OpenDefault` when the launch opens its own
