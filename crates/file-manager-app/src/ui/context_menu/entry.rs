@@ -88,67 +88,6 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
     rows
 }
 
-fn append_custom_script_rows(
-    rows: &mut Vec<MenuRow>,
-    ws: &Workspace,
-    path_buf: &std::path::Path,
-    selected_paths: &[PathBuf],
-    is_dir: bool,
-) {
-    let matching_scripts = matching_custom_scripts(ws, selected_paths);
-    if matching_scripts.is_empty() {
-        return;
-    }
-    let script_cwd = if is_dir {
-        path_buf.to_path_buf()
-    } else {
-        path_buf
-            .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_else(|| path_buf.to_path_buf())
-    };
-    rows.push(MenuRow::Separator);
-    for script in matching_scripts {
-        let label: SharedString = format!("Script: {}", script.name).into();
-        rows.push(MenuRow::item(
-            "ctx-custom-script",
-            label,
-            LucideIcon::Terminal,
-            MenuAction::RunCustomScript(
-                Box::new(script),
-                script_cwd.clone(),
-                selected_paths.to_vec(),
-            ),
-        ));
-    }
-}
-
-/// The custom user scripts (`[[scripts]]` in config.toml + `<config_dir>/scripts/`) that accept
-/// the selection: its files, folders and lowercase extensions.
-fn matching_custom_scripts(ws: &Workspace, selected_paths: &[PathBuf]) -> Vec<CustomScript> {
-    let has_files = selected_paths.iter().any(|p| p.is_file());
-    let has_folders = selected_paths.iter().any(|p| p.is_dir());
-    let selected_exts = selected_extensions(selected_paths);
-    ws.all_custom_scripts()
-        .into_iter()
-        .filter(|s| s.matches_selection(false, has_files, has_folders, &selected_exts))
-        .collect()
-}
-
-/// One lowercase extension per selected item, empty for an item without one, so a script
-/// limited to some extensions is not offered when any item lacks them.
-fn selected_extensions(selected_paths: &[PathBuf]) -> Vec<String> {
-    selected_paths
-        .iter()
-        .map(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .map(str::to_ascii_lowercase)
-                .unwrap_or_default()
-        })
-        .collect()
-}
-
 fn append_delete_rows(rows: &mut Vec<MenuRow>) {
     rows.push(MenuRow::Separator);
     rows.push(
@@ -230,7 +169,6 @@ fn append_local_entry_rows(
     append_rename_rows(rows, entry, &path_buf, &selected_paths);
     append_path_rows(rows, &path_buf, &selected_paths, is_dir);
     append_file_tool_rows(rows, &path_buf, is_dir);
-    append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
     append_delete_rows(rows);
 }
 
@@ -366,7 +304,6 @@ fn label_with_count(label: &str, count: usize) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use file_manager_core::ScriptTarget;
 
     #[test]
     fn shared_parent_requires_one_folder() {
@@ -375,26 +312,5 @@ mod tests {
         assert_eq!(shared_parent(&[p("/a/x"), p("/b/y")]), None);
         assert_eq!(shared_parent(&[p("/a/x")]), Some(p("/a")));
         assert_eq!(shared_parent(&[]), None);
-    }
-
-    /// A png-only script is offered for pngs, not for a selection that adds a file without an
-    /// extension.
-    #[test]
-    fn an_item_without_an_extension_fails_an_extension_limited_script() {
-        let png_only = CustomScript {
-            name: "Optimize".to_string(),
-            command: "oxipng".to_string(),
-            args: Vec::new(),
-            extensions: vec!["png".to_string()],
-            target: ScriptTarget::Files,
-            terminal: false,
-            confirm: false,
-        };
-        let offered = |names: &[&str]| {
-            let paths: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
-            png_only.matches_selection(false, true, false, &selected_extensions(&paths))
-        };
-        assert!(offered(&["/a/x.png", "/a/Y.PNG"]));
-        assert!(!offered(&["/a/x.png", "/a/README"]));
     }
 }

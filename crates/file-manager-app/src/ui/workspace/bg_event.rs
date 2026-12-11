@@ -12,7 +12,6 @@ pub(super) enum BgEvent {
     StartupFastDataReady {
         known_folders: Vec<KnownFolder>,
         gtk_bookmarks: (Vec<(String, PathBuf)>, Option<String>),
-        discovered_scripts: Vec<CustomScript>,
     },
     OpenWithAppsLoaded {
         path: PathBuf,

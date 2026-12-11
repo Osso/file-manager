@@ -14,7 +14,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 - Copy and move files with a local transfer queue and conflict resolution. As with `cp -r`, links are copied as links, sockets, FIFOs and devices are left out, and a folder never replaces a file of the same name (or the other way round); a toast names what was left. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo rename, move, copy, new folder/file and Delete (Undo restores the items from the Trash).
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash. Empty Trash shows a progress bar (entries deleted of the total).
-- Customize themes, scripts, and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](https://github.com/Osso/pi-theme) crate, which also bundles DM Sans (SIL OFL).
+- Customize themes and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](https://github.com/Osso/pi-theme) crate, which also bundles DM Sans (SIL OFL).
 
 ## Building from source
 
@@ -133,7 +133,7 @@ Keys are case-sensitive and must be one character.
 
 ## Configuration
 
-On Linux, settings are stored in `~/.config/file-manager/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Executable scripts can be placed in its `scripts` directory. Settings reload when the file changes.
+On Linux, settings are stored in `~/.config/file-manager/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Settings reload when the file changes.
 
 ```toml
 [appearance]

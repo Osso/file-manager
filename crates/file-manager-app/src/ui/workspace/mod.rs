@@ -55,12 +55,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use file_manager_core::{
-    AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, CustomScript,
-    DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
-    InterfaceSize, KnownFolder, KnownFolderKind, Location, PaneModel, PickerEntryFilter,
-    PickerFilter, SavedPaneState, SavedWindow, SearchScope, SelectionSet, SidebarSection, SizeUnit,
-    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry,
-    sort_entries, stepped_filter,
+    AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, DetailsDisplayRow,
+    EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle, InterfaceSize,
+    KnownFolder, KnownFolderKind, Location, PaneModel, PickerEntryFilter, PickerFilter,
+    SavedPaneState, SavedWindow, SearchScope, SelectionSet, SidebarSection, SizeUnit, SortColumn,
+    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry, sort_entries,
+    stepped_filter,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -73,13 +73,13 @@ use file_manager_platform::{
     DesktopAppEntry, DirectoryWatcher, EmptyTrashProgress, FilePickerOptions, FilterMatcher,
     LaunchIntent, LockedLuksVolume, MountWatcher, ShellWorker, TrashEntry, VideoNotify,
     VideoPlayerHandle, VideoStartOptions, clear_clipboard, create_hardlink, create_symlink,
-    delete_permanently_batch, discover_directory_scripts, empty_trash, get_clipboard_files,
-    home_trash_info_dir, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
-    list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes, mime_db,
-    mount_points, open_in_editor, open_item, open_terminal_here, pick_folder_dialog,
-    purge_trash_items, redetect_system_icon_theme, resolve_picker_filters, restore_all_trash_items,
-    restore_trash_items, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks, unmount_volume,
+    delete_permanently_batch, empty_trash, get_clipboard_files, home_trash_info_dir,
+    launch_with_desktop_app, list_gtk_bookmarks, list_known_folders, list_locked_luks_volumes,
+    list_open_with_apps, list_trash_items, list_volumes, mime_db, mount_points, open_in_editor,
+    open_item, open_terminal_here, pick_folder_dialog, purge_trash_items,
+    redetect_system_icon_theme, resolve_picker_filters, restore_all_trash_items,
+    restore_trash_items, set_clipboard_files, set_linux_icon_theme, spawn_video_player,
+    system_prefers_dark_mode, unlock_and_mount_luks, unmount_volume,
 };
 use file_manager_vfs::archive::{
     ExtractClash, ExtractSummary, ZipSummary, compress_to_zip, extract_archive_entries,
@@ -458,7 +458,6 @@ pub struct Workspace {
     pub file_picker: Option<FilePickerState>,
     pub known_folders: Vec<KnownFolder>,
     pub gtk_bookmarks: Vec<(String, PathBuf)>,
-    pub discovered_scripts: Vec<CustomScript>,
     pub trash_items: Vec<TrashEntry>,
     pub trash_loading: bool,
     /// Bumped by each Trash listing; an older listing that arrives late is dropped.

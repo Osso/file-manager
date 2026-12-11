@@ -20,11 +20,9 @@ impl Workspace {
             BgEvent::StartupFastDataReady {
                 known_folders,
                 gtk_bookmarks,
-                discovered_scripts,
             } => {
                 self.known_folders = known_folders;
                 self.adopt_gtk_bookmarks(gtk_bookmarks, cx);
-                self.discovered_scripts = discovered_scripts;
                 cx.notify();
             }
             BgEvent::OpenWithAppsLoaded { path, apps } => {

@@ -59,7 +59,6 @@ impl Workspace {
             file_picker,
             known_folders: Vec::new(),
             gtk_bookmarks: Vec::new(),
-            discovered_scripts: Vec::new(),
             trash_items: Vec::new(),
             trash_selection: SelectionSet::default(),
             trash_scroll: ScrollHandle::new(),
@@ -301,7 +300,7 @@ fn forward_bg_events(
     .detach();
 }
 
-/// Lists folders, bookmarks, scripts and volumes off the UI thread so the first frame paints at
+/// Lists folders, bookmarks and volumes off the UI thread so the first frame paints at
 /// once even when network drives or sleeping disks are slow to answer. Then lists the drives
 /// again at each mount or unmount (a LUKS unlock included) while the window is open.
 fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
@@ -311,7 +310,6 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
             let _ = tx.unbounded_send(BgEvent::StartupFastDataReady {
                 known_folders: list_known_folders(),
                 gtk_bookmarks: list_gtk_bookmarks(),
-                discovered_scripts: discover_directory_scripts(&AppSettings::scripts_dir()),
             });
             // Opened before the first listing, so a mount in between is not missed.
             watch_volumes(&tx, MountWatcher::open());

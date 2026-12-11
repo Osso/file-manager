@@ -102,7 +102,6 @@ pub(super) enum MenuAction {
     SetGroupBy(GroupBy),
     OpenTerminal(PathBuf),
     OpenEditor(PathBuf),
-    RunCustomScript(Box<CustomScript>, PathBuf, Vec<PathBuf>),
     TrashSelected,
     PermanentDeleteSelected,
     RefreshPane,

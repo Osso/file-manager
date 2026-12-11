@@ -200,7 +200,6 @@ impl Workspace {
         self.active_theme_name = loaded.theme_name;
         self.config_error = loaded.error.clone();
         self.adopt_settings(loaded.settings, window, cx);
-        self.discovered_scripts = discover_directory_scripts(&AppSettings::scripts_dir());
         if let Some(err) = loaded.error {
             self.show_toast(err, ToastKind::Error, cx);
         } else {

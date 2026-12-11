@@ -57,12 +57,6 @@ pub enum ActiveModal {
     ConfirmPermanentDelete {
         paths: Vec<PathBuf>,
     },
-    /// A script with `confirm = true`, about to run in `working_dir` on `paths`.
-    ConfirmScript {
-        script: Box<file_manager_core::CustomScript>,
-        working_dir: PathBuf,
-        paths: Vec<PathBuf>,
-    },
     /// Save picker: the chosen name exists in the folder.
     ConfirmReplace {
         path: PathBuf,

@@ -3,8 +3,7 @@
 use std::path::PathBuf;
 
 use file_manager_core::{
-    CustomScript, FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, SidebarSection,
-    VolumeInfo,
+    FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, SidebarSection, VolumeInfo,
 };
 use file_manager_disk::{DiskScanTarget, NodeId};
 use gpui_kit::{

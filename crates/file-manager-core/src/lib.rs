@@ -11,8 +11,8 @@ pub mod settings;
 pub mod workspace_model;
 
 pub use config_toml::{
-    ColorOverrides, ConfigLoadResult, CustomScript, FileStamp, GroupBy, ScriptTarget, ThemeFile,
-    is_known_config_stamp, read_file_stamp, remember_config_stamp,
+    ColorOverrides, ConfigLoadResult, FileStamp, GroupBy, ThemeFile, is_known_config_stamp,
+    read_file_stamp, remember_config_stamp,
 };
 pub use entry::{
     DriveKind, EntryFlags, FileEntry, FileKind, KnownFolder, KnownFolderKind, SortColumn, SortSpec,

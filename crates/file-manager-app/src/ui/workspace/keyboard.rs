@@ -297,7 +297,7 @@ impl Workspace {
         }
     }
 
-    /// Enter in a confirmation: runs the permanent delete, the script, the disk analyzer's trash
+    /// Enter in a confirmation: runs the permanent delete, the disk analyzer's trash
     /// or delete, or the save picker's replace. Returns whether one was pending.
     fn confirm_pending_prompt(&mut self, cx: &mut Context<Self>) -> bool {
         if matches!(
@@ -305,9 +305,6 @@ impl Workspace {
             Some(ActiveModal::ConfirmPermanentDelete { .. })
         ) {
             self.confirm_permanent_delete(cx);
-            true
-        } else if matches!(self.active_modal, Some(ActiveModal::ConfirmScript { .. })) {
-            self.confirm_custom_script(cx);
             true
         } else if matches!(self.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
             self.confirm_file_picker(cx);
