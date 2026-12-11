@@ -187,6 +187,8 @@ impl DiskAnalyzerState {
             self.denied_only,
         );
         self.ext_stats = tree.extension_stats(show_hidden);
+        // A shorter list keeps the cursor on its last row, so Enter still has a row to act on.
+        self.ext_cursor = self.ext_cursor.min(self.ext_stats.len().saturating_sub(1));
         self.drop_hidden_selection();
     }
 

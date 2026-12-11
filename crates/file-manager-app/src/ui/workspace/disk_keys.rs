@@ -146,7 +146,7 @@ impl Workspace {
 
     fn step_disk_ext_cursor(&mut self, key: &str, cx: &mut Context<Self>) {
         let da = &mut self.disk_analyzer;
-        let current = (!da.ext_stats.is_empty()).then(|| da.ext_cursor.min(da.ext_stats.len() - 1));
+        let current = (!da.ext_stats.is_empty()).then_some(da.ext_cursor);
         if let Some(index) = stepped_row(current, da.ext_stats.len(), key) {
             da.ext_cursor = index;
             da.ext_scroll.scroll_to_item(index, ScrollStrategy::Nearest);
