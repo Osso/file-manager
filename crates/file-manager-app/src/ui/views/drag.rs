@@ -1,8 +1,11 @@
 //! File and archive drag payloads and drag badges.
 
 use super::*;
+use file_manager_ops::TransferKind;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, StyleRefinement};
+
+use crate::ui::workspace::drop_kind;
 
 /// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
@@ -24,11 +27,23 @@ struct DragBadgeView {
     label: SharedString,
     palette: Palette,
     cursor_offset: Point<Pixels>,
+    /// `true` for an internal file drag, whose word follows `drop_kind`: Move, or Copy
+    /// while Ctrl is held. Archive drags keep their own label and no word.
+    follows_ctrl: bool,
 }
 
 impl Render for DragBadgeView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.palette;
+        let label = if self.follows_ctrl {
+            let verb = match drop_kind(window.modifiers().control) {
+                TransferKind::Copy => "Copy",
+                _ => "Move",
+            };
+            SharedString::from(format!("{verb}: {}", self.label))
+        } else {
+            self.label.clone()
+        };
         // GPUI roots the drag view at `(mouse_position - cursor_offset)`, so shifting by
         // `cursor_offset + (14, 12)` anchors the pill right next to the mouse cursor regardless
         // of which column (Name, Date Modified, Type, or Size) initiated the drag.
@@ -54,7 +69,7 @@ impl Render for DragBadgeView {
                     .text_xs()
                     .font_medium()
                     .text_color(solid(p.text_primary))
-                    .child(self.label.clone()),
+                    .child(label),
             )
     }
 }
@@ -88,19 +103,20 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
     entry: &file_manager_core::FileEntry,
     palette: Palette,
 ) -> E {
-    let badge = move |label: &SharedString, cursor_offset, cx: &mut App| {
+    let badge = move |label: &SharedString, follows_ctrl, cursor_offset, cx: &mut App| {
         let label = label.clone();
         cx.new(|_| DragBadgeView {
             label,
             palette,
             cursor_offset,
+            follows_ctrl,
         })
     };
     let local_path = entry.location.as_local_path().map(PathBuf::from);
     let el = match build_drag_payload(ws, local_path.as_ref(), &entry.name) {
         Some(payload) => {
             el.on_drag(payload, move |drag, offset, _, cx| {
-                badge(&drag.label, offset, cx)
+                badge(&drag.label, true, offset, cx)
             })
             .external_drag_payload::<DraggedEntries>(|drag, _, _| build_external_drag_payload(drag))
         }
@@ -108,7 +124,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
     };
     match build_archive_drag_payload(ws, entry) {
         Some(payload) => el.on_drag(payload, move |drag, offset, _, cx| {
-            badge(&drag.label, offset, cx)
+            badge(&drag.label, false, offset, cx)
         }),
         None => el,
     }
@@ -125,8 +141,8 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     let hover_dest = dest.clone();
     let entries_dest = dest.clone();
     let archive_dest = dest.clone();
-    el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
-        if is_valid_internal_drop_target(&drag.paths, &hover_dest) {
+    el.drag_over::<DraggedEntries>(move |style, drag, window, _| {
+        if is_valid_internal_drop_target(&drag.paths, &hover_dest, window.modifiers().control) {
             highlight(style)
         } else {
             style
@@ -134,9 +150,10 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     })
     .drag_over::<DraggedArchiveEntries>(move |style, _, _, _| highlight(style))
     .drag_over::<ExternalPaths>(move |style, _, _, _| highlight(style))
-    .on_drop(cx.listener(move |this, drag: &DraggedEntries, _, cx| {
+    .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
         cx.stop_propagation();
-        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), false, cx);
+        let kind = drop_kind(window.modifiers().control);
+        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), kind, cx);
     }))
     .on_drop(
         cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
@@ -151,7 +168,38 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     )
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
-        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), true, cx);
+        // Files from other apps always copy: they have no original here to move from.
+        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), TransferKind::Copy, cx);
+    }))
+}
+
+/// Makes `el` accept internal and external file drops into the local folder `dest` (a
+/// sidebar place or a tab), styled by `highlight` (the sidebar tint, say) while an
+/// acceptable drag hovers it. The move/copy rule is the one `folder_drop_target` uses.
+pub(crate) fn place_drop_target<E: InteractiveElement>(
+    el: E,
+    dest: PathBuf,
+    highlight: impl Fn(StyleRefinement) -> StyleRefinement + Copy + 'static,
+    cx: &Context<Workspace>,
+) -> E {
+    let hover_dest = dest.clone();
+    let entries_dest = dest.clone();
+    el.drag_over::<DraggedEntries>(move |style, drag, window, _| {
+        if is_valid_internal_drop_target(&drag.paths, &hover_dest, window.modifiers().control) {
+            highlight(style)
+        } else {
+            style
+        }
+    })
+    .drag_over::<ExternalPaths>(move |style, _, _, _| highlight(style))
+    .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
+        cx.stop_propagation();
+        let kind = drop_kind(window.modifiers().control);
+        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), kind, cx);
+    }))
+    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
+        cx.stop_propagation();
+        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), TransferKind::Copy, cx);
     }))
 }
 

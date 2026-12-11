@@ -118,6 +118,7 @@ impl Workspace {
             column_resize: None,
             entry_claimed_mouse_down: false,
             pending_collapse_selection: None,
+            drag_copy_held: false,
             entry_double_click: DoubleClickGuard::default(),
             disk_double_click: DoubleClickGuard::default(),
             disk_analyzer,

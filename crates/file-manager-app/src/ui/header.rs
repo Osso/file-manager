@@ -9,8 +9,9 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{Palette, path_tooltip, solid};
+use crate::theme::{Palette, path_tooltip, soft_tint, solid};
 use crate::ui::pane::{chrome_icon, icon_button};
+use crate::ui::views::place_drop_target;
 use crate::ui::workspace::{TabUiState, Workspace};
 
 /// Renders the integrated frameless title bar: sidebar toggle, optional scrollable tabs,
@@ -115,7 +116,7 @@ fn render_settings_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl I
 }
 
 /// One tab in the title-bar strip: icon, title and close button. Left click selects, middle
-/// click closes.
+/// click closes. A tab showing a local folder accepts dropped files into that folder.
 fn render_tab(
     ws: &Workspace,
     idx: usize,
@@ -125,23 +126,36 @@ fn render_tab(
 ) -> impl IntoElement + use<> {
     let (_, _, icon_hex, title_hex) = tab_colors(is_active, ws.palette());
     let tab_full_path: SharedString = tab.model.pane.location.display_path().into();
-    tab_shell(ws, idx, is_active)
-        .tooltip(move |window, cx| path_tooltip(tab_full_path.clone(), window, cx))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.select_tab(idx, window, cx);
-            }),
-        )
-        .on_mouse_down(
-            MouseButton::Middle,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.close_tab_at(idx, window, cx);
-            }),
-        )
-        .child(chrome_icon(ws, tab_icon(&tab.model.pane.location), 12.).text_color(solid(icon_hex)))
-        .child(tab_title(tab.model.title().into(), title_hex))
-        .child(render_tab_close_button(ws, idx, cx))
+    let dest = tab
+        .model
+        .pane
+        .location
+        .as_local_path()
+        .map(|p| p.to_path_buf());
+    let accent = ws.palette().accent_primary;
+    let el = tab_shell(ws, idx, is_active)
+        .tooltip(move |window, cx| path_tooltip(tab_full_path.clone(), window, cx));
+    let el = match dest {
+        Some(dest) if dest.is_dir() => {
+            place_drop_target(el, dest, move |style| style.bg(soft_tint(accent, 0.22)), cx)
+        }
+        _ => el,
+    };
+    el.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            this.select_tab(idx, window, cx);
+        }),
+    )
+    .on_mouse_down(
+        MouseButton::Middle,
+        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            this.close_tab_at(idx, window, cx);
+        }),
+    )
+    .child(chrome_icon(ws, tab_icon(&tab.model.pane.location), 12.).text_color(solid(icon_hex)))
+    .child(tab_title(tab.model.title().into(), title_hex))
+    .child(render_tab_close_button(ws, idx, cx))
 }
 
 /// The rounded box of a tab, highlighted when active or hovered.

@@ -36,7 +36,7 @@ impl Workspace {
                     TransferKind::Copy
                 };
                 let effective =
-                    filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
+                    filter_effective_transfer_sources(kind, &clip.paths, &dest_dir, false);
                 if effective.is_empty() {
                     // Cut files pasted where they already are: nothing moves, and they stay cut.
                     // Copied paths are only left out when they have no name: the root folder.
@@ -65,11 +65,13 @@ impl Workspace {
         }
     }
 
+    /// Drops `sources` into `dest_dir` as `kind` transfers: internal drags pass the kind
+    /// `drop_kind` picks from Ctrl at the drop, files from other apps always copy.
     pub fn handle_dropped_paths(
         &mut self,
         sources: Vec<PathBuf>,
         dest_dir: PathBuf,
-        force_copy: bool,
+        kind: TransferKind,
         cx: &mut Context<Self>,
     ) {
         if sources.is_empty() {
@@ -82,26 +84,9 @@ impl Workspace {
             );
             return self.show_toast(message, ToastKind::Error, cx);
         }
-        let groups = if force_copy {
-            vec![(TransferKind::Copy, sources)]
-        } else {
-            match split_by_drop_kind(sources, &dest_dir) {
-                Ok(groups) => groups,
-                Err((src, err)) => {
-                    self.show_toast(
-                        format!("Cannot read \"{}\": {err}", src.display()),
-                        ToastKind::Error,
-                        cx,
-                    );
-                    return;
-                }
-            }
-        };
-        for (kind, sources) in groups {
-            let effective = filter_effective_transfer_sources(kind, sources, &dest_dir, true);
-            if !effective.is_empty() {
-                self.enqueue_transfer(kind, effective, dest_dir.clone(), cx);
-            }
+        let effective = filter_effective_transfer_sources(kind, &sources, &dest_dir, true);
+        if !effective.is_empty() {
+            self.enqueue_transfer(kind, effective, dest_dir, cx);
         }
     }
 
@@ -112,7 +97,7 @@ impl Workspace {
         dest_dir: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let sources = filter_effective_transfer_sources(kind, sources, &dest_dir, false);
+        let sources = filter_effective_transfer_sources(kind, &sources, &dest_dir, false);
         if sources.is_empty() {
             return;
         }
@@ -467,48 +452,30 @@ fn link_into(
     (created, failures)
 }
 
-/// Sources that one drop moves, or copies.
-pub(super) type DropGroup = (TransferKind, Vec<PathBuf>);
-
-/// What dropping `sources` into `dest_dir` does, item by item: a move within one filesystem, a
-/// copy onto another (a USB stick, another partition), like Nautilus. Returns the non-empty
-/// groups, or the first source that cannot be read.
-pub(super) fn split_by_drop_kind(
-    sources: Vec<PathBuf>,
-    dest_dir: &Path,
-) -> Result<Vec<DropGroup>, (PathBuf, std::io::Error)> {
-    use std::os::unix::fs::MetadataExt;
-    let dest_dev = dest_dir
-        .metadata()
-        .map_err(|err| (dest_dir.to_path_buf(), err))?
-        .dev();
-    let (mut moves, mut copies) = (Vec::new(), Vec::new());
-    for src in sources {
-        match src.symlink_metadata() {
-            Ok(meta) if meta.dev() == dest_dev => moves.push(src),
-            Ok(_) => copies.push(src),
-            Err(err) => return Err((src, err)),
-        }
+/// What an internal drag-and-drop does: a move, or a copy while Ctrl is held at the drop.
+/// The filesystem of the target never changes this (the 2026-12-09 st_dev rule is gone):
+/// a move across filesystems is a copy plus a delete in the transfer worker.
+pub fn drop_kind(control_held: bool) -> TransferKind {
+    if control_held {
+        TransferKind::Copy
+    } else {
+        TransferKind::Move
     }
-    Ok([(TransferKind::Move, moves), (TransferKind::Copy, copies)]
-        .into_iter()
-        .filter(|(_, group)| !group.is_empty())
-        .collect())
 }
 
 pub(super) fn filter_effective_transfer_sources(
     kind: TransferKind,
-    sources: Vec<PathBuf>,
+    sources: &[PathBuf],
     dest_dir: &Path,
     ignore_self_nesting: bool,
 ) -> Vec<PathBuf> {
     sources
-        .into_iter()
+        .iter()
         .filter(|src| {
             let Some(name) = src.file_name() else {
                 return false;
             };
-            if kind == TransferKind::Move && *src == dest_dir.join(name) {
+            if kind == TransferKind::Move && **src == dest_dir.join(name) {
                 return false;
             }
             if ignore_self_nesting && dest_dir.starts_with(src) {
@@ -516,19 +483,18 @@ pub(super) fn filter_effective_transfer_sources(
             }
             true
         })
+        .cloned()
         .collect()
 }
 
-/// Returns `true` when dropping `sources` into `dest_dir` via internal drag-and-drop
-/// would actually move or copy at least one item.
-pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bool {
-    // An unreadable source or target gets no highlight; dropping it reports the error.
-    let Ok(groups) = split_by_drop_kind(sources.to_vec(), dest_dir) else {
-        return false;
-    };
-    groups.into_iter().any(|(kind, group)| {
-        !filter_effective_transfer_sources(kind, group, dest_dir, true).is_empty()
-    })
+/// Returns `true` when dropping `sources` into `dest_dir` via internal drag-and-drop,
+/// with Ctrl held or not as `control_held` says, would move or copy at least one item.
+pub fn is_valid_internal_drop_target(
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    control_held: bool,
+) -> bool {
+    !filter_effective_transfer_sources(drop_kind(control_held), sources, dest_dir, true).is_empty()
 }
 
 /// How many of `jobs` have not reached a terminal status (queued, running, paused, or

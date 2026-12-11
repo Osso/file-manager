@@ -66,6 +66,7 @@ impl Workspace {
 /// Keys, drags, mouse moves and releases, and the mouse Back / Forward buttons.
 fn bind_pointer_handlers(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
     el.on_key_down(cx.listener(Workspace::handle_key_down))
+        .on_modifiers_changed(cx.listener(Workspace::handle_modifiers_changed))
         .on_drag_move::<DraggedEntries>(cx.listener(Workspace::handle_entries_drag_move))
         .on_drag_move::<DraggedArchiveEntries>(cx.listener(|this, _, _, _| {
             this.pending_collapse_selection = None;

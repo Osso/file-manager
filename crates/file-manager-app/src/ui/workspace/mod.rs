@@ -40,7 +40,7 @@ pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,
 };
-pub use transfers::is_valid_internal_drop_target;
+pub use transfers::{drop_kind, is_valid_internal_drop_target};
 
 #[path = "../columns.rs"]
 pub(crate) mod columns;
@@ -92,10 +92,10 @@ use futures_channel::mpsc::{UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::{
     App, Bounds, ClipboardItem, Context, DragMoveEvent, Entity, FocusHandle, Focusable, Global,
-    KeyDownEvent, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, RenderImage, ScrollEvent,
-    ScrollHandle, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle, Window,
-    WindowBounds, WindowId,
+    KeyDownEvent, ListAlignment, ListOffset, ListState, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, RenderImage,
+    ScrollEvent, ScrollHandle, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle,
+    Window, WindowBounds, WindowId,
     component::{
         Sizable as _, Size, StyledExt as _,
         button::{Button, ButtonVariants as _},
@@ -545,6 +545,9 @@ pub struct Workspace {
     pub column_resize: Option<ColumnResizeState>,
     entry_claimed_mouse_down: bool,
     pending_collapse_selection: Option<(Uuid, usize)>,
+    /// Ctrl while an internal file drag is over the window: the drag badge shows Copy and a
+    /// drop copies. Kept in step by drag-move and modifiers-changed events.
+    drag_copy_held: bool,
     entry_double_click: DoubleClickGuard<Location>,
     disk_double_click: DoubleClickGuard<NodeId>,
     pub disk_analyzer: DiskAnalyzerState,

@@ -33,6 +33,7 @@ mod trash;
 pub(super) use compact::render_compact_entry_name;
 pub use compact::render_compact_view;
 pub use details::render_details_view;
+pub(crate) use drag::place_drop_target;
 pub use drag::{DraggedArchiveEntries, DraggedEntries};
 use drag::{entry_click_handlers, entry_drag_source, folder_drop_target};
 pub use grid::render_grid_view;

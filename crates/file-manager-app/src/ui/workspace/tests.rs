@@ -9,7 +9,7 @@ use super::marquee::{MarqueeRect, compute_marquee_hits};
 use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
-use super::transfers::{count_running, filter_effective_transfer_sources, split_by_drop_kind};
+use super::transfers::{count_running, drop_kind, filter_effective_transfer_sources};
 use super::*;
 
 #[test]
@@ -111,54 +111,76 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
     std::fs::create_dir_all(&sibling_prefix).unwrap();
     std::fs::write(&file, b"n").unwrap();
 
-    // Same-folder drop is a no-op.
+    // Same-folder drop without Ctrl is a no-op (a move); with Ctrl it copies, so it counts.
     assert!(!is_valid_internal_drop_target(
         std::slice::from_ref(&file),
-        &desktop
+        &desktop,
+        false
+    ));
+    assert!(is_valid_internal_drop_target(
+        std::slice::from_ref(&file),
+        &desktop,
+        true
     ));
     // Dropping into a subfolder inside the same directory IS valid.
     assert!(is_valid_internal_drop_target(
         std::slice::from_ref(&file),
-        &folder
+        &folder,
+        false
     ));
-    // Dropping a folder onto itself or inside a descendant is ignored.
+    // Dropping a folder onto itself or inside a descendant is ignored, with or without Ctrl.
     assert!(!is_valid_internal_drop_target(
         std::slice::from_ref(&folder),
-        &folder
+        &folder,
+        false
     ));
     assert!(!is_valid_internal_drop_target(
         std::slice::from_ref(&folder),
-        &subfolder
+        &folder,
+        true
+    ));
+    assert!(!is_valid_internal_drop_target(
+        std::slice::from_ref(&folder),
+        &subfolder,
+        false
     ));
     // A trailing slash on the target does not hide that it is the folder itself.
     assert!(!is_valid_internal_drop_target(
         std::slice::from_ref(&folder),
-        &PathBuf::from(format!("{}/", folder.display()))
+        &PathBuf::from(format!("{}/", folder.display())),
+        false
     ));
     // Dropping a folder onto a sibling with shared prefix is valid.
     assert!(is_valid_internal_drop_target(
         std::slice::from_ref(&folder),
-        &sibling_prefix
+        &sibling_prefix,
+        false
     ));
     // Copy (Ctrl+C -> Ctrl+V) inside the same folder still duplicates.
     assert_eq!(
-        filter_effective_transfer_sources(TransferKind::Copy, vec![file.clone()], &desktop, false,),
+        filter_effective_transfer_sources(
+            TransferKind::Copy,
+            std::slice::from_ref(&file),
+            &desktop,
+            false,
+        ),
         vec![file.clone()]
     );
-    // Within one filesystem a drop moves; from or onto another (here /proc) it copies, item
-    // by item.
-    let proc_file = PathBuf::from("/proc/self/status");
-    assert_eq!(
-        split_by_drop_kind(vec![proc_file.clone(), file.clone()], &folder).unwrap(),
-        vec![
-            (TransferKind::Move, vec![file.clone()]),
-            (TransferKind::Copy, vec![proc_file])
-        ]
-    );
-    assert_eq!(
-        split_by_drop_kind(vec![file.clone()], Path::new("/proc/self")).unwrap(),
-        vec![(TransferKind::Copy, vec![file.clone()])]
-    );
+    // The drop kind never depends on the filesystem: every internal drop moves, and only
+    // Ctrl held at the drop copies. (The old st_dev rule copied item by item across
+    // filesystems; `/proc` sources and targets now move like everything else.)
+    assert_eq!(drop_kind(false), TransferKind::Move);
+    assert_eq!(drop_kind(true), TransferKind::Copy);
+    assert!(is_valid_internal_drop_target(
+        &[PathBuf::from("/proc/self/status")],
+        &folder,
+        false
+    ));
+    assert!(is_valid_internal_drop_target(
+        std::slice::from_ref(&file),
+        Path::new("/proc/self"),
+        false
+    ));
     std::fs::remove_dir_all(&desktop).unwrap();
 }
 

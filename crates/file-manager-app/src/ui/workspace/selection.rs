@@ -4,14 +4,33 @@ use super::*;
 
 impl Workspace {
     /// An internal or external drag has started; preserve the multi-selection instead of
-    /// collapsing to the clicked row on mouse-up.
+    /// collapsing to the clicked row on mouse-up. The move also keeps the drag badge's
+    /// Move/Copy word in step with Ctrl.
     pub(super) fn handle_entries_drag_move(
         &mut self,
-        _ev: &DragMoveEvent<DraggedEntries>,
+        ev: &DragMoveEvent<DraggedEntries>,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) {
         self.pending_collapse_selection = None;
+        if self.drag_copy_held != ev.event.modifiers.control {
+            self.drag_copy_held = ev.event.modifiers.control;
+            cx.notify();
+        }
+    }
+
+    /// Ctrl pressed or released mid-drag: repaint so the badge flips between Move and Copy
+    /// (and the drop highlight follows the new kind) even while the pointer stands still.
+    pub(super) fn handle_modifiers_changed(
+        &mut self,
+        ev: &ModifiersChangedEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.drag_copy_held != ev.modifiers.control {
+            self.drag_copy_held = ev.modifiers.control;
+            cx.notify();
+        }
     }
 
     pub fn handle_entry_left_click(

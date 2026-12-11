@@ -16,6 +16,7 @@ use crate::theme::{
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::{ICON_SIZE, chrome_icon};
+use crate::ui::views::place_drop_target;
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -257,6 +258,7 @@ fn render_quick_access_row(
     let folder_ctx = folder.clone();
     let label: SharedString = folder.name.clone().into();
     sidebar_nav_row(ws, ("sb-known", i), folder.path.clone(), active, p, cx)
+        .map(|row| place_row(row, &folder.path, p, cx))
         .map(|row| {
             reorder_drag(
                 row,
@@ -358,6 +360,7 @@ fn render_drive_row(
     let p = ws.palette();
     let vol_ctx = vol.clone();
     sidebar_nav_row(ws, ("sb-drive", i), vol.root_path.clone(), active, p, cx)
+        .map(|row| place_row(row, &vol.root_path, p, cx))
         .h(ws.ui_px(36.))
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
         .child(sidebar_row_icon(
@@ -503,6 +506,21 @@ fn reorder_section_by_drag(
     )
 }
 
+/// A sidebar row goes to `path` on click, reorders what it carries by drag and drop, and
+/// accepts dropped files into `path` while it is a folder that exists.
+fn place_row(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    path: &Path,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    if path.is_dir() {
+        place_drop_target(row, path.to_path_buf(), sidebar_drop_highlight(p), cx)
+    } else {
+        row
+    }
+}
+
 /// A right click on `row` opens the context menu of `target`.
 fn open_menu_on_right_click(
     row: gpui_kit::Stateful<gpui_kit::Div>,
@@ -577,6 +595,7 @@ fn render_pinned_row(
     let path_unpin = path.clone();
 
     sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, p, cx)
+        .map(|row| place_row(row, path, p, cx))
         .map(|row| {
             reorder_drag(
                 row,
@@ -641,7 +660,8 @@ fn render_gtk_bookmark_row(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let active = *current_loc == Location::local(&path);
-    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, p, cx)
+    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path.clone(), active, p, cx)
+        .map(|row| place_row(row, &path, p, cx))
         .child(sidebar_row_icon(
             ws,
             LucideIcon::Folder,
