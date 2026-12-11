@@ -31,26 +31,28 @@ pub fn list_location(location: &Location) -> Result<Vec<FileEntry>, String> {
 pub fn create_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
     let trimmed = validate_entry_name(name)?;
     let target = parent.join(trimmed);
-    if target.exists() {
-        return Err(format!("An item named \"{trimmed}\" already exists."));
-    }
-    std::fs::create_dir(&target)
-        .map_err(|e| format!("Failed to create folder \"{trimmed}\": {e}"))?;
+    std::fs::create_dir(&target).map_err(|e| creation_error(trimmed, "folder", &e))?;
     Ok(target)
+}
+
+/// Why `name` could not be created; any item already there (a dangling link too) is named so.
+fn creation_error(name: &str, kind: &str, err: &std::io::Error) -> String {
+    if err.kind() == std::io::ErrorKind::AlreadyExists {
+        format!("An item named \"{name}\" already exists.")
+    } else {
+        format!("Failed to create {kind} \"{name}\": {err}")
+    }
 }
 
 /// Creates a new empty file inside `parent` and returns its full path.
 pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf, String> {
     let trimmed = validate_entry_name(name)?;
     let target = parent.join(trimmed);
-    if target.exists() {
-        return Err(format!("An item named \"{trimmed}\" already exists."));
-    }
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&target)
-        .map_err(|e| format!("Failed to create file \"{trimmed}\": {e}"))?;
+        .map_err(|e| creation_error(trimmed, "file", &e))?;
     Ok(target)
 }
 
@@ -92,6 +94,28 @@ pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A dangling link at the name gave "File exists (os error 17)".
+    #[test]
+    fn creating_over_any_existing_item_says_it_exists() {
+        let dir = std::env::temp_dir().join(format!("fm-create-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(dir.join("gone"), dir.join("link")).unwrap();
+        std::fs::write(dir.join("file"), "x").unwrap();
+        let results = [
+            create_folder(&dir, "link"),
+            create_file(&dir, "link"),
+            create_folder(&dir, "file"),
+            create_file(&dir, "file"),
+        ];
+        std::fs::remove_dir_all(&dir).unwrap();
+        for (result, name) in results.into_iter().zip(["link", "link", "file", "file"]) {
+            assert_eq!(
+                result,
+                Err(format!("An item named \"{name}\" already exists."))
+            );
+        }
+    }
 
     #[test]
     fn renaming_a_name_that_is_not_utf8_keeps_or_replaces_its_bytes_never_mangles_them() {
