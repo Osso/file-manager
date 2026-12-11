@@ -117,12 +117,7 @@ impl TreemapLayout {
     /// rendered ancestor if `node_id` is deeper than `MAX_RENDER_DEPTH`).
     pub fn highlight_rect_for_node(&self, tree: &DiskTree, node_id: NodeId) -> Option<TreemapRect> {
         let mut cursor = Some(node_id);
-        let mut guard = 0u32;
         while let Some(cid) = cursor {
-            guard += 1;
-            if guard > 64 {
-                break;
-            }
             if let Some(r) = self.leaves.iter().find(|r| r.node_id == cid) {
                 return Some(*r);
             }
@@ -525,6 +520,25 @@ mod tests {
             assert!(rect.w.is_finite() && rect.h.is_finite() && rect.w > 0.0);
             assert!(rect.x + rect.w <= 800.5 && rect.y + rect.h <= 400.5);
         }
+    }
+
+    /// The walk up to a drawn tile stopped after 64 levels, so a selected item deeper than
+    /// that got no highlight.
+    #[test]
+    fn a_very_deep_item_highlights_its_nearest_drawn_folder() {
+        let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+        let top = tree.add_node(tree.root, "top", 0, 0, 0, NodeFlags::DIR);
+        let mut parent = top;
+        for _ in 0..80 {
+            parent = tree.add_node(parent, "d", 0, 0, 0, NodeFlags::DIR);
+        }
+        let deep = tree.add_node(parent, "f", 100, 4_096, 0, NodeFlags::empty());
+        tree.finalize_rollups();
+        let layout = TreemapLayout::compute(&tree, tree.root, 800.0, 400.0, true);
+        let drawn = layout
+            .highlight_rect_for_node(&tree, deep)
+            .expect("an ancestor is drawn");
+        assert!(drawn.node_id != deep);
     }
 
     #[test]
