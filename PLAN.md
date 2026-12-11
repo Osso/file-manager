@@ -12,7 +12,8 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 3 (2026-12-11, 5f0e936 1bf00ac 2ac2c58): LENGTH `ui/global_search.rs`, `ui/transfers.rs`, `ui/views/details.rs` (5 each)
 - [x] Slice 4 (2026-12-11, 1530a27): LENGTH `ui/disk_analyzer/{actions,mod,tree,treemap}.rs` (13)
 - [x] Slice 5 (2026-12-11, aeb2695 4e354bf f341880): LENGTH + COMPLEXITY `ui/command_palette.rs` (sub-enums), `ui/modals/interface.rs`, `ui/header.rs` (12)
-- [ ] Slice 6+: remaining LENGTH (~56), about 15 per slice, largest files first
+- [x] Slice 6 (2026-12-11, 2d24ee7): LENGTH `ui/quicklook/{mod,payloads,pdf,video}.rs`, `ui/workspace/quicklook.rs` (13)
+- [ ] Slice 7+: remaining LENGTH (~43), about 15 per slice, largest files first
 - [ ] COMPLEXITY dispatch matches `execute_action` (44), `execute_palette_command` (39), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
 - Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
 
