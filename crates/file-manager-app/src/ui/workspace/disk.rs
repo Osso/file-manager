@@ -84,6 +84,7 @@ impl Workspace {
         self.disk_analyzer.scan_generation = self.disk_analyzer.scan_generation.wrapping_add(1);
         self.disk_analyzer.scanning = false;
         self.disk_analyzer.progress = None;
+        self.pair_disk_target_with_tree();
         cx.notify();
     }
 
@@ -507,12 +508,9 @@ impl Workspace {
                 self.rebuild_disk_views();
                 cx.notify();
             }
-            DiskScanEvent::Cancelled => {
-                self.disk_analyzer.scanning = false;
-                self.disk_analyzer.progress = None;
-                self.pair_disk_target_with_tree();
-                cx.notify();
-            }
+            // Every cancel moved to a new generation first (cancel_disk_scan, start_disk_scan),
+            // so a cancelled scan is never the current one.
+            DiskScanEvent::Cancelled => {}
             DiskScanEvent::Failed(err) => {
                 self.disk_analyzer.scanning = false;
                 self.disk_analyzer.progress = None;
