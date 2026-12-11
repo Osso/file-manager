@@ -249,7 +249,11 @@ enum BgEvent {
         apps: Vec<DesktopAppEntry>,
     },
     /// The mountpoint, or why unlocking or mounting failed.
-    LuksUnlockFinished(Result<PathBuf, String>),
+    /// `tab_id`: the tab active when the passphrase was given.
+    LuksUnlockFinished {
+        tab_id: Option<Uuid>,
+        result: Result<PathBuf, String>,
+    },
     TrashLoaded {
         generation: u64,
         result: Result<Vec<TrashEntry>, String>,

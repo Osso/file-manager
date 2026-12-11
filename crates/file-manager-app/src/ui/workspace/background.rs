@@ -54,8 +54,8 @@ impl Workspace {
                 });
                 cx.notify();
             }
-            BgEvent::LuksUnlockFinished(result) => {
-                self.apply_luks_unlock_result(result, window, cx)
+            BgEvent::LuksUnlockFinished { tab_id, result } => {
+                self.apply_luks_unlock_result(tab_id, result, window, cx)
             }
             BgEvent::TrashLoaded { generation, result } => {
                 self.apply_trash_loaded(generation, result, cx)
@@ -297,8 +297,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A drive unlocked from tab `tab_id` opens there when that tab is still the active one;
+    /// after a switch to another tab it only shows in Drives.
     fn apply_luks_unlock_result(
         &mut self,
+        tab_id: Option<Uuid>,
         result: Result<PathBuf, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -310,7 +313,9 @@ impl Workspace {
                     ToastKind::Success,
                     cx,
                 );
-                self.navigate_pane(Location::local(path), window, cx);
+                if self.active_tab().map(|t| t.model.id) == tab_id {
+                    self.navigate_pane(Location::local(path), window, cx);
+                }
             }
             Err(err) => {
                 self.show_toast(err, ToastKind::Error, cx);
