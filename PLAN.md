@@ -92,6 +92,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 - [x] File names cut in the middle (Finder style), so the extension stays visible (user request 2026-12-10)
 - [x] Full name in a tooltip on a cut file name, only when it is cut (user-approved 2026-12-10). It shows at the pointer: the gpui tooltip cannot be placed over the text as Finder does
+- [x] QuickLook and the Columns preview draw an .svg/.svgz as a picture, not its XML text (user-approved 2026-12-10); generic font families come from fontconfig
+- [ ] A symlink to a file keeps the link's own size and date in the list (user decision 2026-12-10); its preview and thumbnail must still follow changes to the target
 - [x] A folder that changes all the time refreshes at most once a second, plus once when it stops (user-approved 2026-12-10)
 - [x] A failed Unmount/Eject moves the tabs it moved to Home back to their folders (user-approved 2026-12-10)
 - [x] A tab whose folder is deleted outside the app goes to the nearest parent that exists (user-approved 2026-12-10)

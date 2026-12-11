@@ -1708,6 +1708,7 @@ dependencies = [
  "image",
  "jiff 1.1.1",
  "pi-theme",
+ "resvg",
  "smallvec",
  "tokio",
  "uuid",

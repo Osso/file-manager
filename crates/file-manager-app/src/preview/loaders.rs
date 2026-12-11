@@ -1,7 +1,7 @@
 //! Local and archived preview loading, text and folder summaries.
 
 use super::{
-    images::{MAX_ANIMATED_DIM, render_static_image},
+    images::{MAX_ANIMATED_DIM, decode_svg, render_static_image},
     *,
 };
 
@@ -38,6 +38,12 @@ pub fn load_preview_blocking(
     if is_raster_extension(&ext) {
         return local_image_payload(&path);
     }
+    if is_svg_extension(&ext) {
+        let drawn = std::fs::read(&path)
+            .map_err(|e| format!("Cannot read file: {e}"))
+            .and_then(|bytes| decode_svg(&bytes, path.parent(), RASTER_PREVIEW_MAX_DIM));
+        return image_payload(drawn);
+    }
 
     // 1b. PDF page rendering (multi-page capable in QuickLook).
     if ext == "pdf" {
@@ -63,7 +69,12 @@ pub fn load_preview_blocking(
 /// The decoded raster image at `path` (all frames of an animated GIF/WebP), at most
 /// `RASTER_PREVIEW_MAX_DIM` on a side.
 fn local_image_payload(path: &Path) -> PreviewPayload {
-    match decode_local_image(path, RASTER_PREVIEW_MAX_DIM) {
+    image_payload(decode_local_image(path, RASTER_PREVIEW_MAX_DIM))
+}
+
+/// The preview of a decoded image, or the reason it could not be decoded.
+fn image_payload(decoded: Result<(Arc<RenderImage>, u32, u32, usize), String>) -> PreviewPayload {
+    match decoded {
         Ok((image, orig_width, orig_height, frame_count)) => PreviewPayload::Image {
             image,
             orig_width,
@@ -170,6 +181,12 @@ pub fn load_archive_entry_preview_blocking(
     if is_raster_extension(&ext) {
         return match read_archive_document(&archive_path, &inner_path) {
             Ok(bytes) => decode_archive_image(&bytes, &ext),
+            Err(payload) => payload,
+        };
+    }
+    if is_svg_extension(&ext) {
+        return match read_archive_document(&archive_path, &inner_path) {
+            Ok(bytes) => image_payload(decode_svg(&bytes, None, RASTER_PREVIEW_MAX_DIM)),
             Err(payload) => payload,
         };
     }
@@ -305,6 +322,10 @@ fn code_payload(
         truncated: truncated || text.lines().nth(lines.len()).is_some(),
         lines,
     }
+}
+
+fn is_svg_extension(ext: &str) -> bool {
+    matches!(ext, "svg" | "svgz")
 }
 
 fn is_raster_extension(ext: &str) -> bool {
@@ -469,6 +490,38 @@ fn language_label(ext: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An SVG was shown as its XML text instead of the picture.
+    #[test]
+    fn an_svg_is_drawn_at_preview_size() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
+            <rect width="20" height="20" fill="#ff0000"/></svg>"##;
+        let (image, width, height, frames) = decode_svg(svg, None, RASTER_PREVIEW_MAX_DIM).unwrap();
+        assert_eq!((width, height, frames), (40, 20, 1));
+        let frame = image.as_bytes(0).unwrap();
+        let size = image.size(0);
+        assert_eq!((size.width.0, size.height.0), (1280, 640));
+        let pixel = |x: usize, y: usize| &frame[(y * 1280 + x) * 4..][..4];
+        assert_eq!(pixel(100, 100), [0, 0, 255, 255], "left half: red, as BGRA");
+        assert_eq!(pixel(1000, 100), [0, 0, 0, 0], "right half: empty");
+        assert!(decode_svg(b"<svg", None, RASTER_PREVIEW_MAX_DIM).is_err());
+    }
+
+    /// Text in a generic font family was dropped: fontdb asks for Arial, which few Linux
+    /// systems have.
+    #[test]
+    fn svg_text_in_a_generic_family_is_drawn() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">
+            <text x="0" y="30" font-size="30" font-family="sans-serif">Hi</text></svg>"#;
+        let (image, ..) = decode_svg(svg, None, 100).unwrap();
+        let alpha = image
+            .as_bytes(0)
+            .unwrap()
+            .chunks(4)
+            .filter(|px| px[3] > 0)
+            .count();
+        assert!(alpha > 50, "only {alpha} pixels drawn");
+    }
 
     /// A folder over the counting limit was summarised with exact-looking counts.
     #[test]
