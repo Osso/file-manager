@@ -149,6 +149,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Undo of a Copy trashes whatever is at the copied path now, also a file made there after the copy (transfer hunt #1b)
 - [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
 - [ ] A watched folder deleted and made again within the debounce keeps a dead watcher until F5 (nav hunt #6; inferred, not run)
+- [ ] Single rename can replace a file another program creates between the exists check and rename(2) (rename hunt #6; a race, inferred); needs renameat2(RENAME_NOREPLACE)
+- [ ] F2 during a Columns load does nothing, silently (rename hunt #7a)
+- [ ] Bulk rename: kebab/snake case of a punctuation-only stem (`---.txt`) gives a hidden `.txt`; with no rules a name with leading/trailing spaces still counts as changed (rename hunt #8a/b)
 - [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
 
 ## Waiting for user decisions (asked 2026-12-11)
@@ -158,6 +161,12 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A session keeps 32 tabs per window: tabs past 32 are dropped at the next start and the active one can change (nav hunt #2, run)
 - [ ] Restored tabs start ungrouped: neither the tab's Group By nor `default_group_by` applies (nav hunt #3)
 - [ ] A file path typed in the address bar opens a listing error (nav hunt #5): open the parent with the file selected, or open the file
+- [ ] Script/app failures show only "Launched"; exit status goes to stderr (scripts hunt #2)
+- [ ] A background script gets the folder appended as an argument (`git pull <dir>`) (scripts hunt #3)
+- [ ] .sh/.py scripts ignore their shebang (scripts hunt #4a)
+- [ ] A script's working dir and {dir} depend on which selected item was right-clicked (scripts hunt #5)
+- [ ] Trash view: no PageUp/PageDown, Ctrl+Shift+arrows do not extend, Ctrl+Home/End replace the selection (keys hunt #5)
+- [ ] A transfer conflict prompt discards a half-typed address (keys hunt #4)
 - [ ] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) keeps the default mode and reports Completed; only stderr says so (transfer hunt #8)
 
 ## Blocked
