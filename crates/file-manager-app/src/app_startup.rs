@@ -22,40 +22,21 @@ use file_manager_platform::{
     parse_cli_args, start_single_instance_server, system_prefers_dark_mode,
     try_forward_to_running_instance,
 };
-use futures_channel::mpsc::{UnboundedSender, unbounded};
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui_kit::*;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
 pub(crate) fn run() {
-    let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    let mut standalone = take_standalone_arg(&mut raw_args);
-    let (launch_intent, force_new_window) = parse_launch_args(&raw_args);
-    if matches!(launch_intent, LaunchIntent::FilePicker(_)) {
-        // File Picker mode runs as an isolated dialog process so portal/CLI callers block
-        // until the user selects path(s) or cancels, without touching session state.
-        standalone = true;
-    }
-
+    let (launch_intent, force_new_window, standalone) = read_command_line();
     let initial_config = AppSettings::load_with_diagnostics();
-    let initial_settings = initial_config.settings.clone();
-    // A plain launch while File Manager runs opens another window.
-    let open_new_window_for_default = !standalone
-        && matches!(launch_intent, LaunchIntent::OpenDefault)
-        && is_app_instance_running();
-    let effective_new_window = force_new_window || open_new_window_for_default;
-
-    // Always try forwarding to an already-running File Manager process over its Unix socket
-    // — even for new windows — so it reuses its warm GPU context. Skipped under `--standalone`;
-    // debug (`cargo run`) uses its own dev socket so it never wakes an installed release build.
-    if !standalone
-        && try_forward_to_running_instance(&intent_for(&launch_intent, effective_new_window))
-    {
+    let effective_new_window = force_new_window || opens_another_window(standalone, &launch_intent);
+    if forwarded_to_running_instance(standalone, &launch_intent, effective_new_window) {
         return;
     }
 
-    let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
+    let (app_ev_tx, app_ev_rx) = unbounded::<AppEvent>();
     let ControlFlow::Continue(single_instance_guard) =
         serve_single_instance(standalone, &launch_intent, force_new_window, &app_ev_tx)
     else {
@@ -66,29 +47,15 @@ pub(crate) fn run() {
     let owns_session = single_instance_guard.is_some();
 
     let restore_windows =
-        owns_session && initial_settings.restore_tabs_on_startup && !effective_new_window;
+        owns_session && initial_config.settings.restore_tabs_on_startup && !effective_new_window;
     let system_is_dark = system_prefers_dark_mode();
 
     gpui_kit::application()
         .with_assets(FileManagerAssets)
         .run(move |cx| {
-            gpui_kit::init(cx);
-            theme::register_bundled_fonts(cx);
-            let initial_palette = theme::resolve_palette_with_overrides(
-                &initial_config.settings,
-                &initial_config.effective_colors,
-                initial_config.theme_mode_override,
-                system_is_dark,
-            );
-            theme::apply_theme(initial_palette, &initial_config.settings, cx);
-
+            init_app(&initial_config, system_is_dark, owns_session, cx);
             let (events, watch_errors) = start_app_events(&initial_config, &app_ev_tx);
             install_command_bus(&app_ev_tx, cx);
-
-            register_workspace_key_bindings(cx);
-            if !owns_session {
-                mark_secondary_process(cx);
-            }
 
             open_startup_windows(
                 initial_config,
@@ -99,15 +66,63 @@ pub(crate) fn run() {
                 events.windows.clone(),
                 cx,
             );
-            // Process-wide event loop handling IPC launches, config reloads and multi-window
-            // creation inside this single warm GPUI process.
-            cx.spawn(async move |cx| {
-                while let Some(event) = app_ev_rx.next().await {
-                    cx.update(|cx| events.dispatch(event, cx));
-                }
-            })
-            .detach();
+            spawn_app_event_loop(events, app_ev_rx, cx);
         });
+}
+
+/// The launch the command line asks for, whether `--new-window` was given, and whether this
+/// process runs on its own (`--standalone`, or a File Picker: an isolated dialog process, so
+/// portal/CLI callers block until the user selects path(s) or cancels, without touching
+/// session state).
+fn read_command_line() -> (LaunchIntent, bool, bool) {
+    let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let standalone = take_standalone_arg(&mut raw_args);
+    let (launch_intent, force_new_window) = parse_launch_args(&raw_args);
+    let standalone = standalone || matches!(launch_intent, LaunchIntent::FilePicker(_));
+    (launch_intent, force_new_window, standalone)
+}
+
+/// A plain launch while File Manager runs opens another window.
+fn opens_another_window(standalone: bool, launch_intent: &LaunchIntent) -> bool {
+    !standalone && matches!(launch_intent, LaunchIntent::OpenDefault) && is_app_instance_running()
+}
+
+/// The app-wide setup before any window: GPUI, fonts, the startup theme, the key bindings,
+/// and whether this process owns the session file.
+fn init_app(config: &ConfigLoadResult, system_is_dark: bool, owns_session: bool, cx: &mut App) {
+    gpui_kit::init(cx);
+    theme::register_bundled_fonts(cx);
+    apply_initial_theme(config, system_is_dark, cx);
+    register_workspace_key_bindings(cx);
+    if !owns_session {
+        mark_secondary_process(cx);
+    }
+}
+
+/// The theme of the config read at startup.
+fn apply_initial_theme(config: &ConfigLoadResult, system_is_dark: bool, cx: &mut App) {
+    let initial_palette = theme::resolve_palette_with_overrides(
+        &config.settings,
+        &config.effective_colors,
+        config.theme_mode_override,
+        system_is_dark,
+    );
+    theme::apply_theme(initial_palette, &config.settings, cx);
+}
+
+/// Process-wide event loop handling IPC launches, config reloads and multi-window creation
+/// inside this single warm GPUI process.
+fn spawn_app_event_loop(
+    events: AppEventContext,
+    mut app_ev_rx: UnboundedReceiver<AppEvent>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        while let Some(event) = app_ev_rx.next().await {
+            cx.update(|cx| events.dispatch(event, cx));
+        }
+    })
+    .detach();
 }
 
 /// The launch the command line asks for and whether `--new-window` was given; a bad command
@@ -117,13 +132,26 @@ fn parse_launch_args(raw_args: &[std::ffi::OsString]) -> (LaunchIntent, bool) {
         eprintln!(
             "file-manager: {err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
              file-manager --file-picker|--save-picker [--multiple] [--directory] \
-             [--title T] [--initial-name N] [--output-file F] [PATH]"
+             [--title T] [--initial-name N] [--output-file F] \
+             [--filters FILTERS] [--current-filter FILTER] [PATH]"
         );
         std::process::exit(2);
     })
 }
 
-/// `intent`, to open in a window of its own when `new_window`.
+/// Whether the launch went to an already-running File Manager (never when `standalone`).
+fn forwarded_to_running_instance(
+    standalone: bool,
+    intent: &LaunchIntent,
+    new_window: bool,
+) -> bool {
+    !standalone && try_forward_to_running_instance(&intent_for(intent, new_window))
+}
+
+/// `intent`, to open in a window of its own when `new_window`. A launch always tries forwarding
+/// it to an already-running File Manager process over its Unix socket — even for new windows —
+/// so it reuses its warm GPU context. Skipped under `--standalone`; debug (`cargo run`) uses
+/// its own dev socket so it never wakes an installed release build.
 fn intent_for(intent: &LaunchIntent, new_window: bool) -> LaunchIntent {
     if new_window {
         intent.clone().into_new_window()
@@ -132,21 +160,37 @@ fn intent_for(intent: &LaunchIntent, new_window: bool) -> LaunchIntent {
     }
 }
 
+const WORKSPACE: Option<&str> = Some("FileManagerWorkspace");
+
+/// The app's key bindings. Later bindings win over earlier ones for the same keys, so the
+/// groups bind in this order.
 fn register_workspace_key_bindings(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("ctrl-t", NewTab, Some("FileManagerWorkspace")),
+    cx.bind_keys(tab_and_address_bar_keys());
+    cx.bind_keys(navigation_and_panel_keys());
+    cx.bind_keys(file_and_app_keys());
+    const TAB_KEYS: [&str; 9] = [
+        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
+    ];
+    cx.bind_keys(
+        TAB_KEYS
+            .into_iter()
+            .zip(1..)
+            .map(|(keys, n)| KeyBinding::new(keys, SelectTabNumber(n), WORKSPACE)),
+    );
+}
+
+/// Tabs, the address bar, and Tab in inputs and QuickLook.
+fn tab_and_address_bar_keys() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("ctrl-t", NewTab, WORKSPACE),
         // In a picker with 2+ filters, Ctrl+T cycles the filter instead of opening a tab;
         // the binding is registered after Ctrl+T, so it wins there when it fires.
-        KeyBinding::new("ctrl-t", NextPickerFilter, Some("FileManagerWorkspace")),
-        KeyBinding::new(
-            "ctrl-shift-t",
-            PrevPickerFilter,
-            Some("FileManagerWorkspace"),
-        ),
-        KeyBinding::new("ctrl-w", CloseTab, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-tab", NextTab, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-shift-tab", PrevTab, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-l", FocusAddressBar, Some("FileManagerWorkspace")),
+        KeyBinding::new("ctrl-t", NextPickerFilter, WORKSPACE),
+        KeyBinding::new("ctrl-shift-t", PrevPickerFilter, WORKSPACE),
+        KeyBinding::new("ctrl-w", CloseTab, WORKSPACE),
+        KeyBinding::new("ctrl-tab", NextTab, WORKSPACE),
+        KeyBinding::new("ctrl-shift-tab", PrevTab, WORKSPACE),
+        KeyBinding::new("ctrl-l", FocusAddressBar, WORKSPACE),
         // Registered after the input defaults, so it wins over their Tab (IndentInline).
         KeyBinding::new("tab", CompleteAddress, Some("AddressBar > Input")),
         KeyBinding::new("tab", ToggleSearchScope, Some("GlobalSearch")),
@@ -156,55 +200,47 @@ fn register_workspace_key_bindings(cx: &mut App) {
         KeyBinding::new("shift-tab", NoAction, Some("QuickLook")),
         KeyBinding::new("right", AcceptAddressSuggestion, Some("AddressBar > Input")),
         KeyBinding::new("end", AcceptAddressSuggestion, Some("AddressBar > Input")),
-        KeyBinding::new("alt-d", FocusAddressBar, Some("FileManagerWorkspace")),
-        KeyBinding::new("alt-left", GoBack, Some("FileManagerWorkspace")),
-        KeyBinding::new("alt-right", GoForward, Some("FileManagerWorkspace")),
-        KeyBinding::new("alt-up", GoUp, Some("FileManagerWorkspace")),
-        KeyBinding::new("f5", RefreshPane, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-r", RefreshPane, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-f", OpenFavorites, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-j", FocusTransfers, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-k", OpenGlobalSearch, Some("FileManagerWorkspace")),
-        KeyBinding::new(
-            "ctrl-shift-p",
-            OpenCommandPalette,
-            Some("FileManagerWorkspace"),
-        ),
-        KeyBinding::new("ctrl-shift-r", OpenBulkRename, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-b", ToggleSidebar, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-h", ToggleHiddenFiles, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-a", SelectAllItems, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-c", CopySelected, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-x", CutSelected, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-v", PasteItems, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-z", UndoActionCmd, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-y", RedoActionCmd, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-shift-z", RedoActionCmd, Some("FileManagerWorkspace")),
-        KeyBinding::new(
-            "ctrl-shift-n",
-            CreateNewFolder,
-            Some("FileManagerWorkspace"),
-        ),
-        KeyBinding::new("f2", RenameSelected, Some("FileManagerWorkspace")),
-        KeyBinding::new("alt-enter", OpenWithSelected, Some("FileManagerWorkspace")),
-        KeyBinding::new("delete", DeleteToTrash, Some("FileManagerWorkspace")),
-        KeyBinding::new(
-            "shift-delete",
-            DeletePermanent,
-            Some("FileManagerWorkspace"),
-        ),
-        KeyBinding::new("ctrl-,", OpenSettings, Some("FileManagerWorkspace")),
-        KeyBinding::new("escape", CancelOrDismiss, Some("FileManagerWorkspace")),
-        KeyBinding::new("ctrl-q", Quit, Some("FileManagerWorkspace")),
-    ]);
-    const TAB_KEYS: [&str; 9] = [
-        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
-    ];
-    cx.bind_keys(
-        TAB_KEYS.into_iter().zip(1..).map(|(keys, n)| {
-            KeyBinding::new(keys, SelectTabNumber(n), Some("FileManagerWorkspace"))
-        }),
-    );
+    ]
+}
+
+/// History, refresh, and the panels and modals.
+fn navigation_and_panel_keys() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("alt-d", FocusAddressBar, WORKSPACE),
+        KeyBinding::new("alt-left", GoBack, WORKSPACE),
+        KeyBinding::new("alt-right", GoForward, WORKSPACE),
+        KeyBinding::new("alt-up", GoUp, WORKSPACE),
+        KeyBinding::new("f5", RefreshPane, WORKSPACE),
+        KeyBinding::new("ctrl-r", RefreshPane, WORKSPACE),
+        KeyBinding::new("ctrl-f", OpenFavorites, WORKSPACE),
+        KeyBinding::new("ctrl-j", FocusTransfers, WORKSPACE),
+        KeyBinding::new("ctrl-k", OpenGlobalSearch, WORKSPACE),
+        KeyBinding::new("ctrl-shift-p", OpenCommandPalette, WORKSPACE),
+        KeyBinding::new("ctrl-shift-r", OpenBulkRename, WORKSPACE),
+        KeyBinding::new("ctrl-b", ToggleSidebar, WORKSPACE),
+        KeyBinding::new("ctrl-h", ToggleHiddenFiles, WORKSPACE),
+    ]
+}
+
+/// Selection, clipboard, undo, file operations, settings and quit.
+fn file_and_app_keys() -> Vec<KeyBinding> {
+    vec![
+        KeyBinding::new("ctrl-a", SelectAllItems, WORKSPACE),
+        KeyBinding::new("ctrl-c", CopySelected, WORKSPACE),
+        KeyBinding::new("ctrl-x", CutSelected, WORKSPACE),
+        KeyBinding::new("ctrl-v", PasteItems, WORKSPACE),
+        KeyBinding::new("ctrl-z", UndoActionCmd, WORKSPACE),
+        KeyBinding::new("ctrl-y", RedoActionCmd, WORKSPACE),
+        KeyBinding::new("ctrl-shift-z", RedoActionCmd, WORKSPACE),
+        KeyBinding::new("ctrl-shift-n", CreateNewFolder, WORKSPACE),
+        KeyBinding::new("f2", RenameSelected, WORKSPACE),
+        KeyBinding::new("alt-enter", OpenWithSelected, WORKSPACE),
+        KeyBinding::new("delete", DeleteToTrash, WORKSPACE),
+        KeyBinding::new("shift-delete", DeletePermanent, WORKSPACE),
+        KeyBinding::new("ctrl-,", OpenSettings, WORKSPACE),
+        KeyBinding::new("escape", CancelOrDismiss, WORKSPACE),
+        KeyBinding::new("ctrl-q", Quit, WORKSPACE),
+    ]
 }
 
 /// Serves the single-instance socket, unless `standalone`, so later launches reach this
