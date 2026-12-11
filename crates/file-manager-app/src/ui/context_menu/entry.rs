@@ -90,7 +90,37 @@ fn append_custom_script_rows(
     selected_paths: &[PathBuf],
     is_dir: bool,
 ) {
-    // Matching custom user scripts (`[[scripts]]` in config.toml + `<config_dir>/scripts/`).
+    let matching_scripts = matching_custom_scripts(ws, selected_paths);
+    if matching_scripts.is_empty() {
+        return;
+    }
+    let script_cwd = if is_dir {
+        path_buf.to_path_buf()
+    } else {
+        path_buf
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| path_buf.to_path_buf())
+    };
+    rows.push(MenuRow::Separator);
+    for script in matching_scripts {
+        let label: SharedString = format!("Script: {}", script.name).into();
+        rows.push(MenuRow::item(
+            "ctx-custom-script",
+            label,
+            LucideIcon::Terminal,
+            MenuAction::RunCustomScript(
+                Box::new(script),
+                script_cwd.clone(),
+                selected_paths.to_vec(),
+            ),
+        ));
+    }
+}
+
+/// The custom user scripts (`[[scripts]]` in config.toml + `<config_dir>/scripts/`) that accept
+/// the selection: its files, folders and lowercase extensions.
+fn matching_custom_scripts(ws: &Workspace, selected_paths: &[PathBuf]) -> Vec<CustomScript> {
     let has_files = selected_paths.iter().any(|p| p.is_file());
     let has_folders = selected_paths.iter().any(|p| p.is_dir());
     let selected_exts: Vec<String> = selected_paths
@@ -101,35 +131,10 @@ fn append_custom_script_rows(
                 .map(str::to_ascii_lowercase)
         })
         .collect();
-    let script_cwd = if is_dir {
-        path_buf.to_path_buf()
-    } else {
-        path_buf
-            .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_else(|| path_buf.to_path_buf())
-    };
-    let matching_scripts: Vec<CustomScript> = ws
-        .all_custom_scripts()
+    ws.all_custom_scripts()
         .into_iter()
         .filter(|s| s.matches_selection(false, has_files, has_folders, &selected_exts))
-        .collect();
-    if !matching_scripts.is_empty() {
-        rows.push(MenuRow::Separator);
-        for script in matching_scripts {
-            let label: SharedString = format!("Script: {}", script.name).into();
-            rows.push(MenuRow::item(
-                "ctx-custom-script",
-                label,
-                LucideIcon::Terminal,
-                MenuAction::RunCustomScript(
-                    Box::new(script),
-                    script_cwd.clone(),
-                    selected_paths.to_vec(),
-                ),
-            ));
-        }
-    }
+        .collect()
 }
 
 fn append_delete_rows(rows: &mut Vec<MenuRow>) {
@@ -208,8 +213,17 @@ fn append_local_entry_rows(
             MenuAction::ExtractArchiveHere(path_buf.clone()),
         ));
     }
-
     rows.push(MenuRow::Separator);
+    append_clipboard_rows(rows, &path_buf, is_dir);
+    append_rename_rows(rows, entry, &path_buf, &selected_paths);
+    append_path_rows(rows, &path_buf, &selected_paths, is_dir);
+    append_file_tool_rows(rows, &path_buf, is_dir);
+    append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
+    append_delete_rows(rows);
+}
+
+/// Cut, Copy, and Paste Into Folder for a folder.
+fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is_dir: bool) {
     rows.push(
         MenuRow::item(
             "ctx-cut",
@@ -233,15 +247,24 @@ fn append_local_entry_rows(
             "ctx-paste-into",
             "Paste Into Folder",
             LucideIcon::Clipboard,
-            MenuAction::PasteInto(path_buf.clone()),
+            MenuAction::PasteInto(path_buf.to_path_buf()),
         ));
     }
+}
+
+/// Rename, Bulk Rename, and New Folder with Selection when the selection shares one folder.
+fn append_rename_rows(
+    rows: &mut Vec<MenuRow>,
+    entry: &FileEntry,
+    path_buf: &std::path::Path,
+    selected_paths: &[PathBuf],
+) {
     rows.push(
         MenuRow::item(
             "ctx-rename",
             "Rename",
             LucideIcon::Pencil,
-            MenuAction::RenameEntry(path_buf.clone(), entry.name.clone()),
+            MenuAction::RenameEntry(path_buf.to_path_buf(), entry.name.clone()),
         )
         .shortcut("F2"),
     );
@@ -254,15 +277,24 @@ fn append_local_entry_rows(
         )
         .shortcut("Ctrl+Shift+R"),
     );
-    let count = selected_paths.len();
-    if let Some(parent_dir) = shared_parent(&selected_paths) {
+    if let Some(parent_dir) = shared_parent(selected_paths) {
         rows.push(MenuRow::item(
             "ctx-group-new-folder",
-            label_with_count("New Folder with Selection", count),
+            label_with_count("New Folder with Selection", selected_paths.len()),
             LucideIcon::FolderPlus,
-            MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.clone()),
+            MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.to_vec()),
         ));
     }
+}
+
+/// Compress to ZIP, Copy Path(s), Create Symlink Here, and Create Hardlink Here for a file.
+fn append_path_rows(
+    rows: &mut Vec<MenuRow>,
+    path_buf: &std::path::Path,
+    selected_paths: &[PathBuf],
+    is_dir: bool,
+) {
+    let count = selected_paths.len();
     rows.push(MenuRow::item(
         "ctx-compress-zip",
         "Compress to ZIP",
@@ -277,26 +309,22 @@ fn append_local_entry_rows(
             "Copy Path".into()
         },
         LucideIcon::Link,
-        MenuAction::CopyPaths(selected_paths.clone()),
+        MenuAction::CopyPaths(selected_paths.to_vec()),
     ));
     rows.push(MenuRow::item(
         "ctx-create-symlink",
         "Create Symlink Here",
         LucideIcon::Link,
-        MenuAction::CreateSymlinkHere(path_buf.clone()),
+        MenuAction::CreateSymlinkHere(path_buf.to_path_buf()),
     ));
     if !is_dir {
         rows.push(MenuRow::item(
             "ctx-create-hardlink",
             "Create Hardlink Here",
             LucideIcon::Link,
-            MenuAction::CreateHardlinkHere(path_buf.clone()),
+            MenuAction::CreateHardlinkHere(path_buf.to_path_buf()),
         ));
     }
-
-    append_file_tool_rows(rows, &path_buf, is_dir);
-    append_custom_script_rows(rows, ws, &path_buf, &selected_paths, is_dir);
-    append_delete_rows(rows);
 }
 
 /// The folder holding every path, or `None` when they are in different folders.
