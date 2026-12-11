@@ -79,6 +79,15 @@ fn decode_animation_frames(
     orig_h: u32,
     max_dim: u32,
 ) -> Option<(Arc<RenderImage>, u32, u32, usize)> {
+    // Each frame is decoded at the full canvas size before it is scaled down. A canvas over the
+    // image crate's allocation limit goes to the static decode, which reports it.
+    let canvas_bytes = u64::from(orig_w) * u64::from(orig_h) * 4;
+    if image::Limits::default()
+        .max_alloc
+        .is_some_and(|max| canvas_bytes > max)
+    {
+        return None;
+    }
     let mut decoded_frames: SmallVec<[Frame; 1]> = SmallVec::new();
     for frame_res in frames.take(MAX_ANIMATED_FRAMES) {
         match frame_res {

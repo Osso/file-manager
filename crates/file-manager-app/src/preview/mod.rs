@@ -221,6 +221,25 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// A small GIF whose canvas is 12000×12000: each frame was decoded at 576 MB.
+    #[test]
+    fn an_animation_on_a_huge_canvas_is_refused() {
+        let root = std::env::temp_dir().join(format!("fm_huge_gif_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let frame =
+            b"!\xf9\x04\x00\x0a\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00";
+        let mut gif = b"GIF89a\xe0\x2e\xe0\x2e\x80\x00\x00\xff\xff\xff\x00\x00\x00".to_vec();
+        gif.extend_from_slice(frame);
+        gif.extend_from_slice(frame);
+        gif.push(b';');
+        let path = root.join("huge.gif");
+        std::fs::write(&path, &gif).unwrap();
+
+        let err = decode_local_image(&path, 64).err().unwrap();
+        assert!(err.starts_with("Cannot decode image: "), "{err}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn decodes_multi_frame_gif_with_preserved_animation_frames() {
         let mut encoded = Vec::new();
