@@ -19,6 +19,24 @@ impl Workspace {
         }
     }
 
+    /// Reloads the panes on a drive mounted or unmounted at one of `points`, and watches their
+    /// folders again: the folder there now is another one, and the old watch has ended.
+    pub(super) fn reload_panes_on_mounts(&mut self, points: &[PathBuf], cx: &mut Context<Self>) {
+        let on_mount = |path: &Path| points.iter().any(|point| path.starts_with(point));
+        let to_reload: Vec<(Uuid, PathBuf)> = self
+            .tabs
+            .iter()
+            .filter(|tab| !self.deferred_panes.contains(&tab.model.id))
+            .filter_map(|tab| Some((tab.model.id, watched_dir(&tab.model.pane.location)?)))
+            .filter(|(_, dir)| on_mount(dir))
+            .collect();
+        for (tab_id, dir) in to_reload {
+            self.invalidate_folder_sizes_under(&dir);
+            self.reload_pane_by_id(tab_id, cx);
+            self.rebind_watcher(tab_id, cx);
+        }
+    }
+
     pub(super) fn refresh_visible_panes(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.active_tab() else {
             return;

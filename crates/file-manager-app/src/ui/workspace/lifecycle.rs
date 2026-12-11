@@ -330,15 +330,26 @@ fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWa
             refresh: false,
         });
     };
-    let watcher = match watcher {
-        Ok(watcher) => watcher,
+    let (watcher, mut points) = match watcher.and_then(|w| Ok((w, mount_points()?))) {
+        Ok(opened) => opened,
         Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
     };
     // The timeout only notices a closed window.
     while !tx.is_closed() {
         match watcher.wait(Duration::from_secs(2)) {
             Ok(true) if !send_volumes() => return,
-            Ok(_) => {}
+            Ok(true) => {
+                let now = match mount_points() {
+                    Ok(now) => now,
+                    Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
+                };
+                let changed = points.symmetric_difference(&now).cloned().collect();
+                points = now;
+                if tx.unbounded_send(BgEvent::MountsChanged(changed)).is_err() {
+                    return;
+                }
+            }
+            Ok(false) => {}
             Err(err) => return stopped(err.to_string()),
         }
     }
