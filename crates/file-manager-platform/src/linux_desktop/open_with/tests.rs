@@ -273,6 +273,13 @@ fn exec_field_codes_encode_uris_and_unescape_percent() {
         file_uri(Path::new("/home/a b/é~x.png")),
         "file:///home/a%20b/%C3%A9~x.png"
     );
+    // The escape set of g_file_get_uri (GLib 2.86, Gio.File.new_for_path(...).get_uri()).
+    assert_eq!(
+        file_uri(Path::new(
+            "/t/Report (1) a'b:c,d!e+f=g@h&i$j*k;l#m?n%o[p].pdf"
+        )),
+        "file:///t/Report%20(1)%20a'b:c,d!e+f=g@h&i$j*k%3Bl%23m%3Fn%25o%5Bp%5D.pdf"
+    );
 }
 
 /// An app for another desktop (`OnlyShowIn=KDE;` under niri) was offered in Open With.

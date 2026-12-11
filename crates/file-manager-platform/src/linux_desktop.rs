@@ -103,8 +103,10 @@ pub fn list_gtk_bookmarks() -> (Vec<(String, PathBuf)>, Option<String>) {
     (results, (!errors.is_empty()).then(|| errors.join("\n")))
 }
 
-/// The `file://` URI of `path` with every byte outside `A-Za-z0-9-._~/` percent-encoded: the
-/// form apps expect for `%u` and the one freedesktop thumbnail names are hashed from.
+/// The `file://` URI of `path` as GLib's `g_file_get_uri` writes it: every byte outside
+/// `A-Za-z0-9`, `/` and ``-._~!$&'()*+,:=@`` percent-encoded. Apps expect it for `%u`, and
+/// freedesktop thumbnail names are the MD5 of exactly this text, so another escape set misses
+/// the thumbnails GNOME and XFCE write.
 pub(crate) fn file_uri(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     const ESCAPE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
@@ -112,7 +114,19 @@ pub(crate) fn file_uri(path: &Path) -> String {
         .remove(b'.')
         .remove(b'_')
         .remove(b'~')
-        .remove(b'/');
+        .remove(b'/')
+        .remove(b'!')
+        .remove(b'$')
+        .remove(b'&')
+        .remove(b'\'')
+        .remove(b'(')
+        .remove(b')')
+        .remove(b'*')
+        .remove(b'+')
+        .remove(b',')
+        .remove(b':')
+        .remove(b'=')
+        .remove(b'@');
     let encoded = percent_encoding::percent_encode(path.as_os_str().as_bytes(), ESCAPE);
     format!("file://{encoded}")
 }
