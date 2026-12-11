@@ -35,11 +35,11 @@ impl Workspace {
             let (result, still_mounted) = tokio::task::spawn_blocking(job)
                 .await
                 .unwrap_or_else(|e| (Err(format!("{failed}: {e}")), true));
-            let _ = tx.unbounded_send(BgEvent::UnmountFinished {
+            let _ = tx.unbounded_send(BgEvent::Drive(DriveEvent::UnmountFinished {
                 mount_point,
                 moved: if still_mounted { moved } else { Vec::new() },
                 result,
-            });
+            }));
         });
     }
 

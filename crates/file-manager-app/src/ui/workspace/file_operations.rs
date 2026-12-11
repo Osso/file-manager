@@ -277,7 +277,10 @@ impl Workspace {
                 tokio::task::spawn_blocking(move || unlock_and_mount_luks(&device, &value))
                     .await
                     .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::LuksUnlockFinished { tab_id, result });
+            let _ = tx.unbounded_send(BgEvent::Drive(DriveEvent::LuksUnlockFinished {
+                tab_id,
+                result,
+            }));
         });
         self.focus_handle.focus(window, cx);
     }
@@ -341,7 +344,8 @@ impl Workspace {
             .name("file-manager-trash-list".to_string())
             .spawn(move || {
                 let result = list_trash_items();
-                let _ = tx.unbounded_send(BgEvent::TrashLoaded { generation, result });
+                let _ =
+                    tx.unbounded_send(BgEvent::Trash(TrashEvent::Loaded { generation, result }));
             })
             .expect("failed to spawn file-manager-trash-list thread");
         cx.notify();
@@ -357,7 +361,7 @@ impl Workspace {
         std::thread::Builder::new()
             .name(format!("file-manager-trash-{thread}"))
             .spawn(move || {
-                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result: job() });
+                let _ = tx.unbounded_send(BgEvent::Trash(TrashEvent::ActionDone { result: job() }));
             })
             .expect("failed to spawn a Trash thread");
     }
@@ -416,11 +420,12 @@ impl Workspace {
                 let result = empty_trash(|progress| {
                     if last_sent.elapsed() >= std::time::Duration::from_millis(50) {
                         last_sent = std::time::Instant::now();
-                        let _ = tx.unbounded_send(BgEvent::TrashEmptyProgress(progress));
+                        let _ =
+                            tx.unbounded_send(BgEvent::Trash(TrashEvent::EmptyProgress(progress)));
                     }
                 })
                 .map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
-                let _ = tx.unbounded_send(BgEvent::TrashActionDone { result });
+                let _ = tx.unbounded_send(BgEvent::Trash(TrashEvent::ActionDone { result }));
             })
             .expect("failed to spawn file-manager-trash-empty thread");
         cx.notify();

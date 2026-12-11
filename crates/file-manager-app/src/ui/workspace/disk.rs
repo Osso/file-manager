@@ -68,7 +68,7 @@ impl Workspace {
         let volumes = self.volumes.clone();
         let tx = self.bg_tx.clone();
         spawn_disk_scan(target, volumes, cancel, move |event| {
-            let _ = tx.unbounded_send(BgEvent::DiskScan { generation, event });
+            let _ = tx.unbounded_send(BgEvent::Disk(DiskEvent::Scan { generation, event }));
         });
         cx.notify();
     }
@@ -104,7 +104,7 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("Folder picker failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::DiskPickedFolder { generation, res });
+            let _ = tx.unbounded_send(BgEvent::Disk(DiskEvent::PickedFolder { generation, res }));
         });
         cx.notify();
     }
@@ -461,12 +461,12 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("Delete worker panicked: {e}")));
-            let _ = tx.unbounded_send(BgEvent::DiskTrashFinished {
+            let _ = tx.unbounded_send(BgEvent::Disk(DiskEvent::TrashFinished {
                 path,
                 name,
                 permanent,
                 result,
-            });
+            }));
         });
     }
 }

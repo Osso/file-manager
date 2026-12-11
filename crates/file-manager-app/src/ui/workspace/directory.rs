@@ -107,12 +107,12 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("Directory task panicked: {e}")));
-            let _ = tx.unbounded_send(BgEvent::DirectoryLoaded {
+            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::DirectoryLoaded {
                 tab_id,
                 generation,
                 sort,
                 result,
-            });
+            }));
         });
         cx.notify();
     }
@@ -153,11 +153,11 @@ impl Workspace {
                     }
                 };
             if !sizes.is_empty() {
-                let _ = tx.unbounded_send(BgEvent::FolderSizesReady {
+                let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::FolderSizesReady {
                     tab_id,
                     generation,
                     sizes,
-                });
+                }));
             }
         });
     }
@@ -234,10 +234,10 @@ impl Workspace {
             return;
         }
         match DirectoryWatcher::start(dir, move |ev| {
-            let _ = tx.unbounded_send(BgEvent::DirectoryChanged {
+            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::DirectoryChanged {
                 tab_id,
                 directory: ev.directory,
-            });
+            }));
         }) {
             Ok(watcher) => ui.watcher = Some(watcher),
             Err(err) => self.show_toast(

@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod dispatch;
+
 impl Workspace {
     pub(super) fn handle_bg_event(
         &mut self,
@@ -10,27 +12,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match event {
-            BgEvent::ColumnLoaded {
-                tab_id,
-                pane_id,
-                column,
-                generation,
-                content,
-            } => {
-                self.apply_column_result(tab_id, pane_id, column, generation, content, cx);
-            }
-            BgEvent::ColumnFolderChanged { tab_id, column } => {
-                self.reload_column(tab_id, column);
-            }
-            BgEvent::DirectoryLoaded {
-                tab_id,
-                generation,
-                sort,
-                result,
-            } => self.apply_directory_loaded(tab_id, generation, sort, result, window, cx),
-            BgEvent::DirectoryChanged { tab_id, directory } => {
-                self.reload_changed_directory(tab_id, directory, window, cx)
-            }
+            BgEvent::Listing(event) => self.handle_listing_event(event, window, cx),
+            BgEvent::Drive(event) => self.handle_drive_event(event, window, cx),
+            BgEvent::Trash(event) => self.handle_trash_event(event, cx),
+            BgEvent::Media(event) => self.handle_media_event(event, window, cx),
+            BgEvent::Disk(event) => self.handle_disk_event(event, cx),
             BgEvent::StartupFastDataReady {
                 known_folders,
                 gtk_bookmarks,
@@ -41,15 +27,6 @@ impl Workspace {
                 self.discovered_scripts = discovered_scripts;
                 cx.notify();
             }
-            BgEvent::UnmountFinished {
-                mount_point,
-                moved,
-                result,
-            } => self.apply_unmount_result(&mount_point, moved, result, window, cx),
-            BgEvent::MountsChanged(points) => self.reload_panes_on_mounts(&points, cx),
-            BgEvent::VolumesListed(volumes, locked_luks) => {
-                self.apply_volumes_listed(volumes, locked_luks, cx)
-            }
             BgEvent::OpenWithAppsLoaded { path, apps } => {
                 self.active_modal = Some(ActiveModal::OpenWithPicker {
                     path,
@@ -59,59 +36,13 @@ impl Workspace {
                 });
                 cx.notify();
             }
-            BgEvent::LuksUnlockFinished { tab_id, result } => {
-                self.apply_luks_unlock_result(tab_id, result, window, cx)
-            }
-            BgEvent::TrashLoaded { generation, result } => {
-                self.apply_trash_loaded(generation, result, cx)
-            }
-            BgEvent::TrashEmptyProgress(progress) => {
-                self.trash_emptying = Some(progress);
-                cx.notify();
-            }
-            BgEvent::TrashActionDone { result } => {
-                self.trash_emptying = None;
-                self.show_result_toast(result, ToastKind::Info, cx);
-                self.refresh_trash_items(cx);
-            }
-            BgEvent::ThumbnailReady {
-                generation,
-                key,
-                image,
-            } => self.apply_thumbnail(generation, key, image, window, cx),
-            BgEvent::SystemIconReady {
-                generation,
-                key,
-                image,
-            } => self.apply_system_icon(generation, key, image, window, cx),
-            BgEvent::PreviewReady {
-                generation,
-                location,
-                payload,
-            } => self.apply_preview_result(generation, location, payload, window, cx),
-            BgEvent::PdfPageReady {
-                generation,
-                location,
-                page_index,
-                result,
-            } => self.apply_pdf_page_result(generation, location, page_index, result, cx),
-            BgEvent::VideoNotify { generation, notify } => {
-                self.apply_video_notification(generation, notify, window, cx)
-            }
             BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract,
             } => self.apply_archive_result(result, retry_extract, window, cx),
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
             BgEvent::ShellOpFinished { result, refresh } => {
-                if refresh {
-                    self.refresh_pane(cx);
-                }
-                match result {
-                    Ok(Some(msg)) => self.show_toast(msg, ToastKind::Success, cx),
-                    Ok(None) => {}
-                    Err(err) => self.show_toast(err, ToastKind::Error, cx),
-                }
+                self.finish_shell_op(result, refresh, cx)
             }
             BgEvent::TrashFinished { undo, result } => {
                 if let Some(undo) = undo {
@@ -120,30 +51,10 @@ impl Workspace {
                 self.refresh_pane(cx);
                 self.show_result_toast(result, ToastKind::Success, cx);
             }
-            BgEvent::FolderSizesReady {
-                tab_id,
-                generation,
-                sizes,
-            } => self.apply_folder_sizes(tab_id, generation, sizes, cx),
             BgEvent::GlobalSearchReady {
                 generation,
                 outcome,
             } => self.apply_global_search_result(generation, outcome, cx),
-            BgEvent::DiskScan { generation, event } => {
-                self.apply_disk_scan_event(generation, event, cx)
-            }
-            BgEvent::DiskPickedFolder { generation, res } => match res {
-                Ok(Some(_)) if generation != self.disk_analyzer.scan_generation => {}
-                Ok(Some(folder)) => self.start_disk_scan(DiskScanTarget::Folder(folder), cx),
-                Ok(None) => {}
-                Err(err) => self.show_toast(err, ToastKind::Error, cx),
-            },
-            BgEvent::DiskTrashFinished {
-                path,
-                name,
-                permanent,
-                result,
-            } => self.apply_disk_trash_result((path, name), permanent, result, cx),
         }
     }
 

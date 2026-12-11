@@ -61,11 +61,11 @@ impl Workspace {
             .unwrap_or_else(|_| PreviewPayload::Unsupported {
                 reason: "Preview worker failed.".to_string(),
             });
-            let _ = tx.unbounded_send(BgEvent::PreviewReady {
+            let _ = tx.unbounded_send(BgEvent::Media(MediaEvent::PreviewReady {
                 generation,
                 location,
                 payload,
-            });
+            }));
         });
         cx.notify();
     }
@@ -146,7 +146,10 @@ impl Workspace {
         };
         let tx = self.bg_tx.clone();
         match spawn_video_player(path.clone(), options, move |notify| {
-            let _ = tx.unbounded_send(BgEvent::VideoNotify { generation, notify });
+            let _ = tx.unbounded_send(BgEvent::Media(MediaEvent::VideoNotify {
+                generation,
+                notify,
+            }));
         }) {
             Ok(handle) => {
                 self.video_playback = Some(VideoPlaybackState {
@@ -380,12 +383,12 @@ impl Workspace {
             })
             .await
             .unwrap_or_else(|e| Err(format!("PDF render task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::PdfPageReady {
+            let _ = tx.unbounded_send(BgEvent::Media(MediaEvent::PdfPageReady {
                 generation,
                 location,
                 page_index: target_page,
                 result,
-            });
+            }));
         });
     }
 

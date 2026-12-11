@@ -324,8 +324,11 @@ fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWa
     let send_volumes = || {
         let volumes = list_volumes();
         let locked_luks = list_locked_luks_volumes();
-        tx.unbounded_send(BgEvent::VolumesListed(volumes, locked_luks))
-            .is_ok()
+        tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed(
+            volumes,
+            locked_luks,
+        )))
+        .is_ok()
     };
     if !send_volumes() {
         return;
@@ -351,7 +354,10 @@ fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWa
                 };
                 let changed = points.symmetric_difference(&now).cloned().collect();
                 points = now;
-                if tx.unbounded_send(BgEvent::MountsChanged(changed)).is_err() {
+                if tx
+                    .unbounded_send(BgEvent::Drive(DriveEvent::MountsChanged(changed)))
+                    .is_err()
+                {
                     return;
                 }
             }

@@ -29,11 +29,11 @@ impl Workspace {
             self.shell_worker
                 .request_thumbnail(path_owned, size_px, icon_fallback, move |raw| {
                     let image = raw.and_then(raw_bgra_to_render_image);
-                    let _ = tx.unbounded_send(BgEvent::ThumbnailReady {
+                    let _ = tx.unbounded_send(BgEvent::Media(MediaEvent::ThumbnailReady {
                         generation,
                         key,
                         image,
-                    });
+                    }));
                 });
         }
         None
@@ -57,11 +57,11 @@ impl Workspace {
             self.shell_worker
                 .request_system_icon(req, size_px, move |raw| {
                     let image = raw.and_then(raw_bgra_to_render_image);
-                    let _ = tx.unbounded_send(BgEvent::SystemIconReady {
+                    let _ = tx.unbounded_send(BgEvent::Media(MediaEvent::SystemIconReady {
                         generation,
                         key,
                         image,
-                    });
+                    }));
                 });
         }
         None

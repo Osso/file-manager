@@ -3,6 +3,8 @@
 mod address_bar;
 mod archives;
 mod background;
+mod bg_event;
+use bg_event::{BgEvent, DiskEvent, DriveEvent, ListingEvent, MediaEvent, TrashEvent};
 mod bulk_rename;
 mod command_palette;
 mod context_actions;
@@ -223,134 +225,6 @@ pub struct AppCommandBus {
 }
 
 impl Global for AppCommandBus {}
-
-/// Background events sent from worker tasks onto the GPUI UI thread.
-enum BgEvent {
-    ColumnLoaded {
-        tab_id: Uuid,
-        pane_id: Uuid,
-        column: columns::ColumnSide,
-        generation: u64,
-        content: columns::ColumnContent,
-    },
-    /// The folder a side column lists changed on disk.
-    ColumnFolderChanged {
-        tab_id: Uuid,
-        column: columns::ColumnSide,
-    },
-    StartupFastDataReady {
-        known_folders: Vec<KnownFolder>,
-        gtk_bookmarks: (Vec<(String, PathBuf)>, Option<String>),
-        discovered_scripts: Vec<CustomScript>,
-    },
-    /// How the unmount of `mount_point` ended; `moved`: the panes it sent Home, to send back
-    /// because the drive is still mounted.
-    UnmountFinished {
-        mount_point: PathBuf,
-        moved: Vec<Uuid>,
-        result: Result<String, String>,
-    },
-    /// Drives mounted or unmounted at these mount points.
-    MountsChanged(Vec<PathBuf>),
-    /// Mounted drives and locked LUKS drives: at startup, then at each mount table change.
-    VolumesListed(
-        Result<Vec<VolumeInfo>, String>,
-        Result<Vec<LockedLuksVolume>, String>,
-    ),
-    OpenWithAppsLoaded {
-        path: PathBuf,
-        apps: Vec<DesktopAppEntry>,
-    },
-    /// The mountpoint, or why unlocking or mounting failed.
-    /// `tab_id`: the tab active when the passphrase was given.
-    LuksUnlockFinished {
-        tab_id: Option<Uuid>,
-        result: Result<PathBuf, String>,
-    },
-    TrashLoaded {
-        generation: u64,
-        result: Result<Vec<TrashEntry>, String>,
-    },
-    /// Empty Trash progress, at most every 50 ms.
-    TrashEmptyProgress(EmptyTrashProgress),
-    TrashActionDone {
-        result: Result<String, String>,
-    },
-    DirectoryLoaded {
-        tab_id: Uuid,
-        generation: u64,
-        sort: SortSpec,
-        /// The entries and, for a search, what it left out ([`PaneModel::listing_note`]).
-        result: Result<(Vec<FileEntry>, Option<String>), String>,
-    },
-    DirectoryChanged {
-        tab_id: Uuid,
-        directory: PathBuf,
-    },
-    ThumbnailReady {
-        generation: u64,
-        key: ThumbnailKey,
-        image: Option<Arc<RenderImage>>,
-    },
-    SystemIconReady {
-        generation: u64,
-        key: SystemIconKey,
-        image: Option<Arc<RenderImage>>,
-    },
-    PreviewReady {
-        generation: u64,
-        location: Location,
-        payload: PreviewPayload,
-    },
-    PdfPageReady {
-        generation: u64,
-        location: Location,
-        page_index: u32,
-        result: Result<PreviewPayload, String>,
-    },
-    VideoNotify {
-        generation: u64,
-        notify: VideoNotify,
-    },
-    ArchiveOpFinished {
-        result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
-    },
-    Transfer(TransferEvent),
-    ShellOpFinished {
-        result: Result<Option<String>, String>,
-        refresh: bool,
-    },
-    FolderSizesReady {
-        tab_id: Uuid,
-        generation: u64,
-        sizes: Vec<(PathBuf, FolderSize)>,
-    },
-    GlobalSearchReady {
-        generation: u64,
-        outcome: Result<SearchOutcome, String>,
-    },
-    DiskScan {
-        generation: u64,
-        event: DiskScanEvent,
-    },
-    /// Delete finished: the undo for what moved to the Trash, and the message to show.
-    TrashFinished {
-        undo: Option<UndoAction>,
-        result: Result<String, String>,
-    },
-    DiskPickedFolder {
-        /// The scan generation when the picker opened.
-        generation: u64,
-        res: Result<Option<PathBuf>, String>,
-    },
-    DiskTrashFinished {
-        path: PathBuf,
-        name: String,
-        permanent: bool,
-        result: Result<(), String>,
-    },
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToastKind {

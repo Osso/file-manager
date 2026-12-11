@@ -213,7 +213,10 @@ impl Workspace {
         }
         let tx = self.bg_tx.clone();
         let watcher = DirectoryWatcher::start(path, move |_| {
-            let _ = tx.unbounded_send(BgEvent::ColumnFolderChanged { tab_id, column });
+            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::ColumnFolderChanged {
+                tab_id,
+                column,
+            }));
         });
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
             return;
@@ -255,13 +258,13 @@ impl Workspace {
             let content = result.unwrap_or_else(|error| {
                 ColumnContent::Listing(Err(format!("Column worker failed: {error}")))
             });
-            let _ = tx.unbounded_send(BgEvent::ColumnLoaded {
+            let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::ColumnLoaded {
                 tab_id,
                 pane_id,
                 column,
                 generation,
                 content,
-            });
+            }));
         });
     }
 

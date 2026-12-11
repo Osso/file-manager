@@ -1,0 +1,156 @@
+//! Background events sent from worker tasks onto the GPUI UI thread, grouped by area.
+
+use super::*;
+
+/// Background events sent from worker tasks onto the GPUI UI thread.
+pub(super) enum BgEvent {
+    Listing(ListingEvent),
+    Drive(DriveEvent),
+    Trash(TrashEvent),
+    Media(MediaEvent),
+    Disk(DiskEvent),
+    StartupFastDataReady {
+        known_folders: Vec<KnownFolder>,
+        gtk_bookmarks: (Vec<(String, PathBuf)>, Option<String>),
+        discovered_scripts: Vec<CustomScript>,
+    },
+    OpenWithAppsLoaded {
+        path: PathBuf,
+        apps: Vec<DesktopAppEntry>,
+    },
+    ArchiveOpFinished {
+        result: Result<(String, PathBuf), String>,
+        retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
+    },
+    Transfer(TransferEvent),
+    ShellOpFinished {
+        result: Result<Option<String>, String>,
+        refresh: bool,
+    },
+    GlobalSearchReady {
+        generation: u64,
+        outcome: Result<SearchOutcome, String>,
+    },
+    /// Delete finished: the undo for what moved to the Trash, and the message to show.
+    TrashFinished {
+        undo: Option<UndoAction>,
+        result: Result<String, String>,
+    },
+}
+
+/// Folder listings: the pane, the side columns and folder sizes.
+pub(super) enum ListingEvent {
+    ColumnLoaded {
+        tab_id: Uuid,
+        pane_id: Uuid,
+        column: columns::ColumnSide,
+        generation: u64,
+        content: columns::ColumnContent,
+    },
+    /// The folder a side column lists changed on disk.
+    ColumnFolderChanged {
+        tab_id: Uuid,
+        column: columns::ColumnSide,
+    },
+    DirectoryLoaded {
+        tab_id: Uuid,
+        generation: u64,
+        sort: SortSpec,
+        /// The entries and, for a search, what it left out ([`PaneModel::listing_note`]).
+        result: Result<(Vec<FileEntry>, Option<String>), String>,
+    },
+    DirectoryChanged {
+        tab_id: Uuid,
+        directory: PathBuf,
+    },
+    FolderSizesReady {
+        tab_id: Uuid,
+        generation: u64,
+        sizes: Vec<(PathBuf, FolderSize)>,
+    },
+}
+
+/// Drives: mounts, unmounts, the drive list and LUKS unlocking.
+pub(super) enum DriveEvent {
+    /// How the unmount of `mount_point` ended; `moved`: the panes it sent Home, to send back
+    /// because the drive is still mounted.
+    UnmountFinished {
+        mount_point: PathBuf,
+        moved: Vec<Uuid>,
+        result: Result<String, String>,
+    },
+    /// Drives mounted or unmounted at these mount points.
+    MountsChanged(Vec<PathBuf>),
+    /// Mounted drives and locked LUKS drives: at startup, then at each mount table change.
+    VolumesListed(
+        Result<Vec<VolumeInfo>, String>,
+        Result<Vec<LockedLuksVolume>, String>,
+    ),
+    /// The mountpoint, or why unlocking or mounting failed.
+    /// `tab_id`: the tab active when the passphrase was given.
+    LuksUnlockFinished {
+        tab_id: Option<Uuid>,
+        result: Result<PathBuf, String>,
+    },
+}
+
+/// The Trash view: its listing and Empty Trash.
+pub(super) enum TrashEvent {
+    Loaded {
+        generation: u64,
+        result: Result<Vec<TrashEntry>, String>,
+    },
+    /// Empty Trash progress, at most every 50 ms.
+    EmptyProgress(EmptyTrashProgress),
+    ActionDone {
+        result: Result<String, String>,
+    },
+}
+
+/// Thumbnails, themed icons and the QuickLook preview, PDF pages and video.
+pub(super) enum MediaEvent {
+    ThumbnailReady {
+        generation: u64,
+        key: ThumbnailKey,
+        image: Option<Arc<RenderImage>>,
+    },
+    SystemIconReady {
+        generation: u64,
+        key: SystemIconKey,
+        image: Option<Arc<RenderImage>>,
+    },
+    PreviewReady {
+        generation: u64,
+        location: Location,
+        payload: PreviewPayload,
+    },
+    PdfPageReady {
+        generation: u64,
+        location: Location,
+        page_index: u32,
+        result: Result<PreviewPayload, String>,
+    },
+    VideoNotify {
+        generation: u64,
+        notify: VideoNotify,
+    },
+}
+
+/// The disk analyzer.
+pub(super) enum DiskEvent {
+    Scan {
+        generation: u64,
+        event: DiskScanEvent,
+    },
+    PickedFolder {
+        /// The scan generation when the picker opened.
+        generation: u64,
+        res: Result<Option<PathBuf>, String>,
+    },
+    TrashFinished {
+        path: PathBuf,
+        name: String,
+        permanent: bool,
+        result: Result<(), String>,
+    },
+}
