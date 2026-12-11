@@ -602,6 +602,7 @@ fn quit_asks_only_while_a_transfer_has_not_finished() {
                 bytes_total: 0,
                 speed_bytes_per_sec: 0.0,
                 current_item: String::new(),
+                permissions_not_kept: Vec::new(),
             },
             control: StdArc::new(TransferControl::new()),
             sources: Vec::new(),

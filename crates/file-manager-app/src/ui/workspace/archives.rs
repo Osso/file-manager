@@ -148,6 +148,7 @@ impl Workspace {
                 bytes_total: 0,
                 speed_bytes_per_sec: 0.0,
                 current_item: dest_dir_name(dest_dir),
+                permissions_not_kept: Vec::new(),
             },
             control: Arc::new(TransferControl::new()),
             sources: vec![archive_path.to_path_buf()],

@@ -589,10 +589,9 @@ impl Workspace {
         let target_dir = snapshot.target_dir.clone();
         let status = snapshot.status.clone();
         let kind = snapshot.kind;
-        let auto_dismiss = matches!(
-            status,
-            TransferStatus::Completed | TransferStatus::Cancelled
-        );
+        let auto_dismiss = matches!(status, TransferStatus::Cancelled)
+            || (status == TransferStatus::Completed && snapshot.permissions_not_kept.is_empty());
+        let permissions_note = snapshot.permissions_not_kept_summary();
         let mut job_sources: Vec<PathBuf> = Vec::new();
         if let Some(job) = self
             .transfers
@@ -614,7 +613,7 @@ impl Workspace {
         for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
             self.refresh_panes_showing(dir, cx);
         }
-        self.toast_transfer_outcome(status, left_out, cx);
+        self.toast_transfer_outcome(status, left_out, &permissions_note, cx);
         if auto_dismiss {
             self.dismiss_transfer_later(job_id, window, cx);
         }
@@ -627,9 +626,14 @@ impl Workspace {
         &mut self,
         status: TransferStatus,
         left_out: &LeftOut,
+        permissions_note: &Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let left_out_note = left_out_messages(left_out).join(". ");
+        let mut notes = left_out_messages(left_out);
+        if let Some(note) = permissions_note {
+            notes.push(note.clone());
+        }
+        let left_out_note = notes.join(". ");
         if let TransferStatus::Failed(err) = status {
             let message = if left_out_note.is_empty() {
                 err

@@ -95,6 +95,9 @@ pub struct TransferSnapshot {
     pub bytes_total: u64,
     pub speed_bytes_per_sec: f64,
     pub current_item: String,
+    /// Copies whose permission bits the drive refused (vfat, exfat, some FUSE): the files are
+    /// there with the drive's default mode. The finished row warns about them.
+    pub permissions_not_kept: Vec<PathBuf>,
 }
 
 impl TransferSnapshot {
@@ -108,6 +111,24 @@ impl TransferSnapshot {
         } else {
             0.0
         }
+    }
+
+    /// The warning a finished row shows about permission bits the drive refused, if any: how
+    /// many items and one example name. `None` while the job runs (the row shows progress).
+    pub fn permissions_not_kept_summary(&self) -> Option<String> {
+        if !self.status.is_terminal() || self.permissions_not_kept.is_empty() {
+            return None;
+        }
+        let first = &self.permissions_not_kept[0];
+        let example = first
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| first.display().to_string());
+        let count = self.permissions_not_kept.len();
+        let noun = if count == 1 { "item" } else { "items" };
+        Some(format!(
+            "Permissions could not be kept for {count} {noun}: \"{example}\""
+        ))
     }
 }
 
@@ -190,6 +211,7 @@ pub fn spawn_transfer_job(
         bytes_total: 0,
         speed_bytes_per_sec: 0.0,
         current_item: String::new(),
+        permissions_not_kept: Vec::new(),
     };
     let queued = initial.clone();
     std::thread::Builder::new()
@@ -233,6 +255,8 @@ struct WorkerState {
     left_out: LeftOut,
     /// Destination files overwrites replaced (now in the Trash), for the undo entry.
     replaced: Vec<ReplacedItem>,
+    /// Copies whose permission bits the drive refused, for the finished row's warning.
+    permissions_not_kept: Vec<PathBuf>,
 }
 
 impl WorkerState {
@@ -262,6 +286,7 @@ impl WorkerState {
             sticky_conflict: None,
             left_out: LeftOut::default(),
             replaced: Vec::new(),
+            permissions_not_kept: Vec::new(),
         }
     }
 
@@ -314,6 +339,7 @@ impl WorkerState {
             bytes_total: self.bytes_total,
             speed_bytes_per_sec: self.ema_speed,
             current_item: self.current_item.clone(),
+            permissions_not_kept: self.permissions_not_kept.clone(),
         }
     }
 
@@ -389,6 +415,7 @@ impl WorkerState {
     }
 }
 
+#[derive(Debug)]
 enum WorkerStop {
     Cancelled,
     Failed(String),
