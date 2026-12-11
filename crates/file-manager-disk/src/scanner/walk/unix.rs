@@ -16,7 +16,8 @@ fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
 }
 
 pub(super) struct WalkContext<'a, F> {
-    pub(super) stay_on_dev: Option<u64>,
+    /// Mount points of other filesystems, left out of a volume scan; empty in a folder scan.
+    pub(super) other_mounts: HashSet<PathBuf>,
     pub(super) cancel: &'a Arc<AtomicBool>,
     pub(super) counters: &'a Arc<WalkCounters>,
     pub(super) started: Instant,
@@ -65,7 +66,7 @@ where
         }
     };
 
-    let (mut files, subdirs, incomplete) = collect_directory_entries(entries, context);
+    let (mut files, subdirs, incomplete) = collect_directory_entries(entries, dir.0, context);
     if incomplete {
         context.counters.denied.fetch_add(1, Ordering::Relaxed);
     }
@@ -125,6 +126,7 @@ fn file_node<F>(
 /// be read (an entry or its metadata failed for another reason than being removed meanwhile).
 fn collect_directory_entries<F>(
     entries: std::fs::ReadDir,
+    dir_dev: u64,
     context: &WalkContext<'_, F>,
 ) -> (Vec<TempNode>, Vec<PendingDirectory>, bool) {
     let mut files = Vec::new();
@@ -141,7 +143,7 @@ fn collect_directory_entries<F>(
         };
         let name = entry.file_name();
         let child_path = entry.path();
-        let meta = match read_scannable_metadata(&child_path, context) {
+        let meta = match read_scannable_metadata(&child_path, dir_dev, context) {
             Ok(Some(meta)) => meta,
             Ok(None) => continue,
             Err(_) => {
@@ -174,10 +176,12 @@ fn collect_directory_entries<F>(
     (files, subdirs, incomplete)
 }
 
-/// The metadata of an entry the scan counts; `None` for one it leaves out (pseudo folders,
-/// another filesystem, an entry removed since the listing).
+/// The metadata of an entry, in a folder on device `dir_dev`, that the scan counts; `None`
+/// for one it leaves out (pseudo folders, another filesystem, an entry removed since the
+/// listing).
 fn read_scannable_metadata<F>(
     path: &Path,
+    dir_dev: u64,
     context: &WalkContext<'_, F>,
 ) -> std::io::Result<Option<std::fs::Metadata>> {
     use std::os::unix::fs::MetadataExt;
@@ -189,9 +193,8 @@ fn read_scannable_metadata<F>(
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
     };
-    if let Some(root_dev) = context.stay_on_dev
-        && metadata.dev() != root_dev
-    {
+    // Only a change of device can be a mount point, so most entries skip the lookup.
+    if metadata.dev() != dir_dev && context.other_mounts.contains(path) {
         return Ok(None);
     }
     Ok(Some(metadata))

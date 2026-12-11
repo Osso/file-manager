@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::{DiskScanEvent, DiskScanProgress, folder_display_name, scan_io_pool};
 use crate::tree::{DiskTree, NodeFlags, NodeId, modified_secs};
 
+mod mounts;
 mod unix;
 use unix::{WalkContext, walk_dir_recursive};
 
@@ -142,17 +143,14 @@ where
         use std::os::unix::fs::MetadataExt;
         (root_meta.dev(), root_meta.ino())
     };
+    let other_mounts = if one_filesystem {
+        mounts::read_other_filesystem_mounts(root_path)?
+    } else {
+        Default::default()
+    };
     let (root_children, root_incomplete) = scan_io_pool().install(|| {
-        let stay_on_dev = {
-            use std::os::unix::fs::MetadataExt;
-            if one_filesystem {
-                std::fs::symlink_metadata(root_path).ok().map(|m| m.dev())
-            } else {
-                None
-            }
-        };
         let context = WalkContext {
-            stay_on_dev,
+            other_mounts,
             cancel,
             counters: &counters,
             started,

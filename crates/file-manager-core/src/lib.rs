@@ -3,6 +3,7 @@
 pub mod config_toml;
 pub mod entry;
 pub mod location;
+pub mod mount_table;
 pub mod path_complete;
 pub mod session;
 pub mod settings;
