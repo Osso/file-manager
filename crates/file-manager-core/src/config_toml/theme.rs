@@ -68,14 +68,23 @@ mod opt_hex_color {
                 parse_hex_color(v).map(Some).map_err(E::custom)
             }
             fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
-                Ok(Some((v as u32) & 0x00ff_ffff))
+                rgb_from_integer(i128::from(v)).map(Some).map_err(E::custom)
             }
             fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
-                Ok(Some((v as u32) & 0x00ff_ffff))
+                rgb_from_integer(i128::from(v)).map(Some).map_err(E::custom)
             }
         }
         d.deserialize_any(HexVisitor)
     }
+}
+
+/// An integer color (`0x1e1e2e` in TOML) as RGB: 0 to 0xffffff; anything else is rejected,
+/// as an invalid hex string is, instead of being cut to 24 bits.
+fn rgb_from_integer(value: i128) -> Result<u32, String> {
+    u32::try_from(value)
+        .ok()
+        .filter(|rgb| *rgb <= 0x00ff_ffff)
+        .ok_or_else(|| format!("color {value} is not between 0 and 0xffffff"))
 }
 
 /// Optional hex color overrides for every surface, border, text, accent, status, media,
@@ -401,6 +410,23 @@ mod tests {
 
         let (_, ignored) = parse_theme_file("mode = \"light\"\nbg_base = \"#101010\"\n").unwrap();
         assert!(ignored.is_empty(), "{ignored:?}");
+    }
+
+    /// An integer color must fit in RGB: -1 or 0x12345678 is an error naming the value, not
+    /// white or a color cut to 24 bits.
+    #[test]
+    fn an_integer_color_out_of_rgb_range_is_rejected() {
+        let (theme, _) = parse_theme_file("bg_base = 0x1e1e2e\nborder = 0\n").unwrap();
+        let colors = theme.resolved_colors();
+        assert_eq!(colors.bg_base, Some(0x1e1e2e));
+        assert_eq!(colors.border, Some(0));
+        let err = parse_theme_file("bg_base = -1\n").unwrap_err();
+        assert!(
+            err.contains("color -1 is not between 0 and 0xffffff"),
+            "{err}"
+        );
+        let err = parse_theme_file("bg_base = 0x12345678\n").unwrap_err();
+        assert!(err.contains("color 305419896 is not between"), "{err}");
     }
 
     #[test]
