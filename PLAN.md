@@ -115,6 +115,14 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Quit or last-window close while transfers run: ask "Cancel them and quit / Keep running"; cancelling removes the .part files (user-approved 2026-12-11, paste hunt #4)
 - [ ] Finished paste/drop selects the new items in the target folder when shown and the selection was not moved since (user-approved 2026-12-11, paste hunt #7)
 - [ ] Icon themes: follow index.theme directories and draw SVG icons (user-approved 2026-12-11, thumbnail hunt #7)
+- [ ] Folder sizes stop at mount points (by the mount list, so btrfs subvolumes still count), like du -x (user-approved 2026-12-11)
+- [ ] Drive usage bars / free space refresh after transfers end (user-approved 2026-12-11)
+- [ ] Trash keys match the file list: PageUp/PageDown, Ctrl+Shift+↑/↓ extend, Ctrl+Home/End move only the cursor (user-approved 2026-12-11)
+- [ ] A conflict prompt raised while typing in the address bar keeps the typed address; it is back when the prompt is answered (user-approved 2026-12-11)
+- [ ] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11)
+- [ ] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)
+- [ ] Watch ~/.config/file-manager/scripts/ and update the script list live (user-approved 2026-12-11)
+- config.toml deleted while running: every window resets to defaults and a starter file is written (user decision 2026-12-11: keep)
 - Transfers into one folder at once: the later file replaces the earlier, as cp/mv do (user decision 2026-12-11, confirms 2026-12-10 "keep as is"; paste hunt #3)
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
