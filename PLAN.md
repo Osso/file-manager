@@ -10,7 +10,8 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 1 (2026-12-11, 4c55ce6 25c7d3c 0a0ce16): NESTING `local_breadcrumbs` (core/location.rs); LENGTH `ui/modals/appearance.rs` (7) and `ui/bulk_rename.rs` (6)
 - [x] Slice 2 (2026-12-11, a1adb18 68d9414 7faec61): LENGTH `ui/pane.rs`, `ui/sidebar.rs`, `ui/workspace/render.rs` (6 each)
 - [x] Slice 3 (2026-12-11, 5f0e936 1bf00ac 2ac2c58): LENGTH `ui/global_search.rs`, `ui/transfers.rs`, `ui/views/details.rs` (5 each)
-- [ ] Slice 4+: remaining LENGTH (~83 in ~60 files), about 15 per slice, largest files first
+- [x] Slice 4 (2026-12-11, 1530a27): LENGTH `ui/disk_analyzer/{actions,mod,tree,treemap}.rs` (13)
+- [ ] Slice 5+: remaining LENGTH (~67), about 15 per slice, largest files first
 - [ ] COMPLEXITY dispatch matches `execute_action` (44), `execute_palette_command` (39), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
 - Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
 
