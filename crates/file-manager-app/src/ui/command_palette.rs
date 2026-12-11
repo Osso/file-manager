@@ -310,15 +310,15 @@ fn execute_disk_command(
 ) {
     match cmd {
         DiskCommand::AnalyzeChosenFolder => {
-            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
+            ws.open_disk_analyzer(None, window, cx);
             ws.pick_disk_analyzer_folder(cx);
         }
         DiskCommand::Open => {
-            ws.open_disk_analyzer(None, ws.settings.show_tabs, window, cx);
+            ws.open_disk_analyzer(None, window, cx);
         }
         DiskCommand::AnalyzeActiveFolder => ws.open_disk_analyzer_for_active_folder(window, cx),
         DiskCommand::AnalyzeTarget(target) => {
-            ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
+            ws.open_disk_analyzer(Some(target), window, cx);
         }
         DiskCommand::Sort(column) => ws.set_disk_sort_column(column, cx),
         DiskCommand::ToggleTreemap => ws.toggle_disk_treemap(cx),

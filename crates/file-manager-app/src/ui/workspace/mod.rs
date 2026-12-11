@@ -28,6 +28,7 @@ mod search;
 mod selection;
 mod session;
 mod settings;
+mod tabs;
 mod thumbnails;
 #[cfg(test)]
 #[path = "tests.rs"]

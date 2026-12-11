@@ -22,7 +22,7 @@ pub(super) fn execute_action(
         MenuAction::PermanentDeleteSelected => ws.prompt_permanent_delete(cx),
         MenuAction::RefreshPane => ws.refresh_pane(cx),
         MenuAction::AnalyzeDiskTarget(target) => {
-            ws.open_disk_analyzer(Some(target), ws.settings.show_tabs, window, cx);
+            ws.open_disk_analyzer(Some(target), window, cx);
         }
         MenuAction::Clipboard(action) => execute_clipboard_action(ws, action, cx),
         MenuAction::Item(action) => execute_item_action(ws, action, window, cx),

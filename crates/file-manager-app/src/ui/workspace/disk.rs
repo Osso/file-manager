@@ -3,24 +3,21 @@
 use super::*;
 
 impl Workspace {
-    /// Opens the built-in Disk Space Analyzer view and optionally starts scanning `target`.
+    /// Shows the Disk Space Analyzer in its own tab (the one open, or a new one) and optionally
+    /// starts scanning `target`.
     pub fn open_disk_analyzer(
         &mut self,
         target: Option<DiskScanTarget>,
-        open_in_new_tab: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(existing_idx) = self
+        match self
             .tabs
             .iter()
             .position(|t| t.model.pane.location == Location::DiskAnalyzer)
         {
-            self.select_tab(existing_idx, window, cx);
-        } else if open_in_new_tab && self.settings.show_tabs {
-            self.open_new_tab(Location::DiskAnalyzer, window, cx);
-        } else {
-            self.navigate_pane(Location::DiskAnalyzer, window, cx);
+            Some(existing_idx) => self.select_tab(existing_idx, window, cx),
+            None => self.open_new_tab(Location::DiskAnalyzer, window, cx),
         }
 
         if let Some(scan_target) = target {
@@ -42,7 +39,7 @@ impl Workspace {
             Some(vol) => DiskScanTarget::Volume(vol.clone()),
             None => DiskScanTarget::Folder(path),
         };
-        self.open_disk_analyzer(Some(target), self.settings.show_tabs, window, cx);
+        self.open_disk_analyzer(Some(target), window, cx);
     }
 
     /// Starts (or restarts) a background disk space analysis for `target`.
