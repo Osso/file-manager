@@ -201,27 +201,34 @@ impl Workspace {
                 .initial_name
                 .clone()
                 .unwrap_or_else(|| "untitled".to_string());
-            let input = cx.new(|cx| {
-                let mut st = InputState::new(window, cx).placeholder("File name...");
-                st.set_value(initial_name, window, cx);
-                st
-            });
-            picker._subs.push(cx.subscribe_in(
-                &input,
-                window,
-                |this, _, ev: &InputEvent, window, cx| {
-                    if matches!(ev, InputEvent::PressEnter { .. }) {
-                        this.confirm_file_picker(cx);
-                        // The replace question takes the keys: the name cannot change under it.
-                        if matches!(this.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
-                            this.focus_handle.focus(window, cx);
-                        }
-                    }
-                },
-            ));
+            let (input, sub) = Self::build_save_name_input(initial_name, window, cx);
+            picker._subs.push(sub);
             picker.save_input = Some(input);
         }
         (picker, start_dir)
+    }
+
+    /// The save picker's name field, holding `initial_name`; Enter saves.
+    fn build_save_name_input(
+        initial_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let input = cx.new(|cx| {
+            let mut st = InputState::new(window, cx).placeholder("File name...");
+            st.set_value(initial_name, window, cx);
+            st
+        });
+        let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                this.confirm_file_picker(cx);
+                // The replace question takes the keys: the name cannot change under it.
+                if matches!(this.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
+                    this.focus_handle.focus(window, cx);
+                }
+            }
+        });
+        (input, sub)
     }
 
     /// A save picker starts in its name field with the name selected, so typing replaces it.
