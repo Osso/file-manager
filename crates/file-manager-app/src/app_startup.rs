@@ -139,7 +139,10 @@ fn parse_launch_args(raw_args: &[std::ffi::OsString]) -> (LaunchIntent, bool) {
     })
 }
 
-/// Whether the launch went to an already-running File Manager (never when `standalone`).
+/// Whether the launch went to an already-running File Manager over its Unix socket. A launch
+/// always tries this — even for new windows — so it reuses that process's warm GPU context.
+/// Never when `standalone`; debug (`cargo run`) uses its own dev socket so it never wakes an
+/// installed release build.
 fn forwarded_to_running_instance(
     standalone: bool,
     intent: &LaunchIntent,
@@ -148,10 +151,7 @@ fn forwarded_to_running_instance(
     !standalone && try_forward_to_running_instance(&intent_for(intent, new_window))
 }
 
-/// `intent`, to open in a window of its own when `new_window`. A launch always tries forwarding
-/// it to an already-running File Manager process over its Unix socket — even for new windows —
-/// so it reuses its warm GPU context. Skipped under `--standalone`; debug (`cargo run`) uses
-/// its own dev socket so it never wakes an installed release build.
+/// `intent`, to open in a window of its own when `new_window`.
 fn intent_for(intent: &LaunchIntent, new_window: bool) -> LaunchIntent {
     if new_window {
         intent.clone().into_new_window()
