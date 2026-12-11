@@ -336,3 +336,37 @@ fn sevenz_special_entries_come_from_the_unix_mode() {
         assert_eq!(kind_for(file), EntryKind::File, "{file:?}");
     }
 }
+
+/// A FIFO named like an archive is refused at once by listing, preview reads and
+/// extraction: opening it to read would wait for a writer forever.
+#[test]
+fn a_fifo_named_like_an_archive_is_refused_not_waited_on() {
+    let root = std::env::temp_dir().join(format!("file_manager_fifo_zip_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let fifo = root.join("x.zip");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (path, dest) = (fifo.clone(), root.join("out"));
+    std::thread::spawn(move || {
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let results = [
+            list_archive_dir(&path, "").map(drop),
+            read_archive_entry_bytes(&path, "a.txt", 16).map(drop),
+            extract_archive_entries(&path, &[], &dest, &mut |_| Ok(None), &cancel).map(drop),
+        ];
+        tx.send(results).unwrap();
+    });
+    let results = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("reading the FIFO as an archive must not block");
+    for result in results {
+        let err = result.unwrap_err();
+        assert!(err.contains("not a regular file"), "{err}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}

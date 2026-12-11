@@ -181,6 +181,19 @@ pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
     }
 }
 
+/// The format of the archive file at `path`, to read it. Only a regular file (a link to
+/// one too) is read: opening a FIFO named `x.zip` would wait for a writer forever.
+pub(crate) fn archive_file_format(path: &Path) -> Result<ArchiveFormat, String> {
+    let format = detect_archive_format(path)
+        .ok_or_else(|| format!("Unsupported archive format: {}", path.display()))?;
+    let meta =
+        std::fs::metadata(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file.", path.display()));
+    }
+    Ok(format)
+}
+
 /// Returns `true` when `path` is a browsable archive (`.zip`, `.7z`, `.tar`, `.tar.gz`, `.tgz`).
 pub fn is_supported_archive(path: &Path) -> bool {
     detect_archive_format(path).is_some()
@@ -300,8 +313,7 @@ pub fn read_archive_entry_bytes(
     inner_path: &str,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
-    let format = detect_archive_format(archive_path)
-        .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
+    let format = archive_file_format(archive_path)?;
     let target = normalize_archive_inner(inner_path);
     if target.is_empty() {
         return Err("Archive path refers to a directory.".to_string());
@@ -396,8 +408,7 @@ fn index_archive(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
 
 /// Every entry of the archive, read from the file.
 fn index_archive_format(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
-    let format = detect_archive_format(archive_path)
-        .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
+    let format = archive_file_format(archive_path)?;
     match format {
         ArchiveFormat::Zip => index_zip(archive_path),
         ArchiveFormat::Tar => index_tar_stream(

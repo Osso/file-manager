@@ -41,8 +41,7 @@ pub fn extract_archive_entries(
     resolve: &mut ResolveClash<'_>,
     cancel: &Arc<AtomicBool>,
 ) -> Result<ExtractSummary, String> {
-    let format = detect_archive_format(archive_path)
-        .ok_or_else(|| format!("Unsupported archive format: {}", archive_path.display()))?;
+    let format = archive_file_format(archive_path)?;
     std::fs::create_dir_all(dest_dir)
         .map_err(|e| format!("Failed creating destination folder: {e}"))?;
 
