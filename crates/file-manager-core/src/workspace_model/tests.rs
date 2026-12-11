@@ -293,6 +293,18 @@ fn selection_set_handles_single_toggle_range_and_arrows() {
     assert_eq!(sel.cursor, Some(0));
 }
 
+/// Leaving a folder deleted outside the app is not kept in the history: Back goes to the
+/// folder before it, not to the deleted one.
+#[test]
+fn leaving_a_deleted_folder_does_not_add_it_to_back() {
+    let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+    pane.navigate_to(Location::local("/data/x/y"));
+    assert!(pane.leave_deleted_folder(Location::local("/data/x")));
+    assert_eq!(pane.location, Location::local("/data/x"));
+    assert_eq!(pane.go_back(), Some(Location::local("/data")));
+    assert!(!pane.can_go_back());
+}
+
 #[test]
 fn pane_history_works() {
     let mut tab = TabModel::new(Location::Trash, ViewMode::Details, false);

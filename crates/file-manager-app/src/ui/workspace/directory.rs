@@ -207,7 +207,8 @@ impl Workspace {
             && let Some(parent) = nearest_folder_left(path)
         {
             let parent = Location::local(parent);
-            let go_up = |pane: &mut PaneModel| pane.navigate_to(parent.clone()).then_some(parent);
+            let go_up =
+                |pane: &mut PaneModel| pane.leave_deleted_folder(parent.clone()).then_some(parent);
             self.step_pane(tab_id, go_up, window, cx);
             self.save_session(Some(window), cx);
         } else if *location == Location::Trash {
