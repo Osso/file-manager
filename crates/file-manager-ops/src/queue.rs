@@ -25,6 +25,9 @@ use moving::move_entry;
 pub enum TransferKind {
     Copy,
     Move,
+    /// An archive extraction shown in the drawer. Pause does not apply (there is no
+    /// progress callback to hold it at); Cancel works.
+    Extract,
 }
 
 impl TransferKind {
@@ -32,6 +35,7 @@ impl TransferKind {
         match self {
             Self::Copy => "Copying",
             Self::Move => "Moving",
+            Self::Extract => "Extracting",
         }
     }
 
@@ -39,6 +43,7 @@ impl TransferKind {
         match self {
             Self::Copy => "copy",
             Self::Move => "move",
+            Self::Extract => "extract",
         }
     }
 
@@ -46,7 +51,15 @@ impl TransferKind {
         match self {
             Self::Copy => "copied",
             Self::Move => "moved",
+            // Extraction never runs as a worker job, so a failure note never names it;
+            // the drawer title is the only place this variant is spelled out.
+            Self::Extract => "extracted",
         }
+    }
+
+    /// Whether the drawer offers Pause for this kind (extraction cannot pause).
+    pub fn pausable(self) -> bool {
+        !matches!(self, Self::Extract)
     }
 }
 
@@ -492,6 +505,9 @@ fn transfer_source(
     match kind {
         TransferKind::Move => move_entry(state, src, &final_dest, done),
         TransferKind::Copy => copy_entry(state, src, &final_dest, done),
+        TransferKind::Extract => Err(WorkerStop::Failed(
+            "Extraction runs outside the transfer worker.".to_string(),
+        )),
     }
 }
 
@@ -504,6 +520,7 @@ fn undo_for_transfer(kind: TransferKind, done: Vec<(PathBuf, PathBuf)>) -> Optio
             created: done.into_iter().map(|(_, dest)| dest).collect(),
         },
         TransferKind::Move => UndoAction::Move { pairs: done },
+        TransferKind::Extract => return None,
     })
 }
 

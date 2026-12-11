@@ -96,6 +96,7 @@ impl Workspace {
             stale_gpu_images: Vec::new(),
             _window_bounds_sub: window_bounds_sub,
             transfers: Vec::new(),
+            extraction_cancels: HashMap::new(),
             transfer_cursor: None,
             conflict_queue: VecDeque::new(),
             conflict_apply_to_all: false,

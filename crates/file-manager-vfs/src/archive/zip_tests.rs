@@ -117,7 +117,7 @@ fn compressing_stores_symlinks_as_links_inside_folders_and_at_the_top() {
     assert_eq!(compress_to_zip(&sources, &zip).unwrap().stored, 5);
 
     let out = root.join("out");
-    extract_archive_entries(&zip, &[], &out, &mut no_clash).unwrap();
+    extract_archive_entries(&zip, &[], &out, &mut no_clash, &no_cancel()).unwrap();
     let link = |rel: &str| std::fs::read_link(out.join(rel)).unwrap();
     assert_eq!(link("docs/latest.txt"), PathBuf::from("notes.txt"));
     assert_eq!(link("docs/dangling"), PathBuf::from("/nowhere/at/all"));
@@ -200,6 +200,7 @@ fn compresses_browses_reads_and_extracts_zip_archive() {
         &["src_data/nested".to_string()],
         &extract_dir,
         &mut no_clash,
+        &no_cancel(),
     )
     .unwrap();
     assert_eq!(extracted.written, 1);
