@@ -157,6 +157,12 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Two pinned folders with the same name give two identical "Go to <name>" palette rows (settings hunt)
 - [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
 - [ ] The `FilesSystem` theme reads the OS light/dark mode only on load and save, not live (settings hunt)
+- [ ] Trashing to a per-mount Trash writes an absolute `Path=` (the spec wants it relative to the top dir), so a drive mounted elsewhere restores to the old path (trash hunt #4); written by the `trash` crate
+- [ ] After a Trash refresh fails, the stale list is hidden but Restore All / Empty Trash stay (trash hunt #8)
+- [ ] A Trash reload keeps the cursor row number, not the item, and resets the Shift anchor (trash hunt #5; the row rule is documented)
+- [ ] A Trash restore that races Empty Trash on the same item can partly restore it
+- [ ] Terminal=true apps always get `<terminal> -e argv...`; terminals that want `--` or one string may fail (open-with hunt #3; inferred)
+- [ ] Open With ignores `TryExec`, localized `Name[xx]`, DBusActivatable-only entries and `applications/` subfolders (open-with hunt #6/#7)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
@@ -177,6 +183,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [ ] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
 - [ ] The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)
+- [ ] Trash: Delete / row Delete / Empty Trash have no confirmation, and the next row is selected after a delete (trash hunt #1)
+- [ ] Trash rows ignore mouse clicks (trash hunt #7)
+- [ ] Open With hides NoDisplay=true apps that handle the type (open-with hunt #5)
+- [ ] Open With / editor / terminal launches that exit non-zero report nothing but stderr (open-with hunt #2; same decision as scripts #2)
 
 ## Blocked
 
