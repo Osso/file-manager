@@ -104,6 +104,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 ## Deferred (low value)
 
+- [ ] A failed thumbnail lookup is cached until the file changes, so a thumbnail another program makes later is not picked up (preview hunt #5); this app only reads the freedesktop cache
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
 
