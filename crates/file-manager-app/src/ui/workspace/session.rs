@@ -160,9 +160,16 @@ pub(super) fn forget_all_window_sessions(cx: &mut App) {
     }
 }
 
-/// This process does not own `session.json`: it neither restores nor writes it.
+/// This process does not own `session.json`: it neither reads nor writes it.
 pub(crate) fn mark_secondary_process(cx: &mut App) {
     cx.default_global::<OpenWindowSessions>().secondary = true;
+}
+
+/// Whether this process may read `session.json`: loading a damaged one renames it aside, which
+/// only its owner may do.
+pub(crate) fn owns_session_file(cx: &App) -> bool {
+    cx.try_global::<OpenWindowSessions>()
+        .is_none_or(|open| !open.secondary)
 }
 
 /// Startup is about to open `count` saved windows.

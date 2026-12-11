@@ -1,6 +1,8 @@
 //! Workspace window creation, restoration and background visibility.
 
-use crate::ui::workspace::{begin_window_restore, end_window_restore, forget_window_session};
+use crate::ui::workspace::{
+    begin_window_restore, end_window_restore, forget_window_session, owns_session_file,
+};
 use crate::{theme, ui::workspace::Workspace};
 use file_manager_core::{
     AppSession, ConfigLoadResult, DisplayArea, SavedWindow, WindowGeometry, resolve_window_restore,
@@ -55,6 +57,9 @@ pub(crate) fn latest_window_geometry(
         }
     }
     drop(list);
+    if !owns_session_file(cx) {
+        return None;
+    }
     // A load error was shown when the app started; this only picks a window size.
     match AppSession::load() {
         Ok(session) => session.and_then(|s| s.windows.last().and_then(|w| w.window)),
@@ -211,7 +216,11 @@ pub(crate) fn open_startup_windows(
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
-    let saved = load_saved_windows(&mut startup_errors);
+    let saved = if owns_session_file(cx) {
+        load_saved_windows(&mut startup_errors)
+    } else {
+        Vec::new()
+    };
     let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
     let saved_geometry = saved.first().and_then(|w| w.window);
     if restore {
