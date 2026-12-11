@@ -2,20 +2,29 @@
 
 use super::*;
 
-/// Runs one isolated-Trash overwrite scenario in a child process whose `XDG_DATA_HOME` is
-/// a scratch folder, so the test Trash is not the user's (as in `undo::tests`).
+/// Runs one isolated-Trash overwrite scenario (`test` is the test function's name) in a child
+/// process whose `XDG_DATA_HOME` is a scratch folder, so the test Trash is not the user's (as
+/// in `undo::tests`).
 fn run_isolated_trash(test: &str, root: &Path, scenario: impl FnOnce(&Path) -> bool) -> bool {
     let root = std::env::var_os("FM_OVERWRITE_TRASH_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.to_path_buf());
     if std::env::var_os("FM_OVERWRITE_TRASH_ROOT").is_none() {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", test, "--nocapture"])
+        // The libtest name: this module's path without the crate name.
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("{module}::{test}"), "--nocapture"])
             .env("FM_OVERWRITE_TRASH_ROOT", &root)
             .env("XDG_DATA_HOME", root.join("data"))
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success(), "isolated-Trash child for {test} failed");
+        let log = String::from_utf8_lossy(&out.stdout);
+        // A wrong test name runs nothing and still exits 0.
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         return true;
     }
     scenario(&root)
@@ -58,7 +67,7 @@ fn trash_scenario_root(name: &str) -> PathBuf {
 fn an_overwriting_copy_trashes_the_old_file_and_undo_restores_it() {
     let root = trash_scenario_root("copy");
     let ok = run_isolated_trash(
-        "queue::tests::an_overwriting_copy_trashes_the_old_file_and_undo_restores_it",
+        "an_overwriting_copy_trashes_the_old_file_and_undo_restores_it",
         &root,
         |root| {
             let (src, dst) = (root.join("src"), root.join("dst"));
@@ -120,7 +129,7 @@ fn an_overwriting_copy_trashes_the_old_file_and_undo_restores_it() {
 fn an_overwriting_move_trashes_the_old_file_and_undo_restores_it() {
     let root = trash_scenario_root("move");
     let ok = run_isolated_trash(
-        "queue::tests::an_overwriting_move_trashes_the_old_file_and_undo_restores_it",
+        "an_overwriting_move_trashes_the_old_file_and_undo_restores_it",
         &root,
         |root| {
             let (src, dst) = (root.join("src"), root.join("dst"));
@@ -180,7 +189,7 @@ fn an_overwriting_move_trashes_the_old_file_and_undo_restores_it() {
 fn an_overwritten_file_in_a_merged_folder_is_restored_by_undo() {
     let root = trash_scenario_root("merged");
     let ok = run_isolated_trash(
-        "queue::tests::an_overwritten_file_in_a_merged_folder_is_restored_by_undo",
+        "an_overwritten_file_in_a_merged_folder_is_restored_by_undo",
         &root,
         |root| {
             let (src, dst) = (root.join("src"), root.join("dst"));
@@ -234,7 +243,7 @@ fn an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it() {
     use std::os::unix::fs::PermissionsExt as _;
     let root = trash_scenario_root("blocked");
     let ok = run_isolated_trash(
-        "queue::tests::an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it",
+        "an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it",
         &root,
         |root| {
             // dst1 holds only the clashing old a.txt and is locked, so trashing it (and
@@ -302,7 +311,7 @@ fn an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it() {
 fn an_undo_that_cannot_restore_the_replaced_file_names_the_item() {
     let root = trash_scenario_root("unrestorable");
     let ok = run_isolated_trash(
-        "queue::tests::an_undo_that_cannot_restore_the_replaced_file_names_the_item",
+        "an_undo_that_cannot_restore_the_replaced_file_names_the_item",
         &root,
         |root| {
             let (src, dst) = (root.join("src"), root.join("dst"));
@@ -334,6 +343,80 @@ fn an_undo_that_cannot_restore_the_replaced_file_names_the_item() {
             assert!(err.contains("was removed from the undo list"), "{err}");
             assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
             let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
+/// Copy with Overwrite onto links: each link is replaced (the link goes to the Trash), not
+/// the file it points to; a dangling link is replaced too.
+#[test]
+fn copying_onto_a_link_asks_and_replaces_the_link_not_its_target() {
+    use std::os::unix::fs::symlink;
+    let root = trash_scenario_root("link");
+    let ok = run_isolated_trash(
+        "copying_onto_a_link_asks_and_replaces_the_link_not_its_target",
+        &root,
+        |root| {
+            let (src, dst, outside) = (root.join("src"), root.join("dst"), root.join("outside"));
+            for dir in [&src, &dst, &outside] {
+                fs::create_dir_all(dir).unwrap();
+            }
+            fs::write(src.join("dangling.txt"), b"one").unwrap();
+            fs::write(src.join("live.txt"), b"two").unwrap();
+            fs::write(outside.join("live-target.txt"), b"keep me").unwrap();
+            symlink(outside.join("nothing.txt"), dst.join("dangling.txt")).unwrap();
+            symlink(outside.join("live-target.txt"), dst.join("live.txt")).unwrap();
+
+            let (tx, mut rx) = unbounded();
+            spawn_transfer_job(
+                TransferKind::Copy,
+                vec![src.join("dangling.txt"), src.join("live.txt")],
+                dst.clone(),
+                tx,
+            );
+            let mut prompts = 0;
+            let mut status = None;
+            while let Ok(Some(ev)) = wait_event(&mut rx) {
+                match ev {
+                    TransferEvent::Conflict(mut prompt) => {
+                        prompts += 1;
+                        prompt.respond(ConflictDecision {
+                            resolution: ConflictResolution::Overwrite,
+                            apply_to_all: false,
+                        });
+                    }
+                    TransferEvent::Finished { snapshot, .. } => {
+                        status = Some(snapshot.status);
+                        break;
+                    }
+                    TransferEvent::Progress(_) => {}
+                }
+            }
+            let is_link = |p: PathBuf| fs::symlink_metadata(p).unwrap().file_type().is_symlink();
+            let result = (
+                prompts,
+                status,
+                is_link(dst.join("dangling.txt")),
+                is_link(dst.join("live.txt")),
+                fs::read(dst.join("live.txt")).unwrap(),
+                fs::read(outside.join("live-target.txt")).unwrap(),
+                outside.join("nothing.txt").exists(),
+            );
+            let _ = fs::remove_dir_all(root);
+            assert_eq!(
+                result,
+                (
+                    2,
+                    Some(TransferStatus::Completed),
+                    false,
+                    false,
+                    b"two".to_vec(),
+                    b"keep me".to_vec(),
+                    false
+                )
+            );
             true
         },
     );

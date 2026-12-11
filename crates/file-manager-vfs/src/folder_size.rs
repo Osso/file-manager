@@ -382,7 +382,7 @@ mod tests {
             );
             return;
         }
-        let status = std::process::Command::new("unshare")
+        let out = std::process::Command::new("unshare")
             .args(["-rm"])
             .env("FM_FSIZE_MOUNT_CHILD", "1")
             .arg(std::env::current_exe().unwrap())
@@ -391,8 +391,14 @@ mod tests {
                 "folder_size::tests::a_real_mount_inside_the_folder_is_not_counted",
                 "--nocapture",
             ])
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success(), "unshare child: {status}");
+        let log = String::from_utf8_lossy(&out.stdout);
+        // A wrong test name runs nothing and still exits 0.
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

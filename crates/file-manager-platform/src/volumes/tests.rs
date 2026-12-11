@@ -46,7 +46,7 @@ fn the_mount_watcher_wakes_on_a_mount() {
         assert!(woke);
         return;
     }
-    let status = std::process::Command::new("unshare")
+    let out = std::process::Command::new("unshare")
         .arg("-rm")
         .arg(std::env::current_exe().unwrap())
         .args([
@@ -54,9 +54,15 @@ fn the_mount_watcher_wakes_on_a_mount() {
             "volumes::tests::the_mount_watcher_wakes_on_a_mount",
         ])
         .env("FM_MOUNT_WATCH_CHILD", "1")
-        .status()
+        .output()
         .unwrap();
-    assert!(status.success());
+    let log = String::from_utf8_lossy(&out.stdout);
+    // A wrong test name runs nothing and still exits 0.
+    assert!(
+        out.status.success() && log.contains("test result: ok. 1 passed"),
+        "{log}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 use super::*;

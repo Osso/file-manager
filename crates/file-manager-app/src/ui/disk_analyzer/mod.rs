@@ -480,7 +480,7 @@ mod tests {
         std::fs::create_dir_all(&target).unwrap();
         assert!(is_deletable_disk_path(&target), "a plain folder");
         let exe = std::env::current_exe().unwrap();
-        let status = std::process::Command::new("unshare")
+        let out = std::process::Command::new("unshare")
             .args([
                 "-rm",
                 "sh",
@@ -493,9 +493,15 @@ mod tests {
             .arg(&exe)
             .arg(name)
             .env("FM_BIND_MOUNT_TARGET", &target)
-            .status()
+            .output()
             .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(status.success());
+        let log = String::from_utf8_lossy(&out.stdout);
+        // A wrong test name runs nothing and still exits 0.
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

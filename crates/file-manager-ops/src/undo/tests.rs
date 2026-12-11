@@ -6,7 +6,7 @@ use super::*;
 fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     let Some(root) = std::env::var_os("FM_TRASH_UNDO_ROOT").map(PathBuf::from) else {
         let root = scratch_dir("trash-undo");
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "undo::tests::undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again",
@@ -14,10 +14,16 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
             ])
             .env("FM_TRASH_UNDO_ROOT", &root)
             .env("XDG_DATA_HOME", root.join("data"))
-            .status()
+            .output()
             .unwrap();
         let _ = std::fs::remove_dir_all(&root);
-        assert!(status.success());
+        let log = String::from_utf8_lossy(&out.stdout);
+        // A wrong test name runs nothing and still exits 0.
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         return;
     };
     let work = root.join("work");

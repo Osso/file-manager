@@ -3,3 +3,4 @@
 **/*.rs.bk
 *.pdb
 .code-index.db
+/target-lanes

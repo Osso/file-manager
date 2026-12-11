@@ -258,7 +258,7 @@ mod tests {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         std::fs::write(root.join("real/blob.bin"), vec![0u8; 4096]).unwrap();
-        let status = std::process::Command::new("unshare")
+        let out = std::process::Command::new("unshare")
             .args([
                 "-rm",
                 "sh",
@@ -270,10 +270,16 @@ mod tests {
             .arg(std::env::current_exe().unwrap())
             .arg(name)
             .env("FM_DISK_BIND_ROOT", &root)
-            .status()
+            .output()
             .unwrap();
         std::fs::remove_dir_all(&root).unwrap();
-        assert!(status.success());
+        let log = String::from_utf8_lossy(&out.stdout);
+        // A wrong test name runs nothing and still exits 0.
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     /// A scan that finished within the progress throttle never sent its counts, so the All
