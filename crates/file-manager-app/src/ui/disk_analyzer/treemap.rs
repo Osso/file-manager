@@ -1,7 +1,8 @@
 //! Interactive treemap rendering.
 
 use super::*;
-use gpui_kit::App;
+use file_manager_disk::TreemapRect;
+use gpui_kit::{App, Hsla};
 
 // ================================================================================================
 // GPU Squarified Treemap View (Dynamic Theme-Aware)
@@ -591,56 +592,49 @@ fn paint_node_highlights(
     window: &mut Window,
 ) {
     let p = data.palette;
-    let tree_for_paint = &data.tree;
-    let treemap_root = data.root;
-    let selected_node = data.selected_node;
-    let hovered_node = data.hovered_node;
-    let hover_from_list = data.hover_from_list;
+    let rect_of = |id| cache.layout.highlight_rect_for_node(&data.tree, id);
     // 5. Selected node highlight
-    if let Some(sel_id) = selected_node
-        && sel_id != treemap_root
-        && let Some(sel) = cache.layout.highlight_rect_for_node(tree_for_paint, sel_id)
+    if let Some(sel) = data
+        .selected_node
+        .filter(|&id| id != data.root)
+        .and_then(rect_of)
     {
-        let rect = Bounds {
-            origin: point(px(ox + sel.x), px(oy + sel.y)),
-            size: GpuiSize {
-                width: px(sel.w.max(2.0)),
-                height: px(sel.h.max(2.0)),
-            },
-        };
-        window.paint_quad(PaintQuad {
-            bounds: rect,
-            corner_radii: (0.).into(),
-            background: soft_tint(p.accent_primary, 0.14).into(),
-            border_widths: px(2.).into(),
-            border_color: solid(p.accent_primary),
-            border_style: BorderStyle::Solid,
-        });
+        let tint = soft_tint(p.accent_primary, 0.14);
+        paint_highlight(window, sel, (ox, oy), tint, 2., solid(p.accent_primary));
     }
+    // 6. Hovered node highlight, stronger when the pointer is over its row in the list
+    if let Some(hov) = data.hovered_node.and_then(rect_of) {
+        let (alpha, border) = if data.hover_from_list {
+            (0.24, 2.)
+        } else {
+            (0.14, 1.5)
+        };
+        let tint = soft_tint(p.accent_primary, alpha);
+        paint_highlight(window, hov, (ox, oy), tint, border, solid(p.text_primary));
+    }
+}
 
-    // 6. Hovered node highlight
-    if let Some(hov_id) = hovered_node
-        && let Some(hov) = cache.layout.highlight_rect_for_node(tree_for_paint, hov_id)
-    {
-        let rect = Bounds {
-            origin: point(px(ox + hov.x), px(oy + hov.y)),
+/// A tinted, bordered box over `rect` (at least 2 px a side), offset by `origin`.
+fn paint_highlight(
+    window: &mut Window,
+    rect: TreemapRect,
+    (ox, oy): (f32, f32),
+    tint: Hsla,
+    border: f32,
+    border_color: Hsla,
+) {
+    window.paint_quad(PaintQuad {
+        bounds: Bounds {
+            origin: point(px(ox + rect.x), px(oy + rect.y)),
             size: GpuiSize {
-                width: px(hov.w.max(2.0)),
-                height: px(hov.h.max(2.0)),
+                width: px(rect.w.max(2.0)),
+                height: px(rect.h.max(2.0)),
             },
-        };
-        window.paint_quad(PaintQuad {
-            bounds: rect,
-            corner_radii: (0.).into(),
-            background: soft_tint(p.accent_primary, if hover_from_list { 0.24 } else { 0.14 })
-                .into(),
-            border_widths: if hover_from_list {
-                px(2.).into()
-            } else {
-                px(1.5).into()
-            },
-            border_color: solid(p.text_primary),
-            border_style: BorderStyle::Solid,
-        });
-    }
+        },
+        corner_radii: (0.).into(),
+        background: tint.into(),
+        border_widths: px(border).into(),
+        border_color,
+        border_style: BorderStyle::Solid,
+    });
 }
