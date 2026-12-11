@@ -114,8 +114,13 @@ fn style_theme(theme: &mut Theme, p: Palette, settings: &AppSettings) {
     apply_panel_colors(c, p);
 }
 
+/// The theme's own UI and monospace families, as it had them before settings first named
+/// others: what a family removed from config.toml goes back to.
+static DEFAULT_FONTS: std::sync::OnceLock<(SharedString, SharedString)> =
+    std::sync::OnceLock::new();
+
 /// No shadows or focus rings; the corner radii, font sizes and font families of `settings`
-/// (a blank family keeps the default).
+/// (none or a blank family: the theme's default).
 fn apply_shape_and_fonts(theme: &mut Theme, settings: &AppSettings) {
     theme.shadow = false;
     theme.focus_ring = false;
@@ -123,15 +128,17 @@ fn apply_shape_and_fonts(theme: &mut Theme, settings: &AppSettings) {
     theme.radius_lg = px(f32::from(settings.row_radius));
     theme.font_size = px(effective_rem_size(settings));
     theme.mono_font_size = px(effective_mono_font_size(settings));
-    if let Some(ref font) = settings.font_family
-        && !font.trim().is_empty()
-    {
-        theme.font_family = SharedString::from(font.trim().to_string());
-    }
-    if let Some(ref mono) = settings.mono_font_family
-        && !mono.trim().is_empty()
-    {
-        theme.mono_font_family = SharedString::from(mono.trim().to_string());
+    let (sans, mono) =
+        DEFAULT_FONTS.get_or_init(|| (theme.font_family.clone(), theme.mono_font_family.clone()));
+    theme.font_family = chosen_family(settings.font_family.as_deref(), sans);
+    theme.mono_font_family = chosen_family(settings.mono_font_family.as_deref(), mono);
+}
+
+/// The configured `family`, trimmed, or `default` when it is unset or blank.
+fn chosen_family(family: Option<&str>, default: &SharedString) -> SharedString {
+    match family.map(str::trim) {
+        Some(family) if !family.is_empty() => SharedString::from(family.to_string()),
+        _ => default.clone(),
     }
 }
 
