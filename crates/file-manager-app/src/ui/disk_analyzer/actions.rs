@@ -144,10 +144,10 @@ fn render_filter_input(
         .appearance(false);
     h_flex()
         .w(px(196.))
+        .min_w(px(96.))
         .h(px(26.))
         .px_2()
         .gap_1()
-        .flex_shrink_0()
         .items_center()
         .rounded(cx.theme().radius)
         .bg(solid(p.bg_surface))
