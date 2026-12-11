@@ -158,7 +158,12 @@ impl Workspace {
         target: ContextMenuTarget,
         cx: &mut Context<Self>,
     ) {
-        self.context_menu = Some(ContextMenuState { position, target });
+        let highlighted_row = crate::ui::context_menu::initial_menu_highlight(self, &target);
+        self.context_menu = Some(ContextMenuState {
+            position,
+            target,
+            highlighted_row,
+        });
         cx.notify();
     }
 

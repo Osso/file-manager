@@ -28,6 +28,8 @@ pub enum ContextMenuTarget {
 pub struct ContextMenuState {
     pub position: Point<Pixels>,
     pub target: ContextMenuTarget,
+    /// Row index in `build_rows` output: arrow keys move it, hover sets it, Enter runs it.
+    pub highlighted_row: Option<usize>,
 }
 
 pub(super) enum MenuRow {
@@ -38,8 +40,16 @@ pub(super) enum MenuRow {
         shortcut: Option<&'static str>,
         icon: MenuIcon,
         danger: bool,
+        enabled: bool,
         action: MenuAction,
     },
+}
+
+impl MenuRow {
+    /// Whether arrow keys and Enter may land on this row: items only, and not disabled ones.
+    pub(super) fn is_actionable(&self) -> bool {
+        matches!(self, MenuRow::Item { enabled: true, .. })
+    }
 }
 
 pub(super) enum MenuIcon {
@@ -73,6 +83,7 @@ impl MenuRow {
             shortcut: None,
             icon: icon.into(),
             danger: false,
+            enabled: true,
             action,
         }
     }
@@ -80,6 +91,17 @@ impl MenuRow {
     pub(super) fn shortcut(mut self, keys: &'static str) -> Self {
         if let Self::Item { shortcut, .. } = &mut self {
             *shortcut = Some(keys);
+        }
+        self
+    }
+
+    /// Marks the item disabled: drawn muted, never highlighted, never run.
+    /// No current row builder disables a row; kept with the stepper tests so the
+    /// disabled path stays covered until a builder needs it.
+    #[cfg(test)]
+    pub(super) fn disabled(mut self) -> Self {
+        if let Self::Item { enabled, .. } = &mut self {
+            *enabled = false;
         }
         self
     }
