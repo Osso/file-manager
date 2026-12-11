@@ -10,7 +10,8 @@ use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::transfers::{
-    count_running, drop_kind, filter_effective_transfer_sources, names_made_in,
+    count_running, drop_kind, filter_effective_transfer_sources, is_valid_trash_drop_target,
+    names_made_in, trash_drop_sources,
 };
 use super::*;
 
@@ -184,6 +185,33 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
         false
     ));
     std::fs::remove_dir_all(&desktop).unwrap();
+}
+
+#[test]
+fn a_trash_drop_trashes_every_named_source_and_nothing_else() {
+    let file = PathBuf::from("/data/work/notes.txt");
+    let folder = PathBuf::from("/data/work/Projects");
+    // A Trash drop trashes its sources as-is: no move/copy decision, no filtering by
+    // folder, and no modifier can turn it into a copy.
+    assert_eq!(
+        trash_drop_sources(&[file.clone(), folder.clone()]),
+        vec![file.clone(), folder.clone()]
+    );
+    assert!(is_valid_trash_drop_target(std::slice::from_ref(&file)));
+    assert!(is_valid_trash_drop_target(&[file.clone(), folder.clone()]));
+    // The root folder has no file name: there is nothing to trash.
+    assert_eq!(
+        trash_drop_sources(&[PathBuf::from("/")]),
+        Vec::<PathBuf>::new()
+    );
+    assert!(!is_valid_trash_drop_target(&[PathBuf::from("/")]));
+    assert_eq!(trash_drop_sources(&[]), Vec::<PathBuf>::new());
+    assert!(!is_valid_trash_drop_target(&[]));
+    // A nameless source among named ones is left out; the rest still go.
+    assert_eq!(
+        trash_drop_sources(&[PathBuf::from("/"), file.clone()]),
+        vec![file.clone()]
+    );
 }
 
 #[test]

@@ -299,6 +299,12 @@ impl Workspace {
 
     pub fn trash_selected(&mut self, cx: &mut Context<Self>) {
         let paths = self.selected_local_paths_for("Move to Trash", cx);
+        self.trash_paths(paths);
+    }
+
+    /// Moves `paths` to the Trash, undoable like Delete/Move to Trash, with the same
+    /// toast and errors whatever handed them over (the selection, or a sidebar drop).
+    pub fn trash_paths(&mut self, paths: Vec<PathBuf>) {
         if paths.is_empty() {
             return;
         }

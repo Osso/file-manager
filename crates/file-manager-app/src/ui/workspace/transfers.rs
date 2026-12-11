@@ -398,6 +398,23 @@ pub fn is_valid_internal_drop_target(
     !filter_effective_transfer_sources(drop_kind(control_held), sources, dest_dir, true).is_empty()
 }
 
+/// The items a drop on the sidebar Trash row actually trashes: the ones with a name.
+/// A path like `/` has no file name and cannot be trashed. Ctrl at the drop changes
+/// nothing here: a Trash drop always trashes (it never copies), so unlike
+/// [`drop_kind`] this decision takes no modifier.
+pub fn trash_drop_sources(sources: &[PathBuf]) -> Vec<PathBuf> {
+    sources
+        .iter()
+        .filter(|src| src.file_name().is_some())
+        .cloned()
+        .collect()
+}
+
+/// Returns `true` when a drop on the sidebar Trash row would trash at least one item.
+pub fn is_valid_trash_drop_target(sources: &[PathBuf]) -> bool {
+    !trash_drop_sources(sources).is_empty()
+}
+
 /// The names selected in `pane`.
 fn selected_names(pane: &PaneModel) -> BTreeSet<String> {
     pane.selected_entries()

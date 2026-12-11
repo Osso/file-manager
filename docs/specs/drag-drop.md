@@ -24,6 +24,12 @@ Files dropped from other apps always copy. The implementation is in
 - [x] Sidebar places (pinned folders, Quick Access entries, drives, GTK bookmarks) accept
   drops into their folder with the same move/copy rule and the sidebar hover tint; a place
   whose folder is missing accepts nothing.
+- [x] The sidebar Home row accepts drops into the home folder with the same move/copy rule
+  and hover tint as a pinned place.
+- [x] The sidebar Trash row accepts internal and external drops and moves the dropped
+  items to the Trash, undoable like Delete/Move to Trash; Ctrl changes nothing. Archive
+  members dragged out of an archive are not trashable. Test:
+  `a_trash_drop_trashes_every_named_source_and_nothing_else`.
 - [x] Tabs accept drops into the tab's current folder with the same rule, only when the tab
   shows a local folder that exists.
 - [ ] Archive members dragged out of a browsed archive extract into the drop folder.
@@ -36,28 +42,35 @@ Files dropped from other apps always copy. The implementation is in
 
 - `crates/file-manager-app/src/ui/workspace/transfers.rs` — `drop_kind`,
   `filter_effective_transfer_sources`, `is_valid_internal_drop_target`,
-  `handle_dropped_paths`.
+  `handle_dropped_paths`, `trash_drop_sources`, `is_valid_trash_drop_target`.
+- `crates/file-manager-app/src/ui/workspace/file_operations.rs` — `trash_paths` (the shared
+  undoable trash action behind Delete/Move to Trash and a Trash-row drop).
 - `crates/file-manager-app/src/ui/views/drag.rs` — drag sources and badge,
   `folder_drop_target` (entry rows and the pane background), `place_drop_target`
-  (sidebar places and tabs).
+  (sidebar places and tabs), `trash_drop_target` (the sidebar Trash row).
 - `crates/file-manager-app/src/ui/workspace/selection.rs` — keeps Ctrl state in step while
   dragging.
 - `crates/file-manager-app/src/ui/sidebar.rs` — places pass their folder to
-  `place_drop_target`.
+  `place_drop_target`; Home passes the home folder the same way; Trash passes no folder.
 - `crates/file-manager-app/src/ui/header.rs` — tabs pass their current folder.
 
 ## Tests asserting this spec
 
 - `crates/file-manager-app/src/ui/workspace/tests.rs` —
-  `ignores_dropping_items_back_into_same_directory_or_self`.
+  `ignores_dropping_items_back_into_same_directory_or_self`,
+  `a_trash_drop_trashes_every_named_source_and_nothing_else`.
 
 ## Known gaps (current cycle)
 
 - [ ] Sidebar places and tabs as drop targets are wired and compile-checked, not yet
   exercised by a headless drag (the harness drag helper reaches pane rows first).
+- [ ] A drop on the sidebar Trash row with Ctrl held still trashes (the decision takes no
+  modifier; the hover tint does not change with Ctrl either).
 
 ## Out of scope
 
 - Shift-held drops (force move) and asking per drop: the user rule is Move, or Copy with
   Ctrl.
-- Dropping onto Trash, Search, Disk Analyzer or archive tabs: no folder to receive files.
+- Dropping onto Search, Disk Analyzer or archive tabs: no folder to receive files.
+  Dropping archive members and external files onto Trash is covered above; dropping
+  archive members onto the sidebar Trash row does nothing (they have no path on disk).

@@ -41,7 +41,9 @@ pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,
 };
-pub use transfers::{drop_kind, is_valid_internal_drop_target};
+pub use transfers::{
+    drop_kind, is_valid_internal_drop_target, is_valid_trash_drop_target, trash_drop_sources,
+};
 
 #[path = "../columns.rs"]
 pub(crate) mod columns;
