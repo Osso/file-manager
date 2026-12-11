@@ -171,15 +171,23 @@ pub(crate) fn remove_temp_file(tmp_path: &Path) {
     }
 }
 
-/// Where a save to `path`, which does not resolve, goes: the target of a symlink whose
-/// target is missing (relative to the link's folder), else `path` itself (no file yet).
+/// Where a save to `path`, which does not resolve, goes: the missing file at the end of its
+/// chain of symlinks (each relative to its link's folder), else `path` itself (no file yet).
 fn dangling_link_target(path: &Path) -> std::io::Result<PathBuf> {
-    match std::fs::read_link(path) {
-        Ok(target) => Ok(path.parent().unwrap_or(Path::new(".")).join(target)),
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(path.to_path_buf()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path.to_path_buf()),
-        Err(e) => Err(e),
+    // The kernel's own limit (ELOOP); canonicalize reports a loop before this runs.
+    const MAX_LINKS: usize = 40;
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        match std::fs::read_link(&path) {
+            Ok(target) => path = path.parent().unwrap_or(Path::new(".")).join(target),
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path),
+            Err(e) => return Err(e),
+        }
     }
+    Err(std::io::Error::other(format!(
+        "more than {MAX_LINKS} symlinks to follow"
+    )))
 }
 
 /// Renders the new `config.toml` text. A config that does not parse ran on defaults, so writing
@@ -324,6 +332,23 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(dotfiles.join("new.toml")).unwrap(),
             "fresh\n"
+        );
+        // A chain of links ending at a missing file: every link stays, the file is made.
+        let chained = config_dir.join("chained.toml");
+        std::os::unix::fs::symlink("mid.toml", dotfiles.join("chain-start.toml")).unwrap();
+        std::os::unix::fs::symlink("../dotfiles/chain-start.toml", &chained).unwrap();
+        std::os::unix::fs::symlink("real.toml", dotfiles.join("mid.toml")).unwrap();
+        write_config_file(&chained, "chained\n").unwrap();
+        for link in [
+            &chained,
+            &dotfiles.join("chain-start.toml"),
+            &dotfiles.join("mid.toml"),
+        ] {
+            assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+        }
+        assert_eq!(
+            std::fs::read_to_string(dotfiles.join("real.toml")).unwrap(),
+            "chained\n"
         );
         // A write that fails leaves no temp file: the rename onto a folder fails after the
         // temp file is written beside it.
