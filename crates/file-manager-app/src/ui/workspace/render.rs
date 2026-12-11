@@ -406,25 +406,36 @@ impl Workspace {
         }
     }
 
+    /// The active pane's folder on disk; `None` with an error toast saying the pane cannot
+    /// `what` (e.g. "paste") there, as in the Trash or an archive.
+    pub(crate) fn active_local_folder(
+        &mut self,
+        what: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<PathBuf> {
+        let dir = self
+            .active_tab()
+            .and_then(|t| t.model.pane.location.as_local_path())
+            .map(Path::to_path_buf);
+        if dir.is_none() {
+            self.show_error_toast(
+                format!("The active pane is not a folder on disk, so it cannot {what} there"),
+                cx,
+            );
+        }
+        dir
+    }
+
     /// Ctrl+V: pastes the clipboard into the active folder when it is a local one.
     fn paste_into_active_folder(&mut self, cx: &mut Context<Self>) {
-        let dir = self.active_tab().and_then(|t| {
-            t.model
-                .pane
-                .location
-                .as_local_path()
-                .map(|p| p.to_path_buf())
-        });
-        match dir {
-            Some(dest) => self.paste_clipboard_into(dest, cx),
-            None => self.show_toast("Navigate to a local folder to paste.", ToastKind::Error, cx),
+        if let Some(dest) = self.active_local_folder("paste", cx) {
+            self.paste_clipboard_into(dest, cx);
         }
     }
 
     /// Asks for the name of a new folder in the active folder when it is a local one.
     fn prompt_new_folder_in_active_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let loc_info = self.active_tab().map(|t| t.model.pane.location.clone());
-        if let Some(Location::Local(dir)) = loc_info {
+        if let Some(dir) = self.active_local_folder("create a folder", cx) {
             self.open_new_folder_prompt(dir, window, cx);
         }
     }

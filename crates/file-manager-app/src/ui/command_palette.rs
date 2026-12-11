@@ -164,26 +164,6 @@ pub fn filtered_palette_items(
         .collect()
 }
 
-/// The folder the active pane shows, or `None` with an error toast when it is not a folder on
-/// disk (an archive, search results, the Trash) that `what` could open in.
-fn active_local_folder(
-    ws: &mut Workspace,
-    what: &str,
-    cx: &mut Context<Workspace>,
-) -> Option<PathBuf> {
-    let dir = ws
-        .active_tab()
-        .and_then(|t| t.model.pane.location.as_local_path())
-        .map(Path::to_path_buf);
-    if dir.is_none() {
-        ws.show_error_toast(
-            format!("The active pane is not a folder on disk, so it cannot {what} there"),
-            cx,
-        );
-    }
-    dir
-}
-
 /// Executes a chosen Command Palette action on `Workspace`.
 pub fn execute_palette_command(
     ws: &mut Workspace,
@@ -250,7 +230,7 @@ fn execute_folder_command(
         FolderCommand::OpenTerminal => "open a terminal",
         FolderCommand::OpenEditor => "open the editor",
     };
-    let Some(dir) = active_local_folder(ws, what, cx) else {
+    let Some(dir) = ws.active_local_folder(what, cx) else {
         return;
     };
     match cmd {
