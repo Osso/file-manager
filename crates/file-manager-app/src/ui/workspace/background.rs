@@ -283,12 +283,8 @@ impl Workspace {
             self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
         }
         if let Some(archive_path) = archive_password_needed {
-            self.open_archive_password_prompt(
-                archive_path,
-                ArchivePasswordRetry::BrowsePane,
-                window,
-                cx,
-            );
+            let retry = ArchivePasswordRetry::BrowsePane;
+            self.open_archive_password_prompt(archive_path, retry, window, cx);
         }
         cx.notify();
     }

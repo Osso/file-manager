@@ -24,21 +24,8 @@ impl Workspace {
         let tab_id = tab.model.id;
         let additive = ev.modifiers.control;
 
-        let (bounds_y, scroll_y) = {
-            let state = tab.ui.scroll_handle.0.borrow();
-            let by: f32 = state.base_handle.bounds().origin.y.into();
-            let sy: f32 = state.base_handle.offset().y.into();
-            (by, sy)
-        };
-
-        let pane = &mut tab.model.pane;
-        let initial_selection: Vec<usize> = if additive {
-            pane.selection.selected.iter().copied().collect()
-        } else {
-            pane.selection.clear();
-            pane.recompute_selection_bytes();
-            Vec::new()
-        };
+        let (bounds_y, scroll_y) = list_top_and_offset(&tab.ui.scroll_handle);
+        let initial_selection = marquee_initial_selection(&mut tab.model.pane, additive);
 
         let origin_x: f32 = ev.position.x.into();
         let origin_y: f32 = ev.position.y.into();
@@ -360,4 +347,24 @@ struct MarqueeDrag {
     origin_content_y: f32,
     additive: bool,
     initial_selection: Vec<usize>,
+}
+
+/// The list's top edge and its scroll offset (negative when scrolled down), in window pixels.
+fn list_top_and_offset(scroll_handle: &UniformListScrollHandle) -> (f32, f32) {
+    let state = scroll_handle.0.borrow();
+    let top: f32 = state.base_handle.bounds().origin.y.into();
+    let offset: f32 = state.base_handle.offset().y.into();
+    (top, offset)
+}
+
+/// The selection a marquee adds to: the current one with Ctrl (`additive`), else none (the
+/// pane's selection is cleared).
+fn marquee_initial_selection(pane: &mut PaneModel, additive: bool) -> Vec<usize> {
+    if additive {
+        pane.selection.selected.iter().copied().collect()
+    } else {
+        pane.selection.clear();
+        pane.recompute_selection_bytes();
+        Vec::new()
+    }
 }

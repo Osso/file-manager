@@ -46,6 +46,18 @@ impl Workspace {
             cx,
         );
 
+        self.spawn_zip_compression(sources, output_zip, zip_label, dest_dir);
+    }
+
+    /// Compresses `sources` into `output_zip` in the background; reports the result (named
+    /// `zip_label`, refreshing `dest_dir`) as `ArchiveOpFinished`.
+    fn spawn_zip_compression(
+        &self,
+        sources: Vec<PathBuf>,
+        output_zip: PathBuf,
+        zip_label: String,
+        dest_dir: PathBuf,
+    ) {
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
