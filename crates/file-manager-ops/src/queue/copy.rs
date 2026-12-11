@@ -45,25 +45,27 @@ pub(super) fn copy_entry(
 }
 
 /// Creates at `dst` a link with the same target text as the link `src`. Like a file, it is made
-/// beside `dst` and renamed over it, so a file or link already there is replaced, not followed.
+/// beside `dst` and renamed over it, so a link is replaced, not followed; a file or link
+/// already there goes to the Trash first, so undo can restore it.
 fn copy_link(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), WorkerStop> {
     let target = fs::read_link(src).map_err(|e| {
         WorkerStop::Failed(format!("Failed reading link \"{}\": {e}", src.display()))
     })?;
     let part = partial_path(dst);
-    std::os::unix::fs::symlink(&target, &part)
-        .and_then(|()| fs::rename(&part, dst))
-        .map_err(|e| {
-            if let Err(err) = fs::remove_file(&part)
-                && err.kind() != std::io::ErrorKind::NotFound
-            {
-                eprintln!(
-                    "file-manager: cannot remove the partial link {}: {err}",
-                    part.display()
-                );
-            }
-            WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
-        })?;
+    let linked = std::os::unix::fs::symlink(&target, &part).map_err(|e| {
+        WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
+    });
+    let placed = linked
+        .and_then(|()| trash_overwritten(state, dst))
+        .and_then(|_| {
+            fs::rename(&part, dst).map_err(|e| {
+                WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
+            })
+        });
+    if placed.is_err() {
+        remove_part(&part);
+    }
+    placed?;
     state.files_done = state.files_done.saturating_add(1);
     state.emit_progress(TransferStatus::Running, false);
     Ok(())
@@ -146,24 +148,32 @@ fn copy_file_chunked(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
     let copied = stream_file(state, src, dst, &mut reader, &mut writer)
         .and_then(|()| keep_permissions(&reader, &writer, dst))
-        .and_then(|()| {
+        .and_then(|()| trash_overwritten(state, dst))
+        .and_then(|_| {
             fs::rename(&part, dst).map_err(|e| {
                 WorkerStop::Failed(format!("Failed writing \"{}\": {e}", dst.display()))
             })
         });
     if copied.is_err() {
         drop(writer);
-        if let Err(err) = fs::remove_file(&part) {
-            eprintln!(
-                "file-manager: cannot remove the partial copy {}: {err}",
-                part.display()
-            );
-        }
+        remove_part(&part);
     }
     copied?;
     state.files_done = state.files_done.saturating_add(1);
     state.emit_progress(TransferStatus::Running, false);
     Ok(())
+}
+
+/// Removes the partial item at `part` after a failed copy or link; a missing one is fine.
+fn remove_part(part: &Path) {
+    if let Err(err) = fs::remove_file(part)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!(
+            "file-manager: cannot remove the partial item {}: {err}",
+            part.display()
+        );
+    }
 }
 
 /// A hidden sibling of `dst` that a copy is written to before it replaces `dst`. It does not

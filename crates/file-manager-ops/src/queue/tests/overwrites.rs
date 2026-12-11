@@ -1,0 +1,341 @@
+//! Overwrite trashes the old file first: copy, move, merged folder, and failures.
+
+use super::*;
+
+/// Runs one isolated-Trash overwrite scenario in a child process whose `XDG_DATA_HOME` is
+/// a scratch folder, so the test Trash is not the user's (as in `undo::tests`).
+fn run_isolated_trash(test: &str, root: &Path, scenario: impl FnOnce(&Path) -> bool) -> bool {
+    let root = std::env::var_os("FM_OVERWRITE_TRASH_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.to_path_buf());
+    if std::env::var_os("FM_OVERWRITE_TRASH_ROOT").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env("FM_OVERWRITE_TRASH_ROOT", &root)
+            .env("XDG_DATA_HOME", root.join("data"))
+            .status()
+            .unwrap();
+        assert!(status.success(), "isolated-Trash child for {test} failed");
+        return true;
+    }
+    scenario(&root)
+}
+
+/// The newest item the test Trash holds for `path`, read back as bytes to compare.
+fn trashed_content(path: &Path) -> Option<Vec<u8>> {
+    let newest = file_manager_platform::list_trash_items()
+        .unwrap()
+        .into_iter()
+        .filter(|item| item.original_path == path)
+        .max_by_key(|item| item.deleted_secs)?;
+    // The stored name is the info file's stem ("a.txt.2"), not the original name.
+    let stored = Path::new(&newest.id).file_stem().unwrap().to_string_lossy();
+    let content = fs::read(
+        file_manager_platform::home_trash_info_dir()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("files")
+            .join(stored.as_ref()),
+    )
+    .unwrap();
+    Some(content)
+}
+
+/// A scratch folder for one isolated-Trash scenario; removed before it runs in the child.
+fn trash_scenario_root(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "file_manager_overwrite_{name}_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&root);
+    root
+}
+
+/// Copy with Overwrite: the old file is in the Trash, the new one at the destination;
+/// undo restores the old and trashes the new; redo puts the new back.
+#[test]
+fn an_overwriting_copy_trashes_the_old_file_and_undo_restores_it() {
+    let root = trash_scenario_root("copy");
+    let ok = run_isolated_trash(
+        "queue::tests::an_overwriting_copy_trashes_the_old_file_and_undo_restores_it",
+        &root,
+        |root| {
+            let (src, dst) = (root.join("src"), root.join("dst"));
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dst).unwrap();
+            fs::write(src.join("a.txt"), b"new").unwrap();
+            fs::write(dst.join("a.txt"), b"old").unwrap();
+            let (status, undo, _) = run_answering(
+                TransferKind::Copy,
+                vec![src.join("a.txt")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"new");
+            assert_eq!(
+                trashed_content(&dst.join("a.txt")).unwrap(),
+                b"old",
+                "old file in the Trash"
+            );
+            assert_eq!(
+                undo.as_ref().map(|u| u.label()),
+                Some("Copy 1 item(s)".to_string())
+            );
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            history.undo().unwrap();
+            assert_eq!(
+                fs::read(dst.join("a.txt")).unwrap(),
+                b"old",
+                "undo restores the old file"
+            );
+            assert_eq!(
+                trashed_content(&dst.join("a.txt")).unwrap(),
+                b"new",
+                "new file in the Trash after undo"
+            );
+            history.redo().unwrap();
+            assert_eq!(
+                fs::read(dst.join("a.txt")).unwrap(),
+                b"new",
+                "redo puts the new file back"
+            );
+            assert_eq!(
+                trashed_content(&dst.join("a.txt")).unwrap(),
+                b"old",
+                "old file in the Trash after redo"
+            );
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
+/// Move with Overwrite: undo moves the new file back and restores the old one; redo
+/// trashes the old one again and moves the new one back.
+#[test]
+fn an_overwriting_move_trashes_the_old_file_and_undo_restores_it() {
+    let root = trash_scenario_root("move");
+    let ok = run_isolated_trash(
+        "queue::tests::an_overwriting_move_trashes_the_old_file_and_undo_restores_it",
+        &root,
+        |root| {
+            let (src, dst) = (root.join("src"), root.join("dst"));
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dst).unwrap();
+            fs::write(src.join("a.txt"), b"new").unwrap();
+            fs::write(dst.join("a.txt"), b"old").unwrap();
+            let (status, undo, _) = run_answering(
+                TransferKind::Move,
+                vec![src.join("a.txt")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"new");
+            assert!(!src.join("a.txt").exists());
+            assert_eq!(
+                trashed_content(&dst.join("a.txt")).unwrap(),
+                b"old",
+                "old file in the Trash"
+            );
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            history.undo().unwrap();
+            assert_eq!(
+                fs::read(src.join("a.txt")).unwrap(),
+                b"new",
+                "undo moves the new file back"
+            );
+            assert_eq!(
+                fs::read(dst.join("a.txt")).unwrap(),
+                b"old",
+                "undo restores the old file"
+            );
+            history.redo().unwrap();
+            assert_eq!(
+                fs::read(dst.join("a.txt")).unwrap(),
+                b"new",
+                "redo moves the new file back"
+            );
+            assert!(!src.join("a.txt").exists());
+            assert_eq!(
+                trashed_content(&dst.join("a.txt")).unwrap(),
+                b"old",
+                "old file in the Trash after redo"
+            );
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
+/// A file overwritten inside a merged folder is trashed first and restored by undo,
+/// like a top-level overwrite; what was not overwritten stays put.
+#[test]
+fn an_overwritten_file_in_a_merged_folder_is_restored_by_undo() {
+    let root = trash_scenario_root("merged");
+    let ok = run_isolated_trash(
+        "queue::tests::an_overwritten_file_in_a_merged_folder_is_restored_by_undo",
+        &root,
+        |root| {
+            let (src, dst) = (root.join("src"), root.join("dst"));
+            fs::create_dir_all(src.join("folder")).unwrap();
+            fs::create_dir_all(dst.join("folder")).unwrap();
+            fs::write(src.join("folder/report.txt"), b"new report").unwrap();
+            fs::write(src.join("folder/added.txt"), b"added").unwrap();
+            fs::write(dst.join("folder/report.txt"), b"old report").unwrap();
+            fs::write(dst.join("folder/kept.txt"), b"kept").unwrap();
+            let (status, undo, prompts) = run_answering(
+                TransferKind::Copy,
+                vec![src.join("folder")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+            assert_eq!(prompts, 1);
+            assert_eq!(
+                fs::read(dst.join("folder/report.txt")).unwrap(),
+                b"new report"
+            );
+            assert_eq!(
+                trashed_content(&dst.join("folder/report.txt")).unwrap(),
+                b"old report",
+                "old file in the Trash"
+            );
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            history.undo().unwrap();
+            assert_eq!(
+                fs::read(dst.join("folder/report.txt")).unwrap(),
+                b"old report",
+                "undo restores the old file"
+            );
+            assert!(
+                !dst.join("folder/added.txt").exists(),
+                "undo removes the added file"
+            );
+            assert_eq!(fs::read(dst.join("folder/kept.txt")).unwrap(), b"kept");
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
+/// Overwrite when the Trash refuses the old file (its folder locked): the item fails
+/// naming it, the old file stays, and the other items go on.
+#[test]
+fn an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = trash_scenario_root("blocked");
+    let ok = run_isolated_trash(
+        "queue::tests::an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it",
+        &root,
+        |root| {
+            // dst1 holds only the clashing old a.txt and is locked, so trashing it (and
+            // placing the new copy there) fails; dst2 is unlocked, so b.txt still copies.
+            let (src, dst1, dst2) = (root.join("src"), root.join("dst1"), root.join("dst2"));
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dst1).unwrap();
+            fs::create_dir_all(&dst2).unwrap();
+            fs::write(src.join("a.txt"), b"new a").unwrap();
+            fs::write(dst1.join("a.txt"), b"old a").unwrap();
+            fs::set_permissions(&dst1, fs::Permissions::from_mode(0o555)).unwrap();
+            // Whether the lock matters here (root ignores modes): probe with a rename.
+            let probe = root.join("probe.txt");
+            let blocked = fs::rename(dst1.join("a.txt"), &probe).is_err();
+            if !blocked {
+                // The lock did not block the move; put a.txt back and unlock.
+                if probe.exists() {
+                    fs::rename(&probe, dst1.join("a.txt")).unwrap();
+                }
+            }
+            // Copy a.txt into the locked dst1, then b.txt into the unlocked dst2.
+            fs::write(src.join("b.txt"), b"new b").unwrap();
+            let (status, undo, _) = run_answering(
+                TransferKind::Copy,
+                vec![src.join("a.txt")],
+                dst1.clone(),
+                ConflictResolution::Overwrite,
+            );
+            let (status_b, _, _) = run_answering(
+                TransferKind::Copy,
+                vec![src.join("b.txt")],
+                dst2.clone(),
+                ConflictResolution::Overwrite,
+            );
+            fs::set_permissions(&dst1, fs::Permissions::from_mode(0o755)).unwrap();
+            if !blocked {
+                // Root or a mode-ignoring filesystem: the case does not exist here.
+                assert_eq!(fs::read(dst1.join("a.txt")).unwrap(), b"new a");
+                let _ = fs::remove_dir_all(root);
+                return true;
+            }
+            let old_kept = fs::read(dst1.join("a.txt"));
+            let other_copied = fs::read(dst2.join("b.txt"));
+            assert!(
+                matches!(&status, TransferStatus::Failed(err) if err.contains("a.txt")),
+                "{status:?}"
+            );
+            assert!(
+                matches!(status_b, TransferStatus::Completed),
+                "{status_b:?}"
+            );
+            assert_eq!(old_kept.unwrap(), b"old a", "old file not replaced");
+            assert_eq!(other_copied.unwrap(), b"new b", "the other item went on");
+            let _ = undo;
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
+
+/// Undo of an overwriting copy when the replaced file can no longer be restored
+/// (its Trash entry purged): the error names the item and drops the undo entry.
+#[test]
+fn an_undo_that_cannot_restore_the_replaced_file_names_the_item() {
+    let root = trash_scenario_root("unrestorable");
+    let ok = run_isolated_trash(
+        "queue::tests::an_undo_that_cannot_restore_the_replaced_file_names_the_item",
+        &root,
+        |root| {
+            let (src, dst) = (root.join("src"), root.join("dst"));
+            fs::create_dir_all(&src).unwrap();
+            fs::create_dir_all(&dst).unwrap();
+            fs::write(src.join("a.txt"), b"new").unwrap();
+            fs::write(dst.join("a.txt"), b"old").unwrap();
+            let (status, undo, _) = run_answering(
+                TransferKind::Copy,
+                vec![src.join("a.txt")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"new");
+            // Empty the test Trash: the replaced entry is gone, so undo cannot restore it.
+            let trash_files = file_manager_platform::home_trash_info_dir()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("files");
+            for entry in fs::read_dir(&trash_files).unwrap() {
+                fs::remove_file(entry.unwrap().path()).unwrap();
+            }
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            let err = history.undo().unwrap_err();
+            assert!(err.contains("a.txt"), "error names the item: {err}");
+            assert!(err.contains("was removed from the undo list"), "{err}");
+            assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
+            let _ = fs::remove_dir_all(root);
+            true
+        },
+    );
+    assert!(ok);
+}
