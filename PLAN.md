@@ -174,6 +174,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Picker CLI: `--standalone` is stripped even in value position; no `--opt=value`; picker-only flags without a picker flag are ignored silently; contradictory flags accepted (picker hunt #6)
 - [ ] A malformed `--filters` (an empty line) exits 2 even for a folder picker that ignores filters (picker hunt #7)
 - [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)
+- [ ] Extracted folders get umask modes, not their stored mode (a 0700 folder becomes 0755); setting it needs to wait until the folder is filled (create hunt #3)
+- [ ] Compress writes straight to the final .zip name: a kill mid-way leaves a corrupt zip under that name (create hunt #5)
+- [ ] Two ZIP entries that normalize to one path (`a/b` and `a\\b`) overwrite each other without a prompt; the rule is meant for TAR appends (create hunt #2)
+- [ ] No ~/Templates for New File (create hunt #8, feature)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
@@ -202,6 +206,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Group by Date ignores the sort direction (sort hunt #4)
 - [ ] Closing the Disk Analyzer tab does not cancel its scan (tabs hunt #4)
 - [ ] Folder picker returns the auto-selected first subfolder (Columns) or the folder left by Up/Back, not the folder shown (picker hunt #1/#2)
+- [ ] A new item hidden by the view is created silently (create hunt #7)
+- [ ] No mid-extraction cancel or size limit (create hunt #1)
 
 ## Blocked
 
