@@ -127,7 +127,7 @@ where
     // A folder that cannot be listed is a failed scan, not an empty one.
     std::fs::read_dir(root_path)
         .map_err(|err| format!("Cannot read {}: {err}", root_path.display()))?;
-    let (root_children, _) = scan_io_pool().install(|| {
+    let (root_children, root_incomplete) = scan_io_pool().install(|| {
         let stay_on_dev = {
             use std::os::unix::fs::MetadataExt;
             if one_filesystem {
@@ -151,16 +151,27 @@ where
         return Err("Scan cancelled.".to_string());
     }
 
-    Ok(build_walk_tree(root_path, root_children, &counters))
+    Ok(build_walk_tree(
+        root_path,
+        root_children,
+        root_incomplete,
+        &counters,
+    ))
 }
 
+/// The tree of `root_children` under `root_path`; `root_incomplete`: some of the root's own
+/// entries could not be read, so it shows, and counts, as not fully read.
 fn build_walk_tree(
     root_path: &Path,
     root_children: Vec<TempNode>,
+    root_incomplete: bool,
     counters: &WalkCounters,
 ) -> DiskTree {
     let root_name = folder_display_name(root_path);
     let mut tree = DiskTree::new_root(root_name, root_path.to_path_buf(), false);
+    if root_incomplete {
+        tree.nodes[tree.root as usize].flags |= NodeFlags::ACCESS_DENIED;
+    }
     let est_total =
         (counters.files.load(Ordering::Relaxed) + counters.dirs.load(Ordering::Relaxed)) as usize;
     tree.reserve_nodes(est_total.min(2_000_000));

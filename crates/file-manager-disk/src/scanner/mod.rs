@@ -188,6 +188,25 @@ mod tests {
         assert!(!names(true).iter().any(|n| n == "shm"));
     }
 
+    /// A root that lists but whose entries cannot be read (mode 0400) showed as a clean, empty
+    /// folder.
+    #[test]
+    fn a_root_whose_entries_cannot_be_read_is_marked_not_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("fm_disk_0400_{}", std::process::id()));
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("f.txt"), "x").unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result =
+            walk::scan_directory_parallel(&root, false, &cancel, Instant::now(), &Arc::new(|_| {}));
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let tree = result.unwrap();
+        assert!(tree.get(tree.root).unwrap().is_access_denied());
+        assert_eq!(tree.total_denied, 1);
+    }
+
     #[test]
     fn a_folder_that_cannot_be_listed_fails_the_scan() {
         let cancel = Arc::new(AtomicBool::new(false));
