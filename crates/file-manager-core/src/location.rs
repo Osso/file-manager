@@ -281,25 +281,20 @@ fn local_breadcrumbs(path: &Path, home: Option<&Path>) -> Vec<BreadcrumbSegment>
         None => (PathBuf::new(), path),
     };
     for comp in rest.components() {
-        match comp {
+        let label = match comp {
+            Component::RootDir if out.is_empty() => "/".to_string(),
+            Component::Normal(part) => part.to_string_lossy().into_owned(),
             Component::RootDir => {
                 acc.push(comp.as_os_str());
-                if out.is_empty() {
-                    out.push(BreadcrumbSegment {
-                        label: "/".to_string(),
-                        target: Location::local(&acc),
-                    });
-                }
+                continue;
             }
-            Component::Normal(part) => {
-                acc.push(part);
-                out.push(BreadcrumbSegment {
-                    label: part.to_string_lossy().into_owned(),
-                    target: Location::local(&acc),
-                });
-            }
-            Component::Prefix(_) | Component::CurDir | Component::ParentDir => {}
-        }
+            Component::Prefix(_) | Component::CurDir | Component::ParentDir => continue,
+        };
+        acc.push(comp.as_os_str());
+        out.push(BreadcrumbSegment {
+            label,
+            target: Location::local(&acc),
+        });
     }
     out
 }

@@ -14,6 +14,12 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] COMPLEXITY dispatch matches `execute_action` (44), `execute_palette_command` (39), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
 - Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
 
+## Disk analyzer hunt (2026-12-10) — deferred
+
+- [ ] #11(a) more than ~65,534 distinct extensions merge into "(no extension)" (ExtInterner full)
+- [ ] #11(b) distinct non-UTF-8 extensions merge after lossy conversion
+- [ ] #12 Copy Path copies a non-UTF-8 path with U+FFFD (clipboard text is UTF-8)
+
 ## Approved changes (user decisions, 2026-12-09)
 
 - [x] Copy Path copies plain paths, one per line (d486c3e)
