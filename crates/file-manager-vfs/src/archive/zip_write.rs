@@ -177,7 +177,10 @@ fn add_dir_to_zip<W: Write + io::Seek>(
 /// it). A time outside the zip range (1980–2107) keeps the format's default, 1980-01-01.
 fn entry_options(options: SimpleFileOptions, meta: &std::fs::Metadata) -> SimpleFileOptions {
     use std::os::unix::fs::PermissionsExt;
-    let options = options.unix_permissions(meta.permissions().mode() & 0o777);
+    // Zip64 sizes for a file of 4 GiB or more: without them the writer refuses it.
+    let options = options
+        .unix_permissions(meta.permissions().mode() & 0o777)
+        .large_file(meta.len() >= u64::from(u32::MAX));
     let Ok(modified) = meta.modified() else {
         return options;
     };

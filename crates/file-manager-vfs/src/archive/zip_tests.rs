@@ -229,3 +229,23 @@ fn compresses_browses_reads_and_extracts_zip_archive() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A file of 4 GiB or more is written with zip64 sizes; the zip writer refuses it otherwise
+/// ("Large file option has not been set"). The file is sparse, so it takes no disk space.
+#[test]
+fn compressing_a_file_of_4_gib_or_more() {
+    let root = std::env::temp_dir().join(format!("file_manager_zip_large_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let big = root.join("big.img");
+    let size = u64::from(u32::MAX) + 1;
+    std::fs::File::create(&big).unwrap().set_len(size).unwrap();
+    let output = root.join("big.zip");
+
+    compress_to_zip(&[big], &output).unwrap();
+
+    let entries = list_archive_dir(&output, "").unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].size, Some(size));
+    std::fs::remove_dir_all(&root).unwrap();
+}
