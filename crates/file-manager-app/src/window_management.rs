@@ -216,11 +216,7 @@ pub(crate) fn open_startup_windows(
     windows: Rc<RefCell<Vec<ManagedWindow>>>,
     cx: &mut App,
 ) {
-    let saved = if owns_session_file(cx) {
-        load_saved_windows(&mut startup_errors)
-    } else {
-        Vec::new()
-    };
+    let saved = load_saved_windows(&mut startup_errors, cx);
     let startup_error = (!startup_errors.is_empty()).then(|| startup_errors.join("\n"));
     let saved_geometry = saved.first().and_then(|w| w.window);
     if restore {
@@ -258,8 +254,11 @@ pub(crate) fn open_startup_windows(
 }
 
 /// The windows saved by the last session; none when it cannot be read, with the reason added
-/// to `errors`.
-fn load_saved_windows(errors: &mut Vec<String>) -> Vec<SavedWindow> {
+/// to `errors`, or when another process owns it.
+fn load_saved_windows(errors: &mut Vec<String>, cx: &App) -> Vec<SavedWindow> {
+    if !owns_session_file(cx) {
+        return Vec::new();
+    }
     match AppSession::load() {
         Ok(session) => session.map(|s| s.windows).unwrap_or_default(),
         Err(err) => {
