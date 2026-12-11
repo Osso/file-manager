@@ -90,6 +90,24 @@ fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
+/// The longest file name Linux filesystems take, in bytes.
+const NAME_MAX: usize = 255;
+/// The longest suffix [`unique_keep_both_path`] adds: `-` and a UUID.
+const LONGEST_SUFFIX: usize = 37;
+
+/// The first `max` bytes of `stem`, without cutting a UTF-8 character in two.
+fn shortened(stem: &[u8], max: usize) -> &[u8] {
+    if stem.len() <= max {
+        return stem;
+    }
+    let is_continuation = |b: u8| b & 0b1100_0000 == 0b1000_0000;
+    let mut end = max;
+    while end > 0 && is_continuation(stem[end]) {
+        end -= 1;
+    }
+    &stem[..end]
+}
+
 /// `dest` when nothing is there (not even a dangling link), otherwise the first free sibling
 /// named with the `"name (2).ext"` convention.
 pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
@@ -107,11 +125,14 @@ pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
         .rposition(|&b| b == b'.')
         .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !dest.is_dir());
     let (stem, ext) = match split {
-        Some(dot) => file_name.split_at(dot),
-        None => (file_name, &b""[..]),
+        // An "extension" too long to keep beside a suffix is part of the name.
+        Some(dot) if file_name.len() - dot + LONGEST_SUFFIX < NAME_MAX => file_name.split_at(dot),
+        _ => (file_name, &b""[..]),
     };
     let with_suffix = |suffix: &str| {
-        let name = [stem, suffix.as_bytes(), ext].concat();
+        // A name near the 255-byte limit gives up the end of its stem to the suffix.
+        let room = NAME_MAX.saturating_sub(suffix.len() + ext.len());
+        let name = [shortened(stem, room), suffix.as_bytes(), ext].concat();
         parent.join(OsStr::from_bytes(&name))
     };
 
@@ -128,6 +149,24 @@ pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name at the length limit is shortened to take " (2)", not made too long to create;
+    /// a multi-byte letter is not cut in two.
+    #[test]
+    fn a_keep_both_name_at_the_length_limit_still_fits() {
+        let dir = std::env::temp_dir().join(format!("fm_keep_both_long_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = format!("{}.txt", "é".repeat(125));
+        let taken = dir.join(&name);
+        std::fs::write(&taken, b"x").unwrap();
+        let free = unique_keep_both_path(&taken);
+        let created = std::fs::write(&free, b"y");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let free_name = free.file_name().unwrap().to_str().unwrap();
+        assert_eq!(free_name, format!("{} (2).txt", "é".repeat(123)));
+        assert!(created.is_ok(), "{created:?}");
+    }
 
     #[test]
     fn a_keep_both_name_keeps_bytes_that_are_not_utf8() {
