@@ -6,47 +6,41 @@
 
 use super::*;
 
-/// The first actionable row, or `None` when the menu has no actionable row.
-pub(super) fn first_actionable_row(rows: &[MenuRow]) -> Option<usize> {
-    rows.iter().position(MenuRow::is_actionable)
+/// The first item row (not a separator), or `None` when the menu has none.
+pub(super) fn first_item_row(rows: &[MenuRow]) -> Option<usize> {
+    rows.iter().position(is_item)
 }
 
-/// One step from `current` in `delta` direction (+1 down, -1 up), skipping rows that are
-/// not actionable and wrapping at both ends. `current` may be stale or not actionable
-/// (rows are rebuilt every frame): the step then lands on the first actionable row in
-/// that direction from it. Returns `None` only when no row is actionable.
+fn is_item(row: &MenuRow) -> bool {
+    matches!(row, MenuRow::Item { .. })
+}
+
+/// One item row down (or up) from `current`, skipping separators and wrapping at both ends.
+/// `current` may be stale (rows are rebuilt every frame) or `None`: the step then lands on
+/// the next item row in that direction (from `None`, the first or last). `None` only when
+/// no row is an item.
 pub(super) fn stepped_highlight(
     rows: &[MenuRow],
     current: Option<usize>,
-    delta: isize,
+    down: bool,
 ) -> Option<usize> {
-    let actionable: Vec<usize> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row.is_actionable())
-        .map(|(index, _)| index)
-        .collect();
-    let first = *actionable.first()?;
-    let last = *actionable.last()?;
-    let Some(current) = current else {
-        return Some(if delta < 0 { last } else { first });
-    };
-    if delta > 0 {
-        return actionable
+    let items: Vec<usize> = (0..rows.len()).filter(|&i| is_item(&rows[i])).collect();
+    let (first, last) = (*items.first()?, *items.last()?);
+    Some(match (current, down) {
+        (None, true) => first,
+        (None, false) => last,
+        (Some(current), true) => items
             .iter()
             .copied()
-            .find(|&index| index > current)
-            .or(Some(first));
-    }
-    if delta < 0 {
-        return actionable
+            .find(|&i| i > current)
+            .unwrap_or(first),
+        (Some(current), false) => items
             .iter()
             .rev()
             .copied()
-            .find(|&index| index < current)
-            .or(Some(last));
-    }
-    Some(current).filter(|index| rows.get(*index).is_some_and(MenuRow::is_actionable))
+            .find(|&i| i < current)
+            .unwrap_or(last),
+    })
 }
 
 impl Workspace {
@@ -56,14 +50,14 @@ impl Workspace {
         Some(build_rows(self, &menu.target))
     }
 
-    /// Highlights `row_idx` when it is actionable; hover and arrow keys share this state,
+    /// Highlights `row_idx` when it is an item; hover and arrow keys share this state,
     /// so the two never show two highlighted rows.
     pub(crate) fn set_menu_highlight(&mut self, row_idx: usize, cx: &mut Context<Self>) {
-        let is_actionable = self
+        let is_item_row = self
             .open_menu_rows()
-            .and_then(|rows| rows.get(row_idx).map(MenuRow::is_actionable))
+            .and_then(|rows| rows.get(row_idx).map(is_item))
             .unwrap_or(false);
-        if !is_actionable {
+        if !is_item_row {
             return;
         }
         if let Some(menu) = &mut self.context_menu
@@ -95,10 +89,10 @@ impl Workspace {
             .as_ref()
             .and_then(|menu| menu.highlighted_row);
         let next = match ev.keystroke.key.as_str() {
-            "down" => stepped_highlight(&rows, current, 1),
-            "up" => stepped_highlight(&rows, current, -1),
-            "home" => first_actionable_row(&rows),
-            "end" => stepped_highlight(&rows, None, -1),
+            "down" => stepped_highlight(&rows, current, true),
+            "up" => stepped_highlight(&rows, current, false),
+            "home" => first_item_row(&rows),
+            "end" => stepped_highlight(&rows, None, false),
             "enter" => return self.run_highlighted_menu_row(&rows, current, window, cx),
             _ => None,
         };
@@ -111,7 +105,7 @@ impl Workspace {
     }
 
     /// Runs the highlighted row like a click: dismiss the menu first, then execute.
-    /// A missing or non-actionable highlight (rows changed since it was set) runs nothing.
+    /// A missing highlight, or one on a separator (rows changed since it was set) runs nothing.
     fn run_highlighted_menu_row(
         &mut self,
         rows: &[MenuRow],
@@ -122,11 +116,7 @@ impl Workspace {
         let action = highlighted
             .and_then(|index| rows.get(index))
             .and_then(|row| match row {
-                MenuRow::Item {
-                    action,
-                    enabled: true,
-                    ..
-                } => Some(action.clone()),
+                MenuRow::Item { action, .. } => Some(action.clone()),
                 _ => None,
             });
         let Some(action) = action else {
@@ -141,81 +131,48 @@ impl Workspace {
 mod tests {
     use super::*;
 
-    fn item(id: &'static str, enabled: bool) -> MenuRow {
-        let row = MenuRow::item(
+    fn item(id: &'static str) -> MenuRow {
+        MenuRow::item(
             id,
             id,
             LucideIcon::Copy,
             MenuAction::Clipboard(ClipboardAction::CopySelected),
-        );
-        if enabled { row } else { row.disabled() }
+        )
     }
 
-    /// [item, separator, disabled item, item, separator, item] — indexes 0, 3, 5 actionable.
+    /// [separator, item, separator, item, item, separator] — items at 1, 3, 4.
     fn fixture() -> Vec<MenuRow> {
         vec![
-            item("a", true),
             MenuRow::Separator,
-            item("b", false),
-            item("c", true),
+            item("a"),
             MenuRow::Separator,
-            item("d", true),
+            item("b"),
+            item("c"),
+            MenuRow::Separator,
         ]
     }
 
     #[test]
-    fn first_actionable_row_skips_leading_separator_and_disabled() {
-        assert_eq!(first_actionable_row(&fixture()), Some(0));
-        let leading = vec![MenuRow::Separator, item("off", false), item("on", true)];
-        assert_eq!(first_actionable_row(&leading), Some(2));
-        assert_eq!(first_actionable_row(&[]), None);
-        let none_actionable = vec![MenuRow::Separator, item("off", false)];
-        assert_eq!(first_actionable_row(&none_actionable), None);
-    }
-
-    #[test]
-    fn stepped_highlight_skips_separators_and_disabled_rows() {
+    fn the_highlight_steps_over_separators_and_wraps() {
         let rows = fixture();
-        assert_eq!(stepped_highlight(&rows, Some(0), 1), Some(3));
-        assert_eq!(stepped_highlight(&rows, Some(3), 1), Some(5));
-        assert_eq!(stepped_highlight(&rows, Some(5), -1), Some(3));
-        assert_eq!(stepped_highlight(&rows, Some(3), -1), Some(0));
+        assert_eq!(first_item_row(&rows), Some(1));
+        assert_eq!(stepped_highlight(&rows, Some(1), true), Some(3));
+        assert_eq!(stepped_highlight(&rows, Some(3), true), Some(4));
+        assert_eq!(stepped_highlight(&rows, Some(4), true), Some(1));
+        assert_eq!(stepped_highlight(&rows, Some(1), false), Some(4));
+        assert_eq!(stepped_highlight(&rows, Some(3), false), Some(1));
     }
 
     #[test]
-    fn stepped_highlight_wraps_at_both_ends() {
+    fn the_highlight_steps_from_none_and_from_stale_rows() {
         let rows = fixture();
-        assert_eq!(stepped_highlight(&rows, Some(5), 1), Some(0));
-        assert_eq!(stepped_highlight(&rows, Some(0), -1), Some(5));
-    }
-
-    #[test]
-    fn stepped_highlight_from_none_and_from_stale_rows() {
-        let rows = fixture();
-        assert_eq!(stepped_highlight(&rows, None, 1), Some(0));
-        assert_eq!(stepped_highlight(&rows, None, -1), Some(5));
-        // Current on a separator or a disabled row: step to the next actionable row.
-        assert_eq!(stepped_highlight(&rows, Some(1), 1), Some(3));
-        assert_eq!(stepped_highlight(&rows, Some(2), 1), Some(3));
-        assert_eq!(stepped_highlight(&rows, Some(4), -1), Some(3));
-        // Current past the end: down wraps to the first, up lands on the last.
-        assert_eq!(stepped_highlight(&rows, Some(99), 1), Some(0));
-        assert_eq!(stepped_highlight(&rows, Some(99), -1), Some(5));
-    }
-
-    #[test]
-    fn stepped_highlight_without_actionable_rows_is_none() {
-        let rows = vec![MenuRow::Separator, item("off", false)];
-        assert_eq!(stepped_highlight(&rows, Some(0), 1), None);
-        assert_eq!(stepped_highlight(&rows, None, 1), None);
-        assert_eq!(stepped_highlight(&[], None, -1), None);
-    }
-
-    #[test]
-    fn stepped_highlight_with_zero_delta_keeps_only_actionable_current() {
-        let rows = fixture();
-        assert_eq!(stepped_highlight(&rows, Some(3), 0), Some(3));
-        assert_eq!(stepped_highlight(&rows, Some(1), 0), None);
-        assert_eq!(stepped_highlight(&rows, None, 0), Some(0));
+        assert_eq!(stepped_highlight(&rows, None, true), Some(1));
+        assert_eq!(stepped_highlight(&rows, None, false), Some(4));
+        assert_eq!(stepped_highlight(&rows, Some(2), true), Some(3));
+        assert_eq!(stepped_highlight(&rows, Some(99), true), Some(1));
+        assert_eq!(stepped_highlight(&rows, Some(99), false), Some(4));
+        let separators = [MenuRow::Separator, MenuRow::Separator];
+        assert_eq!(first_item_row(&separators), None);
+        assert_eq!(stepped_highlight(&separators, None, true), None);
     }
 }

@@ -106,7 +106,6 @@ fn render_menu_row(
         shortcut,
         icon,
         danger,
-        enabled,
         action,
     } = row
     else {
@@ -117,20 +116,18 @@ fn render_menu_row(
             .bg(solid(p.border_subtle))
             .into_any_element();
     };
-    menu_item_frame((id, row_idx), danger, enabled, highlighted, p, cx)
+    menu_item_frame((id, row_idx), danger, highlighted, p, cx)
         .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
             this.set_menu_highlight(row_idx, cx);
         }))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                if enabled {
-                    this.dismiss_context_menu(cx);
-                    execute_action(this, action.clone(), window, cx);
-                }
+                this.dismiss_context_menu(cx);
+                execute_action(this, action.clone(), window, cx);
             }),
         )
-        .child(menu_item_label(icon, label, danger, enabled, p))
+        .child(menu_item_label(icon, label, danger, p))
         .when_some(shortcut, |el, sc| el.child(menu_item_shortcut(sc, p)))
         .into_any_element()
 }
@@ -140,7 +137,6 @@ fn render_menu_row(
 fn menu_item_frame(
     id: impl Into<gpui_kit::ElementId>,
     danger: bool,
-    enabled: bool,
     highlighted: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -159,9 +155,9 @@ fn menu_item_frame(
         .items_center()
         .justify_between()
         .rounded(cx.theme().radius)
-        .map(|el| if enabled { el.cursor_pointer() } else { el })
-        .when(highlighted && enabled, |el| el.bg(highlight_bg))
-        .hover(move |s| if enabled { s.bg(highlight_bg) } else { s })
+        .cursor_pointer()
+        .when(highlighted, |el| el.bg(highlight_bg))
+        .hover(move |s| s.bg(highlight_bg))
 }
 
 /// The item's shortcut, right-aligned and muted.
@@ -173,17 +169,14 @@ fn menu_item_shortcut(shortcut: &'static str, p: Palette) -> impl IntoElement {
         .child(shortcut)
 }
 
-/// Icon and label of a menu item; red for a destructive item, muted when disabled.
+/// Icon and label of a menu item; red for a `danger` item.
 fn menu_item_label(
     icon: MenuIcon,
     label: SharedString,
     danger: bool,
-    enabled: bool,
     p: Palette,
 ) -> impl IntoElement {
-    let (text_hex, icon_hex) = if !enabled {
-        (p.text_muted, p.text_muted)
-    } else if danger {
+    let (text_hex, icon_hex) = if danger {
         (p.status_error, p.status_error)
     } else {
         (p.text_primary, p.text_secondary)

@@ -33,7 +33,7 @@ use action::execute_action;
 use background::build_background_rows;
 use disk::build_disk_node_rows;
 use entry::build_entry_rows;
-use keys::first_actionable_row;
+use keys::first_item_row;
 pub use render::render_context_menu;
 use sidebar::{build_known_folder_rows, build_sidebar_section_rows, build_volume_rows};
 use types::{
@@ -41,10 +41,10 @@ use types::{
 };
 pub use types::{ContextMenuState, ContextMenuTarget};
 
-/// The row `Workspace::open_context_menu` highlights first: the first actionable row of
+/// The row `Workspace::open_context_menu` highlights first: the first item row of
 /// the rows built for `target` (the same rows the render builds).
 pub(crate) fn initial_menu_highlight(ws: &Workspace, target: &ContextMenuTarget) -> Option<usize> {
-    first_actionable_row(&build_rows(ws, target))
+    first_item_row(&build_rows(ws, target))
 }
 
 fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
