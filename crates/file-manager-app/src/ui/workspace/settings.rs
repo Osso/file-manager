@@ -43,13 +43,21 @@ impl Workspace {
     }
 
     /// Follows pins (and their Favorites keys) through every `(old, new)` rename or move the
-    /// app itself finished, then saves settings once; a failed save shows its toast.
+    /// app itself finished, then saves settings once; a failed save shows its toast. A pin
+    /// whose new path is not UTF-8 is unpinned with a toast, as `pin_folder` refuses one.
     pub(super) fn follow_pins_after_moves(
         &mut self,
         pairs: &[(PathBuf, PathBuf)],
         cx: &mut Context<Self>,
     ) {
         if self.settings.rewrite_pinned_after_moves(pairs) {
+            for path in self.settings.unpin_non_utf8_folders() {
+                let message = format!(
+                    "Unpinned {}: its new name is not valid UTF-8, which config.toml cannot store",
+                    path.display()
+                );
+                self.show_toast(message, ToastKind::Error, cx);
+            }
             self.save_settings(cx);
             cx.notify();
         }

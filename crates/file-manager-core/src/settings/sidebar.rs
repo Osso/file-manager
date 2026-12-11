@@ -63,6 +63,21 @@ impl AppSettings {
         true
     }
 
+    /// Unpins the folders whose path is not UTF-8 (config.toml, UTF-8 text, would save them
+    /// with the bad bytes replaced, a path that does not exist) and returns them.
+    pub fn unpin_non_utf8_folders(&mut self) -> Vec<PathBuf> {
+        let unstorable: Vec<PathBuf> = self
+            .pinned_folders
+            .iter()
+            .filter(|p| p.to_str().is_none())
+            .cloned()
+            .collect();
+        for path in &unstorable {
+            self.unpin_folder(path);
+        }
+        unstorable
+    }
+
     /// Removes every pin at or under `gone` (the app trashed or deleted that folder),
     /// and its Favorites key. Returns `true` when any pin was removed. Metadata only:
     /// callers save settings.
@@ -568,6 +583,21 @@ mod tests {
             ("/d/b".into(), "/d/a".into()),
         ]));
         assert_eq!(s.pinned_folders, [PathBuf::from("/d/b")]);
+    }
+
+    /// A pin moved to a name that is not UTF-8 is unpinned with its key; the others stay.
+    #[test]
+    fn a_pin_moved_to_a_non_utf8_name_is_unpinned() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let mut s = AppSettings::default();
+        s.pin_folder(PathBuf::from("/srv/work"));
+        s.pin_folder(PathBuf::from("/srv/keep"));
+        let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/srv/bad\xffdir"));
+        assert!(s.rewrite_pinned_after_moves(&[("/srv/work".into(), bad.clone())]));
+
+        assert_eq!(s.unpin_non_utf8_folders(), std::slice::from_ref(&bad));
+        assert_eq!(s.pinned_folders, [PathBuf::from("/srv/keep")]);
+        assert_eq!(s.favorite_key(&bad), None);
     }
 
     #[test]
