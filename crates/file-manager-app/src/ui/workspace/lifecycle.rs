@@ -308,34 +308,38 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
                 discovered_scripts: discover_directory_scripts(&AppSettings::scripts_dir()),
             });
             // Opened before the first listing, so a mount in between is not missed.
-            let watcher = MountWatcher::open();
-            let send_volumes = || {
-                let volumes = list_volumes();
-                let locked_luks = list_locked_luks_volumes();
-                tx.unbounded_send(BgEvent::VolumesListed(volumes, locked_luks))
-                    .is_ok()
-            };
-            if !send_volumes() {
-                return;
-            }
-            let stopped = |err: String| {
-                let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-                    result: Err(format!("Drives mounted later will not show: {err}")),
-                    refresh: false,
-                });
-            };
-            let watcher = match watcher {
-                Ok(watcher) => watcher,
-                Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
-            };
-            // The timeout only notices a closed window.
-            while !tx.is_closed() {
-                match watcher.wait(Duration::from_secs(2)) {
-                    Ok(true) if !send_volumes() => return,
-                    Ok(_) => {}
-                    Err(err) => return stopped(err.to_string()),
-                }
-            }
+            watch_volumes(&tx, MountWatcher::open());
         })
         .expect("failed to spawn file-manager-startup-probe thread");
+}
+
+/// Lists the drives, then lists them again on every mount change until the window closes.
+fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWatcher>) {
+    let send_volumes = || {
+        let volumes = list_volumes();
+        let locked_luks = list_locked_luks_volumes();
+        tx.unbounded_send(BgEvent::VolumesListed(volumes, locked_luks))
+            .is_ok()
+    };
+    if !send_volumes() {
+        return;
+    }
+    let stopped = |err: String| {
+        let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+            result: Err(format!("Drives mounted later will not show: {err}")),
+            refresh: false,
+        });
+    };
+    let watcher = match watcher {
+        Ok(watcher) => watcher,
+        Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
+    };
+    // The timeout only notices a closed window.
+    while !tx.is_closed() {
+        match watcher.wait(Duration::from_secs(2)) {
+            Ok(true) if !send_volumes() => return,
+            Ok(_) => {}
+            Err(err) => return stopped(err.to_string()),
+        }
+    }
 }
