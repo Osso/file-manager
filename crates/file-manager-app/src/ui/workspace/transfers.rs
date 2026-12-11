@@ -322,7 +322,17 @@ impl Workspace {
     }
 
     pub fn undo_last_action(&mut self, cx: &mut Context<Self>) {
-        match self.undo_history.undo() {
+        let result = self.undo_history.undo();
+        self.show_history_step(result, cx);
+    }
+
+    pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
+        let result = self.undo_history.redo();
+        self.show_history_step(result, cx);
+    }
+
+    fn show_history_step(&mut self, result: Result<String, String>, cx: &mut Context<Self>) {
+        match result {
             Ok(msg) => {
                 // The folders it touched are not known here: every size is counted again.
                 self.folder_size_cache.clear();
@@ -331,39 +341,6 @@ impl Workspace {
             }
             Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
-    }
-
-    pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
-        match self.undo_history.redo() {
-            Ok(msg) => {
-                self.folder_size_cache.clear();
-                self.refresh_all_panes(cx);
-                self.show_toast(msg, ToastKind::Info, cx);
-            }
-            Err(err) => self.show_toast(err, ToastKind::Error, cx),
-        }
-    }
-
-    pub fn copy_text_to_clipboard(&mut self, text: &str, notice: &str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-        self.show_toast(notice, ToastKind::Success, cx);
-    }
-
-    /// Copies one or more local paths as plain text, one per line.
-    pub fn copy_paths_to_clipboard(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        if paths.is_empty() {
-            return;
-        }
-        let joined = match path_lines(paths) {
-            Ok(joined) => joined,
-            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
-        };
-        let notice = if paths.len() > 1 {
-            format!("{} paths copied", paths.len())
-        } else {
-            "Path copied".to_string()
-        };
-        self.copy_text_to_clipboard(&joined, &notice, cx);
     }
 
     pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
@@ -560,27 +537,6 @@ pub(super) fn count_running(jobs: &[TransferJobState]) -> usize {
     jobs.iter()
         .filter(|job| !job.snapshot.status.is_terminal())
         .count()
-}
-
-/// `paths` as plain text, one per line: the Copy Path clipboard text. A path that is not UTF-8
-/// (clipboard text is) or holds a line break (it would read as two paths) cannot be copied
-/// as it is: the error names it, and nothing is copied.
-pub(super) fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
-    let lines = paths
-        .iter()
-        .map(|path| match path.to_str() {
-            Some(text) if !text.contains('\n') => Ok(text),
-            Some(_) => Err(format!(
-                "Path not copied: \"{}\" holds a line break",
-                path.display()
-            )),
-            None => Err(format!(
-                "Path not copied: \"{}\" is not UTF-8 text",
-                path.display()
-            )),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(lines.join("\n"))
 }
 
 /// Results of background work.

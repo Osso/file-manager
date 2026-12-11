@@ -14,6 +14,27 @@ pub(crate) fn new_tab_target(entry: &FileEntry) -> Option<Location> {
 /// The path Copy Path copies for an item: its own path, or for an item inside an archive the
 /// archive's path joined with the inner one. Kept as bytes, so a name that is not UTF-8 is
 /// refused by the copy, not changed.
+/// `paths` as plain text, one per line: the Copy Path clipboard text. A path that is not UTF-8
+/// (clipboard text is) or holds a line break (it would read as two paths) cannot be copied
+/// as it is: the error names it, and nothing is copied.
+pub(super) fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
+    let lines = paths
+        .iter()
+        .map(|path| match path.to_str() {
+            Some(text) if !text.contains('\n') => Ok(text),
+            Some(_) => Err(format!(
+                "Path not copied: \"{}\" holds a line break",
+                path.display()
+            )),
+            None => Err(format!(
+                "Path not copied: \"{}\" is not UTF-8 text",
+                path.display()
+            )),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(lines.join("\n"))
+}
+
 fn copied_path(location: &Location) -> Option<PathBuf> {
     match location {
         Location::Local(path) => Some(path.clone()),
@@ -26,6 +47,28 @@ fn copied_path(location: &Location) -> Option<PathBuf> {
 }
 
 impl Workspace {
+    pub fn copy_text_to_clipboard(&mut self, text: &str, notice: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+        self.show_toast(notice, ToastKind::Success, cx);
+    }
+
+    /// Copies one or more local paths as plain text, one per line.
+    pub fn copy_paths_to_clipboard(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        let joined = match path_lines(paths) {
+            Ok(joined) => joined,
+            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
+        };
+        let notice = if paths.len() > 1 {
+            format!("{} paths copied", paths.len())
+        } else {
+            "Path copied".to_string()
+        };
+        self.copy_text_to_clipboard(&joined, &notice, cx);
+    }
+
     /// Copies the selected items' paths, one per line (palette "Copy Path of Selection").
     pub fn copy_selected_paths(&mut self, cx: &mut Context<Self>) {
         let paths: Vec<PathBuf> = self
