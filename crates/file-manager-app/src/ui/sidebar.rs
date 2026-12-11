@@ -16,7 +16,7 @@ use crate::theme::{
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::{ICON_SIZE, chrome_icon};
-use crate::ui::views::place_drop_target;
+use crate::ui::views::{place_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -131,8 +131,8 @@ fn render_sidebar_rows(
         .overflow_y_scrollbar()
         .p(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
-        .child(sidebar_shortcut(ws, home, current_loc, cx))
-        .child(sidebar_shortcut(ws, trash, current_loc, cx))
+        .child(sidebar_home_shortcut(ws, home, current_loc, cx))
+        .child(sidebar_trash_shortcut(ws, trash, current_loc, cx))
         .children(ordered_sections)
 }
 
@@ -174,13 +174,43 @@ fn render_sidebar_section(
     }
 }
 
+/// The Home row: also a drop target into the home folder, like a pinned place — a drop
+/// moves, Ctrl at the drop copies. The home folder always exists, so `place_row`
+/// always registers the target.
+fn sidebar_home_shortcut(
+    ws: &Workspace,
+    shortcut: (&'static str, LucideIcon, &'static str, Location),
+    current: &Location,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let home_path = shortcut
+        .3
+        .as_local_path()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    sidebar_shortcut(ws, shortcut, current, cx).map(|row| place_row(row, &home_path, p, cx))
+}
+
+/// The Trash row: dropping files on it moves them to the Trash, undoably.
+fn sidebar_trash_shortcut(
+    ws: &Workspace,
+    shortcut: (&'static str, LucideIcon, &'static str, Location),
+    current: &Location,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    sidebar_shortcut(ws, shortcut, current, cx)
+        .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx))
+}
+
 /// A fixed top-of-sidebar entry (Home, Trash): highlighted while `target` is shown.
 fn sidebar_shortcut(
     ws: &Workspace,
     (id, icon, label, target): (&'static str, LucideIcon, &'static str, Location),
     current: &Location,
     cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let p = ws.palette();
     let active = *current == target;
     let (bg, border) = if active {

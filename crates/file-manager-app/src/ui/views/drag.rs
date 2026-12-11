@@ -5,7 +5,7 @@ use file_manager_ops::TransferKind;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, StyleRefinement};
 
-use crate::ui::workspace::drop_kind;
+use crate::ui::workspace::{drop_kind, is_valid_trash_drop_target, trash_drop_sources};
 
 /// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
@@ -200,6 +200,39 @@ pub(crate) fn place_drop_target<E: InteractiveElement>(
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
         this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), TransferKind::Copy, cx);
+    }))
+}
+
+/// Makes `el` accept internal and external file drops onto the sidebar Trash row,
+/// styled by `highlight` while an acceptable drag hovers it. Dropping trashes the
+/// items through the same undoable action as Delete/Move to Trash; Ctrl changes
+/// nothing. Archive-member drags have no handler here: they are not trashable.
+pub(crate) fn trash_drop_target<E: InteractiveElement>(
+    el: E,
+    highlight: impl Fn(StyleRefinement) -> StyleRefinement + Copy + 'static,
+    cx: &Context<Workspace>,
+) -> E {
+    el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
+        if is_valid_trash_drop_target(&drag.paths) {
+            highlight(style)
+        } else {
+            style
+        }
+    })
+    .drag_over::<ExternalPaths>(move |style, ext, _, _| {
+        if is_valid_trash_drop_target(ext.paths()) {
+            highlight(style)
+        } else {
+            style
+        }
+    })
+    .on_drop(cx.listener(move |this, drag: &DraggedEntries, _, cx| {
+        cx.stop_propagation();
+        this.trash_paths(trash_drop_sources(&drag.paths));
+    }))
+    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
+        cx.stop_propagation();
+        this.trash_paths(trash_drop_sources(ext.paths()));
     }))
 }
 
