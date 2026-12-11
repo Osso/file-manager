@@ -276,9 +276,16 @@ impl AppSession {
         }
         let body = self.to_json()?;
         let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        crate::settings::write_synced(&tmp, body.as_bytes())
-            .map_err(|e| format!("Failed writing session temp file: {e}"))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("Failed replacing session file: {e}"))
+        let written = crate::settings::write_synced(&tmp, body.as_bytes())
+            .map_err(|e| format!("Failed writing session temp file: {e}"))
+            .and_then(|()| {
+                std::fs::rename(&tmp, &path)
+                    .map_err(|e| format!("Failed replacing session file: {e}"))
+            });
+        if written.is_err() {
+            crate::settings::remove_temp_file(&tmp);
+        }
+        written
     }
 
     /// The session as JSON. JSON holds only UTF-8, so a tab whose path is not valid UTF-8 is

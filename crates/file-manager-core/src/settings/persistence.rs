@@ -51,11 +51,7 @@ impl AppSettings {
             let starter = render_starter_config_toml(self);
             let linked = write_synced(&tmp_path, starter.as_bytes())
                 .and_then(|()| std::fs::hard_link(&tmp_path, &path));
-            if let Err(err) = std::fs::remove_file(&tmp_path)
-                && err.kind() != std::io::ErrorKind::NotFound
-            {
-                eprintln!("file-manager: cannot remove {}: {err}", tmp_path.display());
-            }
+            remove_temp_file(&tmp_path);
             match linked {
                 Ok(()) => remember_config_stamp(Some(content_stamp(starter.as_bytes()))),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -69,12 +65,8 @@ impl AppSettings {
     /// user syntax errors).
     pub fn load_with_diagnostics() -> ConfigLoadResult {
         let toml_path = Self::config_path();
-        match std::fs::read_to_string(&toml_path) {
-            Ok(raw) => {
-                let mut result = load_config_text(&raw, &Self::config_dir());
-                result.stamp = Some(content_stamp(raw.as_bytes()));
-                result
-            }
+        match load_config_file(&toml_path, &Self::config_dir()) {
+            Ok(result) => result,
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => default_diagnostics(
                 Self::default(),
                 Some(format!("config.toml: cannot read: {err}")),
@@ -126,13 +118,30 @@ impl AppSettings {
     }
 }
 
+/// The settings in the config file at `path` (theme files in `dir`), stamped with the bytes
+/// read: a file that is not UTF-8 text runs on defaults with that error, and its stamp is
+/// still known, so it does not count as changed outside File Manager.
+fn load_config_file(path: &Path, dir: &Path) -> std::io::Result<ConfigLoadResult> {
+    let bytes = std::fs::read(path)?;
+    let mut result = match std::str::from_utf8(&bytes) {
+        Ok(raw) => load_config_text(raw, dir),
+        Err(err) => default_diagnostics(
+            AppSettings::default(),
+            Some(format!("config.toml: not UTF-8 text ({err})")),
+        ),
+    };
+    result.stamp = Some(content_stamp(&bytes));
+    Ok(result)
+}
+
 /// Replaces the file at `path` with `text` through a synced temp file renamed over it. A
-/// symlink (a config kept in a dotfiles repo) is written through to its target, and the
-/// file keeps its permissions.
+/// symlink (a config kept in a dotfiles repo) is written through to its target, even one
+/// whose target is missing, and the file keeps its permissions. A failed write leaves no
+/// temp file.
 fn write_config_file(path: &Path, text: &str) -> std::io::Result<()> {
     let target = match std::fs::canonicalize(path) {
         Ok(target) => target,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => dangling_link_target(path)?,
         Err(e) => return Err(e),
     };
     let permissions = match std::fs::metadata(&target) {
@@ -144,11 +153,33 @@ fn write_config_file(path: &Path, text: &str) -> std::io::Result<()> {
     let name = target.file_name().unwrap_or_default().to_string_lossy();
     // One per process: two instances saving at once must not write into one temp file.
     let tmp_path = dir.join(format!("{name}.{}.tmp", std::process::id()));
-    write_synced(&tmp_path, text.as_bytes())?;
-    if let Some(permissions) = permissions {
-        std::fs::set_permissions(&tmp_path, permissions)?;
+    let written = write_synced(&tmp_path, text.as_bytes())
+        .and_then(|()| permissions.map_or(Ok(()), |p| std::fs::set_permissions(&tmp_path, p)))
+        .and_then(|()| std::fs::rename(&tmp_path, &target));
+    if written.is_err() {
+        remove_temp_file(&tmp_path);
     }
-    std::fs::rename(&tmp_path, &target)
+    written
+}
+
+/// Removes the temp file of a write that failed part way; one never created is fine.
+pub(crate) fn remove_temp_file(tmp_path: &Path) {
+    if let Err(err) = std::fs::remove_file(tmp_path)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("file-manager: cannot remove {}: {err}", tmp_path.display());
+    }
+}
+
+/// Where a save to `path`, which does not resolve, goes: the target of a symlink whose
+/// target is missing (relative to the link's folder), else `path` itself (no file yet).
+fn dangling_link_target(path: &Path) -> std::io::Result<PathBuf> {
+    match std::fs::read_link(path) {
+        Ok(target) => Ok(path.parent().unwrap_or(Path::new(".")).join(target)),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => Ok(path.to_path_buf()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path.to_path_buf()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Renders the new `config.toml` text. A config that does not parse ran on defaults, so writing
@@ -231,6 +262,24 @@ mod tests {
         assert!(!reparsed.show_sidebar);
     }
 
+    /// A config.toml that is not UTF-8 text runs on defaults with an error naming that, and
+    /// its stamp is the file's: a save does not then report it as changed outside.
+    #[test]
+    fn a_config_that_is_not_utf8_is_named_and_stamped() {
+        let root = std::env::temp_dir().join(format!("fm-config-latin1-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.toml");
+        std::fs::write(&path, b"# caf\xe9\n[layout]\nshow_sidebar = false\n").unwrap();
+
+        let loaded = load_config_file(&path, &root).unwrap();
+        let stamp = read_file_stamp(&path);
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert!(loaded.error.unwrap().contains("not UTF-8"));
+        assert_eq!(loaded.stamp, stamp);
+        assert!(loaded.stamp.is_some());
+    }
+
     /// A config.toml that is a symlink into a dotfiles folder stays a link: the save goes to
     /// its target, which keeps its 0600 mode. A plain file keeps its mode too.
     #[test]
@@ -261,6 +310,27 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new\n");
         let mode = std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
+        // A link whose target is missing (dotfiles not checked out yet) stays a link too.
+        let dangling = config_dir.join("dangling.toml");
+        std::os::unix::fs::symlink("../dotfiles/new.toml", &dangling).unwrap();
+        write_config_file(&dangling, "fresh\n").unwrap();
+        assert!(
+            dangling
+                .symlink_metadata()
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dotfiles.join("new.toml")).unwrap(),
+            "fresh\n"
+        );
+        // A write that fails leaves no temp file: the rename onto a folder fails after the
+        // temp file is written beside it.
+        std::fs::create_dir(dotfiles.join("a-folder")).unwrap();
+        let onto_folder = config_dir.join("onto-folder.toml");
+        std::os::unix::fs::symlink("../dotfiles/a-folder", &onto_folder).unwrap();
+        assert!(write_config_file(&onto_folder, "x\n").is_err());
         let leftovers: Vec<_> = std::fs::read_dir(&config_dir)
             .unwrap()
             .chain(std::fs::read_dir(&dotfiles).unwrap())
