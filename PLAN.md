@@ -168,6 +168,12 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred)
 - [ ] A file with no or pre-1970 mtime groups under "Earlier"; date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #7/#8)
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)
+- [ ] Picker killed by SIGTERM/SIGHUP exits 143/129, which the portal script reports as a failure, not a cancel (picker hunt #3; inferred, backend source not on disk)
+- [ ] Save picker: a double-clicked existing name with a trailing space is trimmed, and a non-UTF-8 name goes through `to_string_lossy`, so another file is saved (picker hunt #4)
+- [ ] Save picker: no check that the folder is writable; an EACCES `symlink_metadata` counts as "does not exist", so no Replace prompt (picker hunt #5)
+- [ ] Picker CLI: `--standalone` is stripped even in value position; no `--opt=value`; picker-only flags without a picker flag are ignored silently; contradictory flags accepted (picker hunt #6)
+- [ ] A malformed `--filters` (an empty line) exits 2 even for a folder picker that ignores filters (picker hunt #7)
+- [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
@@ -195,6 +201,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Closing the only tab navigates it Home (tabs hunt #2)
 - [ ] Group by Date ignores the sort direction (sort hunt #4)
 - [ ] Closing the Disk Analyzer tab does not cancel its scan (tabs hunt #4)
+- [ ] Folder picker returns the auto-selected first subfolder (Columns) or the folder left by Up/Back, not the folder shown (picker hunt #1/#2)
 
 ## Blocked
 
