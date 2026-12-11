@@ -344,7 +344,7 @@ pub(super) fn render_unmount_jobs_card(
 ) -> impl IntoElement {
     let action = if eject { "eject" } else { "unmount" };
     let summary: SharedString = format!(
-        "{} {} use {}. Cancel {} and {action}?",
+        "{} {} {}. Cancel {} and {action}?",
         crate::theme::count_noun(count, "job"),
         if count == 1 {
             "still uses"
