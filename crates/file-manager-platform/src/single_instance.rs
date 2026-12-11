@@ -69,7 +69,7 @@ impl LaunchIntent {
 pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String> {
     let cli = CliArgs::read(args)?;
     // A running instance opens it too, from its own folder.
-    let path = cli.path.map(|path| absolute_path(&path)).transpose()?;
+    let path = cli.path.map(|path| launch_path(&path)).transpose()?;
     if cli.picker_mode {
         let mut picker = cli.picker;
         if let Some(path) = path {
@@ -175,6 +175,20 @@ pub fn resolve_picker_filters(options: &FilePickerOptions) -> (Vec<PickerFilter>
         return (Vec::new(), None);
     }
     resolve_filters(options.filters.clone(), options.current_filter.clone())
+}
+
+/// The folder or file a path argument names: a `file:` URI (as file managers and browsers
+/// pass) as the path it names, anything else from the current folder.
+fn launch_path(arg: &Path) -> Result<PathBuf, String> {
+    let uri = arg.to_str().filter(|text| {
+        text.get(..5)
+            .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+    });
+    match uri {
+        Some(uri) => crate::linux_desktop::file_uri_to_path(uri)
+            .ok_or_else(|| format!("Not a local file: {uri}")),
+        None => absolute_path(arg),
+    }
 }
 
 /// `path` from the current folder, with `.` and `..` resolved by name (as `cd` does).

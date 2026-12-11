@@ -49,6 +49,23 @@ fn a_relative_path_is_made_absolute_from_the_current_folder() {
     );
 }
 
+/// The finding: `file-manager file:///tmp` opened `<current folder>/file:/tmp`.
+#[test]
+fn a_file_uri_opens_the_path_it_names() {
+    assert_eq!(
+        parse(&args(&["file:///srv/My%20Photos"])).0,
+        LaunchIntent::OpenLocation(PathBuf::from("/srv/My Photos"))
+    );
+    assert_eq!(
+        parse(&args(&["--select", "FILE://localhost/srv/a%23b.pdf"])).0,
+        LaunchIntent::SelectFile(PathBuf::from("/srv/a#b.pdf"))
+    );
+    assert_eq!(
+        parse_cli_args(&args(&["file://nas/share"])),
+        Err("Not a local file: file://nas/share".to_string())
+    );
+}
+
 /// The report: `--select` took the next argument as its file, even a flag.
 #[test]
 fn select_does_not_take_the_next_flag_as_its_file() {
