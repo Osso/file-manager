@@ -491,61 +491,6 @@ fn language_label(ext: &str) -> &'static str {
 mod tests {
     use super::*;
 
-    /// An SVG was shown as its XML text instead of the picture.
-    #[test]
-    fn an_svg_is_drawn_at_preview_size() {
-        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
-            <rect width="20" height="20" fill="#ff0000"/></svg>"##;
-        let (image, width, height, frames) = decode_svg(svg, None, RASTER_PREVIEW_MAX_DIM).unwrap();
-        assert_eq!((width, height, frames), (40, 20, 1));
-        let frame = image.as_bytes(0).unwrap();
-        let size = image.size(0);
-        assert_eq!((size.width.0, size.height.0), (1280, 640));
-        let pixel = |x: usize, y: usize| &frame[(y * 1280 + x) * 4..][..4];
-        assert_eq!(pixel(100, 100), [0, 0, 255, 255], "left half: red, as BGRA");
-        assert_eq!(pixel(1000, 100), [0, 0, 0, 0], "right half: empty");
-        assert!(decode_svg(b"<svg", None, RASTER_PREVIEW_MAX_DIM).is_err());
-    }
-
-    /// An SVGZ was unpacked with no limit, so a small file could take gigabytes.
-    #[test]
-    fn svgz_is_unpacked_within_the_limit() {
-        use std::io::Write;
-        let gzip = |data: &[u8]| {
-            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-            gz.write_all(data).unwrap();
-            gz.finish().unwrap()
-        };
-        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
-        let (_, width, height, _) = decode_svg(&gzip(svg), None, 100).unwrap();
-        assert_eq!((width, height), (10, 10));
-
-        let mut huge = svg.to_vec();
-        huge.resize(33 * 1024 * 1024, b' ');
-        let packed = gzip(&huge);
-        assert!(packed.len() < 1024 * 1024);
-        assert_eq!(
-            decode_svg(&packed, None, 100).unwrap_err(),
-            "SVG larger than 32 MB."
-        );
-    }
-
-    /// Text in a generic font family was dropped: fontdb asks for Arial, which few Linux
-    /// systems have.
-    #[test]
-    fn svg_text_in_a_generic_family_is_drawn() {
-        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="40">
-            <text x="0" y="30" font-size="30" font-family="sans-serif">Hi</text></svg>"#;
-        let (image, ..) = decode_svg(svg, None, 100).unwrap();
-        let alpha = image
-            .as_bytes(0)
-            .unwrap()
-            .chunks(4)
-            .filter(|px| px[3] > 0)
-            .count();
-        assert!(alpha > 50, "only {alpha} pixels drawn");
-    }
-
     /// A folder over the counting limit was summarised with exact-looking counts.
     #[test]
     fn a_folder_over_the_limit_is_summarised_as_partial() {

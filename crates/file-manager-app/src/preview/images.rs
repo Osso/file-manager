@@ -169,113 +169,13 @@ pub(super) fn render_static_image(
     )
 }
 
-/// SVG files larger than this (after unpacking an SVGZ) are not drawn.
-const MAX_SVG_FILE_BYTES: usize = 32 * 1024 * 1024;
-
-/// The SVG (or gzipped SVGZ) in `bytes` drawn with its longer side `max_dim` px; images it
-/// links to are found from `resources_dir`.
+/// The SVG (or SVGZ) in `bytes` drawn with its longer side `max_dim` px, as a preview image.
 pub(super) fn decode_svg(
     bytes: &[u8],
     resources_dir: Option<&Path>,
     max_dim: u32,
 ) -> Result<(Arc<RenderImage>, u32, u32, usize), String> {
-    use resvg::{tiny_skia, usvg};
-    let too_large = || format!("SVG larger than {} MB.", MAX_SVG_FILE_BYTES / (1024 * 1024));
-    if bytes.len() > MAX_SVG_FILE_BYTES {
-        return Err(too_large());
-    }
-    // usvg would unpack an SVGZ with no limit.
-    let unpacked;
-    let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
-        unpacked = gunzip_at_most(bytes, MAX_SVG_FILE_BYTES)?.ok_or_else(too_large)?;
-        &unpacked[..]
-    } else {
-        bytes
-    };
-    let options = usvg::Options {
-        resources_dir: resources_dir.map(Path::to_path_buf),
-        fontdb: system_fonts(),
-        ..usvg::Options::default()
-    };
-    let tree =
-        usvg::Tree::from_data(bytes, &options).map_err(|e| format!("Cannot read SVG: {e}"))?;
-    let size = tree.size();
-    let scale = max_dim as f32 / size.width().max(size.height());
-    let width = ((size.width() * scale).round() as u32).max(1);
-    let height = ((size.height() * scale).round() as u32).max(1);
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or("Cannot draw this SVG.")?;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
-    // GPUI wants straight (not premultiplied) BGRA.
-    let bgra = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|px| {
-            let c = px.demultiply();
-            [c.blue(), c.green(), c.red(), c.alpha()]
-        })
-        .collect();
-    let image = raw_bgra_to_render_image(RawBgraImage {
-        width,
-        height,
-        bgra,
-    })
-    .ok_or("Cannot draw this SVG.")?;
-    let (orig_w, orig_h) = (size.width().round() as u32, size.height().round() as u32);
-    Ok((image, orig_w, orig_h, 1))
-}
-
-/// The gzip data in `bytes` unpacked, or `None` when it is longer than `limit` bytes.
-fn gunzip_at_most(bytes: &[u8], limit: usize) -> Result<Option<Vec<u8>>, String> {
-    use std::io::Read;
-    let mut out = Vec::new();
-    flate2::read::GzDecoder::new(bytes)
-        .take(limit as u64 + 1)
-        .read_to_end(&mut out)
-        .map_err(|e| format!("Cannot unpack SVGZ: {e}"))?;
-    Ok((out.len() <= limit).then_some(out))
-}
-
-/// The system fonts, for text in SVGs; loaded once.
-fn system_fonts() -> Arc<resvg::usvg::fontdb::Database> {
-    use resvg::usvg::fontdb::Database;
-    static FONTS: std::sync::OnceLock<Arc<Database>> = std::sync::OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut fonts = Database::new();
-            fonts.load_system_fonts();
-            // fontdb names Arial, Times New Roman, … for these; use the desktop's choices.
-            type SetFamily = fn(&mut Database, String);
-            let generic: [(&str, SetFamily); 5] = [
-                ("sans-serif", Database::set_sans_serif_family),
-                ("serif", Database::set_serif_family),
-                ("monospace", Database::set_monospace_family),
-                ("cursive", Database::set_cursive_family),
-                ("fantasy", Database::set_fantasy_family),
-            ];
-            for (name, set_family) in generic {
-                match fontconfig_family(name) {
-                    Ok(family) => set_family(&mut fonts, family),
-                    Err(e) => eprintln!("file-manager: no font for SVG {name} text: {e}"),
-                }
-            }
-            Arc::new(fonts)
-        })
-        .clone()
-}
-
-/// The family fontconfig gives for the font name `name`.
-fn fontconfig_family(name: &str) -> Result<String, String> {
-    let output = std::process::Command::new("fc-match")
-        .args(["--format=%{family[0]}", name])
-        .output()
-        .map_err(|e| format!("fc-match: {e}"))?;
-    let family = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.status.success() || family.is_empty() {
-        return Err(format!("fc-match {name} failed ({})", output.status));
-    }
-    Ok(family)
+    let (raw, width, height) = file_manager_platform::render_svg(bytes, resources_dir, max_dim)?;
+    let image = raw_bgra_to_render_image(raw).ok_or("Cannot draw this SVG.")?;
+    Ok((image, width, height, 1))
 }

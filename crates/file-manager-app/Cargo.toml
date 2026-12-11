@@ -18,9 +18,7 @@ futures-channel.workspace = true
 futures-util.workspace = true
 gpui-kit.workspace = true
 pi-theme = { workspace = true, features = ["gpui"] }
-flate2.workspace = true
 image.workspace = true
-resvg.workspace = true
 smallvec.workspace = true
 file-manager-core = { path = "../file-manager-core" }
 file-manager-disk = { path = "../file-manager-disk" }

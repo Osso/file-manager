@@ -400,6 +400,24 @@ fn png_text<'a>(png: &'a [u8], key: &str) -> Option<&'a str> {
     None
 }
 
+/// The SVG at `path` drawn `max_px` on its longer side; a file it cannot draw is reported.
+fn svg_thumbnail(path: &Path, max_px: u32) -> Option<RawBgraImage> {
+    // Opening a FIFO named like an image would wait for a writer and stall every thumbnail.
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    let drawn = std::fs::read(path)
+        .map_err(|e| e.to_string())
+        .and_then(|bytes| crate::svg::render_svg(&bytes, path.parent(), max_px));
+    match drawn {
+        Ok((img, ..)) => Some(img),
+        Err(e) => {
+            eprintln!("file-manager: no thumbnail for {}: {e}", path.display());
+            None
+        }
+    }
+}
+
 /// Resolves a Linux file thumbnail (direct image decode, Freedesktop cache, or themed icon fallback).
 pub fn extract_linux_thumbnail(
     path: &Path,
@@ -429,6 +447,11 @@ pub fn extract_linux_thumbnail(
     {
         return Some(img);
     }
+    if matches!(ext.as_str(), "svg" | "svgz")
+        && let Some(img) = svg_thumbnail(path, max_px)
+    {
+        return Some(img);
+    }
 
     if allow_icon_fallback {
         return extract_linux_system_icon(&SystemIconRequest::Path(path.to_path_buf()), size_px);
@@ -439,6 +462,22 @@ pub fn extract_linux_thumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Grid showed the generic image icon for an SVG.
+    #[test]
+    fn an_svg_gets_a_drawn_thumbnail() {
+        let dir = std::env::temp_dir().join(format!("fm-svg-thumb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wide.svg");
+        std::fs::write(
+            &path,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"/>"#,
+        )
+        .unwrap();
+        let thumb = extract_linux_thumbnail(&path, 128, false).map(|t| (t.width, t.height));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(thumb, Some((128, 64)));
+    }
 
     #[test]
     fn reads_a_png_text_chunk_by_name() {

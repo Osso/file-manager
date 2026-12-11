@@ -8,6 +8,7 @@ pub mod pdf_render;
 pub mod scripts;
 pub mod shell_worker;
 pub mod single_instance;
+pub mod svg;
 pub mod theme_detect;
 pub mod trash_bin;
 pub mod video_player;
@@ -31,6 +32,7 @@ pub use single_instance::{
     FilePickerOptions, LaunchIntent, ServerStart, SingleInstanceGuard, is_app_instance_running,
     parse_cli_args, start_single_instance_server, try_forward_to_running_instance,
 };
+pub use svg::render_svg;
 pub use theme_detect::system_prefers_dark_mode;
 pub use trash_bin::{
     EmptyTrashProgress, TrashEntry, empty_trash, home_trash_info_dir, list_trash_items,
