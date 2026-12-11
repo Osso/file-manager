@@ -117,11 +117,16 @@ impl Workspace {
             return;
         }
         let (xfer_tx, mut xfer_rx) = unbounded::<TransferEvent>();
+        let selection_at_start = self
+            .active_tab()
+            .filter(|tab| tab.model.pane.location.as_local_path() == Some(dest_dir.as_path()))
+            .map(|tab| (tab.model.id, selected_names(&tab.model.pane)));
         let (snapshot, control) = spawn_transfer_job(kind, sources.clone(), dest_dir, xfer_tx);
         self.transfers.push(TransferJobState {
             snapshot,
             control,
             sources,
+            selection_at_start,
         });
 
         let bg_tx = self.bg_tx.clone();
@@ -342,129 +347,6 @@ impl Workspace {
             Err(err) => self.show_toast(err, ToastKind::Error, cx),
         }
     }
-
-    pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
-        let Some(parent) = target.parent() else {
-            return;
-        };
-        let suffix = if hardlink { "hardlink" } else { "symlink" };
-        let dest = unique_keep_both_path(&parent.join(link_name_beside(&target, suffix)));
-        match make_link(&target, &dest, hardlink) {
-            Ok(()) => {
-                let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
-                self.show_toast(
-                    format!(
-                        "Created {kind_label} \"{}\"",
-                        dest.file_name().unwrap_or_default().to_string_lossy()
-                    ),
-                    ToastKind::Info,
-                    cx,
-                );
-                self.finish_created_links(parent, vec![dest], cx);
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-            }
-        }
-    }
-
-    /// Makes the links created in `dir` undoable (Ctrl+Z moves them to the Trash) and selects
-    /// them when the active pane shows `dir`.
-    fn finish_created_links(&mut self, dir: &Path, created: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if created.is_empty() {
-            return;
-        }
-        if let Some(tab) = self.active_tab_mut()
-            && tab.model.pane.location.as_local_path() == Some(dir)
-        {
-            tab.model.pane.pending_select_names = created
-                .iter()
-                .filter_map(|link| link.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
-                .collect();
-        }
-        self.undo_history.push(UndoAction::CreateLinks { created });
-        self.refresh_pane(cx);
-    }
-
-    pub fn paste_clipboard_as_links(
-        &mut self,
-        dest_dir: PathBuf,
-        hardlink: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let clip = match get_clipboard_files() {
-            Ok(Some(clip)) => clip,
-            Ok(None) => {
-                self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);
-                return;
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-                return;
-            }
-        };
-        let total = clip.paths.len();
-        let (created, failures) = link_into(clip.paths, &dest_dir, hardlink);
-        let created_count = created.len();
-        let label = if hardlink { "hardlink" } else { "symlink" };
-        self.finish_created_links(&dest_dir, created, cx);
-        match failures.first() {
-            None => {
-                let msg = format!("Created {}", count_noun(created_count, label));
-                self.show_toast(msg, ToastKind::Info, cx);
-            }
-            Some(first) => {
-                let msg =
-                    format!("Created {created_count} of {total} {label}s. First error: {first}");
-                self.show_toast(msg, ToastKind::Error, cx);
-            }
-        }
-    }
-}
-
-/// "photo - symlink.jpg" for `target` photo.jpg and `suffix` "symlink" (a folder keeps no
-/// extension).
-fn link_name_beside(target: &Path, suffix: &str) -> String {
-    let stem = target
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("link");
-    match target.extension().and_then(|e| e.to_str()) {
-        Some(ext) if !target.is_dir() => format!("{stem} - {suffix}.{ext}"),
-        _ => format!("{stem} - {suffix}"),
-    }
-}
-
-fn make_link(target: &Path, dest: &Path, hardlink: bool) -> Result<(), String> {
-    if hardlink {
-        create_hardlink(target, dest)
-    } else {
-        create_symlink(target, dest)
-    }
-}
-
-/// Links each of `sources` into `dest_dir` under its own name (a free one when it is taken).
-/// Returns the links made and the errors.
-fn link_into(
-    sources: Vec<PathBuf>,
-    dest_dir: &Path,
-    hardlink: bool,
-) -> (Vec<PathBuf>, Vec<String>) {
-    let mut created = Vec::new();
-    let mut failures = Vec::new();
-    for src in sources {
-        let Some(name) = src.file_name() else {
-            failures.push(format!("\"{}\" has no file name", src.display()));
-            continue;
-        };
-        let dest = unique_keep_both_path(&dest_dir.join(name));
-        match make_link(&src, &dest, hardlink) {
-            Ok(()) => created.push(dest),
-            Err(err) => failures.push(err),
-        }
-    }
-    (created, failures)
 }
 
 /// Sources that one drop moves, or copies.
@@ -531,6 +413,29 @@ pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bo
     })
 }
 
+/// The names selected in `pane`.
+fn selected_names(pane: &PaneModel) -> BTreeSet<String> {
+    pane.selected_entries()
+        .into_iter()
+        .map(|entry| entry.name.clone())
+        .collect()
+}
+
+/// The names of the items `undo` made directly in `dir`: what a finished paste or drop
+/// selects there.
+pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<String> {
+    let made: Vec<&PathBuf> = match undo {
+        UndoAction::Copy { created, .. } => created.iter().collect(),
+        UndoAction::Move { pairs, .. } => pairs.iter().map(|(_, to)| to).collect(),
+        _ => Vec::new(),
+    };
+    made.into_iter()
+        .filter(|path| path.parent() == Some(dir))
+        .filter_map(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect()
+}
+
 /// How many of `jobs` have not reached a terminal status (queued, running, paused, or
 /// waiting on a conflict): the count the quit question names.
 pub(super) fn count_running(jobs: &[TransferJobState]) -> usize {
@@ -593,16 +498,16 @@ impl Workspace {
             status,
             TransferStatus::Completed | TransferStatus::Cancelled
         );
-        let mut job_sources: Vec<PathBuf> = Vec::new();
-        if let Some(job) = self
-            .transfers
-            .iter_mut()
-            .find(|j| j.snapshot.job_id == job_id)
-        {
-            job.snapshot = snapshot;
-            job_sources = job.sources.clone();
-        }
+        let (job_sources, selection_at_start) = self.store_final_snapshot(snapshot);
         if let Some(undo) = undo_action {
+            if let Some((tab_id, before)) = selection_at_start {
+                self.select_after_reload(
+                    tab_id,
+                    &target_dir,
+                    &before,
+                    names_made_in(&undo, &target_dir),
+                );
+            }
             self.undo_history.push(undo);
         }
         if kind == TransferKind::Move {
@@ -621,6 +526,45 @@ impl Workspace {
         }
         self.proceed_with_quit(window, cx);
         cx.notify();
+    }
+
+    /// Keeps the job's last `snapshot` for its drawer row; returns its sources and the
+    /// selection it started with (empty for a job no longer listed).
+    fn store_final_snapshot(
+        &mut self,
+        snapshot: TransferSnapshot,
+    ) -> (Vec<PathBuf>, Option<(Uuid, BTreeSet<String>)>) {
+        let job_id = snapshot.job_id;
+        let Some(job) = self
+            .transfers
+            .iter_mut()
+            .find(|j| j.snapshot.job_id == job_id)
+        else {
+            return (Vec::new(), None);
+        };
+        job.snapshot = snapshot;
+        (job.sources.clone(), job.selection_at_start.take())
+    }
+
+    /// Selects `made` in tab `tab_id` once it reloads, if it still shows `dir` with the names
+    /// `before` selected (user-approved 2026-12-11): a selection the user changed while the
+    /// job ran stays.
+    fn select_after_reload(
+        &mut self,
+        tab_id: Uuid,
+        dir: &Path,
+        before: &BTreeSet<String>,
+        made: Vec<String>,
+    ) {
+        if made.is_empty() {
+            return;
+        }
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id)
+            && tab.model.pane.location.as_local_path() == Some(dir)
+            && selected_names(&tab.model.pane) == *before
+        {
+            tab.model.pane.pending_select_names = made;
+        }
     }
 
     /// One toast shows at a time: a failure also names what was left out before it.

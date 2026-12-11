@@ -17,6 +17,7 @@ mod file_picker;
 mod keyboard;
 mod layout;
 mod lifecycle;
+mod links;
 mod marquee;
 mod navigation;
 use navigation::{launch_target, parent_selecting};
@@ -46,7 +47,7 @@ pub use transfers::is_valid_internal_drop_target;
 pub(crate) mod columns;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -323,6 +324,10 @@ pub struct TransferJobState {
     pub snapshot: TransferSnapshot,
     pub control: Arc<TransferControl>,
     pub sources: Vec<PathBuf>,
+    /// The active tab when the job started, if it showed the target folder, and the names
+    /// selected in it then: the finished job selects what it made there unless the user
+    /// changed the selection since.
+    pub selection_at_start: Option<(Uuid, BTreeSet<String>)>,
 }
 
 /// UI-bound state for a single explorer pane.

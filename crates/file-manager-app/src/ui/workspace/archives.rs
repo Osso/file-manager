@@ -151,6 +151,7 @@ impl Workspace {
             },
             control: Arc::new(TransferControl::new()),
             sources: vec![archive_path.to_path_buf()],
+            selection_at_start: None,
         });
         self.extraction_cancels.insert(job_id, cancel.clone());
         cx.notify();

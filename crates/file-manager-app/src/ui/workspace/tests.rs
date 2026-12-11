@@ -9,7 +9,9 @@ use super::marquee::{MarqueeRect, compute_marquee_hits};
 use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
-use super::transfers::{count_running, filter_effective_transfer_sources, split_by_drop_kind};
+use super::transfers::{
+    count_running, filter_effective_transfer_sources, names_made_in, split_by_drop_kind,
+};
 use super::*;
 
 #[test]
@@ -605,6 +607,7 @@ fn quit_asks_only_while_a_transfer_has_not_finished() {
             },
             control: StdArc::new(TransferControl::new()),
             sources: Vec::new(),
+            selection_at_start: None,
         }
     }
     let running = [
@@ -627,4 +630,32 @@ fn quit_asks_only_while_a_transfer_has_not_finished() {
         "all finished: quit without asking"
     );
     assert_eq!(count_running(&[]), 0, "no jobs: quit without asking");
+}
+
+/// A finished paste selects what it made in the target folder: the copies, the moved items,
+/// not items made inside a merged subfolder or elsewhere (user-approved 2026-12-11).
+#[test]
+fn a_finished_paste_selects_what_it_made_in_the_folder() {
+    let dir = Path::new("/dst");
+    let copy = UndoAction::Copy {
+        created: vec![
+            PathBuf::from("/dst/a.txt"),
+            PathBuf::from("/dst/b (copy).txt"),
+            PathBuf::from("/dst/sub/inner.txt"),
+        ],
+        replaced: Vec::new(),
+        created_trash_ids: Vec::new(),
+    };
+    let moved = UndoAction::Move {
+        pairs: vec![(PathBuf::from("/src/c"), PathBuf::from("/dst/c"))],
+        replaced: Vec::new(),
+    };
+    let trashed = UndoAction::Trash {
+        paths: vec![PathBuf::from("/dst/d")],
+        since_secs: 0,
+    };
+
+    assert_eq!(names_made_in(&copy, dir), ["a.txt", "b (copy).txt"]);
+    assert_eq!(names_made_in(&moved, dir), ["c"]);
+    assert!(names_made_in(&trashed, dir).is_empty());
 }

@@ -1,0 +1,129 @@
+//! Symlinks and hardlinks: Create Link beside an item, Paste as Link.
+
+use super::*;
+use crate::theme::count_noun;
+
+impl Workspace {
+    pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
+        let Some(parent) = target.parent() else {
+            return;
+        };
+        let suffix = if hardlink { "hardlink" } else { "symlink" };
+        let dest = unique_keep_both_path(&parent.join(link_name_beside(&target, suffix)));
+        match make_link(&target, &dest, hardlink) {
+            Ok(()) => {
+                let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
+                self.show_toast(
+                    format!(
+                        "Created {kind_label} \"{}\"",
+                        dest.file_name().unwrap_or_default().to_string_lossy()
+                    ),
+                    ToastKind::Info,
+                    cx,
+                );
+                self.finish_created_links(parent, vec![dest], cx);
+            }
+            Err(err) => {
+                self.show_toast(err, ToastKind::Error, cx);
+            }
+        }
+    }
+
+    /// Makes the links created in `dir` undoable (Ctrl+Z moves them to the Trash) and selects
+    /// them when the active pane shows `dir`.
+    fn finish_created_links(&mut self, dir: &Path, created: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if created.is_empty() {
+            return;
+        }
+        if let Some(tab) = self.active_tab_mut()
+            && tab.model.pane.location.as_local_path() == Some(dir)
+        {
+            tab.model.pane.pending_select_names = created
+                .iter()
+                .filter_map(|link| link.file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect();
+        }
+        self.undo_history.push(UndoAction::CreateLinks { created });
+        self.refresh_pane(cx);
+    }
+
+    pub fn paste_clipboard_as_links(
+        &mut self,
+        dest_dir: PathBuf,
+        hardlink: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let clip = match get_clipboard_files() {
+            Ok(Some(clip)) => clip,
+            Ok(None) => {
+                self.show_toast("Clipboard does not contain files.", ToastKind::Info, cx);
+                return;
+            }
+            Err(err) => {
+                self.show_toast(err, ToastKind::Error, cx);
+                return;
+            }
+        };
+        let total = clip.paths.len();
+        let (created, failures) = link_into(clip.paths, &dest_dir, hardlink);
+        let created_count = created.len();
+        let label = if hardlink { "hardlink" } else { "symlink" };
+        self.finish_created_links(&dest_dir, created, cx);
+        match failures.first() {
+            None => {
+                let msg = format!("Created {}", count_noun(created_count, label));
+                self.show_toast(msg, ToastKind::Info, cx);
+            }
+            Some(first) => {
+                let msg =
+                    format!("Created {created_count} of {total} {label}s. First error: {first}");
+                self.show_toast(msg, ToastKind::Error, cx);
+            }
+        }
+    }
+}
+
+/// "photo - symlink.jpg" for `target` photo.jpg and `suffix` "symlink" (a folder keeps no
+/// extension).
+fn link_name_beside(target: &Path, suffix: &str) -> String {
+    let stem = target
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("link");
+    match target.extension().and_then(|e| e.to_str()) {
+        Some(ext) if !target.is_dir() => format!("{stem} - {suffix}.{ext}"),
+        _ => format!("{stem} - {suffix}"),
+    }
+}
+
+fn make_link(target: &Path, dest: &Path, hardlink: bool) -> Result<(), String> {
+    if hardlink {
+        create_hardlink(target, dest)
+    } else {
+        create_symlink(target, dest)
+    }
+}
+
+/// Links each of `sources` into `dest_dir` under its own name (a free one when it is taken).
+/// Returns the links made and the errors.
+fn link_into(
+    sources: Vec<PathBuf>,
+    dest_dir: &Path,
+    hardlink: bool,
+) -> (Vec<PathBuf>, Vec<String>) {
+    let mut created = Vec::new();
+    let mut failures = Vec::new();
+    for src in sources {
+        let Some(name) = src.file_name() else {
+            failures.push(format!("\"{}\" has no file name", src.display()));
+            continue;
+        };
+        let dest = unique_keep_both_path(&dest_dir.join(name));
+        match make_link(&src, &dest, hardlink) {
+            Ok(()) => created.push(dest),
+            Err(err) => failures.push(err),
+        }
+    }
+    (created, failures)
+}
