@@ -72,19 +72,7 @@ impl MountWatcher {
 }
 
 /// The mount points in `/proc/self/mounts`.
-pub fn mount_points() -> std::io::Result<std::collections::HashSet<PathBuf>> {
-    Ok(mount_points_in(&std::fs::read("/proc/self/mounts")?))
-}
-
-/// The mount points in mount-table bytes.
-fn mount_points_in(mounts: &[u8]) -> std::collections::HashSet<PathBuf> {
-    use linux_mounts::{mount_fields, unescape_proc_mount_field};
-    mounts
-        .split(|&b| b == b'\n')
-        .filter_map(|line| mount_fields(line).nth(1))
-        .map(|field| PathBuf::from(unescape_proc_mount_field(field)))
-        .collect()
-}
+pub use file_manager_core::mount_table::mount_points;
 
 /// Returns the list of standard user Quick Access folders available on this machine.
 pub fn list_known_folders() -> Vec<KnownFolder> {

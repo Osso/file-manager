@@ -1,7 +1,9 @@
 //! Fields of the kernel's mount tables (`/proc/self/mounts`, `/proc/self/mountinfo`).
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
+use std::path::PathBuf;
 
 /// The space-separated fields of a mount-table line. The kernel writes names byte for byte
 /// (only space, tab, line break and `\` are escaped), so a name may not be UTF-8.
@@ -34,4 +36,37 @@ pub fn unescape_proc_mount_field(bytes: &[u8]) -> OsString {
         i += 1;
     }
     OsString::from_vec(out)
+}
+
+/// The mount points in `/proc/self/mounts` (bind mounts included).
+pub fn mount_points() -> std::io::Result<HashSet<PathBuf>> {
+    Ok(mount_points_in(&std::fs::read("/proc/self/mounts")?))
+}
+
+/// The mount points in mount-table bytes.
+pub fn mount_points_in(mounts: &[u8]) -> HashSet<PathBuf> {
+    mounts
+        .split(|&b| b == b'\n')
+        .filter_map(|line| mount_fields(line).nth(1))
+        .map(|field| PathBuf::from(unescape_proc_mount_field(field)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    use super::*;
+
+    /// A mount point whose name is not UTF-8 is listed byte for byte.
+    #[test]
+    fn mount_points_keep_names_that_are_not_utf8() {
+        let points =
+            mount_points_in(b"/dev/sda1 / ext4 rw 0 0\nt /mnt/caf\xe9\\040x tmpfs rw 0 0\n");
+        let expected = [
+            "/".into(),
+            PathBuf::from(std::ffi::OsStr::from_bytes(b"/mnt/caf\xe9 x")),
+        ];
+        assert_eq!(points, expected.into_iter().collect());
+    }
 }
