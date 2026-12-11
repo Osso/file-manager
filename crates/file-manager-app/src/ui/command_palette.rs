@@ -107,6 +107,21 @@ pub enum DiskCommand {
     ClearFilters,
 }
 
+impl PaletteCommand {
+    /// Sorting, the treemap and the filters of the analyzer shown in the active pane.
+    fn changes_analyzer_view(&self) -> bool {
+        matches!(
+            self,
+            Self::Disk(
+                DiskCommand::Sort(_)
+                    | DiskCommand::ToggleTreemap
+                    | DiskCommand::ToggleDeniedOnly
+                    | DiskCommand::ClearFilters
+            )
+        )
+    }
+}
+
 /// A transfer drawer command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransferCommand {
@@ -134,15 +149,19 @@ pub struct CommandPaletteState {
 }
 
 /// The entries matching every word of `query`; `places` are the sidebar rows (name,
-/// location), each listed as "Go to …".
+/// location), each listed as "Go to …". The commands that change the analyzer's view are
+/// listed only when it is the active pane (`analyzer_active`): elsewhere they change nothing
+/// visible.
 pub fn filtered_palette_items(
     query: &str,
     volumes: &[VolumeInfo],
     locked_drives: &[LockedLuksVolume],
     places: &[(String, Location)],
+    analyzer_active: bool,
 ) -> Vec<PaletteItem> {
     let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut all = all_palette_items(volumes, locked_drives);
+    all.retain(|item| analyzer_active || !item.cmd.changes_analyzer_view());
     all.extend(places.iter().map(|(name, target)| PaletteItem {
         category: "Sidebar",
         title: format!("Go to {name}").into(),
@@ -524,6 +543,23 @@ fn render_shortcut_chip(shortcut: &'static str, p: Palette) -> impl IntoElement 
 mod tests {
     use super::*;
 
+    /// User-approved 2026-12-11: the analyzer's view commands changed hidden state when
+    /// another pane was active.
+    #[test]
+    fn analyzer_view_commands_are_listed_only_in_the_analyzer() {
+        let titles = |active| -> Vec<String> {
+            filtered_palette_items("disk analyzer:", &[], &[], &[], active)
+                .into_iter()
+                .map(|item| item.title.to_string())
+                .collect()
+        };
+        assert!(titles(false).is_empty(), "{:?}", titles(false));
+        assert!(titles(true).contains(&"Disk Analyzer: Show / Hide Treemap".to_string()));
+        assert_eq!(titles(true).len(), 9);
+        let open = filtered_palette_items("open disk space analyzer", &[], &[], &[], false);
+        assert_eq!(open.len(), 1, "opening it stays listed everywhere");
+    }
+
     #[test]
     fn every_disk_analyzer_target_has_an_entry() {
         let data = VolumeInfo {
@@ -535,11 +571,16 @@ mod tests {
             total_bytes: 0,
             free_bytes: 0,
         };
-        let found: Vec<_> =
-            filtered_palette_items("analyze space:", std::slice::from_ref(&data), &[], &[])
-                .into_iter()
-                .map(|i| (i.title.to_string(), i.cmd))
-                .collect();
+        let found: Vec<_> = filtered_palette_items(
+            "analyze space:",
+            std::slice::from_ref(&data),
+            &[],
+            &[],
+            false,
+        )
+        .into_iter()
+        .map(|i| (i.title.to_string(), i.cmd))
+        .collect();
         assert_eq!(
             found,
             vec![
@@ -569,7 +610,13 @@ mod tests {
             label: "Vault".into(),
             size_bytes: 500_000_000,
         };
-        let items = filtered_palette_items("unlock vault", &[], std::slice::from_ref(&vault), &[]);
+        let items = filtered_palette_items(
+            "unlock vault",
+            &[],
+            std::slice::from_ref(&vault),
+            &[],
+            false,
+        );
         let found: Vec<_> = items
             .iter()
             .map(|i| (i.title.to_string(), i.cmd.clone()))
@@ -581,14 +628,14 @@ mod tests {
                 PaletteCommand::UnlockLuks(vault)
             )]
         );
-        assert!(filtered_palette_items("unlock", &[], &[], &[]).is_empty());
+        assert!(filtered_palette_items("unlock", &[], &[], &[], false).is_empty());
     }
 
     /// Matching folds every letter's case, so a lowercase query finds an accented capital.
     #[test]
     fn a_query_matches_non_ascii_letters_in_any_case() {
         let places = [("Über".to_string(), Location::local("/data/Über"))];
-        let titles: Vec<String> = filtered_palette_items("go to über", &[], &[], &places)
+        let titles: Vec<String> = filtered_palette_items("go to über", &[], &[], &places, false)
             .into_iter()
             .map(|i| i.title.to_string())
             .collect();

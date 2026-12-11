@@ -73,7 +73,13 @@ impl Workspace {
     /// The palette entries matching `query`, the sidebar rows included.
     pub(crate) fn palette_items(&self, query: &str) -> Vec<PaletteItem> {
         let places = self.sidebar_places();
-        filtered_palette_items(query, &self.volumes, &self.locked_luks_volumes, &places)
+        filtered_palette_items(
+            query,
+            &self.volumes,
+            &self.locked_luks_volumes,
+            &places,
+            self.is_disk_analyzer_active(),
+        )
     }
 
     /// The highlighted command; `None` when the palette is closed or nothing matches.
