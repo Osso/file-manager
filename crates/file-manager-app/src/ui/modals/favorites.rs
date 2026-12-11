@@ -65,51 +65,16 @@ fn render_favorite_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let name: SharedString = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
-        .into();
+    let name = favorite_name(&path);
     let full_path: SharedString = path.display().to_string().into();
     let key_label: SharedString = key.map(String::from).unwrap_or_default().into();
-    h_flex()
-        .id(("favorite-row", index))
-        .w_full()
+    picker_row(("favorite-row", index), highlighted, p, cx)
         .h(px(34.))
-        .flex_shrink_0()
-        .px_2p5()
         .gap_3()
-        .items_center()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .when(highlighted, |el| {
-            el.bg(soft_tint(
-                p.accent_primary,
-                if p.is_dark { 0.16 } else { 0.12 },
-            ))
-        })
-        .when(!highlighted, |el| {
-            el.hover(move |s| s.bg(solid(p.bg_hover)))
-        })
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_favorite(path.clone(), window, cx);
         }))
-        .child(
-            div()
-                .w(px(22.))
-                .h(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(cx.theme().radius)
-                .bg(solid(p.bg_elevated))
-                .border_1()
-                .border_color(solid(p.border))
-                .text_xs()
-                .font_semibold()
-                .text_color(solid(p.accent_primary))
-                .child(key_label),
-        )
+        .child(favorite_key_badge(key_label, p, cx))
         .child(
             div()
                 .w(px(150.))
@@ -128,4 +93,30 @@ fn render_favorite_row(
                 .text_color(solid(p.text_muted))
                 .child(full_path),
         )
+}
+
+/// The folder's name, or its whole path when it has none (`/`).
+fn favorite_name(path: &std::path::Path) -> SharedString {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+        .into()
+}
+
+/// The favorite's key in a small box.
+fn favorite_key_badge(key_label: SharedString, p: Palette, cx: &gpui_kit::App) -> impl IntoElement {
+    div()
+        .w(px(22.))
+        .h(px(22.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius)
+        .bg(solid(p.bg_elevated))
+        .border_1()
+        .border_color(solid(p.border))
+        .text_xs()
+        .font_semibold()
+        .text_color(solid(p.accent_primary))
+        .child(key_label)
 }

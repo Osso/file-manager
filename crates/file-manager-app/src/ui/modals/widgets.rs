@@ -106,3 +106,30 @@ pub(super) fn choice_pill(
         .on_click(on_click)
         .child(label)
 }
+
+/// A clickable row of a picker list (Favorites, Open With): tinted when `highlighted`, tinted on
+/// hover otherwise. The caller sets the height and the gap.
+pub(super) fn picker_row(
+    id: impl Into<gpui_kit::ElementId>,
+    highlighted: bool,
+    p: Palette,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    h_flex()
+        .id(id)
+        .w_full()
+        .flex_shrink_0()
+        .px_2p5()
+        .items_center()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .when(highlighted, |el| {
+            el.bg(soft_tint(
+                p.accent_primary,
+                if p.is_dark { 0.16 } else { 0.12 },
+            ))
+        })
+        .when(!highlighted, |el| {
+            el.hover(move |s| s.bg(solid(p.bg_hover)))
+        })
+}

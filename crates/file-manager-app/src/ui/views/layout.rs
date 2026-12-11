@@ -40,14 +40,8 @@ pub fn compute_details_column_layout(
     let eff_min_name = pref_name
         .map(|w| w.clamp(DETAILS_DRAG_MIN_NAME_PX, DETAILS_MIN_NAME_PX))
         .unwrap_or(DETAILS_MIN_NAME_PX);
-    let finish = |min_name: f32, [mod_w, type_w, size_w]: [f32; 3], min_gutter_w: f32| {
-        details_layout(
-            avail,
-            pref_name,
-            min_name,
-            [mod_w, type_w, size_w],
-            min_gutter_w,
-        )
+    let finish = |min_name, widths, min_gutter_w| {
+        details_layout(avail, pref_name, min_name, widths, min_gutter_w)
     };
 
     // Step 0: everything at its preferred width.

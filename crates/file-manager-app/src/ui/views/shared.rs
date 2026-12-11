@@ -16,8 +16,6 @@ pub fn render_row_entry_icon(
     appearance: RowIconAppearance,
     p: Palette,
 ) -> gpui_kit::AnyElement {
-    const CUT_ICON_OPACITY: f32 = 0.45;
-    const HIDDEN_ICON_OPACITY: f32 = 0.65;
     let RowIconAppearance {
         fallback_icon,
         icon_hex,
@@ -27,38 +25,48 @@ pub fn render_row_entry_icon(
         is_cut,
     } = appearance;
     if let Some(render_img) = sys_icon {
-        div()
-            .w(px(px_size))
-            .h(px(px_size))
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .opacity(if is_cut {
-                CUT_ICON_OPACITY
-            } else if is_hidden {
-                HIDDEN_ICON_OPACITY
-            } else {
-                1.0
-            })
-            .child(
-                img(render_img)
-                    .w(px(px_size))
-                    .h(px(px_size))
-                    .object_fit(ObjectFit::Contain),
-            )
-            .into_any_element()
-    } else {
-        let icon = Icon::new(fallback_icon);
-        let sized = if small { icon.small() } else { icon.xsmall() };
-        sized
-            .text_color(if is_hidden || is_cut {
-                solid(p.text_muted)
-            } else {
-                solid(icon_hex)
-            })
-            .into_any_element()
+        return render_system_row_icon(render_img, px_size, is_hidden, is_cut).into_any_element();
     }
+    let icon = Icon::new(fallback_icon);
+    let sized = if small { icon.small() } else { icon.xsmall() };
+    let color = if is_hidden || is_cut {
+        p.text_muted
+    } else {
+        icon_hex
+    };
+    sized.text_color(solid(color)).into_any_element()
+}
+
+/// A theme icon `px_size` square, faded for a cut item and less for a hidden one.
+fn render_system_row_icon(
+    render_img: std::sync::Arc<gpui_kit::RenderImage>,
+    px_size: f32,
+    is_hidden: bool,
+    is_cut: bool,
+) -> impl IntoElement {
+    const CUT_ICON_OPACITY: f32 = 0.45;
+    const HIDDEN_ICON_OPACITY: f32 = 0.65;
+    let opacity = if is_cut {
+        CUT_ICON_OPACITY
+    } else if is_hidden {
+        HIDDEN_ICON_OPACITY
+    } else {
+        1.0
+    };
+    div()
+        .w(px(px_size))
+        .h(px(px_size))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .opacity(opacity)
+        .child(
+            img(render_img)
+                .w(px(px_size))
+                .h(px(px_size))
+                .object_fit(ObjectFit::Contain),
+        )
 }
 
 pub(super) fn render_marquee_overlay(

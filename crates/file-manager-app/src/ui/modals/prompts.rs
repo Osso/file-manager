@@ -5,12 +5,13 @@ use super::*;
 pub(super) fn render_text_prompt_card(
     title: &'static str,
     confirm_label: &'static str,
-    subtitle: Option<String>,
-    masked: bool,
+    kind: &TextPromptKind,
     input: &Entity<InputState>,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let subtitle = kind.subtitle();
+    let masked = kind.is_masked();
     let mut input_el = Input::new(input).with_size(Size::Small).appearance(false);
     if masked {
         input_el = input_el.mask_toggle();
@@ -151,60 +152,44 @@ fn render_open_with_app_row(
 ) -> impl IntoElement + use<> {
     let app_clone = app.clone();
     let target_path = path.to_path_buf();
-    let name: SharedString = app.name.clone().into();
     let id_str: SharedString = app.desktop_id.clone().into();
-    h_flex()
-        .id(("open-with-app", i))
-        .w_full()
+    picker_row(("open-with-app", i), highlighted, p, cx)
         .h(px(36.))
-        .flex_shrink_0()
-        .px_2p5()
         .gap_2()
-        .items_center()
         .justify_between()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .when(highlighted, |el| {
-            el.bg(soft_tint(
-                p.accent_primary,
-                if p.is_dark { 0.16 } else { 0.12 },
-            ))
-        })
-        .when(!highlighted, |el| {
-            el.hover(move |s| s.bg(solid(p.bg_hover)))
-        })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.launch_open_with_app(app_clone.clone(), target_path.clone(), cx);
         }))
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_2()
-                .items_center()
-                .child(
-                    Icon::new(if app.terminal {
-                        LucideIcon::Terminal
-                    } else {
-                        LucideIcon::ExternalLink
-                    })
-                    .xsmall()
-                    .text_color(solid(p.accent_primary)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(name),
-                ),
-        )
+        .child(open_with_app_label(app, p))
         .child(
             div()
                 .text_xs()
                 .text_color(solid(p.text_muted))
                 .child(id_str),
+        )
+}
+
+/// The app's icon (a terminal for terminal apps) and name.
+fn open_with_app_label(app: &DesktopAppEntry, p: Palette) -> impl IntoElement {
+    let icon = if app.terminal {
+        LucideIcon::Terminal
+    } else {
+        LucideIcon::ExternalLink
+    };
+    let name: SharedString = app.name.clone().into();
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .child(Icon::new(icon).xsmall().text_color(solid(p.accent_primary)))
+        .child(
+            div()
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary))
+                .child(name),
         )
 }
 

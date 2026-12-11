@@ -102,6 +102,14 @@ fn render_category_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let (bg, border) = if selected {
+        (
+            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 }),
+            soft_tint(p.accent_primary, 0.35),
+        )
+    } else {
+        (gpui_kit::transparent_black(), gpui_kit::transparent_black())
+    };
     h_flex()
         .id(cat.id())
         .w_full()
@@ -112,45 +120,37 @@ fn render_category_row(
         .justify_between()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .bg(if selected {
-            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .bg(bg)
         .border_1()
-        .border_color(if selected {
-            soft_tint(p.accent_primary, 0.35)
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .border_color(border)
         .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.set_settings_category(cat, cx);
         }))
+        .child(category_row_label(cat, selected, p))
+}
+
+/// The category's icon and name: accent icon and primary text when `selected`.
+fn category_row_label(cat: SettingsCategory, selected: bool, p: Palette) -> impl IntoElement {
+    let (icon_hex, text_hex) = if selected {
+        (p.accent_primary, p.text_primary)
+    } else {
+        (p.text_secondary, p.text_secondary)
+    };
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .child(Icon::new(cat.icon()).xsmall().text_color(solid(icon_hex)))
         .child(
-            h_flex()
+            div()
                 .flex_1()
                 .min_w_0()
-                .gap_2()
-                .items_center()
-                .child(Icon::new(cat.icon()).xsmall().text_color(if selected {
-                    solid(p.accent_primary)
-                } else {
-                    solid(p.text_secondary)
-                }))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(if selected {
-                            solid(p.text_primary)
-                        } else {
-                            solid(p.text_secondary)
-                        })
-                        .child(cat.label()),
-                ),
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(text_hex))
+                .child(cat.label()),
         )
 }

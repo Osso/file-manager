@@ -21,47 +21,14 @@ pub fn render_context_menu(
     if rows.is_empty() {
         return div().into_any_element();
     }
-
-    let est_h: f32 = 10.0
-        + rows
-            .iter()
-            .map(|r| match r {
-                MenuRow::Separator => SEP_H,
-                MenuRow::Item { .. } => ITEM_H,
-            })
-            .sum::<f32>();
-
-    let vp = window.viewport_size();
-    let max_x = (f32::from(vp.width) - MENU_W - 8.0).max(8.0);
-    let max_y = (f32::from(vp.height) - est_h - 8.0).max(8.0);
-    let left = f32::from(menu.position.x).clamp(8.0, max_x);
-    let top = f32::from(menu.position.y).clamp(8.0, max_y);
+    let (left, top) = menu_origin(menu, &rows, window);
 
     div()
         .id("ctx-menu-overlay")
         .absolute()
         .inset_0()
         .occlude()
-        .child(
-            [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
-                .into_iter()
-                .fold(
-                    div()
-                        .id("ctx-menu-backdrop")
-                        .absolute()
-                        .inset_0()
-                        .occlude()
-                        .on_scroll(|_, _, cx| cx.stop_propagation()),
-                    |el, button| {
-                        el.on_mouse_down(
-                            button,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                this.dismiss_context_menu(cx);
-                            }),
-                        )
-                    },
-                ),
-        )
+        .child(context_menu_backdrop(cx))
         .child(
             v_flex()
                 .id("ctx-menu-card")
@@ -84,6 +51,47 @@ pub fn render_context_menu(
         .into_any_element()
 }
 
+/// Top-left corner of the menu: the click position, moved so the whole menu (its height
+/// estimated from `rows`) stays 8 px inside the window.
+fn menu_origin(menu: &ContextMenuState, rows: &[MenuRow], window: &Window) -> (f32, f32) {
+    let est_h: f32 = 10.0
+        + rows
+            .iter()
+            .map(|r| match r {
+                MenuRow::Separator => SEP_H,
+                MenuRow::Item { .. } => ITEM_H,
+            })
+            .sum::<f32>();
+    let vp = window.viewport_size();
+    let max_x = (f32::from(vp.width) - MENU_W - 8.0).max(8.0);
+    let max_y = (f32::from(vp.height) - est_h - 8.0).max(8.0);
+    let left = f32::from(menu.position.x).clamp(8.0, max_x);
+    let top = f32::from(menu.position.y).clamp(8.0, max_y);
+    (left, top)
+}
+
+/// Covers the window under the menu: any mouse button closes the menu, and scrolling stops here.
+fn context_menu_backdrop(cx: &mut Context<Workspace>) -> impl IntoElement {
+    [MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+        .into_iter()
+        .fold(
+            div()
+                .id("ctx-menu-backdrop")
+                .absolute()
+                .inset_0()
+                .occlude()
+                .on_scroll(|_, _, cx| cx.stop_propagation()),
+            |el, button| {
+                el.on_mouse_down(
+                    button,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.dismiss_context_menu(cx);
+                    }),
+                )
+            },
+        )
+}
+
 /// A separator line, or a clickable item: icon, label and optional shortcut (danger items red).
 fn render_menu_row(
     row_idx: usize,
@@ -91,85 +99,97 @@ fn render_menu_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    match row {
-        MenuRow::Separator => div()
+    let MenuRow::Item {
+        id,
+        label,
+        shortcut,
+        icon,
+        danger,
+        action,
+    } = row
+    else {
+        return div()
             .w_full()
             .h(px(1.))
             .my_1()
             .bg(solid(p.border_subtle))
-            .into_any_element(),
-        MenuRow::Item {
-            id,
-            label,
-            shortcut,
-            icon,
-            danger,
-            action,
-        } => {
-            let text_hex = if danger {
-                p.status_error
-            } else {
-                p.text_primary
-            };
-            let icon_hex = if danger {
-                p.status_error
-            } else {
-                p.text_secondary
-            };
-            let icon_el = match icon {
-                MenuIcon::Lucide(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
-                MenuIcon::Kit(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
-            };
+            .into_any_element();
+    };
+    menu_item_frame((id, row_idx), danger, p, cx)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.dismiss_context_menu(cx);
+                execute_action(this, action.clone(), window, cx);
+            }),
+        )
+        .child(menu_item_label(icon, label, danger, p))
+        .when_some(shortcut, |el, sc| el.child(menu_item_shortcut(sc, p)))
+        .into_any_element()
+}
 
-            h_flex()
-                .id((id, row_idx))
-                .w_full()
-                .h(px(ITEM_H))
-                .px_2()
-                .gap_2()
-                .items_center()
-                .justify_between()
-                .rounded(cx.theme().radius)
-                .cursor_pointer()
-                .hover(move |s| {
-                    if danger {
-                        s.bg(soft_tint(p.status_error, 0.14))
-                    } else {
-                        s.bg(solid(p.bg_hover))
-                    }
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                        this.dismiss_context_menu(cx);
-                        execute_action(this, action.clone(), window, cx);
-                    }),
-                )
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_2()
-                        .items_center()
-                        .child(icon_el)
-                        .child(
-                            div()
-                                .truncate()
-                                .text_xs()
-                                .text_color(solid(text_hex))
-                                .child(label),
-                        ),
-                )
-                .when_some(shortcut, |el, sc| {
-                    el.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(12.))
-                            .text_color(solid(p.text_muted))
-                            .child(sc),
-                    )
-                })
-                .into_any_element()
-        }
-    }
+/// A menu item row without content; hover tints it red for a `danger` item.
+fn menu_item_frame(
+    id: impl Into<gpui_kit::ElementId>,
+    danger: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    h_flex()
+        .id(id)
+        .w_full()
+        .h(px(ITEM_H))
+        .px_2()
+        .gap_2()
+        .items_center()
+        .justify_between()
+        .rounded(cx.theme().radius)
+        .cursor_pointer()
+        .hover(move |s| {
+            if danger {
+                s.bg(soft_tint(p.status_error, 0.14))
+            } else {
+                s.bg(solid(p.bg_hover))
+            }
+        })
+}
+
+/// The item's shortcut, right-aligned and muted.
+fn menu_item_shortcut(shortcut: &'static str, p: Palette) -> impl IntoElement {
+    div()
+        .flex_shrink_0()
+        .text_size(px(12.))
+        .text_color(solid(p.text_muted))
+        .child(shortcut)
+}
+
+/// Icon and label of a menu item; red for a `danger` item.
+fn menu_item_label(
+    icon: MenuIcon,
+    label: SharedString,
+    danger: bool,
+    p: Palette,
+) -> impl IntoElement {
+    let (text_hex, icon_hex) = if danger {
+        (p.status_error, p.status_error)
+    } else {
+        (p.text_primary, p.text_secondary)
+    };
+    let icon_el = match icon {
+        MenuIcon::Lucide(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
+        MenuIcon::Kit(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
+    };
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .child(icon_el)
+        .child(
+            div()
+                .truncate()
+                .text_xs()
+                .text_color(solid(text_hex))
+                .child(label),
+        )
 }

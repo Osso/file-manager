@@ -46,7 +46,7 @@ use search::render_search_section;
 use settings::render_settings_card;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
 use widgets::{
-    choice_pill, drag_grip_handle, section_heading, setting_label, setting_label_shared,
+    choice_pill, drag_grip_handle, picker_row, section_heading, setting_label, setting_label_shared,
 };
 
 pub fn render_active_modal(
@@ -55,46 +55,7 @@ pub fn render_active_modal(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let card = match modal {
-        ActiveModal::Settings => render_settings_card(ws, p, cx).into_any_element(),
-        ActiveModal::TextPrompt {
-            title,
-            confirm_label,
-            kind,
-            input,
-        } => render_text_prompt_card(
-            title,
-            confirm_label,
-            kind.subtitle(),
-            kind.is_masked(),
-            input,
-            p,
-            cx,
-        )
-        .into_any_element(),
-        ActiveModal::ConfirmPermanentDelete { paths } => {
-            let first = paths[0].file_name().map_or_else(
-                || paths[0].display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            );
-            render_delete_confirm_card(&first, paths.len(), p, cx).into_any_element()
-        }
-        ActiveModal::ConfirmScript { script, paths, .. } => {
-            render_script_confirm_card(&script.name, paths, p, cx).into_any_element()
-        }
-        ActiveModal::ConfirmReplace { path } => {
-            render_replace_confirm_card(path, p, cx).into_any_element()
-        }
-        ActiveModal::OpenWithPicker {
-            path,
-            apps,
-            cursor,
-            scroll,
-        } => render_open_with_card(path, apps, *cursor, scroll, p, cx).into_any_element(),
-        ActiveModal::Favorites { cursor, scroll } => {
-            render_favorites_card(ws, *cursor, scroll, p, cx).into_any_element()
-        }
-    };
+    let card = render_modal_card(ws, modal, p, cx);
 
     div()
         .id("modal-overlay")
@@ -114,6 +75,51 @@ pub fn render_active_modal(
                 .focus_trap("modal-focus-trap", ws.modal_focus())
                 .child(card),
         )
+}
+
+/// The card of `modal`.
+fn render_modal_card(
+    ws: &Workspace,
+    modal: &ActiveModal,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    match modal {
+        ActiveModal::Settings => render_settings_card(ws, p, cx).into_any_element(),
+        ActiveModal::TextPrompt {
+            title,
+            confirm_label,
+            kind,
+            input,
+        } => render_text_prompt_card(title, confirm_label, kind, input, p, cx).into_any_element(),
+        ActiveModal::ConfirmPermanentDelete { paths } => {
+            render_delete_confirm_card(&first_path_name(paths), paths.len(), p, cx)
+                .into_any_element()
+        }
+        ActiveModal::ConfirmScript { script, paths, .. } => {
+            render_script_confirm_card(&script.name, paths, p, cx).into_any_element()
+        }
+        ActiveModal::ConfirmReplace { path } => {
+            render_replace_confirm_card(path, p, cx).into_any_element()
+        }
+        ActiveModal::OpenWithPicker {
+            path,
+            apps,
+            cursor,
+            scroll,
+        } => render_open_with_card(path, apps, *cursor, scroll, p, cx).into_any_element(),
+        ActiveModal::Favorites { cursor, scroll } => {
+            render_favorites_card(ws, *cursor, scroll, p, cx).into_any_element()
+        }
+    }
+}
+
+/// The name of the first of `paths`, or its whole path when it has none (`/`).
+fn first_path_name(paths: &[PathBuf]) -> String {
+    paths[0].file_name().map_or_else(
+        || paths[0].display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// Dimmed full-window layer behind a modal card. It swallows scrolling; any mouse button
