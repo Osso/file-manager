@@ -23,15 +23,18 @@ impl Workspace {
     /// folders again: the folder there now is another one, and the old watch has ended.
     pub(super) fn reload_panes_on_mounts(&mut self, points: &[PathBuf], cx: &mut Context<Self>) {
         let on_mount = |path: &Path| points.iter().any(|point| path.starts_with(point));
-        let to_reload: Vec<(Uuid, PathBuf)> = self
+        let on_mounts: Vec<(Uuid, PathBuf)> = self
             .tabs
             .iter()
-            .filter(|tab| !self.deferred_panes.contains(&tab.model.id))
             .filter_map(|tab| Some((tab.model.id, watched_dir(&tab.model.pane.location)?)))
             .filter(|(_, dir)| on_mount(dir))
             .collect();
-        for (tab_id, dir) in to_reload {
+        for (tab_id, dir) in on_mounts {
+            // A tab not shown yet loads when it is, with these sizes gone too.
             self.invalidate_folder_sizes_under(&dir);
+            if self.deferred_panes.contains(&tab_id) {
+                continue;
+            }
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
         }
@@ -42,19 +45,21 @@ impl Workspace {
         let Some(active_id) = self.active_tab().map(|tab| tab.model.id) else {
             return;
         };
-        let others = self.tabs.iter().map(|tab| tab.model.id);
-        self.deferred_panes
-            .extend(others.filter(|&id| id != active_id));
+        for tab in self.tabs.iter_mut().filter(|tab| tab.model.id != active_id) {
+            // What its running jobs report predates the change: dropped on arrival.
+            let pane = &mut tab.model.pane;
+            pane.load_generation = pane.load_generation.wrapping_add(1);
+            self.deferred_panes.insert(tab.model.id);
+        }
+        for tab_id in self.deferred_panes.clone() {
+            self.cancel_pane_jobs(tab_id);
+        }
         self.reload_pane_by_id(active_id, cx);
     }
 
     pub(super) fn reload_pane_by_id(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
         self.entry_double_click.reset();
-        for cancels in [&mut self.folder_size_cancels, &mut self.listing_cancels] {
-            if let Some(prev_cancel) = cancels.remove(&tab_id) {
-                prev_cancel.store(true, Ordering::Relaxed);
-            }
-        }
+        self.cancel_pane_jobs(tab_id);
         // A pane moved to another folder has no selection yet: QuickLook stops its video and
         // drops the old item instead of keeping it until the listing arrives.
         if self.active_tab().is_some_and(|t| t.model.id == tab_id) {
@@ -157,6 +162,15 @@ impl Workspace {
         });
     }
 
+    /// Stops the listing and folder-size jobs of the pane of `tab_id`.
+    fn cancel_pane_jobs(&mut self, tab_id: Uuid) {
+        for jobs in [&mut self.folder_size_cancels, &mut self.listing_cancels] {
+            if let Some(cancel) = jobs.remove(&tab_id) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
     pub(super) fn cancel_folder_size_jobs(&mut self) {
         for (_, cancel) in self.folder_size_cancels.drain() {
             cancel.store(true, Ordering::Relaxed);
@@ -198,7 +212,8 @@ impl Workspace {
             self.save_session(Some(window), cx);
         } else if *location == Location::Trash {
             self.refresh_trash_items(cx);
-        } else {
+        } else if !self.deferred_panes.contains(&tab_id) {
+            // A tab not shown yet loads when it is.
             self.reload_pane_by_id(tab_id, cx);
         }
     }
