@@ -309,6 +309,9 @@ fn column_resize_drag_shifts_columns_and_preserves_right_gutter() {
         start_modified: 164.0,
         start_type: 144.0,
         start_size: 106.0,
+        pref_modified: 164.0,
+        pref_type: 144.0,
+        pref_size: 106.0,
         show_modified: true,
         show_type: true,
         show_size: true,
@@ -357,6 +360,40 @@ fn column_resize_drag_shifts_columns_and_preserves_right_gutter() {
     assert_eq!(
         compute_column_resize_drag(&size_drag, -30.0),
         (516, 164, 144, 76)
+    );
+}
+
+/// In a narrow pane the secondary columns show compressed; dragging one divider saves that
+/// column's new width and leaves the others at their saved widths, not the compressed ones.
+#[test]
+fn a_column_drag_in_a_narrow_pane_keeps_the_other_saved_widths() {
+    let narrow = ColumnResizeState {
+        divider: ColumnDivider::Name,
+        start_x: 300.0,
+        pane_avail_cols: 500.0,
+        start_name: 200.0,
+        start_modified: 120.0,
+        start_type: 100.0,
+        start_size: 80.0,
+        pref_modified: 164.0,
+        pref_type: 144.0,
+        pref_size: 106.0,
+        show_modified: true,
+        show_type: true,
+        show_size: true,
+        moved: true,
+    };
+    assert_eq!(
+        compute_column_resize_drag(&narrow, -5.0),
+        (195, 164, 144, 106)
+    );
+    let type_drag = ColumnResizeState {
+        divider: ColumnDivider::Type,
+        ..narrow
+    };
+    assert_eq!(
+        compute_column_resize_drag(&type_drag, -10.0),
+        (200, 164, 90, 106)
     );
 }
 

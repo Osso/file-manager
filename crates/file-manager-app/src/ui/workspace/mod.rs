@@ -355,10 +355,16 @@ pub struct ColumnResizeState {
     pub divider: ColumnDivider,
     pub start_x: f32,
     pub pane_avail_cols: f32,
+    /// The widths shown when the drag began (0 for a hidden column).
     pub start_name: f32,
     pub start_modified: f32,
     pub start_type: f32,
     pub start_size: f32,
+    /// The saved Modified, Type and Size widths: what a column the drag does not resize keeps,
+    /// though a narrow pane shows it compressed.
+    pub pref_modified: f32,
+    pub pref_type: f32,
+    pub pref_size: f32,
     pub show_modified: bool,
     pub show_type: bool,
     pub show_size: bool,

@@ -110,21 +110,12 @@ impl Workspace {
             start_x: ev.position.x.into(),
             pane_avail_cols,
             start_name: layout.name_w,
-            start_modified: if layout.show_modified {
-                layout.mod_w
-            } else {
-                pref_mod
-            },
-            start_type: if layout.show_type {
-                layout.type_w
-            } else {
-                pref_type
-            },
-            start_size: if layout.show_size {
-                layout.size_w
-            } else {
-                pref_size
-            },
+            start_modified: layout.mod_w,
+            start_type: layout.type_w,
+            start_size: layout.size_w,
+            pref_modified: pref_mod,
+            pref_type,
+            pref_size,
             show_modified: layout.show_modified,
             show_type: layout.show_type,
             show_size: layout.show_size,
@@ -336,9 +327,9 @@ pub(super) fn compute_column_resize_drag(
             let next_name = (resize.start_name + dx).clamp(DETAILS_DRAG_MIN_NAME_PX, max_name);
             (
                 next_name,
-                resize.start_modified,
-                resize.start_type,
-                resize.start_size,
+                resize.pref_modified,
+                resize.pref_type,
+                resize.pref_size,
             )
         }
         ColumnDivider::Modified => {
@@ -349,7 +340,7 @@ pub(super) fn compute_column_resize_drag(
             let overflow =
                 (resize.start_name + next_mod + other_sec - resize.pane_avail_cols).max(0.0);
             let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
-            (next_name, next_mod, resize.start_type, resize.start_size)
+            (next_name, next_mod, resize.pref_type, resize.pref_size)
         }
         ColumnDivider::Type => {
             let other_sec = vis_mod + vis_size;
@@ -359,12 +350,7 @@ pub(super) fn compute_column_resize_drag(
             let overflow =
                 (resize.start_name + next_type + other_sec - resize.pane_avail_cols).max(0.0);
             let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
-            (
-                next_name,
-                resize.start_modified,
-                next_type,
-                resize.start_size,
-            )
+            (next_name, resize.pref_modified, next_type, resize.pref_size)
         }
         ColumnDivider::Size => {
             let other_sec = vis_mod + vis_type;
@@ -374,12 +360,7 @@ pub(super) fn compute_column_resize_drag(
             let overflow =
                 (resize.start_name + next_size + other_sec - resize.pane_avail_cols).max(0.0);
             let next_name = (resize.start_name - overflow).max(DETAILS_DRAG_MIN_NAME_PX);
-            (
-                next_name,
-                resize.start_modified,
-                resize.start_type,
-                next_size,
-            )
+            (next_name, resize.pref_modified, resize.pref_type, next_size)
         }
     };
 
