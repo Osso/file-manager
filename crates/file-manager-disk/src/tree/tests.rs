@@ -131,6 +131,25 @@ fn the_name_filter_matches_accented_letters_in_either_case() {
     assert!(rows.iter().any(|n| n == "Été.jpg") && !rows.iter().any(|n| n == "winter.jpg"));
 }
 
+/// A filtered list stopped at 20,000 rows and said nothing of the rest.
+#[test]
+fn a_filtered_list_shows_every_match() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    for i in 0..20_001u64 {
+        tree.add_node(
+            tree.root,
+            format!("log{i}"),
+            i,
+            4_096,
+            0,
+            NodeFlags::empty(),
+        );
+    }
+    tree.finalize_rollups();
+    let rows = tree.flatten_visible(&HashSet::new(), DiskSortSpec::default(), true, "log", false);
+    assert_eq!(rows.len(), 20_001);
+}
+
 /// In a filtered list the rows have different parents; sorting by Usage % sorted them by size.
 #[test]
 fn a_filtered_list_sorts_by_its_share_of_the_parent() {

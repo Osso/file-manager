@@ -106,7 +106,6 @@ impl DiskTree {
         }
 
         self.sort_ids(&mut matched, sort);
-        matched.truncate(20_000);
         matched
             .into_iter()
             .map(|id| VisibleRow {
