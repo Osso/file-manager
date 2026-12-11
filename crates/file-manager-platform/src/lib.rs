@@ -24,7 +24,7 @@ pub use launch::{
 pub use linux_desktop::{
     DesktopAppEntry, FilterMatcher, MimeDb, decode_oriented_image, launch_with_desktop_app,
     list_gtk_bookmarks, list_open_with_apps, mime_db, mime_type_for_path,
-    redetect_system_icon_theme, set_linux_icon_theme,
+    redetect_system_icon_theme, refresh_mime_db_if_changed, set_linux_icon_theme,
 };
 pub use pdf_render::{RenderedPdfPage, render_pdf_page_from_bytes, render_pdf_page_from_path};
 pub use scripts::{discover_directory_scripts, run_custom_script};

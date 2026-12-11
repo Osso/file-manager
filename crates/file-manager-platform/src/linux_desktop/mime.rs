@@ -3,11 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use file_manager_core::PickerFilter;
 
-use super::xdg_dirs;
+use super::mime_cache::{mime_db, refresh_mime_db_if_changed};
 
 /// The MIME type shared-mime-info gives `path` by its name, as xdg-open and GIO do: the best
 /// match among the `mime/globs2` patterns of the XDG data folders. A folder is
@@ -16,6 +15,7 @@ pub fn mime_type_for_path(path: &Path) -> String {
     if path.is_dir() {
         return "inode/directory".to_string();
     }
+    refresh_mime_db_if_changed();
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy())
@@ -158,9 +158,11 @@ fn is_literal_pattern(pattern: &str) -> bool {
     !pattern.contains(['*', '?', '['])
 }
 
-/// The MIME database: the `globs2` rules, the subclass relations and the aliases, read once
-/// per process ([`mime_db`]). [`mime_type_for_path`] and the picker's filter matching share
-/// it: a folder listing judges every file against it, not only the picker.
+/// The MIME database: the `globs2` rules, the subclass relations and the aliases.
+/// [`super::mime_cache::mime_db`] hands out the process copy, refreshed by
+/// `super::mime_cache::refresh_mime_db_if_changed` when its source files move.
+/// [`mime_type_for_path`] and the picker's filter matching share it: a folder listing
+/// judges every file against it, not only the picker.
 pub struct MimeDb {
     globs: GlobIndex,
     /// type -> the types it is a subclass of (from `mime/subclasses`).
@@ -318,21 +320,6 @@ fn read_mime_file(path: &Path) -> Option<String> {
 /// The strings of `texts` as references, for [`MimeDb::from_texts`].
 fn str_refs(texts: &[String]) -> Vec<&str> {
     texts.iter().map(String::as_str).collect()
-}
-
-static MIME_DB: OnceLock<MimeDb> = OnceLock::new();
-
-/// The MIME database of this process, loaded on first use from the XDG data folders
-/// (`XDG_DATA_HOME`, then `XDG_DATA_DIRS`, default `/usr/local/share:/usr/share`).
-pub fn mime_db() -> &'static MimeDb {
-    MIME_DB.get_or_init(|| {
-        let dirs = xdg_dirs(
-            dirs::data_dir(),
-            "XDG_DATA_DIRS",
-            "/usr/local/share:/usr/share",
-        );
-        MimeDb::from_dirs(&dirs)
-    })
 }
 
 /// A [`PickerFilter`] compiled against a [`MimeDb`]: its globs once, its MIME rules as types.

@@ -77,9 +77,10 @@ use file_manager_platform::{
     home_trash_info_dir, launch_with_desktop_app, list_gtk_bookmarks, list_known_folders,
     list_locked_luks_volumes, list_open_with_apps, list_trash_items, list_volumes, mime_db,
     mount_points, open_in_editor, open_item, open_terminal_here, pick_folder_dialog,
-    purge_trash_items, redetect_system_icon_theme, resolve_picker_filters, restore_all_trash_items,
-    restore_trash_items, run_custom_script, set_clipboard_files, set_linux_icon_theme,
-    spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks, unmount_volume,
+    purge_trash_items, redetect_system_icon_theme, refresh_mime_db_if_changed,
+    resolve_picker_filters, restore_all_trash_items, restore_trash_items, run_custom_script,
+    set_clipboard_files, set_linux_icon_theme, spawn_video_player, system_prefers_dark_mode,
+    unlock_and_mount_luks, unmount_volume,
 };
 use file_manager_vfs::archive::{
     ExtractClash, ExtractSummary, ZipSummary, compress_to_zip, extract_archive_entries,

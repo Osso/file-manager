@@ -164,6 +164,7 @@ impl Workspace {
     /// The active filter as a pane test, or `None` when there is none (a folder picker has
     /// none). A tab opened in the picker gets it too.
     pub(super) fn active_filter_matcher(&self) -> Option<PickerEntryFilter> {
+        refresh_mime_db_if_changed();
         let picker = self.file_picker.as_ref()?;
         let filter = picker
             .active_filter
@@ -177,6 +178,7 @@ impl Workspace {
     /// Why the picker cannot return `path`: it fails the active filter. Listings never show
     /// such a file, but a global-search hit is not listed through the filter.
     pub(super) fn picker_filter_refusal(&self, path: &Path) -> Option<String> {
+        refresh_mime_db_if_changed();
         let picker = self.file_picker.as_ref()?;
         let filter = picker
             .active_filter
