@@ -111,6 +111,7 @@ impl Workspace {
             snapshot,
             control,
             sources,
+            archive_path: None,
             selection_at_start,
         });
 
@@ -135,17 +136,17 @@ impl Workspace {
     }
 
     pub fn cancel_transfer(&mut self, job_id: Uuid, cx: &mut Context<Self>) {
-        self.cancel_extraction_job(job_id);
+        self.cancel_archive_job(job_id);
         if let Some(job) = self.transfers.iter().find(|j| j.snapshot.job_id == job_id) {
             job.control.cancel();
             cx.notify();
         }
     }
 
-    /// Sets an extraction row's cancel flag (its `TransferControl` is a dummy: extraction
-    /// carries its own flag, which the extraction thread polls).
-    fn cancel_extraction_job(&self, job_id: Uuid) {
-        if let Some(cancel) = self.extraction_cancels.get(&job_id) {
+    /// Sets an archive row's cancel flag (its `TransferControl` is a dummy: an archive
+    /// job carries its own flag, which its thread polls).
+    fn cancel_archive_job(&self, job_id: Uuid) {
+        if let Some(cancel) = self.archive_job_cancels.get(&job_id) {
             cancel.store(true, Ordering::Release);
         }
     }
@@ -177,7 +178,7 @@ impl Workspace {
     pub fn cancel_all_transfers(&mut self, cx: &mut Context<Self>) {
         for job in self.active_transfers() {
             job.control.cancel();
-            self.cancel_extraction_job(job.snapshot.job_id);
+            self.cancel_archive_job(job.snapshot.job_id);
         }
         cx.notify();
     }
@@ -576,6 +577,7 @@ impl Workspace {
             self.refresh_panes_showing(dir, cx);
         }
         self.relist_drives();
+        self.proceed_with_unmount(window, cx);
         self.toast_transfer_outcome(status, left_out, &permissions_note, cx);
         if auto_dismiss {
             self.dismiss_transfer_later(job_id, window, cx);

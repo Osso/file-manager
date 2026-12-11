@@ -13,8 +13,73 @@ impl Workspace {
 
     /// Unmounts the drive at `mount_point` (with `eject`, also powers it off). Panes showing a
     /// folder or archive on it go Home first, so they do not keep the drive busy; when the drive
-    /// is still mounted after a failure, they go back.
+    /// is still mounted after a failure, they go back. Jobs of this window that still use the
+    /// drive (transfers, extractions, compressions) are asked about first: confirming cancels
+    /// them and waits for them to stop, then the unmount runs as below.
     pub fn unmount_volume_at(
+        &mut self,
+        mount_point: PathBuf,
+        eject: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let using_drive = jobs_using_mount(&self.transfers, &mount_point);
+        if !using_drive.is_empty() {
+            self.active_modal = Some(ActiveModal::ConfirmUnmountJobs {
+                mount_point,
+                eject,
+                count: using_drive.len(),
+            });
+            cx.notify();
+            return;
+        }
+        self.unmount_volume_now(mount_point, eject, window, cx);
+    }
+
+    /// Enter or the confirm button at the unmount question: cancels the jobs on the drive
+    /// (recomputed now, so a job that ended meanwhile is not waited for) and waits for the
+    /// rest to stop; [`Workspace::proceed_with_unmount`] then unmounts.
+    pub fn confirm_unmount_jobs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ActiveModal::ConfirmUnmountJobs {
+            mount_point, eject, ..
+        }) = self.active_modal.take()
+        else {
+            return;
+        };
+        let job_ids = jobs_using_mount(&self.transfers, &mount_point);
+        self.unmount_pending = Some(PendingUnmount {
+            mount_point: mount_point.clone(),
+            eject,
+            job_ids: job_ids.clone(),
+        });
+        for job_id in &job_ids {
+            self.cancel_transfer(*job_id, cx);
+        }
+        self.proceed_with_unmount(window, cx);
+        cx.notify();
+    }
+
+    /// Runs the pending unmount once every job it cancelled has stopped (terminal, or
+    /// dismissed from the drawer while it ran); called whenever a job ends.
+    pub(super) fn proceed_with_unmount(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pending) = self.unmount_pending.clone() else {
+            return;
+        };
+        let still_running = pending.job_ids.iter().any(|job_id| {
+            self.transfers
+                .iter()
+                .find(|j| j.snapshot.job_id == *job_id)
+                .is_some_and(|j| !j.snapshot.status.is_terminal())
+        });
+        if still_running {
+            return;
+        }
+        self.unmount_pending = None;
+        self.unmount_volume_now(pending.mount_point, pending.eject, window, cx);
+    }
+
+    /// Unmounts or ejects `mount_point` now (see [`Workspace::unmount_volume_at`]).
+    fn unmount_volume_now(
         &mut self,
         mount_point: PathBuf,
         eject: bool,
@@ -118,6 +183,28 @@ fn is_on_drive(location: &Location, mount_point: &Path) -> bool {
         _ => false,
     }
 }
+
+/// The ids of the jobs in `jobs` that have not finished and use the drive at
+/// `mount_point`: a source, the target folder, or the archive a job reads or writes
+/// is at or under the mount point. `Path::starts_with` is component-wise, so `/mnt/ab`
+/// is not on the drive mounted at `/mnt/a`.
+pub(super) fn jobs_using_mount(jobs: &[TransferJobState], mount_point: &Path) -> Vec<Uuid> {
+    jobs.iter()
+        .filter(|job| !job.snapshot.status.is_terminal())
+        .filter(|job| job_uses_mount(job, mount_point))
+        .map(|job| job.snapshot.job_id)
+        .collect()
+}
+
+fn job_uses_mount(job: &TransferJobState, mount_point: &Path) -> bool {
+    let on_drive = |path: &Path| path.starts_with(mount_point);
+    on_drive(&job.snapshot.target_dir)
+        || job.sources.iter().any(|source| on_drive(source))
+        || job.archive_path.as_deref().is_some_and(on_drive)
+}
+
+#[cfg(test)]
+mod tests;
 
 fn unmounted_message(mount_point: &Path, eject: bool) -> String {
     let name = mount_point.display();

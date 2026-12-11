@@ -79,6 +79,13 @@ pub enum ActiveModal {
         running: usize,
         scope: crate::ui::workspace::QuitScope,
     },
+    /// Unmounting or ejecting a drive that `count` still-running jobs use: cancel them
+    /// first, or keep them (and the drive) running.
+    ConfirmUnmountJobs {
+        mount_point: PathBuf,
+        eject: bool,
+        count: usize,
+    },
 }
 
 #[derive(Clone)]

@@ -1,5 +1,23 @@
 use super::*;
 
+/// A compression cancelled before its first item leaves no ZIP behind.
+#[test]
+fn a_cancelled_compression_leaves_no_zip() {
+    let root = std::env::temp_dir().join(format!("file_manager_zip_cancel_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let source = root.join("ok.txt");
+    std::fs::write(&source, b"ok").unwrap();
+    let output = root.join("out.zip");
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+
+    let result = compress_to_zip_cancellable(&[source], &output, &cancel);
+
+    assert_eq!(result.unwrap_err(), COMPRESS_CANCELLED);
+    assert!(!output.exists(), "an unfinished ZIP is removed");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn a_failed_compression_leaves_no_zip_and_never_replaces_a_file() {
     use std::os::unix::fs::PermissionsExt;

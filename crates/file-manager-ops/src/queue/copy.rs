@@ -86,8 +86,8 @@ pub(super) fn transfer_dir_contents(
                     written: &mut Vec<(PathBuf, PathBuf)>| match kind {
         TransferKind::Copy => copy_entry(state, from, to, written),
         TransferKind::Move => move_entry(state, from, to, written),
-        TransferKind::Extract => Err(WorkerStop::Failed(
-            "Extraction runs outside the transfer worker.".to_string(),
+        TransferKind::Extract | TransferKind::Compress => Err(WorkerStop::Failed(
+            "Archive jobs run outside the transfer worker.".to_string(),
         )),
     };
     let entries = fs::read_dir(src).map_err(|e| {

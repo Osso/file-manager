@@ -658,6 +658,7 @@ fn quit_asks_only_while_a_transfer_has_not_finished() {
             },
             control: StdArc::new(TransferControl::new()),
             sources: Vec::new(),
+            archive_path: None,
             selection_at_start: None,
         }
     }

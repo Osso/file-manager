@@ -85,9 +85,9 @@ use file_manager_platform::{
     spawn_video_player, system_prefers_dark_mode, unlock_and_mount_luks, unmount_volume,
 };
 use file_manager_vfs::archive::{
-    EXTRACT_CANCELLED, ExtractClash, ExtractSummary, ZipSummary, compress_to_zip,
-    extract_archive_entries, is_archive_password_error, is_supported_archive, set_archive_password,
-    strip_archive_password_prefix,
+    COMPRESS_CANCELLED, EXTRACT_CANCELLED, ExtractClash, ExtractSummary, ZipSummary,
+    compress_to_zip_cancellable, extract_archive_entries, is_archive_password_error,
+    is_supported_archive, set_archive_password, strip_archive_password_prefix,
 };
 use file_manager_vfs::folder_size::{FolderSize, resolve_folder_sizes};
 use file_manager_vfs::search::{SearchOutcome, execute_search};
@@ -219,6 +219,15 @@ pub enum QuitScope {
     Window,
 }
 
+/// An unmount or eject confirmed at the jobs question, waiting for the cancelled jobs
+/// of `job_ids` to stop before `udisksctl` runs.
+#[derive(Debug, Clone)]
+pub struct PendingUnmount {
+    pub mount_point: PathBuf,
+    pub eject: bool,
+    pub job_ids: Vec<Uuid>,
+}
+
 /// Process-wide lifecycle commands sent from any `Workspace` window to `main.rs`.
 #[derive(Debug, Clone)]
 pub enum AppCommand {
@@ -326,6 +335,9 @@ pub struct TransferJobState {
     pub snapshot: TransferSnapshot,
     pub control: Arc<TransferControl>,
     pub sources: Vec<PathBuf>,
+    /// The archive this job writes (a compression's ZIP, or an extraction's source
+    /// archive): the job uses the drive it sits on beside its sources and target.
+    pub archive_path: Option<PathBuf>,
     /// The active tab when the job started, if it showed the target folder, and the names
     /// selected in it then: the finished job selects what it made there unless the user
     /// changed the selection since.
@@ -526,9 +538,10 @@ pub struct Workspace {
     stale_gpu_images: Vec<Arc<RenderImage>>,
     _window_bounds_sub: Subscription,
     pub transfers: Vec<TransferJobState>,
-    /// Cancel flags of the extractions in the drawer, by job id; a flag's copy in the
-    /// extraction thread stops it between entries and inside a file's copy.
-    extraction_cancels: HashMap<Uuid, Arc<AtomicBool>>,
+    /// Cancel flags of the archive jobs (extractions and compressions) in the drawer,
+    /// by job id; a flag's copy in the job thread stops it between items and inside a
+    /// file's copy.
+    archive_job_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     /// Keyboard cursor in the Transfers drawer (Ctrl+J); see [`Workspace::transfer_cursor`].
     transfer_cursor: Option<usize>,
     pub conflict_queue: VecDeque<ConflictPrompt>,
@@ -566,6 +579,9 @@ pub struct Workspace {
     /// Ending the application, or closing this window, waits for the running transfers to
     /// stop; `None` until the user confirms that at the quit question.
     quit_pending: Option<QuitScope>,
+    /// Unmounting or ejecting waits for the jobs it cancelled to stop; `None` until the
+    /// user confirms that at the unmount question.
+    unmount_pending: Option<PendingUnmount>,
     /// Results from background work. The receiver ends only with this workspace (its window
     /// closed), so senders ignore a failed send: there is no window left to report to.
     bg_tx: UnboundedSender<BgEvent>,

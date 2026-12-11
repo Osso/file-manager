@@ -27,7 +27,7 @@ mod zip_write;
 pub use extract::{
     EXTRACT_CANCELLED, ExtractClash, ExtractSummary, ResolveClash, extract_archive_entries,
 };
-pub use zip_write::{ZipSummary, compress_to_zip};
+pub use zip_write::{COMPRESS_CANCELLED, ZipSummary, compress_to_zip, compress_to_zip_cancellable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveFormat {
