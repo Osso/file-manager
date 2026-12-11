@@ -1702,6 +1702,7 @@ dependencies = [
  "file-manager-ops",
  "file-manager-platform",
  "file-manager-vfs",
+ "flate2",
  "futures-channel",
  "futures-util",
  "gpui-kit",

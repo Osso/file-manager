@@ -507,6 +507,29 @@ mod tests {
         assert!(decode_svg(b"<svg", None, RASTER_PREVIEW_MAX_DIM).is_err());
     }
 
+    /// An SVGZ was unpacked with no limit, so a small file could take gigabytes.
+    #[test]
+    fn svgz_is_unpacked_within_the_limit() {
+        use std::io::Write;
+        let gzip = |data: &[u8]| {
+            let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+            gz.write_all(data).unwrap();
+            gz.finish().unwrap()
+        };
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
+        let (_, width, height, _) = decode_svg(&gzip(svg), None, 100).unwrap();
+        assert_eq!((width, height), (10, 10));
+
+        let mut huge = svg.to_vec();
+        huge.resize(33 * 1024 * 1024, b' ');
+        let packed = gzip(&huge);
+        assert!(packed.len() < 1024 * 1024);
+        assert_eq!(
+            decode_svg(&packed, None, 100).unwrap_err(),
+            "SVG larger than 32 MB."
+        );
+    }
+
     /// Text in a generic font family was dropped: fontdb asks for Arial, which few Linux
     /// systems have.
     #[test]

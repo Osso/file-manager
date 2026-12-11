@@ -169,7 +169,7 @@ pub(super) fn render_static_image(
     )
 }
 
-/// SVG files larger than this are not drawn.
+/// SVG files larger than this (after unpacking an SVGZ) are not drawn.
 const MAX_SVG_FILE_BYTES: usize = 32 * 1024 * 1024;
 
 /// The SVG (or gzipped SVGZ) in `bytes` drawn with its longer side `max_dim` px; images it
@@ -180,12 +180,18 @@ pub(super) fn decode_svg(
     max_dim: u32,
 ) -> Result<(Arc<RenderImage>, u32, u32, usize), String> {
     use resvg::{tiny_skia, usvg};
+    let too_large = || format!("SVG larger than {} MB.", MAX_SVG_FILE_BYTES / (1024 * 1024));
     if bytes.len() > MAX_SVG_FILE_BYTES {
-        return Err(format!(
-            "SVG larger than {} MB.",
-            MAX_SVG_FILE_BYTES / (1024 * 1024)
-        ));
+        return Err(too_large());
     }
+    // usvg would unpack an SVGZ with no limit.
+    let unpacked;
+    let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
+        unpacked = gunzip_at_most(bytes, MAX_SVG_FILE_BYTES)?.ok_or_else(too_large)?;
+        &unpacked[..]
+    } else {
+        bytes
+    };
     let options = usvg::Options {
         resources_dir: resources_dir.map(Path::to_path_buf),
         fontdb: system_fonts(),
@@ -220,6 +226,17 @@ pub(super) fn decode_svg(
     .ok_or("Cannot draw this SVG.")?;
     let (orig_w, orig_h) = (size.width().round() as u32, size.height().round() as u32);
     Ok((image, orig_w, orig_h, 1))
+}
+
+/// The gzip data in `bytes` unpacked, or `None` when it is longer than `limit` bytes.
+fn gunzip_at_most(bytes: &[u8], limit: usize) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(limit as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| format!("Cannot unpack SVGZ: {e}"))?;
+    Ok((out.len() <= limit).then_some(out))
 }
 
 /// The system fonts, for text in SVGs; loaded once.
