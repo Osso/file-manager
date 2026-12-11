@@ -312,7 +312,7 @@ fn read_mimeapps(files: &[MimeappsFile], mime: &str) -> Vec<MimeappsList> {
     files
         .iter()
         .filter_map(|file| {
-            let raw = std::fs::read_to_string(&file.path).ok()?;
+            let raw = read_listed_file(&file.path, &[std::io::ErrorKind::NotFound])?;
             let mut found = parse_mimeapps(&raw, mime);
             if file.desktop_specific {
                 found.added.clear();
@@ -324,6 +324,21 @@ fn read_mimeapps(files: &[MimeappsFile], mime: &str) -> Vec<MimeappsList> {
             })
         })
         .collect()
+}
+
+/// The text of `path`; `None` when it cannot be read, logged unless the error is one of
+/// `expected` (a list file that is not there). A file that is not UTF-8 breaks the spec and is
+/// skipped whole, with a log line naming it.
+fn read_listed_file(path: &Path, expected: &[std::io::ErrorKind]) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) => {
+            if !expected.contains(&e.kind()) {
+                eprintln!("file-manager: skipping {}: {e}", path.display());
+            }
+            None
+        }
+    }
 }
 
 /// Where the app `id`, found in application folder `level`, comes in the Open With list:
@@ -430,7 +445,11 @@ fn installed_apps(app_dirs: Vec<PathBuf>, current_desktop: &str) -> Vec<(usize, 
             }
             // Only a desktop file read hides the same id further on; a folder of that name
             // (or a file that cannot be read) does not.
-            let Ok(content) = std::fs::read_to_string(&entry_path) else {
+            let expected = [
+                std::io::ErrorKind::NotFound,
+                std::io::ErrorKind::IsADirectory,
+            ];
+            let Some(content) = read_listed_file(&entry_path, &expected) else {
                 continue;
             };
             if let Some(app) = parse_desktop_entry(&id, &entry_path, &content, current_desktop) {
