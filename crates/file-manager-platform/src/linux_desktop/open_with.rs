@@ -5,7 +5,10 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::{MimeDb, file_uri, key_file_entries, mime_db, mime_type_for_path, xdg_dirs};
+use super::{
+    MimeDb, file_uri, key_file_entries, mime_db, mime_type_for_path, refresh_mime_db_if_changed,
+    xdg_dirs,
+};
 
 /// Parsed Freedesktop `.desktop` application descriptor for Linux "Open With...".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -507,6 +510,7 @@ fn desktop_file_id(path: &Path) -> Option<String> {
 }
 
 pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
+    refresh_mime_db_if_changed();
     let mime = mime_type_for_path(path);
     let mime = mime.as_str();
 

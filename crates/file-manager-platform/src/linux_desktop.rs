@@ -4,6 +4,7 @@
 mod icon_theme;
 mod icons;
 mod mime;
+mod mime_cache;
 mod open_with;
 
 pub use icons::{
@@ -12,7 +13,8 @@ pub use icons::{
     parse_index_theme_inherits, parse_kde_icon_theme, redetect_system_icon_theme,
     set_linux_icon_theme,
 };
-pub use mime::{FilterMatcher, MimeDb, mime_db, mime_type_for_path};
+pub use mime::{FilterMatcher, MimeDb, mime_type_for_path};
+pub use mime_cache::{mime_db, refresh_mime_db_if_changed};
 pub use open_with::{
     DesktopAppEntry, MimeAssociations, expand_desktop_exec, launch_with_desktop_app,
     list_open_with_apps, parse_desktop_entry, parse_mimeapps,
