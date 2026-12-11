@@ -56,9 +56,8 @@ fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
     let total = items.len();
     let mut failures = Vec::new();
     for item in items {
-        let name = item.name.to_string_lossy().into_owned();
-        if let Err(err) = trash::os_limited::restore_all([item]) {
-            failures.push(format!("\"{name}\" ({})", describe_trash_error(&err)));
+        if let Err(err) = restore_item(&item) {
+            failures.push(format!("\"{}\" ({err})", item.name.to_string_lossy()));
         }
     }
     if failures.is_empty() {
@@ -69,6 +68,64 @@ fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
         total - failures.len(),
         failures.join("; ")
     ))
+}
+
+/// Moves one Trash item back to its original path, then removes its info file. An empty
+/// placeholder claims the path first, so whatever is already there is never replaced; a
+/// failed move removes it again.
+fn restore_item(item: &trash::TrashItem) -> Result<(), String> {
+    let info = Path::new(&item.id);
+    let trash_dir = info
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| format!("Not a Trash info file: {}", info.display()))?;
+    let data = trash_dir
+        .join("files")
+        .join(info.file_stem().unwrap_or_default());
+    let target = item.original_path();
+    let is_dir = std::fs::symlink_metadata(&data)
+        .map_err(|e| fs_error(&data, e))?
+        .is_dir();
+    std::fs::create_dir_all(&item.original_parent)
+        .map_err(|e| fs_error(&item.original_parent, e))?;
+    claim_path(&target, is_dir)?;
+    if let Err(e) = std::fs::rename(&data, &target) {
+        let released = if is_dir {
+            std::fs::remove_dir(&target)
+        } else {
+            std::fs::remove_file(&target)
+        };
+        let left = released
+            .err()
+            .map(|r| format!("; the empty placeholder {} is left: {r}", target.display()))
+            .unwrap_or_default();
+        return Err(format!("{}{left}", fs_error(&data, e)));
+    }
+    std::fs::remove_file(info).map_err(|e| fs_error(info, e))
+}
+
+/// Creates an empty folder (`is_dir`) or file at `path`, failing when anything is there.
+/// A link in the Trash is restored as a file: `is_dir` comes from the link itself.
+fn claim_path(path: &Path, is_dir: bool) -> Result<(), String> {
+    let created = if is_dir {
+        std::fs::create_dir(path)
+    } else {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map(drop)
+    };
+    match created {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(format!("\"{}\" already exists", path.display()))
+        }
+        other => other.map_err(|e| fs_error(path, e)),
+    }
+}
+
+fn fs_error(path: &Path, e: std::io::Error) -> String {
+    format!("{}: {e}", path.display())
 }
 
 /// A readable reason for `err`; the crate's own message is its `Debug` form, which for a
@@ -404,5 +461,73 @@ mod tests {
             "the item left behind keeps its info file"
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A Trash holding `name` (made by `make`) trashed from `original_dir`: the item and its
+    /// data path. The item is built by hand, so no real Trash is read.
+    fn fake_trash_item(
+        root: &Path,
+        original_dir: &Path,
+        name: &str,
+        make: impl FnOnce(&Path),
+    ) -> (trash::TrashItem, PathBuf) {
+        let (files, info) = (root.join("Trash/files"), root.join("Trash/info"));
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::create_dir_all(&info).unwrap();
+        let data = files.join(name);
+        make(&data);
+        let info_file = info.join(format!("{name}.trashinfo"));
+        std::fs::write(&info_file, "[Trash Info]\n").unwrap();
+        let item = trash::TrashItem {
+            id: info_file.into_os_string(),
+            name: name.into(),
+            original_parent: original_dir.to_path_buf(),
+            time_deleted: 0,
+        };
+        (item, data)
+    }
+
+    /// A link to a folder comes back as the link; the folder it points to is not copied in.
+    #[test]
+    fn a_trashed_link_to_a_folder_is_restored_as_the_link() {
+        let root = std::env::temp_dir().join(format!("fm-trash-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (home, docs) = (root.join("home"), root.join("docs"));
+        std::fs::create_dir_all(&docs).unwrap();
+        let (item, _) = fake_trash_item(&root, &home, "link", |data| {
+            std::os::unix::fs::symlink(&docs, data).unwrap()
+        });
+
+        let restored = restore_each(vec![item]);
+        let link = std::fs::read_link(home.join("link"));
+        let info_left = root.join("Trash/info/link.trashinfo").exists();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(restored, Ok(1));
+        assert_eq!(link.ok(), Some(docs));
+        assert!(!info_left);
+    }
+
+    /// A move that fails leaves the original path as it was, so a retry is not refused.
+    #[test]
+    fn a_failed_restore_leaves_no_placeholder() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("fm-trash-stuck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        let (item, data) = fake_trash_item(&root, &home, "f.txt", |data| {
+            std::fs::write(data, "x").unwrap()
+        });
+        let files = data.parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        let restored = restore_each(vec![item]);
+        let placeholder = home.join("f.txt").exists();
+        std::fs::set_permissions(&files, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        let err = restored.unwrap_err();
+        assert!(err.contains("Permission denied"), "{err}");
+        assert!(!placeholder, "an empty f.txt was left at the original path");
     }
 }
