@@ -253,4 +253,19 @@ mod tests {
             );
         }
     }
+
+    /// Sizing `/` leaves the kernel trees out but walks the other folders.
+    #[test]
+    fn a_walk_of_the_root_skips_the_kernel_trees() {
+        let mut tally = SizeTally::default();
+        let walked: Vec<String> = std::fs::read_dir("/")
+            .unwrap()
+            .filter_map(|item| tally.add(item))
+            .map(|path| path.display().to_string())
+            .collect();
+        for tree in ["/proc", "/sys", "/dev", "/run"] {
+            assert!(!walked.iter().any(|p| p == tree), "{tree} was walked");
+        }
+        assert!(walked.iter().any(|p| p == "/usr"), "{walked:?}");
+    }
 }
