@@ -33,24 +33,18 @@ impl Workspace {
             ui.address_candidates.clear();
             ui.address_suggestion = None;
         }
-        if let Some(mut target) = Location::parse_user_input(raw) {
-            if let Some(local) = target.as_local_path() {
-                if !local.exists() {
-                    self.show_toast(
-                        format!("Path not found: {}", local.display()),
-                        ToastKind::Error,
-                        cx,
-                    );
-                    cx.notify();
-                    return;
-                }
-                if local.is_file() && is_supported_archive(local) {
-                    target = Location::archive(local, "");
-                }
+        let shown = self
+            .tabs
+            .iter()
+            .find(|t| t.model.id == tab_id)
+            .and_then(|t| t.model.pane.location.as_local_path().map(Path::to_path_buf));
+        match address_target(raw, shown.as_deref()) {
+            Ok(Some(target)) => self.navigate_pane(target, window, cx),
+            Ok(None) => cx.notify(),
+            Err(message) => {
+                self.show_toast(message, ToastKind::Error, cx);
+                cx.notify();
             }
-            self.navigate_pane(target, window, cx);
-        } else {
-            cx.notify();
         }
     }
 
@@ -163,4 +157,25 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
     window.on_next_frame(move |_, cx| {
         input.update(cx, |s, cx| s.set_scroll_offset(end, cx));
     });
+}
+
+/// Where the address `raw` typed over the folder `shown` leads: an archive file opens as a
+/// folder. `None` for empty text; an error for a path that does not exist, or a relative one
+/// with no folder on disk shown.
+fn address_target(raw: &str, shown: Option<&Path>) -> Result<Option<Location>, String> {
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    let target = Location::parse_user_input(raw, shown)
+        .ok_or("A relative path needs a folder on disk shown.")?;
+    let Some(local) = target.as_local_path() else {
+        return Ok(Some(target));
+    };
+    if !local.exists() {
+        return Err(format!("Path not found: {}", local.display()));
+    }
+    if local.is_file() && is_supported_archive(local) {
+        return Ok(Some(Location::archive(local, "")));
+    }
+    Ok(Some(target))
 }

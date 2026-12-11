@@ -199,8 +199,10 @@ impl Location {
     }
 
     /// Parses user-entered text from the editable address bar into a `Location`.
-    /// Supports `Home`, `Trash`, `~` and absolute or relative paths.
-    pub fn parse_user_input(raw: &str) -> Option<Self> {
+    /// Supports `Home`, `Trash`, `~` and absolute paths, and paths relative to `current` (the
+    /// folder shown), as `cd` does; `.` and `..` are resolved in the text. `None` for empty
+    /// text, or a relative path with no `current`.
+    pub fn parse_user_input(raw: &str, current: Option<&Path>) -> Option<Self> {
         let trimmed = raw.trim().trim_matches('"');
         if trimmed.is_empty() {
             return None;
@@ -211,8 +213,31 @@ impl Location {
         if trimmed.eq_ignore_ascii_case("trash") || trimmed.eq_ignore_ascii_case("trash://") {
             return Some(Self::Trash);
         }
-        Some(Self::local(expand_home(trimmed)))
+        let path = PathBuf::from(expand_home(trimmed));
+        let absolute = if path.is_absolute() {
+            path
+        } else {
+            current?.join(path)
+        };
+        Some(Self::local(resolve_dots(&absolute)))
     }
+}
+
+/// `path` with its `.` and `..` parts resolved in the text (`..` at the root stays at the root).
+fn resolve_dots(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                if out.parent().is_some() {
+                    out.pop();
+                }
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Normalizes a filesystem path by removing redundant trailing separators (except the root).
@@ -405,11 +430,28 @@ mod tests {
 
     #[test]
     fn parses_user_address_bar_input() {
-        assert_eq!(Location::parse_user_input("Home"), Some(Location::home()));
+        let parse = |raw| Location::parse_user_input(raw, None);
+        assert_eq!(parse("Home"), Some(Location::home()));
         assert_eq!(
-            Location::parse_user_input("~/Downloads/"),
+            parse("~/Downloads/"),
             Some(Location::local(dirs::home_dir().unwrap().join("Downloads")))
         );
-        assert_eq!(Location::parse_user_input("   "), None);
+        assert_eq!(parse("   "), None);
+    }
+
+    /// A relative path was taken from the process's start folder and kept relative, so the file
+    /// picker could return `sub/file.txt`.
+    #[test]
+    fn a_relative_address_is_read_from_the_folder_shown() {
+        let parse = |raw, current| Location::parse_user_input(raw, current);
+        let shown = Some(Path::new("/tmp/a/b"));
+        assert_eq!(parse("sub", shown), Some(Location::local("/tmp/a/b/sub")));
+        assert_eq!(
+            parse("../x/./y/", shown),
+            Some(Location::local("/tmp/a/x/y"))
+        );
+        assert_eq!(parse("/c/../d", shown), Some(Location::local("/d")));
+        assert_eq!(parse("/../..", shown), Some(Location::local("/")));
+        assert_eq!(parse("sub", None), None);
     }
 }
