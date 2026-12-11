@@ -727,6 +727,8 @@ fn passes_quick_filter(needle: &str, name: &str) -> bool {
 }
 
 #[cfg(test)]
+mod filter_tests;
+#[cfg(test)]
 mod group_order_tests;
 #[cfg(test)]
 mod tests;
