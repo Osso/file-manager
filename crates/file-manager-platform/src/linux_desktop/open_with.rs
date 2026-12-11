@@ -128,8 +128,8 @@ impl DesktopKeys {
 }
 
 /// A key-file string value with its escapes resolved (`\s`, `\n`, `\t`, `\r`, `\\`), as
-/// `g_key_file_get_string` does before `Exec` quoting applies; another escape is kept as
-/// written.
+/// `g_key_file_get_string` does before `Exec` quoting applies. An invalid escape (or a
+/// trailing backslash), which makes GLib reject the value, is kept as written.
 fn unescape_key_value(val: &str) -> String {
     let mut out = String::with_capacity(val.len());
     let mut chars = val.chars();
@@ -539,9 +539,11 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
 /// Whether an app that lists `listed` fits a `mime` file through the type's family, as the
 /// MIME Applications spec looks up each parent type in turn: a parent (`application/yaml`
 /// is a kind of `text/plain`), an alias, a `type/*` wildcard; and any text type fits a
-/// plain-text file.
+/// plain-text file. `application/octet-stream`, the implicit parent of every file, does not
+/// count: as in GIO, a hex editor is not offered as a fit for every file.
 fn lists_family_type(db: &MimeDb, mime: &str, listed: &str) -> bool {
-    db.type_matches(mime, listed) || (mime == "text/plain" && listed.starts_with("text/"))
+    (listed != "application/octet-stream" && db.type_matches(mime, listed))
+        || (mime == "text/plain" && listed.starts_with("text/"))
 }
 
 /// Launches `path` using a selected Freedesktop `DesktopAppEntry`; a `Terminal=true` app runs in

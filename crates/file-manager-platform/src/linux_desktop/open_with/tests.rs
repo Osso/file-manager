@@ -330,6 +330,7 @@ fn an_app_for_a_parent_type_fits_the_family() {
     assert!(fits("text/plain", "text/x-python"));
     assert!(!fits("image/png", "text/plain"));
     assert!(!fits("application/yaml", "application/json"));
+    assert!(!fits("image/png", "application/octet-stream"));
 }
 
 /// Exec goes through the key-file escapes first, then the quoting: four backslashes are one
