@@ -2,7 +2,7 @@
 use std::ops::Range;
 
 use file_manager_core::PaneModel;
-use gpui_kit::{AnyElement, relative, uniform_list};
+use gpui_kit::{AnyElement, DefiniteLength, Div, relative, uniform_list};
 
 use super::*;
 use crate::theme::soft_tint;
@@ -320,28 +320,8 @@ pub(crate) fn render_columns_view(ws: &Workspace, cx: &mut Context<Workspace>) -
     h_flex()
         .size_full()
         .overflow_hidden()
-        .child(
-            div()
-                .w(relative(0.2))
-                .h_full()
-                .min_w_0()
-                .flex_shrink_0()
-                .overflow_hidden()
-                .border_r_1()
-                .border_color(p.border_cut())
-                .child(render_column(ws, ColumnSide::Parent, cx)),
-        )
-        .child(
-            div()
-                .w(relative(0.3))
-                .h_full()
-                .min_w_0()
-                .flex_shrink_0()
-                .overflow_hidden()
-                .border_r_1()
-                .border_color(p.border_cut())
-                .child(render_compact_view(ws, cx)),
-        )
+        .child(column_slot(relative(0.2), p).child(render_column(ws, ColumnSide::Parent, cx)))
+        .child(column_slot(relative(0.3), p).child(render_compact_view(ws, cx)))
         .child(
             div()
                 .flex_1()
@@ -352,19 +332,52 @@ pub(crate) fn render_columns_view(ws: &Workspace, cx: &mut Context<Workspace>) -
         )
 }
 
+/// A fixed-width column of the view with a divider on its right.
+fn column_slot(width: DefiniteLength, p: Palette) -> Div {
+    div()
+        .w(width)
+        .h_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .overflow_hidden()
+        .border_r_1()
+        .border_color(p.border_cut())
+}
+
 fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>) -> AnyElement {
     let Some(tab) = ws.active_tab() else {
         return div().into_any_element();
     };
-    let state = &tab.ui.columns;
-    let slot = state.slot(column);
-    let id = match column {
+    let id = column_id(column);
+    div()
+        .id(id)
+        .size_full()
+        .min_w_0()
+        .overflow_hidden()
+        .bg(ws.palette().canvas_bg())
+        .child(render_column_body(ws, tab, column, cx))
+        .into_any_element()
+}
+
+fn column_id(column: ColumnSide) -> &'static str {
+    match column {
         ColumnSide::Parent => "columns-parent",
         ColumnSide::Preview => "columns-preview",
-    };
-    let body = match &slot.content {
+    }
+}
+
+/// The listing, preview, message or nothing that the column's slot holds.
+fn render_column_body(
+    ws: &Workspace,
+    tab: &TabUiState,
+    column: ColumnSide,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let state = &tab.ui.columns;
+    let slot = state.slot(column);
+    match &slot.content {
         Some(ColumnContent::Listing(Ok(entries))) if !entries.is_empty() => uniform_list(
-            id,
+            column_id(column),
             entries.len(),
             cx.processor(move |this, range: Range<usize>, _, cx| {
                 render_listing_rows(this, column, range, cx)
@@ -380,15 +393,7 @@ fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>
         }
         None if slot.key.is_some() => column_message(ws, "Loading…"),
         None => div().into_any_element(),
-    };
-    div()
-        .id(id)
-        .size_full()
-        .min_w_0()
-        .overflow_hidden()
-        .bg(ws.palette().canvas_bg())
-        .child(body)
-        .into_any_element()
+    }
 }
 
 fn column_message(ws: &Workspace, message: &str) -> AnyElement {

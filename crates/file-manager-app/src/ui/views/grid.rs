@@ -1,5 +1,6 @@
 //! Virtualized thumbnail grid and tiles.
 
+use std::path::Path;
 use std::rc::Rc;
 
 use super::*;
@@ -14,51 +15,52 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let pane_ui = &tab.ui;
-    let total = model.filtered_indices.len();
-    let is_loading = model.loading;
-    let error = model.error.clone();
-    let cols = ws.grid_view_columns();
-    let group_by = model.group_by;
-    let row_count = total.div_ceil(cols);
-    let list_id = "grid-list";
+    let content = if model.filtered_indices.is_empty() {
+        let filtered = !model.quick_filter.trim().is_empty();
+        render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
+    } else if model.group_by != GroupBy::None {
+        let rows = model.build_grid_display_rows(ws.grid_view_columns());
+        render_grouped_grid(ws, &tab.ui, rows, cx).into_any_element()
+    } else {
+        render_flat_grid(ws, &tab.ui, model.filtered_indices.len(), cx).into_any_element()
+    };
+    pane_canvas(model, p, cx).child(content).into_any_element()
+}
 
-    pane_canvas(model, p, cx)
-        .child(if total == 0 {
-            render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
-                .into_any_element()
-        } else if group_by != GroupBy::None {
-            render_grouped_grid(ws, pane_ui, model.build_grid_display_rows(cols), cx)
-                .into_any_element()
-        } else {
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.begin_marquee_selection(ev, window, cx);
-                    }),
-                )
-                .child(
-                    uniform_list(
-                        list_id,
-                        row_count,
-                        cx.processor(move |this, range: Range<usize>, _window, cx| {
-                            render_grid_rows(this, cols, range, cx)
-                        }),
-                    )
-                    .track_scroll(&pane_ui.scroll_handle)
-                    .size_full(),
-                )
-                .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
-                    el.child(render_marquee_overlay(l, t, w, h, p))
-                })
-                .into_any_element()
+/// Ungrouped Grid: `total` entries in rows of tiles, with marquee selection.
+fn render_flat_grid(
+    ws: &Workspace,
+    pane_ui: &PaneUiState,
+    total: usize,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    let cols = ws.grid_view_columns();
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                this.begin_marquee_selection(ev, window, cx);
+            }),
+        )
+        .child(
+            uniform_list(
+                "grid-list",
+                total.div_ceil(cols),
+                cx.processor(move |this, range: Range<usize>, _window, cx| {
+                    render_grid_rows(this, cols, range, cx)
+                }),
+            )
+            .track_scroll(&pane_ui.scroll_handle)
+            .size_full(),
+        )
+        .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
+            el.child(render_marquee_overlay(l, t, w, h, p))
         })
-        .into_any_element()
 }
 
 /// Grouped Grid: group header rows and tile rows in a virtual list.
@@ -161,20 +163,7 @@ fn render_tile_row(
     dimensions: GridTileDimensions,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
-    let items: Vec<(usize, file_manager_core::FileEntry, bool, bool)> = ws
-        .active_tab()
-        .map(|tab| {
-            let model = &tab.model.pane;
-            vis_indices
-                .filter_map(|vis_idx| {
-                    let entry = model.visible_entry(vis_idx)?.clone();
-                    let selected = model.selection.contains(vis_idx);
-                    let is_cursor = model.selection.cursor == Some(vis_idx);
-                    Some((vis_idx, entry, selected, is_cursor))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let items = tile_row_items(ws, vis_indices);
     let pad_count = cols.saturating_sub(items.len());
     let tiles: Vec<_> = items
         .into_iter()
@@ -200,6 +189,25 @@ fn render_tile_row(
         .children(tiles)
         .children((0..pad_count).map(|_| div().flex_1().min_w_0()))
         .into_any_element()
+}
+
+/// The entry, selected and cursor flags of each visible index of the active pane.
+fn tile_row_items(
+    ws: &Workspace,
+    vis_indices: impl Iterator<Item = usize>,
+) -> Vec<(usize, file_manager_core::FileEntry, bool, bool)> {
+    let Some(tab) = ws.active_tab() else {
+        return Vec::new();
+    };
+    let model = &tab.model.pane;
+    vis_indices
+        .filter_map(|vis_idx| {
+            let entry = model.visible_entry(vis_idx)?.clone();
+            let selected = model.selection.contains(vis_idx);
+            let is_cursor = model.selection.cursor == Some(vis_idx);
+            Some((vis_idx, entry, selected, is_cursor))
+        })
+        .collect()
 }
 
 /// The cached thumbnail (files) or theme icon for `entry`, requested when missing. `None`
@@ -307,35 +315,24 @@ fn render_grid_tile(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
-    let unit = ws.settings.size_unit;
-    let GridTile {
-        vis_idx,
-        entry,
-        selected: selected_val,
-        is_cursor,
-        thumb,
-    } = tile;
-    let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-    let local_path = entry
-        .location
-        .as_local_path()
-        .map(|path| path.to_path_buf());
+    let (entry, vis_idx) = (tile.entry, tile.vis_idx);
+    let local_path = entry.location.as_local_path().map(Path::to_path_buf);
     let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
     let is_dir = entry.is_dir();
-    let name: SharedString = entry.name.clone().into();
-    let sub = grid_entry_subtitle(entry, unit);
-
     let drop_dir = if is_dir { local_path.clone() } else { None };
 
-    let visual = match thumb {
+    let visual = match tile.thumb {
         Some(render_img) => {
             render_grid_thumbnail(render_img, is_dir, dimensions, cx).into_any_element()
         }
-        None => render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p, cx)
-            .into_any_element(),
+        None => {
+            let (icon, icon_hex) = file_kind_visual(entry.kind, p);
+            render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p, cx)
+                .into_any_element()
+        }
     };
 
-    grid_tile_frame(vis_idx, selected_val, is_cursor, p, cx)
+    grid_tile_frame(vis_idx, tile.selected, tile.is_cursor, p, cx)
         .map(|el| entry_drag_source(el, ws, entry, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
@@ -347,24 +344,24 @@ fn render_grid_tile(
         })
         .map(|el| entry_click_handlers(el, vis_idx, cx))
         .child(visual)
-        .child(
-            crate::ui::file_name_label(name)
-                .w_full()
-                .text_center()
-                .text_xs()
-                .font_medium()
-                .text_color(if is_cut {
-                    solid(p.text_muted)
-                } else {
-                    solid(p.text_primary)
-                }),
-        )
+        .child(grid_tile_name(entry.name.clone().into(), is_cut, p))
         .child(
             div()
                 .text_size(px(12.))
                 .text_color(solid(p.text_muted))
-                .child(sub),
+                .child(grid_entry_subtitle(entry, ws.settings.size_unit)),
         )
+}
+
+/// The tile's name, centred, muted for an item cut to the clipboard.
+fn grid_tile_name(name: SharedString, is_cut: bool, p: Palette) -> impl IntoElement {
+    let color = if is_cut { p.text_muted } else { p.text_primary };
+    crate::ui::file_name_label(name)
+        .w_full()
+        .text_center()
+        .text_xs()
+        .font_medium()
+        .text_color(solid(color))
 }
 
 /// The tile of entry `vis_idx` without its content: tinted when selected, outlined when

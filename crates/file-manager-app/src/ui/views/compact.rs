@@ -11,50 +11,54 @@ pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let pane_ui = &tab.ui;
-    let is_loading = model.loading;
     let narrow = model.view_mode.for_location(&model.location) == ViewMode::Columns;
-    let row_count = if narrow && is_loading {
+    let row_count = if narrow && model.loading {
         0
     } else {
         model.details_rows.len()
     };
-    let error = model.error.clone();
-    let list_id = "compact-list";
+    let content = if row_count == 0 {
+        let filtered = !model.quick_filter.trim().is_empty();
+        render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
+    } else {
+        render_compact_list(ws, &tab.ui.scroll_handle, row_count, cx).into_any_element()
+    };
+    pane_canvas(model, p, cx).child(content).into_any_element()
+}
 
-    pane_canvas(model, p, cx)
-        .child(if row_count == 0 {
-            render_empty_state(is_loading, error, !model.quick_filter.trim().is_empty(), p)
-                .into_any_element()
-        } else {
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        this.begin_marquee_selection(ev, window, cx);
-                    }),
-                )
-                .child(
-                    uniform_list(
-                        list_id,
-                        row_count,
-                        cx.processor(move |this, range: Range<usize>, _window, cx| {
-                            render_compact_rows(this, range, cx)
-                        }),
-                    )
-                    .track_scroll(&pane_ui.scroll_handle)
-                    .size_full(),
-                )
-                .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
-                    el.child(render_marquee_overlay(l, t, w, h, p))
-                })
-                .into_any_element()
+/// `row_count` rows in a virtual list, with marquee selection.
+fn render_compact_list(
+    ws: &Workspace,
+    scroll_handle: &gpui_kit::UniformListScrollHandle,
+    row_count: usize,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let p = ws.palette();
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                this.begin_marquee_selection(ev, window, cx);
+            }),
+        )
+        .child(
+            uniform_list(
+                "compact-list",
+                row_count,
+                cx.processor(move |this, range: Range<usize>, _window, cx| {
+                    render_compact_rows(this, range, cx)
+                }),
+            )
+            .track_scroll(scroll_handle)
+            .size_full(),
+        )
+        .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
+            el.child(render_marquee_overlay(l, t, w, h, p))
         })
-        .into_any_element()
 }
 
 fn render_compact_rows(
@@ -92,20 +96,70 @@ fn render_compact_entry_row(
     cx: &mut Context<Workspace>,
 ) -> Option<gpui_kit::AnyElement> {
     let p = ws.palette();
-    let unit = ws.settings.size_unit;
     let model = &ws.active_tab()?.model.pane;
     let entry = model.visible_entry(vis_idx)?.clone();
     let selected = model.selection.contains(vis_idx);
     let is_cursor = model.selection.cursor == Some(vis_idx);
     let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
-    let size: SharedString = format_entry_size(&entry, unit).unwrap_or_default().into();
     let drop_dir = entry
         .location
         .as_local_path()
         .filter(|_| entry.is_dir())
         .map(|path| path.to_path_buf());
 
-    let row = h_flex()
+    let row = compact_row_frame(vis_idx, selected, is_cursor, p, cx)
+        .map(|el| entry_drag_source(el, ws, &entry, p))
+        .when_some(drop_dir, |el, dir| {
+            folder_drop_target(
+                el,
+                dir,
+                move |style| style.bg(soft_tint(p.accent_primary, 0.22)),
+                cx,
+            )
+        })
+        .map(|el| entry_click_handlers(el, vis_idx, cx))
+        .child(render_compact_entry_name(ws, &entry, sys_icon))
+        .when(!narrow, |el| el.child(compact_size_label(ws, &entry)));
+
+    Some(compact_row_gutter(row, narrow, compact_row_h, p).into_any_element())
+}
+
+/// The entry's size, right of its name outside the Columns view.
+fn compact_size_label(ws: &Workspace, entry: &file_manager_core::FileEntry) -> impl IntoElement {
+    let size = format_entry_size(entry, ws.settings.size_unit).unwrap_or_default();
+    div()
+        .text_size(ws.ui_px(13.))
+        .text_color(solid(ws.palette().text_muted))
+        .child(size)
+}
+
+/// The full-width slot around a row; outside the Columns view (`narrow`) its right gutter
+/// leaves room to start a marquee.
+fn compact_row_gutter(
+    row: impl IntoElement,
+    narrow: bool,
+    row_h: f32,
+    p: Palette,
+) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .h(px(row_h))
+        .pl(px(6.))
+        .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
+        .bg(p.row_outer_bg())
+        .child(row)
+}
+
+/// The row of entry `vis_idx` without its content: tinted when selected, outlined under the
+/// cursor, highlighted on hover otherwise.
+fn compact_row_frame(
+    vis_idx: usize,
+    selected: bool,
+    is_cursor: bool,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    h_flex()
         .id(("cmp-row", vis_idx))
         .w_full()
         .h_full()
@@ -123,36 +177,6 @@ fn render_compact_entry_row(
             el.border_1().border_color(solid(p.accent_primary))
         })
         .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-        .map(|el| entry_drag_source(el, ws, &entry, p))
-        .when_some(drop_dir, |el, dir| {
-            folder_drop_target(
-                el,
-                dir,
-                move |style| style.bg(soft_tint(p.accent_primary, 0.22)),
-                cx,
-            )
-        })
-        .map(|el| entry_click_handlers(el, vis_idx, cx))
-        .child(render_compact_entry_name(ws, &entry, sys_icon))
-        .when(!narrow, |el| {
-            el.child(
-                div()
-                    .text_size(ws.ui_px(13.))
-                    .text_color(solid(p.text_muted))
-                    .child(size),
-            )
-        });
-
-    Some(
-        div()
-            .w_full()
-            .h(px(compact_row_h))
-            .pl(px(6.))
-            .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
-            .bg(p.row_outer_bg())
-            .child(row)
-            .into_any_element(),
-    )
 }
 
 pub(in crate::ui) fn render_compact_entry_name(

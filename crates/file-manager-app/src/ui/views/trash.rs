@@ -6,7 +6,7 @@ use file_manager_platform::{EmptyTrashProgress, TrashEntry};
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::{AnyElement, Div, Stateful};
+use gpui_kit::{AnyElement, Div, Hsla, Stateful};
 
 /// Renders the Trash view with item restore and permanent purge controls.
 pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -26,14 +26,6 @@ fn render_trash_header(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let count = ws.trash_items.len();
-    let summary: SharedString = if ws.trash_loading {
-        "Loading trashed items...".into()
-    } else if count == 0 {
-        "Trash is empty".into()
-    } else {
-        format!("{} in Trash", count_noun(count, "item")).into()
-    };
-
     h_flex()
         .w_full()
         .px_4()
@@ -44,37 +36,54 @@ fn render_trash_header(
         .bg(p.chrome_bg())
         .border_b_1()
         .border_color(p.border_cut())
-        .child(
-            h_flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    Icon::new(LucideIcon::Trash)
-                        .small()
-                        .text_color(solid(p.accent_primary)),
-                )
-                .child(
-                    v_flex()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child("Trash"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(solid(p.text_muted))
-                                .child(summary),
-                        ),
-                ),
-        )
+        .child(render_trash_title(
+            trash_summary(ws.trash_loading, count),
+            p,
+        ))
         .child(if let Some(progress) = ws.trash_emptying {
             render_empty_progress(progress, p).into_any_element()
         } else {
             render_trash_actions(count, cx).into_any_element()
         })
+}
+
+/// The line under the title: loading, empty, or the item count.
+fn trash_summary(loading: bool, count: usize) -> SharedString {
+    if loading {
+        "Loading trashed items...".into()
+    } else if count == 0 {
+        "Trash is empty".into()
+    } else {
+        format!("{} in Trash", count_noun(count, "item")).into()
+    }
+}
+
+/// The Trash icon, "Trash" and the summary line.
+fn render_trash_title(summary: SharedString, p: Palette) -> impl IntoElement {
+    h_flex()
+        .items_center()
+        .gap_2()
+        .child(
+            Icon::new(LucideIcon::Trash)
+                .small()
+                .text_color(solid(p.accent_primary)),
+        )
+        .child(
+            v_flex()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(solid(p.text_primary))
+                        .child("Trash"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(solid(p.text_muted))
+                        .child(summary),
+                ),
+        )
 }
 
 /// The error, loading or empty state, or the list of trashed items.
@@ -85,52 +94,60 @@ fn render_trash_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) ->
     } else if ws.trash_loading && count == 0 {
         render_empty_state(true, None, false, p).into_any_element()
     } else if count == 0 {
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                v_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Icon::new(LucideIcon::Trash)
-                            .with_size(Size::Medium)
-                            .text_color(solid(p.text_muted)),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .text_color(solid(p.text_secondary))
-                            .child("Trash is empty"),
-                    ),
-            )
-            .into_any_element()
+        render_trash_empty(p).into_any_element()
     } else {
-        crate::ui::scroll_pane(
-            v_flex()
-                .id("trash-items-scroll")
-                .track_scroll(&ws.trash_scroll)
-                // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
-                // would ignore the tracked one and its scroll_to_item.
-                .overflow_y_scroll()
-                .p_2()
-                .gap_1()
-                .children(
-                    ws.trash_items
-                        .iter()
-                        .enumerate()
-                        .map(|(i, item)| render_trash_row(i, item, &ws.trash_selection, p, cx)),
-                ),
-            &ws.trash_scroll,
-        )
-        .flex_1()
-        .min_h_0()
-        .w_full()
-        .into_any_element()
+        render_trash_list(ws, p, cx).into_any_element()
     }
+}
+
+/// The Trash icon over "Trash is empty".
+fn render_trash_empty(p: Palette) -> impl IntoElement {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            v_flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Icon::new(LucideIcon::Trash)
+                        .with_size(Size::Medium)
+                        .text_color(solid(p.text_muted)),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_medium()
+                        .text_color(solid(p.text_secondary))
+                        .child("Trash is empty"),
+                ),
+        )
+}
+
+/// The trashed items in a scrollable list.
+fn render_trash_list(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    crate::ui::scroll_pane(
+        v_flex()
+            .id("trash-items-scroll")
+            .track_scroll(&ws.trash_scroll)
+            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+            // would ignore the tracked one and its scroll_to_item.
+            .overflow_y_scroll()
+            .p_2()
+            .gap_1()
+            .children(
+                ws.trash_items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, item)| render_trash_row(i, item, &ws.trash_selection, p, cx)),
+            ),
+        &ws.trash_scroll,
+    )
+    .flex_1()
+    .min_h_0()
+    .w_full()
 }
 
 /// Refresh, plus Restore All / Empty Trash when the Trash has items.
@@ -178,15 +195,9 @@ fn render_trash_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let name: SharedString = item.name.clone().into();
-    let orig_dir: SharedString = item.original_parent.to_string_lossy().into_owned().into();
     let deleted: SharedString = format_timestamp(item.deleted_secs).into();
-    let restore_id = item.id.clone();
-    let restore_name = item.name.clone();
-    let purge_id = item.id.clone();
-    let purge_name = item.name.clone();
     let selected = selection.contains(i);
-
+    let (row_bg, underline) = trash_row_colors(i, selection, p);
     h_flex()
         .id(("trash-row", i))
         .w_full()
@@ -195,38 +206,11 @@ fn render_trash_row(
         .gap_3()
         .items_center()
         .rounded(cx.theme().radius)
-        .bg(if selected {
-            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-        } else if i % 2 == 1 {
-            p.row_odd_bg()
-        } else {
-            p.row_even_bg()
-        })
+        .bg(row_bg)
         .border_b_1()
-        .border_color(if selection.cursor == Some(i) {
-            solid(p.accent_primary)
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .border_color(underline)
         .when(!selected, |el| el.hover(move |s| s.bg(p.hover_bg())))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    crate::ui::file_name_label(name)
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(11.))
-                        .text_color(solid(p.text_muted))
-                        .child(orig_dir),
-                ),
-        )
+        .child(render_trash_row_name(item, p))
         .child(
             div()
                 .w(px(140.))
@@ -236,32 +220,75 @@ fn render_trash_row(
                 .text_color(solid(p.text_secondary))
                 .child(deleted),
         )
+        .child(render_trash_row_buttons(i, item, cx))
+}
+
+/// Background (tinted when selected, else striped) and underline (the cursor row) of row `i`.
+fn trash_row_colors(i: usize, selection: &SelectionSet, p: Palette) -> (Hsla, Hsla) {
+    let row_bg = if selection.contains(i) {
+        soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
+    } else if i % 2 == 1 {
+        p.row_odd_bg()
+    } else {
+        p.row_even_bg()
+    };
+    let underline = if selection.cursor == Some(i) {
+        solid(p.accent_primary)
+    } else {
+        gpui_kit::transparent_black()
+    };
+    (row_bg, underline)
+}
+
+/// The item's name over the folder it was deleted from.
+fn render_trash_row_name(item: &TrashEntry, p: Palette) -> impl IntoElement {
+    let orig_dir: SharedString = item.original_parent.to_string_lossy().into_owned().into();
+    v_flex()
+        .flex_1()
+        .min_w_0()
         .child(
-            h_flex()
-                .flex_shrink_0()
-                .gap_1()
-                .child(
-                    Button::new(("trash-restore", i))
-                        .with_size(Size::XSmall)
-                        .secondary()
-                        .label("Restore")
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            this.restore_trash_entries(vec![(
-                                restore_id.clone(),
-                                restore_name.clone(),
-                            )]);
-                        })),
-                )
-                .child(
-                    Button::new(("trash-purge", i))
-                        .with_size(Size::XSmall)
-                        .danger()
-                        .label("Delete")
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            let item = (purge_id.clone(), purge_name.clone());
-                            this.purge_trash_entries(vec![item]);
-                        })),
-                ),
+            crate::ui::file_name_label(item.name.clone())
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary)),
+        )
+        .child(
+            div()
+                .truncate()
+                .text_size(px(11.))
+                .text_color(solid(p.text_muted))
+                .child(orig_dir),
+        )
+}
+
+/// Restore and Delete for row `i`.
+fn render_trash_row_buttons(
+    i: usize,
+    item: &TrashEntry,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let restore = (item.id.clone(), item.name.clone());
+    let purge = restore.clone();
+    h_flex()
+        .flex_shrink_0()
+        .gap_1()
+        .child(
+            Button::new(("trash-restore", i))
+                .with_size(Size::XSmall)
+                .secondary()
+                .label("Restore")
+                .on_click(cx.listener(move |this, _, _, _| {
+                    this.restore_trash_entries(vec![restore.clone()]);
+                })),
+        )
+        .child(
+            Button::new(("trash-purge", i))
+                .with_size(Size::XSmall)
+                .danger()
+                .label("Delete")
+                .on_click(cx.listener(move |this, _, _, _| {
+                    this.purge_trash_entries(vec![purge.clone()]);
+                })),
         )
 }
 
