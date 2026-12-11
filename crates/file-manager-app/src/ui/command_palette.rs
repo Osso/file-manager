@@ -148,6 +148,28 @@ pub struct CommandPaletteState {
     pub scroll: ScrollHandle,
 }
 
+/// The row of `items` showing `command`, or the first row when none does. A drive's
+/// "Analyze Space" row is found by its mount point: its free space changes after each copy.
+pub fn palette_row_of(items: &[PaletteItem], command: Option<&PaletteCommand>) -> usize {
+    let analyzed_drive = |cmd: &PaletteCommand| match cmd {
+        PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(volume))) => {
+            Some(volume.root_path.clone())
+        }
+        _ => None,
+    };
+    let Some(command) = command else {
+        return 0;
+    };
+    let drive = analyzed_drive(command);
+    items
+        .iter()
+        .position(|item| match &drive {
+            Some(root) => analyzed_drive(&item.cmd).as_ref() == Some(root),
+            None => item.cmd == *command,
+        })
+        .unwrap_or(0)
+}
+
 /// The entries matching every word of `query`; `places` are the sidebar rows (name,
 /// location), each listed as "Go to …". The commands that change the analyzer's view are
 /// listed only when it is the active pane (`analyzer_active`): elsewhere they change nothing
@@ -629,6 +651,37 @@ mod tests {
             )]
         );
         assert!(filtered_palette_items("unlock", &[], &[], &[], false).is_empty());
+    }
+
+    /// A copy changes a drive's free space and relists the drives: the highlighted "Analyze
+    /// Space" row of that drive stays highlighted instead of the first row.
+    #[test]
+    fn a_drive_row_stays_highlighted_when_its_free_space_changes() {
+        let drive = |free_bytes| VolumeInfo {
+            root_path: "/mnt/data".into(),
+            short_name: "/mnt/data".into(),
+            label: "Data".into(),
+            file_system: "EXT4".into(),
+            kind: file_manager_core::DriveKind::Fixed,
+            total_bytes: 1000,
+            free_bytes,
+        };
+        let highlighted = PaletteCommand::Disk(DiskCommand::AnalyzeTarget(DiskScanTarget::Volume(
+            drive(500),
+        )));
+        let relisted = filtered_palette_items("analyze space:", &[drive(400)], &[], &[], false);
+        assert_eq!(
+            relisted[2].title.as_ref(),
+            "Analyze Space: Data (/mnt/data)"
+        );
+        assert_eq!(palette_row_of(&relisted, Some(&highlighted)), 2);
+        let all_drives = PaletteCommand::Disk(DiskCommand::AnalyzeChosenFolder);
+        assert_eq!(palette_row_of(&relisted, Some(&all_drives)), 1);
+        assert_eq!(
+            palette_row_of(&[], Some(&highlighted)),
+            0,
+            "gone: the first row"
+        );
     }
 
     /// Matching folds every letter's case, so a lowercase query finds an accented capital.

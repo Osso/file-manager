@@ -1,7 +1,7 @@
 //! Command palette state and execution.
 
 use super::*;
-use crate::ui::command_palette::{PaletteCommand, PaletteItem};
+use crate::ui::command_palette::{PaletteCommand, PaletteItem, palette_row_of};
 
 impl Workspace {
     pub fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -110,10 +110,7 @@ impl Workspace {
         };
         let items = self.palette_items(&query);
         if let Some(cp) = self.command_palette.as_mut() {
-            cp.selected_idx = items
-                .iter()
-                .position(|i| Some(&i.cmd) == highlighted.as_ref())
-                .unwrap_or(0);
+            cp.selected_idx = palette_row_of(&items, highlighted.as_ref());
             cp.scroll.scroll_to_item(cp.selected_idx);
         }
     }
