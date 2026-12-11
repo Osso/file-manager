@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use file_manager_core::{KnownFolderKind, Location, SidebarSection, VolumeInfo};
+use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -89,49 +90,6 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
         .active_tab()
         .map(|t| t.model.pane.location.clone())
         .unwrap_or_else(Location::home);
-
-    let visible_quick_access = ws.visible_quick_access();
-
-    let ordered_sections: Vec<AnyElement> = ws
-        .settings
-        .normalized_sidebar_order()
-        .into_iter()
-        .filter(|&section| ws.settings.is_sidebar_section_visible(section))
-        .filter_map(|section| {
-            let collapsed = ws.settings.is_sidebar_section_collapsed(section);
-            match section {
-                SidebarSection::QuickAccess => {
-                    if visible_quick_access.is_empty() {
-                        return None;
-                    }
-                    Some(
-                        render_quick_access_section(
-                            ws,
-                            &visible_quick_access,
-                            &current_loc,
-                            collapsed,
-                            p,
-                            cx,
-                        )
-                        .into_any_element(),
-                    )
-                }
-                SidebarSection::Pinned => {
-                    if ws.settings.pinned_folders.is_empty() {
-                        return None;
-                    }
-                    Some(
-                        render_pinned_section(ws, &current_loc, collapsed, p, cx)
-                            .into_any_element(),
-                    )
-                }
-                SidebarSection::Drives => Some(
-                    render_drives_section(ws, &current_loc, collapsed, p, cx).into_any_element(),
-                ),
-            }
-        })
-        .collect();
-
     v_flex()
         .id("explorer-sidebar")
         .size_full()
@@ -145,47 +103,89 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 }
             }),
         )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scrollbar()
-                .p(ws.ui_px(8.))
-                .gap(ws.ui_px(8.))
-                .child(sidebar_shortcut(
-                    ws,
-                    "sb-home",
-                    LucideIcon::House,
-                    "Home",
-                    Location::home(),
-                    &current_loc,
-                    cx,
-                ))
-                .child(sidebar_shortcut(
-                    ws,
-                    "sb-trash",
-                    LucideIcon::Trash,
-                    "Trash",
-                    Location::Trash,
-                    &current_loc,
-                    cx,
-                ))
-                .children(ordered_sections),
-        )
+        .child(render_sidebar_rows(ws, &current_loc, cx))
+}
+
+/// The scrolling column: Home, Trash, then the shown sections in their order.
+fn render_sidebar_rows(
+    ws: &Workspace,
+    current_loc: &Location,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let visible_quick_access = ws.visible_quick_access();
+    let ordered_sections: Vec<AnyElement> = ws
+        .settings
+        .normalized_sidebar_order()
+        .into_iter()
+        .filter(|&section| ws.settings.is_sidebar_section_visible(section))
+        .filter_map(|section| {
+            render_sidebar_section(ws, section, &visible_quick_access, current_loc, cx)
+        })
+        .collect();
+    let home = ("sb-home", LucideIcon::House, "Home", Location::home());
+    let trash = ("sb-trash", LucideIcon::Trash, "Trash", Location::Trash);
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scrollbar()
+        .p(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
+        .child(sidebar_shortcut(ws, home, current_loc, cx))
+        .child(sidebar_shortcut(ws, trash, current_loc, cx))
+        .children(ordered_sections)
+}
+
+/// One section; an empty Quick Access or Pinned section is left out.
+fn render_sidebar_section(
+    ws: &Workspace,
+    section: SidebarSection,
+    visible_quick_access: &[file_manager_core::KnownFolder],
+    current_loc: &Location,
+    cx: &mut Context<Workspace>,
+) -> Option<AnyElement> {
+    let p = ws.palette();
+    let collapsed = ws.settings.is_sidebar_section_collapsed(section);
+    match section {
+        SidebarSection::QuickAccess => {
+            if visible_quick_access.is_empty() {
+                return None;
+            }
+            let section = render_quick_access_section(
+                ws,
+                visible_quick_access,
+                current_loc,
+                collapsed,
+                p,
+                cx,
+            );
+            Some(section.into_any_element())
+        }
+        SidebarSection::Pinned => {
+            if ws.settings.pinned_folders.is_empty() {
+                return None;
+            }
+            Some(render_pinned_section(ws, current_loc, collapsed, p, cx).into_any_element())
+        }
+        SidebarSection::Drives => {
+            Some(render_drives_section(ws, current_loc, collapsed, p, cx).into_any_element())
+        }
+    }
 }
 
 /// A fixed top-of-sidebar entry (Home, Trash): highlighted while `target` is shown.
 fn sidebar_shortcut(
     ws: &Workspace,
-    id: &'static str,
-    icon: LucideIcon,
-    label: &'static str,
-    target: Location,
+    (id, icon, label, target): (&'static str, LucideIcon, &'static str, Location),
     current: &Location,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
     let active = *current == target;
+    let (bg, border) = if active {
+        (p.card_hover_bg(), p.border_cut())
+    } else {
+        (gpui_kit::transparent_black(), gpui_kit::transparent_black())
+    };
     div()
         .id(id)
         .w_full()
@@ -196,17 +196,9 @@ fn sidebar_shortcut(
         .gap(ws.ui_px(8.))
         .rounded(ws.radius())
         .cursor_pointer()
-        .bg(if active {
-            p.card_hover_bg()
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .bg(bg)
         .border_1()
-        .border_color(if active {
-            p.border_cut()
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .border_color(border)
         .hover(move |s| s.bg(p.hover_bg()))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.navigate_pane(target.clone(), window, cx);
@@ -240,43 +232,50 @@ fn render_quick_access_section(
             cx,
         ))
         .when(!collapsed, |el| {
-            el.children(visible_quick_access.iter().enumerate().map(|(i, folder)| {
-                let target = Location::local(&folder.path);
-                let active = *current_loc == target;
-                let kind = folder.kind;
-                let path_mid = folder.path.clone();
-                let folder_ctx = folder.clone();
-                let icon = known_folder_icon(kind);
-                let label: SharedString = folder.name.clone().into();
-                sidebar_nav_row(ws, ("sb-known", i), path_mid, active, p, cx)
-                    .map(|row| {
-                        reorder_drag(
-                            row,
-                            DraggedQuickAccessItem { kind },
-                            label.clone(),
-                            sidebar_drop_highlight(p),
-                            |this, drag, target, cx| {
-                                this.reorder_quick_access(drag.kind, target.kind, cx)
-                            },
-                            p,
-                            cx,
-                        )
-                    })
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            window.prevent_default();
-                            this.open_context_menu(
-                                ev.position,
-                                ContextMenuTarget::KnownFolder(folder_ctx.clone()),
-                                cx,
-                            );
-                        }),
-                    )
-                    .child(sidebar_row_icon(ws, icon, active, p.text_secondary, p))
-                    .child(sidebar_row_label(label, active, p))
-            }))
+            el.children(
+                visible_quick_access
+                    .iter()
+                    .enumerate()
+                    .map(|(i, folder)| render_quick_access_row(ws, i, folder, current_loc, p, cx)),
+            )
         })
+}
+
+/// A Quick Access folder: opens on click, reorders by drag and drop, has a context menu.
+fn render_quick_access_row(
+    ws: &Workspace,
+    i: usize,
+    folder: &file_manager_core::KnownFolder,
+    current_loc: &Location,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let target = Location::local(&folder.path);
+    let active = *current_loc == target;
+    let kind = folder.kind;
+    let folder_ctx = folder.clone();
+    let label: SharedString = folder.name.clone().into();
+    sidebar_nav_row(ws, ("sb-known", i), folder.path.clone(), active, p, cx)
+        .map(|row| {
+            reorder_drag(
+                row,
+                DraggedQuickAccessItem { kind },
+                label.clone(),
+                sidebar_drop_highlight(p),
+                |this, drag, target, cx| this.reorder_quick_access(drag.kind, target.kind, cx),
+                p,
+                cx,
+            )
+        })
+        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::KnownFolder(folder_ctx), cx))
+        .child(sidebar_row_icon(
+            ws,
+            known_folder_icon(kind),
+            active,
+            p.text_secondary,
+            p,
+        ))
+        .child(sidebar_row_label(label, active, p))
 }
 
 fn render_pinned_section(
@@ -336,103 +335,111 @@ fn render_drives_section(
                 .map(|vol| vol.root_path.clone());
             el.children(ws.volumes.iter().enumerate().map(|(i, vol)| {
                 let active = active_root.as_ref() == Some(&vol.root_path);
-                let frac = vol.used_fraction();
-                let bar_hex = usage_bar_color(frac, p);
-                let title: SharedString = vol.display_name().into();
-                let vol_mid = vol.root_path.clone();
-                let vol_ctx = vol.clone();
-
-                sidebar_nav_row(ws, ("sb-drive", i), vol_mid, active, p, cx)
-                    .h(ws.ui_px(36.))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                            window.prevent_default();
-                            this.open_context_menu(
-                                ev.position,
-                                ContextMenuTarget::Volume(vol_ctx.clone()),
-                                cx,
-                            );
-                        }),
-                    )
-                    .child(sidebar_row_icon(
-                        ws,
-                        drive_kind_icon(vol.kind),
-                        active,
-                        p.text_secondary,
-                        p,
-                    ))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(if active {
-                                        solid(p.text_primary)
-                                    } else {
-                                        solid(p.text_secondary)
-                                    })
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .w_full()
-                                    .h(px(2.))
-                                    .rounded(px(1.))
-                                    .bg(solid(p.border_subtle))
-                                    .overflow_hidden()
-                                    .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
-                            ),
-                    )
+                render_drive_row(ws, i, vol, active, cx)
             }))
-            .children(ws.locked_luks_volumes.iter().enumerate().map(|(i, luks)| {
-                let title: SharedString = luks.display_title().into();
-                let luks_click = luks.clone();
-                h_flex()
-                    .id(("sb-luks", i))
-                    .w_full()
-                    .h(ws.ui_px(30.))
-                    .px(ws.ui_px(8.))
-                    .gap(ws.ui_px(8.))
-                    .items_center()
-                    .rounded(ws.radius())
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.hover_bg()))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                            this.open_luks_unlock_prompt(luks_click.clone(), window, cx);
-                        }),
-                    )
-                    .child(
-                        chrome_icon(ws, LucideIcon::Lock, ICON_SIZE)
-                            .text_color(solid(p.status_warning)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(solid(p.text_secondary))
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .px_1()
-                            .rounded(px(3.))
-                            .bg(soft_tint(p.status_warning, 0.16))
-                            .text_color(solid(p.status_warning))
-                            .text_size(ws.ui_px(9.))
-                            .child("LUKS"),
-                    )
-            }))
+            .children(
+                ws.locked_luks_volumes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, luks)| render_locked_luks_row(ws, i, luks, cx)),
+            )
         })
+}
+
+/// A mounted drive: opens on click, has a context menu, shows its name over a usage bar.
+fn render_drive_row(
+    ws: &Workspace,
+    i: usize,
+    vol: &VolumeInfo,
+    active: bool,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let p = ws.palette();
+    let vol_ctx = vol.clone();
+    sidebar_nav_row(ws, ("sb-drive", i), vol.root_path.clone(), active, p, cx)
+        .h(ws.ui_px(36.))
+        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
+        .child(sidebar_row_icon(
+            ws,
+            drive_kind_icon(vol.kind),
+            active,
+            p.text_secondary,
+            p,
+        ))
+        .child(drive_name_and_usage(vol, active, p))
+}
+
+/// The drive name above a thin bar filled to its used fraction.
+fn drive_name_and_usage(vol: &VolumeInfo, active: bool, p: Palette) -> impl IntoElement + use<> {
+    let frac = vol.used_fraction();
+    let bar_hex = usage_bar_color(frac, p);
+    let title: SharedString = vol.display_name().into();
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(px(3.))
+        .child(
+            div()
+                .w_full()
+                .truncate()
+                .text_xs()
+                .text_color(if active {
+                    solid(p.text_primary)
+                } else {
+                    solid(p.text_secondary)
+                })
+                .child(title),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(px(2.))
+                .rounded(px(1.))
+                .bg(solid(p.border_subtle))
+                .overflow_hidden()
+                .child(div().h_full().w(relative(frac)).bg(solid(bar_hex))),
+        )
+}
+
+/// A LUKS volume not yet unlocked: a click asks for its passphrase.
+fn render_locked_luks_row(
+    ws: &Workspace,
+    i: usize,
+    luks: &LockedLuksVolume,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let p = ws.palette();
+    let title: SharedString = luks.display_title().into();
+    let luks_click = luks.clone();
+    h_flex()
+        .id(("sb-luks", i))
+        .w_full()
+        .h(ws.ui_px(30.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
+        .items_center()
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.hover_bg()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.open_luks_unlock_prompt(luks_click.clone(), window, cx);
+            }),
+        )
+        .child(chrome_icon(ws, LucideIcon::Lock, ICON_SIZE).text_color(solid(p.status_warning)))
+        .child(sidebar_row_label(title, false, p))
+        .child(luks_badge(ws, p))
+}
+
+fn luks_badge(ws: &Workspace, p: Palette) -> impl IntoElement + use<> {
+    div()
+        .px_1()
+        .rounded(px(3.))
+        .bg(soft_tint(p.status_warning, 0.16))
+        .text_color(solid(p.status_warning))
+        .text_size(ws.ui_px(9.))
+        .child("LUKS")
 }
 
 fn collapsible_section_header(
@@ -460,29 +467,11 @@ fn collapsible_section_header(
         .cursor_pointer()
         .text_color(solid(p.text_muted))
         .hover(move |s| s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary)))
-        .map(|row| {
-            reorder_drag(
-                row,
-                DraggedSidebarSection { section },
-                section.label().into(),
-                sidebar_drop_highlight(p),
-                |this, drag, target, cx| {
-                    this.reorder_sidebar_section(drag.section, target.section, cx)
-                },
-                p,
-                cx,
-            )
-        })
+        .map(|row| reorder_section_by_drag(row, section, p, cx))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_sidebar_section_collapsed(section, cx);
         }))
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                this.open_context_menu(ev.position, ContextMenuTarget::SidebarSection(section), cx);
-            }),
-        )
+        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::SidebarSection(section), cx))
         .child(chrome_icon(ws, chevron, 12.))
         .child(
             div()
@@ -493,6 +482,39 @@ fn collapsible_section_header(
                 .font_semibold()
                 .child(section.header_label()),
         )
+}
+
+/// Dragging a section header onto another moves the section there.
+fn reorder_section_by_drag(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    section: SidebarSection,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    reorder_drag(
+        row,
+        DraggedSidebarSection { section },
+        section.label().into(),
+        sidebar_drop_highlight(p),
+        |this, drag, target, cx| this.reorder_sidebar_section(drag.section, target.section, cx),
+        p,
+        cx,
+    )
+}
+
+/// A right click on `row` opens the context menu of `target`.
+fn open_menu_on_right_click(
+    row: gpui_kit::Stateful<gpui_kit::Div>,
+    target: ContextMenuTarget,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    row.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+            window.prevent_default();
+            this.open_context_menu(ev.position, target.clone(), cx);
+        }),
+    )
 }
 
 /// A sidebar row for a folder: highlighted when `active`; left click opens `path` in the active
@@ -575,27 +597,36 @@ fn render_pinned_row(
             p,
         ))
         .child(sidebar_row_label(name, active, p))
-        .child(
-            div()
-                .id(("sb-unpin", i))
-                .w(ws.ui_px(18.))
-                .h(ws.ui_px(18.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(3.))
-                .text_color(solid(p.text_muted))
-                .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        // Keep the row under it from opening the folder.
-                        cx.stop_propagation();
-                        this.unpin_folder(&path_unpin, cx);
-                    }),
-                )
-                .child(chrome_icon(ws, LucideIcon::X, 12.)),
+        .child(render_unpin_button(ws, i, path_unpin, p, cx))
+}
+
+/// The × of a pinned folder: unpins it without opening it.
+fn render_unpin_button(
+    ws: &Workspace,
+    i: usize,
+    path: PathBuf,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    div()
+        .id(("sb-unpin", i))
+        .w(ws.ui_px(18.))
+        .h(ws.ui_px(18.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .text_color(solid(p.text_muted))
+        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                // Keep the row under it from opening the folder.
+                cx.stop_propagation();
+                this.unpin_folder(&path, cx);
+            }),
         )
+        .child(chrome_icon(ws, LucideIcon::X, 12.))
 }
 
 /// A GTK bookmark that is not also pinned, tagged "GTK".
