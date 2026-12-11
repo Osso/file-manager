@@ -28,13 +28,16 @@ struct TomlAppearance {
     icon_theme: Option<String>,
     font_family: Option<String>,
     mono_font_family: Option<String>,
-    #[serde(alias = "font_size")]
+    #[serde(alias = "font_size", deserialize_with = "saturating_u8")]
     font_size_px: Option<u8>,
-    #[serde(alias = "mono_font_size")]
+    #[serde(alias = "mono_font_size", deserialize_with = "saturating_u8")]
     mono_font_size_px: Option<u8>,
     interface_size: Option<InterfaceSize>,
+    #[serde(deserialize_with = "saturating_u16")]
     grid_item_size: Option<u16>,
+    #[serde(deserialize_with = "saturating_u8")]
     radius: Option<u8>,
+    #[serde(deserialize_with = "saturating_u8")]
     row_radius: Option<u8>,
 }
 
@@ -56,9 +59,13 @@ struct TomlLayout {
     quick_access_order: Option<Vec<String>>,
     hidden_quick_access: Option<Vec<String>>,
     pinned_folders: Option<Vec<PathBuf>>,
+    #[serde(deserialize_with = "saturating_u16")]
     details_col_name: Option<u16>,
+    #[serde(deserialize_with = "saturating_u16")]
     details_col_modified: Option<u16>,
+    #[serde(deserialize_with = "saturating_u16")]
     details_col_type: Option<u16>,
+    #[serde(deserialize_with = "saturating_u16")]
     details_col_size: Option<u16>,
 }
 
@@ -78,10 +85,24 @@ struct TomlTools {
     #[serde(alias = "editor")]
     editor_command: Option<String>,
     quicklook_video_muted: Option<bool>,
+    #[serde(deserialize_with = "saturating_u8")]
     quicklook_video_volume: Option<u8>,
 }
 
-/// Parses a `config.toml` string into a clamped `AppSettings`; unknown keys are an error.
+/// A whole number for a `u8` setting, saturated into `u8` (300 → 255, -1 → 0) so that
+/// [`AppSettings::clamp_values`] brings it into the setting's range and names it, like a
+/// value inside `u8` but out of range, instead of the whole file being rejected.
+fn saturating_u8<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let value = i64::deserialize(d)?.clamp(0, u8::MAX.into());
+    Ok(Some(u8::try_from(value).expect("clamped into u8")))
+}
+
+/// [`saturating_u8`] for a `u16` setting.
+fn saturating_u16<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    let value = i64::deserialize(d)?.clamp(0, u16::MAX.into());
+    Ok(Some(u16::try_from(value).expect("clamped into u16")))
+}
+
 /// A parsed `config.toml`.
 #[derive(Debug)]
 pub struct ParsedConfig {
@@ -90,6 +111,7 @@ pub struct ParsedConfig {
     pub notice: Option<String>,
 }
 
+/// Parses a `config.toml` string into a clamped `AppSettings`; unknown keys are an error.
 pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     let mut unknown_keys = Vec::new();
     let doc: TomlConfigDocument =
@@ -440,6 +462,23 @@ editor_command = "nvim"
             parsed.notice.as_deref(),
             Some("out of range, using font_size_px 40 → 24")
         );
+    }
+
+    /// A number too big or negative for its setting's integer type is clamped like any
+    /// other out-of-range value; the rest of the file still applies.
+    #[test]
+    fn a_value_beyond_its_integer_type_is_clamped_not_a_rejected_file() {
+        let parsed = parse_config_toml(
+            "[appearance]\ntheme = \"files_dark\"\nfont_size_px = 300\nradius = -1\n\
+             grid_item_size = 70000\n[tools]\nquicklook_video_volume = 256\n",
+        )
+        .unwrap();
+        let s = &parsed.settings;
+        assert_eq!(s.theme, ThemePreset::FilesDark);
+        assert_eq!((s.font_size_px, s.radius, s.grid_item_size), (24, 0, 180));
+        assert_eq!(s.quicklook_video_volume, 100);
+        let notice = parsed.notice.unwrap();
+        assert!(notice.contains("font_size_px 255 → 24"), "{notice}");
     }
 
     #[test]
