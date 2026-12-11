@@ -105,6 +105,18 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Create Symlink/Hardlink Here and Paste as Link: Ctrl+Z moves the created links to the Trash (as for copies); the new link is selected (user-approved 2026-12-10, hunt #6)
 - [x] A new or renamed item that is not listed (hidden dotfile, or the quick filter excludes it): nothing is selected, instead of the item at the old cursor position (user-approved 2026-12-10, hunt #4)
 
+- [ ] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
+- [ ] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
+- [ ] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
+- [ ] Open With / Open in Editor / Open in Terminal: report an app that starts and exits with an error, same as scripts (user decision 2026-12-11; waits for the scripts answer)
+- [ ] Closing the last tab closes the window (user decision 2026-12-11)
+- [ ] Group by Date: the group order follows the sort direction (user-approved 2026-12-11)
+- [ ] Disk analyzer: closing the last analyzer tab cancels its scan (user decision 2026-12-11)
+- [ ] Quit or last-window close while transfers run: ask "Cancel them and quit / Keep running"; cancelling removes the .part files (user-approved 2026-12-11, paste hunt #4)
+- [ ] Finished paste/drop selects the new items in the target folder when shown and the selection was not moved since (user-approved 2026-12-11, paste hunt #7)
+- [ ] Icon themes: follow index.theme directories and draw SVG icons (user-approved 2026-12-11, thumbnail hunt #7)
+- Transfers into one folder at once: the later file replaces the earlier, as cp/mv do (user decision 2026-12-11, confirms 2026-12-10 "keep as is"; paste hunt #3)
+
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
 Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
@@ -221,10 +233,6 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Folder sizes cross into mounted drives (properties hunt #1)
 - [ ] Copy Path copies lossy text for non-UTF-8 names (properties hunt #5)
 - [ ] Drive free space is measured only at startup and on mount changes (properties hunt #4)
-- [ ] Two transfers into one folder: the later silently replaces the earlier file of the same name (paste hunt #3)
-- [ ] Quit or last-window close during a transfer leaves .part files and no undo (paste hunt #4)
-- [ ] Finished transfers do not select the new items (paste hunt #7)
-- [ ] Icon themes that ship SVG only are never found (thumbnail hunt #7)
 
 ## Blocked
 
