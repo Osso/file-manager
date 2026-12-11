@@ -58,7 +58,6 @@ impl Workspace {
     }
 
     pub(super) fn reload_pane_by_id(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
-        self.entry_double_click.reset();
         self.cancel_pane_jobs(tab_id);
         // A pane moved to another folder has no selection yet: QuickLook stops its video and
         // drops the old item instead of keeping it until the listing arrives.
