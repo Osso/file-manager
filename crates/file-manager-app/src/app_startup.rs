@@ -3,10 +3,11 @@
 use crate::ui::workspace::{
     AcceptAddressSuggestion, AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CompleteAddress,
     CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
-    FocusTransfers, GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette,
-    OpenFavorites, OpenGlobalSearch, OpenSettings, OpenWithSelected, PasteItems, PrevTab, Quit,
-    RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles,
-    ToggleSearchScope, ToggleSidebar, UndoActionCmd, mark_secondary_process,
+    FocusTransfers, GoBack, GoForward, GoUp, NewTab, NextPickerFilter, NextTab, OpenBulkRename,
+    OpenCommandPalette, OpenFavorites, OpenGlobalSearch, OpenSettings, OpenWithSelected,
+    PasteItems, PrevPickerFilter, PrevTab, Quit, RedoActionCmd, RefreshPane, RenameSelected,
+    SelectAllItems, SelectTabNumber, ToggleHiddenFiles, ToggleSearchScope, ToggleSidebar,
+    UndoActionCmd, mark_secondary_process,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -134,6 +135,14 @@ fn intent_for(intent: &LaunchIntent, new_window: bool) -> LaunchIntent {
 fn register_workspace_key_bindings(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-t", NewTab, Some("FileManagerWorkspace")),
+        // In a picker with 2+ filters, Ctrl+T cycles the filter instead of opening a tab;
+        // the binding is registered after Ctrl+T, so it wins there when it fires.
+        KeyBinding::new("ctrl-t", NextPickerFilter, Some("FileManagerWorkspace")),
+        KeyBinding::new(
+            "ctrl-shift-t",
+            PrevPickerFilter,
+            Some("FileManagerWorkspace"),
+        ),
         KeyBinding::new("ctrl-w", CloseTab, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-tab", NextTab, Some("FileManagerWorkspace")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("FileManagerWorkspace")),

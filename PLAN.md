@@ -92,7 +92,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Transfers drawer: a keyboard cursor over jobs with keys to pause/resume and cancel the job under it (user-approved 2026-12-10): Ctrl+J, ↑/↓, P/Space, Delete/C, Escape
 - [x] Disk analyzer: ←/→ switch tabs (Top Files and Extensions; in Tree they stay expand/collapse); the treemap header names the selected item when nothing is hovered (the cell outline was already drawn) (user-approved 2026-12-10)
 - [x] Settings: focus on open, ↑/↓ move through categories, PageUp/PageDown scroll the content (user-approved 2026-12-10)
-- [ ] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`)
+- [x] File picker: show only files matching the app's current filter, footer names it, Ctrl+T switches to the next filter (user-approved 2026-12-09; needs the portal backend checkout on aso to pass `filters` / `current_filter`). Picker side done 2026-12-11 (branch picker-filters): `--filters`/`--current-filter` (globs case-sensitive, MIME from shared-mime-info incl. subclasses/aliases), folders always shown, Ctrl+T/Ctrl+Shift+T cycle; backend env still pending
 
 - [x] Password prompts (archive, LUKS): Alt+V shows or hides the password; the eye button is not in the Tab order (user-approved 2026-12-10)
 - [x] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete removes them permanently at once, with no question (user decision 2026-12-10)

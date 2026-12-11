@@ -10,7 +10,7 @@ pub use icons::{
     freedesktop_icon_candidates, parse_gtk_settings_icon_theme, parse_index_theme_inherits,
     parse_kde_icon_theme, set_linux_icon_theme,
 };
-pub use mime::mime_type_for_path;
+pub use mime::{FilterMatcher, MimeDb, mime_db, mime_type_for_path};
 pub use open_with::{
     DesktopAppEntry, MimeAssociations, expand_desktop_exec, launch_with_desktop_app,
     list_open_with_apps, parse_desktop_entry, parse_mimeapps,

@@ -129,6 +129,70 @@ impl Workspace {
     pub fn cancel_file_picker(&self) {
         std::process::exit(1);
     }
+
+    /// The listing's view of the active filter: installs it on every tab's pane (a folder
+    /// picker ignores filters), so only matching files are listed. The cursor stays on its
+    /// item when that item is still listed.
+    pub(super) fn apply_picker_filter(&mut self, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
+        let Some(active) = self.active_filter_matcher() else {
+            return self.clear_picker_filter(cx);
+        };
+        for tab in &mut self.tabs {
+            tab.model.pane.entry_filter = Some(active.clone());
+            tab.model.pane.rebuild_filter();
+            tab.reveal_cursor(grid_cols);
+        }
+        cx.notify();
+    }
+
+    /// No active filter (none given): every pane lists everything again.
+    fn clear_picker_filter(&mut self, cx: &mut Context<Self>) {
+        let grid_cols = self.grid_view_columns();
+        for tab in &mut self.tabs {
+            if tab.model.pane.entry_filter.take().is_some() {
+                tab.model.pane.rebuild_filter();
+                tab.reveal_cursor(grid_cols);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The active filter as a pane test, or `None` when there is none or folders are chosen.
+    fn active_filter_matcher(&self) -> Option<PickerEntryFilter> {
+        let picker = self.file_picker.as_ref()?;
+        if picker.options.directory {
+            return None;
+        }
+        let filter = picker
+            .active_filter
+            .and_then(|index| picker.filters.get(index))?;
+        let matcher = Arc::new(FilterMatcher::new(mime_db(), filter));
+        Some(PickerEntryFilter::new(move |entry| {
+            matcher.matches(&entry.name)
+        }))
+    }
+
+    /// The index `step` filters from the active one, wrapping; `None` without 2+ filters.
+    fn stepped_picker_filter(&self, step: isize) -> Option<usize> {
+        let picker = self.file_picker.as_ref()?;
+        (picker.filters.len() >= 2)
+            .then(|| stepped_filter(picker.active_filter, picker.filters.len(), step))
+            .flatten()
+    }
+
+    /// Ctrl+T / Ctrl+Shift+T in the picker: the next/previous filter. Returns whether the
+    /// keys switched (2+ filters); `false` leaves them to their usual action (a new tab).
+    pub(super) fn cycle_picker_filter(&mut self, step: isize, cx: &mut Context<Self>) -> bool {
+        let Some(index) = self.stepped_picker_filter(step) else {
+            return false;
+        };
+        if let Some(picker) = &mut self.file_picker {
+            picker.active_filter = Some(index);
+        }
+        self.apply_picker_filter(cx);
+        true
+    }
 }
 
 /// What an Open picker returns for `selection` (path, is a folder; the cursor item first):
@@ -171,6 +235,172 @@ fn save_file_name(raw: &str) -> Result<&str, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::{picker_choice, save_file_name};
+    use crate::ui::workspace::{FileEntry, FileKind, Location, PaneModel};
+    use file_manager_core::{
+        EntryFlags, FilterRule, PickerEntryFilter, PickerFilter, ViewMode, stepped_filter,
+    };
+    use file_manager_platform::{FilePickerOptions, FilterMatcher, MimeDb, resolve_picker_filters};
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    /// A listing's entries: two files and a folder, in listed order.
+    fn sample_entries() -> Vec<FileEntry> {
+        let file = |name: &str, is_dir: bool| FileEntry {
+            name: name.to_string(),
+            extension: String::new(),
+            location: Location::local(format!("/data/{name}")),
+            kind: if is_dir {
+                FileKind::Folder
+            } else {
+                FileKind::Other
+            },
+            size: Some(1),
+            modified_secs: 0,
+            created_secs: 0,
+            type_label: "File".to_string(),
+            flags: if is_dir {
+                EntryFlags::IS_DIR
+            } else {
+                EntryFlags::empty()
+            },
+        };
+        vec![
+            file("a.txt", false),
+            file("sub", true),
+            file("b.png", false),
+        ]
+    }
+
+    fn listed_names(pane: &PaneModel) -> Vec<String> {
+        pane.filtered_indices
+            .iter()
+            .map(|&idx| pane.entries[idx].name.clone())
+            .collect()
+    }
+
+    /// The matcher a pane test is built from, for `filter` in `db`. The closure never fails
+    /// a folder: core already shows folders, this mirrors the app's own test.
+    fn entry_filter(db: &'static MimeDb, filter: &PickerFilter) -> PickerEntryFilter {
+        let matcher = Arc::new(FilterMatcher::new(db, filter));
+        PickerEntryFilter::new(move |entry| entry.is_dir() || matcher.matches(&entry.name))
+    }
+
+    /// The fixture database as a process-static, as the app's own `mime_db()` is.
+    fn static_db(dir: &PathBuf) -> &'static MimeDb {
+        Box::leak(Box::new(MimeDb::from_dirs(std::slice::from_ref(dir))))
+    }
+
+    /// A picker pane over a listing keeps only the folders and the matching files.
+    #[test]
+    fn a_picker_listing_hides_non_matching_files_but_keeps_folders() {
+        let dir = fixture_mime_dir("listing");
+        let db = static_db(&dir);
+        let filter = PickerFilter {
+            name: "Images".to_string(),
+            rules: vec![FilterRule::Mime("image/png".to_string())],
+        };
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_entries(sample_entries());
+        pane.entry_filter = Some(entry_filter(db, &filter));
+        pane.rebuild_filter();
+        assert_eq!(listed_names(&pane), ["sub", "b.png"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Moving to the next filter keeps the cursor on its item while it still matches, and
+    /// otherwise restores it at its old position, as `rebuild_filter` does for a deleted file.
+    #[test]
+    fn switching_filter_keeps_the_cursor_on_a_still_visible_item() {
+        let dir = fixture_mime_dir("cursor");
+        let db = static_db(&dir);
+        let images = PickerFilter {
+            name: "Images".to_string(),
+            rules: vec![FilterRule::Mime("image/png".to_string())],
+        };
+        let texts = PickerFilter {
+            name: "Texts".to_string(),
+            rules: vec![FilterRule::Glob("*.txt".to_string())],
+        };
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_entries(sample_entries());
+        // Cursor on b.png under Images (listed: sub, b.png).
+        pane.entry_filter = Some(entry_filter(db, &images));
+        pane.rebuild_filter();
+        pane.selection.select_only(1);
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "b.png");
+        // Texts lists a.txt, sub. The cursor item is gone: the item now at its old position
+        // (index 1, a.txt) takes over, as restore_selection does for a deleted file.
+        pane.entry_filter = Some(entry_filter(db, &texts));
+        pane.rebuild_filter();
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "a.txt");
+        // Back to Images: the cursor item is not listed there either; the item at its old
+        // position (index 1, b.png) takes over.
+        pane.entry_filter = Some(entry_filter(db, &images));
+        pane.rebuild_filter();
+        assert_eq!(pane.primary_selected_entry().unwrap().name, "b.png");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The active index steps through the resolved filters, wrapping both ways.
+    #[test]
+    fn cycling_steps_and_wraps() {
+        let filters: Vec<PickerFilter> = ["A", "B", "C"]
+            .iter()
+            .map(|name| PickerFilter {
+                name: name.to_string(),
+                rules: Vec::new(),
+            })
+            .collect();
+        let step =
+            |active: Option<usize>, delta: isize| stepped_filter(active, filters.len(), delta);
+        assert_eq!(step(Some(0), 1), Some(1));
+        assert_eq!(step(Some(2), 1), Some(0));
+        assert_eq!(step(Some(0), -1), Some(2));
+        assert_eq!(step(None, 1), Some(1));
+    }
+
+    /// A shared-mime-info database in a temp XDG data dir (never the user's).
+    fn fixture_mime_dir(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let dir =
+            std::env::temp_dir().join(format!("fm-picker-{label}-{}-{nanos}", std::process::id()));
+        let mime = dir.join("mime");
+        std::fs::create_dir_all(&mime).unwrap();
+        std::fs::write(
+            mime.join("globs2"),
+            "50:image/png:*.png\n50:text/plain:*.txt\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    /// Resolution of the CLI options via the platform helper (the app's one call site).
+    #[test]
+    fn resolves_the_cli_options_filters() {
+        let opts = FilePickerOptions {
+            save: false,
+            multiple: false,
+            directory: false,
+            initial_dir: None,
+            initial_name: None,
+            output_file: None,
+            title: None,
+            filters: vec![PickerFilter {
+                name: "A".to_string(),
+                rules: Vec::new(),
+            }],
+            current_filter: Some(PickerFilter {
+                name: "B".to_string(),
+                rules: Vec::new(),
+            }),
+        };
+        let (filters, active) = resolve_picker_filters(&opts);
+        assert_eq!(filters.len(), 2);
+        assert_eq!(active, Some(1));
+    }
 
     #[test]
     fn a_save_name_is_trimmed_and_must_be_a_plain_name() {
@@ -185,8 +415,6 @@ mod tests {
             );
         }
     }
-    use std::path::PathBuf;
-
     #[test]
     fn an_open_picker_returns_the_selected_items_of_the_wanted_kind() {
         let selection = || {

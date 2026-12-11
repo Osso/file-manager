@@ -127,6 +127,7 @@ impl Workspace {
 
         forward_bg_events(bg_rx, window, cx);
         ws.open_initial_tabs(explicit_launch, initial_session, window, cx);
+        ws.apply_picker_filter(cx);
 
         if let Some(err) = ws.config_error.clone() {
             ws.show_toast(err, ToastKind::Error, cx);
@@ -191,10 +192,15 @@ impl Workspace {
             .map(Location::local)
             .unwrap_or_else(Location::home);
         let mut picker = FilePickerState {
+            filters: Vec::new(),
+            active_filter: None,
             options,
             save_input: None,
             _subs: Vec::new(),
         };
+        let (filters, active) = resolve_picker_filters(&picker.options);
+        picker.filters = filters;
+        picker.active_filter = active;
         if picker.options.save {
             let initial_name = picker
                 .options

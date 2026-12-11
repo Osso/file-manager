@@ -3,9 +3,15 @@
 file-manager has flags for open, folder and save dialogs:
 
 ```bash
-file-manager --file-picker [--multiple] [--directory] [--title T] [--output-file /tmp/out] [initial_dir]
-file-manager --save-picker [--initial-name report.pdf] [--title T] [--output-file /tmp/out] [initial_dir]
+file-manager --file-picker [--multiple] [--directory] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_dir]
+file-manager --save-picker [--initial-name report.pdf] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_dir]
 ```
+
+`--filters` is one filter per line (`<name>\t<rule>...`, a rule being `glob:<pattern>` or
+`mime:<type>`); `--current-filter` is one such line. The picker then shows only files matching
+the active filter (folders stay visible for navigation), the footer names the filter, and
+`Ctrl+T` / `Ctrl+Shift+T` step to the next / previous one (wrapping). A current filter that is
+not listed is appended. With no filters, or in a folder dialog, everything is shown.
 
 The picker writes the chosen paths, one per line, to `--output-file` (or stdout) and exits 0. Paths are written as raw bytes, so names that are not UTF-8 come back unchanged; a name with a line break cannot be returned and shows an error. Cancel, closing the window and Ctrl+Q exit 1. A save name must be a plain name (no `/`, not `.` or `..`).
 
@@ -17,13 +23,14 @@ The picker writes the chosen paths, one per line, to `--output-file` (or stdout)
 | Enter on a folder | Open the folder |
 | Enter on a file | Confirm the selection (open dialogs); nothing in folder dialogs |
 | Ctrl+Enter | Confirm, also from the filter: the selected folder or the current folder in folder dialogs, the name in save dialogs. With one item to return, it is the one under the cursor |
+| Ctrl+T / Ctrl+Shift+T | Picker with 2+ file-type filters: next / previous filter (wrapping). Otherwise Ctrl+T opens a new tab as usual |
 | Escape | Cancel |
 
 Save dialogs start in the name field with the suggested name selected, so typing replaces it and Enter saves into the current folder. A name that exists asks first: Enter again or Replace returns it, Escape goes back to the name. A folder's name is an error.
 
 ## Route every application's Open / Save dialog to file-manager
 
-This uses the `xdg-desktop-portal-termfilechooser` backend (`/syncthing/Sync/Projects/system/xdg-desktop-portal-termfilechooser`). With `terminal = ""` it runs the chooser directly and exports the request as `TERMFILECHOOSER_*` variables. `file-manager-portal-filechooser` maps these variables to the picker flags.
+This uses the `xdg-desktop-portal-termfilechooser` backend (`/syncthing/Sync/Projects/system/xdg-desktop-portal-termfilechooser`). With `terminal = ""` it runs the chooser directly and exports the request as `TERMFILECHOOSER_*` variables. `file-manager-portal-filechooser` maps these variables to the picker flags: `MODE` → `--file-picker` / `--save-picker`, `MULTIPLE` → `--multiple`, `DIRECTORY` → `--directory`, `TITLE` → `--title`, `CURRENT_NAME` → `--initial-name`, and `FILTERS` / `CURRENT_FILTER` → `--filters` / `--current-filter` (only when `FILTERS` is non-empty).
 
 1. Install file-manager and the bridge with `./deploy.sh`. It installs `~/.local/bin/file-manager-portal-filechooser`.
 2. Set `~/.config/xdg-desktop-portal-termfilechooser/config.toml`:

@@ -22,15 +22,16 @@ pub use launch::{
     move_to_trash_recorded, open_in_editor, open_item, open_terminal_here,
 };
 pub use linux_desktop::{
-    DesktopAppEntry, launch_with_desktop_app, list_gtk_bookmarks, list_open_with_apps,
-    set_linux_icon_theme,
+    DesktopAppEntry, FilterMatcher, MimeDb, launch_with_desktop_app, list_gtk_bookmarks,
+    list_open_with_apps, mime_db, mime_type_for_path, set_linux_icon_theme,
 };
 pub use pdf_render::{RenderedPdfPage, render_pdf_page_from_bytes, render_pdf_page_from_path};
 pub use scripts::{discover_directory_scripts, run_custom_script};
 pub use shell_worker::{RawBgraImage, ShellWorker, SystemIconRequest};
 pub use single_instance::{
     FilePickerOptions, LaunchIntent, ServerStart, SingleInstanceGuard, is_app_instance_running,
-    parse_cli_args, start_single_instance_server, try_forward_to_running_instance,
+    parse_cli_args, resolve_picker_filters, start_single_instance_server,
+    try_forward_to_running_instance,
 };
 pub use svg::{render_svg, render_svg_file};
 pub use theme_detect::system_prefers_dark_mode;

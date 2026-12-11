@@ -199,6 +199,17 @@ fn bind_tab_and_navigation_actions(
     el.on_action(unblocked::<NewTab>(cx, |this, window, cx| {
         this.open_new_tab(Location::home(), window, cx);
     }))
+    .on_action(cx.listener(|this, _: &NextPickerFilter, _, cx| {
+        // Not a filter switch (no picker, fewer than 2 filters): Ctrl+T keeps opening a tab.
+        if !this.cycle_picker_filter(1, cx) {
+            cx.propagate();
+        }
+    }))
+    .on_action(cx.listener(|this, _: &PrevPickerFilter, _, cx| {
+        if !this.cycle_picker_filter(-1, cx) {
+            cx.propagate();
+        }
+    }))
     .on_action(unblocked::<CloseTab>(cx, |this, window, cx| {
         this.close_tab_at(this.active_tab_index, window, cx);
     }))
@@ -614,6 +625,8 @@ fn render_file_picker_bar(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let (title_hint, confirm_label) = picker_labels(&picker.options);
+    let filter_label = picker_filter_label(picker);
+    let can_cycle = picker.filters.len() >= 2 && !picker.options.directory;
     h_flex()
         .id("file-picker-bar")
         .w_full()
@@ -632,10 +645,36 @@ fn render_file_picker_bar(
                 .text_color(solid(p.text_primary))
                 .child(title_hint),
         )
+        .when_some(filter_label.as_deref(), |bar, label| {
+            bar.child(
+                div()
+                    .truncate()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child(label.to_string()),
+            )
+        })
+        .when(can_cycle, |bar| {
+            bar.child(
+                div()
+                    .flex_shrink_0()
+                    .text_xs()
+                    .text_color(solid(p.text_muted))
+                    .child("Ctrl+T: next filter"),
+            )
+        })
         .when_some(picker.save_input.as_ref(), |bar, inp| {
             bar.child(render_save_name_field(inp, p, cx))
         })
         .child(render_picker_buttons(confirm_label, cx))
+}
+
+/// The active filter's name for the picker bar, when there is one.
+fn picker_filter_label(picker: &FilePickerState) -> Option<String> {
+    picker
+        .active_filter
+        .and_then(|index| picker.filters.get(index))
+        .map(|filter| filter.name.clone())
 }
 
 /// The bar's title (the portal's, else one for the picker kind) and the confirm button label.

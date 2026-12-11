@@ -1,7 +1,11 @@
-//! The MIME type of a file name, from the shared-mime-info `globs2` patterns.
+//! The MIME type of a file name, from the shared-mime-info `globs2` patterns, and the
+//! `mime/subclasses` / `mime/aliases` relations the FileChooser filter matching needs.
 
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use file_manager_core::PickerFilter;
 
 use super::xdg_dirs;
 
@@ -16,25 +20,13 @@ pub fn mime_type_for_path(path: &Path) -> String {
         .file_name()
         .map(|n| n.to_string_lossy())
         .unwrap_or_default();
-    let data_dirs = xdg_dirs(
-        dirs::data_dir(),
-        "XDG_DATA_DIRS",
-        "/usr/local/share:/usr/share",
-    );
-    let globs: Vec<String> = data_dirs
-        .iter()
-        .filter_map(|dir| std::fs::read_to_string(dir.join("mime/globs2")).ok())
-        .collect();
-    let rules = parse_globs2(globs.iter().map(String::as_str));
-    best_glob_match(&rules, &name)
-        .unwrap_or("application/octet-stream")
-        .to_string()
+    mime_db().type_of_name(&name).to_string()
 }
 
 /// One `globs2` line: `weight:type:pattern[:flags]`.
-struct GlobRule<'a> {
+struct GlobRule {
     weight: u32,
-    mime: &'a str,
+    mime: String,
     pattern: glob::Pattern,
     /// Flagged `cs`: the pattern never matches ignoring case.
     case_sensitive: bool,
@@ -42,7 +34,7 @@ struct GlobRule<'a> {
 
 /// The rules of `files` in order. A pattern listed again for the same type keeps its first line,
 /// as in xdgmime: update-mime-database repeats each `cs` line without the flag for old readers.
-fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a>> {
+fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule> {
     let mut seen = HashSet::new();
     let mut rules = Vec::new();
     for line in files.into_iter().flat_map(str::lines) {
@@ -59,7 +51,7 @@ fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a
         let Ok(compiled) = glob::Pattern::new(pattern) else {
             continue;
         };
-        if !seen.insert((mime, pattern)) {
+        if !seen.insert((mime.to_string(), pattern.to_string())) {
             continue;
         }
         let case_sensitive = fields
@@ -67,7 +59,7 @@ fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a
             .is_some_and(|flags| flags.split(',').any(|f| f == "cs"));
         rules.push(GlobRule {
             weight,
-            mime,
+            mime: mime.to_string(),
             pattern: compiled,
             case_sensitive,
         });
@@ -80,7 +72,7 @@ fn parse_globs2<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<GlobRule<'a
 /// first such rule on a tie). Each is tried first with the name as written and, only when
 /// nothing matches, with the name lower-cased against the rules not flagged `cs` (patterns are
 /// compared as written, as xdgmime does), so `x.c` is C, not the C++ `*.C`.
-fn best_glob_match<'a>(rules: &[GlobRule<'a>], name: &str) -> Option<&'a str> {
+fn best_glob_match<'a>(rules: &'a [GlobRule], name: &str) -> Option<&'a str> {
     let lower = name.to_lowercase();
     let matching = |literal: bool, folded: bool| {
         let candidate = if folded { lower.as_str() } else { name };
@@ -103,7 +95,7 @@ fn best_glob_match<'a>(rules: &[GlobRule<'a>], name: &str) -> Option<&'a str> {
         .or_else(|| literal(true))
         .or_else(|| best_glob(false))
         .or_else(|| best_glob(true))
-        .map(|rule| rule.mime)
+        .map(|rule| rule.mime.as_str())
 }
 
 /// A pattern without `*`, `?` or `[`: it matches only the name it spells.
@@ -111,9 +103,235 @@ fn is_literal_pattern(pattern: &str) -> bool {
     !pattern.contains(['*', '?', '['])
 }
 
+/// The MIME database: the `globs2` rules, the subclass relations and the aliases, read once
+/// per process ([`mime_db`]). [`mime_type_for_path`] and the picker's filter matching share
+/// it: a folder listing judges every file against it, not only the picker.
+pub struct MimeDb {
+    globs: Vec<GlobRule>,
+    /// type -> the types it is a subclass of (from `mime/subclasses`).
+    parents: HashMap<String, Vec<String>>,
+    /// alias -> the type it stands for (from `mime/aliases`).
+    aliases: HashMap<String, String>,
+}
+
+impl MimeDb {
+    fn from_texts(globs: &[&str], subclasses: &[&str], aliases: &[&str]) -> Self {
+        Self {
+            globs: parse_globs2(globs.iter().copied()),
+            parents: parse_subclasses(subclasses),
+            aliases: parse_aliases(aliases),
+        }
+    }
+
+    /// The database of the XDG data folders in `dirs` (the data home first, then the data
+    /// dirs): every folder's patterns take part, and the subclass and alias files merge.
+    /// [`MimeDb::from_xdg_dirs`] names it for the XDG lookup; tests pass explicit dirs so they
+    /// never read the real user folders.
+    pub fn from_dirs(dirs: &[PathBuf]) -> Self {
+        let read = |file: &str| {
+            dirs.iter()
+                .filter_map(|dir| read_mime_file(&dir.join("mime").join(file)))
+                .collect::<Vec<_>>()
+        };
+        let globs = read("globs2");
+        let subclasses = read("subclasses");
+        let aliases = read("aliases");
+        Self::from_texts(
+            &str_refs(&globs),
+            &str_refs(&subclasses),
+            &str_refs(&aliases),
+        )
+    }
+
+    /// The MIME type of a file `name`: a name no pattern matches is
+    /// `application/octet-stream`, as GIO reports it (the content is not sniffed here).
+    pub fn type_of_name(&self, name: &str) -> &str {
+        best_glob_match(&self.globs, name).unwrap_or("application/octet-stream")
+    }
+
+    /// `mime` with every alias of it resolved to the real type; no alias is `mime` itself.
+    pub fn canonical<'a>(&'a self, mime: &'a str) -> &'a str {
+        let mut current = mime;
+        let mut seen = HashSet::new();
+        while let Some(real) = self.aliases.get(current) {
+            if !seen.insert(current) {
+                break;
+            }
+            current = real.as_str();
+        }
+        current
+    }
+
+    /// Whether `file_type` is `rule_type` or a subclass of it: an exact type, a transitive
+    /// subclass, or an implicit parent (every `text/*` is under `text/plain`, everything but
+    /// `inode/*` under `application/octet-stream`). Both sides are alias-resolved first, so
+    /// an `application/ics` rule matches a `text/calendar` file. A `type/*` rule matches by
+    /// major type.
+    pub fn type_matches(&self, file_type: &str, rule_type: &str) -> bool {
+        let file = self.canonical(file_type);
+        let rule = self.canonical(rule_type);
+        if let Some(major) = rule.strip_suffix("/*") {
+            return file.split('/').next() == Some(major);
+        }
+        file == rule || self.is_subclass(file, rule)
+    }
+
+    /// Whether `file` is a subclass of `ancestor`: following `mime/subclasses` transitively,
+    /// or an implicit parent (see [`MimeDb::type_matches`]).
+    fn is_subclass(&self, file: &str, ancestor: &str) -> bool {
+        if is_implicit_subclass(file, ancestor) {
+            return true;
+        }
+        let mut queue: Vec<&str> = vec![file];
+        let mut seen: HashSet<String> = HashSet::new();
+        while let Some(current) = queue.pop() {
+            if !seen.insert(current.to_string()) {
+                continue;
+            }
+            let Some(parents) = self.parents.get(current) else {
+                continue;
+            };
+            for parent in parents {
+                let parent = self.canonical(parent);
+                if parent == ancestor || is_implicit_subclass(parent, ancestor) {
+                    return true;
+                }
+                queue.push(parent);
+            }
+        }
+        false
+    }
+}
+
+/// The parents shared-mime-info gives every type without saying so.
+fn is_implicit_subclass(file: &str, ancestor: &str) -> bool {
+    (ancestor == "text/plain" && file.starts_with("text/"))
+        || (ancestor == "application/octet-stream" && !file.starts_with("inode/"))
+}
+
+/// `mime/subclasses`: `subclass parent` lines; a type listed again gathers more parents.
+fn parse_subclasses(files: &[&str]) -> HashMap<String, Vec<String>> {
+    let mut parents: HashMap<String, Vec<String>> = HashMap::new();
+    for line in files.iter().flat_map(|text| text.lines()) {
+        let Some((subclass, parent)) = line.split_once(' ') else {
+            continue;
+        };
+        let parent = parent.trim();
+        if subclass.is_empty() || parent.is_empty() {
+            continue;
+        }
+        parents
+            .entry(subclass.to_string())
+            .or_default()
+            .push(parent.to_string());
+    }
+    parents
+}
+
+/// `mime/aliases`: `alias real` lines; the first folder's alias for a type wins.
+fn parse_aliases(files: &[&str]) -> HashMap<String, String> {
+    let mut aliases = HashMap::new();
+    for line in files.iter().flat_map(|text| text.lines()) {
+        let Some((alias, real)) = line.split_once(' ') else {
+            continue;
+        };
+        let real = real.trim();
+        if !alias.is_empty() && !real.is_empty() {
+            aliases
+                .entry(alias.to_string())
+                .or_insert_with(|| real.to_string());
+        }
+    }
+    aliases
+}
+
+/// One shared-mime-info file of a data folder; a missing one is normal, an unreadable one is
+/// reported (the type lookups then fall back to `application/octet-stream` for its patterns).
+fn read_mime_file(path: &Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            eprintln!("file-manager: cannot read {}: {err}", path.display());
+            None
+        }
+    }
+}
+
+/// The strings of `texts` as references, for [`MimeDb::from_texts`].
+fn str_refs(texts: &[String]) -> Vec<&str> {
+    texts.iter().map(String::as_str).collect()
+}
+
+static MIME_DB: OnceLock<MimeDb> = OnceLock::new();
+
+/// The MIME database of this process, loaded on first use from the XDG data folders
+/// (`XDG_DATA_HOME`, then `XDG_DATA_DIRS`, default `/usr/local/share:/usr/share`).
+pub fn mime_db() -> &'static MimeDb {
+    MIME_DB.get_or_init(|| {
+        let dirs = xdg_dirs(
+            dirs::data_dir(),
+            "XDG_DATA_DIRS",
+            "/usr/local/share:/usr/share",
+        );
+        MimeDb::from_dirs(&dirs)
+    })
+}
+
+/// A [`PickerFilter`] compiled against a [`MimeDb`]: its globs once, its MIME rules as types.
+/// Matches a file name (folders never reach it: the listing always shows them).
+pub struct FilterMatcher<'a> {
+    db: &'a MimeDb,
+    globs: Vec<glob::Pattern>,
+    mimes: Vec<String>,
+}
+
+impl<'a> FilterMatcher<'a> {
+    /// The matcher for `filter` in `db`. An invalid glob is reported and never matches.
+    pub fn new(db: &'a MimeDb, filter: &PickerFilter) -> Self {
+        let (globs, mimes) = compile_filter(filter);
+        Self { db, globs, mimes }
+    }
+
+    /// Whether the file named `name` matches: any glob on the name (case-sensitive), or any
+    /// MIME rule on the type the database gives the name.
+    pub fn matches(&self, name: &str) -> bool {
+        if self.globs.iter().any(|pattern| pattern.matches(name)) {
+            return true;
+        }
+        let file_type = self.db.type_of_name(name);
+        self.mimes
+            .iter()
+            .any(|rule| self.db.type_matches(file_type, rule))
+    }
+}
+
+/// A filter's rules split into compiled globs and MIME types.
+fn compile_filter(filter: &PickerFilter) -> (Vec<glob::Pattern>, Vec<String>) {
+    use file_manager_core::FilterRule;
+    let mut globs = Vec::new();
+    let mut mimes = Vec::new();
+    for rule in &filter.rules {
+        match rule {
+            FilterRule::Glob(pattern) => match glob::Pattern::new(pattern) {
+                Ok(compiled) => globs.push(compiled),
+                Err(err) => {
+                    eprintln!(
+                        "file-manager: invalid glob in filter {:?}: {err}",
+                        filter.name
+                    )
+                }
+            },
+            FilterRule::Mime(mime) => mimes.push(mime.clone()),
+        }
+    }
+    (globs, mimes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use file_manager_core::FilterRule;
 
     /// Lines as /usr/share/mime/globs2 has them (update-mime-database 2.4).
     const GLOBS2: &str = "# This file was automatically generated\n\
@@ -131,8 +349,8 @@ mod tests {
         10:application/x-genesis-rom:*.md\n\
         10:text/x-readme:readme*\n";
 
-    fn glob_type(name: &str) -> Option<&'static str> {
-        best_glob_match(&parse_globs2([GLOBS2]), name)
+    fn glob_type(name: &str) -> Option<String> {
+        best_glob_match(&parse_globs2([GLOBS2]), name).map(str::to_string)
     }
 
     /// Open With looks types up as xdg-open does; a fixed table of 40 extensions made an
@@ -141,13 +359,16 @@ mod tests {
     fn file_names_get_the_shared_mime_info_type() {
         assert_eq!(
             glob_type("Report.ODT"),
-            Some("application/vnd.oasis.opendocument.text")
+            Some("application/vnd.oasis.opendocument.text".to_string())
         );
-        assert_eq!(glob_type("main.rs"), Some("text/rust"));
+        assert_eq!(glob_type("main.rs"), Some("text/rust".to_string()));
         // The higher weight wins over the shorter rule; the longer pattern on equal weight.
-        assert_eq!(glob_type("README.md"), Some("text/markdown"));
-        assert_eq!(glob_type("a.tar.gz"), Some("application/x-compressed-tar"));
-        assert_eq!(glob_type("readme"), Some("text/x-readme"));
+        assert_eq!(glob_type("README.md"), Some("text/markdown".to_string()));
+        assert_eq!(
+            glob_type("a.tar.gz"),
+            Some("application/x-compressed-tar".to_string())
+        );
+        assert_eq!(glob_type("readme"), Some("text/x-readme".to_string()));
         assert_eq!(glob_type("photo.zzqq"), None);
     }
 
@@ -155,9 +376,9 @@ mod tests {
     /// matches ignoring case, even though the file repeats it without the flag.
     #[test]
     fn case_sensitive_patterns_match_only_as_written() {
-        assert_eq!(glob_type("x.c"), Some("text/x-csrc"));
-        assert_eq!(glob_type("x.C"), Some("text/x-c++src"));
-        assert_eq!(glob_type("core"), Some("application/x-core"));
+        assert_eq!(glob_type("x.c"), Some("text/x-csrc".to_string()));
+        assert_eq!(glob_type("x.C"), Some("text/x-c++src".to_string()));
+        assert_eq!(glob_type("core"), Some("application/x-core".to_string()));
         assert_eq!(glob_type("CORE"), None);
     }
 
@@ -168,11 +389,146 @@ mod tests {
         let globs = "50:text/markdown:*.md\n10:text/x-readme:README.md\n\
                      50:text/x-makefile:makefile\n50:text/x-other:Makefile:cs\n";
         let rules = parse_globs2([globs]);
-        assert_eq!(best_glob_match(&rules, "README.md"), Some("text/x-readme"));
+        let matched = |name: &str| best_glob_match(&rules, name).map(str::to_string);
+        assert_eq!(matched("README.md"), Some("text/x-readme".to_string()));
         // As in xdgmime, only the name is lower-cased: `README.md` does not match `readme.md`.
-        assert_eq!(best_glob_match(&rules, "readme.MD"), Some("text/markdown"));
-        assert_eq!(best_glob_match(&rules, "notes.md"), Some("text/markdown"));
-        assert_eq!(best_glob_match(&rules, "Makefile"), Some("text/x-other"));
-        assert_eq!(best_glob_match(&rules, "MAKEFILE"), Some("text/x-makefile"));
+        assert_eq!(matched("readme.MD"), Some("text/markdown".to_string()));
+        assert_eq!(matched("notes.md"), Some("text/markdown".to_string()));
+        assert_eq!(matched("Makefile"), Some("text/x-other".to_string()));
+        assert_eq!(matched("MAKEFILE"), Some("text/x-makefile".to_string()));
+    }
+
+    const FIXTURE_GLOBS2: &str = "50:image/png:*.png\n50:image/jpeg:*.jpg\n\
+        50:text/rust:*.rs\n50:text/x-csrc:*.c\n50:application/pdf:*.pdf\n\
+        50:application/ics:*.ics\n50:application/x-foo:*.foo\n50:application/x-bar:*.bar\n";
+    const FIXTURE_SUBCLASSES: &str = "application/x-foo application/x-bar\n\
+        application/x-bar application/x-baz\ntext/rust text/x-code\n";
+    const FIXTURE_ALIASES: &str = "application/ics text/calendar\n\
+        application/pdfx application/pdf\n";
+
+    /// A shared-mime-info database in a temp XDG data dir, and the dir to remove afterwards.
+    fn fixture_dir(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let dir =
+            std::env::temp_dir().join(format!("fm-mime-{label}-{}-{nanos}", std::process::id()));
+        let mime = dir.join("mime");
+        std::fs::create_dir_all(&mime).unwrap();
+        std::fs::write(mime.join("globs2"), FIXTURE_GLOBS2).unwrap();
+        std::fs::write(mime.join("subclasses"), FIXTURE_SUBCLASSES).unwrap();
+        std::fs::write(mime.join("aliases"), FIXTURE_ALIASES).unwrap();
+        dir
+    }
+
+    fn fixture_db(label: &str) -> (PathBuf, MimeDb) {
+        let dir = fixture_dir(label);
+        let db = MimeDb::from_dirs(std::slice::from_ref(&dir));
+        (dir, db)
+    }
+
+    fn mime_filter(mime: &str) -> PickerFilter {
+        PickerFilter {
+            name: mime.to_string(),
+            rules: vec![FilterRule::Mime(mime.to_string())],
+        }
+    }
+
+    /// The database is read from the given XDG data dir (never the user's), and a filter
+    /// matches as GIO does: exact type, alias on either side, transitive subclass, the
+    /// implicit `text/plain` and `application/octet-stream` parents, and `type/*`.
+    #[test]
+    fn a_filter_matches_by_exact_alias_subclass_and_implicit_types() {
+        let (dir, db) = fixture_db("types");
+        assert_eq!(db.type_of_name("photo.png"), "image/png");
+        assert_eq!(db.type_of_name("photo.zzq"), "application/octet-stream");
+        let matches =
+            |rule: &str, name: &str| FilterMatcher::new(&db, &mime_filter(rule)).matches(name);
+        // Exact type.
+        assert!(matches("image/png", "photo.png"));
+        assert!(!matches("image/png", "photo.jpg"));
+        assert!(!matches("image/png", "notes.rs"));
+        // An alias on the file side: *.ics is application/ics, an alias of text/calendar.
+        assert!(matches("text/calendar", "meet.ics"));
+        assert!(!matches("text/calendar", "photo.png"));
+        // An alias on the rule side: application/pdfx stands for application/pdf.
+        assert!(matches("application/pdfx", "doc.pdf"));
+        // Transitive subclasses: x-foo -> x-bar -> x-baz.
+        assert!(matches("application/x-bar", "a.foo"));
+        assert!(matches("application/x-baz", "a.foo"));
+        assert!(matches("application/x-baz", "a.bar"));
+        assert!(!matches("application/x-baz", "photo.png"));
+        // A direct subclass from the file (text/rust -> text/x-code).
+        assert!(matches("text/x-code", "main.rs"));
+        // Implicit: every text/* is a text/plain.
+        assert!(matches("text/plain", "main.rs"));
+        assert!(matches("text/plain", "main.c"));
+        assert!(!matches("text/plain", "photo.png"));
+        // Implicit: everything but inode/* is under application/octet-stream.
+        assert!(matches("application/octet-stream", "photo.png"));
+        assert!(matches("application/octet-stream", "main.rs"));
+        assert!(matches("application/octet-stream", "photo.zzq"));
+        assert!(!db.type_matches("inode/directory", "application/octet-stream"));
+        // type/* matches by major type.
+        assert!(matches("image/*", "photo.png"));
+        assert!(matches("image/*", "photo.jpg"));
+        assert!(!matches("image/*", "main.rs"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Filter globs match the file name case-sensitively, unlike the database's own lookups.
+    #[test]
+    fn a_filter_glob_matches_the_name_case_sensitively() {
+        let (dir, db) = fixture_db("globs");
+        let filter = PickerFilter {
+            name: "Rust and C".to_string(),
+            rules: vec![
+                FilterRule::Glob("*.rs".to_string()),
+                FilterRule::Glob("*.C".to_string()),
+            ],
+        };
+        let matcher = FilterMatcher::new(&db, &filter);
+        assert!(matcher.matches("main.rs"));
+        assert!(matcher.matches("main.C"));
+        assert!(!matcher.matches("main.RS"), "case differs");
+        assert!(
+            !matcher.matches("main.c"),
+            "the *.C glob does not fold case"
+        );
+        assert!(!matcher.matches("photo.png"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A filter with an invalid glob skips that rule (reported at build) and still matches
+    /// by its other rules, rather than hiding every file.
+    #[test]
+    fn an_invalid_glob_rule_is_skipped() {
+        let (dir, db) = fixture_db("badglob");
+        let filter = PickerFilter {
+            name: "Mixed".to_string(),
+            rules: vec![
+                FilterRule::Glob("[abc".to_string()),
+                FilterRule::Mime("image/png".to_string()),
+            ],
+        };
+        let matcher = FilterMatcher::new(&db, &filter);
+        assert!(matcher.matches("photo.png"));
+        assert!(!matcher.matches("notes.rs"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn subclass_and_alias_parsing_takes_the_first_alias() {
+        let parents = parse_subclasses(&["a/b c/d\n\nbrokenline\n a/b "]);
+        assert_eq!(
+            parents,
+            HashMap::from([("a/b".to_string(), vec!["c/d".to_string()])])
+        );
+        let aliases = parse_aliases(&["one two\none three\n\n flag"]);
+        assert_eq!(
+            aliases,
+            HashMap::from([("one".to_string(), "two".to_string())])
+        );
     }
 }

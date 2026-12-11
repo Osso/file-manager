@@ -5,7 +5,8 @@
 #   file-manager-portal-filechooser --chooser-file=<output-file> <start-dir>
 # with the request in TERMFILECHOOSER_MODE (open | save | save-files),
 # TERMFILECHOOSER_MULTIPLE, TERMFILECHOOSER_DIRECTORY (0 | 1),
-# TERMFILECHOOSER_TITLE and TERMFILECHOOSER_CURRENT_NAME.
+# TERMFILECHOOSER_TITLE, TERMFILECHOOSER_CURRENT_NAME and the file-type filters
+# TERMFILECHOOSER_FILTERS / TERMFILECHOOSER_CURRENT_FILTER.
 #
 # file-manager writes the chosen paths to the output file. The portal treats an
 # empty output file after a successful exit as cancellation, so the picker's
@@ -36,6 +37,10 @@ case "${TERMFILECHOOSER_MODE:-open}" in
 esac
 if [ -n "${TERMFILECHOOSER_TITLE:-}" ]; then
     set -- "$@" --title "$TERMFILECHOOSER_TITLE"
+fi
+if [ -n "${TERMFILECHOOSER_FILTERS:-}" ]; then
+    set -- "$@" --filters "$TERMFILECHOOSER_FILTERS"
+    set -- "$@" --current-filter "${TERMFILECHOOSER_CURRENT_FILTER:-}"
 fi
 
 # The portal service PATH may not include ~/.local/bin; use the binary installed beside this script.

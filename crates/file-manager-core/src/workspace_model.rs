@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use jiff::ZonedDateTime;
 
@@ -99,6 +100,27 @@ fn date_group(days_ago: i64) -> (u8, &'static str) {
     }
 }
 
+/// The picker's file-type test on an entry, installed by the app from the active filter and
+/// the platform MIME database (which `core` does not depend on).
+#[derive(Clone)]
+pub struct PickerEntryFilter(Arc<dyn Fn(&FileEntry) -> bool + Send + Sync>);
+
+impl PickerEntryFilter {
+    pub fn new(shown: impl Fn(&FileEntry) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(shown))
+    }
+
+    pub fn accepts(&self, entry: &FileEntry) -> bool {
+        (self.0)(entry)
+    }
+}
+
+impl std::fmt::Debug for PickerEntryFilter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PickerEntryFilter(..)")
+    }
+}
+
 /// The files a selection names, kept across a change to the visible list (reload, filter,
 /// sort, hidden toggle) so it can be put back on the same files at their new positions.
 struct SavedSelection {
@@ -120,6 +142,10 @@ pub struct PaneModel {
     pub sort: SortSpec,
     pub show_hidden: bool,
     pub quick_filter: String,
+    /// The picker's file-type filter as a test on entries: an entry is listed only when it
+    /// accepts (folders always are, whatever it says). `core` stays ignorant of the filters
+    /// and the MIME database; the app installs this from both.
+    pub entry_filter: Option<PickerEntryFilter>,
     pub entries: Vec<FileEntry>,
     pub filtered_indices: Vec<usize>,
     pub details_rows: Vec<DetailsDisplayRow>,
@@ -178,6 +204,7 @@ impl PaneModel {
             sort: SortSpec::default(),
             show_hidden,
             quick_filter: String::new(),
+            entry_filter: None,
             entries: Vec::new(),
             filtered_indices: Vec::new(),
             details_rows: Vec::new(),
@@ -431,8 +458,10 @@ impl PaneModel {
         }
     }
 
-    /// Positions in `entries` of the items shown: hidden ones only with `show_hidden`, and
-    /// only names containing the quick filter.
+    /// Positions in `entries` of the items shown: hidden ones only with `show_hidden`,
+    /// only names containing the quick filter, and (in a picker) only files the picker's
+    /// filter accepts — judged on the entry's MIME type as the platform crate derives it
+    /// from the name.
     fn visible_indices(&self) -> Vec<usize> {
         let needle = match_key(self.quick_filter.trim());
         self.entries
@@ -440,8 +469,21 @@ impl PaneModel {
             .enumerate()
             .filter(|(_, entry)| self.show_hidden || !entry.is_hidden())
             .filter(|(_, entry)| needle.is_empty() || match_key(&entry.name).contains(&needle))
+            .filter(|(_, entry)| self.picker_accepts(entry))
             .map(|(idx, _)| idx)
             .collect()
+    }
+
+    /// Whether `entry` passes the picker's type filter: folders always (navigation), and
+    /// anything when none is installed.
+    fn picker_accepts(&self, entry: &FileEntry) -> bool {
+        if entry.is_dir() {
+            return true;
+        }
+        match &self.entry_filter {
+            Some(filter) => filter.accepts(entry),
+            None => true,
+        }
     }
 
     fn rebuild_filter_keeping(&mut self, saved: SavedSelection) {

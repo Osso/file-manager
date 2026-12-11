@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use file_manager_core::{PickerFilter, parse_filters, resolve_filters};
 use serde::{Deserialize, Serialize};
 
 /// Options when launching File Manager as an external Open/Save File Picker dialog
@@ -18,6 +19,13 @@ pub struct FilePickerOptions {
     pub initial_name: Option<String>,
     pub output_file: Option<PathBuf>,
     pub title: Option<String>,
+    /// The picker's file-type filters, as given (`--filters`); empty when none was given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<PickerFilter>,
+    /// The active filter (`--current-filter`), given but not in `filters` or not yet resolved:
+    /// `resolve_picker_filters` appends it and makes it active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_filter: Option<PickerFilter>,
 }
 
 /// Resolved command-line startup or IPC handoff action.
@@ -126,12 +134,29 @@ impl CliArgs {
             "--output-file" => picker.output_file = Some(value_of(arg, rest)?.into()),
             "--initial-name" => picker.initial_name = Some(text(value_of(arg, rest)?)),
             "--title" => picker.title = Some(text(value_of(arg, rest)?)),
+            "--filters" => picker.filters = parse_filter_value(value_of(arg, rest)?, "--filters")?,
+            "--current-filter" => {
+                picker.current_filter =
+                    Some(parse_filter_value(value_of(arg, rest)?, "--current-filter")?[0].clone())
+            }
             "--new-window" | "-n" => self.force_new_window = true,
             "--select" => self.select_mode = true,
             _ => return Ok(false),
         }
         Ok(true)
     }
+}
+
+/// The filter(s) the value flag `flag` carries, one per line; a malformed line is an error
+/// naming the flag, like the other value errors.
+fn parse_filter_value(value: &OsString, flag: &str) -> Result<Vec<PickerFilter>, String> {
+    parse_filters(&value.to_string_lossy()).map_err(|err| format!("{flag}: {err}"))
+}
+
+/// `options` with its filters resolved: the current filter (when given) appended to the list
+/// unless it is already listed, and returned as the active index.
+pub fn resolve_picker_filters(options: &FilePickerOptions) -> (Vec<PickerFilter>, Option<usize>) {
+    resolve_filters(options.filters.clone(), options.current_filter.clone())
 }
 
 /// `path` from the current folder, with `.` and `..` resolved by name (as `cd` does).
@@ -561,9 +586,77 @@ mod tests {
                     initial_name: Some("report.pdf".to_string()),
                     output_file: Some(PathBuf::from("/tmp/out.txt")),
                     title: None,
+                    filters: Vec::new(),
+                    current_filter: None,
                 }),
                 true
             )
+        );
+    }
+
+    #[test]
+    fn parses_picker_filters_and_the_current_one() {
+        let filters = "Images\tmime:image/png\tglob:*.gif\nTexts\tglob:*.txt";
+        let current = "Texts\tglob:*.txt";
+        let (intent, _) = parse(&args(&[
+            "--file-picker",
+            "--filters",
+            filters,
+            "--current-filter",
+            current,
+            "/tmp",
+        ]));
+        let LaunchIntent::FilePicker(opts) = intent else {
+            panic!("a picker launch");
+        };
+        let texts = PickerFilter {
+            name: "Texts".to_string(),
+            rules: vec![file_manager_core::FilterRule::Glob("*.txt".to_string())],
+        };
+        assert_eq!(opts.current_filter, Some(texts.clone()));
+        assert_eq!(opts.filters.len(), 2);
+        assert_eq!(opts.filters[1], texts);
+        let (resolved, active) = resolve_picker_filters(&opts);
+        assert_eq!(resolved.len(), 2);
+        assert_eq!(active, Some(1));
+    }
+
+    /// A current filter that is not listed is appended by the resolution and made active.
+    #[test]
+    fn an_unlisted_current_filter_is_appended_and_active() {
+        let (intent, _) = parse(&args(&[
+            "--file-picker",
+            "--current-filter",
+            "Docs\tglob:*.pdf",
+            "/tmp",
+        ]));
+        let LaunchIntent::FilePicker(opts) = intent else {
+            panic!("a picker launch");
+        };
+        let docs = PickerFilter {
+            name: "Docs".to_string(),
+            rules: vec![file_manager_core::FilterRule::Glob("*.pdf".to_string())],
+        };
+        assert_eq!(opts.current_filter, Some(docs.clone()));
+        assert!(opts.filters.is_empty());
+        let (resolved, active) = resolve_picker_filters(&opts);
+        assert_eq!(resolved, vec![docs]);
+        assert_eq!(active, Some(0));
+    }
+
+    #[test]
+    fn malformed_filter_text_is_a_cli_error() {
+        assert_eq!(
+            parse_cli_args(&args(&["--file-picker", "--filters", "Images\t*.png"])),
+            Err("--filters: invalid filter rule \"*.png\": expected glob: or mime:".to_string())
+        );
+        assert_eq!(
+            parse_cli_args(&args(&["--file-picker", "--current-filter", "\tglob:*.md"])),
+            Err("--current-filter: invalid filter \"\\tglob:*.md\": empty name".to_string())
+        );
+        assert_eq!(
+            parse_cli_args(&args(&["--file-picker", "--filters"])),
+            Err("--filters needs a value".to_string())
         );
     }
 

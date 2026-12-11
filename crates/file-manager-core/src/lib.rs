@@ -5,6 +5,7 @@ pub mod entry;
 pub mod location;
 pub mod mount_table;
 pub mod path_complete;
+pub mod picker_filter;
 pub mod session;
 pub mod settings;
 pub mod workspace_model;
@@ -20,10 +21,13 @@ pub use entry::{
 };
 pub use location::{BreadcrumbSegment, Location, SearchScope};
 pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};
+pub use picker_filter::{FilterRule, PickerFilter, parse_filters, resolve_filters, stepped_filter};
 pub use session::{
     AppSession, DisplayArea, SavedPaneState, SavedWindow, WindowGeometry, resolve_window_restore,
 };
 pub use settings::{
     AccentPreset, AppSettings, IconStyle, InterfaceSize, SidebarSection, SizeUnit, ThemePreset,
 };
-pub use workspace_model::{DetailsDisplayRow, GridDisplayRow, PaneModel, SelectionSet, TabModel};
+pub use workspace_model::{
+    DetailsDisplayRow, GridDisplayRow, PaneModel, PickerEntryFilter, SelectionSet, TabModel,
+};
