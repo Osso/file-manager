@@ -37,12 +37,15 @@ impl Workspace {
         }
     }
 
-    pub(super) fn refresh_visible_panes(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab() else {
+    /// Reloads the shown pane now, and every other tab when it is next shown.
+    pub(super) fn refresh_all_panes(&mut self, cx: &mut Context<Self>) {
+        let Some(active_id) = self.active_tab().map(|tab| tab.model.id) else {
             return;
         };
-        let tab_id = tab.model.id;
-        self.reload_pane_by_id(tab_id, cx);
+        let others = self.tabs.iter().map(|tab| tab.model.id);
+        self.deferred_panes
+            .extend(others.filter(|&id| id != active_id));
+        self.reload_pane_by_id(active_id, cx);
     }
 
     pub(super) fn reload_pane_by_id(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {

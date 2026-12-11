@@ -311,7 +311,7 @@ impl Workspace {
             Ok(msg) => {
                 // The folders it touched are not known here: every size is counted again.
                 self.folder_size_cache.clear();
-                self.refresh_visible_panes(cx);
+                self.refresh_all_panes(cx);
                 self.show_toast(msg, ToastKind::Info, cx);
             }
             Err(err) => self.show_toast(err, ToastKind::Error, cx),
@@ -322,7 +322,7 @@ impl Workspace {
         match self.undo_history.redo() {
             Ok(msg) => {
                 self.folder_size_cache.clear();
-                self.refresh_visible_panes(cx);
+                self.refresh_all_panes(cx);
                 self.show_toast(msg, ToastKind::Info, cx);
             }
             Err(err) => self.show_toast(err, ToastKind::Error, cx),

@@ -276,10 +276,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Starts folder sizes in the shown pane, or stops the running ones.
+    /// Starts folder sizes in the shown pane (other tabs when shown), or stops the running ones.
     pub(super) fn apply_calculate_folder_sizes(&mut self, cx: &mut Context<Self>) {
         if self.settings.calculate_folder_sizes {
-            self.refresh_visible_panes(cx);
+            self.refresh_all_panes(cx);
         } else {
             self.cancel_folder_size_jobs();
         }
