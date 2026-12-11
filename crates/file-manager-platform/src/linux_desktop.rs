@@ -1,6 +1,7 @@
 //! Linux Freedesktop desktop integration: icon themes and thumbnails ([`icons`]), Open With
 //! ([`open_with`], [`mime`]), shared GTK3/GTK4 bookmarks, key files and `file://` URIs.
 
+mod icon_theme;
 mod icons;
 mod mime;
 mod open_with;
