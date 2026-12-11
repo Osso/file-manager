@@ -259,7 +259,6 @@ impl Workspace {
         // window closing later must not write it back.
         if restore_turned_off {
             forget_all_window_sessions(cx);
-            AppSession::clear();
         }
         if sizes_changed {
             self.apply_calculate_folder_sizes(cx);

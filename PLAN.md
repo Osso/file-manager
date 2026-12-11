@@ -95,7 +95,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A folder that changes all the time refreshes at most once a second, plus once when it stops (user-approved 2026-12-10)
 - [x] A failed Unmount/Eject moves the tabs it moved to Home back to their folders (user-approved 2026-12-10)
 - [x] A tab whose folder is deleted outside the app goes to the nearest parent that exists (user-approved 2026-12-10)
-- [ ] Only the instance that owns the single-instance socket saves session.json (user-approved 2026-12-10)
+- [x] Only the instance that owns the single-instance socket restores and saves session.json (user-approved 2026-12-10)
 - [ ] `confirm = true` on a [[scripts]] entry asks before running: script name and item count, Enter runs, Escape cancels (user-approved 2026-12-10)
 - [ ] `quick_access_order` uses lowercase names like the other lists (user-approved 2026-12-10)
 - [x] Subfolder changes are not watched; sizes update on F5 (user decision 2026-12-10)

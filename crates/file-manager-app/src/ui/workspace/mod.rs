@@ -34,7 +34,9 @@ mod volumes;
 
 pub(crate) use context_actions::new_tab_target;
 use session::forget_all_window_sessions;
-pub(crate) use session::{begin_window_restore, end_window_restore, forget_window_session};
+pub(crate) use session::{
+    begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
+};
 pub use transfers::is_valid_internal_drop_target;
 
 #[path = "../columns.rs"]

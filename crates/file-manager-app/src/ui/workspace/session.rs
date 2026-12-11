@@ -116,7 +116,6 @@ impl Workspace {
             // from a config that still says to. The windows' entries go too, so a window
             // closed meanwhile does not write them back.
             forget_all_window_sessions(cx);
-            AppSession::clear();
         }
         cx.notify();
     }
@@ -129,13 +128,16 @@ pub(crate) struct OpenWindowSessions {
     /// Saved windows still opening at startup. Until they are all open the file is not
     /// written: it holds them, and a write without them would lose them if the app were killed.
     restoring: usize,
+    /// Another process owns `session.json` (this one runs `--standalone`, or could not use the
+    /// single-instance socket): this one never writes it, which would replace that one's windows.
+    secondary: bool,
 }
 
 impl Global for OpenWindowSessions {}
 
 fn write_open_window_sessions(cx: &App) -> Result<(), String> {
     let open = cx.global::<OpenWindowSessions>();
-    if open.restoring > 0 {
+    if open.restoring > 0 || open.secondary {
         return Ok(());
     }
     let session = AppSession {
@@ -149,9 +151,18 @@ fn write_open_window_sessions(cx: &App) -> Result<(), String> {
     session.save()
 }
 
-/// Drops every window's entry: with restore off, nothing may write the session.
+/// Drops every window's entry and the saved session: with restore off, nothing may write it.
 pub(super) fn forget_all_window_sessions(cx: &mut App) {
-    cx.default_global::<OpenWindowSessions>().windows.clear();
+    let open = cx.default_global::<OpenWindowSessions>();
+    open.windows.clear();
+    if !open.secondary {
+        AppSession::clear();
+    }
+}
+
+/// This process does not own `session.json`: it neither restores nor writes it.
+pub(crate) fn mark_secondary_process(cx: &mut App) {
+    cx.default_global::<OpenWindowSessions>().secondary = true;
 }
 
 /// Startup is about to open `count` saved windows.

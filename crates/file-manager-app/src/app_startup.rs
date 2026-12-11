@@ -6,7 +6,7 @@ use crate::ui::workspace::{
     FocusTransfers, GoBack, GoForward, GoUp, NewTab, NextTab, OpenBulkRename, OpenCommandPalette,
     OpenFavorites, OpenGlobalSearch, OpenSettings, OpenWithSelected, PasteItems, PrevTab, Quit,
     RedoActionCmd, RefreshPane, RenameSelected, SelectAllItems, SelectTabNumber, ToggleHiddenFiles,
-    ToggleSearchScope, ToggleSidebar, UndoActionCmd,
+    ToggleSearchScope, ToggleSidebar, UndoActionCmd, mark_secondary_process,
 };
 use crate::{
     app_assets::FileManagerAssets,
@@ -55,13 +55,17 @@ pub(crate) fn run() {
     }
 
     let (app_ev_tx, mut app_ev_rx) = unbounded::<AppEvent>();
-    let ControlFlow::Continue(_single_instance_guard) =
+    let ControlFlow::Continue(single_instance_guard) =
         serve_single_instance(standalone, &launch_intent, force_new_window, &app_ev_tx)
     else {
         return;
     };
+    // Only the process serving the socket owns session.json; another one (--standalone, or a
+    // path the socket cannot carry) would replace its windows with its own.
+    let owns_session = single_instance_guard.is_some();
 
-    let restore_windows = initial_settings.restore_tabs_on_startup && !effective_new_window;
+    let restore_windows =
+        owns_session && initial_settings.restore_tabs_on_startup && !effective_new_window;
     let system_is_dark = system_prefers_dark_mode();
 
     gpui_kit::application()
@@ -81,6 +85,9 @@ pub(crate) fn run() {
             install_command_bus(&app_ev_tx, cx);
 
             register_workspace_key_bindings(cx);
+            if !owns_session {
+                mark_secondary_process(cx);
+            }
 
             open_startup_windows(
                 initial_config,
