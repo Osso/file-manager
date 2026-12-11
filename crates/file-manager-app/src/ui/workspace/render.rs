@@ -15,53 +15,17 @@ impl Render for Workspace {
         self.sync_columns(cx);
         let p = self.palette();
         let body = render_body(self, cx);
-
-        let quicklook_entry = self.quicklook_entry();
-        let quicklook_payload = self.preview_payload.clone();
-        let has_transfers = !self.transfers.is_empty();
-
-        let mut key_context = gpui_kit::KeyContext::default();
-        key_context.add("FileManagerWorkspace");
-        if self.quicklook_open && !self.is_modal_blocking() {
-            key_context.add("QuickLook");
-        }
         v_flex()
             .id("file-manager-workspace")
-            .key_context(key_context)
+            .key_context(self.key_context())
             .track_focus(&self.focus_handle)
             .size_full()
             .relative()
             .bg(p.window_bg())
             .text_color(solid(p.text_primary))
-            .when_some(
-                self.settings
-                    .font_family
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty()),
-                |el, font| el.font_family(SharedString::from(font.to_string())),
-            )
+            .when_some(self.custom_font(), |el, font| el.font_family(font))
             .overflow_hidden()
-            .on_key_down(cx.listener(Self::handle_key_down))
-            .on_drag_move::<DraggedEntries>(cx.listener(Self::handle_entries_drag_move))
-            .on_drag_move::<DraggedArchiveEntries>(cx.listener(|this, _, _, _| {
-                this.pending_collapse_selection = None;
-            }))
-            .on_mouse_move(cx.listener(Self::handle_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    this.mouse_navigate(NavigationDirection::Back, window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                    this.mouse_navigate(NavigationDirection::Forward, window, cx);
-                }),
-            )
+            .map(|el| bind_pointer_handlers(el, cx))
             .map(|el| bind_workspace_actions(el, cx))
             // Top 40px frameless header
             .child(render_header(self, window, cx))
@@ -76,48 +40,111 @@ impl Render for Workspace {
                     .overflow_hidden()
                     .child(body),
             )
-            // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
-            .when_some(self.file_picker.as_ref(), |el, picker| {
-                el.child(render_file_picker_bar(picker, p, cx))
-            })
-            // Bottom-right floating transfer queue drawer
-            .when(has_transfers, |el| {
-                el.child(render_transfer_drawer(self, cx))
-            })
-            // Floating context menu overlay
-            .when_some(self.context_menu.clone(), |el, menu| {
-                el.child(render_context_menu(self, &menu, window, cx))
-            })
-            // QuickLook Spacebar modal overlay
-            .when_some(quicklook_entry, |el, entry| {
-                el.child(render_quicklook_modal(self, &entry, &quicklook_payload, cx))
-            })
-            // Global Search overlay (Ctrl+K)
-            .when_some(self.global_search.as_ref(), |el, gs| {
-                el.child(render_global_search_modal(self, gs, cx))
-            })
-            // Bulk Rename overlay (Ctrl+Shift+R)
-            .when_some(self.bulk_rename.as_ref(), |el, br| {
-                el.child(render_bulk_rename_modal(self, br, cx))
-            })
-            // Command Palette overlay (Ctrl+Shift+P)
-            .when_some(self.command_palette.as_ref(), |el, cp| {
-                el.child(render_command_palette_modal(self, cp, cx))
-            })
-            // Active modal overlay (Settings / Prompts / Confirmations)
-            .when_some(self.active_modal.clone(), |el, modal| {
-                el.child(render_active_modal(self, &modal, cx))
-            })
-            // Highest-priority Conflict Resolution modal
-            .when_some(self.conflict_queue.front(), |el, prompt| {
-                el.child(render_conflict_modal(self, prompt, cx))
-            })
-            // Bottom-right toast, above every overlay so errors raised inside a modal are seen
-            // (lifted above the transfer drawer when it is visible)
-            .when_some(self.toast.clone(), |el, toast| {
-                el.child(render_toast(toast, has_transfers, p, cx))
-            })
+            .map(|el| add_overlays(el, self, window, cx))
     }
+}
+
+impl Workspace {
+    /// `FileManagerWorkspace`, plus `QuickLook` while Quick Look is open with no modal over it.
+    fn key_context(&self) -> gpui_kit::KeyContext {
+        let mut key_context = gpui_kit::KeyContext::default();
+        key_context.add("FileManagerWorkspace");
+        if self.quicklook_open && !self.is_modal_blocking() {
+            key_context.add("QuickLook");
+        }
+        key_context
+    }
+
+    /// The font family set in the settings, when not blank.
+    fn custom_font(&self) -> Option<SharedString> {
+        let font = self.settings.font_family.as_deref().map(str::trim)?;
+        (!font.is_empty()).then(|| SharedString::from(font.to_string()))
+    }
+}
+
+/// Keys, drags, mouse moves and releases, and the mouse Back / Forward buttons.
+fn bind_pointer_handlers(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    el.on_key_down(cx.listener(Workspace::handle_key_down))
+        .on_drag_move::<DraggedEntries>(cx.listener(Workspace::handle_entries_drag_move))
+        .on_drag_move::<DraggedArchiveEntries>(cx.listener(|this, _, _, _| {
+            this.pending_collapse_selection = None;
+        }))
+        .on_mouse_move(cx.listener(Workspace::handle_mouse_move))
+        .on_mouse_up(MouseButton::Left, cx.listener(Workspace::handle_mouse_up))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(Workspace::handle_mouse_up))
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Back),
+            cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                this.mouse_navigate(NavigationDirection::Back, window, cx);
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Navigate(NavigationDirection::Forward),
+            cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                this.mouse_navigate(NavigationDirection::Forward, window, cx);
+            }),
+        )
+}
+
+/// Everything drawn over the pane, bottom to top: the picker bar, the transfer drawer, the
+/// context menu, Quick Look, the search, rename and palette overlays, modals, a name clash,
+/// and the toast.
+fn add_overlays(
+    el: Stateful<Div>,
+    ws: &Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    let p = ws.palette();
+    let has_transfers = !ws.transfers.is_empty();
+    // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
+    el.when_some(ws.file_picker.as_ref(), |el, picker| {
+        el.child(render_file_picker_bar(picker, p, cx))
+    })
+    // Bottom-right floating transfer queue drawer
+    .when(has_transfers, |el| el.child(render_transfer_drawer(ws, cx)))
+    // Floating context menu overlay
+    .when_some(ws.context_menu.clone(), |el, menu| {
+        el.child(render_context_menu(ws, &menu, window, cx))
+    })
+    // QuickLook Spacebar modal overlay
+    .when_some(ws.quicklook_entry(), |el, entry| {
+        el.child(render_quicklook_modal(ws, &entry, &ws.preview_payload, cx))
+    })
+    .map(|el| add_modal_overlays(el, ws, cx))
+    // Bottom-right toast, above every overlay so errors raised inside a modal are seen
+    // (lifted above the transfer drawer when it is visible)
+    .when_some(ws.toast.clone(), |el, toast| {
+        el.child(render_toast(toast, has_transfers, p, cx))
+    })
+}
+
+/// Global search, bulk rename, the palette, the active modal and a name clash, in that order.
+fn add_modal_overlays(
+    el: Stateful<Div>,
+    ws: &Workspace,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
+    // Global Search overlay (Ctrl+K)
+    el.when_some(ws.global_search.as_ref(), |el, gs| {
+        el.child(render_global_search_modal(ws, gs, cx))
+    })
+    // Bulk Rename overlay (Ctrl+Shift+R)
+    .when_some(ws.bulk_rename.as_ref(), |el, br| {
+        el.child(render_bulk_rename_modal(ws, br, cx))
+    })
+    // Command Palette overlay (Ctrl+Shift+P)
+    .when_some(ws.command_palette.as_ref(), |el, cp| {
+        el.child(render_command_palette_modal(ws, cp, cx))
+    })
+    // Active modal overlay (Settings / Prompts / Confirmations)
+    .when_some(ws.active_modal.clone(), |el, modal| {
+        el.child(render_active_modal(ws, &modal, cx))
+    })
+    // Highest-priority Conflict Resolution modal
+    .when_some(ws.conflict_queue.front(), |el, prompt| {
+        el.child(render_conflict_modal(ws, prompt, cx))
+    })
 }
 
 impl Workspace {
@@ -212,7 +239,24 @@ fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> State
     .on_action(cx.listener(|this, _: &FocusTransfers, _, cx| {
         this.toggle_transfer_cursor(cx);
     }))
-    .on_action(overlay_toggle::<OpenGlobalSearch>(
+    .map(|el| bind_overlay_toggles(el, cx))
+    .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+        // Like overlay_toggle: replacing an open dialog would lose what was typed in it.
+        if !this.blocks_overlay_toggle() {
+            this.open_settings_modal(cx);
+        }
+    }))
+    .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
+        this.cancel_or_dismiss(window, cx);
+    }))
+    .on_action(cx.listener(|this, _: &Quit, window, cx| {
+        this.request_app_quit(Some(window), cx);
+    }))
+}
+
+/// The shortcuts that open or close global search, the palette and bulk rename.
+fn bind_overlay_toggles(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    el.on_action(overlay_toggle::<OpenGlobalSearch>(
         cx,
         |this| this.global_search.is_some(),
         Workspace::open_global_search,
@@ -230,23 +274,20 @@ fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> State
         Workspace::open_bulk_rename_for_pane,
         Workspace::close_bulk_rename,
     ))
-    .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-        // Like overlay_toggle: replacing an open dialog would lose what was typed in it.
-        if !this.blocks_overlay_toggle() {
-            this.open_settings_modal(cx);
-        }
-    }))
-    .on_action(cx.listener(|this, _: &CancelOrDismiss, window, cx| {
-        this.cancel_or_dismiss(window, cx);
-    }))
-    .on_action(cx.listener(|this, _: &Quit, window, cx| {
-        this.request_app_quit(Some(window), cx);
-    }))
 }
 
 /// Actions on the listed items and the view: sidebar and hidden files, select all, the
 /// clipboard, undo, new folder, rename, Open With and delete.
 fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    let el = bind_view_and_clipboard_actions(el, cx);
+    bind_item_edit_actions(el, cx)
+}
+
+/// The sidebar and hidden-files toggles, select all, the clipboard, undo and redo.
+fn bind_view_and_clipboard_actions(
+    el: Stateful<Div>,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
     el.on_action(unblocked::<ToggleSidebar>(cx, |this, _, cx| {
         this.toggle_sidebar(cx)
     }))
@@ -271,7 +312,11 @@ fn bind_item_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful
     .on_action(on_items::<RedoActionCmd>(cx, |this, _, cx| {
         this.redo_last_action(cx)
     }))
-    .on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
+}
+
+/// New folder, rename, Open With and delete.
+fn bind_item_edit_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stateful<Div> {
+    el.on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
         this.prompt_new_folder_in_active_folder(window, cx)
     }))
     // While a Columns folder loads, the selection still points into the folder before.
@@ -513,17 +558,19 @@ impl Workspace {
         } else if self.quicklook_open {
             self.close_quicklook(cx);
             self.focus_handle.focus(window, cx);
-        } else if self
-            .toast
-            .as_ref()
-            .is_some_and(|toast| toast.kind == ToastKind::Error)
-        {
+        } else if self.shows_error_toast() {
             self.toast = None;
             cx.notify();
         } else {
             return false;
         }
         true
+    }
+
+    fn shows_error_toast(&self) -> bool {
+        self.toast
+            .as_ref()
+            .is_some_and(|toast| toast.kind == ToastKind::Error)
     }
 
     /// With nothing over the pane: stops a disk scan, clears a filter, ends an address edit,
@@ -566,29 +613,7 @@ fn render_file_picker_bar(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let confirm_label: &'static str = if picker.options.save {
-        "Save"
-    } else if picker.options.directory {
-        "Select Folder"
-    } else {
-        "Open"
-    };
-    let title_hint: SharedString = picker
-        .options
-        .title
-        .clone()
-        .unwrap_or_else(|| {
-            if picker.options.save {
-                "Save File".to_string()
-            } else if picker.options.directory {
-                "Choose Folder".to_string()
-            } else if picker.options.multiple {
-                "Choose Files".to_string()
-            } else {
-                "Choose File".to_string()
-            }
-        })
-        .into();
+    let (title_hint, confirm_label) = picker_labels(&picker.options);
     h_flex()
         .id("file-picker-bar")
         .w_full()
@@ -608,40 +633,69 @@ fn render_file_picker_bar(
                 .child(title_hint),
         )
         .when_some(picker.save_input.as_ref(), |bar, inp| {
-            bar.child(
-                div()
-                    .flex_1()
-                    .max_w(px(420.))
-                    .h(px(30.))
-                    .px_2()
-                    .rounded(cx.theme().radius_lg)
-                    .bg(solid(p.bg_base))
-                    .border_1()
-                    .border_color(solid(p.border))
-                    .child(Input::new(inp).with_size(Size::Small).appearance(false)),
-            )
+            bar.child(render_save_name_field(inp, p, cx))
         })
+        .child(render_picker_buttons(confirm_label, cx))
+}
+
+/// The bar's title (the portal's, else one for the picker kind) and the confirm button label.
+fn picker_labels(options: &FilePickerOptions) -> (SharedString, &'static str) {
+    let (default_title, confirm_label) = if options.save {
+        ("Save File", "Save")
+    } else if options.directory {
+        ("Choose Folder", "Select Folder")
+    } else if options.multiple {
+        ("Choose Files", "Open")
+    } else {
+        ("Choose File", "Open")
+    };
+    let title = options
+        .title
+        .clone()
+        .unwrap_or_else(|| default_title.to_string());
+    (title.into(), confirm_label)
+}
+
+fn render_save_name_field(
+    inp: &Entity<InputState>,
+    p: Palette,
+    cx: &Context<Workspace>,
+) -> impl IntoElement {
+    div()
+        .flex_1()
+        .max_w(px(420.))
+        .h(px(30.))
+        .px_2()
+        .rounded(cx.theme().radius_lg)
+        .bg(solid(p.bg_base))
+        .border_1()
+        .border_color(solid(p.border))
+        .child(Input::new(inp).with_size(Size::Small).appearance(false))
+}
+
+fn render_picker_buttons(
+    confirm_label: &'static str,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    h_flex()
+        .gap_2()
+        .items_center()
         .child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(
-                    Button::new("picker-cancel")
-                        .with_size(Size::Small)
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, _, _| {
-                            this.cancel_file_picker();
-                        })),
-                )
-                .child(
-                    Button::new("picker-confirm")
-                        .with_size(Size::Small)
-                        .primary()
-                        .label(confirm_label)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.confirm_file_picker(cx);
-                        })),
-                ),
+            Button::new("picker-cancel")
+                .with_size(Size::Small)
+                .label("Cancel")
+                .on_click(cx.listener(|this, _, _, _| {
+                    this.cancel_file_picker();
+                })),
+        )
+        .child(
+            Button::new("picker-confirm")
+                .with_size(Size::Small)
+                .primary()
+                .label(confirm_label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirm_file_picker(cx);
+                })),
         )
 }
 
@@ -677,13 +731,7 @@ fn render_toast(
             this.toast = None;
             cx.notify();
         }))
-        .child(
-            div()
-                .w(px(6.))
-                .h(px(6.))
-                .rounded(px(999.))
-                .bg(solid(dot_hex)),
-        )
+        .child(toast_dot(dot_hex))
         .child(
             div()
                 .min_w_0()
@@ -691,4 +739,9 @@ fn render_toast(
                 .text_color(solid(p.text_primary))
                 .child(toast.message),
         )
+}
+
+/// The small round mark in the toast's kind colour.
+fn toast_dot(hex: u32) -> impl IntoElement {
+    div().w(px(6.)).h(px(6.)).rounded(px(999.)).bg(solid(hex))
 }
