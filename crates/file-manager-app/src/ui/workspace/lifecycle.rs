@@ -321,48 +321,59 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
 
 /// Lists the drives, then lists them again on every mount change until the window closes.
 fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWatcher>) {
-    let send_volumes = || {
-        let volumes = list_volumes();
-        let locked_luks = list_locked_luks_volumes();
-        tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed(
-            volumes,
-            locked_luks,
-        )))
-        .is_ok()
-    };
-    if !send_volumes() {
+    if !send_volumes(tx) {
         return;
     }
-    let stopped = |err: String| {
-        let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
-            result: Err(format!("Drives mounted later will not show: {err}")),
-            refresh: false,
-        });
-    };
     let (watcher, mut points) = match watcher.and_then(|w| Ok((w, mount_points()?))) {
         Ok(opened) => opened,
-        Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
+        Err(err) => return report_mount_watch_stopped(tx, format!("/proc/self/mounts: {err}")),
     };
     // The timeout only notices a closed window.
     while !tx.is_closed() {
         match watcher.wait(Duration::from_secs(2)) {
-            Ok(true) if !send_volumes() => return,
-            Ok(true) => {
-                let now = match mount_points() {
-                    Ok(now) => now,
-                    Err(err) => return stopped(format!("/proc/self/mounts: {err}")),
-                };
-                let changed = points.symmetric_difference(&now).cloned().collect();
-                points = now;
-                if tx
-                    .unbounded_send(BgEvent::Drive(DriveEvent::MountsChanged(changed)))
-                    .is_err()
-                {
-                    return;
-                }
-            }
+            Ok(true) => match relist_after_mount_change(tx, &mut points) {
+                Ok(()) => {}
+                Err(Some(err)) => return report_mount_watch_stopped(tx, err),
+                Err(None) => return,
+            },
             Ok(false) => {}
-            Err(err) => return stopped(err.to_string()),
+            Err(err) => return report_mount_watch_stopped(tx, err.to_string()),
         }
     }
+}
+
+/// Sends the drives and the locked LUKS volumes; `false` when the window is gone.
+fn send_volumes(tx: &UnboundedSender<BgEvent>) -> bool {
+    let volumes = list_volumes();
+    let locked_luks = list_locked_luks_volumes();
+    tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed(
+        volumes,
+        locked_luks,
+    )))
+    .is_ok()
+}
+
+/// Tells the window that drives mounted from now on will not show, and why.
+fn report_mount_watch_stopped(tx: &UnboundedSender<BgEvent>, err: String) {
+    let _ = tx.unbounded_send(BgEvent::ShellOpFinished {
+        result: Err(format!("Drives mounted later will not show: {err}")),
+        refresh: false,
+    });
+}
+
+/// After a mount change: lists the drives again and sends the mount points that came or went
+/// since `points`, which it updates. `Err(None)` when the window is gone, `Err(Some(reason))`
+/// when the mounts can no longer be read.
+fn relist_after_mount_change(
+    tx: &UnboundedSender<BgEvent>,
+    points: &mut HashSet<PathBuf>,
+) -> Result<(), Option<String>> {
+    if !send_volumes(tx) {
+        return Err(None);
+    }
+    let now = mount_points().map_err(|err| Some(format!("/proc/self/mounts: {err}")))?;
+    let changed = points.symmetric_difference(&now).cloned().collect();
+    *points = now;
+    tx.unbounded_send(BgEvent::Drive(DriveEvent::MountsChanged(changed)))
+        .map_err(|_| None)
 }
