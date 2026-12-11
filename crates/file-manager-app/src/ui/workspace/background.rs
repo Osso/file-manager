@@ -73,10 +73,17 @@ impl Workspace {
     /// A list that could not be read keeps the one before, and says why.
     fn apply_volumes_listed(
         &mut self,
+        started: u64,
         volumes: Result<Vec<VolumeInfo>, String>,
         locked_luks: Result<Vec<LockedLuksVolume>, String>,
         cx: &mut Context<Self>,
     ) {
+        // Listings run on several threads (the mount watcher, the end of a transfer): one begun
+        // before the last applied would bring back a drive unmounted since.
+        if started <= self.volumes_listed {
+            return;
+        }
+        self.volumes_listed = started;
         for err in [volumes.as_ref().err(), locked_luks.as_ref().err()]
             .into_iter()
             .flatten()

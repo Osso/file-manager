@@ -53,9 +53,11 @@ impl Workspace {
                 result,
             } => self.apply_unmount_result(&mount_point, moved, result, window, cx),
             DriveEvent::MountsChanged(points) => self.reload_panes_on_mounts(&points, cx),
-            DriveEvent::VolumesListed(volumes, locked_luks) => {
-                self.apply_volumes_listed(volumes, locked_luks, cx)
-            }
+            DriveEvent::VolumesListed {
+                started,
+                volumes,
+                locked_luks,
+            } => self.apply_volumes_listed(started, volumes, locked_luks, cx),
             DriveEvent::LuksUnlockFinished { tab_id, result } => {
                 self.apply_luks_unlock_result(tab_id, result, window, cx)
             }

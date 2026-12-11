@@ -51,7 +51,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -509,6 +509,8 @@ pub struct Workspace {
     listing_cancels: HashMap<Uuid, Arc<AtomicBool>>,
     /// Panes with a listing on its way: true when their folder changed since it began.
     listings_in_flight: HashMap<Uuid, bool>,
+    /// The number of the drive listing shown (see `send_volumes`).
+    volumes_listed: u64,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
     /// `preview_stamp` of the previewed item when its preview was loaded.

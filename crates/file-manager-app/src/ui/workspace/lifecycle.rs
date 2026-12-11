@@ -84,6 +84,7 @@ impl Workspace {
             folder_size_cancels: HashMap::new(),
             listing_cancels: HashMap::new(),
             listings_in_flight: HashMap::new(),
+            volumes_listed: 0,
             quicklook_open: false,
             preview_location: None,
             preview_stamp: (0, None),
@@ -428,14 +429,18 @@ fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWa
     }
 }
 
-/// Sends the drives and the locked LUKS volumes; `false` when the window is gone.
+/// Sends the drives and the locked LUKS volumes; `false` when the window is gone. Each listing
+/// is numbered before it reads the mount table, so a window keeps the newest one.
 pub(super) fn send_volumes(tx: &UnboundedSender<BgEvent>) -> bool {
+    static LISTINGS_STARTED: AtomicU64 = AtomicU64::new(0);
+    let started = LISTINGS_STARTED.fetch_add(1, Ordering::Relaxed) + 1;
     let volumes = list_volumes();
     let locked_luks = list_locked_luks_volumes();
-    tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed(
+    tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed {
+        started,
         volumes,
         locked_luks,
-    )))
+    }))
     .is_ok()
 }
 
