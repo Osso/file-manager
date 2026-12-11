@@ -69,6 +69,7 @@ impl Workspace {
         );
         model.pane.group_by = self.settings.default_group_by;
         model.pane.pending_select_names = pending_select.into_iter().collect();
+        model.pane.entry_filter = self.active_filter_matcher();
         let tab_id = model.id;
         let ui = self.create_pane_ui(tab_id, &location, window, cx);
         self.tabs.push(TabUiState { model, ui });

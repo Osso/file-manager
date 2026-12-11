@@ -299,6 +299,9 @@ impl<'a> FilterMatcher<'a> {
         if self.globs.iter().any(|pattern| pattern.matches(name)) {
             return true;
         }
+        if self.mimes.is_empty() {
+            return false;
+        }
         let file_type = self.db.type_of_name(name);
         self.mimes
             .iter()

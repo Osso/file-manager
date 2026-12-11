@@ -12,21 +12,26 @@ picker ignores filters entirely.
   Test: `parse_filters`, `malformed_filter_text_is_a_cli_error`.
 - [x] The active filter is the current one when it equals (name and rules) a listed filter;
   given but unlisted it is appended and active; with none given the first listed is active.
-  No filters at all: behaviour unchanged. Test: `resolve_filters`, `parses_picker_filters_and_the_current_one`.
+  No filters at all: behaviour unchanged. A folder picker resolves no filters, so it names
+  none and `Ctrl+T` opens a tab. Test: `resolve_filters`,
+  `parses_picker_filters_and_the_current_one`, `a_folder_picker_resolves_no_filters`.
 - [x] A file matches when any rule matches. `mime:` rules use the type shared-mime-info gives
   the name (alias-resolved, transitive subclasses, `type/*`, and the implicit parents:
   `text/*` is under `text/plain`, everything but `inode/*` under `application/octet-stream`).
   Test: `a_filter_matches_by_exact_alias_subclass_and_implicit_types` (fixture MIME db in a
   temp XDG data dir).
 - [x] The filter applies where the listing is built, so selection, cursor, type-ahead, item
-  counts and the quick filter all respect it. Test: `a_picker_listing_hides_non_matching_files_but_keeps_folders`.
+  counts and the quick filter all respect it, in every tab (a tab opened in the picker gets
+  the active filter). Test: `a_picker_listing_hides_non_matching_files_but_keeps_folders`;
+  the new tab by a headless smoke probe.
 - [x] The picker footer names the active filter and hints `Ctrl+T` when there are 2+ filters.
   `Ctrl+T` / `Ctrl+Shift+T` step the filter (wrapping), keeping the cursor on its item when it
   is still listed; with fewer than 2 filters the keys keep their usual behaviour. Tested by
   unit tests (`switching_filter_keeps_the_cursor_on_a_still_visible_item`) and a headless
   smoke probe (`scripts/smoke.sh` with a wrapper adding the flags).
-- [ ] The portal backend passes `TERMFILECHOOSER_FILTERS` / `TERMFILECHOOSER_CURRENT_FILTER`
-  (being changed in parallel); the bridge script forwards them when non-empty.
+- [x] The portal backend passes `TERMFILECHOOSER_FILTERS` / `TERMFILECHOOSER_CURRENT_FILTER`
+  (xdg-desktop-portal-termfilechooser 5031652, OpenFile and SaveFile); the bridge script
+  forwards each when non-empty.
 
 ## How it works
 

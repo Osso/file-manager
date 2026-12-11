@@ -30,7 +30,7 @@ Save dialogs start in the name field with the suggested name selected, so typing
 
 ## Route every application's Open / Save dialog to file-manager
 
-This uses the `xdg-desktop-portal-termfilechooser` backend (`/syncthing/Sync/Projects/system/xdg-desktop-portal-termfilechooser`). With `terminal = ""` it runs the chooser directly and exports the request as `TERMFILECHOOSER_*` variables. `file-manager-portal-filechooser` maps these variables to the picker flags: `MODE` → `--file-picker` / `--save-picker`, `MULTIPLE` → `--multiple`, `DIRECTORY` → `--directory`, `TITLE` → `--title`, `CURRENT_NAME` → `--initial-name`, and `FILTERS` / `CURRENT_FILTER` → `--filters` / `--current-filter` (only when `FILTERS` is non-empty).
+This uses the `xdg-desktop-portal-termfilechooser` backend (`/syncthing/Sync/Projects/system/xdg-desktop-portal-termfilechooser`). With `terminal = ""` it runs the chooser directly and exports the request as `TERMFILECHOOSER_*` variables. `file-manager-portal-filechooser` maps these variables to the picker flags: `MODE` → `--file-picker` / `--save-picker`, `MULTIPLE` → `--multiple`, `DIRECTORY` → `--directory`, `TITLE` → `--title`, `CURRENT_NAME` → `--initial-name`, and `FILTERS` / `CURRENT_FILTER` → `--filters` / `--current-filter` (each only when non-empty).
 
 1. Install file-manager and the bridge with `./deploy.sh`. It installs `~/.local/bin/file-manager-portal-filechooser`.
 2. Set `~/.config/xdg-desktop-portal-termfilechooser/config.toml`:

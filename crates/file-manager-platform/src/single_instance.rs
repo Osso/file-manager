@@ -168,8 +168,12 @@ fn parse_filter_value(value: &OsString, flag: &str) -> Result<Vec<PickerFilter>,
 }
 
 /// `options` with its filters resolved: the current filter (when given) appended to the list
-/// unless it is already listed, and returned as the active index.
+/// unless it is already listed, and returned as the active index. A folder picker has none:
+/// it ignores filters.
 pub fn resolve_picker_filters(options: &FilePickerOptions) -> (Vec<PickerFilter>, Option<usize>) {
+    if options.directory {
+        return (Vec::new(), None);
+    }
     resolve_filters(options.filters.clone(), options.current_filter.clone())
 }
 

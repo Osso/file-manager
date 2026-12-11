@@ -132,8 +132,8 @@ impl Workspace {
         std::process::exit(1);
     }
 
-    /// The listing's view of the active filter: installs it on every tab's pane (a folder
-    /// picker ignores filters), so only matching files are listed. The cursor stays on its
+    /// The listing's view of the active filter: installs it on every tab's pane, so only
+    /// matching files are listed. The cursor stays on its
     /// item when that item is still listed.
     pub(super) fn apply_picker_filter(&mut self, cx: &mut Context<Self>) {
         let grid_cols = self.grid_view_columns();
@@ -160,12 +160,10 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The active filter as a pane test, or `None` when there is none or folders are chosen.
-    fn active_filter_matcher(&self) -> Option<PickerEntryFilter> {
+    /// The active filter as a pane test, or `None` when there is none (a folder picker has
+    /// none). A tab opened in the picker gets it too.
+    pub(super) fn active_filter_matcher(&self) -> Option<PickerEntryFilter> {
         let picker = self.file_picker.as_ref()?;
-        if picker.options.directory {
-            return None;
-        }
         let filter = picker
             .active_filter
             .and_then(|index| picker.filters.get(index))?;
@@ -268,7 +266,7 @@ pub(super) fn render_file_picker_bar(
 
 /// The active filter's name, and "Ctrl+T: next filter" when there is another to switch to.
 fn picker_filter_hints(picker: &FilePickerState, p: Palette) -> Vec<Div> {
-    let can_cycle = picker.filters.len() >= 2 && !picker.options.directory;
+    let can_cycle = picker.filters.len() >= 2;
     let label = picker_filter_label(picker).map(|label| {
         div()
             .truncate()

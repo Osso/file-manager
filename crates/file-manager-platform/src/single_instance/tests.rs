@@ -153,6 +153,27 @@ fn parses_picker_filters_and_the_current_one() {
     assert_eq!(active, Some(1));
 }
 
+/// A folder picker ignores the filters it is given: none resolve, so none is active, none
+/// is named in the bar, and Ctrl+T keeps opening a tab.
+#[test]
+fn a_folder_picker_resolves_no_filters() {
+    let texts = PickerFilter {
+        name: "Texts".to_string(),
+        rules: vec![file_manager_core::FilterRule::Glob("*.txt".to_string())],
+    };
+    let pics = PickerFilter {
+        name: "Pics".to_string(),
+        rules: vec![file_manager_core::FilterRule::Mime("image/*".to_string())],
+    };
+    let opts = FilePickerOptions {
+        directory: true,
+        filters: vec![texts.clone(), pics],
+        current_filter: Some(texts),
+        ..FilePickerOptions::default()
+    };
+    assert_eq!(resolve_picker_filters(&opts), (Vec::new(), None));
+}
+
 /// A current filter that is not listed is appended by the resolution and made active.
 #[test]
 fn an_unlisted_current_filter_is_appended_and_active() {
