@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bitflags::bitflags;
@@ -326,11 +326,7 @@ impl DiskTree {
             if cid == self.root {
                 break;
             }
-            segments.push(
-                self.raw_names
-                    .get(&cid)
-                    .map_or_else(|| OsStr::new(&*node.name), OsString::as_os_str),
-            );
+            segments.push(self.disk_name(cid));
             cursor = node.parent;
         }
         segments.reverse();
@@ -349,6 +345,32 @@ impl DiskTree {
             }
             Some(path)
         }
+    }
+
+    /// The listed node at `path`, found by name from the root; in an All Drives scan, from the
+    /// drive with the longest mount path above it.
+    pub fn find_path(&self, path: &Path) -> Option<NodeId> {
+        let (mut id, rest) = if self.is_virtual_multi_root {
+            self.children(self.root)
+                .filter_map(|drive| Some((drive, path.strip_prefix(self.full_path(drive)?).ok()?)))
+                .min_by_key(|(_, rest)| rest.components().count())?
+        } else {
+            (self.root, path.strip_prefix(&self.root_path).ok()?)
+        };
+        for part in rest.components() {
+            id = self
+                .children(id)
+                .find(|&child| self.disk_name(child) == part.as_os_str())?;
+        }
+        Some(id)
+    }
+
+    /// The name of node `id` on disk (`raw_names` for one that is not UTF-8).
+    fn disk_name(&self, id: NodeId) -> &OsStr {
+        self.raw_names.get(&id).map_or_else(
+            || OsStr::new(&*self.nodes[id as usize].name),
+            OsString::as_os_str,
+        )
     }
 
     /// Computes percentage of parent's logical size (`0.0..=100.0`).

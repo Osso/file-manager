@@ -30,6 +30,29 @@ fn rolls_up_sizes_counts_and_soft_deletes() {
     assert_eq!(exts[0].ext, ".so");
 }
 
+/// A delete that finished after a rescan was matched by node number, which the new tree gives to
+/// other items, so it was not taken out of the new tree.
+#[test]
+fn an_item_is_found_by_its_path_in_a_folder_scan_and_an_all_drives_scan() {
+    let mut tree = DiskTree::new_root("data", PathBuf::from("/data"), false);
+    let sub = tree.add_node(tree.root, "sub", 0, 0, 0, NodeFlags::DIR);
+    let file = tree.add_node(sub, "a.bin", 7, 4_096, 0, NodeFlags::empty());
+    tree.add_node(tree.root, "a.bin", 9, 4_096, 0, NodeFlags::empty());
+    assert_eq!(tree.find_path(Path::new("/data/sub/a.bin")), Some(file));
+    assert_eq!(tree.find_path(Path::new("/data")), Some(tree.root));
+    assert_eq!(tree.find_path(Path::new("/data/sub/b.bin")), None);
+    assert_eq!(tree.find_path(Path::new("/other/sub/a.bin")), None);
+    assert!(tree.remove_subtree_soft(file));
+    assert_eq!(tree.find_path(Path::new("/data/sub/a.bin")), None);
+
+    let mut drives = DiskTree::new_root("All Drives", PathBuf::new(), true);
+    let root_drive = drives.add_node(drives.root, "/", 0, 0, 0, NodeFlags::DIR);
+    drives.add_node(root_drive, "home", 0, 0, 0, NodeFlags::DIR);
+    let home_drive = drives.add_node(drives.root, "/home", 0, 0, 0, NodeFlags::DIR);
+    let notes = drives.add_node(home_drive, "notes.txt", 3, 4_096, 0, NodeFlags::empty());
+    assert_eq!(drives.find_path(Path::new("/home/notes.txt")), Some(notes));
+}
+
 #[test]
 fn a_deep_chain_has_its_full_path_and_soft_delete_reaches_the_root() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);

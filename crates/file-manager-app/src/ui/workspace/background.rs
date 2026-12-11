@@ -139,20 +139,11 @@ impl Workspace {
                 Err(err) => self.show_toast(err, ToastKind::Error, cx),
             },
             BgEvent::DiskTrashFinished {
-                tree_version,
-                node_id,
                 path,
                 name,
                 permanent,
                 result,
-            } => self.apply_disk_trash_result(
-                tree_version,
-                node_id,
-                (path, name),
-                permanent,
-                result,
-                cx,
-            ),
+            } => self.apply_disk_trash_result((path, name), permanent, result, cx),
         }
     }
 

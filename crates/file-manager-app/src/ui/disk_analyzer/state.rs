@@ -1,5 +1,7 @@
 //! Live disk analyzer state and derived view data.
 
+use std::path::Path;
+
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -16,7 +18,6 @@ impl DiskAnalyzerTab {
 
 #[derive(Debug, Clone)]
 pub struct DiskTrashConfirm {
-    pub node_id: NodeId,
     pub path: PathBuf,
     pub name: String,
     pub is_dir: bool,
@@ -26,7 +27,7 @@ pub struct DiskTrashConfirm {
 
 /// Returns `true` only when `path` is a file or folder inside a volume: not `/` and not a mount
 /// point (an "All Drives" row is a whole drive), so a delete never takes a volume.
-pub fn is_deletable_disk_path(path: &std::path::Path) -> bool {
+pub fn is_deletable_disk_path(path: &Path) -> bool {
     path.parent().is_some() && file_manager_platform::is_mount_root(path).is_ok_and(|root| !root)
 }
 
@@ -126,12 +127,13 @@ impl DiskAnalyzerState {
         }
     }
 
-    /// Drops the node `node_id`, deleted or trashed, from the tree scanned as `tree_version`; a
-    /// selection or treemap root on it moves to the root. A scan finished since then numbers its
-    /// nodes anew, so `node_id` may be another item there: that tree stays as it is.
-    pub fn forget_removed_node(&mut self, tree_version: u64, node_id: NodeId) {
-        if tree_version == self.tree_version
-            && let Some(ref mut tree_arc) = self.tree
+    /// Drops the item at `path`, deleted or trashed, from the tree on screen, which may be a
+    /// newer scan than the one it was deleted from; a selection or treemap root on it moves to
+    /// the root.
+    pub fn forget_removed_node(&mut self, path: &Path) {
+        if let Some(ref mut tree_arc) = self.tree
+            && let Some(node_id) = tree_arc.find_path(path)
+            && node_id != tree_arc.root
         {
             let tree_mut = Arc::make_mut(tree_arc);
             tree_mut.remove_subtree_soft(node_id);
@@ -145,6 +147,14 @@ impl DiskAnalyzerState {
         }
         self.treemap_hovered = None;
         self.list_hovered = None;
+    }
+
+    /// Closes the delete prompt, unless its delete is running: the bar then shows it until the
+    /// result arrives.
+    pub fn dismiss_trash_prompt(&mut self) {
+        if !self.trashing {
+            self.confirm_trash = None;
+        }
     }
 
     pub fn rebuild_views(&mut self, show_hidden: bool) {

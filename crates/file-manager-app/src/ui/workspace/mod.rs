@@ -342,9 +342,6 @@ enum BgEvent {
         res: Result<Option<PathBuf>, String>,
     },
     DiskTrashFinished {
-        /// `DiskAnalyzerState::tree_version` when the delete was confirmed.
-        tree_version: u64,
-        node_id: NodeId,
         path: PathBuf,
         name: String,
         permanent: bool,

@@ -62,7 +62,7 @@ impl Workspace {
         self.disk_analyzer.scanning = true;
         self.disk_analyzer.progress = None;
         self.disk_analyzer.error = None;
-        self.disk_analyzer.confirm_trash = None;
+        self.disk_analyzer.dismiss_trash_prompt();
 
         let volumes = self.volumes.clone();
         let tx = self.bg_tx.clone();
@@ -375,10 +375,14 @@ impl Workspace {
         self.prompt_delete_disk_node(id, true, cx);
     }
 
+    /// Asks to confirm deleting `id`; nothing while a delete runs, whose bar stays on screen.
     fn prompt_delete_disk_node(&mut self, id: NodeId, permanent: bool, cx: &mut Context<Self>) {
         let Some(tree) = &self.disk_analyzer.tree else {
             return;
         };
+        if self.disk_analyzer.trashing {
+            return;
+        }
         if id == tree.root {
             return;
         }
@@ -393,7 +397,6 @@ impl Workspace {
             return;
         }
         self.disk_analyzer.confirm_trash = Some(DiskTrashConfirm {
-            node_id: id,
             path,
             name: node.name.to_string(),
             is_dir: node.is_dir(),
@@ -415,10 +418,8 @@ impl Workspace {
     }
 
     pub fn cancel_trash_disk_node(&mut self, cx: &mut Context<Self>) {
-        if !self.disk_analyzer.trashing {
-            self.disk_analyzer.confirm_trash = None;
-            cx.notify();
-        }
+        self.disk_analyzer.dismiss_trash_prompt();
+        cx.notify();
     }
 
     pub fn confirm_trash_disk_node(&mut self, cx: &mut Context<Self>) {
@@ -442,9 +443,7 @@ impl Workspace {
     /// as `DiskTrashFinished`.
     fn spawn_disk_delete(&self, confirm: DiskTrashConfirm) {
         let tx = self.bg_tx.clone();
-        let tree_version = self.disk_analyzer.tree_version;
         let DiskTrashConfirm {
-            node_id,
             path,
             name,
             permanent,
@@ -462,8 +461,6 @@ impl Workspace {
             .await
             .unwrap_or_else(|e| Err(format!("Delete worker panicked: {e}")));
             let _ = tx.unbounded_send(BgEvent::DiskTrashFinished {
-                tree_version,
-                node_id,
                 path,
                 name,
                 permanent,
@@ -504,7 +501,7 @@ impl Workspace {
                 self.disk_analyzer.treemap_root = Some(root_id);
                 self.disk_analyzer.treemap_hovered = None;
                 self.disk_analyzer.list_hovered = None;
-                self.disk_analyzer.confirm_trash = None;
+                self.disk_analyzer.dismiss_trash_prompt();
                 self.rebuild_disk_views();
                 cx.notify();
             }
@@ -532,8 +529,6 @@ impl Workspace {
 
     pub(super) fn apply_disk_trash_result(
         &mut self,
-        tree_version: u64,
-        node_id: NodeId,
         (path, name): (PathBuf, String),
         permanent: bool,
         result: Result<(), String>,
@@ -543,8 +538,7 @@ impl Workspace {
         self.disk_analyzer.confirm_trash = None;
         match result {
             Ok(()) => {
-                self.disk_analyzer
-                    .forget_removed_node(tree_version, node_id);
+                self.disk_analyzer.forget_removed_node(&path);
                 self.rebuild_disk_views();
                 if let Some(parent) = path.parent() {
                     self.refresh_panes_showing(parent, cx);
