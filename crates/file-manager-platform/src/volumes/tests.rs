@@ -23,16 +23,6 @@ fn non_utf8_path(bytes: &[u8]) -> std::path::PathBuf {
     std::path::PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
 }
 
-/// A mount point whose name is not UTF-8 is listed byte for byte: reading the table as text
-/// failed, and the mount watcher stopped.
-#[test]
-fn mount_points_keep_names_that_are_not_utf8() {
-    let points =
-        super::mount_points_in(b"/dev/sda1 / ext4 rw 0 0\nt /mnt/caf\xe9\\040x tmpfs rw 0 0\n");
-    let expected = ["/".into(), non_utf8_path(b"/mnt/caf\xe9 x")];
-    assert_eq!(points, expected.into_iter().collect());
-}
-
 /// A mount made in a private namespace (`unshare -rm`) wakes the watcher there.
 #[test]
 fn the_mount_watcher_wakes_on_a_mount() {

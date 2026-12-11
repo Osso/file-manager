@@ -23,26 +23,41 @@ pub fn resolve_folder_sizes(
     folders: &[PathBuf],
     cancel: &AtomicBool,
 ) -> Vec<(PathBuf, FolderSize)> {
+    let mounts = read_mount_points();
     folders
         .par_iter()
         .filter_map(|dir| {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            Some((dir.clone(), compute_folder_size_blocking(dir, cancel)?))
+            Some((dir.clone(), compute_with_mounts(dir, cancel, &mounts)?))
         })
         .collect()
 }
 
-/// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions
-/// and the kernel trees (`/proc`, `/sys`, `/dev`, `/run`). `None` when `root` itself cannot be
-/// read or is such a tree (no size is known, so none is shown).
+/// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions,
+/// the kernel trees (`/proc`, `/sys`, `/dev`, `/run`) and mount points other than `root`
+/// itself, as `du -x` does. `None` when `root` itself cannot be read or is such a tree (no
+/// size is known, so none is shown).
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
+    compute_with_mounts(root, cancel, &read_mount_points())
+}
+
+/// `compute_folder_size_blocking` against an already-read mount set.
+fn compute_with_mounts(
+    root: &Path,
+    cancel: &AtomicBool,
+    mounts: &HashSet<PathBuf>,
+) -> Option<FolderSize> {
     if is_linux_virtual_pseudo_dir(root) {
         return None;
     }
     std::fs::read_dir(root).ok()?;
-    let mut tally = SizeTally::default();
+    let mut tally = SizeTally {
+        mounts: mounts.clone(),
+        root: root.to_path_buf(),
+        ..SizeTally::default()
+    };
     if let Ok(meta) = std::fs::metadata(root) {
         tally.first_visit(&meta);
     }
@@ -51,6 +66,18 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
         bytes: tally.bytes,
         partial: tally.partial,
     })
+}
+
+/// The mount points in `/proc/self/mounts`, read once per size computation; an unreadable
+/// table is reported and sizes then walk mounts as before.
+fn read_mount_points() -> HashSet<PathBuf> {
+    match file_manager_core::mount_table::mount_points() {
+        Ok(mounts) => mounts,
+        Err(err) => {
+            eprintln!("file-manager: cannot read /proc/self/mounts for folder sizes: {err}");
+            HashSet::new()
+        }
+    }
 }
 
 /// The running total of a folder size walk.
@@ -64,9 +91,19 @@ struct SizeTally {
     /// `(device, inode)` of each folder walked: a bind mount shows a folder again under
     /// another path (or inside itself), and it counts once, as with `du`.
     seen_dirs: HashSet<(u64, u64)>,
+    /// Mount points not walked into, as `du -x` leaves other drives out.
+    mounts: HashSet<PathBuf>,
+    /// The folder being sized: its own mount point is walked.
+    root: PathBuf,
 }
 
 impl SizeTally {
+    /// Whether `path` is a mount point other than the folder being sized. A mounted drive
+    /// inside the folder is simply not part of it, so it does not make the size partial.
+    fn is_other_mount(&self, path: &Path) -> bool {
+        path != self.root && self.mounts.contains(path)
+    }
+
     /// Whether the folder `meta` describes is walked for the first time (see `seen_dirs`).
     fn first_visit(&mut self, meta: &std::fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt as _;
@@ -129,8 +166,10 @@ impl SizeTally {
             }
         };
         if meta.is_dir() {
-            return (!is_linux_virtual_pseudo_dir(&path) && self.first_visit(&meta))
-                .then_some(path);
+            return (!is_linux_virtual_pseudo_dir(&path)
+                && !self.is_other_mount(&path)
+                && self.first_visit(&meta))
+            .then_some(path);
         }
         if meta.nlink() < 2 || self.linked_files.insert((meta.dev(), meta.ino())) {
             self.bytes = self.bytes.saturating_add(meta.len());
@@ -267,5 +306,93 @@ mod tests {
             assert!(!walked.iter().any(|p| p == tree), "{tree} was walked");
         }
         assert!(walked.iter().any(|p| p == "/usr"), "{walked:?}");
+    }
+
+    /// Builds `root` with `own.bin` (300 B), `mounted/inner.bin` (900 B) and
+    /// `sibling/inner.bin` (200 B); returns the root.
+    fn mount_test_tree(tag: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("file_manager_fsize_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("mounted")).unwrap();
+        std::fs::create_dir_all(root.join("sibling")).unwrap();
+        std::fs::write(root.join("own.bin"), vec![0u8; 300]).unwrap();
+        std::fs::write(root.join("mounted/inner.bin"), vec![0u8; 900]).unwrap();
+        std::fs::write(root.join("sibling/inner.bin"), vec![0u8; 200]).unwrap();
+        root
+    }
+
+    /// A subfolder listed as a mount point is not counted (and not partial); its sibling is.
+    #[test]
+    fn a_subfolder_on_the_mount_list_is_not_counted_but_its_sibling_is() {
+        let root = mount_test_tree("mountstop");
+        let mounts: HashSet<PathBuf> = [root.join("mounted")].into_iter().collect();
+        let size = compute_with_mounts(&root, &AtomicBool::new(false), &mounts);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            size,
+            Some(FolderSize {
+                bytes: 500,
+                partial: false
+            })
+        );
+    }
+
+    /// Sizing the mount point's own folder still sizes it.
+    #[test]
+    fn sizing_a_mount_point_itself_still_counts_it() {
+        let root = mount_test_tree("mountroot");
+        let mounts: HashSet<PathBuf> = [root.join("mounted")].into_iter().collect();
+        let size = compute_with_mounts(&root.join("mounted"), &AtomicBool::new(false), &mounts);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            size,
+            Some(FolderSize {
+                bytes: 900,
+                partial: false
+            })
+        );
+    }
+
+    /// In a private namespace (`unshare -rm`), with a tmpfs mounted inside a temp folder,
+    /// its bytes are excluded.
+    #[test]
+    fn a_real_mount_inside_the_folder_is_not_counted() {
+        if std::env::var_os("FM_FSIZE_MOUNT_CHILD").is_some() {
+            let root = mount_test_tree("realmount");
+            let mounted = std::process::Command::new("mount")
+                .args(["-t", "tmpfs", "none"])
+                .arg(root.join("mounted"))
+                .status()
+                .unwrap();
+            std::fs::write(root.join("mounted/inner.bin"), vec![0u8; 900]).unwrap();
+            let size = compute_folder_size_blocking(&root, &AtomicBool::new(false));
+            let unmounted = std::process::Command::new("umount")
+                .arg(root.join("mounted"))
+                .status()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&root);
+            assert!(mounted.success() && unmounted.success());
+            assert_eq!(
+                size,
+                Some(FolderSize {
+                    bytes: 500,
+                    partial: false
+                })
+            );
+            return;
+        }
+        let status = std::process::Command::new("unshare")
+            .args(["-rm"])
+            .env("FM_FSIZE_MOUNT_CHILD", "1")
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "folder_size::tests::a_real_mount_inside_the_folder_is_not_counted",
+                "--nocapture",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success(), "unshare child: {status}");
     }
 }
