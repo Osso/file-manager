@@ -165,11 +165,13 @@ impl Workspace {
             .retain(|k, _| !k.starts_with(dir) && !dir.starts_with(k));
     }
 
-    /// Reloads the pane of `tab_id` when the folder its watcher follows has changed.
+    /// Reloads the pane of `tab_id` when the folder its watcher follows has changed. A folder
+    /// deleted outside the app leaves the pane in its nearest parent folder that exists.
     pub(super) fn reload_changed_directory(
         &mut self,
         tab_id: Uuid,
         directory: PathBuf,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.invalidate_folder_sizes_under(&directory);
@@ -184,7 +186,14 @@ impl Workspace {
         if watched_dir(location).as_ref() != Some(&directory) {
             return;
         }
-        if *location == Location::Trash {
+        if let Location::Local(path) = location
+            && let Some(parent) = nearest_folder_left(path)
+        {
+            let parent = Location::local(parent);
+            let go_up = |pane: &mut PaneModel| pane.navigate_to(parent.clone()).then_some(parent);
+            self.step_pane(tab_id, go_up, window, cx);
+            self.save_session(Some(window), cx);
+        } else if *location == Location::Trash {
             self.refresh_trash_items(cx);
         } else {
             self.reload_pane_by_id(tab_id, cx);
@@ -252,9 +261,32 @@ fn watched_dir(location: &Location) -> Option<PathBuf> {
     }
 }
 
+/// The nearest parent folder of `path` that exists, when `path` itself no longer does.
+fn nearest_folder_left(path: &Path) -> Option<PathBuf> {
+    if !matches!(path.try_exists(), Ok(false)) {
+        return None;
+    }
+    path.ancestors()
+        .skip(1)
+        .find(|p| p.is_dir())
+        .map(Path::to_path_buf)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_folder_leaves_its_nearest_parent_that_exists() {
+        let root = std::env::temp_dir().join(format!("fm_folder_left_{}", std::process::id()));
+        let shown = root.join("build/out/debug");
+        std::fs::create_dir_all(&shown).unwrap();
+        assert_eq!(nearest_folder_left(&shown), None);
+
+        std::fs::remove_dir_all(root.join("build/out")).unwrap();
+        assert_eq!(nearest_folder_left(&shown), Some(root.join("build")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn a_search_tab_note_says_what_the_results_leave_out() {

@@ -29,7 +29,7 @@ impl Workspace {
                 result,
             } => self.apply_directory_loaded(tab_id, generation, sort, result, window, cx),
             BgEvent::DirectoryChanged { tab_id, directory } => {
-                self.reload_changed_directory(tab_id, directory, cx)
+                self.reload_changed_directory(tab_id, directory, window, cx)
             }
             BgEvent::StartupFastDataReady {
                 known_folders,
