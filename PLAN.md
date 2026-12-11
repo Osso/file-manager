@@ -2,6 +2,18 @@
 
 Continuous improvement goal: fix bugs, readability, refactors; behaviour changes need user approval.
 
+## Readability reduction (audit 2026-12-10: 305 findings on master 4193175)
+
+Tool: `readability-audit --json --exclude target,vendor,node_modules,generated,third_party,dist,build .`
+Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NESTING 1. Each slice is a behaviour-neutral refactor with A/B or dump proof.
+
+- [ ] Slice 1 (2026-12-11): NESTING `local_breadcrumbs` (core/location.rs); LENGTH `ui/modals/appearance.rs` (7) and `ui/bulk_rename.rs` (6)
+- [ ] Slice 2: LENGTH `ui/pane.rs`, `ui/sidebar.rs`, `ui/workspace/render.rs` (6 each)
+- [ ] Slice 3: LENGTH `ui/global_search.rs`, `ui/transfers.rs`, `ui/views/details.rs` (5 each)
+- [ ] Slice 4+: remaining LENGTH (~83 in ~60 files), about 15 per slice, largest files first
+- [ ] COMPLEXITY dispatch matches `execute_action` (44), `execute_palette_command` (39), `handle_bg_event` (38): split by area (disk, navigation, transfers…)
+- Kept: `language_label`, `icon_names_for_extension` (data tables); STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables
+
 ## Approved changes (user decisions, 2026-12-09)
 
 - [x] Copy Path copies plain paths, one per line (d486c3e)
