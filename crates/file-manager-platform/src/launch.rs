@@ -410,8 +410,12 @@ pub fn create_symlink(target: &Path, link_path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed creating symlink: {e}"))
 }
 
-/// Creates a filesystem hard link at `link_path` pointing to the file `target`.
+/// Creates a filesystem hard link at `link_path` pointing to the file `target`. A symlink
+/// `target` is followed: the link is to the file it points at (`link(2)` would link the
+/// symlink itself, a copy of its relative text that may point nowhere from the new place).
 pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
+    let target = std::fs::canonicalize(target)
+        .map_err(|e| format!("Cannot create a hardlink to \"{}\": {e}", target.display()))?;
     if target.is_dir() {
         return Err("Hardlinks can only be created for files, not folders.".to_string());
     }
@@ -421,7 +425,7 @@ pub fn create_hardlink(target: &Path, link_path: &Path) -> Result<(), String> {
             link_path.display()
         ));
     }
-    std::fs::hard_link(target, link_path).map_err(|e| format!("Failed creating hardlink: {e}"))
+    std::fs::hard_link(&target, link_path).map_err(|e| format!("Failed creating hardlink: {e}"))
 }
 
 /// Moves files and folders to the Trash one at a time, so one that cannot go does not stop the
