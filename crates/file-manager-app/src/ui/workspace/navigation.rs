@@ -74,6 +74,7 @@ impl Workspace {
         let ui = self.create_pane_ui(tab_id, &location, window, cx);
         self.tabs.push(TabUiState { model, ui });
         self.active_tab_index = self.tabs.len() - 1;
+        self.focus_after_tab_change(window, cx);
         self.reload_pane_by_id(tab_id, cx);
         self.rebind_watcher(tab_id, cx);
         self.save_session(Some(window), cx);
@@ -139,6 +140,7 @@ impl Workspace {
         if index < self.tabs.len() {
             self.active_tab_index = index;
             self.context_menu = None;
+            self.focus_after_tab_change(window, cx);
             self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window), cx);
@@ -162,10 +164,20 @@ impl Workspace {
             self.active_tab_index =
                 active_index_after_close(self.active_tab_index, index, self.tabs.len());
             self.context_menu = None;
+            self.focus_after_tab_change(window, cx);
             self.ensure_active_tab_loaded(cx);
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window), cx);
             cx.notify();
+        }
+    }
+
+    /// Gives keys back to the workspace when another tab becomes active: the address or filter
+    /// field of the tab left behind is no longer drawn, so keys left on it would reach no
+    /// binding. An open overlay (dialog, palette, prompt) keeps its focus.
+    fn focus_after_tab_change(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.overlay_open() {
+            self.focus_handle.focus(window, cx);
         }
     }
 
