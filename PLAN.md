@@ -104,6 +104,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 ## Deferred (low value)
 
+- [ ] A TAR with two names that differ only in non-UTF-8 bytes previews the first for both rows (archive hunt #4); extraction is right
+- [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
+- [ ] A Columns preview folder unreadable when selected gets no watcher until the selection changes (watch hunt #6)
+- [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
 - [ ] A failed thumbnail lookup is cached until the file changes, so a thumbnail another program makes later is not picked up (preview hunt #5); this app only reads the freedesktop cache
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
