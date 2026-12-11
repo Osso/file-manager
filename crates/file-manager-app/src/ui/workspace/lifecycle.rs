@@ -427,7 +427,7 @@ fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWa
 }
 
 /// Sends the drives and the locked LUKS volumes; `false` when the window is gone.
-fn send_volumes(tx: &UnboundedSender<BgEvent>) -> bool {
+pub(super) fn send_volumes(tx: &UnboundedSender<BgEvent>) -> bool {
     let volumes = list_volumes();
     let locked_luks = list_locked_luks_volumes();
     tx.unbounded_send(BgEvent::Drive(DriveEvent::VolumesListed(

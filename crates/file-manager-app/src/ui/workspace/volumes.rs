@@ -1,8 +1,16 @@
 //! Unmounting and ejecting drives.
 
+use super::lifecycle::send_volumes;
 use super::*;
 
 impl Workspace {
+    /// Measures the drives again off the UI thread, so their usage bars follow a transfer
+    /// that just ended (user-approved 2026-12-11).
+    pub(super) fn relist_drives(&self) {
+        let tx = self.bg_tx.clone();
+        tokio_runtime().spawn_blocking(move || send_volumes(&tx));
+    }
+
     /// Unmounts the drive at `mount_point` (with `eject`, also powers it off). Panes showing a
     /// folder or archive on it go Home first, so they do not keep the drive busy; when the drive
     /// is still mounted after a failure, they go back.

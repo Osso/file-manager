@@ -614,6 +614,7 @@ impl Workspace {
         for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
             self.refresh_panes_showing(dir, cx);
         }
+        self.relist_drives();
         self.toast_transfer_outcome(status, left_out, cx);
         if auto_dismiss {
             self.dismiss_transfer_later(job_id, window, cx);

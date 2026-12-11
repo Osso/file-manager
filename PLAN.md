@@ -117,7 +117,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Finished paste/drop selects the new items in the target folder when shown and the selection was not moved since (user-approved 2026-12-11, paste hunt #7)
 - [x] Icon themes: follow index.theme directories and draw SVG icons (user-approved 2026-12-11, thumbnail hunt #7)
 - [x] Folder sizes stop at mount points (by the mount list, so btrfs subvolumes still count), like du -x (user-approved 2026-12-11)
-- [ ] Drive usage bars / free space refresh after transfers end (user-approved 2026-12-11)
+- [x] Drive usage bars / free space refresh after transfers end (user-approved 2026-12-11)
 - [x] Trash keys match the file list: PageUp/PageDown, Ctrl+Shift+↑/↓ extend, Ctrl+Home/End move only the cursor (user-approved 2026-12-11)
 - [ ] A conflict prompt raised while typing in the address bar keeps the typed address; it is back when the prompt is answered (user-approved 2026-12-11)
 - [ ] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11)
@@ -255,7 +255,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] No mid-extraction cancel (create hunt #1; Cancel added 2026-12-11, no size limit)
 - [x] Folder sizes cross into mounted drives (properties hunt #1)
 - [x] Copy Path copies lossy text for non-UTF-8 names (properties hunt #5)
-- [ ] Drive free space is measured only at startup and on mount changes (properties hunt #4)
+- [x] Drive free space is measured only at startup and on mount changes (properties hunt #4)
 
 ## Blocked
 
