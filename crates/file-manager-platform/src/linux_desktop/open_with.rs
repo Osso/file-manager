@@ -369,14 +369,18 @@ fn installed_apps(app_dirs: Vec<PathBuf>) -> Vec<(usize, DesktopAppEntry)> {
             let Some(id) = desktop_file_id(&entry_path) else {
                 continue;
             };
-            if !seen_ids.insert(id.clone()) {
+            if seen_ids.contains(&id) {
                 continue;
             }
-            if let Ok(content) = std::fs::read_to_string(&entry_path)
-                && let Some(app) = parse_desktop_entry(&id, &entry_path, &content)
-            {
+            // Only a desktop file read hides the same id further on; a folder of that name
+            // (or a file that cannot be read) does not.
+            let Ok(content) = std::fs::read_to_string(&entry_path) else {
+                continue;
+            };
+            if let Some(app) = parse_desktop_entry(&id, &entry_path, &content) {
                 apps.push((level, app));
             }
+            seen_ids.insert(id);
         }
     }
     apps
@@ -630,6 +634,8 @@ MimeType=text/plain;text/x-rust;application/json;
             format!("{app}Hidden=true\n"),
         )
         .unwrap();
+        // A folder with an app's name is no desktop file: it hides nothing.
+        std::fs::create_dir_all(user.join("fm-shown.desktop")).unwrap();
 
         let ids: Vec<String> = installed_apps(vec![user.clone(), system.clone()])
             .into_iter()
