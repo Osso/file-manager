@@ -6,6 +6,15 @@ impl Workspace {
     /// Triggers an asynchronous preview load while QuickLook is open
     /// (supporting both local filesystem items and virtual archive entries).
     pub(super) fn sync_preview_for_selection(&mut self, cx: &mut Context<Self>) {
+        // Quick Look shows the selected item and opens only on one: with nothing selected (a
+        // folder left, the item deleted) it closes, instead of taking the keys unseen.
+        if self
+            .active_tab()
+            .and_then(|t| t.model.pane.primary_selected_entry())
+            .is_none()
+        {
+            self.close_quicklook(cx);
+        }
         self.sync_video_playback_for_quicklook(cx);
 
         if !self.quicklook_open {
