@@ -55,11 +55,10 @@ impl DiskTree {
         let mut stack: Vec<(NodeId, u16)> = vec![(self.root, 0)];
 
         while let Some((id, depth)) = stack.pop() {
-            let Some(node) = self.shown_node(id, show_hidden) else {
+            if self.shown_node(id, show_hidden).is_none() {
                 continue;
-            };
-            let has_children =
-                node.is_dir() && self.shown_children(id, show_hidden).next().is_some();
+            }
+            let has_children = self.has_shown_children(id, show_hidden);
             let is_expanded = has_children && expanded.contains(&id);
 
             rows.push(VisibleRow {

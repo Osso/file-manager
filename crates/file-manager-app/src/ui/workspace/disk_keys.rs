@@ -86,21 +86,27 @@ impl Workspace {
         }
     }
 
-    /// Double-click / Enter: a folder with children expands (or collapses) and becomes the
-    /// treemap root; anything else is shown in a file pane.
+    /// Double-click / Enter: a folder with children becomes the treemap root, and expands (or
+    /// collapses) unless the list is filtered (flat); anything else is shown in a file pane.
     pub fn activate_disk_node(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
-        let expandable = self.disk_analyzer.active_tab == DiskAnalyzerTab::Tree
-            && self
-                .disk_analyzer
-                .visible_rows
-                .iter()
-                .any(|row| row.id == id && row.has_children);
-        if expandable {
-            self.toggle_disk_node_expand(id, cx);
-            self.set_disk_treemap_root(id, cx);
-        } else {
+        let da = &self.disk_analyzer;
+        let show_hidden = self.settings.show_hidden_files;
+        let has_children = da
+            .tree
+            .as_ref()
+            .is_some_and(|tree| tree.has_shown_children(id, show_hidden));
+        if da.active_tab != DiskAnalyzerTab::Tree || !has_children {
             self.show_disk_node_in_pane(id, window, cx);
+            return;
         }
+        if da
+            .visible_rows
+            .iter()
+            .any(|row| row.id == id && row.has_children)
+        {
+            self.toggle_disk_node_expand(id, cx);
+        }
+        self.set_disk_treemap_root(id, cx);
     }
 
     /// The node ids of the active list (tree rows or Top Files) in display order.

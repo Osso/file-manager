@@ -289,6 +289,12 @@ impl DiskTree {
         shown.then_some(node)
     }
 
+    /// Whether `id` is a folder with a listed child (see [`Self::shown_node`]).
+    pub fn has_shown_children(&self, id: NodeId, show_hidden: bool) -> bool {
+        self.get(id).is_some_and(FileNode::is_dir)
+            && self.shown_children(id, show_hidden).next().is_some()
+    }
+
     /// Direct children of `parent_id` that are listed (see [`Self::shown_node`]).
     fn shown_children(&self, parent_id: NodeId, show_hidden: bool) -> impl Iterator<Item = NodeId> {
         self.children(parent_id)
