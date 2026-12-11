@@ -153,6 +153,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
+- [ ] Command palette and global search: Tab is not kept inside the overlay, and Home/End/PageUp/PageDown move the text caret, not the list (palette hunt #6; where Tab lands not checked)
 - [x] QuickLook: Shift+↑/↓ scroll a zoomed PDF page or a text, code or Markdown preview by a line, Shift+PageUp/PageDown by a screen (user choice 2026-12-10); ↑/↓ still change the file
 
 
@@ -204,7 +205,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Open With ignores `TryExec`, localized `Name[xx]`, DBusActivatable-only entries and `applications/` subfolders (open-with hunt #6/#7)
 - [ ] The tab strip never scrolls the active tab into view when tabs overflow (tabs hunt #3)
 - [ ] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5)
-- [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred)
+- [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
 - [ ] A file with no or pre-1970 mtime groups under "Earlier"; date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #7/#8)
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)
 - [ ] Picker killed by SIGTERM/SIGHUP exits 143/129, which the portal script reports as a failure, not a cancel (picker hunt #3; inferred, backend source not on disk)
@@ -227,10 +228,20 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A conflict prompt that queues behind another resets the first one's "apply to all" tick (paste hunt #5; fails safe; needs two prompting transfers to prove)
 - [ ] Copying into a bind-mount alias of the source folder passes the "into itself" guard (paste hunt #2; inferred)
 - [ ] Drag-over stats the target and every source on each frame on the UI thread (paste hunt #6)
+- [ ] The watch follows the folder's inode: after an ancestor is renamed, the pane keeps the old path until the next change, then jumps to the nearest existing parent instead of following (watch hunt 2026-12-11 #4); a repointed symlinked folder is not noticed
+- [ ] A write through mmap sends no inotify modify event, so the listing keeps the old date until F5 (watch hunt #5)
+- [ ] A folder unreadable when opened is never watched, so a later chmod is not noticed (watch hunt #6; the no-toast part is deliberate, 36cd368)
+- [ ] Preview: the wait for a shell-worker thumbnail has no bound (`loaders.rs` `rx.recv()`), so a preview queued behind many grid thumbnails or a hung mount stays on Loading (preview-fav hunt #4; inferred)
+- [ ] Preview: the refresh stamp is (mtime seconds, size): a same-size rewrite in the same second, or a change inside a previewed folder, does not reload it (preview-fav hunt #5)
+- [ ] PDF preview: pdfinfo/pdftoppm run with no timeout or kill; a PDF that hangs them leaves the process running (preview-fav hunt #6; inferred)
+- [ ] TAR / TAR.GZ entry previews read the archive from its start for each entry; fast Up/Down queues full reads that cannot be cancelled (preview-fav hunt #7)
+- [ ] Palette: Quick Look, Pause/Resume/Cancel All and Clear Finished with nothing to act on close the palette with no message (palette hunt #7)
+- [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
+- [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
 
 ## Waiting for user decisions (asked 2026-12-11)
 
-- [ ] Copy/Move with Overwrite destroys the replaced file, and Ctrl+Z then trashes the copy (transfer hunt #1): trash the replaced file so undo can restore it, refuse, or keep
+- [x] Copy/Move with Overwrite destroys the replaced file, and Ctrl+Z then trashes the copy (transfer hunt #1). Done 2026-12-11 (branch overwrite-undo): the replaced file is trashed first and Ctrl+Z restores it
 - [x] A cold `--new-window` (no instance running) opens one window and its first save drops the other saved windows from session.json (nav hunt #1, traced): restore them plus the new one, or never save (done 2026-12-11: restore them plus the new one)
 - [ ] A session keeps 32 tabs per window: tabs past 32 are dropped at the next start and the active one can change (nav hunt #2, run)
 - [x] Restored tabs start ungrouped: neither the tab's Group By nor `default_group_by` applies (nav hunt #3)
@@ -250,9 +261,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Trash: Delete / row Delete / Empty Trash have no confirmation, and the next row is selected after a delete (trash hunt #1)
 - [x] Trash rows ignore mouse clicks (trash hunt #7)
 - [x] Open With hides NoDisplay=true apps that handle the type (open-with hunt #5)
-- [ ] Open With / editor / terminal launches that exit non-zero report nothing but stderr (open-with hunt #2; same decision as scripts #2)
-- [ ] Closing the only tab navigates it Home (tabs hunt #2)
-- [ ] Group by Date ignores the sort direction (sort hunt #4)
+- [x] Open With / editor / terminal launches that exit non-zero report nothing but stderr (open-with hunt #2). Done 2026-12-11 (branch launch-errors): a toast with the exit code and the last stderr line
+- [x] Closing the only tab navigates it Home (tabs hunt #2). Done 2026-12-11: closing the last tab closes the window
+- [x] Group by Date ignores the sort direction (sort hunt #4). Done (branch date-group-order)
 - [x] Closing the Disk Analyzer tab does not cancel its scan (tabs hunt #4)
 - [x] Folder picker returns the auto-selected first subfolder (Columns) or the folder left by Up/Back, not the folder shown (picker hunt #1/#2)
 - [x] A new item hidden by the view is created silently (create hunt #7)
