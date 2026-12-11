@@ -196,6 +196,12 @@ impl Workspace {
         }
     }
 
+    /// The cached recursive size of `path`, when one was resolved; the Properties dialog
+    /// shows it, or nothing when no size was ever counted.
+    pub(crate) fn cached_folder_size(&self, path: &Path) -> Option<FolderSize> {
+        self.folder_size_cache.get(path).copied()
+    }
+
     pub(super) fn invalidate_folder_sizes_under(&mut self, dir: &Path) {
         self.folder_size_cache
             .retain(|k, _| !k.starts_with(dir) && !dir.starts_with(k));

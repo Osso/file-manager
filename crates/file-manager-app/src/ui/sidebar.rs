@@ -600,9 +600,11 @@ fn render_pinned_row(
     let active = *current_loc == target;
     let name: SharedString = target.tab_title().into();
     let path_unpin = path.clone();
+    let path_menu = path.clone();
 
     sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, p, cx)
         .map(|row| place_row(row, path, p, cx))
+        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::PinnedFolder(path_menu), cx))
         .map(|row| {
             reorder_drag(
                 row,
@@ -667,8 +669,10 @@ fn render_gtk_bookmark_row(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let active = *current_loc == Location::local(&path);
+    let path_menu = path.clone();
     sidebar_nav_row(ws, ("sb-gtk-bm", gi), path.clone(), active, p, cx)
         .map(|row| place_row(row, &path, p, cx))
+        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::BookmarkFolder(path_menu), cx))
         .child(sidebar_row_icon(
             ws,
             LucideIcon::Folder,

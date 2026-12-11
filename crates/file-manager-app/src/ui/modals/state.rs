@@ -74,6 +74,10 @@ pub enum ActiveModal {
         cursor: usize,
         scroll: ScrollHandle,
     },
+    /// Read-only facts about one folder: its path, type, size, times and permissions.
+    Properties {
+        path: PathBuf,
+    },
     /// Quitting (the whole application, or this window) while `running` transfers go.
     ConfirmQuitTransfers {
         running: usize,

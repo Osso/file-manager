@@ -11,6 +11,8 @@ pub enum ContextMenuTarget {
         directory: PathBuf,
     },
     KnownFolder(KnownFolder),
+    PinnedFolder(PathBuf),
+    BookmarkFolder(PathBuf),
     Volume(VolumeInfo),
     SidebarSection(SidebarSection),
     SidebarBackground,
@@ -98,6 +100,8 @@ impl MenuRow {
 #[derive(Clone)]
 pub(super) enum MenuAction {
     OpenEntry(Location, bool),
+    OpenInNewWindow(PathBuf),
+    ShowProperties(PathBuf),
     OpenWith(PathBuf),
     QuickLook,
     OpenNewTab(Location),
@@ -144,6 +148,7 @@ pub(super) enum ItemAction {
 #[derive(Clone)]
 pub(super) enum SidebarAction {
     PinFolder(PathBuf),
+    UnpinFolder(PathBuf),
     HideQuickAccess(KnownFolderKind),
     ToggleSidebarSectionCollapsed(SidebarSection),
     HideSidebarSection(SidebarSection),

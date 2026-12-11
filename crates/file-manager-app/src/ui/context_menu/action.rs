@@ -10,6 +10,8 @@ pub(super) fn execute_action(
 ) {
     match action {
         MenuAction::OpenEntry(loc, is_dir) => ws.open_location_or_file(loc, is_dir, window, cx),
+        MenuAction::OpenInNewWindow(path) => ws.open_in_new_window(path, cx),
+        MenuAction::ShowProperties(path) => ws.open_properties(&path, cx),
         MenuAction::OpenWith(path) => ws.open_with_for(&path),
         MenuAction::QuickLook => ws.toggle_quicklook(cx),
         MenuAction::OpenNewTab(loc) => ws.open_new_tab(loc, window, cx),
@@ -98,6 +100,7 @@ fn execute_sidebar_action(
             ws.unmount_volume_at(mount_point, eject, window, cx);
         }
         SidebarAction::PinFolder(path) => ws.pin_folder(path, cx),
+        SidebarAction::UnpinFolder(path) => ws.unpin_folder(&path, cx),
         SidebarAction::HideQuickAccess(kind) => ws.hide_quick_access(kind, cx),
         SidebarAction::ToggleSidebarSectionCollapsed(sec) => {
             ws.toggle_sidebar_section_collapsed(sec, cx);
