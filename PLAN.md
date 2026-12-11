@@ -108,7 +108,10 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
 - [x] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
 - [x] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
-- [ ] Open With / Open in Editor / Open in Terminal: report an app that starts and exits with an error, same as scripts (user decision 2026-12-11; waits for the scripts answer)
+- [ ] Scripts, Open With, Open in Editor, Open in Terminal: an app that exits with an error shows an error toast with the exit code and the last stderr line (user decision 2026-12-11)
+- [ ] Executable scripts run directly (shebang); only non-executable .sh/.py use sh/python3 (user-approved 2026-12-11)
+- [ ] A script always gets the pane's folder as working dir and {dir}, whatever item was right-clicked (user-approved 2026-12-11)
+- [ ] [[scripts]] in config.toml: user asked whether it is used or can be removed (2026-12-11); asked
 - [ ] Closing the last tab closes the window (user decision 2026-12-11)
 - [x] Group by Date: the group order follows the sort direction (user-approved 2026-12-11)
 - [ ] Disk analyzer: closing the last analyzer tab cancels its scan (user decision 2026-12-11)
