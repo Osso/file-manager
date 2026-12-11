@@ -178,6 +178,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Compress writes straight to the final .zip name: a kill mid-way leaves a corrupt zip under that name (create hunt #5)
 - [ ] Two ZIP entries that normalize to one path (`a/b` and `a\\b`) overwrite each other without a prompt; the rule is meant for TAR appends (create hunt #2)
 - [ ] No ~/Templates for New File (create hunt #8, feature)
+- [ ] The status bar selection total drops the "≥" of a partial or pending folder size, and counts a hard link once per selected item (properties hunt #6)
+- [ ] The folder preview summary counts a link to a folder as a file and counts hidden items the pane hides (properties hunt #7)
+- [ ] Drive "used" includes reserved blocks (total - bavail), about 5% more than df's Used on ext4 (properties hunt #8)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
@@ -208,6 +211,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Folder picker returns the auto-selected first subfolder (Columns) or the folder left by Up/Back, not the folder shown (picker hunt #1/#2)
 - [ ] A new item hidden by the view is created silently (create hunt #7)
 - [ ] No mid-extraction cancel or size limit (create hunt #1)
+- [ ] Folder sizes cross into mounted drives (properties hunt #1)
+- [ ] Copy Path copies lossy text for non-UTF-8 names (properties hunt #5)
+- [ ] Drive free space is measured only at startup and on mount changes (properties hunt #4)
 
 ## Blocked
 
