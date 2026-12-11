@@ -502,6 +502,7 @@ impl Workspace {
                 self.disk_analyzer.treemap_hovered = None;
                 self.disk_analyzer.list_hovered = None;
                 self.disk_analyzer.dismiss_trash_prompt();
+                self.close_disk_node_menu();
                 self.rebuild_disk_views();
                 cx.notify();
             }
@@ -516,6 +517,18 @@ impl Workspace {
                 self.show_toast(err, ToastKind::Error, cx);
                 cx.notify();
             }
+        }
+    }
+
+    /// Closes a menu opened on a row of the tree on screen: its actions name rows by `NodeId`,
+    /// which a new tree gives to other items.
+    fn close_disk_node_menu(&mut self) {
+        if self
+            .context_menu
+            .as_ref()
+            .is_some_and(|menu| matches!(menu.target, ContextMenuTarget::DiskNode { .. }))
+        {
+            self.context_menu = None;
         }
     }
 
