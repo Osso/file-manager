@@ -427,7 +427,24 @@ fn breadcrumb_wheel_scroll_unpins_left_and_repins_at_right_end() {
 #[test]
 fn copy_path_text_is_plain_paths_one_per_line() {
     let paths = [PathBuf::from("/dir/a.txt"), PathBuf::from("/dir/b c.txt")];
-    assert_eq!(path_lines(&paths), "/dir/a.txt\n/dir/b c.txt");
+    assert_eq!(path_lines(&paths).unwrap(), "/dir/a.txt\n/dir/b c.txt");
+}
+
+/// User decision 2026-12-11: a path that is not UTF-8 or holds a line break is not copied
+/// (it was copied with U+FFFD, or read as two paths).
+#[test]
+fn copy_path_refuses_a_path_it_cannot_copy_as_it_is() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let latin1 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/dir/caf\xe9.txt"));
+    let lines = [PathBuf::from("/dir/a.txt"), latin1];
+    assert_eq!(
+        path_lines(&lines),
+        Err("Path not copied: \"/dir/caf\u{FFFD}.txt\" is not UTF-8 text".to_string())
+    );
+    assert_eq!(
+        path_lines(&[PathBuf::from("/dir/two\nlines")]),
+        Err("Path not copied: \"/dir/two\nlines\" holds a line break".to_string())
+    );
 }
 
 #[test]

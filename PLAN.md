@@ -122,7 +122,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11)
 - [ ] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)
 - [ ] Watch ~/.config/file-manager/scripts/ and update the script list live (user-approved 2026-12-11)
-- [ ] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
+- [x] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
 - [ ] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
 - [ ] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
 - [ ] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11)
@@ -135,7 +135,8 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11)
 - [ ] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
 - [ ] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
-- [ ] Tabs per window: user said "cap the tabs at 8" (2026-12-11); asked whether that limits open tabs or saved ones
+- [ ] A session saves at most 8 tabs per window (was 32), the active one always kept (user decision 2026-12-11)
+- [ ] Folder picker returns only a folder the user picked (click or keyboard), else the folder shown: no automatic Columns first-entry or Up/Back preselection (user-approved 2026-12-11)
 - config.toml deleted while running: every window resets to defaults and a starter file is written (user decision 2026-12-11: keep)
 - Transfers into one folder at once: the later file replaces the earlier, as cp/mv do (user decision 2026-12-11, confirms 2026-12-10 "keep as is"; paste hunt #3)
 

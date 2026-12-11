@@ -80,7 +80,9 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
             "ctx-arch-copy-path",
             "Copy Path",
             LucideIcon::Link,
-            MenuAction::Clipboard(ClipboardAction::CopyPath(entry.location.display_path())),
+            MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![
+                archive_path.join(inner_path),
+            ])),
         ));
     }
     rows

@@ -48,7 +48,6 @@ fn execute_clipboard_action(
         ClipboardAction::PasteAsHardlink(dir) => {
             ws.paste_clipboard_as_links(dir, true, cx);
         }
-        ClipboardAction::CopyPath(text) => ws.copy_path_to_clipboard(&text, cx),
         ClipboardAction::CopyPaths(paths) => ws.copy_paths_to_clipboard(&paths, cx),
     }
 }

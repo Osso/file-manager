@@ -121,7 +121,6 @@ pub(super) enum ClipboardAction {
     PasteInto(PathBuf),
     PasteAsSymlink(PathBuf),
     PasteAsHardlink(PathBuf),
-    CopyPath(String),
     CopyPaths(Vec<PathBuf>),
 }
 

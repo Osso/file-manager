@@ -30,7 +30,7 @@ pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> V
             "ctx-qa-copy-path",
             "Copy Path",
             LucideIcon::Copy,
-            MenuAction::Clipboard(ClipboardAction::CopyPath(folder.path.display().to_string())),
+            MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![folder.path.clone()])),
         ),
         MenuRow::item(
             "ctx-qa-terminal",

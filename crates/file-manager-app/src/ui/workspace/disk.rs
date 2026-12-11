@@ -360,7 +360,7 @@ impl Workspace {
         else {
             return;
         };
-        self.copy_path_to_clipboard(&path.display().to_string(), cx);
+        self.copy_paths_to_clipboard(&[path], cx);
     }
 
     pub fn prompt_trash_disk_node(&mut self, id: NodeId, cx: &mut Context<Self>) {

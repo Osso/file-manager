@@ -334,17 +334,15 @@ impl Workspace {
         self.show_toast(notice, ToastKind::Success, cx);
     }
 
-    /// Copies one path as plain text.
-    pub fn copy_path_to_clipboard(&mut self, path: &str, cx: &mut Context<Self>) {
-        self.copy_text_to_clipboard(path, "Path copied", cx);
-    }
-
     /// Copies one or more local paths as plain text, one per line.
     pub fn copy_paths_to_clipboard(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         if paths.is_empty() {
             return;
         }
-        let joined = path_lines(paths);
+        let joined = match path_lines(paths) {
+            Ok(joined) => joined,
+            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
+        };
         let notice = if paths.len() > 1 {
             format!("{} paths copied", paths.len())
         } else {
@@ -541,13 +539,25 @@ pub fn is_valid_internal_drop_target(sources: &[PathBuf], dest_dir: &Path) -> bo
     })
 }
 
-/// `paths` as plain text, one per line: the Copy Path clipboard text.
-pub(super) fn path_lines(paths: &[PathBuf]) -> String {
-    paths
+/// `paths` as plain text, one per line: the Copy Path clipboard text. A path that is not UTF-8
+/// (clipboard text is) or holds a line break (it would read as two paths) cannot be copied
+/// as it is: the error names it, and nothing is copied.
+pub(super) fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
+    let lines = paths
         .iter()
-        .map(|p| p.display().to_string())
-        .collect::<Vec<_>>()
-        .join("\n")
+        .map(|path| match path.to_str() {
+            Some(text) if !text.contains('\n') => Ok(text),
+            Some(_) => Err(format!(
+                "Path not copied: \"{}\" holds a line break",
+                path.display()
+            )),
+            None => Err(format!(
+                "Path not copied: \"{}\" is not UTF-8 text",
+                path.display()
+            )),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(lines.join("\n"))
 }
 
 /// Results of background work.

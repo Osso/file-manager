@@ -11,6 +11,20 @@ pub(crate) fn new_tab_target(entry: &FileEntry) -> Option<Location> {
     is_supported_archive(path).then(|| Location::archive(path, ""))
 }
 
+/// The path Copy Path copies for an item: its own path, or for an item inside an archive the
+/// archive's path joined with the inner one. Kept as bytes, so a name that is not UTF-8 is
+/// refused by the copy, not changed.
+fn copied_path(location: &Location) -> Option<PathBuf> {
+    match location {
+        Location::Local(path) => Some(path.clone()),
+        Location::Archive {
+            archive_path,
+            inner_path,
+        } => Some(archive_path.join(inner_path)),
+        _ => None,
+    }
+}
+
 impl Workspace {
     /// Copies the selected items' paths, one per line (palette "Copy Path of Selection").
     pub fn copy_selected_paths(&mut self, cx: &mut Context<Self>) {
@@ -19,7 +33,7 @@ impl Workspace {
             .map(|t| t.model.pane.selected_entries())
             .unwrap_or_default()
             .into_iter()
-            .map(|e| PathBuf::from(e.location.display_path()))
+            .filter_map(|e| copied_path(&e.location))
             .collect();
         if paths.is_empty() {
             self.show_toast("Nothing selected", ToastKind::Info, cx);

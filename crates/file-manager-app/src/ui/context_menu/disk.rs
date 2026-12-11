@@ -66,7 +66,7 @@ pub(super) fn build_disk_node_rows(
             "ctx-da-copy-path",
             "Copy Path",
             LucideIcon::Copy,
-            MenuAction::Clipboard(ClipboardAction::CopyPath(path.display().to_string())),
+            MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![path.to_path_buf()])),
         ));
         // The terminal launcher opens a file's parent folder.
         rows.push(MenuRow::item(
