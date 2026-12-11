@@ -1,7 +1,7 @@
 //! Open With: `.desktop` entries, their `Exec` field codes, and the apps `mimeapps.list`
 //! associates with a file's MIME type.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,8 @@ pub struct DesktopAppEntry {
     pub exec: String,
     pub mime_types: Vec<String>,
     pub terminal: bool,
+    /// The `Path` key: the folder the app runs in.
+    pub working_dir: Option<PathBuf>,
 }
 
 /// Parses a Freedesktop `.desktop` file into a `DesktopAppEntry` if it is a launchable Application.
@@ -33,6 +35,7 @@ pub fn parse_desktop_entry(
     let mut exec = String::new();
     let mut mime_types = Vec::new();
     let mut terminal = false;
+    let mut working_dir = None;
     let mut no_display = false;
     let mut hidden = false;
 
@@ -47,6 +50,7 @@ pub fn parse_desktop_entry(
             "Icon" if !val.is_empty() => icon = Some(val.to_string()),
             "Exec" => exec = val.to_string(),
             "Terminal" => terminal = val.eq_ignore_ascii_case("true"),
+            "Path" if !val.is_empty() => working_dir = Some(PathBuf::from(val)),
             "NoDisplay" => no_display = val.eq_ignore_ascii_case("true"),
             "Hidden" => hidden = val.eq_ignore_ascii_case("true"),
             "MimeType" => mime_types.extend(
@@ -71,6 +75,7 @@ pub fn parse_desktop_entry(
         exec,
         mime_types,
         terminal,
+        working_dir,
     })
 }
 
@@ -352,7 +357,10 @@ fn installed_apps(app_dirs: Vec<PathBuf>) -> Vec<(usize, DesktopAppEntry)> {
     }
     search_dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
 
-    let mut by_id: HashMap<String, (usize, DesktopAppEntry)> = HashMap::new();
+    // An id found again in a later folder is hidden by the first one, even when that first
+    // file is no app to offer (`Hidden=true`, `NoDisplay=true`): that is how a user hides one.
+    let mut seen_ids = HashSet::new();
+    let mut apps = Vec::new();
     for (level, dir) in search_dirs.into_iter().enumerate() {
         let Ok(read_dir) = std::fs::read_dir(&dir) else {
             continue;
@@ -361,17 +369,17 @@ fn installed_apps(app_dirs: Vec<PathBuf>) -> Vec<(usize, DesktopAppEntry)> {
             let Some(id) = desktop_file_id(&entry_path) else {
                 continue;
             };
-            if by_id.contains_key(&id) {
+            if !seen_ids.insert(id.clone()) {
                 continue;
             }
             if let Ok(content) = std::fs::read_to_string(&entry_path)
                 && let Some(app) = parse_desktop_entry(&id, &entry_path, &content)
             {
-                by_id.insert(id, (level, app));
+                apps.push((level, app));
             }
         }
     }
-    by_id.into_values().collect()
+    apps
 }
 
 /// The desktop id (file name) of a `.desktop` file; `None` for other files.
@@ -432,7 +440,9 @@ pub fn launch_with_desktop_app(
         ));
     }
     let configure = |cmd: &mut std::process::Command| {
-        if let Some(parent) = path.parent()
+        if let Some(dir) = &app.working_dir {
+            cmd.current_dir(dir);
+        } else if let Some(parent) = path.parent()
             && parent.is_dir()
         {
             cmd.current_dir(parent);
@@ -602,6 +612,67 @@ MimeType=text/plain;text/x-rust;application/json;
         );
     }
 
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fm-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A `Hidden=true` copy in the user's folder hides the system app of the same id.
+    #[test]
+    fn a_hidden_user_copy_hides_the_system_app() {
+        let (user, system) = (temp_dir("apps-user"), temp_dir("apps-system"));
+        let app = "[Desktop Entry]\nType=Application\nName=Masked\nExec=masked %f\n";
+        std::fs::write(system.join("fm-masked.desktop"), app).unwrap();
+        std::fs::write(system.join("fm-shown.desktop"), app).unwrap();
+        std::fs::write(
+            user.join("fm-masked.desktop"),
+            format!("{app}Hidden=true\n"),
+        )
+        .unwrap();
+
+        let ids: Vec<String> = installed_apps(vec![user.clone(), system.clone()])
+            .into_iter()
+            .map(|(_, app)| app.desktop_id)
+            .filter(|id| id.starts_with("fm-"))
+            .collect();
+        assert_eq!(ids, ["fm-shown.desktop"]);
+        std::fs::remove_dir_all(user).unwrap();
+        std::fs::remove_dir_all(system).unwrap();
+    }
+
+    /// `Path=` is the folder the app runs in, so an `Exec` relative to it starts.
+    #[test]
+    fn an_app_runs_in_its_path_folder() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = temp_dir("app-path");
+        let script = dir.join("run.sh");
+        std::fs::write(&script, "#!/bin/sh\npwd > \"$1.out\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Rel\nExec=./run.sh %f\nPath={}\n",
+            dir.display()
+        );
+        let app = parse_desktop_entry("rel.desktop", &dir.join("rel.desktop"), &entry).unwrap();
+        // In another folder: an app without `Path` runs in the file's folder.
+        let docs = dir.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+
+        launch_with_desktop_app(&app, &docs.join("in.txt"), "").unwrap();
+        let out = docs.join("in.txt.out");
+        for _ in 0..100 {
+            if std::fs::read_to_string(&out).is_ok_and(|text| text.ends_with('\n')) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap().trim(),
+            dir.to_str().unwrap()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn exec_field_codes_encode_uris_and_unescape_percent() {
         let file = Path::new("/tmp/my file#1.mp4");
@@ -613,6 +684,7 @@ MimeType=text/plain;text/x-rust;application/json;
             exec: exec.into(),
             mime_types: Vec::new(),
             terminal: false,
+            working_dir: None,
         };
         let expand = |exec: &str| expand_desktop_exec(&app(exec, Some("app-icon")), file);
         assert_eq!(
