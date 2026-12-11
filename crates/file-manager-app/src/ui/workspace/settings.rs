@@ -16,7 +16,12 @@ impl Workspace {
             );
             return;
         }
-        if !self.settings.pin_folder(path.clone()) || !self.save_settings(cx) {
+        if !self.settings.pin_folder(path.clone()) {
+            let message = format!("{} is already pinned", path.display());
+            self.show_toast(message, ToastKind::Info, cx);
+            return;
+        }
+        if !self.save_settings(cx) {
             return;
         }
         if self.settings.favorite_key(&path).is_some() {

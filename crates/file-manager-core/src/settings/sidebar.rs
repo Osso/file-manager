@@ -5,8 +5,8 @@ use crate::entry::{KnownFolder, KnownFolderKind};
 use std::path::{Path, PathBuf};
 
 impl AppSettings {
-    /// Pins a folder to the sidebar if not already present.
-    /// Pins a folder to the sidebar and Favorites, assigning it a free jump key.
+    /// Pins a folder to the sidebar and Favorites, assigning it a free jump key. Returns
+    /// `false` when it is already pinned.
     pub fn pin_folder(&mut self, path: PathBuf) -> bool {
         if self.pinned_folders.iter().any(|p| p == &path) {
             return false;
