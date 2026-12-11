@@ -159,6 +159,14 @@ impl ExtInterner {
     }
 }
 
+/// Modification time in Unix seconds; 0 when it cannot be read or is before 1970.
+pub fn modified_secs(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 /// Arena-backed filesystem snapshot for Disk Space Analyzer.
 #[derive(Debug, Clone)]
 pub struct DiskTree {
@@ -365,22 +373,42 @@ impl DiskTree {
         Some(id)
     }
 
-    /// Soft-removes `id`, or else each node under it, whose path `exists` says is gone, so a
-    /// delete that failed part of the way takes out what it did delete. Returns whether any
-    /// node was removed.
-    pub fn remove_missing(&mut self, id: NodeId, exists: &impl Fn(&Path) -> bool) -> bool {
+    /// Soft-removes `id`, or else each node under it, whose path is gone (`modified` gives the
+    /// modification time of a path still on disk), so a delete that failed part of the way
+    /// takes out what it did delete. A folder that lost an entry takes its new time on disk, as
+    /// a rescan would show. Returns whether any node was removed.
+    pub fn remove_missing(&mut self, id: NodeId, modified: &impl Fn(&Path) -> Option<i64>) -> bool {
         let Some(path) = self.full_path(id) else {
             return false;
         };
-        if !exists(&path) {
-            return self.remove_subtree_soft(id);
+        if modified(&path).is_some() {
+            let children: Vec<NodeId> = self.children(id).collect();
+            let mut removed = false;
+            for child in children {
+                removed |= self.remove_missing(child, modified);
+            }
+            return removed;
         }
-        let children: Vec<NodeId> = self.children(id).collect();
-        let mut removed = false;
-        for child in children {
-            removed |= self.remove_missing(child, exists);
+        if !self.remove_subtree_soft(id) {
+            return false;
         }
-        removed
+        if let Some(parent) = self.get(id).and_then(|n| n.parent)
+            && let Some(time) = self.full_path(parent).and_then(|p| modified(&p))
+        {
+            self.raise_modified(parent, time);
+        }
+        true
+    }
+
+    /// Makes `time` the modification time of `id` and its ancestors where it is newer: a
+    /// folder shows the newest time of itself and its contents.
+    pub fn raise_modified(&mut self, id: NodeId, time: i64) {
+        let mut cursor = Some(id);
+        while let Some(node_id) = cursor {
+            let node = &mut self.nodes[node_id as usize];
+            node.modified_ts = node.modified_ts.max(time);
+            cursor = node.parent;
+        }
     }
 
     /// The name of node `id` on disk (`raw_names` for one that is not UTF-8).

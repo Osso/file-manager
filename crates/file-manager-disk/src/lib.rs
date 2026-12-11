@@ -10,7 +10,7 @@ pub mod treemap;
 pub use scanner::{DiskScanEvent, DiskScanProgress, DiskScanTarget, spawn_disk_scan};
 pub use tree::{
     DiskSortColumn, DiskSortSpec, DiskTree, ExtInterner, ExtensionStat, FileNode, NodeFlags,
-    NodeId, VisibleRow,
+    NodeId, VisibleRow, modified_secs,
 };
 pub use treemap::{
     TREEMAP_LEGEND_ITEMS, TreemapHeader, TreemapLayout, TreemapRect, color_for_extension,

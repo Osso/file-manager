@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicBool;
 use file_manager_core::{SizeUnit, VolumeInfo};
 use file_manager_disk::{
     DiskScanProgress, DiskScanTarget, DiskSortColumn, DiskSortSpec, DiskTree, ExtensionStat,
-    NodeId, TREEMAP_LEGEND_ITEMS, TreemapLayout, VisibleRow, color_for_extension,
+    NodeId, TREEMAP_LEGEND_ITEMS, TreemapLayout, VisibleRow, color_for_extension, modified_secs,
 };
 use gpui_kit::{
     BorderStyle, Bounds, ContentMask, Context, Div, Entity, FontWeight, MouseButton,

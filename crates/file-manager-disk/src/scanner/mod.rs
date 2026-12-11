@@ -207,6 +207,24 @@ mod tests {
         assert_eq!(tree.total_denied, 1);
     }
 
+    /// The root showed only the newest time of its contents: no time for an empty folder.
+    #[test]
+    fn an_empty_root_shows_its_own_time() {
+        let root = std::env::temp_dir().join(format!("fm_disk_root_time_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let own = std::fs::metadata(&root).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result =
+            walk::scan_directory_parallel(&root, false, &cancel, Instant::now(), &Arc::new(|_| {}));
+        std::fs::remove_dir(&root).unwrap();
+        let tree = result.unwrap();
+        assert!(crate::tree::modified_secs(&own) > 0);
+        assert_eq!(
+            tree.get(tree.root).unwrap().modified_ts,
+            crate::tree::modified_secs(&own)
+        );
+    }
+
     #[test]
     fn a_folder_that_cannot_be_listed_fails_the_scan() {
         let cancel = Arc::new(AtomicBool::new(false));

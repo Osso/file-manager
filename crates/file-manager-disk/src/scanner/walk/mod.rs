@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::Instant;
 
 use super::{DiskScanEvent, DiskScanProgress, folder_display_name, scan_io_pool};
-use crate::tree::{DiskTree, NodeFlags, NodeId};
+use crate::tree::{DiskTree, NodeFlags, NodeId, modified_secs};
 
 mod unix;
 use unix::{WalkContext, walk_dir_recursive};
@@ -127,6 +127,9 @@ where
     // A folder that cannot be listed is a failed scan, not an empty one.
     std::fs::read_dir(root_path)
         .map_err(|err| format!("Cannot read {}: {err}", root_path.display()))?;
+    let root_modified = std::fs::metadata(root_path)
+        .map(|meta| modified_secs(&meta))
+        .map_err(|err| format!("Cannot read {}: {err}", root_path.display()))?;
     let (root_children, root_incomplete) = scan_io_pool().install(|| {
         let stay_on_dev = {
             use std::os::unix::fs::MetadataExt;
@@ -151,12 +154,10 @@ where
         return Err("Scan cancelled.".to_string());
     }
 
-    Ok(build_walk_tree(
-        root_path,
-        root_children,
-        root_incomplete,
-        &counters,
-    ))
+    let mut tree = build_walk_tree(root_path, root_children, root_incomplete, &counters);
+    // The root shows its own time too, as every other folder does.
+    tree.raise_modified(tree.root, root_modified);
+    Ok(tree)
 }
 
 /// The tree of `root_children` under `root_path`; `root_incomplete`: some of the root's own

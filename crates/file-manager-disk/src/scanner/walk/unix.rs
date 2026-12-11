@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use super::{DiskScanEvent, TempNode, WalkCounters};
-use crate::tree::NodeFlags;
+use crate::tree::{NodeFlags, modified_secs};
 use rayon::prelude::*;
 
 fn is_linux_virtual_pseudo_dir(path: &Path) -> bool {
@@ -80,16 +80,6 @@ where
 
 type PendingDirectory = (OsString, PathBuf, i64, NodeFlags);
 
-/// The files and the folders still to walk in one listing, and whether part of it could not
-/// be read (an entry or its metadata failed for another reason than being removed meanwhile).
-/// Modification time in Unix seconds; 0 when it cannot be read or is before 1970.
-fn modified_secs(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs() as i64)
-}
-
 /// The node for a file, counted in the scan totals; a hard link to a file already counted
 /// adds no size.
 fn file_node<F>(
@@ -119,6 +109,8 @@ fn file_node<F>(
     }
 }
 
+/// The files and the folders still to walk in one listing, and whether part of it could not
+/// be read (an entry or its metadata failed for another reason than being removed meanwhile).
 fn collect_directory_entries<F>(
     entries: std::fs::ReadDir,
     context: &WalkContext<'_, F>,
