@@ -140,7 +140,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Each tab saves its Group By, like its sort (user-approved 2026-12-11)
 - [x] A file path typed in the address bar opens its folder and selects the file (user decision 2026-12-11)
 - [x] A session saves at most 8 tabs per window (was 32), the active one always kept (user decision 2026-12-11)
-- [ ] Folder picker returns only a folder the user picked (click or keyboard), else the folder shown: no automatic Columns first-entry or Up/Back preselection (user-approved 2026-12-11)
+- [x] Folder picker returns only a folder the user picked (click or keyboard), else the folder shown: no automatic Columns first-entry or Up/Back preselection (user-approved 2026-12-11)
 - config.toml deleted while running: every window resets to defaults and a starter file is written (user decision 2026-12-11: keep)
 - Transfers into one folder at once: the later file replaces the earlier, as cp/mv do (user decision 2026-12-11, confirms 2026-12-10 "keep as is"; paste hunt #3)
 
@@ -254,7 +254,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Closing the only tab navigates it Home (tabs hunt #2)
 - [ ] Group by Date ignores the sort direction (sort hunt #4)
 - [x] Closing the Disk Analyzer tab does not cancel its scan (tabs hunt #4)
-- [ ] Folder picker returns the auto-selected first subfolder (Columns) or the folder left by Up/Back, not the folder shown (picker hunt #1/#2)
+- [x] Folder picker returns the auto-selected first subfolder (Columns) or the folder left by Up/Back, not the folder shown (picker hunt #1/#2)
 - [x] A new item hidden by the view is created silently (create hunt #7)
 - [x] No mid-extraction cancel (create hunt #1; Cancel added 2026-12-11, no size limit)
 - [x] Folder sizes cross into mounted drives (properties hunt #1)

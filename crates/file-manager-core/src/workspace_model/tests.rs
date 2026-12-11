@@ -189,6 +189,31 @@ fn columns_select_the_first_entry_again_after_a_filter_that_matched_nothing() {
     assert_eq!(selected_names(&pane), ["a"]);
 }
 
+/// A folder picker pane selects nothing on its own: not the first entry in Columns, not the
+/// folder left by Up or Back (user decision 2026-12-11), so confirming returns the folder shown.
+#[test]
+fn a_pane_that_does_not_preselect_leaves_the_selection_to_the_user() {
+    let mut pane = PaneModel::new(Location::local("/tmp/sel/beta"), ViewMode::Columns, false);
+    pane.preselects = false;
+    assert_eq!(pane.go_up(), Some(Location::local("/tmp/sel")));
+    pane.set_entries(["alpha", "beta"].map(file).to_vec());
+    assert!(
+        pane.selection.is_empty(),
+        "Up does not select the folder left"
+    );
+    pane.quick_filter = "zz".into();
+    pane.rebuild_filter();
+    pane.quick_filter.clear();
+    pane.rebuild_filter();
+    assert!(
+        pane.selection.is_empty(),
+        "Columns does not select the first entry"
+    );
+    assert!(pane.navigate_to(Location::local("/tmp/sel/beta")));
+    assert_eq!(pane.go_back(), Some(Location::local("/tmp/sel")));
+    assert!(pane.pending_select_names.is_empty(), "Back does not either");
+}
+
 #[test]
 fn grid_rows_keep_the_column_and_skip_group_headers() {
     let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Grid, false);

@@ -172,6 +172,10 @@ pub struct PaneModel {
     pub load_generation: u64,
     /// Names to select once the current folder load finishes, the cursor on the first listed.
     pub pending_select_names: Vec<String>,
+    /// Whether the pane selects on its own: the first entry in Columns, the folder left by Up
+    /// or Back. Off in a folder picker, which returns only a folder the user picked (user
+    /// decision 2026-12-11).
+    pub preselects: bool,
 }
 
 /// The selected position nearest `old`; the one above wins a tie.
@@ -227,6 +231,7 @@ impl PaneModel {
             listing_note: None,
             load_generation: 0,
             pending_select_names: Vec::new(),
+            preselects: true,
         }
     }
 
@@ -315,7 +320,7 @@ impl PaneModel {
         self.selection.clear();
         self.selected_bytes = 0;
         self.error = None;
-        self.pending_select_names = child_name.into_iter().collect();
+        self.pending_select_names = child_name.filter(|_| self.preselects).into_iter().collect();
         self.clear_entries_if_search_target();
         Some(prev)
     }
@@ -337,7 +342,10 @@ impl PaneModel {
         let parent = self.location.parent()?;
         let previous_name = name_in_parent(&self.location);
         if self.navigate_to(parent.clone()) {
-            self.pending_select_names = previous_name.into_iter().collect();
+            self.pending_select_names = previous_name
+                .filter(|_| self.preselects)
+                .into_iter()
+                .collect();
             Some(parent)
         } else {
             None
@@ -390,7 +398,8 @@ impl PaneModel {
     /// Gives the columns preview a cursor when the listed folder has entries but no selection
     /// (a new folder, a filter cleared after it matched nothing).
     pub fn select_first_column_entry(&mut self) {
-        if self.view_mode.for_location(&self.location) == ViewMode::Columns
+        if self.preselects
+            && self.view_mode.for_location(&self.location) == ViewMode::Columns
             && !self.loading
             && self.selection.is_empty()
             && !self.filtered_indices.is_empty()
