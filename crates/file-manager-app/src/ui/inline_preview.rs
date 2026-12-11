@@ -73,7 +73,9 @@ pub(super) fn render_inline_preview(
                     .object_fit(ObjectFit::Contain),
             )
             .into_any_element(),
-        PreviewPayload::Code { lines, .. } => render_text_panel(148., p, cx)
+        PreviewPayload::Code {
+            lines, not_utf8, ..
+        } => render_text_panel(148., p, cx)
             .font_family(cx.theme().mono_font_family.clone())
             .children(lines.iter().take(9).map(|line| {
                 div()
@@ -83,8 +85,11 @@ pub(super) fn render_inline_preview(
                     .text_color(solid(p.text_primary))
                     .child(StyledText::new(line.text.clone()).with_highlights(line.spans.clone()))
             }))
+            .when(*not_utf8, |el| el.child(not_utf8_note(p)))
             .into_any_element(),
-        PreviewPayload::Markdown { source, .. } => render_text_panel(140., p, cx)
+        PreviewPayload::Markdown {
+            source, not_utf8, ..
+        } => render_text_panel(140., p, cx)
             .children(source.lines().take(8).map(|l| {
                 div()
                     .w_full()
@@ -93,6 +98,7 @@ pub(super) fn render_inline_preview(
                     .text_color(solid(p.text_secondary))
                     .child(l.to_string())
             }))
+            .when(*not_utf8, |el| el.child(not_utf8_note(p)))
             .into_any_element(),
         PreviewPayload::FolderSummary {
             total_items,
@@ -169,6 +175,15 @@ fn render_captioned_image(
                 .text_color(solid(p.text_muted))
                 .child(caption),
         )
+}
+
+/// Says the source was not UTF-8 and invalid bytes show as U+FFFD.
+fn not_utf8_note(p: Palette) -> impl IntoElement {
+    div()
+        .pt_1p5()
+        .text_size(px(11.))
+        .text_color(solid(p.text_muted))
+        .child("Not UTF-8: some characters cannot be shown")
 }
 
 /// The bordered surface box that holds the first lines of a text file.

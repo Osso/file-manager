@@ -260,7 +260,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Launched apps get SIGPIPE when the file manager quits: their stderr is a pipe read by a file manager thread since launch-errors (verifier batch 85, run); asked 2026-12-11
 - [ ] Sidebar Home (and Trash) rows take no drops (verifier batch 85); asked 2026-12-11
 - [ ] A pin and its Ctrl+F key keep the old path after the app renames or moves the pinned folder (preview-fav hunt #2, run); asked 2026-12-11
-- [ ] A non-UTF-8 text file previews as a generic icon with no reason (preview-fav hunt #3, run); asked 2026-12-11
+- [x] A non-UTF-8 text file previews as a generic icon with no reason (preview-fav hunt #3, run); asked 2026-12-11. Done 2026-12-11 (branch lossy-text): a text/code file that is not UTF-8 previews lossily (U+FFFD) with the note "Not UTF-8: some characters cannot be shown"; NUL-binary files keep the binary behaviour
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [x] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
 - [x] ~~The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)~~ (scripts removed 2026-12-11)
