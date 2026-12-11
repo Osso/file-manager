@@ -181,6 +181,13 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] The status bar selection total drops the "≥" of a partial or pending folder size, and counts a hard link once per selected item (properties hunt #6)
 - [ ] The folder preview summary counts a link to a folder as a file and counts hidden items the pane hides (properties hunt #7)
 - [ ] Drive "used" includes reserved blocks (total - bavail), about 5% more than df's Used on ext4 (properties hunt #8)
+- [ ] Thumbnail and icon jobs share one FIFO worker with no cancellation: rows scrolled past and folders left still decode first (thumbnail hunt #1)
+- [ ] A panicking decoder ends the shell worker: no thumbnails or icons until restart (thumbnail hunt #4; trigger inferred, so not fixed speculatively)
+- [ ] Thumbnail cache lookup canonicalizes the path (GNOME hashes the path as given) and reads only normal/ and large/ (thumbnail hunt #3)
+- [ ] A ZIP entry flagged as made on DOS loses its Unix type bits in the zip crate, so a crafted DOS-flagged FIFO is extracted as an empty file (verifier batch 82)
+- [ ] A conflict prompt that queues behind another resets the first one's "apply to all" tick (paste hunt #5; fails safe; needs two prompting transfers to prove)
+- [ ] Copying into a bind-mount alias of the source folder passes the "into itself" guard (paste hunt #2; inferred)
+- [ ] Drag-over stats the target and every source on each frame on the UI thread (paste hunt #6)
 
 ## Waiting for user decisions (asked 2026-12-11)
 
@@ -214,6 +221,10 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Folder sizes cross into mounted drives (properties hunt #1)
 - [ ] Copy Path copies lossy text for non-UTF-8 names (properties hunt #5)
 - [ ] Drive free space is measured only at startup and on mount changes (properties hunt #4)
+- [ ] Two transfers into one folder: the later silently replaces the earlier file of the same name (paste hunt #3)
+- [ ] Quit or last-window close during a transfer leaves .part files and no undo (paste hunt #4)
+- [ ] Finished transfers do not select the new items (paste hunt #7)
+- [ ] Icon themes that ship SVG only are never found (thumbnail hunt #7)
 
 ## Blocked
 
