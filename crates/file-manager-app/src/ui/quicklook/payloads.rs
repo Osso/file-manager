@@ -49,57 +49,89 @@ fn payload_badge(entry: &FileEntry, payload: &PreviewPayload, unit: SizeUnit) ->
             frame_count,
             ..
         } => {
-            let size_str = format_entry_size(entry, unit).unwrap_or_default();
-            if *frame_count > 1 {
-                format!("{orig_width}×{orig_height}  •  Animated  •  {size_str}").into()
-            } else {
-                format!("{orig_width}×{orig_height}  •  {size_str}").into()
-            }
+            let dimensions = format!("{orig_width}×{orig_height}");
+            image_badge(entry, dimensions, *frame_count > 1, unit)
         }
         PreviewPayload::Pdf {
             page_index,
             page_count,
             ..
-        } => {
-            let page_num = page_index.saturating_add(1);
-            if *page_count <= 1 {
-                "PDF  •  1 page".into()
-            } else {
-                format!("PDF  •  Page {page_num} of {page_count}").into()
-            }
-        }
+        } => pdf_badge(*page_index, *page_count),
         PreviewPayload::Code {
             language,
             lines,
             truncated,
-        } => format!(
-            "{language}  •  {}{}",
-            count_noun(lines.len(), "line"),
-            if *truncated { "+" } else { "" }
-        )
-        .into(),
-        PreviewPayload::Markdown { truncated, .. } => {
-            if *truncated {
-                "Markdown (truncated)".into()
-            } else {
-                "Markdown".into()
-            }
-        }
+        } => code_badge(language, lines.len(), *truncated),
+        PreviewPayload::Markdown { truncated, .. } => markdown_badge(*truncated),
         PreviewPayload::FolderSummary {
             total_items,
             more,
             folders,
             files,
             ..
-        } => format!(
-            "{} ({}, {})",
-            count_items(*total_items, *more),
-            count_noun(*folders, "folder"),
-            count_noun(*files, "file")
-        )
-        .into(),
+        } => folder_badge_text((*total_items, *more), *folders, *files),
         PreviewPayload::ShellThumbnail { subtitle, .. } => subtitle.clone().into(),
         _ => entry.type_label.clone().into(),
+    }
+}
+
+/// "1920×1080  •  Animated  •  2.1 MiB".
+fn image_badge(
+    entry: &FileEntry,
+    dimensions: String,
+    animated: bool,
+    unit: SizeUnit,
+) -> SharedString {
+    let size_str = format_entry_size(entry, unit).unwrap_or_default();
+    let animated = if animated { "  •  Animated" } else { "" };
+    format!("{dimensions}{animated}  •  {size_str}").into()
+}
+
+fn markdown_badge(truncated: bool) -> SharedString {
+    if truncated {
+        "Markdown (truncated)".into()
+    } else {
+        "Markdown".into()
+    }
+}
+
+fn code_badge(language: &str, line_count: usize, truncated: bool) -> SharedString {
+    let more = if truncated { "+" } else { "" };
+    format!("{language}  •  {}{more}", count_noun(line_count, "line")).into()
+}
+
+/// "12 items (2 folders, 10 files)".
+fn folder_badge_text(
+    (total_items, more): (usize, bool),
+    folders: usize,
+    files: usize,
+) -> SharedString {
+    format!(
+        "{} ({})",
+        count_items(total_items, more),
+        folders_and_files(folders, files)
+    )
+    .into()
+}
+
+/// "2 folders, 5 files".
+fn folders_and_files(folders: usize, files: usize) -> String {
+    format!(
+        "{}, {}",
+        count_noun(folders, "folder"),
+        count_noun(files, "file")
+    )
+}
+
+fn pdf_badge(page_index: u32, page_count: u32) -> SharedString {
+    if page_count <= 1 {
+        "PDF  •  1 page".into()
+    } else {
+        format!(
+            "PDF  •  Page {} of {page_count}",
+            page_index.saturating_add(1)
+        )
+        .into()
     }
 }
 
@@ -291,47 +323,51 @@ fn render_code_body(
             .p_3()
             .bg(solid(p.bg_base))
             .font_family(cx.theme().mono_font_family.clone())
-            .children(lines.iter().map(|line| {
-                let ln: SharedString = format!("{:>4}", line.line_number).into();
-                let styled = StyledText::new(line.text.clone()).with_highlights(line.spans.clone());
-                h_flex()
-                    .w_full()
-                    .gap_3()
-                    .items_start()
-                    .child(
-                        div()
-                            .w(px(42.))
-                            .flex_shrink_0()
-                            .text_right()
-                            .text_size(px(12.5))
-                            .text_color(solid(p.text_muted))
-                            .child(ln),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(14.))
-                            .text_color(solid(p.text_primary))
-                            .child(styled),
-                    )
-            }))
-            .when(truncated, |el| {
-                el.child(
-                    div()
-                        .pt_3()
-                        .text_xs()
-                        .text_color(solid(p.text_muted))
-                        .child(format!(
-                            "Preview shows the first {}.",
-                            count_noun(lines.len(), "line")
-                        )),
-                )
-            }),
+            .children(lines.iter().map(|line| render_code_line(line, p)))
+            .when(truncated, |el| el.child(truncation_note(lines.len(), p))),
         scroll,
     )
     .flex_1()
     .size_full()
+}
+
+/// One numbered, highlighted source line.
+fn render_code_line(line: &HighlightedLine, p: Palette) -> impl IntoElement {
+    let ln: SharedString = format!("{:>4}", line.line_number).into();
+    let styled = StyledText::new(line.text.clone()).with_highlights(line.spans.clone());
+    h_flex()
+        .w_full()
+        .gap_3()
+        .items_start()
+        .child(
+            div()
+                .w(px(42.))
+                .flex_shrink_0()
+                .text_right()
+                .text_size(px(12.5))
+                .text_color(solid(p.text_muted))
+                .child(ln),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(14.))
+                .text_color(solid(p.text_primary))
+                .child(styled),
+        )
+}
+
+/// Says the preview stops after `shown` lines.
+fn truncation_note(shown: usize, p: Palette) -> impl IntoElement {
+    div()
+        .pt_3()
+        .text_xs()
+        .text_color(solid(p.text_muted))
+        .child(format!(
+            "Preview shows the first {}.",
+            count_noun(shown, "line")
+        ))
 }
 
 fn render_folder_summary(
@@ -349,21 +385,7 @@ fn render_folder_summary(
         .justify_center()
         .gap_3()
         .bg(solid(p.bg_base))
-        .child(
-            div()
-                .w(px(64.))
-                .h(px(64.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(cx.theme().radius_lg)
-                .bg(soft_tint(p.accent_primary, 0.14))
-                .child(
-                    Icon::new(LucideIcon::Folder)
-                        .large()
-                        .text_color(solid(p.accent_primary)),
-                ),
-        )
+        .child(folder_badge(p, cx))
         .child(
             div()
                 .text_sm()
@@ -381,5 +403,22 @@ fn render_folder_summary(
                     count_noun(files, "file"),
                     format_size(immediate_bytes, unit)
                 )),
+        )
+}
+
+/// The folder icon on an accent-tinted square.
+fn folder_badge(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+    div()
+        .w(px(64.))
+        .h(px(64.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(cx.theme().radius_lg)
+        .bg(soft_tint(p.accent_primary, 0.14))
+        .child(
+            Icon::new(LucideIcon::Folder)
+                .large()
+                .text_color(solid(p.accent_primary)),
         )
 }

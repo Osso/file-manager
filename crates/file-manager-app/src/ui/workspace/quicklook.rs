@@ -150,24 +150,9 @@ impl Workspace {
         }) {
             Ok(handle) => {
                 self.video_playback = Some(VideoPlaybackState {
-                    generation,
-                    path,
-                    stamp,
-                    handle,
-                    frame: None,
-                    position_secs: 0.0,
-                    duration_secs: 0.0,
-                    playing: false,
                     muted: initial_muted,
                     volume: initial_vol,
-                    native_width: 0,
-                    native_height: 0,
-                    ready: false,
-                    error: None,
-                    scrubbing: false,
-                    dragging_volume: false,
-                    seek_bar_bounds: Rc::new(Cell::new(None)),
-                    volume_bar_bounds: Rc::new(Cell::new(None)),
+                    ..VideoPlaybackState::new(generation, path, stamp, handle)
                 });
             }
             Err(err) => self.show_toast(err.to_string(), ToastKind::Error, cx),
@@ -336,25 +321,29 @@ impl Workspace {
         self.pdf_goto_page(target, cx);
     }
 
+    /// The page count of the previewed PDF when `target_page` is one of its pages and not
+    /// the page already shown.
+    fn pdf_page_count_for_move(&self, target_page: u32) -> Option<u32> {
+        let PreviewPayload::Pdf {
+            page_index,
+            page_count,
+            loading_page,
+            ..
+        } = &self.preview_payload
+        else {
+            return None;
+        };
+        let already_showing = *page_index == target_page && loading_page.is_none();
+        (target_page < *page_count && !already_showing).then_some(*page_count)
+    }
+
     pub fn pdf_goto_page(&mut self, target_page: u32, cx: &mut Context<Self>) {
         let Some(location) = self.preview_location.clone() else {
             return;
         };
-        let (page_count, already_showing) = match &self.preview_payload {
-            PreviewPayload::Pdf {
-                page_index,
-                page_count,
-                loading_page,
-                ..
-            } => (
-                *page_count,
-                *page_index == target_page && loading_page.is_none(),
-            ),
-            _ => return,
-        };
-        if page_count == 0 || target_page >= page_count || already_showing {
+        let Some(page_count) = self.pdf_page_count_for_move(target_page) else {
             return;
-        }
+        };
 
         if let Some((cached_img, w, h)) = self.pdf_page_cache.get(&target_page).cloned() {
             self.replace_preview_payload(PreviewPayload::Pdf {

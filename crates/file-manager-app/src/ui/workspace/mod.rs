@@ -387,6 +387,35 @@ pub struct VideoPlaybackState {
 }
 
 impl VideoPlaybackState {
+    /// A playback of `path` that has not reported a frame or its timing yet, at full volume.
+    fn new(
+        generation: u64,
+        path: PathBuf,
+        stamp: (i64, Option<u64>),
+        handle: VideoPlayerHandle,
+    ) -> Self {
+        Self {
+            generation,
+            path,
+            stamp,
+            handle,
+            frame: None,
+            position_secs: 0.0,
+            duration_secs: 0.0,
+            playing: false,
+            muted: false,
+            volume: 100,
+            native_width: 0,
+            native_height: 0,
+            ready: false,
+            error: None,
+            scrubbing: false,
+            dragging_volume: false,
+            seek_bar_bounds: Rc::new(Cell::new(None)),
+            volume_bar_bounds: Rc::new(Cell::new(None)),
+        }
+    }
+
     /// Takes the player's position, duration and play state; the position is left alone while
     /// the user drags the seek bar.
     fn set_timing(&mut self, position_secs: f64, duration_secs: f64, playing: bool) {

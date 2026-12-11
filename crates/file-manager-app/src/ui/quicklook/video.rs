@@ -44,26 +44,6 @@ fn render_video_stage(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let stage_content = if let Some(frame) = video.frame.as_ref() {
-        img(frame.clone())
-            .max_w_full()
-            .max_h_full()
-            .object_fit(ObjectFit::Contain)
-            .into_any_element()
-    } else if let PreviewPayload::ShellThumbnail { image, .. } = fallback_payload {
-        img(image.clone())
-            .max_w_full()
-            .max_h_full()
-            .object_fit(ObjectFit::Contain)
-            .into_any_element()
-    } else {
-        div()
-            .text_xs()
-            .text_color(solid(p.text_muted))
-            .child("Loading video...")
-            .into_any_element()
-    };
-
     div()
         .id("ql-video-stage")
         .flex_1()
@@ -80,7 +60,31 @@ fn render_video_stage(
                 this.video_toggle_play(cx);
             }),
         )
-        .child(stage_content)
+        .child(video_stage_content(video, fallback_payload, p))
+}
+
+/// The current frame, else the thumbnail, else "Loading video...".
+fn video_stage_content(
+    video: &VideoPlaybackState,
+    fallback_payload: &PreviewPayload,
+    p: Palette,
+) -> AnyElement {
+    let picture = match (video.frame.as_ref(), fallback_payload) {
+        (Some(frame), _) => frame.clone(),
+        (None, PreviewPayload::ShellThumbnail { image, .. }) => image.clone(),
+        (None, _) => {
+            return div()
+                .text_xs()
+                .text_color(solid(p.text_muted))
+                .child("Loading video...")
+                .into_any_element();
+        }
+    };
+    img(picture)
+        .max_w_full()
+        .max_h_full()
+        .object_fit(ObjectFit::Contain)
+        .into_any_element()
 }
 
 /// Play / pause, position, seek bar, duration and the volume control.
@@ -89,14 +93,6 @@ fn render_video_transport(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let progress = if video.duration_secs > 0.0 {
-        (video.position_secs / video.duration_secs).clamp(0.0, 1.0) as f32
-    } else {
-        0.0
-    };
-    let pos_label: SharedString = format_media_time(video.position_secs).into();
-    let dur_label: SharedString = format_media_time(video.duration_secs).into();
-    let bounds_cell = video.seek_bar_bounds.clone();
     h_flex()
         .w_full()
         .h(px(44.))
@@ -107,60 +103,73 @@ fn render_video_transport(
         .bg(solid(p.bg_elevated))
         .border_t_1()
         .border_color(solid(p.border_subtle))
-        .child(
-            Button::new("ql-video-play-toggle")
-                .tab_stop(false)
-                .with_size(Size::XSmall)
-                .ghost()
-                .icon(if video.playing {
-                    LucideIcon::Pause
-                } else {
-                    LucideIcon::Play
-                })
-                .tooltip(if video.playing {
-                    "Pause (K)"
-                } else {
-                    "Play (K)"
-                })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.video_toggle_play(cx);
-                })),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.5))
-                .text_color(solid(p.text_secondary))
-                .child(pos_label),
-        )
-        .child(
-            div()
-                .id("ql-video-seek-bar")
-                .flex_1()
-                .h(px(24.))
-                .relative()
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.video_seek_to_position(ev.position.x, true, cx);
-                    }),
-                )
-                .children(slider_track(progress, 12., bounds_cell, p)),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_size(px(12.5))
-                .text_color(solid(p.text_muted))
-                .child(dur_label),
-        )
+        .child(render_play_toggle(video.playing, cx))
+        .child(media_time_label(video.position_secs, p.text_secondary, cx))
+        .child(render_seek_bar(video, p, cx))
+        .child(media_time_label(video.duration_secs, p.text_muted, cx))
         .child(render_video_volume(video, p, cx))
+}
+
+fn render_play_toggle(playing: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let (icon, tooltip) = if playing {
+        (LucideIcon::Pause, "Pause (K)")
+    } else {
+        (LucideIcon::Play, "Play (K)")
+    };
+    Button::new("ql-video-play-toggle")
+        .tab_stop(false)
+        .with_size(Size::XSmall)
+        .ghost()
+        .icon(icon)
+        .tooltip(tooltip)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.video_toggle_play(cx);
+        }))
+}
+
+/// A playback time in the monospace font.
+fn media_time_label(seconds: f64, color_hex: u32, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let label: SharedString = format_media_time(seconds).into();
+    div()
+        .flex_shrink_0()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_size(px(12.5))
+        .text_color(solid(color_hex))
+        .child(label)
+}
+
+/// The seek bar; a click seeks there.
+fn render_seek_bar(
+    video: &VideoPlaybackState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let progress = if video.duration_secs > 0.0 {
+        (video.position_secs / video.duration_secs).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    div()
+        .id("ql-video-seek-bar")
+        .flex_1()
+        .h(px(24.))
+        .relative()
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.video_seek_to_position(ev.position.x, true, cx);
+            }),
+        )
+        .children(slider_track(
+            progress,
+            12.,
+            video.seek_bar_bounds.clone(),
+            p,
+        ))
 }
 
 /// Mute button, volume bar and percentage; scrolling over it steps the volume by 5.
@@ -169,22 +178,12 @@ fn render_video_volume(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let volume_bounds_cell = video.volume_bar_bounds.clone();
     let effective_vol: u8 = if video.muted {
         0
     } else {
         video.volume.min(100)
     };
-    let vol_progress: f32 = effective_vol as f32 / 100.0;
-    let vol_icon = if effective_vol == 0 {
-        LucideIcon::VolumeX
-    } else if effective_vol < 50 {
-        LucideIcon::Volume1
-    } else {
-        LucideIcon::Volume2
-    };
     let vol_label: SharedString = format!("{effective_vol}%").into();
-
     h_flex()
         .id("ql-video-volume-control")
         .flex_shrink_0()
@@ -192,52 +191,12 @@ fn render_video_volume(
         .gap_1p5()
         .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
             cx.stop_propagation();
-            let dy = match ev.delta {
-                ScrollDelta::Lines(pt) => pt.y,
-                ScrollDelta::Pixels(pt) => f32::from(pt.y) / 20.0,
-            };
-            if dy.abs() > 0.001 {
-                let step = if dy > 0.0 {
-                    Workspace::VIDEO_VOLUME_STEP
-                } else {
-                    -Workspace::VIDEO_VOLUME_STEP
-                };
+            if let Some(step) = wheel_volume_step(ev.delta) {
                 this.video_adjust_volume_step(step, cx);
             }
         }))
-        .child(
-            Button::new("ql-video-mute-toggle")
-                .tab_stop(false)
-                .with_size(Size::XSmall)
-                .ghost()
-                .icon(vol_icon)
-                .tooltip(if effective_vol == 0 {
-                    "Unmute (M) • Scroll to adjust volume"
-                } else {
-                    "Mute (M) • Scroll to adjust volume"
-                })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.video_toggle_mute(cx);
-                })),
-        )
-        .child(
-            div()
-                .id("ql-video-volume-bar")
-                .w(px(76.))
-                .h(px(24.))
-                .relative()
-                .flex()
-                .items_center()
-                .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.video_set_volume_from_position(ev.position.x, true, cx);
-                    }),
-                )
-                .children(slider_track(vol_progress, 10., volume_bounds_cell, p)),
-        )
+        .child(render_mute_toggle(effective_vol, cx))
+        .child(render_volume_bar(video, effective_vol, p, cx))
         .child(
             div()
                 .w(px(30.))
@@ -247,6 +206,75 @@ fn render_video_volume(
                 .text_color(solid(p.text_muted))
                 .child(vol_label),
         )
+}
+
+/// The volume step of a wheel movement: up raises, down lowers, a tiny movement nothing.
+fn wheel_volume_step(delta: ScrollDelta) -> Option<i16> {
+    let dy = match delta {
+        ScrollDelta::Lines(pt) => pt.y,
+        ScrollDelta::Pixels(pt) => f32::from(pt.y) / 20.0,
+    };
+    if dy.abs() <= 0.001 {
+        None
+    } else if dy > 0.0 {
+        Some(Workspace::VIDEO_VOLUME_STEP)
+    } else {
+        Some(-Workspace::VIDEO_VOLUME_STEP)
+    }
+}
+
+/// The speaker button: its icon shows the volume (crossed out at 0); a click mutes.
+fn render_mute_toggle(effective_vol: u8, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let icon = match effective_vol {
+        0 => LucideIcon::VolumeX,
+        1..50 => LucideIcon::Volume1,
+        _ => LucideIcon::Volume2,
+    };
+    let tooltip = if effective_vol == 0 {
+        "Unmute (M) • Scroll to adjust volume"
+    } else {
+        "Mute (M) • Scroll to adjust volume"
+    };
+    Button::new("ql-video-mute-toggle")
+        .tab_stop(false)
+        .with_size(Size::XSmall)
+        .ghost()
+        .icon(icon)
+        .tooltip(tooltip)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.video_toggle_mute(cx);
+        }))
+}
+
+/// The volume bar; a click sets the volume there.
+fn render_volume_bar(
+    video: &VideoPlaybackState,
+    effective_vol: u8,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let vol_progress = f32::from(effective_vol) / 100.0;
+    div()
+        .id("ql-video-volume-bar")
+        .w(px(76.))
+        .h(px(24.))
+        .relative()
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.video_set_volume_from_position(ev.position.x, true, cx);
+            }),
+        )
+        .children(slider_track(
+            vol_progress,
+            10.,
+            video.volume_bar_bounds.clone(),
+            p,
+        ))
 }
 
 /// Rail with filled progress, a round thumb of `thumb` px centered in a 24 px tall bar, and an
