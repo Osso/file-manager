@@ -1,8 +1,8 @@
 //! Concurrent volume scans and combined tree aggregation.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use file_manager_core::{DriveKind, VolumeInfo};
@@ -48,16 +48,20 @@ where
 
     // Scan all fixed physical drives concurrently so multi-drive systems finish in max(drive_time)
     // instead of sum(drive_time).
+    let drive_counts = Arc::new(Mutex::new(vec![[0u64; 4]; targets.len()]));
     let scanned_results: Vec<(String, DiskTree)> = scan_io_pool().install(|| {
         targets
             .par_iter()
-            .filter_map(|vol| {
+            .enumerate()
+            .filter_map(|(ix, vol)| {
                 if cancel.load(Ordering::Relaxed) {
                     return None;
                 }
                 let label = vol.root_path.to_string_lossy().into_owned();
-                let tree = scan_directory_parallel(&vol.root_path, true, cancel, started, on_event)
-                    .unwrap_or_else(|err| unreadable_drive(&vol.root_path, &label, &err));
+                let on_drive_event = Arc::new(summing_progress(ix, &drive_counts, on_event));
+                let tree =
+                    scan_directory_parallel(&vol.root_path, true, cancel, started, &on_drive_event)
+                        .unwrap_or_else(|err| unreadable_drive(&vol.root_path, &label, &err));
                 Some((label, tree))
             })
             .collect()
@@ -76,6 +80,45 @@ where
 
     combined.finalize_rollups();
     Ok(combined)
+}
+
+/// Passes on the events of drive `ix` with the counts of every drive summed: each drive
+/// reports only its own, so the readout jumped between drives. `counts` holds the last files,
+/// folders, bytes and unreadable counts of each drive.
+fn summing_progress<F>(
+    ix: usize,
+    counts: &Arc<Mutex<Vec<[u64; 4]>>>,
+    on_event: &Arc<F>,
+) -> impl Fn(DiskScanEvent) + Send + Sync + 'static
+where
+    F: Fn(DiskScanEvent) + Send + Sync + 'static,
+{
+    let (counts, on_event) = (Arc::clone(counts), Arc::clone(on_event));
+    move |event| {
+        let DiskScanEvent::Progress(mut progress) = event else {
+            on_event(event);
+            return;
+        };
+        let total = {
+            let mut counts = counts.lock().unwrap_or_else(PoisonError::into_inner);
+            counts[ix] = [
+                progress.files_scanned,
+                progress.dirs_scanned,
+                progress.bytes_scanned,
+                progress.denied_count,
+            ];
+            counts.iter().fold([0u64; 4], |sum, drive| {
+                std::array::from_fn(|i| sum[i] + drive[i])
+            })
+        };
+        [
+            progress.files_scanned,
+            progress.dirs_scanned,
+            progress.bytes_scanned,
+            progress.denied_count,
+        ] = total;
+        on_event(DiskScanEvent::Progress(progress));
+    }
 }
 
 /// An empty drive marked as not readable, so a drive that failed still shows in All Drives.
@@ -157,6 +200,48 @@ mod tests {
     use crate::tree::NodeFlags;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
+
+    /// Each drive reported only its own counts, so the All Drives readout jumped between drives.
+    #[test]
+    fn all_drives_progress_adds_up_every_drive() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            Arc::new(move |event| {
+                if let DiskScanEvent::Progress(p) = event {
+                    seen.lock()
+                        .unwrap()
+                        .push((p.files_scanned, p.bytes_scanned, p.current_path));
+                }
+            })
+        };
+        let counts = Arc::new(Mutex::new(vec![[0u64; 4]; 2]));
+        let progress = |files, bytes, path: &str| {
+            DiskScanEvent::Progress(DiskScanProgress {
+                files_scanned: files,
+                dirs_scanned: 0,
+                bytes_scanned: bytes,
+                denied_count: 0,
+                current_path: path.to_string(),
+                elapsed_ms: 0,
+            })
+        };
+        let (first, second) = (
+            summing_progress(0, &counts, &sink),
+            summing_progress(1, &counts, &sink),
+        );
+        first(progress(10, 1000, "/a"));
+        second(progress(3, 50, "/b"));
+        first(progress(12, 1200, "/a/x"));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                (10, 1000, "/a".into()),
+                (13, 1050, "/b".into()),
+                (15, 1250, "/a/x".into())
+            ]
+        );
+    }
 
     /// The drive node held only its lossy name, so a file on a drive mounted at a path that is
     /// not UTF-8 got no path (or a wrong one) to open, copy or delete.
