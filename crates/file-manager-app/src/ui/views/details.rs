@@ -477,14 +477,11 @@ fn render_name_cell(
             p,
         ))
         .child(
-            div()
+            crate::ui::file_name_label(SharedString::from(entry.name.clone()))
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .text_ellipsis_middle()
                 .text_xs()
-                .text_color(solid(name_color))
-                .child(SharedString::from(entry.name.clone())),
+                .text_color(solid(name_color)),
         )
         .when(entry.flags.contains(EntryFlags::IS_SYMLINK), |el| {
             el.child(

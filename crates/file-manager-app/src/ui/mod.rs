@@ -14,7 +14,32 @@ pub mod views;
 pub mod workspace;
 
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::{Div, ParentElement as _, ScrollHandle, Stateful, Styled as _, div};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{
+    AppContext as _, Div, ElementId, EmptyView, InteractiveElement as _, ParentElement as _,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
+    div,
+};
+
+/// A file name on one line, cut in the middle when it does not fit (Finder style), so its
+/// start, its last letters and its extension stay visible. Hovering a cut name shows it whole.
+pub(crate) fn file_name_label(name: impl Into<SharedString>) -> Stateful<Div> {
+    let name = name.into();
+    let text = StyledText::new(name.clone());
+    let shown = text.layout().clone();
+    div()
+        .id(ElementId::Name(name.clone()))
+        .truncate()
+        .text_ellipsis_middle()
+        .child(text)
+        .tooltip(move |window, cx| {
+            // A div tooltip cannot be declined: a name that fits gets one that draws nothing.
+            if shown.text() == name.as_ref() {
+                return cx.new(|_| EmptyView).into();
+            }
+            Tooltip::new(name.clone()).build(window, cx)
+        })
+}
 
 /// The scroll area `area`, which tracks `scroll`, in a wrapper that draws its vertical
 /// scrollbar. On the scrolled element itself the bar moves with the content and leaves the

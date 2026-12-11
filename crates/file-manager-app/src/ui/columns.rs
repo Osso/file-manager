@@ -426,12 +426,9 @@ fn render_file_preview(
             cx,
         ))
         .child(
-            div()
-                .truncate()
-                .text_ellipsis_middle()
+            crate::ui::file_name_label(entry.name.clone())
                 .text_xs()
-                .text_color(solid(p.text_secondary))
-                .child(entry.name.clone()),
+                .text_color(solid(p.text_secondary)),
         )
         .into_any_element()
 }

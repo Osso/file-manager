@@ -581,11 +581,9 @@ fn render_tree_name_cell(
                 .child(Icon::new(icon).xsmall().text_color(solid(icon_color))),
         )
         .child(
-            div()
+            crate::ui::file_name_label(name_ss)
                 .flex_1()
                 .min_w_0()
-                .truncate()
-                .text_ellipsis_middle()
                 .text_xs()
                 .when(is_dir, |d| d.font_medium())
                 .text_color(if is_denied {
@@ -594,8 +592,7 @@ fn render_tree_name_cell(
                     solid(p.text_muted)
                 } else {
                     solid(p.text_primary)
-                })
-                .child(name_ss),
+                }),
         )
         .when(is_denied, |el| {
             el.child(

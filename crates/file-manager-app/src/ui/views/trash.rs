@@ -214,13 +214,10 @@ fn render_trash_row(
                 .flex_1()
                 .min_w_0()
                 .child(
-                    div()
-                        .truncate()
-                        .text_ellipsis_middle()
+                    crate::ui::file_name_label(name)
                         .text_xs()
                         .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(name),
+                        .text_color(solid(p.text_primary)),
                 )
                 .child(
                     div()

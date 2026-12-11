@@ -495,13 +495,10 @@ fn render_search_result_row(
                 .min_w_0()
                 .gap_0p5()
                 .child(
-                    div()
-                        .truncate()
-                        .text_ellipsis_middle()
+                    crate::ui::file_name_label(name)
                         .text_xs()
                         .font_semibold()
-                        .text_color(solid(p.text_primary))
-                        .child(name),
+                        .text_color(solid(p.text_primary)),
                 )
                 .child(
                     div()

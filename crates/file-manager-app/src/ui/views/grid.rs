@@ -371,10 +371,8 @@ fn render_grid_tile(
         .map(|el| entry_click_handlers(el, vis_idx, cx))
         .child(visual)
         .child(
-            div()
+            crate::ui::file_name_label(name)
                 .w_full()
-                .truncate()
-                .text_ellipsis_middle()
                 .text_center()
                 .text_xs()
                 .font_medium()
@@ -382,8 +380,7 @@ fn render_grid_tile(
                     solid(p.text_muted)
                 } else {
                     solid(p.text_primary)
-                })
-                .child(name),
+                }),
         )
         .child(
             div()

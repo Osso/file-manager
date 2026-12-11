@@ -91,7 +91,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Error toasts stay until clicked or dismissed with Escape (after any open layer); other toasts still clear after 3.2 s (user-approved 2026-12-10)
 
 - [x] File names cut in the middle (Finder style), so the extension stays visible (user request 2026-12-10)
-- [ ] Full name in a tooltip over a cut file name, only when it is cut (user-approved 2026-12-10)
+- [x] Full name in a tooltip on a cut file name, only when it is cut (user-approved 2026-12-10). It shows at the pointer: the gpui tooltip cannot be placed over the text as Finder does
 - [ ] A folder that changes all the time refreshes at most once a second, plus once when it stops (user-approved 2026-12-10)
 - [ ] A failed Unmount/Eject moves the tabs it moved to Home back to their folders (user-approved 2026-12-10)
 - [ ] A tab whose folder is deleted outside the app goes to the nearest parent that exists (user-approved 2026-12-10)
