@@ -40,15 +40,46 @@ pub enum PaletteCommand {
         mount_point: PathBuf,
         eject: bool,
     },
-    BulkRename,
-    QuickLook,
-    CompressZip,
-    ExtractArchive,
+    Selection(SelectionCommand),
+    InFolder(FolderCommand),
+    View(ViewCommand),
     NewTab,
     CloseTab,
     GoHome,
     /// A sidebar row (Trash, Quick Access, pinned folder, GTK bookmark, drive).
     GoTo(Location),
+    RestoreAllTrash,
+    EmptyTrash,
+    Transfers(TransferCommand),
+    Undo,
+    Redo,
+    UnlockLuks(LockedLuksVolume),
+}
+
+/// A command on the selected items of the active pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionCommand {
+    BulkRename,
+    QuickLook,
+    CompressZip,
+    ExtractArchive,
+    CopySelectedPaths,
+    OpenSelectedInNewTab,
+    PinSelectedFolder,
+}
+
+/// A command that acts in the folder the active pane shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderCommand {
+    NewFolder,
+    NewFile,
+    OpenTerminal,
+    OpenEditor,
+}
+
+/// A command that changes what the window shows or how it looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewCommand {
     ToggleSidebar,
     ToggleHidden,
     ToggleTabs,
@@ -56,22 +87,9 @@ pub enum PaletteCommand {
     ViewMode(ViewMode),
     GroupBy(GroupBy),
     Sort(SortColumn),
-    CopySelectedPaths,
-    OpenSelectedInNewTab,
-    PinSelectedFolder,
-    NewFolder,
-    NewFile,
-    RestoreAllTrash,
-    EmptyTrash,
-    Transfers(TransferCommand),
-    Undo,
-    Redo,
-    OpenTerminal,
-    OpenEditor,
     OpenSettings,
     SetTheme(ThemePreset),
     SetAccent(AccentPreset),
-    UnlockLuks(LockedLuksVolume),
 }
 
 /// A disk analyzer command.
@@ -179,10 +197,11 @@ pub fn execute_palette_command(
         PaletteCommand::UnmountVolume { mount_point, eject } => {
             ws.unmount_volume_at(mount_point, eject, window, cx);
         }
-        PaletteCommand::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
-        PaletteCommand::QuickLook => ws.toggle_quicklook(cx),
-        PaletteCommand::CompressZip => ws.compress_selected_to_zip(cx),
-        PaletteCommand::ExtractArchive => ws.extract_selected_archive_here(cx),
+        PaletteCommand::Selection(selection) => {
+            execute_selection_command(ws, selection, window, cx);
+        }
+        PaletteCommand::InFolder(folder) => execute_folder_command(ws, folder, window, cx),
+        PaletteCommand::View(view) => execute_view_command(ws, view, window, cx),
         PaletteCommand::NewTab => ws.open_new_tab(Location::home(), window, cx),
         PaletteCommand::CloseTab => {
             let idx = ws.active_tab_index;
@@ -190,45 +209,76 @@ pub fn execute_palette_command(
         }
         PaletteCommand::GoHome => ws.navigate_pane(Location::home(), window, cx),
         PaletteCommand::GoTo(target) => ws.navigate_pane(target, window, cx),
-        PaletteCommand::ToggleSidebar => ws.toggle_sidebar(cx),
-        PaletteCommand::ToggleHidden => ws.toggle_hidden_for_pane(cx),
-        PaletteCommand::ToggleTabs => ws.toggle_show_tabs(cx),
-        PaletteCommand::ToggleRestoreSession => ws.toggle_restore_tabs_on_startup(window, cx),
-        PaletteCommand::ViewMode(m) => ws.set_pane_view_mode(m, cx),
-        PaletteCommand::GroupBy(g) => ws.set_pane_group_by(g, cx),
-        PaletteCommand::Sort(column) => ws.toggle_sort_column(column, cx),
-        PaletteCommand::CopySelectedPaths => ws.copy_selected_paths(cx),
-        PaletteCommand::OpenSelectedInNewTab => ws.open_selected_in_new_tab(window, cx),
-        PaletteCommand::PinSelectedFolder => ws.pin_selected_folder(cx),
-        PaletteCommand::NewFolder => {
-            if let Some(dir) = active_local_folder(ws, "create a folder", cx) {
-                ws.open_new_folder_prompt(dir, window, cx);
-            }
-        }
-        PaletteCommand::NewFile => {
-            if let Some(dir) = active_local_folder(ws, "create a file", cx) {
-                ws.open_new_file_prompt(dir, window, cx);
-            }
-        }
         PaletteCommand::RestoreAllTrash => ws.restore_all_trash_action(),
         PaletteCommand::EmptyTrash => ws.empty_trash_action(cx),
         PaletteCommand::Transfers(transfers) => execute_transfer_command(ws, transfers, cx),
         PaletteCommand::Undo => ws.undo_last_action(cx),
         PaletteCommand::Redo => ws.redo_last_action(cx),
-        PaletteCommand::OpenTerminal => {
-            if let Some(dir) = active_local_folder(ws, "open a terminal", cx) {
-                ws.open_terminal_at(&dir);
-            }
-        }
-        PaletteCommand::OpenEditor => {
-            if let Some(dir) = active_local_folder(ws, "open the editor", cx) {
-                ws.open_editor_at(&dir);
-            }
-        }
-        PaletteCommand::OpenSettings => ws.open_settings_modal(cx),
-        PaletteCommand::SetTheme(theme) => ws.set_theme(theme, cx),
-        PaletteCommand::SetAccent(accent) => ws.set_accent(accent, cx),
         PaletteCommand::UnlockLuks(drive) => ws.open_luks_unlock_prompt(drive, window, cx),
+    }
+}
+
+/// Runs a command on the active pane's selection from the palette.
+fn execute_selection_command(
+    ws: &mut Workspace,
+    cmd: SelectionCommand,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    match cmd {
+        SelectionCommand::BulkRename => ws.open_bulk_rename_for_pane(window, cx),
+        SelectionCommand::QuickLook => ws.toggle_quicklook(cx),
+        SelectionCommand::CompressZip => ws.compress_selected_to_zip(cx),
+        SelectionCommand::ExtractArchive => ws.extract_selected_archive_here(cx),
+        SelectionCommand::CopySelectedPaths => ws.copy_selected_paths(cx),
+        SelectionCommand::OpenSelectedInNewTab => ws.open_selected_in_new_tab(window, cx),
+        SelectionCommand::PinSelectedFolder => ws.pin_selected_folder(cx),
+    }
+}
+
+/// Runs a command in the active pane's folder from the palette; an error toast when the pane
+/// does not show a folder on disk.
+fn execute_folder_command(
+    ws: &mut Workspace,
+    cmd: FolderCommand,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    let what = match cmd {
+        FolderCommand::NewFolder => "create a folder",
+        FolderCommand::NewFile => "create a file",
+        FolderCommand::OpenTerminal => "open a terminal",
+        FolderCommand::OpenEditor => "open the editor",
+    };
+    let Some(dir) = active_local_folder(ws, what, cx) else {
+        return;
+    };
+    match cmd {
+        FolderCommand::NewFolder => ws.open_new_folder_prompt(dir, window, cx),
+        FolderCommand::NewFile => ws.open_new_file_prompt(dir, window, cx),
+        FolderCommand::OpenTerminal => ws.open_terminal_at(&dir),
+        FolderCommand::OpenEditor => ws.open_editor_at(&dir),
+    }
+}
+
+/// Runs a view or appearance command from the palette.
+fn execute_view_command(
+    ws: &mut Workspace,
+    cmd: ViewCommand,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    match cmd {
+        ViewCommand::ToggleSidebar => ws.toggle_sidebar(cx),
+        ViewCommand::ToggleHidden => ws.toggle_hidden_for_pane(cx),
+        ViewCommand::ToggleTabs => ws.toggle_show_tabs(cx),
+        ViewCommand::ToggleRestoreSession => ws.toggle_restore_tabs_on_startup(window, cx),
+        ViewCommand::ViewMode(m) => ws.set_pane_view_mode(m, cx),
+        ViewCommand::GroupBy(g) => ws.set_pane_group_by(g, cx),
+        ViewCommand::Sort(column) => ws.toggle_sort_column(column, cx),
+        ViewCommand::OpenSettings => ws.open_settings_modal(cx),
+        ViewCommand::SetTheme(theme) => ws.set_theme(theme, cx),
+        ViewCommand::SetAccent(accent) => ws.set_accent(accent, cx),
     }
 }
 
@@ -290,23 +340,7 @@ pub fn render_command_palette_modal(
         .justify_center()
         .pt(px(86.))
         .occlude()
-        .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-            match ev.keystroke.key.as_str() {
-                "up" => {
-                    this.move_command_palette_selection(-1, cx);
-                    cx.stop_propagation();
-                }
-                "down" => {
-                    this.move_command_palette_selection(1, cx);
-                    cx.stop_propagation();
-                }
-                "escape" => {
-                    this.close_command_palette(window, cx);
-                    cx.stop_propagation();
-                }
-                _ => {}
-            }
-        }))
+        .on_key_down(cx.listener(handle_palette_key))
         .child(modal_backdrop(
             "cmd-palette-backdrop",
             p,
@@ -317,73 +351,105 @@ pub fn render_command_palette_modal(
             modal_card("cmd-palette-card", 620., p, cx)
                 .relative()
                 .max_h(px(480.))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .h(px(44.))
-                        .px_3p5()
-                        .gap_2()
-                        .flex_shrink_0()
-                        .items_center()
-                        .bg(solid(p.bg_elevated))
-                        .border_b_1()
-                        .border_color(solid(p.border_subtle))
-                        .child(
-                            Icon::new(LucideIcon::Terminal)
-                                .small()
-                                .text_color(solid(p.accent_primary)),
-                        )
-                        .child(
-                            full_hit_input(
-                                "cmd-palette-input-hit",
-                                &state.input,
-                                Input::new(&state.input)
-                                    .with_size(Size::Small)
-                                    .appearance(false),
-                            )
-                            .flex_1()
-                            .min_w_0(),
-                        )
-                        .child(
-                            Button::new("cp-close")
-                                .with_size(Size::XSmall)
-                                .ghost()
-                                .icon(LucideIcon::X)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.close_command_palette(window, cx);
-                                })),
-                        ),
-                )
-                .child(
-                    crate::ui::scroll_pane(
-                        v_flex()
-                            .id("cmd-palette-list")
-                            .track_scroll(&state.scroll)
-                            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
-                            // would ignore `state.scroll` and its scroll_to_item.
-                            .overflow_y_scroll()
-                            .p_1p5()
-                            .gap_0p5()
-                            .bg(solid(p.bg_base))
-                            .when(items.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .py_6()
-                                        .text_center()
-                                        .text_xs()
-                                        .text_color(solid(p.text_muted))
-                                        .child("No matching commands"),
-                                )
-                            })
-                            .children(items.into_iter().enumerate().map(|(idx, item)| {
-                                render_palette_row(item, idx, idx == selected_idx, p, cx)
-                            })),
-                        &state.scroll,
-                    )
-                    .flex_1()
-                    .min_h_0(),
-                ),
+                .child(render_palette_input_bar(state, p, cx))
+                .child(render_palette_list(items, selected_idx, state, p, cx)),
         )
+}
+
+/// Up / Down move the selection; Escape closes the palette.
+fn handle_palette_key(
+    ws: &mut Workspace,
+    ev: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    match ev.keystroke.key.as_str() {
+        "up" => ws.move_command_palette_selection(-1, cx),
+        "down" => ws.move_command_palette_selection(1, cx),
+        "escape" => ws.close_command_palette(window, cx),
+        _ => return,
+    }
+    cx.stop_propagation();
+}
+
+/// The query field between the palette icon and the close button.
+fn render_palette_input_bar(
+    state: &CommandPaletteState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let input = Input::new(&state.input)
+        .with_size(Size::Small)
+        .appearance(false);
+    h_flex()
+        .w_full()
+        .h(px(44.))
+        .px_3p5()
+        .gap_2()
+        .flex_shrink_0()
+        .items_center()
+        .bg(solid(p.bg_elevated))
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
+        .child(
+            Icon::new(LucideIcon::Terminal)
+                .small()
+                .text_color(solid(p.accent_primary)),
+        )
+        .child(
+            full_hit_input("cmd-palette-input-hit", &state.input, input)
+                .flex_1()
+                .min_w_0(),
+        )
+        .child(
+            Button::new("cp-close")
+                .with_size(Size::XSmall)
+                .ghost()
+                .icon(LucideIcon::X)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_command_palette(window, cx);
+                })),
+        )
+}
+
+/// The matching commands, or "No matching commands".
+fn render_palette_list(
+    items: Vec<PaletteItem>,
+    selected_idx: usize,
+    state: &CommandPaletteState,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    crate::ui::scroll_pane(
+        v_flex()
+            .id("cmd-palette-list")
+            .track_scroll(&state.scroll)
+            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, which
+            // would ignore `state.scroll` and its scroll_to_item.
+            .overflow_y_scroll()
+            .p_1p5()
+            .gap_0p5()
+            .bg(solid(p.bg_base))
+            .when(items.is_empty(), |el| {
+                el.child(
+                    div()
+                        .py_6()
+                        .text_center()
+                        .text_xs()
+                        .text_color(solid(p.text_muted))
+                        .child("No matching commands"),
+                )
+            })
+            .children(
+                items
+                    .into_iter()
+                    .enumerate()
+                    .map(|(idx, item)| render_palette_row(item, idx, idx == selected_idx, p, cx)),
+            ),
+        &state.scroll,
+    )
+    .flex_1()
+    .min_h_0()
 }
 
 /// One command: icon, category chip, title and optional shortcut; a click runs it.
@@ -394,9 +460,8 @@ fn render_palette_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
-    let cmd = item.cmd;
-    let cat: SharedString = item.category.into();
-    let title = item.title;
+    let cmd = item.cmd.clone();
+    let shortcut = item.shortcut;
 
     h_flex()
         .id(("cp-row", idx))
@@ -422,53 +487,59 @@ fn render_palette_row(
                 execute_palette_command(this, cmd.clone(), window, cx);
             }),
         )
+        .child(render_palette_row_label(item, selected, p))
+        .when_some(shortcut, |el, sc| el.child(render_shortcut_chip(sc, p)))
+}
+
+/// Icon, category chip and title of a palette row.
+fn render_palette_row_label(item: PaletteItem, selected: bool, p: Palette) -> impl IntoElement {
+    let icon_color = if selected {
+        p.accent_primary
+    } else {
+        p.text_secondary
+    };
+    let category: SharedString = item.category.into();
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .items_center()
+        .child(Icon::new(item.icon).xsmall().text_color(solid(icon_color)))
         .child(
-            h_flex()
+            div()
+                .px_1p5()
+                .py_0p5()
+                .rounded(px(3.))
+                .bg(solid(p.bg_elevated))
+                .text_size(px(12.))
+                .text_color(solid(p.text_muted))
+                .child(category),
+        )
+        .child(
+            div()
                 .flex_1()
                 .min_w_0()
-                .gap_2()
-                .items_center()
-                .child(Icon::new(item.icon).xsmall().text_color(solid(if selected {
-                    p.accent_primary
-                } else {
-                    p.text_secondary
-                })))
-                .child(
-                    div()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded(px(3.))
-                        .bg(solid(p.bg_elevated))
-                        .text_size(px(12.))
-                        .text_color(solid(p.text_muted))
-                        .child(cat),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(solid(p.text_primary))
-                        .child(title),
-                ),
+                .truncate()
+                .text_xs()
+                .font_medium()
+                .text_color(solid(p.text_primary))
+                .child(item.title),
         )
-        .when_some(item.shortcut, |el, sc| {
-            el.child(
-                div()
-                    .flex_shrink_0()
-                    .px_1p5()
-                    .py_0p5()
-                    .rounded(px(3.))
-                    .bg(solid(p.bg_surface))
-                    .border_1()
-                    .border_color(solid(p.border_subtle))
-                    .text_size(px(12.))
-                    .text_color(solid(p.text_muted))
-                    .child(sc),
-            )
-        })
+}
+
+/// The keyboard shortcut of a palette row, right-aligned.
+fn render_shortcut_chip(shortcut: &'static str, p: Palette) -> impl IntoElement {
+    div()
+        .flex_shrink_0()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(3.))
+        .bg(solid(p.bg_surface))
+        .border_1()
+        .border_color(solid(p.border_subtle))
+        .text_size(px(12.))
+        .text_color(solid(p.text_muted))
+        .child(shortcut)
 }
 
 #[cfg(test)]
