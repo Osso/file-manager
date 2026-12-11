@@ -338,21 +338,13 @@ impl DiskTree {
             cursor = node.parent;
         }
         segments.reverse();
-
-        if self.is_virtual_multi_root {
-            let first = segments.first()?;
-            let mut path = PathBuf::from(normalize_drive_segment(first.to_str()?));
-            for seg in segments.iter().skip(1) {
-                path.push(seg);
-            }
-            Some(path)
-        } else {
-            let mut path = self.root_path.clone();
-            for seg in segments {
-                path.push(seg);
-            }
-            Some(path)
+        // In an All Drives tree `root_path` is empty and the first segment is a drive's mount
+        // path.
+        let mut path = self.root_path.clone();
+        for seg in segments {
+            path.push(seg);
         }
+        Some(path)
     }
 
     /// The listed node at `path`, found by name from the root; in an All Drives scan, from the
@@ -610,15 +602,6 @@ fn extract_extension(name: &str) -> Option<&str> {
         return None;
     }
     Some(ext)
-}
-
-fn normalize_drive_segment(seg: &str) -> String {
-    let trimmed = seg.trim_end_matches('/');
-    if trimmed.is_empty() {
-        "/".to_string()
-    } else {
-        trimmed.to_string()
-    }
 }
 
 mod views;

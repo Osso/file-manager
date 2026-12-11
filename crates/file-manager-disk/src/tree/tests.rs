@@ -51,6 +51,11 @@ fn an_item_is_found_by_its_path_in_a_folder_scan_and_an_all_drives_scan() {
     let home_drive = drives.add_node(drives.root, "/home", 0, 0, 0, NodeFlags::DIR);
     let notes = drives.add_node(home_drive, "notes.txt", 3, 4_096, 0, NodeFlags::empty());
     assert_eq!(drives.find_path(Path::new("/home/notes.txt")), Some(notes));
+    assert_eq!(
+        drives.full_path(notes).unwrap(),
+        Path::new("/home/notes.txt")
+    );
+    assert_eq!(drives.full_path(root_drive).unwrap(), Path::new("/"));
 }
 
 /// A permanent delete that stopped at an unreadable folder left every row of the folder,

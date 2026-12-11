@@ -103,6 +103,10 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
         src_root.modified_ts,
         src_root.flags,
     );
+    if src.root_path.to_str().is_none() {
+        dst.raw_names
+            .insert(new_root, src.root_path.clone().into_os_string());
+    }
 
     let mut stack: Vec<(NodeId, NodeId)> = vec![(src.root, new_root)];
     while let Some((src_id, dst_id)) = stack.pop() {
@@ -145,4 +149,27 @@ fn copy_node(
         dst.raw_names.insert(new_id, raw.clone());
     }
     new_id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree::NodeFlags;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    /// The drive node held only its lossy name, so a file on a drive mounted at a path that is
+    /// not UTF-8 got no path (or a wrong one) to open, copy or delete.
+    #[test]
+    fn a_drive_mounted_at_a_path_that_is_not_utf8_gives_its_real_paths() {
+        let mount = PathBuf::from(OsStr::from_bytes(b"/mnt/caf\xe9"));
+        let mut drive = DiskTree::new_root("caf", mount.clone(), false);
+        drive.add_node(drive.root, "f.txt", 1, 4_096, 0, NodeFlags::empty());
+        let mut combined = DiskTree::new_root("All Drives", PathBuf::new(), true);
+        let root = combined.root;
+        attach_subtree(&mut combined, root, &mount.to_string_lossy(), &drive);
+
+        let file = combined.find_path(&mount.join("f.txt")).expect("listed");
+        assert_eq!(combined.full_path(file).unwrap(), mount.join("f.txt"));
+    }
 }
