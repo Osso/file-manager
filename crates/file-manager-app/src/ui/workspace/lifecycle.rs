@@ -123,6 +123,7 @@ impl Workspace {
             disk_double_click: DoubleClickGuard::default(),
             disk_analyzer,
             deferred_panes: HashSet::new(),
+            quit_pending: None,
             bg_tx,
         };
 
@@ -253,15 +254,92 @@ impl Workspace {
         }
     }
 
-    /// Saves the session and quits the application.
+    /// Ctrl+Q: saves the session and quits the application, asking first when transfers
+    /// run (see `open_quit_transfers_prompt`).
     pub fn request_app_quit(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
         // Quitting a picker chooses nothing: the caller must see a cancel.
         if self.file_picker.is_some() {
             self.cancel_file_picker();
         }
         self.save_session(window, cx);
+        Self::send_app_command(AppCommand::RequestQuit, cx);
+    }
+
+    /// The question for quitting while `running` transfers go: the whole application, or
+    /// just this window (its close was vetoed).
+    pub(crate) fn open_quit_transfers_prompt(
+        &mut self,
+        running: usize,
+        scope: QuitScope,
+        cx: &mut Context<Self>,
+    ) {
+        self.active_modal = Some(ActiveModal::ConfirmQuitTransfers { running, scope });
+        cx.notify();
+    }
+
+    pub(crate) fn running_transfer_count(&self) -> usize {
+        transfers::count_running(&self.transfers)
+    }
+
+    pub(crate) fn shows_quit_transfers_prompt(&self) -> bool {
+        matches!(
+            self.active_modal,
+            Some(ActiveModal::ConfirmQuitTransfers { .. })
+        )
+    }
+
+    pub(crate) fn quit_is_pending(&self) -> bool {
+        self.quit_pending.is_some()
+    }
+
+    /// Enter at the quit question: stops every job `scope` ends, then the quit waits for
+    /// the workers' last word (a cancelled copy removes its `.part` file first).
+    pub(crate) fn confirm_quit_transfers(
+        &mut self,
+        scope: QuitScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shows_quit_transfers_prompt() {
+            return;
+        }
+        self.active_modal = None;
+        self.quit_pending = Some(scope);
+        self.cancel_all_transfers(cx);
+        if scope == QuitScope::App {
+            Self::send_app_command(AppCommand::CancelTransfersQuit(scope), cx);
+        } else {
+            self.proceed_with_quit(window, cx);
+        }
+    }
+
+    /// The confirmed app quit reaches this window: its quit waits here until its own
+    /// workers stopped (see [`Workspace::proceed_with_quit`]).
+    pub(crate) fn begin_app_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quit_pending = Some(QuitScope::App);
+        self.cancel_all_transfers(cx);
+        self.proceed_with_quit(window, cx);
+    }
+
+    /// The quit `scope` this window waits for, once its transfers all stopped.
+    pub(crate) fn proceed_with_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.quit_pending else {
+            return;
+        };
+        if self.running_transfer_count() > 0 {
+            return;
+        }
+        self.quit_pending = None;
+        match scope {
+            QuitScope::App => Self::send_app_command(AppCommand::TryForceQuit, cx),
+            QuitScope::Window => window.remove_window(),
+        }
+    }
+
+    /// Sends `command` to the app-level dispatcher, or quits at once without a bus.
+    pub(crate) fn send_app_command(command: AppCommand, cx: &mut Context<Self>) {
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
-            let _ = bus.tx.unbounded_send(AppCommand::ForceQuit);
+            let _ = bus.tx.unbounded_send(command);
         } else {
             cx.quit();
         }

@@ -341,9 +341,21 @@ impl Workspace {
     }
 
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
+        if self.shows_quit_transfers_prompt() {
+            // Keeping the transfers running abandons the pending quit with the question.
+            self.quit_pending = None;
+        }
         self.active_modal = None;
         self.modal_subs.clear();
         cx.notify();
+    }
+
+    /// The Keep Running button: forgets the pending close with the modal (see
+    /// `close_modal`), so the transfers keep running.
+    pub fn dismiss_quit_transfers_prompt(&mut self, cx: &mut Context<Self>) {
+        if self.shows_quit_transfers_prompt() {
+            self.close_modal(cx);
+        }
     }
 
     pub fn refresh_trash_items(&mut self, cx: &mut Context<Self>) {
