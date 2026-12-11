@@ -127,21 +127,27 @@ impl DiskAnalyzerState {
         }
     }
 
-    /// Drops the item at `path`, deleted or trashed, from the tree on screen, which may be a
-    /// newer scan than the one it was deleted from; a selection or treemap root on it moves to
-    /// the root.
-    pub fn forget_removed_node(&mut self, path: &Path) {
+    /// Drops what a delete or trash of `path` took off the disk from the tree on screen, which
+    /// may be a newer scan than the one it was deleted from: the item, or what is gone under it
+    /// when the delete failed part of the way. A selection or treemap root on a dropped node
+    /// moves to the root.
+    pub fn forget_deleted_items(&mut self, path: &Path) {
         if let Some(ref mut tree_arc) = self.tree
             && let Some(node_id) = tree_arc.find_path(path)
             && node_id != tree_arc.root
         {
             let tree_mut = Arc::make_mut(tree_arc);
-            tree_mut.remove_subtree_soft(node_id);
-            self.tree_version = self.tree_version.wrapping_add(1);
-            if self.selected_node == Some(node_id) {
+            if tree_mut.remove_missing(node_id, &|p| p.symlink_metadata().is_ok()) {
+                self.tree_version = self.tree_version.wrapping_add(1);
+            }
+            let dropped = |id: Option<NodeId>| {
+                id.and_then(|id| tree_mut.get(id))
+                    .is_some_and(|n| n.removed)
+            };
+            if dropped(self.selected_node) {
                 self.selected_node = Some(tree_mut.root);
             }
-            if self.treemap_root == Some(node_id) {
+            if dropped(self.treemap_root) {
                 self.treemap_root = Some(tree_mut.root);
             }
         }

@@ -549,29 +549,28 @@ impl Workspace {
     ) {
         self.disk_analyzer.trashing = false;
         self.disk_analyzer.confirm_trash = None;
-        match result {
-            Ok(()) => {
-                self.disk_analyzer.forget_removed_node(&path);
-                self.rebuild_disk_views();
-                if let Some(parent) = path.parent() {
-                    self.refresh_panes_showing(parent, cx);
-                }
-                let msg = if permanent {
-                    format!("Permanently deleted \"{name}\"")
-                } else {
-                    format!("Moved \"{name}\" to Trash")
-                };
-                self.show_toast(msg, ToastKind::Success, cx);
-            }
-            Err(err) => {
-                let msg = if permanent {
-                    format!("Failed permanently deleting \"{name}\": {err}")
-                } else {
-                    format!("Failed moving \"{name}\" to Trash: {err}")
-                };
-                self.show_toast(msg, ToastKind::Error, cx);
-            }
+        // A failed delete may still have taken part of a folder.
+        self.disk_analyzer.forget_deleted_items(&path);
+        self.rebuild_disk_views();
+        if let Some(parent) = path.parent() {
+            self.refresh_panes_showing(parent, cx);
         }
+        let (msg, kind) = match (result, permanent) {
+            (Ok(()), true) => (
+                format!("Permanently deleted \"{name}\""),
+                ToastKind::Success,
+            ),
+            (Ok(()), false) => (format!("Moved \"{name}\" to Trash"), ToastKind::Success),
+            (Err(err), true) => (
+                format!("Failed permanently deleting \"{name}\": {err}"),
+                ToastKind::Error,
+            ),
+            (Err(err), false) => (
+                format!("Failed moving \"{name}\" to Trash: {err}"),
+                ToastKind::Error,
+            ),
+        };
+        self.show_toast(msg, kind, cx);
         cx.notify();
     }
 }

@@ -365,6 +365,24 @@ impl DiskTree {
         Some(id)
     }
 
+    /// Soft-removes `id`, or else each node under it, whose path `exists` says is gone, so a
+    /// delete that failed part of the way takes out what it did delete. Returns whether any
+    /// node was removed.
+    pub fn remove_missing(&mut self, id: NodeId, exists: &impl Fn(&Path) -> bool) -> bool {
+        let Some(path) = self.full_path(id) else {
+            return false;
+        };
+        if !exists(&path) {
+            return self.remove_subtree_soft(id);
+        }
+        let children: Vec<NodeId> = self.children(id).collect();
+        let mut removed = false;
+        for child in children {
+            removed |= self.remove_missing(child, exists);
+        }
+        removed
+    }
+
     /// The name of node `id` on disk (`raw_names` for one that is not UTF-8).
     fn disk_name(&self, id: NodeId) -> &OsStr {
         self.raw_names.get(&id).map_or_else(

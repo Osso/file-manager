@@ -53,6 +53,32 @@ fn an_item_is_found_by_its_path_in_a_folder_scan_and_an_all_drives_scan() {
     assert_eq!(drives.find_path(Path::new("/home/notes.txt")), Some(notes));
 }
 
+/// A permanent delete that stopped at an unreadable folder left every row of the folder,
+/// deleted files too, at full size.
+#[test]
+fn removing_what_is_missing_keeps_what_a_partial_delete_left() {
+    let mut tree = DiskTree::new_root("data", PathBuf::from("/data"), false);
+    let top = tree.add_node(tree.root, "top", 0, 0, 0, NodeFlags::DIR);
+    let gone = tree.add_node(top, "gone.bin", 100, 4_096, 0, NodeFlags::empty());
+    let locked = tree.add_node(top, "locked", 0, 0, 0, NodeFlags::DIR);
+    tree.add_node(locked, "kept.bin", 7, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+    let on_disk = [
+        Path::new("/data/top"),
+        Path::new("/data/top/locked"),
+        Path::new("/data/top/locked/kept.bin"),
+    ];
+
+    assert!(tree.remove_missing(top, &|p| on_disk.contains(&p)));
+    assert!(tree.get(gone).unwrap().removed);
+    assert!(!tree.get(locked).unwrap().removed);
+    assert_eq!(tree.get(top).unwrap().logical_size, 7);
+    assert_eq!(tree.total_files, 1);
+    assert!(!tree.remove_missing(top, &|p| on_disk.contains(&p)));
+    assert!(tree.remove_missing(top, &|_| false));
+    assert_eq!(tree.get(tree.root).unwrap().logical_size, 0);
+}
+
 #[test]
 fn a_deep_chain_has_its_full_path_and_soft_delete_reaches_the_root() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
