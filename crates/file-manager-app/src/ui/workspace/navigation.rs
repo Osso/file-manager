@@ -451,6 +451,8 @@ impl Workspace {
             if self.selected_local_paths().iter().any(|p| p == path) {
                 // Confirms the whole selection, so multi-select pickers return every file.
                 self.confirm_file_picker(cx);
+            } else if let Some(refusal) = self.picker_filter_refusal(path) {
+                self.show_toast(refusal, ToastKind::Error, cx);
             } else {
                 self.emit_file_picker_result(vec![path.to_path_buf()], cx);
             }

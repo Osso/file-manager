@@ -415,8 +415,9 @@ impl Workspace {
                 .as_local_path()
                 .map(|p| p.to_path_buf())
         });
-        if let Some(dest) = dir {
-            self.paste_clipboard_into(dest, cx);
+        match dir {
+            Some(dest) => self.paste_clipboard_into(dest, cx),
+            None => self.show_toast("Navigate to a local folder to paste.", ToastKind::Error, cx),
         }
     }
 

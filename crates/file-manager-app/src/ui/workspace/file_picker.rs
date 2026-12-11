@@ -86,10 +86,11 @@ impl Workspace {
     /// them for the URI), then exits.
     pub(super) fn emit_file_picker_result(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         use std::os::unix::ffi::OsStrExt as _;
-        if let Some(path) = paths
-            .iter()
-            .find(|p| p.as_os_str().as_bytes().contains(&b'\n'))
-        {
+        // The portal backend reads one path per line and drops a `\r` before the line end.
+        if let Some(path) = paths.iter().find(|p| {
+            let bytes = p.as_os_str().as_bytes();
+            bytes.contains(&b'\n') || bytes.ends_with(b"\r")
+        }) {
             self.show_toast(
                 format!(
                     "Cannot return {}: its name contains a line break",
@@ -171,6 +172,18 @@ impl Workspace {
         Some(PickerEntryFilter::new(move |entry| {
             matcher.matches(&entry.name)
         }))
+    }
+
+    /// Why the picker cannot return `path`: it fails the active filter. Listings never show
+    /// such a file, but a global-search hit is not listed through the filter.
+    pub(super) fn picker_filter_refusal(&self, path: &Path) -> Option<String> {
+        let picker = self.file_picker.as_ref()?;
+        let filter = picker
+            .active_filter
+            .and_then(|index| picker.filters.get(index))?;
+        let name = path.file_name()?.to_string_lossy();
+        (!FilterMatcher::new(mime_db(), filter).matches(&name))
+            .then(|| format!("\"{name}\" does not match the \"{}\" filter.", filter.name))
     }
 
     /// The index `step` filters from the active one, wrapping; `None` without 2+ filters.
