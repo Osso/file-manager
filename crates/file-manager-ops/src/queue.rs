@@ -28,6 +28,8 @@ pub enum TransferKind {
     /// An archive extraction shown in the drawer. Pause does not apply (there is no
     /// progress callback to hold it at); Cancel works.
     Extract,
+    /// A `.zip` compression shown in the drawer, like an extraction.
+    Compress,
 }
 
 impl TransferKind {
@@ -36,6 +38,7 @@ impl TransferKind {
             Self::Copy => "Copying",
             Self::Move => "Moving",
             Self::Extract => "Extracting",
+            Self::Compress => "Compressing",
         }
     }
 
@@ -44,6 +47,7 @@ impl TransferKind {
             Self::Copy => "copy",
             Self::Move => "move",
             Self::Extract => "extract",
+            Self::Compress => "compress",
         }
     }
 
@@ -51,15 +55,16 @@ impl TransferKind {
         match self {
             Self::Copy => "copied",
             Self::Move => "moved",
-            // Extraction never runs as a worker job, so a failure note never names it;
-            // the drawer title is the only place this variant is spelled out.
+            // Extraction and compression never run as worker jobs, so a failure note never
+            // names them; the drawer title is the only place these variants are spelled out.
             Self::Extract => "extracted",
+            Self::Compress => "compressed",
         }
     }
 
-    /// Whether the drawer offers Pause for this kind (extraction cannot pause).
+    /// Whether the drawer offers Pause for this kind (archive jobs cannot pause).
     pub fn pausable(self) -> bool {
-        !matches!(self, Self::Extract)
+        !matches!(self, Self::Extract | Self::Compress)
     }
 }
 
@@ -536,8 +541,8 @@ fn transfer_source(
     match kind {
         TransferKind::Move => move_entry(state, src, &final_dest, done),
         TransferKind::Copy => copy_entry(state, src, &final_dest, done),
-        TransferKind::Extract => Err(WorkerStop::Failed(
-            "Extraction runs outside the transfer worker.".to_string(),
+        TransferKind::Extract | TransferKind::Compress => Err(WorkerStop::Failed(
+            "Archive jobs run outside the transfer worker.".to_string(),
         )),
     }
 }
@@ -560,7 +565,7 @@ fn undo_for_transfer(
             pairs: done,
             replaced,
         },
-        TransferKind::Extract => return None,
+        TransferKind::Extract | TransferKind::Compress => return None,
     })
 }
 

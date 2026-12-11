@@ -405,12 +405,13 @@ impl Workspace {
             && matches!(&result, Err(err) if is_archive_password_error(err));
         if let Some(job_id) = job_id {
             if !asks_password {
-                return self.finish_extraction_job(job_id, &result, window, cx);
+                return self.finish_archive_job(job_id, &result, window, cx);
             }
             // The extraction with the password gets a row of its own.
-            self.extraction_cancels.remove(&job_id);
+            self.archive_job_cancels.remove(&job_id);
             self.drop_transfers(|job| job.snapshot.job_id != job_id, cx);
             self.proceed_with_quit(window, cx);
+            self.proceed_with_unmount(window, cx);
         }
         self.show_archive_result(result, retry_extract, window, cx);
     }

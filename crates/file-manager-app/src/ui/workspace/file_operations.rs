@@ -368,6 +368,8 @@ impl Workspace {
     }
 
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
+        // Closing the unmount question keeps the jobs (and the drive) as they are:
+        // nothing was cancelled yet, so there is nothing to forget.
         if self.shows_quit_transfers_prompt() {
             // Keeping the transfers running abandons the pending quit with the question.
             self.quit_pending = None;

@@ -40,28 +40,32 @@ impl Workspace {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Archive.zip".to_string());
 
+        let (job_id, cancel) = self.begin_compression_job(&sources, &output_zip, &dest_dir, cx);
         self.show_toast(
             format!("Compressing to \"{zip_label}\"..."),
             ToastKind::Info,
             cx,
         );
 
-        self.spawn_zip_compression(sources, output_zip, zip_label, dest_dir);
+        self.spawn_zip_compression(sources, output_zip, zip_label, dest_dir, job_id, cancel);
     }
 
     /// Compresses `sources` into `output_zip` in the background; reports the result (named
-    /// `zip_label`, refreshing `dest_dir`) as `ArchiveOpFinished`.
+    /// `zip_label`, refreshing `dest_dir`) as `ArchiveOpFinished`, carrying `job_id` so the
+    /// drawer row ends like a finished extraction (and a pending quit or unmount proceeds).
     fn spawn_zip_compression(
         &self,
         sources: Vec<PathBuf>,
         output_zip: PathBuf,
         zip_label: String,
         dest_dir: PathBuf,
+        job_id: Uuid,
+        cancel: Arc<AtomicBool>,
     ) {
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
-                let summary = compress_to_zip(&sources, &output_zip)?;
+                let summary = compress_to_zip_cancellable(&sources, &output_zip, &cancel)?;
                 Ok((zip_created_message(&zip_label, &summary), dest_dir))
             })
             .await
@@ -69,9 +73,48 @@ impl Workspace {
             let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
                 result,
                 retry_extract: None,
-                job_id: None,
+                job_id: Some(job_id),
             });
         });
+    }
+
+    /// Adds the compression `sources` -> `output_zip` to the drawer and returns its job id
+    /// and cancel flag (see `begin_extraction_job`).
+    fn begin_compression_job(
+        &mut self,
+        sources: &[PathBuf],
+        output_zip: &Path,
+        dest_dir: &Path,
+        cx: &mut Context<Self>,
+    ) -> (Uuid, Arc<AtomicBool>) {
+        let job_id = Uuid::new_v4();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.transfers.push(TransferJobState {
+            snapshot: TransferSnapshot {
+                job_id,
+                kind: TransferKind::Compress,
+                title: format!("Compressing \"{}\"", output_zip.display()),
+                target_dir: dest_dir.to_path_buf(),
+                status: TransferStatus::Running,
+                files_done: 0,
+                files_total: sources.len() as u64,
+                bytes_done: 0,
+                bytes_total: 0,
+                speed_bytes_per_sec: 0.0,
+                current_item: output_zip
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| output_zip.display().to_string()),
+                permissions_not_kept: Vec::new(),
+            },
+            control: Arc::new(TransferControl::new()),
+            sources: sources.to_vec(),
+            archive_path: Some(output_zip.to_path_buf()),
+            selection_at_start: None,
+        });
+        self.archive_job_cancels.insert(job_id, cancel.clone());
+        cx.notify();
+        (job_id, cancel)
     }
 
     /// Extracts the selected archive beside it, or, inside an archive, the selected entries
@@ -156,24 +199,28 @@ impl Workspace {
             },
             control: Arc::new(TransferControl::new()),
             sources: vec![archive_path.to_path_buf()],
+            archive_path: Some(archive_path.to_path_buf()),
             selection_at_start: None,
         });
-        self.extraction_cancels.insert(job_id, cancel.clone());
+        self.archive_job_cancels.insert(job_id, cancel.clone());
         cx.notify();
         (job_id, cancel)
     }
 
-    /// Ends the drawer row for extraction `job_id` (see `begin_extraction_job`): the status
-    /// follows `result` (Cancelled for a cancel, as a cancelled transfer), the toast is the
-    /// same one compression gets, and a cancelled or finished row clears itself after 3 s.
-    pub(super) fn finish_extraction_job(
+    /// Ends the drawer row for the archive job `job_id` (`begin_extraction_job` or
+    /// `begin_compression_job`): the status follows `result` (Cancelled for a cancel, as a
+    /// cancelled transfer), the toast is the one the job gets, and a finished row clears
+    /// itself after 3 s.
+    pub(super) fn finish_archive_job(
         &mut self,
         job_id: Uuid,
         result: &Result<(String, PathBuf), String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.extraction_cancels.remove(&job_id);
+        self.archive_job_cancels.remove(&job_id);
+        // A job no longer in the drawer (dismissed while it ran) still ends a pending
+        // quit or unmount that waits for it.
         let Some(job) = self
             .transfers
             .iter_mut()
@@ -183,6 +230,8 @@ impl Workspace {
                 Ok((msg, _)) => self.show_toast(msg.clone(), ToastKind::Success, cx),
                 Err(err) => self.show_toast(err.clone(), ToastKind::Error, cx),
             }
+            self.proceed_with_quit(window, cx);
+            self.proceed_with_unmount(window, cx);
             return;
         };
         let target_dir = job.snapshot.target_dir.clone();
@@ -192,7 +241,7 @@ impl Workspace {
                 job.snapshot.files_done = job.snapshot.files_total;
                 (TransferStatus::Completed, msg.clone(), ToastKind::Success)
             }
-            Err(err) if err.starts_with(EXTRACT_CANCELLED) => {
+            Err(err) if err.starts_with(EXTRACT_CANCELLED) || err == COMPRESS_CANCELLED => {
                 (TransferStatus::Cancelled, err.clone(), ToastKind::Info)
             }
             Err(err) => {
@@ -213,8 +262,9 @@ impl Workspace {
         self.show_toast(msg, kind, cx);
         self.dismiss_transfer_later(job_id, window, cx);
         self.relist_drives();
-        // A quit or window close that cancelled this extraction waits for it to end.
+        // A quit, window close or unmount that cancelled this job waits for it to end.
         self.proceed_with_quit(window, cx);
+        self.proceed_with_unmount(window, cx);
         cx.notify();
     }
 

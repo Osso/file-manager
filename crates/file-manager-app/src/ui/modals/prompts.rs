@@ -333,6 +333,77 @@ pub(super) fn render_quit_transfers_card(
         )
 }
 
+/// Unmounting or ejecting while `count` jobs still use the drive: cancel them and go
+/// on, or keep them (and the drive) as they are.
+pub(super) fn render_unmount_jobs_card(
+    mount_point: &std::path::Path,
+    eject: bool,
+    count: usize,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let action = if eject { "eject" } else { "unmount" };
+    let summary: SharedString = format!(
+        "{} {} use {}. Cancel {} and {action}?",
+        crate::theme::count_noun(count, "job"),
+        if count == 1 {
+            "still uses"
+        } else {
+            "still use"
+        },
+        mount_point.display(),
+        if count == 1 { "it" } else { "them" },
+    )
+    .into();
+    let confirm_label = if eject {
+        "Cancel Jobs and Eject".to_string()
+    } else {
+        "Cancel Jobs and Unmount".to_string()
+    };
+
+    modal_card("confirm-unmount-card", 440., p, cx)
+        .child(modal_title_bar(
+            if eject {
+                "Eject Drive"
+            } else {
+                "Unmount Drive"
+            },
+            p.status_warning,
+            p,
+        ))
+        .child(
+            v_flex()
+                .p_4()
+                .gap_4()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(solid(p.text_secondary))
+                        .child(summary),
+                )
+                .child(
+                    h_flex()
+                        .justify_end()
+                        .gap_2()
+                        .child(
+                            Button::new("confirm-unmount-cancel")
+                                .with_size(Size::Small)
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
+                        )
+                        .child(
+                            Button::new("confirm-unmount-ok")
+                                .with_size(Size::Small)
+                                .danger()
+                                .label(confirm_label)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_unmount_jobs(window, cx)
+                                })),
+                        ),
+                ),
+        )
+}
+
 /// Asks before deleting `count` items, the first named `first`, permanently.
 pub(super) fn render_delete_confirm_card(
     first: &str,

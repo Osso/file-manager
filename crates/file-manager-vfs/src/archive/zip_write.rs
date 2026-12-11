@@ -1,6 +1,13 @@
 //! Deflate `.zip` compression of selected files and folders.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
+
+/// The compression stopped because its cancel flag was set: the unfinished ZIP is
+/// removed, as for any other failed compression.
+pub const COMPRESS_CANCELLED: &str = "Compression cancelled.";
 
 /// What [`compress_to_zip`] stored and what it could not.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -16,6 +23,25 @@ pub struct ZipSummary {
 
 /// Compresses one or more local files/folders into a Deflate `.zip` archive at `output_zip`.
 pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSummary, String> {
+    compress_to_zip_inner(sources, output_zip, None)
+}
+
+/// [`compress_to_zip`] with a cancel flag: when `cancel` is set, the compression stops
+/// between items and inside a file's copy, the unfinished ZIP is removed, and the error
+/// is [`COMPRESS_CANCELLED`].
+pub fn compress_to_zip_cancellable(
+    sources: &[PathBuf],
+    output_zip: &Path,
+    cancel: &Arc<AtomicBool>,
+) -> Result<ZipSummary, String> {
+    compress_to_zip_inner(sources, output_zip, Some(cancel))
+}
+
+fn compress_to_zip_inner(
+    sources: &[PathBuf],
+    output_zip: &Path,
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<ZipSummary, String> {
     if sources.is_empty() {
         return Err("No items selected to compress.".to_string());
     }
@@ -35,34 +61,47 @@ pub fn compress_to_zip(sources: &[PathBuf], output_zip: &Path) -> Result<ZipSumm
     // A new file only: something that appeared at this name since it was chosen is kept.
     let out_file = File::create_new(output_zip)
         .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
-    let written =
-        write_zip(zip::ZipWriter::new(out_file), sources).map_err(
-            |err| match std::fs::remove_file(output_zip) {
-                Ok(()) => err,
-                Err(rm) => format!(
-                    "{err} The unfinished ZIP \"{}\" could not be removed: {rm}",
-                    output_zip.display()
-                ),
-            },
-        );
+    let written = write_zip(zip::ZipWriter::new(out_file), sources, cancel).map_err(|err| {
+        match std::fs::remove_file(output_zip) {
+            Ok(()) => err,
+            Err(rm) => format!(
+                "{err} The unfinished ZIP \"{}\" could not be removed: {rm}",
+                output_zip.display()
+            ),
+        }
+    });
     invalidate_archive_cache(output_zip);
     written
 }
 
-fn write_zip(mut writer: zip::ZipWriter<File>, sources: &[PathBuf]) -> Result<ZipSummary, String> {
+fn write_zip(
+    mut writer: zip::ZipWriter<File>,
+    sources: &[PathBuf],
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<ZipSummary, String> {
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut summary = ZipSummary::default();
     for src in sources {
+        check_cancelled(cancel)?;
         let name = src.file_name().unwrap_or(src.as_os_str());
         match name.to_str() {
-            Some(name) => add_item_to_zip(&mut writer, src, name, options, &mut summary)?,
+            Some(name) => add_item_to_zip(&mut writer, src, name, options, &mut summary, cancel)?,
             None => summary.not_utf8.push(src.display().to_string()),
         }
     }
+    check_cancelled(cancel)?;
     writer
         .finish()
         .map_err(|e| format!("Failed finalizing ZIP archive: {e}"))?;
     Ok(summary)
+}
+
+fn check_cancelled(cancel: Option<&Arc<AtomicBool>>) -> Result<(), String> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        Err(COMPRESS_CANCELLED.to_string())
+    } else {
+        Ok(())
+    }
 }
 
 /// Adds a file, a folder (recursively) or a symlink (stored as a link, not followed); counts
@@ -73,6 +112,7 @@ fn add_item_to_zip<W: Write + io::Seek>(
     key: &str,
     options: SimpleFileOptions,
     summary: &mut ZipSummary,
+    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("Failed reading \"{}\": {e}", path.display()))?;
@@ -89,9 +129,9 @@ fn add_item_to_zip<W: Write + io::Seek>(
             .map_err(|e| format!("Failed adding link \"{key}\" to ZIP: {e}"))?;
         summary.stored += 1;
     } else if meta.is_dir() {
-        add_dir_to_zip(writer, path, key, &meta, options, summary)?;
+        add_dir_to_zip(writer, path, key, &meta, options, summary, cancel)?;
     } else if meta.is_file() {
-        add_file_to_zip(writer, path, key, entry_options(options, &meta))?;
+        add_file_to_zip(writer, path, key, entry_options(options, &meta), cancel)?;
         summary.stored += 1;
     } else {
         summary.special_left_out += 1;
@@ -106,6 +146,7 @@ fn add_dir_to_zip<W: Write + io::Seek>(
     dir_meta: &std::fs::Metadata,
     options: SimpleFileOptions,
     summary: &mut ZipSummary,
+    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<(), String> {
     let dir_key = format!("{}/", prefix.trim_end_matches('/'));
     writer
@@ -114,6 +155,7 @@ fn add_dir_to_zip<W: Write + io::Seek>(
 
     let unreadable = |e: io::Error| format!("Failed reading folder \"{}\": {e}", dir.display());
     for item in std::fs::read_dir(dir).map_err(unreadable)? {
+        check_cancelled(cancel)?;
         let item = item.map_err(unreadable)?;
         let Some(child_name) = item.file_name().to_str().map(str::to_owned) else {
             summary.not_utf8.push(item.path().display().to_string());
@@ -125,6 +167,7 @@ fn add_dir_to_zip<W: Write + io::Seek>(
             &format!("{prefix}/{child_name}"),
             options,
             summary,
+            cancel,
         )?;
     }
     Ok(())
@@ -164,12 +207,34 @@ fn add_file_to_zip<W: Write + io::Seek>(
     src: &Path,
     zip_name: &str,
     options: SimpleFileOptions,
+    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<(), String> {
     writer
         .start_file(zip_name, options)
         .map_err(|e| format!("Failed adding \"{zip_name}\" to ZIP: {e}"))?;
     let mut f =
         File::open(src).map_err(|e| format!("Failed reading \"{}\": {e}", src.display()))?;
-    io::copy(&mut f, writer).map_err(|e| format!("Failed writing \"{zip_name}\" to ZIP: {e}"))?;
-    Ok(())
+    copy_file_cancellable(&mut f, writer, zip_name, cancel)
+}
+
+/// Copies one file into the archive in chunks, so a set cancel flag stops it inside the
+/// file, not only between files.
+fn copy_file_cancellable<W: Write>(
+    from: &mut File,
+    to: &mut W,
+    zip_name: &str,
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<(), String> {
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        check_cancelled(cancel)?;
+        let read = from
+            .read(&mut buf)
+            .map_err(|e| format!("Failed writing \"{zip_name}\" to ZIP: {e}"))?;
+        if read == 0 {
+            return Ok(());
+        }
+        to.write_all(&buf[..read])
+            .map_err(|e| format!("Failed writing \"{zip_name}\" to ZIP: {e}"))?;
+    }
 }

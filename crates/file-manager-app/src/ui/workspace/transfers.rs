@@ -111,6 +111,7 @@ impl Workspace {
             snapshot,
             control,
             sources,
+            archive_path: None,
             selection_at_start,
         });
 
@@ -135,17 +136,17 @@ impl Workspace {
     }
 
     pub fn cancel_transfer(&mut self, job_id: Uuid, cx: &mut Context<Self>) {
-        self.cancel_extraction_job(job_id);
+        self.cancel_archive_job(job_id);
         if let Some(job) = self.transfers.iter().find(|j| j.snapshot.job_id == job_id) {
             job.control.cancel();
             cx.notify();
         }
     }
 
-    /// Sets an extraction row's cancel flag (its `TransferControl` is a dummy: extraction
-    /// carries its own flag, which the extraction thread polls).
-    fn cancel_extraction_job(&self, job_id: Uuid) {
-        if let Some(cancel) = self.extraction_cancels.get(&job_id) {
+    /// Sets an archive row's cancel flag (its `TransferControl` is a dummy: an archive
+    /// job carries its own flag, which its thread polls).
+    fn cancel_archive_job(&self, job_id: Uuid) {
+        if let Some(cancel) = self.archive_job_cancels.get(&job_id) {
             cancel.store(true, Ordering::Release);
         }
     }
@@ -177,7 +178,7 @@ impl Workspace {
     pub fn cancel_all_transfers(&mut self, cx: &mut Context<Self>) {
         for job in self.active_transfers() {
             job.control.cancel();
-            self.cancel_extraction_job(job.snapshot.job_id);
+            self.cancel_archive_job(job.snapshot.job_id);
         }
         cx.notify();
     }
@@ -550,21 +551,7 @@ impl Workspace {
         let permissions_note = snapshot.permissions_not_kept_summary();
         let (job_sources, selection_at_start) = self.store_final_snapshot(snapshot);
         if let Some(undo) = undo_action {
-            // A Move (cut/paste, drag move) carries a pin to where the item finished.
-            if kind == TransferKind::Move
-                && let UndoAction::Move { pairs, .. } = &undo
-            {
-                self.follow_pins_after_moves(pairs, cx);
-            }
-            if let Some((tab_id, before)) = selection_at_start {
-                self.select_after_reload(
-                    tab_id,
-                    &target_dir,
-                    &before,
-                    names_made_in(&undo, &target_dir),
-                );
-            }
-            self.undo_history.push(undo);
+            self.record_transfer_undo(undo, selection_at_start, &target_dir, cx);
         }
         if kind == TransferKind::Move {
             // Only what actually moved stops being drawn as cut (the system clipboard was emptied
@@ -576,12 +563,33 @@ impl Workspace {
             self.refresh_panes_showing(dir, cx);
         }
         self.relist_drives();
+        self.proceed_with_unmount(window, cx);
         self.toast_transfer_outcome(status, left_out, &permissions_note, cx);
         if auto_dismiss {
             self.dismiss_transfer_later(job_id, window, cx);
         }
         self.proceed_with_quit(window, cx);
         cx.notify();
+    }
+
+    /// Records a finished transfer's `undo`: a Move (cut/paste, drag move) carries pins to
+    /// where the items went, and what it made in `target_dir` is selected when the tab it
+    /// started from still has the selection it had then.
+    fn record_transfer_undo(
+        &mut self,
+        undo: UndoAction,
+        selection_at_start: Option<(Uuid, BTreeSet<String>)>,
+        target_dir: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        if let UndoAction::Move { pairs, .. } = &undo {
+            self.follow_pins_after_moves(pairs, cx);
+        }
+        if let Some((tab_id, before)) = selection_at_start {
+            let made = names_made_in(&undo, target_dir);
+            self.select_after_reload(tab_id, target_dir, &before, made);
+        }
+        self.undo_history.push(undo);
     }
 
     /// Keeps the job's last `snapshot` for its drawer row; returns its sources and the

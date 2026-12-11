@@ -316,6 +316,12 @@ impl Workspace {
         } else if matches!(self.active_modal, Some(ActiveModal::ConfirmReplace { .. })) {
             self.confirm_file_picker(cx);
             true
+        } else if matches!(
+            self.active_modal,
+            Some(ActiveModal::ConfirmUnmountJobs { .. })
+        ) {
+            self.confirm_unmount_jobs(window, cx);
+            true
         } else if let Some(ActiveModal::ConfirmQuitTransfers { scope, .. }) =
             self.active_modal.clone()
         {
