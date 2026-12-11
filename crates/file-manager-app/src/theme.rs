@@ -417,4 +417,4 @@ mod palette;
 #[cfg(test)]
 mod tests;
 
-pub use palette::{Palette, resolve_palette, resolve_palette_with_overrides};
+pub use palette::{Palette, override_notes, resolve_palette, resolve_palette_with_overrides};

@@ -345,6 +345,34 @@ pub fn resolve_palette_with_overrides(
     p
 }
 
+/// Which config override wins over the saved Theme and Accent pills, one note per row
+/// `(theme, accent)`: the Theme row follows `theme_mode_override` (only a theme_file sets
+/// it); the Accent row follows `effective_colors.accent`, where inline `[colors]` wins over
+/// the theme file, so the theme file is named only when inline `[colors]` has no accent.
+/// `None` means the saved pill decides. The part before the em dash names the source; the
+/// part after it names the value the override forces.
+pub fn override_notes(
+    effective_colors: &ColorOverrides,
+    inline_colors: &ColorOverrides,
+    theme_mode_override: Option<bool>,
+    active_theme_name: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let theme_file = active_theme_name.unwrap_or("theme_file");
+    let theme_note = theme_mode_override.map(|dark| {
+        let mode = if dark { "dark" } else { "light" };
+        format!("Overridden by theme_file \"{theme_file}\" — forces {mode} mode")
+    });
+    let accent_note = effective_colors.accent.map(|hex| {
+        let source = if inline_colors.accent.is_some() {
+            "Overridden by [colors] in config.toml".to_string()
+        } else {
+            format!("Overridden by theme_file \"{theme_file}\"")
+        };
+        format!("{source} — #{hex:06x}")
+    });
+    (theme_note, accent_note)
+}
+
 /// `[colors]` values in place of the theme's, except the accent family.
 fn apply_color_overrides(p: &mut Palette, colors: &ColorOverrides) {
     p.bg_base = colors.bg_base.unwrap_or(p.bg_base);
