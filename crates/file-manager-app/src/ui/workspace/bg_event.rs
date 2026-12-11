@@ -102,9 +102,10 @@ pub(super) enum TrashEvent {
     },
     /// Empty Trash progress, at most every 50 ms.
     EmptyProgress(EmptyTrashProgress),
-    ActionDone {
-        result: Result<String, String>,
-    },
+    /// Empty Trash finished; it alone ends the progress shown in the header.
+    EmptyDone { result: Result<String, String> },
+    /// A restore or permanent delete finished.
+    ActionDone { result: Result<String, String> },
 }
 
 /// Thumbnails, themed icons and the QuickLook preview, PDF pages and video.

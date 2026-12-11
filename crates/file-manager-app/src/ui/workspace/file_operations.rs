@@ -425,7 +425,7 @@ impl Workspace {
                     }
                 })
                 .map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
-                let _ = tx.unbounded_send(BgEvent::Trash(TrashEvent::ActionDone { result }));
+                let _ = tx.unbounded_send(BgEvent::Trash(TrashEvent::EmptyDone { result }));
             })
             .expect("failed to spawn file-manager-trash-empty thread");
         cx.notify();

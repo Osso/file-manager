@@ -71,8 +71,12 @@ impl Workspace {
                 self.trash_emptying = Some(progress);
                 cx.notify();
             }
-            TrashEvent::ActionDone { result } => {
+            TrashEvent::EmptyDone { result } => {
                 self.trash_emptying = None;
+                self.show_result_toast(result, ToastKind::Info, cx);
+                self.refresh_trash_items(cx);
+            }
+            TrashEvent::ActionDone { result } => {
                 self.show_result_toast(result, ToastKind::Info, cx);
                 self.refresh_trash_items(cx);
             }
