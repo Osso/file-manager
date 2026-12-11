@@ -141,10 +141,7 @@ pub fn filtered_palette_items(
     locked_drives: &[LockedLuksVolume],
     places: &[(String, Location)],
 ) -> Vec<PaletteItem> {
-    let terms: Vec<String> = query
-        .split_whitespace()
-        .map(|t| t.to_ascii_lowercase())
-        .collect();
+    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut all = all_palette_items(volumes, locked_drives);
     all.extend(places.iter().map(|(name, target)| PaletteItem {
         category: "Sidebar",
@@ -158,7 +155,8 @@ pub fn filtered_palette_items(
     }
     all.into_iter()
         .filter(|item| {
-            let hay = format!("{} {}", item.category, item.title).to_ascii_lowercase();
+            // Any letter, not only ASCII: "über" finds "Go to Über".
+            let hay = format!("{} {}", item.category, item.title).to_lowercase();
             terms.iter().all(|t| hay.contains(t.as_str()))
         })
         .collect()
@@ -584,5 +582,16 @@ mod tests {
             )]
         );
         assert!(filtered_palette_items("unlock", &[], &[], &[]).is_empty());
+    }
+
+    /// Matching folds every letter's case, so a lowercase query finds an accented capital.
+    #[test]
+    fn a_query_matches_non_ascii_letters_in_any_case() {
+        let places = [("Über".to_string(), Location::local("/data/Über"))];
+        let titles: Vec<String> = filtered_palette_items("go to über", &[], &[], &places)
+            .into_iter()
+            .map(|i| i.title.to_string())
+            .collect();
+        assert_eq!(titles, ["Go to Über"]);
     }
 }
