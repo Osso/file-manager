@@ -71,13 +71,16 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
             "ctx-arch-extract",
             "Extract Item(s)",
             LucideIcon::Download,
-            MenuAction::ExtractArchiveSelection(archive_path.clone(), inner_path.clone()),
+            MenuAction::Item(ItemAction::ExtractArchiveSelection(
+                archive_path.clone(),
+                inner_path.clone(),
+            )),
         ));
         rows.push(MenuRow::item(
             "ctx-arch-copy-path",
             "Copy Path",
             LucideIcon::Link,
-            MenuAction::CopyPath(entry.location.display_path()),
+            MenuAction::Clipboard(ClipboardAction::CopyPath(entry.location.display_path())),
         ));
     }
     rows
@@ -186,7 +189,7 @@ fn append_file_tool_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
             "ctx-pin",
             "Pin to Sidebar",
             LucideIcon::Pin,
-            MenuAction::PinFolder(path_buf.to_path_buf()),
+            MenuAction::Sidebar(SidebarAction::PinFolder(path_buf.to_path_buf())),
         ));
     }
 }
@@ -210,7 +213,7 @@ fn append_local_entry_rows(
             "ctx-extract-here",
             "Extract Archive Here",
             LucideIcon::Download,
-            MenuAction::ExtractArchiveHere(path_buf.clone()),
+            MenuAction::Item(ItemAction::ExtractArchiveHere(path_buf.clone())),
         ));
     }
     rows.push(MenuRow::Separator);
@@ -229,7 +232,7 @@ fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
             "ctx-cut",
             "Cut",
             LucideIcon::Scissors,
-            MenuAction::CutSelected,
+            MenuAction::Clipboard(ClipboardAction::CutSelected),
         )
         .shortcut("Ctrl+X"),
     );
@@ -238,7 +241,7 @@ fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
             "ctx-copy",
             "Copy",
             LucideIcon::Copy,
-            MenuAction::CopySelected,
+            MenuAction::Clipboard(ClipboardAction::CopySelected),
         )
         .shortcut("Ctrl+C"),
     );
@@ -247,7 +250,7 @@ fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
             "ctx-paste-into",
             "Paste Into Folder",
             LucideIcon::Clipboard,
-            MenuAction::PasteInto(path_buf.to_path_buf()),
+            MenuAction::Clipboard(ClipboardAction::PasteInto(path_buf.to_path_buf())),
         ));
     }
 }
@@ -264,7 +267,10 @@ fn append_rename_rows(
             "ctx-rename",
             "Rename",
             LucideIcon::Pencil,
-            MenuAction::RenameEntry(path_buf.to_path_buf(), entry.name.clone()),
+            MenuAction::Item(ItemAction::RenameEntry(
+                path_buf.to_path_buf(),
+                entry.name.clone(),
+            )),
         )
         .shortcut("F2"),
     );
@@ -273,7 +279,7 @@ fn append_rename_rows(
             "ctx-bulk-rename",
             "Bulk Rename...",
             LucideIcon::Pencil,
-            MenuAction::BulkRename,
+            MenuAction::Item(ItemAction::BulkRename),
         )
         .shortcut("Ctrl+Shift+R"),
     );
@@ -282,7 +288,10 @@ fn append_rename_rows(
             "ctx-group-new-folder",
             label_with_count("New Folder with Selection", selected_paths.len()),
             LucideIcon::FolderPlus,
-            MenuAction::GroupIntoNewFolder(parent_dir, selected_paths.to_vec()),
+            MenuAction::Item(ItemAction::GroupIntoNewFolder(
+                parent_dir,
+                selected_paths.to_vec(),
+            )),
         ));
     }
 }
@@ -299,7 +308,7 @@ fn append_path_rows(
         "ctx-compress-zip",
         "Compress to ZIP",
         LucideIcon::FileArchive,
-        MenuAction::CompressToZip,
+        MenuAction::Item(ItemAction::CompressToZip),
     ));
     rows.push(MenuRow::item(
         "ctx-copy-path",
@@ -309,20 +318,20 @@ fn append_path_rows(
             "Copy Path".into()
         },
         LucideIcon::Link,
-        MenuAction::CopyPaths(selected_paths.to_vec()),
+        MenuAction::Clipboard(ClipboardAction::CopyPaths(selected_paths.to_vec())),
     ));
     rows.push(MenuRow::item(
         "ctx-create-symlink",
         "Create Symlink Here",
         LucideIcon::Link,
-        MenuAction::CreateSymlinkHere(path_buf.to_path_buf()),
+        MenuAction::Item(ItemAction::CreateSymlinkHere(path_buf.to_path_buf())),
     ));
     if !is_dir {
         rows.push(MenuRow::item(
             "ctx-create-hardlink",
             "Create Hardlink Here",
             LucideIcon::Link,
-            MenuAction::CreateHardlinkHere(path_buf.to_path_buf()),
+            MenuAction::Item(ItemAction::CreateHardlinkHere(path_buf.to_path_buf())),
         ));
     }
 }

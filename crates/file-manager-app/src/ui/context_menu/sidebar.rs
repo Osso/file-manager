@@ -30,7 +30,7 @@ pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> V
             "ctx-qa-copy-path",
             "Copy Path",
             LucideIcon::Copy,
-            MenuAction::CopyPath(folder.path.display().to_string()),
+            MenuAction::Clipboard(ClipboardAction::CopyPath(folder.path.display().to_string())),
         ),
         MenuRow::item(
             "ctx-qa-terminal",
@@ -43,14 +43,14 @@ pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> V
             "ctx-qa-hide",
             "Remove from Quick Access",
             LucideIcon::EyeOff,
-            MenuAction::HideQuickAccess(folder.kind),
+            MenuAction::Sidebar(SidebarAction::HideQuickAccess(folder.kind)),
         )
         .danger(),
         MenuRow::item(
             "ctx-qa-customize",
             "Customize Sidebar...",
             LucideIcon::Settings,
-            MenuAction::OpenSidebarSettings,
+            MenuAction::Sidebar(SidebarAction::OpenSidebarSettings),
         ),
     ]);
     rows
@@ -94,19 +94,19 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
                 "ctx-vol-unmount",
                 "Unmount",
                 LucideIcon::Eject,
-                MenuAction::UnmountVolume {
+                MenuAction::Sidebar(SidebarAction::UnmountVolume {
                     mount_point: vol.root_path.clone(),
                     eject: false,
-                },
+                }),
             ),
             MenuRow::item(
                 "ctx-vol-eject",
                 "Eject (Unmount and Power Off)",
                 LucideIcon::PowerOff,
-                MenuAction::UnmountVolume {
+                MenuAction::Sidebar(SidebarAction::UnmountVolume {
                     mount_point: vol.root_path.clone(),
                     eject: true,
-                },
+                }),
             ),
         ]);
     }
@@ -116,7 +116,7 @@ pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow
             "ctx-vol-customize",
             "Customize Sidebar...",
             LucideIcon::Settings,
-            MenuAction::OpenSidebarSettings,
+            MenuAction::Sidebar(SidebarAction::OpenSidebarSettings),
         ),
     ]);
     rows
@@ -137,20 +137,20 @@ pub(super) fn build_sidebar_section_rows(ws: &Workspace, section: &SidebarSectio
             } else {
                 LucideIcon::ChevronRight
             },
-            MenuAction::ToggleSidebarSectionCollapsed(*section),
+            MenuAction::Sidebar(SidebarAction::ToggleSidebarSectionCollapsed(*section)),
         ),
         MenuRow::item(
             "ctx-sb-hide-sec",
             format!("Hide {}", section.label()),
             LucideIcon::EyeOff,
-            MenuAction::HideSidebarSection(*section),
+            MenuAction::Sidebar(SidebarAction::HideSidebarSection(*section)),
         ),
         MenuRow::Separator,
         MenuRow::item(
             "ctx-sb-customize",
             "Customize Sidebar...",
             LucideIcon::Settings,
-            MenuAction::OpenSidebarSettings,
+            MenuAction::Sidebar(SidebarAction::OpenSidebarSettings),
         ),
     ]
 }

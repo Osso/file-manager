@@ -99,14 +99,35 @@ pub(super) enum MenuAction {
     OpenWith(PathBuf),
     QuickLook,
     OpenNewTab(Location),
+    SetGroupBy(GroupBy),
+    OpenTerminal(PathBuf),
+    OpenEditor(PathBuf),
+    RunCustomScript(Box<CustomScript>, PathBuf, Vec<PathBuf>),
+    TrashSelected,
+    PermanentDeleteSelected,
+    RefreshPane,
+    AnalyzeDiskTarget(DiskScanTarget),
+    Clipboard(ClipboardAction),
+    Item(ItemAction),
+    Sidebar(SidebarAction),
+    Disk(DiskAction),
+}
+
+/// Cut, copy and paste (also as links), and copying paths as text.
+#[derive(Clone)]
+pub(super) enum ClipboardAction {
     CutSelected,
     CopySelected,
     PasteInto(PathBuf),
     PasteAsSymlink(PathBuf),
     PasteAsHardlink(PathBuf),
-    CreateSymlinkHere(PathBuf),
-    CreateHardlinkHere(PathBuf),
-    SetGroupBy(GroupBy),
+    CopyPath(String),
+    CopyPaths(Vec<PathBuf>),
+}
+
+/// Creating, renaming, linking, compressing and extracting items.
+#[derive(Clone)]
+pub(super) enum ItemAction {
     RenameEntry(PathBuf, String),
     BulkRename,
     CompressToZip,
@@ -115,29 +136,32 @@ pub(super) enum MenuAction {
     NewFolder(PathBuf),
     GroupIntoNewFolder(PathBuf, Vec<PathBuf>),
     NewFile(PathBuf),
-    CopyPath(String),
-    CopyPaths(Vec<PathBuf>),
-    OpenTerminal(PathBuf),
-    OpenEditor(PathBuf),
-    RunCustomScript(Box<CustomScript>, PathBuf, Vec<PathBuf>),
+    CreateSymlinkHere(PathBuf),
+    CreateHardlinkHere(PathBuf),
+}
+
+/// Sidebar items and sections: pinning, hiding, collapsing, unmounting.
+#[derive(Clone)]
+pub(super) enum SidebarAction {
     PinFolder(PathBuf),
-    TrashSelected,
-    PermanentDeleteSelected,
-    RefreshPane,
     HideQuickAccess(KnownFolderKind),
     ToggleSidebarSectionCollapsed(SidebarSection),
     HideSidebarSection(SidebarSection),
     OpenSidebarSettings,
-    AnalyzeDiskTarget(DiskScanTarget),
     /// Unmounts the drive at this mount point; with `eject`, also powers it off.
     UnmountVolume {
         mount_point: PathBuf,
         eject: bool,
     },
-    DiskShowInPane(NodeId),
-    DiskOpenItem(NodeId),
-    DiskZoomIn(NodeId),
-    DiskZoomOut,
-    DiskPromptTrash(NodeId),
-    DiskPromptPermanentDelete(NodeId),
+}
+
+/// The disk analyzer's items.
+#[derive(Clone)]
+pub(super) enum DiskAction {
+    ShowInPane(NodeId),
+    OpenItem(NodeId),
+    ZoomIn(NodeId),
+    ZoomOut,
+    PromptTrash(NodeId),
+    PromptPermanentDelete(NodeId),
 }

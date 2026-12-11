@@ -17,7 +17,7 @@ pub(super) fn build_disk_node_rows(
             "ctx-da-show",
             "Open in File Manager",
             LucideIcon::FolderOpen,
-            MenuAction::DiskShowInPane(node_id),
+            MenuAction::Disk(DiskAction::ShowInPane(node_id)),
         ));
     }
     if let Some(file) = path.filter(|_| !is_dir) {
@@ -25,7 +25,7 @@ pub(super) fn build_disk_node_rows(
             "ctx-da-open",
             "Open File",
             LucideIcon::ExternalLink,
-            MenuAction::DiskOpenItem(node_id),
+            MenuAction::Disk(DiskAction::OpenItem(node_id)),
         ));
         rows.push(MenuRow::item(
             "ctx-da-open-with",
@@ -39,7 +39,7 @@ pub(super) fn build_disk_node_rows(
             "ctx-da-zoom-in",
             "Zoom In Treemap",
             LucideIcon::LayoutGrid,
-            MenuAction::DiskZoomIn(node_id),
+            MenuAction::Disk(DiskAction::ZoomIn(node_id)),
         ));
     }
     if can_zoom_out {
@@ -47,7 +47,7 @@ pub(super) fn build_disk_node_rows(
             "ctx-da-zoom-out",
             "Zoom Out Treemap",
             LucideIcon::ArrowUp,
-            MenuAction::DiskZoomOut,
+            MenuAction::Disk(DiskAction::ZoomOut),
         ));
     }
     if let Some(dir) = path.filter(|_| is_dir) {
@@ -66,7 +66,7 @@ pub(super) fn build_disk_node_rows(
             "ctx-da-copy-path",
             "Copy Path",
             LucideIcon::Copy,
-            MenuAction::CopyPath(path.display().to_string()),
+            MenuAction::Clipboard(ClipboardAction::CopyPath(path.display().to_string())),
         ));
         // The terminal launcher opens a file's parent folder.
         rows.push(MenuRow::item(
@@ -85,7 +85,7 @@ pub(super) fn build_disk_node_rows(
                 "ctx-da-trash",
                 "Move to Trash",
                 IconName::Delete,
-                MenuAction::DiskPromptTrash(node_id),
+                MenuAction::Disk(DiskAction::PromptTrash(node_id)),
             )
             .shortcut("Del")
             .danger(),
@@ -95,7 +95,7 @@ pub(super) fn build_disk_node_rows(
                 "ctx-da-perm-delete",
                 "Delete Permanently...",
                 LucideIcon::TriangleAlert,
-                MenuAction::DiskPromptPermanentDelete(node_id),
+                MenuAction::Disk(DiskAction::PromptPermanentDelete(node_id)),
             )
             .shortcut("Shift+Del")
             .danger(),

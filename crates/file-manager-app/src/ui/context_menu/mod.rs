@@ -34,8 +34,10 @@ use disk::build_disk_node_rows;
 use entry::build_entry_rows;
 pub use render::render_context_menu;
 use sidebar::{build_known_folder_rows, build_sidebar_section_rows, build_volume_rows};
+use types::{
+    ClipboardAction, DiskAction, ItemAction, MenuAction, MenuIcon, MenuRow, SidebarAction,
+};
 pub use types::{ContextMenuState, ContextMenuTarget};
-use types::{MenuAction, MenuIcon, MenuRow};
 
 fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
     match target {
@@ -48,7 +50,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
             "ctx-sb-bg-customize",
             "Customize Sidebar...",
             LucideIcon::Settings,
-            MenuAction::OpenSidebarSettings,
+            MenuAction::Sidebar(SidebarAction::OpenSidebarSettings),
         )],
         ContextMenuTarget::DiskNode {
             node_id,

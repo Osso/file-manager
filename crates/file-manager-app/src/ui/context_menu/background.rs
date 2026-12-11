@@ -8,20 +8,20 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             "ctx-bg-paste",
             "Paste",
             LucideIcon::Clipboard,
-            MenuAction::PasteInto(directory.to_path_buf()),
+            MenuAction::Clipboard(ClipboardAction::PasteInto(directory.to_path_buf())),
         )
         .shortcut("Ctrl+V"),
         MenuRow::item(
             "ctx-bg-paste-symlink",
             "Paste as Symlink",
             LucideIcon::Link,
-            MenuAction::PasteAsSymlink(directory.to_path_buf()),
+            MenuAction::Clipboard(ClipboardAction::PasteAsSymlink(directory.to_path_buf())),
         ),
         MenuRow::item(
             "ctx-bg-paste-hardlink",
             "Paste as Hardlink",
             LucideIcon::Link,
-            MenuAction::PasteAsHardlink(directory.to_path_buf()),
+            MenuAction::Clipboard(ClipboardAction::PasteAsHardlink(directory.to_path_buf())),
         ),
         MenuRow::Separator,
         MenuRow::item(
@@ -53,14 +53,14 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             "ctx-bg-new-folder",
             "New Folder",
             LucideIcon::FolderPlus,
-            MenuAction::NewFolder(directory.to_path_buf()),
+            MenuAction::Item(ItemAction::NewFolder(directory.to_path_buf())),
         )
         .shortcut("Ctrl+Shift+N"),
         MenuRow::item(
             "ctx-bg-new-file",
             "New File",
             LucideIcon::FilePlus,
-            MenuAction::NewFile(directory.to_path_buf()),
+            MenuAction::Item(ItemAction::NewFile(directory.to_path_buf())),
         ),
         MenuRow::Separator,
         MenuRow::item(
@@ -74,7 +74,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             "ctx-bg-copy-path",
             "Copy Folder Path",
             LucideIcon::Copy,
-            MenuAction::CopyPath(directory.display().to_string()),
+            MenuAction::Clipboard(ClipboardAction::CopyPath(directory.display().to_string())),
         ),
         MenuRow::item(
             "ctx-bg-terminal",
@@ -92,7 +92,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             "ctx-bg-pin",
             "Pin Current Folder",
             LucideIcon::Pin,
-            MenuAction::PinFolder(directory.to_path_buf()),
+            MenuAction::Sidebar(SidebarAction::PinFolder(directory.to_path_buf())),
         ),
     ];
     let bg_scripts: Vec<CustomScript> = ws
