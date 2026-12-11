@@ -113,6 +113,47 @@ fn an_item_that_fails_does_not_stop_the_others() {
     assert!(undo.is_some(), "the copied files can be undone");
 }
 
+/// Inside a folder too: two unreadable files do not stop the copy of the rest of the
+/// folder, whatever the order read_dir returns, and both are named.
+#[test]
+fn an_entry_that_fails_inside_a_folder_does_not_stop_its_siblings() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = std::env::temp_dir().join(format!("fm_child_fail_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let src = root.join("src");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("sub/in.txt"), b"in").unwrap();
+    let readable = ["a.txt", "b.txt", "y.txt", "z.txt"];
+    for name in readable {
+        fs::write(src.join(name), name).unwrap();
+    }
+    let locked = [src.join("m_locked"), src.join("n_locked")];
+    for path in &locked {
+        fs::write(path, b"x").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let dst = root.join("dst");
+    fs::create_dir_all(&dst).unwrap();
+
+    let (snapshot, _) = run_to_finish(TransferKind::Copy, vec![src.clone()], dst.clone());
+    let copied: Vec<bool> = readable
+        .iter()
+        .map(|name| dst.join("src").join(name).exists())
+        .collect();
+    let copied_sub = fs::read(dst.join("src/sub/in.txt"));
+    let _ = fs::remove_dir_all(&root);
+
+    assert_eq!(copied, [true; 4]);
+    assert_eq!(copied_sub.unwrap(), b"in");
+    let TransferStatus::Failed(err) = snapshot.status else {
+        panic!("expected a failure, got {:?}", snapshot.status);
+    };
+    assert!(
+        err.contains("m_locked") && err.contains("n_locked"),
+        "{err}"
+    );
+}
+
 fn mkfifo(path: &Path) {
     let status = std::process::Command::new("mkfifo")
         .arg(path)

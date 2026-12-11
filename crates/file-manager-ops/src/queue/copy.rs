@@ -72,7 +72,8 @@ fn copy_link(state: &mut WorkerState, src: &Path, dst: &Path) -> Result<(), Work
 }
 
 /// Copies or moves the entries of folder `src` into the existing folder `dst`, asking about
-/// each file that is already there.
+/// each file that is already there. An entry that fails does not stop the others: the error
+/// names each failed one once all are done. Cancel still stops at once.
 pub(super) fn transfer_dir_contents(
     state: &mut WorkerState,
     kind: TransferKind,
@@ -93,19 +94,32 @@ pub(super) fn transfer_dir_contents(
     let entries = fs::read_dir(src).map_err(|e| {
         WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
     })?;
+    let mut failures = Vec::new();
     for entry in entries {
         let entry = entry.map_err(|e| {
             WorkerStop::Failed(format!(
                 "Failed reading entry in \"{}\": {e}",
                 src.display()
             ))
-        })?;
-        let child_src = entry.path();
-        if let Some(target) = child_target(state, &child_src, dst.join(entry.file_name()))? {
-            transfer(state, &child_src, &target, written)?;
+        });
+        let done = entry.and_then(|entry| {
+            let child_src = entry.path();
+            match child_target(state, &child_src, dst.join(entry.file_name()))? {
+                Some(target) => transfer(state, &child_src, &target, written),
+                None => Ok(()),
+            }
+        });
+        match done {
+            Ok(()) => {}
+            Err(WorkerStop::Failed(err)) => failures.push(err),
+            Err(stop) => return Err(stop),
         }
     }
-    Ok(())
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(WorkerStop::Failed(failures.join("; ")))
+    }
 }
 
 /// Where a folder's child `src` goes when the folder is merged into one at `planned`'s
