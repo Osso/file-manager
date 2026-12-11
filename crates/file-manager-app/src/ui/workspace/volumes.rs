@@ -23,6 +23,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.unmounts_running.contains(&mount_point) {
+            return;
+        }
         let using_drive = jobs_using_mount(&self.transfers, &mount_point);
         if !using_drive.is_empty() {
             self.active_modal = Some(ActiveModal::ConfirmUnmountJobs {
@@ -47,6 +50,7 @@ impl Workspace {
             return;
         };
         let job_ids = jobs_using_mount(&self.transfers, &mount_point);
+        self.unmounts_running.insert(mount_point.clone());
         self.unmount_pending = Some(PendingUnmount {
             mount_point: mount_point.clone(),
             eject,
@@ -86,6 +90,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.unmounts_running.insert(mount_point.clone());
         let moved = self.move_panes_off(&mount_point, window, cx);
         let tx = self.bg_tx.clone();
         // The mount watcher updates Drives when the drive goes.
@@ -125,6 +130,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.unmounts_running.remove(mount_point);
         match result {
             Ok(msg) => self.show_toast(msg, ToastKind::Success, cx),
             Err(err) => self.show_toast(err, ToastKind::Error, cx),

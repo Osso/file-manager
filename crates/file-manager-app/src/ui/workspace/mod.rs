@@ -585,6 +585,9 @@ pub struct Workspace {
     /// Unmounting or ejecting waits for the jobs it cancelled to stop; `None` until the
     /// user confirms that at the unmount question.
     unmount_pending: Option<PendingUnmount>,
+    /// Mount points with an unmount or eject asked for and not yet finished: another request
+    /// for one of them is ignored (it would fail once the first one unmounted it).
+    unmounts_running: HashSet<PathBuf>,
     /// Results from background work. The receiver ends only with this workspace (its window
     /// closed), so senders ignore a failed send: there is no window left to report to.
     bg_tx: UnboundedSender<BgEvent>,

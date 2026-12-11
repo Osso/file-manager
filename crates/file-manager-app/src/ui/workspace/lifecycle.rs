@@ -127,6 +127,7 @@ impl Workspace {
             deferred_panes: HashSet::new(),
             quit_pending: None,
             unmount_pending: None,
+            unmounts_running: HashSet::new(),
             bg_tx,
         };
 
