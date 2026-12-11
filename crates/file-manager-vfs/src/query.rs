@@ -285,55 +285,73 @@ struct Token {
 }
 
 fn tokenize_query(raw: &str) -> Vec<Token> {
-    let mut out = Vec::new();
-    let mut cur = Token::default();
-    let mut started = false;
-    let mut in_quotes = false;
-
+    let mut words = Tokenizer::default();
     // Characters before `resume` are already in a `/regex/` token.
     let mut resume = 0;
     for (at, ch) in raw.char_indices() {
         if at < resume {
             continue;
         }
-        // A `/regex/` keeps its spaces: it runs to the `/` that ends a word.
-        if ch == '/'
-            && !in_quotes
-            && cur.body.is_empty()
-            && !cur.quoted
-            && let Some(len) = regex_literal_len(&raw[at..])
-        {
-            cur.body.push_str(&raw[at..at + len]);
-            started = true;
+        if let Some(len) = words.regex_at(&raw[at..]) {
+            words.cur.body.push_str(&raw[at..at + len]);
+            words.started = true;
             resume = at + len;
             continue;
         }
+        words.push_char(ch);
+    }
+    words.finish()
+}
+
+/// The words of a query read so far, and the one being read.
+#[derive(Default)]
+struct Tokenizer {
+    out: Vec<Token>,
+    cur: Token,
+    started: bool,
+    in_quotes: bool,
+}
+
+impl Tokenizer {
+    /// The length of a `/regex/` starting `text`, when one can start here: a `/regex/` keeps
+    /// its spaces, so it is taken whole (see [`regex_literal_len`]).
+    fn regex_at(&self, text: &str) -> Option<usize> {
+        let at_word_start = !self.in_quotes && self.cur.body.is_empty() && !self.cur.quoted;
+        (at_word_start && text.starts_with('/'))
+            .then(|| regex_literal_len(text))
+            .flatten()
+    }
+
+    fn push_char(&mut self, ch: char) {
         match ch {
             '"' => {
-                in_quotes = !in_quotes;
-                cur.quoted = true;
-                started = true;
+                self.in_quotes = !self.in_quotes;
+                self.cur.quoted = true;
+                self.started = true;
             }
-            c if c.is_whitespace() && !in_quotes => {
-                if started {
-                    out.push(std::mem::take(&mut cur));
-                    started = false;
+            c if c.is_whitespace() && !self.in_quotes => {
+                if self.started {
+                    self.out.push(std::mem::take(&mut self.cur));
+                    self.started = false;
                 }
             }
-            '!' if !in_quotes && !started => {
-                cur.negated = true;
-                started = true;
+            '!' if !self.in_quotes && !self.started => {
+                self.cur.negated = true;
+                self.started = true;
             }
             other => {
-                cur.body.push(other);
-                started = true;
+                self.cur.body.push(other);
+                self.started = true;
             }
         }
     }
-    if started {
-        out.push(cur);
+
+    fn finish(mut self) -> Vec<Token> {
+        if self.started {
+            self.out.push(self.cur);
+        }
+        self.out
     }
-    out
 }
 
 /// The length of the `/regex/` at the start of `text`: up to the first later `/` that is not
