@@ -70,6 +70,8 @@ fn nested_folder_selections_use_the_first_matching_parent() {
         ("outer", ["a", "a/b", "a"], "a/b/item", 1),
         ("inner", ["a/b", "a", "a/b"], "b/item", 1),
         ("root", ["", "a/b", "a"], "a/b/item", 2),
+        ("shallow", ["a", "a", "a"], "a/b/item", 1),
+        ("root-only", ["", "", ""], "a/b/item", 2),
     ] {
         let out = root.join(name);
         let selected = dirs.map(ArchivePath::folder);

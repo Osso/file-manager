@@ -577,13 +577,24 @@ impl<'a> ArchiveSelection<'a> {
         if self.folders.is_empty() {
             return None;
         }
-        // Include the member itself and the archive root. Avoid hashing long
-        // paths for every ancestor when only shallow folders were selected.
-        path.ancestors()
-            .skip_while(|dir| dir.as_os_str().len() > self.longest_folder)
+        // Include the member itself and the archive root, but skip the entire
+        // suffix beyond the longest possible folder match.
+        longest_folder_prefix(path, self.longest_folder)
+            .ancestors()
             .filter_map(|dir| self.folders.get(dir).map(|&position| (position, dir)))
             .min_by_key(|(position, _)| *position)
     }
+}
+
+/// Archive paths are normalized to slash-separated components. Only cut at a
+/// slash so an unrelated, longer component cannot match a selected folder.
+fn longest_folder_prefix(path: &Path, limit: usize) -> &Path {
+    let bytes = path.as_os_str().as_bytes();
+    let Some(prefix) = bytes.get(..=limit) else {
+        return path;
+    };
+    let end = prefix.iter().rposition(|&b| b == b'/').unwrap_or(0);
+    Path::new(OsStr::from_bytes(&prefix[..end]))
 }
 
 /// Joins `rel` onto `dest_dir`, rejecting any `..` or root traversal (Zip-Slip guard).
