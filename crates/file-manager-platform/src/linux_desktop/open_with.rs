@@ -5,10 +5,8 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use super::{
-    MimeDb, file_uri, key_file_entries, mime_db, mime_type_for_path, refresh_mime_db_if_changed,
-    xdg_dirs,
-};
+use super::mime_cache::{mime_data_dirs, refreshed_mime_db};
+use super::{MimeDb, file_uri, key_file_entries, xdg_dirs};
 
 /// Parsed Freedesktop `.desktop` application descriptor for Linux "Open With...".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -455,8 +453,6 @@ fn mimeapps_files(
     .collect()
 }
 
-/// Lists Linux `.desktop` applications capable of opening `path`, ordered by `mimeapps.list`
-/// defaults and MIME matches first. Returns an empty list on non-Linux platforms.
 /// Every app in `app_dirs` and the Flatpak export folders, each with the index of the folder
 /// it was found in; the first folder holding an id wins.
 fn installed_apps(app_dirs: Vec<PathBuf>, current_desktop: &str) -> Vec<(usize, DesktopAppEntry)> {
@@ -509,18 +505,18 @@ fn desktop_file_id(path: &Path) -> Option<String> {
     Some(path.file_name()?.to_str()?.to_string())
 }
 
+/// Classify `path` and rank its handlers against one snapshot of the MIME rules.
 pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
-    refresh_mime_db_if_changed();
-    let mime = mime_type_for_path(path);
-    let mime = mime.as_str();
+    let data_dirs = mime_data_dirs();
+    let db = refreshed_mime_db(&data_dirs);
+    let mime = if path.is_dir() {
+        "inode/directory"
+    } else {
+        db.type_of_file(path)
+    };
 
     // The mimeapps.list lookup order of the MIME Applications Associations spec.
     let config_dirs = xdg_dirs(dirs::config_dir(), "XDG_CONFIG_DIRS", "/etc/xdg");
-    let data_dirs = xdg_dirs(
-        dirs::data_dir(),
-        "XDG_DATA_DIRS",
-        "/usr/local/share:/usr/share",
-    );
     let app_dirs: Vec<PathBuf> = data_dirs.iter().map(|d| d.join("applications")).collect();
     let current_desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let lists = read_mimeapps(
@@ -528,7 +524,7 @@ pub fn list_open_with_apps(path: &Path) -> Vec<DesktopAppEntry> {
         mime,
     );
 
-    offered_apps(installed_apps(app_dirs, &current_desktop), mime, &lists)
+    offered_apps(installed_apps(app_dirs, &current_desktop), mime, &lists, db)
 }
 
 /// The apps Open With offers for a `mime` file, best first: ranked by the mimeapps `lists`
@@ -537,8 +533,8 @@ fn offered_apps(
     apps: Vec<(usize, DesktopAppEntry)>,
     mime: &str,
     lists: &[MimeappsList],
+    db: &MimeDb,
 ) -> Vec<DesktopAppEntry> {
-    let db = mime_db();
     let mut ranked: Vec<_> = apps
         .into_iter()
         .filter_map(|(level, app)| {

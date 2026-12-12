@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use file_manager_core::PickerFilter;
 
-use super::mime_cache::{mime_db, refresh_mime_db_if_changed};
+use super::mime_cache::{mime_data_dirs, refreshed_mime_db};
 
 /// The MIME type shared-mime-info gives `path` by its name, as xdg-open and GIO do: the best
 /// match among the `mime/globs2` patterns of the XDG data folders. A folder is
@@ -15,12 +15,9 @@ pub fn mime_type_for_path(path: &Path) -> String {
     if path.is_dir() {
         return "inode/directory".to_string();
     }
-    refresh_mime_db_if_changed();
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy())
-        .unwrap_or_default();
-    mime_db().type_of_name(&name).to_string()
+    refreshed_mime_db(&mime_data_dirs())
+        .type_of_file(path)
+        .to_owned()
 }
 
 /// One `globs2` line: `weight:type:pattern[:flags]`.
@@ -206,6 +203,12 @@ impl MimeDb {
             &str_refs(&subclasses),
             &str_refs(&aliases),
         )
+    }
+
+    /// Classify a non-directory path using this snapshot's filename rules.
+    pub(super) fn type_of_file(&self, path: &Path) -> &str {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        self.type_of_name(&name)
     }
 
     /// The MIME type of a file `name`: a name no pattern matches is

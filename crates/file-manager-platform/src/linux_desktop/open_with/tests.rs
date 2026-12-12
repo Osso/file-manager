@@ -208,7 +208,7 @@ fn a_no_display_app_is_offered_only_for_the_types_it_lists() {
         ]
     };
     let names = |mime: &str| -> Vec<String> {
-        offered_apps(apps(), mime, &[])
+        offered_apps(apps(), mime, &[], crate::mime_db())
             .into_iter()
             .map(|app| app.name)
             .collect()
@@ -433,4 +433,103 @@ fn exec_resolves_key_file_escapes_before_quoting() {
     );
     assert_eq!(entry(r#"a "x\ty""#), ["a", "x\ty"]);
     assert_eq!(entry(r#"a "x\\qy" b\sc"#), ["a", r"x\qy", "b", "c"]);
+}
+
+fn write_snapshot_mime(data_home: &Path, mime: &str, parent: &str) {
+    let dir = data_home.join("mime");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("globs2"), format!("50:{mime}:*.demo\n")).unwrap();
+    std::fs::write(dir.join("subclasses"), format!("{mime} {parent}\n")).unwrap();
+}
+
+fn build_snapshot_fixture(root: &Path) {
+    write_snapshot_mime(
+        &root.join("data-home"),
+        "application/x-first",
+        "application/x-alpha",
+    );
+    let apps = root.join("data-home/applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::write(
+        apps.join("fm-first.desktop"),
+        "[Desktop Entry]\nType=Application\nName=First\nExec=first %f\nNoDisplay=true\nMimeType=application/x-alpha;\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("sample.demo"), b"demo").unwrap();
+    for dir in ["data-dirs", "config-dirs", "config"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+}
+
+fn wait_fifo_writer(fifo: &Path) -> std::fs::File {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut writer = std::fs::File::options();
+    writer.write(true).custom_flags(libc::O_NONBLOCK);
+    loop {
+        match writer.open(fifo) {
+            Ok(file) => return file,
+            Err(e) if e.raw_os_error() == Some(libc::ENXIO) && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => panic!("waiting for mimeapps.list reader: {e}"),
+        }
+    }
+}
+
+fn check_open_with_snapshot(root: &Path) {
+    use std::os::unix::ffi::OsStrExt as _;
+    assert_eq!(root.parent(), Some(std::env::temp_dir().as_path()));
+    let fifo = root.join("config/mimeapps.list");
+    let path = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let sample = root.join("sample.demo");
+    let query = sample.clone();
+    let running = std::thread::spawn(move || list_open_with_apps(&query));
+    // The writer connects only once the query reads mimeapps.list, after classifying.
+    let writer = wait_fifo_writer(&fifo);
+    write_snapshot_mime(
+        &root.join("data-home"),
+        "application/x-second",
+        "application/x-bravo",
+    );
+    crate::refresh_mime_db_if_changed();
+    std::fs::remove_file(&fifo).unwrap();
+    drop(writer);
+    let first = running.join().unwrap();
+    let offers = |apps: &[DesktopAppEntry]| apps.iter().any(|a| a.desktop_id == "fm-first.desktop");
+    assert!(
+        offers(&first),
+        "query must offer with its classifying database"
+    );
+    assert!(
+        !offers(&list_open_with_apps(&sample)),
+        "next query must refresh"
+    );
+}
+
+#[test]
+fn open_with_uses_one_mime_snapshot_per_query() {
+    const CHILD: &str = "FM_OPEN_WITH_SNAPSHOT_CHILD";
+    const PATH: &str =
+        "linux_desktop::open_with::tests::open_with_uses_one_mime_snapshot_per_query";
+    if let Some(root) = std::env::var_os(CHILD) {
+        return check_open_with_snapshot(Path::new(&root));
+    }
+    let root = temp_dir("openwith-snapshot");
+    build_snapshot_fixture(&root);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", PATH, "--nocapture"])
+        .env(CHILD, &root)
+        .env("XDG_DATA_HOME", root.join("data-home"))
+        .env("XDG_DATA_DIRS", root.join("data-dirs"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_CONFIG_DIRS", root.join("config-dirs"))
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stdout);
+    let passed = out.status.success() && log.contains("test result: ok. 1 passed");
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(passed, "{log}{}", String::from_utf8_lossy(&out.stderr));
 }

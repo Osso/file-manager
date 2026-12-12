@@ -64,7 +64,7 @@ static MIME_CACHE: OnceLock<Mutex<MimeCache>> = OnceLock::new();
 
 /// The XDG data folders of this process: the data home first, then `XDG_DATA_DIRS`
 /// (default `/usr/local/share:/usr/share`).
-fn mime_data_dirs() -> Vec<PathBuf> {
+pub(super) fn mime_data_dirs() -> Vec<PathBuf> {
     xdg_dirs(
         dirs::data_dir(),
         "XDG_DATA_DIRS",
@@ -72,18 +72,13 @@ fn mime_data_dirs() -> Vec<PathBuf> {
     )
 }
 
-/// The cache of `dirs`, built on first use: the database read from them and its stamps.
-fn mime_cache(dirs: Vec<PathBuf>) -> &'static Mutex<MimeCache> {
-    // A cache is per process: `mime_db` passes the XDG dirs, tests their temp dirs.
-    MIME_CACHE.get_or_init(|| {
-        let stamps = mime_file_stamps(&dirs);
-        let db: &'static MimeDb = Box::leak(Box::new(MimeDb::from_dirs(&dirs)));
-        Mutex::new(MimeCache { db, stamps })
-    })
-}
-
-fn lock_mime_cache() -> MutexGuard<'static, MimeCache> {
-    mime_cache(mime_data_dirs())
+fn lock_mime_cache(dirs: &[PathBuf]) -> MutexGuard<'static, MimeCache> {
+    MIME_CACHE
+        .get_or_init(|| {
+            let stamps = mime_file_stamps(dirs);
+            let db = Box::leak(Box::new(MimeDb::from_dirs(dirs)));
+            Mutex::new(MimeCache { db, stamps })
+        })
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -93,7 +88,7 @@ fn lock_mime_cache() -> MutexGuard<'static, MimeCache> {
 /// a newer copy between batches, so a matcher keeps judging against the database it was
 /// built from.
 pub fn mime_db() -> &'static MimeDb {
-    lock_mime_cache().db
+    lock_mime_cache(&mime_data_dirs()).db
 }
 
 /// Rebuilds the process database when a source file changed since it was read: at most the
@@ -101,12 +96,18 @@ pub fn mime_db() -> &'static MimeDb {
 /// `a_refresh_check_is_fast`). Call between batches — an Open With list, a picker filter
 /// build — never per name.
 pub fn refresh_mime_db_if_changed() {
-    let mut cache = lock_mime_cache();
-    let dirs = mime_data_dirs();
-    if let Some((db, stamps)) = rebuild_if_changed(&dirs, &cache.stamps) {
+    refreshed_mime_db(&mime_data_dirs());
+}
+
+/// Capture the database under the refresh lock. A later refresh cannot change
+/// the rules partway through a lookup that keeps this reference.
+pub(super) fn refreshed_mime_db(dirs: &[PathBuf]) -> &'static MimeDb {
+    let mut cache = lock_mime_cache(dirs);
+    if let Some((db, stamps)) = rebuild_if_changed(dirs, &cache.stamps) {
         cache.db = Box::leak(db);
         cache.stamps = stamps;
     }
+    cache.db
 }
 
 #[cfg(test)]
