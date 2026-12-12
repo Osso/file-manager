@@ -17,6 +17,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 8 (2026-12-11, 0ed36b6 aa95d51): LENGTH `ui/disk_analyzer/{extensions,top_files,toolbar}.rs`, `ui/context_menu/render.rs`, `ui/modals/{favorites,mod,prompts,settings}.rs`, `ui/views/{shared,layout}.rs` (11)
 - [x] Slice 9 (2026-12-11, 644c1a4 2f16dd7 5c046c6 ae30d8b + volumes): LENGTH `ui/context_menu/entry.rs` (2), `config_toml/parse.rs`, disk `walk/unix.rs` and `scanner/mod.rs`, `svg.rs`, `volumes.rs` udisks_unlock (7)
 - [x] Slice 10 (2026-12-11, b469781 d9e2b2c ec12056 d8a5b01 9d8fc0f): LENGTH + COMPLEXITY `single_instance::apply_flag`, workspace marquee/archives/background, app_startup run/key bindings, theme `apply_theme`, palette `resolve_palette` (consts)
+- [x] Ungrouped Grid calculates the destination of vertical cursor moves directly, without building every display row.
 - [x] COMPLEXITY `execute_palette_command`: split by command group in slice 5 (aeb2695)
 - [x] COMPLEXITY dispatch matches split by area with nested enums: `handle_bg_event` (e07148b, BgEvent), `execute_action` (581f25d, MenuAction)
 - Kept (audit 2026-12-11 after 581f25d: LENGTH 9, COMPLEXITY 2, STATE 4): data tables `language_label`, `icon_names_for_extension`, `is_text_or_code_extension`, syntax `for_extension`/`is_keyword`, `all_palette_items`, `ColorOverrides::named`; struct literals `Workspace::new`, `DiskAnalyzerState::new`, `AppSettings::default`; STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables

@@ -509,7 +509,6 @@ impl PaneModel {
         self.rebuild_filter();
     }
 
-    /// Builds grouped grid rows (interleaved group headers and `cols`-wide entry chunks).
     /// Index of the list row that shows visible entry `vis_idx` in `view_mode`, with
     /// `grid_cols` tiles per Grid row. Group headers count as rows.
     pub fn list_row_of(&self, view_mode: ViewMode, vis_idx: usize, grid_cols: usize) -> usize {
@@ -532,6 +531,18 @@ impl PaneModel {
     /// (moving up) when there is no cursor. `None` for an empty list. Group headers are not
     /// rows.
     pub fn grid_rows_from_cursor(&self, rows: isize, cols: usize) -> Option<usize> {
+        let last = self.filtered_indices.len().checked_sub(1)?;
+        let Some(cursor) = self.selection.cursor else {
+            return Some(if rows >= 0 { 0 } else { last });
+        };
+        if cursor > last {
+            return None;
+        }
+        let cols = cols.max(1);
+        if self.group_by == GroupBy::None {
+            let row = (cursor / cols).saturating_add_signed(rows).min(last / cols);
+            return Some((row * cols + cursor % cols).min(last));
+        }
         let grid: Vec<Vec<usize>> = self
             .build_grid_display_rows(cols)
             .into_iter()
@@ -541,14 +552,6 @@ impl PaneModel {
             })
             .collect();
         let last_row = grid.len().checked_sub(1)?;
-        let Some(cursor) = self.selection.cursor else {
-            return if rows >= 0 {
-                grid[0].first()
-            } else {
-                grid[last_row].last()
-            }
-            .copied();
-        };
         let (row, col) = grid
             .iter()
             .enumerate()
@@ -557,6 +560,7 @@ impl PaneModel {
         target.get(col).or(target.last()).copied()
     }
 
+    /// Interleaves group headers and rows of up to `cols` items.
     pub fn build_grid_display_rows(&self, cols: usize) -> Vec<GridDisplayRow> {
         let cols = cols.max(1);
         if self.group_by == GroupBy::None {
@@ -648,6 +652,8 @@ fn passes_quick_filter(needle: &str, name: &str) -> bool {
 
 #[cfg(test)]
 mod filter_tests;
+#[cfg(test)]
+mod grid_tests;
 #[cfg(test)]
 mod group_order_tests;
 #[cfg(test)]
