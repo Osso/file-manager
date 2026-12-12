@@ -1,5 +1,5 @@
 //! The process MIME database cache: built once from the XDG data folders, rebuilt between
-//! batches when a source file moved. A rebuild leaks the old copy, because a
+//! batches when a source file changes. A rebuild leaks the old copy, because a
 //! [`super::mime::FilterMatcher`] built from it may still hold the reference.
 
 use std::os::unix::fs::MetadataExt;
@@ -17,11 +17,10 @@ pub(super) struct MimeFileStamp {
     len: u64,
     dev: u64,
     ino: u64,
-    parent_modified: Option<SystemTime>,
+    changed: (i64, i64),
 }
 
-/// The stamp of `path`: `None` while it does not exist. Its parent's edit time joins it, so
-/// a file created under a `mime/` folder that did not exist yet stamps differently.
+/// An in-place rewrite can preserve size and mtime but still changes the inode's ctime.
 fn mime_file_stamp(path: &Path) -> Option<MimeFileStamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some(MimeFileStamp {
@@ -29,14 +28,8 @@ fn mime_file_stamp(path: &Path) -> Option<MimeFileStamp> {
         len: meta.len(),
         dev: meta.dev(),
         ino: meta.ino(),
-        parent_modified: parent_modified(path),
+        changed: (meta.ctime(), meta.ctime_nsec()),
     })
-}
-
-fn parent_modified(path: &Path) -> Option<SystemTime> {
-    let parent = path.parent()?;
-    let meta = std::fs::metadata(parent).ok()?;
-    meta.modified().ok()
 }
 
 /// The stamps of every `globs2`/`subclasses`/`aliases` file `from_dirs` reads, `dirs` in
@@ -156,6 +149,46 @@ mod tests {
         let (rebuilt, _) = rebuild_if_changed(&dirs, &stamps).unwrap();
         assert_eq!(rebuilt.type_of_name("photo.zzq"), "image/x-zxq");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_glob_rewrite_with_preserved_size_and_mtime_refreshes_the_database() {
+        let dir = fixture_dir("preserved-mtime");
+        let dirs = std::slice::from_ref(&dir);
+        let path = dir.join("mime/globs2");
+        let before = path.metadata().unwrap();
+        let modified = before.modified().unwrap();
+        let stamps = mime_file_stamps(dirs);
+        // Let the filesystem clock advance before rewriting the same inode.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, "50:image/png:*.pic\n").unwrap();
+        std::fs::File::open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let after = path.metadata().unwrap();
+        assert_eq!(before.ino(), after.ino());
+        assert_eq!(before.len(), after.len());
+        assert_eq!(modified, after.modified().unwrap());
+        let (db, _) = rebuild_if_changed(dirs, &stamps).unwrap();
+        assert_eq!(db.type_of_name("photo.pic"), "image/png");
+        assert_eq!(db.type_of_name("photo.png"), "application/octet-stream");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unrelated_file_does_not_rebuild_the_database() {
+        let dir = fixture_dir("sibling");
+        let dirs = std::slice::from_ref(&dir);
+        let stamps = mime_file_stamps(dirs);
+        let parent = dir.join("mime");
+        std::fs::write(parent.join("other"), "unrelated").unwrap();
+        std::fs::File::open(parent)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        assert!(rebuild_if_changed(dirs, &stamps).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A data dir whose `mime/` folder did not exist at the first lookup (its files stamp

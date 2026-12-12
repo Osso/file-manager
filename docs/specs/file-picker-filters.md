@@ -39,9 +39,11 @@ folder picker ignores file-type filters. The quick name filter still applies.
 ## How it works
 
 - When the picker constructs a new MIME matcher, it checks `globs2`, `subclasses`, and
-  `aliases` for changes and refreshes the shared MIME database if needed. An existing
-  matcher keeps the database snapshot it was built with. Without an active filter,
-  opening a tab does not load the database for picker matching.
+  `aliases` for changes and refreshes the shared MIME database if needed. The check
+  detects an in-place rewrite that preserves length and modification time if the source
+  file's Unix change time (`ctime`) differs. Changes to unrelated sibling files do not
+  trigger a refresh. An existing matcher keeps its original database snapshot. Without
+  an active filter, opening a tab does not load the database for picker matching.
 - The listing predicate is installed on the pane (`entry_filter`); core owns only the
   folders-always rule.
 
