@@ -225,13 +225,16 @@ fn a_no_display_app_is_offered_only_for_the_types_it_lists() {
 #[test]
 fn an_app_runs_in_its_path_folder() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = temp_dir("app-path");
+    let dir = temp_dir("app path");
     let script = dir.join("run.sh");
     std::fs::write(&script, "#!/bin/sh\npwd > \"$1.out\"\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let entry = format!(
         "[Desktop Entry]\nType=Application\nName=Rel\nExec=./run.sh %f\nPath={}\n",
-        dir.display()
+        dir.to_str()
+            .unwrap()
+            .replace('\\', r"\\")
+            .replace(' ', r"\s")
     );
     let app = parse_desktop_entry("rel.desktop", &dir.join("rel.desktop"), &entry, "").unwrap();
     // In another folder: an app without `Path` runs in the file's folder.
@@ -282,6 +285,28 @@ fn a_failing_open_with_app_reports_its_name_exit_code_and_last_stderr_line() {
         .expect("a non-zero Open With exit must be reported");
     assert_eq!(msg, "\"Boom App\" exited with code 3. boom", "{msg}");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn escaped_desktop_strings_stay_single_arguments() {
+    let desktop = r"[Desktop Entry]
+Type=Application
+Name=Example\sViewer
+Icon=folder\\symbols\sicon
+Exec=viewer %c %i %f
+";
+    let app = parse_desktop_entry("v.desktop", Path::new("/a/v.desktop"), desktop, "").unwrap();
+    assert_eq!(app.name, "Example Viewer");
+    assert_eq!(
+        expand_desktop_exec(&app, Path::new("/a/document")),
+        [
+            "viewer",
+            "Example Viewer",
+            "--icon",
+            r"folder\symbols icon",
+            "/a/document"
+        ]
+    );
 }
 
 #[test]

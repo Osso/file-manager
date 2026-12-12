@@ -109,11 +109,11 @@ impl DesktopKeys {
         let is_true = || val.eq_ignore_ascii_case("true");
         match key {
             "Type" => self.entry_type = val.to_string(),
-            "Name" if app.name.is_empty() => app.name = val.to_string(),
-            "Icon" if !val.is_empty() => app.icon = Some(val.to_string()),
+            "Name" if app.name.is_empty() => app.name = unescape_key_value(val),
+            "Icon" if !val.is_empty() => app.icon = Some(unescape_key_value(val)),
             "Exec" => app.exec = unescape_key_value(val),
             "Terminal" => app.terminal = is_true(),
-            "Path" if !val.is_empty() => app.working_dir = Some(PathBuf::from(val)),
+            "Path" if !val.is_empty() => app.working_dir = Some(unescape_key_value(val).into()),
             "NoDisplay" => app.no_display = is_true(),
             "Hidden" => self.hidden = is_true(),
             "OnlyShowIn" => self.only_show_in = Some(desktop_list(val)),
@@ -130,9 +130,12 @@ impl DesktopKeys {
 }
 
 /// A key-file string value with its escapes resolved (`\s`, `\n`, `\t`, `\r`, `\\`), as
-/// `g_key_file_get_string` does before `Exec` quoting applies. An invalid escape (or a
+/// `g_key_file_get_string` does. For `Exec` this precedes argument splitting. An invalid escape (or a
 /// trailing backslash), which makes GLib reject the value, is kept as written.
 fn unescape_key_value(val: &str) -> String {
+    if !val.contains('\\') {
+        return val.to_owned();
+    }
     let mut out = String::with_capacity(val.len());
     let mut chars = val.chars();
     while let Some(ch) = chars.next() {
