@@ -38,7 +38,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Reuse the extension lookup buffer in a scan. After initial insertion, 500,000 repeated lookups needed no allocations. Mixed-case totals and Top Files filters matched the previous build.
 - [x] #11(b) Extensions and Top Files distinguish `\xff`, `\xfe` and valid `�` suffixes. Keyboard and mouse filters agree. File names and paths are unchanged.
 - [x] Extensions: after clicking `.md`, returning from Top Files and pressing Enter selected `.md` again. Down then Enter selected the next suffix. Clicking `(no extension)` did nothing. All eight mouse and keyboard views matched.
-- [ ] Verify that CR/LF in nested folder names cannot split tabs, breadcrumbs, treemap headers, the scan target or Top Files rows. Confirm the selected file still opens at its original path.
+- [x] CR/LF in three nested folders stayed on one line in tabs, breadcrumbs, treemap headers, scan target, progress and Top Files. Enter revealed the original 64 KiB file. Clicking its parent and going Back restored the selection. All 11 ordinary-name captures matched.
 - [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
 
 ## Approved changes (user decisions, 2026-12-09)
