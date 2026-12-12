@@ -62,12 +62,16 @@ These rules apply to file copies and moves, not archive extraction.
 
 ### Transfer completion
 
-- [ ] Only the `Finished` event carries the accumulated `permissions_not_kept` paths,
+- [x] Only the `Finished` event carries the accumulated `permissions_not_kept` paths,
   in order and with duplicates. Every `Progress` event carries an empty list.
-- [ ] When Copy or Move ends, refresh affected folder sizes automatically in the same
+  Test: `permissions_not_kept_only_on_finished_events`.
+- [x] When Copy or Move ends, refresh affected folder sizes automatically in the same
   File Manager process, including in other windows when folder size calculation is on.
   This covers the destination, the source side of a move, folders changed by a merge,
   and their ancestors. For external changes inside subfolders, press F5 to refresh.
+  Private two-window test: copying 80 B into a 20 B folder showed 100 B before F5
+  for direct, nested and merged copies. Moving 80 B changed 100 B to 20 B at the
+  source and 10 B to 90 B at the destination.
 
 ## How it works
 
