@@ -13,8 +13,8 @@ Favorites let the user open a pinned folder with one key. They replace the yazi 
 - [x] `Ctrl+F` opens the Favorites modal in the normal window. It lists each key, folder name and path. In the Open/Save picker, `Ctrl+F` still focuses the folder filter.
 - [x] In the modal, a listed key or a click opens that folder in the active pane and closes the modal. Other keys do nothing. `Escape` or a click outside closes it without navigation.
 - [x] In the modal, `Up`/`Down`/`Home`/`End` move a highlight and `Enter` opens the highlighted folder. `Delete` unpins it. `Alt+Up`/`Alt+Down` move it up or down in the list, which is also the sidebar order.
-- [x] `/` in the file pane of the normal window focuses the folder filter (previously `Ctrl+F`). The Open/Save picker keeps its original keys. Type-ahead is unchanged, including `f` and `g`.
-- [x] In the normal window the filter box is hidden until `/` shows it, so a narrow window keeps the path bar wide. It stays while focused or non-empty and hides when it loses focus while empty, or when Escape clears it. The Open/Save picker always shows it.
+- [x] `/` in the file pane of the normal window focuses the folder filter (previously `Ctrl+F`). The Open/Save picker keeps its original keys, and `/` does nothing there. Other printable keys open the filter with that character (there is no type-ahead since 2026-12-11).
+- [x] In the normal window the filter box is hidden until `/` shows it, so a narrow window keeps the path bar wide. It stays while focused or non-empty and hides when it loses focus while empty, when Escape clears it, when Enter is pressed in it while empty, or when the pane moves to another folder (which empties it). A filter that hides the selected items drops them from the selection; it does not select others. The Open/Save picker always shows it.
 - [x] Ctrl+L and Tab completion keep the end of a long path visible in the address bar.
 
 ## Implementation inventory

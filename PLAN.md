@@ -146,14 +146,12 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 
 Declined (2026-12-09): palette entries for custom scripts, paste as link, Group into New Folder, Open Drive.
 
-Declined: Menu / Shift+F10 context-menu key (stays mouse-only).
-
 Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick Access and pinned folders (stays drag-only; the Favorites modal has Alt+↑/↓).
 
 ## Known keyboard gaps (open)
 
 - [ ] Settings: Tab reaches every pill and swatch, but the content pane does not scroll to the focused one (stock gpui `div` and gpui-kit `Scrollable` ignore autoscroll requests)
-- [x] An open context menu takes no keys but Escape (no arrows/Enter); pinned-folder and bookmark rows have no context menu (ctxmenu hunt #3/#5; the menu key itself was declined). User 2026-12-11: Up/Down/Enter in the menu (done 2026-12-11, branch menu-keys: Up/Down wrap, Home/End, Enter runs, hover shares the highlight); pinned/bookmark row menu with Open in New Tab, Open in New Window, Unpin, Properties (done 2026-12-11, branch pinned-menu; Properties is a new read-only dialog). Undo stays per window (user 2026-12-11)
+- [x] An open context menu takes no keys but Escape (no arrows/Enter); pinned-folder and bookmark rows have no context menu (ctxmenu hunt #3/#5). User 2026-12-11 (reversing an earlier decline): Shift+F10 and the Menu key open the menu of the selection, or of the folder with nothing selected (done 2026-12-11; not in the Trash view or the disk analyzer). User 2026-12-11: Up/Down/Enter in the menu (done 2026-12-11, branch menu-keys: Up/Down wrap, Home/End, Enter runs, hover shares the highlight); pinned/bookmark row menu with Open in New Tab, Open in New Window, Unpin, Properties (done 2026-12-11, branch pinned-menu; Properties is a new read-only dialog). Undo stays per window (user 2026-12-11)
 - [ ] Command palette and global search: Tab is not kept inside the overlay, and Home/End/PageUp/PageDown move the text caret, not the list (palette hunt #6; where Tab lands not checked)
 - [x] QuickLook: Shift+↑/↓ scroll a zoomed PDF page or a text, code or Markdown preview by a line, Shift+PageUp/PageDown by a screen (user choice 2026-12-10); ↑/↓ still change the file
 
