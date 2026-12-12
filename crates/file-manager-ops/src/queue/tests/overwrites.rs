@@ -30,23 +30,19 @@ fn run_isolated_trash(test: &str, root: &Path, scenario: impl FnOnce(&Path) -> b
     scenario(&root)
 }
 
-/// The Trash payload file of the newest item the test Trash holds for `path`.
-fn trash_payload_path(path: &Path) -> Option<PathBuf> {
-    let newest = file_manager_platform::list_trash_items()
+/// The newest Trash info file for `path` in this test's private Trash.
+fn trash_info_path(path: &Path) -> Option<PathBuf> {
+    file_manager_platform::list_trash_items()
         .unwrap()
         .into_iter()
-        .filter(|item| item.original_path == path)
-        .max_by_key(|item| item.deleted_secs)?;
-    // The stored name is the info file's stem ("a.txt.2"), not the original name.
-    let stored = Path::new(&newest.id).file_stem().unwrap().to_string_lossy();
-    Some(
-        file_manager_platform::home_trash_info_dir()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("files")
-            .join(stored.as_ref()),
-    )
+        .find(|item| item.original_path == path)
+        .map(|item| item.id.into())
+}
+
+fn trash_payload_path(path: &Path) -> Option<PathBuf> {
+    let info = trash_info_path(path)?;
+    let trash = info.parent().unwrap().parent().unwrap();
+    Some(trash.join("files").join(info.file_stem().unwrap()))
 }
 
 /// The newest item the test Trash holds for `path`, read back as bytes to compare.
@@ -195,13 +191,8 @@ fn a_redo_that_cannot_finish_leaves_the_restored_files_in_place() {
             history.undo().unwrap();
             history.undo().unwrap();
             fs::remove_file(src.join("m.txt")).unwrap();
-            let copy_in_trash: Vec<_> = file_manager_platform::list_trash_items()
-                .unwrap()
-                .into_iter()
-                .filter(|item| item.original_path == dst.join("c.txt"))
-                .map(|item| item.id)
-                .collect();
-            file_manager_platform::purge_trash_items(&copy_in_trash).unwrap();
+            let copy = trash_info_path(&dst.join("c.txt")).unwrap();
+            file_manager_platform::purge_trash_items(&[copy.into_os_string()]).unwrap();
             let err = history.redo().unwrap_err();
             assert!(err.contains("m.txt"), "{err}");
             let err = history.redo().unwrap_err();
@@ -452,6 +443,28 @@ fn overwrite_history_ignores_an_existing_trash_entry_with_a_later_date() {
 }
 
 #[test]
+fn move_undo_leaves_the_destination_in_place_when_a_trash_id_is_reused() {
+    let root = trash_scenario_root("move_reused");
+    assert!(run_isolated_trash(
+        "move_undo_leaves_the_destination_in_place_when_a_trash_id_is_reused",
+        &root,
+        |root| {
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
+            let info = trash_info_path(&target).unwrap();
+            let data = trash_payload_path(&target).unwrap();
+            fs::rename(seed_other_version(&target), &data).unwrap();
+            fs::rename(info.with_file_name("other.txt.trashinfo"), info).unwrap();
+            assert!(history.undo().unwrap_err().contains("a.txt"));
+            assert_eq!(fs::read(target).unwrap(), b"new");
+            assert!(!source.exists());
+            assert_eq!(fs::read(data).unwrap(), b"unrelated");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
+}
+
+#[test]
 fn undo_keeps_the_moved_file_in_place_when_the_trash_is_read_only() {
     use std::os::unix::fs::PermissionsExt;
     let root = trash_scenario_root("restore_denied");
@@ -621,12 +634,8 @@ fn a_move_undo_that_cannot_restore_the_replaced_file_names_the_item() {
         &root,
         |root| {
             let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
-            let items = file_manager_platform::list_trash_items().unwrap();
-            let old = items
-                .iter()
-                .find(|item| item.original_path == target)
-                .unwrap();
-            file_manager_platform::purge_trash_items(std::slice::from_ref(&old.id)).unwrap();
+            let old = trash_info_path(&target).unwrap();
+            file_manager_platform::purge_trash_items(&[old.into_os_string()]).unwrap();
             let err = history.undo().unwrap_err();
             assert!(err.contains("a.txt"), "{err}");
             assert!(
