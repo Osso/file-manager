@@ -48,10 +48,12 @@ impl Workspace {
         (28.0 * self.ui_scale_factor()).round().clamp(22.0, 42.0)
     }
 
-    /// Grid row height in logical pixels derived from `settings.grid_item_size`.
+    /// Grid row height in logical pixels: `settings.grid_item_size`, plus room for the name and
+    /// subtitle lines, whose text follows the interface size.
     #[inline]
     pub fn grid_row_height(&self) -> f32 {
-        (f32::from(self.settings.grid_item_size.clamp(80, 180)) + 28.0).round()
+        (f32::from(self.settings.grid_item_size.clamp(80, 180)) + 28.0 * self.ui_scale_factor())
+            .round()
     }
 
     /// Computes responsive column count for Grid view based on the window width.
