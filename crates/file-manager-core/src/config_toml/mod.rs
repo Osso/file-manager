@@ -71,3 +71,13 @@ pub struct ConfigLoadResult {
     /// already loaded.
     pub stamp: Option<FileStamp>,
 }
+
+impl ConfigLoadResult {
+    /// Only failures to load the settings file block a reload. A theme error
+    /// or a warning about ignored values still leaves usable settings.
+    pub fn config_file_error(&self) -> Option<&str> {
+        self.error
+            .as_deref()
+            .filter(|e| e.starts_with("config.toml:"))
+    }
+}

@@ -220,19 +220,17 @@ impl Workspace {
     }
 
     /// Applies a live-reloaded `config.toml` + `theme_file` snapshot without disrupting open tabs.
-    /// If `config.toml` has a syntax error, retains the previous valid settings and shows a warning.
+    /// If the file cannot be loaded, keep the previous settings and report the cause.
     pub fn apply_reloaded_config(
         &mut self,
         loaded: ConfigLoadResult,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(ref err) = loaded.error
-            && err.starts_with("config.toml:")
-        {
-            self.config_error = Some(err.clone());
+        if let Some(err) = loaded.config_file_error() {
+            self.config_error = Some(err.to_owned());
             self.show_toast(
-                format!("Config syntax error (previous settings kept): {err}"),
+                format!("{err}\nKept the previous settings."),
                 ToastKind::Error,
                 cx,
             );

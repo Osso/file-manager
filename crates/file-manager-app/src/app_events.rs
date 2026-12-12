@@ -107,13 +107,10 @@ impl AppEventContext {
             .map(|p| (p.clone(), read_file_stamp(p)));
         let sys_dark = system_prefers_dark_mode();
 
-        let is_config_syntax_err = loaded
-            .error
-            .as_deref()
-            .is_some_and(|e| e.starts_with("config.toml:"));
+        let can_apply = loaded.config_file_error().is_none();
         // A config that did not load keeps the previous theme, so its folder stays watched.
         let mut watch_error = None;
-        if !is_config_syntax_err {
+        if can_apply {
             watch_error = self.update_external_theme_watch(&loaded);
             let p = theme::resolve_palette_with_overrides(
                 &loaded.settings,
@@ -124,7 +121,7 @@ impl AppEventContext {
             theme::apply_theme(p, &loaded.settings, cx);
         }
         self.update_each_workspace(cx, |ws, window, cx| {
-            if !is_config_syntax_err {
+            if can_apply {
                 window.set_rem_size(px(theme::effective_rem_size(&loaded.settings)));
             }
             ws.apply_reloaded_config(loaded.clone(), window, cx);
@@ -225,11 +222,9 @@ impl AppEventContext {
     /// window shows). Defaults would show a window without the pins and theme of the others.
     fn new_window_config(&self, cx: &App) -> ConfigLoadResult {
         let mut loaded = AppSettings::load_with_diagnostics();
-        let unparsed = loaded
-            .error
-            .as_deref()
-            .is_some_and(|e| e.starts_with("config.toml:"));
-        if unparsed && let Some(open) = self.windows.borrow().last() {
+        if loaded.config_file_error().is_some()
+            && let Some(open) = self.windows.borrow().last()
+        {
             let ws = open.workspace.read(cx);
             loaded.settings = ws.settings.clone();
             loaded.effective_colors = ws.effective_colors.clone();

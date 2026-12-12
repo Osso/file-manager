@@ -141,7 +141,7 @@ Keys are case-sensitive and must be one character.
 
 On Linux, settings are stored in `~/.config/file-manager/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Settings reload when the file changes.
 
-If the app reports `config.toml: unknown keys`, correct or remove the listed settings. The app does not save over an invalid file. After you save the correction, press `Escape` to dismiss the old error.
+If the app reports `config.toml: unknown keys`, correct or remove the listed settings. At startup, the app uses defaults if it cannot load the file. On reload, it keeps the previous settings. It does not save over an invalid file. After you save the correction, press `Escape` to dismiss the old error.
 
 Older configurations can contain these obsolete keys. Remove the assignments, not the sections:
 

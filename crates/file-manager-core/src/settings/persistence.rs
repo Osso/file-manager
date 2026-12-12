@@ -254,6 +254,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unknown_keys_block_reload_but_a_missing_theme_does_not() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let obsolete = load_config_text("[appearance]\nwindow_backdrop = 'none'", &dir);
+        assert_eq!(
+            obsolete.config_file_error(),
+            Some("config.toml: unknown keys: appearance.window_backdrop")
+        );
+        let themed = load_config_text(
+            "[appearance]\ntheme_file = 'missing.toml'\nfont_size_px = 19",
+            &dir,
+        );
+        assert!(themed.error.as_deref().unwrap().contains("missing.toml"));
+        assert_eq!(themed.config_file_error(), None);
+        assert_eq!(themed.settings.font_size_px, 19);
+    }
+
+    #[test]
     fn saving_never_overwrites_a_config_that_does_not_parse() {
         let broken = "[appearance]\nfont_size_px = 18\ngrid_item_size = \"big\"\n";
         let err = render_config_update(Some(broken), &AppSettings::default()).unwrap_err();
