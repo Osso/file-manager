@@ -10,6 +10,10 @@ folder picker ignores file-type filters. The quick name filter still applies.
   per line (`<name>\t<rule>...`); a rule is `glob:<pattern>` (case-sensitive, on the file name)
   or `mime:<type>`. Malformed text (empty name, a rule without `glob:`/`mime:`) is a CLI error.
   Test: `parse_filters`, `malformed_filter_text_is_a_cli_error`.
+- [x] `glob:` uses the Rust `glob` syntax. `[!a]` excludes `a`; `[^a]` matches `^` or `a`.
+  In `\*`, the backslash is literal and `*` remains a wildcard. An invalid pattern such
+  as `**.txt` never matches. Other rules in the filter still apply.
+  Tests: `picker_globs_use_rust_glob_syntax`, `an_invalid_glob_rule_is_skipped`.
 - [x] The active filter is the current one when it equals (name and rules) a listed filter;
   given but unlisted it is appended and active; with none given the first listed is active.
   No filters at all: behaviour unchanged. A folder picker resolves no filters, so it names

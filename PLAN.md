@@ -114,7 +114,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
   - [x] End-to-end portal test on agent-server (2026-12-11, headless, `scripts/portal-request.sh` under `dbus-run-session`, backend 5031652 installed from GitHub): OpenFile with filters Texts (`*.txt`) / Images (`image/png`), current Texts: lists sub, a.txt, b.txt; Ctrl+T -> Images lists sub, c.png; Ctrl+Enter returns `file://.../c.png`. The backend does not return `current_filter` in the response (optional in the portal API)
   - [x] Fix (5975619): a tab opened in the picker gets the active filter; a folder picker resolves no filters (Ctrl+T opens a tab, no name); glob-only filters skip the MIME lookup
   - [x] `mime:` filters cost ~179 µs per non-matching name (globs2 scanned linearly): now 1.7 µs, literal and `*<text>` rules indexed (9cfed58)
-  - [ ] Glob dialect differs from GTK fnmatch: `[^a]` does not negate (`[!a]` does), `\*` is no escape, `**.txt` is rejected. Decide whether to match GTK
+  - [x] [Picker globs](docs/specs/file-picker-filters.md) keep the `glob` crate's dialect, not GTK fnmatch (user decision 2026-12-11).
 
 - [x] Password prompts (archive, LUKS): Alt+V shows or hides the password; the eye button is not in the Tab order (user-approved 2026-12-10)
 - [x] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete removes them permanently at once, with no question (user decision 2026-12-10)
@@ -151,7 +151,6 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
 - [x] The MIME database reloads when its files change (user decision 2026-12-11), including rewrites that preserve size and modification time but change the inode’s change time. Each Open With lookup uses the same refreshed MIME database snapshot to classify the filename and rank apps, even if another lookup refreshes the cache at the same time. Tabs without a picker filter skip the picker’s MIME lookup. See [picker filters](docs/specs/file-picker-filters.md).
-- Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
 - [x] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)
 - [x] A cold `--new-window` restores the saved windows plus the new one (user-approved 2026-12-11; cold `--new-window` restores the saved windows and opens one more with the launch intent, so its first save keeps them all)

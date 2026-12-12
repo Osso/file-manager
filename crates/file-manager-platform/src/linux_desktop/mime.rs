@@ -109,11 +109,9 @@ impl GlobIndex {
         }
     }
 
-    /// The type xdgmime gives `name`: a literal pattern (no wildcard) that equals it wins at
-    /// once. Otherwise the glob that matches with the highest weight, then the longest pattern
-    /// (the first such rule on a tie). Each is tried first with the name as written and, only
-    /// when nothing matches, with the name lower-cased against the rules not flagged `cs`
-    /// (patterns are compared as written, as xdgmime does), so `x.c` is C, not the C++ `*.C`.
+    /// Try literal names before globs. Within each group, try the name as written first,
+    /// then its lowercase form against patterns not flagged `cs`. A lowercase literal can
+    /// therefore beat a glob that matches the original name. Patterns keep their case.
     fn best_match(&self, name: &str) -> Option<&str> {
         let lower = name.to_lowercase();
         let folded = (lower != name).then_some(lower.as_str());
@@ -187,8 +185,6 @@ impl MimeDb {
 
     /// The database of the XDG data folders in `dirs` (the data home first, then the data
     /// dirs): every folder's patterns take part, and the subclass and alias files merge.
-    /// [`MimeDb::from_xdg_dirs`] names it for the XDG lookup; tests pass explicit dirs so they
-    /// never read the real user folders.
     pub fn from_dirs(dirs: &[PathBuf]) -> Self {
         let read = |file: &str| {
             dirs.iter()
@@ -448,13 +444,15 @@ mod tests {
     #[test]
     fn a_literal_name_pattern_wins_over_globs() {
         let globs = "50:text/markdown:*.md\n10:text/x-readme:README.md\n\
-                     50:text/x-makefile:makefile\n50:text/x-other:Makefile:cs\n";
+                     50:text/x-makefile:makefile\n50:text/x-other:Makefile:cs\n\
+                     10:text/x-changes:changes.md\n";
         let index = GlobIndex::new(parse_globs2([globs]));
         let matched = |name: &str| index.best_match(name).map(str::to_string);
         assert_eq!(matched("README.md"), Some("text/x-readme".to_string()));
         // As in xdgmime, only the name is lower-cased: `README.md` does not match `readme.md`.
         assert_eq!(matched("readme.MD"), Some("text/markdown".to_string()));
         assert_eq!(matched("notes.md"), Some("text/markdown".to_string()));
+        assert_eq!(matched("CHANGES.md"), Some("text/x-changes".to_string()));
         assert_eq!(matched("Makefile"), Some("text/x-other".to_string()));
         assert_eq!(matched("MAKEFILE"), Some("text/x-makefile".to_string()));
     }
@@ -577,6 +575,26 @@ mod tests {
         );
         assert!(!matcher.matches("photo.png"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn picker_globs_use_rust_glob_syntax() {
+        let db = MimeDb::from_dirs(&[]);
+        let matches = |pattern: &str, name: &str| {
+            let filter = PickerFilter {
+                name: "Documents".to_string(),
+                rules: vec![FilterRule::Glob(pattern.to_string())],
+            };
+            FilterMatcher::new(&db, &filter).matches(name)
+        };
+        assert!(matches("[!a].txt", "b.txt"));
+        assert!(!matches("[!a].txt", "a.txt"));
+        assert!(matches("[^a].txt", "a.txt"));
+        assert!(matches("[^a].txt", "^.txt"));
+        assert!(!matches("[^a].txt", "b.txt"));
+        assert!(matches(r"\*", r"\demo"));
+        assert!(!matches(r"\*", "*"));
+        assert!(!matches("**.txt", "file.txt"));
     }
 
     /// A filter with an invalid glob skips that rule (reported at build) and still matches
