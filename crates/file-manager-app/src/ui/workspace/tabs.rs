@@ -153,7 +153,7 @@ impl Workspace {
             let removed_id = self.tabs.remove(index).model.id;
             self.deferred_panes.remove(&removed_id);
             self.cancel_pane_jobs(removed_id);
-            self.stop_disk_scan_without_analyzer_tab(cx);
+            self.cleanup_disk_analyzer_without_tab(cx);
             let active = active_index_after_close(self.active_tab_index, index, self.tabs.len());
             self.activate_tab(active);
             self.context_menu = None;
@@ -166,14 +166,19 @@ impl Workspace {
     }
 
     /// A scan whose last analyzer tab was closed stops: nothing shows it any more (user
-    /// decision 2026-12-11).
-    fn stop_disk_scan_without_analyzer_tab(&mut self, cx: &mut Context<Self>) {
+    /// decision 2026-12-11). A pending trash/delete prompt is dismissed too, so Enter after
+    /// reopening cannot reuse a prompt the user no longer sees; `dismiss_trash_prompt`
+    /// keeps a prompt whose delete is already running.
+    fn cleanup_disk_analyzer_without_tab(&mut self, cx: &mut Context<Self>) {
         let shown = self
             .tabs
             .iter()
             .any(|tab| tab.model.pane.location == Location::DiskAnalyzer);
-        if self.disk_analyzer.scanning && !shown {
-            self.cancel_disk_scan(cx);
+        if !shown {
+            if self.disk_analyzer.scanning {
+                self.cancel_disk_scan(cx);
+            }
+            self.disk_analyzer.dismiss_trash_prompt();
         }
     }
 
