@@ -276,6 +276,14 @@ impl<'a> Walker<'a> {
         }
     }
 
+    fn reserve_hit(&self) -> bool {
+        if self.total_found.fetch_add(1, Ordering::Relaxed) < self.collect_cap {
+            return true;
+        }
+        self.hit_cap_reached.store(true, Ordering::Relaxed);
+        false
+    }
+
     /// Counts `path` if it matches the query and keeps it while under `collect_cap`.
     fn record(&self, path: &Path, meta: &std::fs::Metadata) {
         let query = self.query;
@@ -302,9 +310,7 @@ impl<'a> Walker<'a> {
             return;
         }
 
-        let prev = self.total_found.fetch_add(1, Ordering::Relaxed);
-        if prev >= self.collect_cap {
-            self.hit_cap_reached.store(true, Ordering::Relaxed);
+        if !self.reserve_hit() {
             return;
         }
 
