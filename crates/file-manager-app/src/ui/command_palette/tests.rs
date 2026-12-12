@@ -203,6 +203,27 @@ fn a_drive_row_stays_highlighted_when_its_free_space_changes() {
     );
 }
 
+#[test]
+fn same_named_sidebar_commands_show_their_paths_and_keep_their_targets() {
+    let places = [
+        ("docs".to_string(), Location::local("/work/docs")),
+        ("docs".to_string(), Location::local("/personal/docs")),
+        ("Music".to_string(), Location::local("/personal/Music")),
+    ];
+    let commands =
+        |query| filtered_palette_items(query, &[], &[], &places, PaletteContext::default());
+    let rows = commands("sidebar docs");
+    let titles: Vec<_> = rows.iter().map(|row| row.title.as_ref()).collect();
+    assert_eq!(
+        titles,
+        ["Go to docs (/work/docs)", "Go to docs (/personal/docs)"]
+    );
+    let personal = commands("personal docs");
+    assert_eq!(personal.len(), 1);
+    assert_eq!(personal[0].cmd, PaletteCommand::GoTo(places[1].1.clone()));
+    assert_eq!(commands("sidebar music")[0].title.as_ref(), "Go to Music");
+}
+
 /// Matching folds every letter's case, so a lowercase query finds an accented capital.
 #[test]
 fn a_query_matches_non_ascii_letters_in_any_case() {

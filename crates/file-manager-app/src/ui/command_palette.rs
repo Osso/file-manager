@@ -189,6 +189,30 @@ pub fn palette_row_of(items: &[PaletteItem], command: Option<&PaletteCommand>) -
         .unwrap_or(0)
 }
 
+/// Only add paths when the same sidebar label leads to different places.
+fn sidebar_commands(places: &[(String, Location)]) -> impl Iterator<Item = PaletteItem> {
+    let mut targets = std::collections::HashMap::new();
+    for (name, target) in places {
+        let first = targets.entry(name).or_insert(Some(target));
+        if *first != Some(target) {
+            *first = None;
+        }
+    }
+    places.iter().map(move |(name, target)| {
+        let title = match target.as_local_path() {
+            Some(path) if targets[name].is_none() => format!("Go to {name} ({})", path.display()),
+            _ => format!("Go to {name}"),
+        };
+        PaletteItem {
+            category: "Sidebar",
+            title: title.into(),
+            shortcut: None,
+            icon: LucideIcon::FolderOpen,
+            cmd: PaletteCommand::GoTo(target.clone()),
+        }
+    })
+}
+
 /// The entries matching every word of `query`; `places` are the sidebar rows (name,
 /// location), each listed as "Go to …". A command with nothing to act on in `ctx` is left out.
 pub fn filtered_palette_items(
@@ -201,13 +225,7 @@ pub fn filtered_palette_items(
     let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     let mut all = all_palette_items(volumes, locked_drives);
     all.retain(|item| item.cmd.applies(ctx));
-    all.extend(places.iter().map(|(name, target)| PaletteItem {
-        category: "Sidebar",
-        title: format!("Go to {name}").into(),
-        shortcut: None,
-        icon: LucideIcon::FolderOpen,
-        cmd: PaletteCommand::GoTo(target.clone()),
-    }));
+    all.extend(sidebar_commands(places));
     if terms.is_empty() {
         return all;
     }

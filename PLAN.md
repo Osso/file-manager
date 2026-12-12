@@ -188,7 +188,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] GTK bookmarks are read at startup and at a config reload only, not when `~/.config/gtk-3.0/bookmarks` changes (multiwindow hunt #7)
 - [ ] A TAR with two names that differ only in non-UTF-8 bytes previews the first for both rows (archive hunt #4); extraction is right
 - [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
-- [ ] A Columns preview folder unreadable when selected gets no watcher until the selection changes (watch hunt #6)
+- [x] A Columns preview recovered after `chmod` on the selected folder. The parent pane watcher triggered a reload, then the preview showed new files without a selection change (watch hunt #6).
 - [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
 - [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
@@ -214,7 +214,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Bulk rename: kebab/snake case of a punctuation-only stem (`---.txt`) gives a hidden `.txt`; with no rules a name with leading/trailing spaces still counts as changed (rename hunt #8a/b)
 - [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
 - [ ] A config notice ("out of range") stays after a Settings save writes the fixed value: the own-save reload is skipped (settings hunt)
-- [ ] Two pinned folders with the same name give two identical "Go to <name>" palette rows (settings hunt)
+- [x] The command palette includes paths when the same sidebar name leads to different folders (settings hunt).
 - [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
 - [ ] The `FilesSystem` theme reads the OS light/dark mode only on load and save, not live (settings hunt)
 - [ ] Trashing to a per-mount Trash writes an absolute `Path=` (the spec wants it relative to the top dir), so a drive mounted elsewhere restores to the old path (trash hunt #4); written by the `trash` crate

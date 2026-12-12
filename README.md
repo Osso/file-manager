@@ -65,7 +65,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Command palette `Copy Path of Selection` / `Open Selected Folder in New Tab` / `Pin Selected Folder to Sidebar` | The right-click entries, for the selection |
 | Command palette `Transfers: …` | Pause / resume all, cancel all, clear finished transfers |
 | Command palette `Analyze Space: …` | Scan All Drives, one drive, or a chosen folder in the disk analyzer |
-| Command palette `Go to …` | Open a sidebar row: Trash, Quick Access, pinned folders, GTK bookmarks, drives |
+| Command palette `Go to …` | Open a sidebar row: Trash, Quick Access, pinned folders, GTK bookmarks, drives. Folders with the same label show their paths |
 | Command palette `Unmount Drive: …` / `Eject Drive: …` | Unmount a drive (panes on it go Home first); Eject also powers it off. Also in the sidebar drive menu. Needs udisks2 |
 | Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, folders not read only, clear filters |
 | Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move (the treemap outlines the selected item and its header names it) / Tree: expand or collapse a folder, Top Files and Extensions: switch tab / open (Extensions: filter) / switch tab / filter |
