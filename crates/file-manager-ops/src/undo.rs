@@ -107,6 +107,7 @@ impl UndoAction {
                 rename_pairs_two_phase(&reversed)?;
             }
             Self::Move { pairs, replaced } => {
+                replaced::check_replaced_files(replaced)?;
                 move_pairs_back(pairs, "undo move")?;
                 restore_replaced(replaced)?;
             }

@@ -30,8 +30,8 @@ fn run_isolated_trash(test: &str, root: &Path, scenario: impl FnOnce(&Path) -> b
     scenario(&root)
 }
 
-/// The newest item the test Trash holds for `path`, read back as bytes to compare.
-fn trashed_content(path: &Path) -> Option<Vec<u8>> {
+/// The Trash payload file of the newest item the test Trash holds for `path`.
+fn trash_payload_path(path: &Path) -> Option<PathBuf> {
     let newest = file_manager_platform::list_trash_items()
         .unwrap()
         .into_iter()
@@ -39,7 +39,7 @@ fn trashed_content(path: &Path) -> Option<Vec<u8>> {
         .max_by_key(|item| item.deleted_secs)?;
     // The stored name is the info file's stem ("a.txt.2"), not the original name.
     let stored = Path::new(&newest.id).file_stem().unwrap().to_string_lossy();
-    let content = fs::read(
+    Some(
         file_manager_platform::home_trash_info_dir()
             .unwrap()
             .parent()
@@ -47,8 +47,11 @@ fn trashed_content(path: &Path) -> Option<Vec<u8>> {
             .join("files")
             .join(stored.as_ref()),
     )
-    .unwrap();
-    Some(content)
+}
+
+/// The newest item the test Trash holds for `path`, read back as bytes to compare.
+fn trashed_content(path: &Path) -> Option<Vec<u8>> {
+    Some(fs::read(trash_payload_path(path)?).unwrap())
 }
 
 /// A scratch folder for one isolated-Trash scenario; removed before it runs in the child.
@@ -452,51 +455,111 @@ fn an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it() {
     assert!(ok);
 }
 
-/// Undo of an overwriting copy when the replaced file can no longer be restored
-/// (its Trash entry purged): the error names the item and drops the undo entry.
+/// A completed overwrite for tests that remove its Trash data before undo or redo.
+fn overwrite_for_history(
+    root: &Path,
+    kind: TransferKind,
+) -> (PathBuf, PathBuf, crate::UndoHistory) {
+    let (src, dst) = (root.join("src"), root.join("dst"));
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(&dst).unwrap();
+    let source = src.join("a.txt");
+    let target = dst.join("a.txt");
+    fs::write(&source, b"new").unwrap();
+    fs::write(&target, b"old").unwrap();
+    let (status, undo, _) = run_answering(
+        kind,
+        vec![source.clone()],
+        dst,
+        ConflictResolution::Overwrite,
+    );
+    assert!(matches!(status, TransferStatus::Completed), "{status:?}");
+    assert_eq!(fs::read(&target).unwrap(), b"new");
+    let mut history = crate::UndoHistory::default();
+    history.push(undo.unwrap());
+    (source, target, history)
+}
+
 #[test]
 fn an_undo_that_cannot_restore_the_replaced_file_names_the_item() {
     let root = trash_scenario_root("unrestorable");
-    let ok = run_isolated_trash(
+    assert!(run_isolated_trash(
         "an_undo_that_cannot_restore_the_replaced_file_names_the_item",
         &root,
         |root| {
-            let (src, dst) = (root.join("src"), root.join("dst"));
-            fs::create_dir_all(&src).unwrap();
-            fs::create_dir_all(&dst).unwrap();
-            fs::write(src.join("a.txt"), b"new").unwrap();
-            fs::write(dst.join("a.txt"), b"old").unwrap();
-            let (status, undo, _) = run_answering(
-                TransferKind::Copy,
-                vec![src.join("a.txt")],
-                dst.clone(),
-                ConflictResolution::Overwrite,
-            );
-            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
-            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"new");
-            // Empty the test Trash: the replaced entry is gone, so undo cannot restore it.
-            let trash_files = file_manager_platform::home_trash_info_dir()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("files");
-            for entry in fs::read_dir(&trash_files).unwrap() {
-                fs::remove_file(entry.unwrap().path()).unwrap();
-            }
-            let mut history = crate::UndoHistory::default();
-            history.push(undo.unwrap());
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Copy);
+            // Leave the info record, but delete the data it names.
+            fs::remove_file(trash_payload_path(&target).unwrap()).unwrap();
             let err = history.undo().unwrap_err();
-            assert!(err.contains("a.txt"), "error names the item: {err}");
+            assert!(err.contains("a.txt"), "{err}");
+            assert!(!err.contains("is still in the Trash"), "{err}");
             assert!(
                 err.ends_with("Removed from the undo list: Copy 1 item."),
                 "{err}"
             );
             assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
-            let _ = fs::remove_dir_all(root);
+            assert_eq!(fs::read(target).unwrap(), b"new");
+            assert_eq!(fs::read(source).unwrap(), b"new");
+            fs::remove_dir_all(root).unwrap();
             true
         },
-    );
-    assert!(ok);
+    ));
+}
+
+#[test]
+fn a_move_undo_that_cannot_restore_the_replaced_file_names_the_item() {
+    let root = trash_scenario_root("move_unrestorable");
+    assert!(run_isolated_trash(
+        "a_move_undo_that_cannot_restore_the_replaced_file_names_the_item",
+        &root,
+        |root| {
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
+            let items = file_manager_platform::list_trash_items().unwrap();
+            let old = items
+                .iter()
+                .find(|item| item.original_path == target)
+                .unwrap();
+            file_manager_platform::purge_trash_items(std::slice::from_ref(&old.id)).unwrap();
+            let err = history.undo().unwrap_err();
+            assert!(err.contains("a.txt"), "{err}");
+            assert!(
+                err.ends_with("Removed from the undo list: Move 1 item."),
+                "{err}"
+            );
+            assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
+            assert_eq!(fs::read(target).unwrap(), b"new");
+            assert!(!source.exists());
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
+}
+
+#[test]
+fn a_copy_redo_without_its_trash_payload_names_the_item() {
+    let root = trash_scenario_root("copy_redo_payload_gone");
+    assert!(run_isolated_trash(
+        "a_copy_redo_without_its_trash_payload_names_the_item",
+        &root,
+        |root| {
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Copy);
+            history.undo().unwrap();
+            assert_eq!(fs::read(&target).unwrap(), b"old");
+            fs::remove_file(trash_payload_path(&target).unwrap()).unwrap();
+            let err = history.redo().unwrap_err();
+            assert!(err.contains("a.txt"), "{err}");
+            assert!(!err.contains("is still in the Trash"), "{err}");
+            assert!(
+                err.ends_with("Removed from the redo list: Copy 1 item."),
+                "{err}"
+            );
+            assert_eq!(history.redo().unwrap_err(), "Nothing to redo.");
+            assert_eq!(fs::read(target).unwrap(), b"old");
+            assert_eq!(fs::read(source).unwrap(), b"new");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
 }
 
 /// Copy with Overwrite onto links: each link is replaced (the link goes to the Trash), not

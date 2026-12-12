@@ -280,7 +280,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A LUKS drive unlocked but not mounted has no row anywhere; Unmount can leave one when the backing device is not found (lock step skipped silently) (unmount hunt #7; inferred)
 - [x] Unmount/Eject are offered for network and FUSE mounts, which unmount_volume rejects as "not a mounted drive" (unmount hunt #8). Done 2026-12-11 (Supervisor decision: hide them; another unmount backend is new scope)
 - [x] A failed redo of an overwriting Move or Copy has already trashed the replaced files it restored on undo; the entry is dropped (ctxmenu hunt #2). Done 2026-12-11: redo checks first; it also refreshes the replaced files' Trash ids
-- [ ] Undo/redo failures half-way (Copy with Overwrite, multi-item Trash restore) drop the entry with part of it applied (ctxmenu hunt #6; the drop-on-failure rule is approved)
+- [x] Check for missing Trash records and data before undoing an overwrite or redoing a copy (ctxmenu hunt #6). See [overwrite behavior](README.md).
+- [ ] Failures after undo/redo starts moving files (including multi-item Trash restore) can leave part of the action applied (ctxmenu hunt #6; the drop-on-failure rule is approved)
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast
 - [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
 

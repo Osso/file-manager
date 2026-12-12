@@ -1,9 +1,12 @@
 //! Destination files an overwrite replaced: trashed first, restored by undo/redo.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use file_manager_platform::{list_trash_items, move_to_trash_recorded, restore_trash_items};
+use file_manager_platform::{
+    TrashEntry, list_trash_items, move_to_trash_recorded, restore_trash_items,
+};
 
 use super::UndoAction;
 
@@ -120,6 +123,36 @@ pub(crate) fn trash_replaced(
     Ok(recorded)
 }
 
+fn list_trash_by_id() -> Result<HashMap<OsString, TrashEntry>, String> {
+    let items = list_trash_items().map_err(|err| format!("Cannot read the Trash: {err}"))?;
+    Ok(items
+        .into_iter()
+        .map(|item| (item.id.clone(), item))
+        .collect())
+}
+
+/// Check the entire batch before moving anything out of the way. A Trash info file
+/// can outlive its data, or its name can be reused for a file from another folder.
+pub(super) fn check_replaced_files(replaced: &[ReplacedItem]) -> Result<(), String> {
+    if replaced.is_empty() {
+        return Ok(());
+    }
+    let trash = list_trash_by_id()?;
+    for old in replaced {
+        let item = trash
+            .get(&old.trash_id)
+            .filter(|item| item.original_path == old.path)
+            .ok_or_else(|| {
+                format!(
+                    "Cannot undo: the replaced file \"{}\" is no longer in the Trash.",
+                    old.path.display()
+                )
+            })?;
+        item.check_data()?;
+    }
+    Ok(())
+}
+
 /// Undoes an overwriting copy: trashes the copies, restores what they replaced, and
 /// returns the redo entry with the copies' Trash ids refreshed to where undo left them.
 pub(super) fn undo_overwritten_copy(
@@ -127,6 +160,7 @@ pub(super) fn undo_overwritten_copy(
     replaced: &[ReplacedItem],
     created_trash_ids: &[OsString],
 ) -> Result<Option<UndoAction>, String> {
+    check_replaced_files(replaced)?;
     let trash_ids = undo_copies_replacing(created, replaced, created_trash_ids)?;
     Ok(Some(UndoAction::Copy {
         created: created.to_vec(),
@@ -166,18 +200,16 @@ pub(super) fn redo_overwritten_copy(
     replaced: &[ReplacedItem],
     created_trash_ids: &[OsString],
 ) -> Result<UndoAction, String> {
-    let trash = list_trash_items().map_err(|err| format!("Cannot read the Trash: {err}"))?;
-    let destinations = created_trash_ids
-        .iter()
-        .map(|id| {
-            trash
-                .iter()
-                .find(|item| item.id == *id)
-                .map(|item| item.original_path.clone())
-                .ok_or_else(|| "Cannot redo: a copy undo moved to the Trash is gone.".to_string())
-        })
-        .collect::<Result<Vec<PathBuf>, String>>()?;
-    check_redo_destinations(destinations.iter().map(PathBuf::as_path), replaced)?;
+    let trash = list_trash_by_id()?;
+    let mut destinations = Vec::with_capacity(created_trash_ids.len());
+    for id in created_trash_ids {
+        let item = trash
+            .get(id)
+            .ok_or("Cannot redo: a copy undo moved to the Trash is gone.")?;
+        item.check_data()?;
+        destinations.push(item.original_path.as_path());
+    }
+    check_redo_destinations(destinations.into_iter(), replaced)?;
     let replaced = trash_restored(replaced)?;
     restore_trash_items(created_trash_ids).map_err(|err| restore_failed(created, &err))?;
     Ok(UndoAction::Copy {
