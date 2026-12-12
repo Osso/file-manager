@@ -174,6 +174,38 @@ fn the_name_filter_matches_accented_letters_in_either_case() {
     assert!(rows.iter().any(|n| n == "Été.jpg") && !rows.iter().any(|n| n == "winter.jpg"));
 }
 
+#[test]
+fn the_name_filter_is_plain_unicode_substring_matching() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let sigma_final = tree.add_node(tree.root, "ΟΣ.txt", 400, 4_096, 0, NodeFlags::empty());
+    let sigma_medial = tree.add_node(tree.root, "ΟΣΑ.txt", 300, 4_096, 0, NodeFlags::empty());
+    let dotted_i = tree.add_node(tree.root, "İ.txt", 200, 4_096, 0, NodeFlags::empty());
+    let accented = tree.add_node(tree.root, "Été.txt", 100, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+
+    let top = |query: &str| tree.top_files(10, true, query, None, false);
+    let flat = |query: &str| {
+        tree.flatten_visible(&HashSet::new(), DiskSortSpec::default(), true, query, false)
+            .into_iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>()
+    };
+
+    // Trimmed query; final Σ lowercases to ς, medial Σ to σ.
+    assert_eq!(top("  ΟΣ  "), vec![sigma_final]);
+    assert_eq!(flat("  ΟΣ  "), vec![sigma_final]);
+    assert_eq!(top("ΟΣΑ"), vec![sigma_medial]);
+    assert_eq!(flat("ΟΣΑ"), vec![sigma_medial]);
+    // İ lowercases to i + combining dot above, so that sequence matches.
+    assert_eq!(top("i\u{307}"), vec![dotted_i]);
+    assert_eq!(flat("İ"), vec![dotted_i]);
+    // Accents are not stripped: "ete" does not match "Été".
+    assert!(top("ete").is_empty());
+    assert!(flat("ete").is_empty());
+    assert_eq!(top("été"), vec![accented]);
+    assert_eq!(flat("été"), vec![accented]);
+}
+
 /// A filtered list stopped at 20,000 rows and said nothing of the rest.
 #[test]
 fn a_filtered_list_shows_every_match() {
