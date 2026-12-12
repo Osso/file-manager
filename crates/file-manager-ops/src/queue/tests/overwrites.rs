@@ -674,54 +674,25 @@ fn copying_onto_a_link_asks_and_replaces_the_link_not_its_target() {
             symlink(outside.join("nothing.txt"), dst.join("dangling.txt")).unwrap();
             symlink(outside.join("live-target.txt"), dst.join("live.txt")).unwrap();
 
-            let (tx, mut rx) = unbounded();
-            spawn_transfer_job(
+            let (status, _, prompts) = run_answering(
                 TransferKind::Copy,
                 vec![src.join("dangling.txt"), src.join("live.txt")],
                 dst.clone(),
-                tx,
+                ConflictResolution::Overwrite,
             );
-            let mut prompts = 0;
-            let mut status = None;
-            while let Ok(Some(ev)) = wait_event(&mut rx) {
-                match ev {
-                    TransferEvent::Conflict(mut prompt) => {
-                        prompts += 1;
-                        prompt.respond(ConflictDecision {
-                            resolution: ConflictResolution::Overwrite,
-                            apply_to_all: false,
-                        });
-                    }
-                    TransferEvent::Finished { snapshot, .. } => {
-                        status = Some(snapshot.status);
-                        break;
-                    }
-                    TransferEvent::Progress(_) => {}
-                }
+            assert_eq!(prompts, 2);
+            assert_eq!(status, TransferStatus::Completed);
+            for name in ["dangling.txt", "live.txt"] {
+                assert!(fs::symlink_metadata(dst.join(name)).unwrap().is_file());
             }
-            let is_link = |p: PathBuf| fs::symlink_metadata(p).unwrap().file_type().is_symlink();
-            let result = (
-                prompts,
-                status,
-                is_link(dst.join("dangling.txt")),
-                is_link(dst.join("live.txt")),
-                fs::read(dst.join("live.txt")).unwrap(),
-                fs::read(outside.join("live-target.txt")).unwrap(),
-                outside.join("nothing.txt").exists(),
-            );
-            let _ = fs::remove_dir_all(root);
+            assert_eq!(fs::read(dst.join("dangling.txt")).unwrap(), b"one");
+            assert_eq!(fs::read(dst.join("live.txt")).unwrap(), b"two");
             assert_eq!(
-                result,
-                (
-                    2,
-                    Some(TransferStatus::Completed),
-                    false,
-                    false,
-                    b"two".to_vec(),
-                    b"keep me".to_vec(),
-                    false
-                )
+                fs::read(outside.join("live-target.txt")).unwrap(),
+                b"keep me"
             );
+            assert!(!outside.join("nothing.txt").exists());
+            fs::remove_dir_all(root).unwrap();
             true
         },
     );
