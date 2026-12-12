@@ -208,6 +208,7 @@ impl Workspace {
             picker.active_filter = Some(index);
         }
         self.apply_picker_filter(cx);
+        self.sync_preview_for_selection(cx);
         true
     }
 }
