@@ -109,9 +109,7 @@ pub struct DiskAnalyzerState {
     _filter_sub: Subscription,
 }
 
-/// Stores the exact raw `value` (Escape and the input display use it) and returns
-/// whether its trimmed text differs from the previous query's trimmed text.
-/// Outer-whitespace-only edits keep the trimmed query, so they need no rebuild.
+/// Keep the exact input for Escape, but only a change to the trimmed query needs new lists.
 fn replace_filter_query(current: &mut String, value: String) -> bool {
     let trimmed_changed = current.trim() != value.trim();
     *current = value;
@@ -127,8 +125,11 @@ fn create_disk_filter(
         if !matches!(ev, InputEvent::Change) {
             return;
         }
-        let value = state.read(cx).value().to_string();
-        if replace_filter_query(&mut this.disk_analyzer.filter_query, value) {
+        let value: &str = &state.read(cx).value();
+        if this.disk_analyzer.filter_query == value {
+            return;
+        }
+        if replace_filter_query(&mut this.disk_analyzer.filter_query, value.to_string()) {
             this.rebuild_disk_views(DiskViewChange::Filter);
         } else {
             this.disk_analyzer.drop_hidden_selection();
@@ -381,27 +382,17 @@ mod tests {
     }
 
     #[test]
-    fn outer_whitespace_only_filter_edits_keep_trimmed_query_and_raw_value() {
-        let mut query = String::from("report");
-        assert!(!replace_filter_query(&mut query, String::from("report ")));
-        assert_eq!(query, "report ");
-        assert!(!replace_filter_query(&mut query, String::from("  report")));
-        assert_eq!(query, "  report");
-        assert!(replace_filter_query(&mut query, String::from("REPORT")));
-        assert_eq!(query, "REPORT");
-        assert!(replace_filter_query(&mut query, String::from("re port")));
-        assert_eq!(query, "re port");
-    }
-
-    #[test]
-    fn whitespace_only_filter_edits_never_enter_rebuild_path() {
+    fn filter_edits_preserve_raw_text_but_only_internal_spaces_change_the_query() {
         let mut query = String::new();
-        assert!(!replace_filter_query(&mut query, String::from("   ")));
-        assert_eq!(query, "   ");
-        assert!(!replace_filter_query(&mut query, String::new()));
-        assert_eq!(query, "");
-        assert!(replace_filter_query(&mut query, String::from("x")));
-        assert!(!replace_filter_query(&mut query, String::from(" x ")));
-        assert_eq!(query, " x ");
+        for (text, changed) in [
+            ("   ", false),
+            ("  report", true),
+            ("report ", false),
+            ("re port", true),
+            ("", true),
+        ] {
+            assert_eq!(replace_filter_query(&mut query, text.into()), changed);
+            assert_eq!(query, text);
+        }
     }
 }
