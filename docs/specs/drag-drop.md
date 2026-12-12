@@ -25,7 +25,7 @@ Files dropped from other apps always copy. The implementation is in
   of a dragged folder does nothing; with Ctrl held, a same-folder drop copies (the
   self-nesting guard still applies). Test:
   `ignores_dropping_items_back_into_same_directory_or_self`.
-- [x] A mixed internal drop highlights a folder if any source is eligible. The drop keeps eligible sources in their original order. Test: `a_mixed_drop_keeps_eligible_sources_in_order`.
+- [x] A mixed internal drop highlights a folder if any source is eligible. The drop keeps eligible sources in their original order, including duplicates. Test: `a_mixed_drop_keeps_eligible_sources_in_order`.
 - [x] Copy and Move refuse to place or merge a folder into itself or a descendant
   through a bind mount before asking about file conflicts there. This includes a nested
   folder in the destination that leads back into the original source. Other entries
@@ -90,7 +90,7 @@ These rules apply to file copies and moves, not archive extraction.
 
 - `crates/file-manager-ops/src/queue.rs` — destination checks at drop time and when the transfer starts.
 - `crates/file-manager-app/src/ui/workspace/transfers.rs` — `drop_kind`,
-  `filter_effective_transfer_sources`, `is_valid_internal_drop_target`,
+  `drop_sources`, `clipboard_sources`, `is_valid_internal_drop_target`,
   `handle_dropped_paths`, `trash_drop_sources`, `is_valid_trash_drop_target`.
 - `crates/file-manager-app/src/ui/workspace/file_operations.rs` — `trash_paths` (the shared
   undoable trash action behind Delete/Move to Trash and a Trash-row drop).

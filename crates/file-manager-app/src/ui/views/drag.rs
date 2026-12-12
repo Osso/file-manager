@@ -27,12 +27,6 @@ pub struct DraggedArchiveEntries {
     name: SharedString,
 }
 
-impl DraggedArchiveEntries {
-    pub(crate) fn inner_paths(&self) -> &[ArchivePath] {
-        self.inner_paths.resolve()
-    }
-}
-
 struct DragBadgeView {
     label: SharedString,
     palette: Palette,
@@ -314,6 +308,10 @@ impl DraggedEntries {
 }
 
 impl DraggedArchiveEntries {
+    pub(crate) fn inner_paths(&self) -> &[ArchivePath] {
+        self.inner_paths.resolve()
+    }
+
     fn label(&self) -> SharedString {
         match self.inner_paths().len() {
             1 => format!("Extract {}", self.name).into(),

@@ -38,8 +38,7 @@ impl Workspace {
                 } else {
                     TransferKind::Copy
                 };
-                let effective =
-                    filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
+                let effective = clipboard_sources(kind, clip.paths, &dest_dir);
                 if effective.is_empty() {
                     // Cut files pasted where they already are: nothing moves, and they stay cut.
                     // Copied paths are only left out when they have no name: the root folder.
@@ -82,7 +81,7 @@ impl Workspace {
         if let Err(message) = file_manager_ops::queue::check_transfer_destination(dest_dir) {
             return self.show_toast(message, ToastKind::Error, cx);
         }
-        let effective = effective_transfer_sources(kind, sources, dest_dir, true);
+        let effective = drop_sources(kind, sources, dest_dir);
         if !effective.is_empty() {
             self.enqueue_transfer(kind, effective, dest_dir.to_owned(), cx);
         }
@@ -415,30 +414,26 @@ pub fn drop_kind(control_held: bool) -> TransferKind {
     }
 }
 
-/// The eligible items of a borrowed drop, cloned only after filtering: ineligible
-/// sources (the root folder, same-folder moves, drops into a source itself) never clone.
-pub(super) fn effective_transfer_sources(
+/// Borrow the drag snapshot and copy only the paths the transfer will use.
+pub(super) fn drop_sources(
     kind: TransferKind,
     sources: &[PathBuf],
     dest_dir: &Path,
-    ignore_self_nesting: bool,
 ) -> Vec<PathBuf> {
     sources
         .iter()
-        .filter(|src| is_effective_source(kind, src, dest_dir, ignore_self_nesting))
+        .filter(|src| is_effective_source(kind, src, dest_dir, true))
         .cloned()
         .collect()
 }
 
-/// The clipboard's owned path: filters the owned list in place, with no clone of the
-/// survivors. Eligibility is the same [`is_effective_source`] as the borrowed path.
-pub(super) fn filter_effective_transfer_sources(
+/// Paste owns its paths and leaves self-nesting errors to the transfer worker.
+pub(super) fn clipboard_sources(
     kind: TransferKind,
     mut sources: Vec<PathBuf>,
     dest_dir: &Path,
-    ignore_self_nesting: bool,
 ) -> Vec<PathBuf> {
-    sources.retain(|src| is_effective_source(kind, src, dest_dir, ignore_self_nesting));
+    sources.retain(|src| is_effective_source(kind, src, dest_dir, false));
     sources
 }
 

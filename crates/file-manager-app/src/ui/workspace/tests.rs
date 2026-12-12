@@ -9,8 +9,8 @@ use super::navigation::compute_breadcrumb_scroll_offset;
 use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::transfers::{
-    count_running, drop_kind, effective_transfer_sources, filter_effective_transfer_sources,
-    is_valid_trash_drop_target, locations_made_in, trash_drop_sources,
+    clipboard_sources, count_running, drop_kind, drop_sources, is_valid_trash_drop_target,
+    locations_made_in, trash_drop_sources,
 };
 use super::*;
 
@@ -160,7 +160,7 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
     ));
     // Copy (Ctrl+C -> Ctrl+V) inside the same folder still duplicates.
     assert_eq!(
-        filter_effective_transfer_sources(TransferKind::Copy, vec![file.clone()], &desktop, false,),
+        clipboard_sources(TransferKind::Copy, vec![file.clone()], &desktop),
         vec![file.clone()]
     );
     // The drop kind never depends on the filesystem: every internal drop moves, and only
@@ -182,10 +182,8 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
 }
 
 #[test]
-fn a_mixed_borrowed_drop_keeps_eligible_sources_in_order_with_duplicates() {
+fn a_mixed_drop_keeps_eligible_sources_in_order() {
     let dest = Path::new("/work/sub");
-    // The borrowed drop path: sources stay put, only eligible items are cloned.
-    // The duplicate `/other/z` stays, in its original position.
     let paths = [
         "/",
         "/work",
@@ -199,15 +197,15 @@ fn a_mixed_borrowed_drop_keeps_eligible_sources_in_order_with_duplicates() {
     assert!(is_valid_internal_drop_target(&sources, dest, false));
     assert!(is_valid_trash_drop_target(&sources));
     assert_eq!(
-        effective_transfer_sources(TransferKind::Move, &sources, dest, true),
+        drop_sources(TransferKind::Move, &sources, dest),
         sources[3..]
     );
     assert_eq!(
-        effective_transfer_sources(TransferKind::Copy, &sources, dest, true),
+        drop_sources(TransferKind::Copy, &sources, dest),
         sources[2..]
     );
     assert_eq!(
-        effective_transfer_sources(TransferKind::Copy, &sources, dest, false),
+        clipboard_sources(TransferKind::Copy, sources.to_vec(), dest),
         sources[1..]
     );
 }
