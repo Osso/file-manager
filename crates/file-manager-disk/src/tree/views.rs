@@ -42,37 +42,35 @@ fn normalize_extension(ext: &OsStr) -> OsString {
     }
 }
 
-/// The filters of [`DiskTree::top_files`].
-struct TopFilesFilter {
-    name_filter: NameFilter,
-    /// Lower-case extension without the dot.
-    ext: Option<OsString>,
-    /// Only items that could not be read: denied folders and denied files.
-    denied_only: bool,
-}
-
-impl TopFilesFilter {
-    /// Whether `node` (not the root) is listed: a file that passes every filter, or with
-    /// `denied_only` a denied folder whose name matches.
-    fn keeps(&mut self, tree: &DiskTree, node: &FileNode) -> bool {
-        if node.is_dir() {
-            return self.denied_only
-                && node.is_access_denied()
-                && self.name_filter.matches(&node.name);
-        }
-        if self.denied_only && !node.is_access_denied() {
-            return false;
-        }
-        if let Some(ext) = &self.ext
-            && tree.extensions.suffix(node.ext_id).as_ref() != ext
-        {
-            return false;
-        }
-        self.name_filter.matches(&node.name)
-    }
-}
-
 impl DiskTree {
+    /// Visit each listed descendant in scan traversal order. A hidden folder hides its contents.
+    fn visit_shown(&self, show_hidden: bool, mut visit: impl FnMut(NodeId, &FileNode)) {
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.shown_node(id, show_hidden) else {
+                continue;
+            };
+            if node.is_dir() {
+                stack.extend(self.children(id));
+            }
+            if id != self.root {
+                visit(id, node);
+            }
+        }
+    }
+
+    /// Top Files can show denied folders, which have no extension to compare.
+    fn top_file_candidate(
+        &self,
+        node: &FileNode,
+        denied_only: bool,
+        suffix: Option<&OsStr>,
+    ) -> bool {
+        if node.is_dir() {
+            return denied_only;
+        }
+        suffix.is_none_or(|ext| self.extensions.suffix(node.ext_id).as_ref() == ext)
+    }
     /// Flattens expanded nodes into display rows sorted per `sort`, honoring hidden/filter options.
     pub fn flatten_visible(
         &self,
@@ -84,7 +82,8 @@ impl DiskTree {
     ) -> Vec<VisibleRow> {
         let name_filter = NameFilter::new(filter_query);
         if !name_filter.needle.is_empty() || denied_only {
-            return self.flatten_filtered(name_filter, denied_only, show_hidden, sort);
+            let ids = self.matching_ids(name_filter, denied_only, show_hidden);
+            return self.filtered_rows(ids, sort);
         }
 
         let mut rows = Vec::with_capacity(512);
@@ -117,30 +116,48 @@ impl DiskTree {
         rows
     }
 
-    fn flatten_filtered(
+    fn matching_ids(
         &self,
-        mut name_filter: NameFilter,
+        mut filter: NameFilter,
         denied_only: bool,
         show_hidden: bool,
-        sort: DiskSortSpec,
-    ) -> Vec<VisibleRow> {
-        let mut matched: Vec<NodeId> = Vec::with_capacity(256);
-        let mut stack = vec![self.root];
-
-        while let Some(id) = stack.pop() {
-            let Some(node) = self.shown_node(id, show_hidden) else {
-                continue;
-            };
-            let passes =
-                (!denied_only || node.is_access_denied()) && name_filter.matches(&node.name);
-            if id != self.root && passes {
+    ) -> Vec<NodeId> {
+        let mut matched = Vec::with_capacity(256);
+        self.visit_shown(show_hidden, |id, node| {
+            if (!denied_only || node.is_access_denied()) && filter.matches(&node.name) {
                 matched.push(id);
             }
-            if node.is_dir() {
-                stack.extend(self.children(id));
-            }
-        }
+        });
+        matched
+    }
 
+    /// A name or access filter makes the tree flat. Collect Top Files before sorting
+    /// the tree, so equal names and sizes still reach the limit in traversal order.
+    pub fn filtered_lists(
+        &self,
+        sort: DiskSortSpec,
+        show_hidden: bool,
+        filter_query: &str,
+        ext_filter: Option<&OsStr>,
+        denied_only: bool,
+        limit: usize,
+    ) -> (Vec<VisibleRow>, Vec<NodeId>) {
+        let ids = self.matching_ids(NameFilter::new(filter_query), denied_only, show_hidden);
+        let suffix = ext_filter
+            .map(normalize_extension)
+            .filter(|e| !e.is_empty());
+        let files = ids
+            .iter()
+            .copied()
+            .filter(|&id| {
+                self.top_file_candidate(&self.nodes[id as usize], denied_only, suffix.as_deref())
+            })
+            .collect();
+        let top = self.largest_files(files, limit);
+        (self.filtered_rows(ids, sort), top)
+    }
+
+    fn filtered_rows(&self, mut matched: Vec<NodeId>, sort: DiskSortSpec) -> Vec<VisibleRow> {
         self.sort_ids(&mut matched, sort);
         matched
             .into_iter()
@@ -163,28 +180,23 @@ impl DiskTree {
         ext_filter: Option<&OsStr>,
         denied_only: bool,
     ) -> Vec<NodeId> {
-        let mut filter = TopFilesFilter {
-            name_filter: NameFilter::new(filter_query),
-            ext: ext_filter
-                .map(normalize_extension)
-                .filter(|e| !e.is_empty()),
-            denied_only,
-        };
-
-        let mut files: Vec<NodeId> = Vec::with_capacity(limit.min(4096));
-        let mut stack = vec![self.root];
-        while let Some(id) = stack.pop() {
-            let Some(node) = self.shown_node(id, show_hidden) else {
-                continue;
-            };
-            if node.is_dir() {
-                stack.extend(self.children(id));
-            }
-            if id != self.root && filter.keeps(self, node) {
+        let mut filter = NameFilter::new(filter_query);
+        let suffix = ext_filter
+            .map(normalize_extension)
+            .filter(|e| !e.is_empty());
+        let mut files = Vec::with_capacity(limit.min(4096));
+        self.visit_shown(show_hidden, |id, node| {
+            if (!denied_only || node.is_access_denied())
+                && self.top_file_candidate(node, denied_only, suffix.as_deref())
+                && filter.matches(&node.name)
+            {
                 files.push(id);
             }
-        }
+        });
+        self.largest_files(files, limit)
+    }
 
+    fn largest_files(&self, mut files: Vec<NodeId>, limit: usize) -> Vec<NodeId> {
         let largest_first = |&a: &NodeId, &b: &NodeId| {
             let (a, b) = (&self.nodes[a as usize], &self.nodes[b as usize]);
             b.logical_size
@@ -203,22 +215,15 @@ impl DiskTree {
     pub fn extension_stats(&self, show_hidden: bool) -> Vec<ExtensionStat> {
         let mut buckets: HashMap<u32, (u64, u64, u64)> = HashMap::new();
         let mut total_bytes = 0u64;
-        let mut stack = vec![self.root];
-
-        while let Some(id) = stack.pop() {
-            let Some(node) = self.shown_node(id, show_hidden) else {
-                continue;
-            };
-            if node.is_dir() {
-                stack.extend(self.children(id));
-            } else {
+        self.visit_shown(show_hidden, |_, node| {
+            if !node.is_dir() {
                 let entry = buckets.entry(node.ext_id).or_insert((0, 0, 0));
                 entry.0 = entry.0.saturating_add(node.logical_size);
                 entry.1 = entry.1.saturating_add(node.allocated_size);
                 entry.2 = entry.2.saturating_add(1);
                 total_bytes = total_bytes.saturating_add(node.logical_size);
             }
-        }
+        });
 
         let mut stats: Vec<ExtensionStat> = buckets
             .into_iter()
