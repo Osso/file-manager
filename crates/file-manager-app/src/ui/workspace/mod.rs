@@ -37,6 +37,7 @@ mod transfers;
 mod volumes;
 
 pub(crate) use context_actions::new_tab_target;
+pub use directory::TransferFolders;
 pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,
@@ -234,6 +235,11 @@ pub struct PendingUnmount {
 pub enum AppCommand {
     /// A window wrote these settings to `config.toml`; the other windows take them.
     SettingsSaved(Arc<AppSettings>),
+    /// A Copy or Move finished. The initiating window already applied these changes.
+    TransferFinished {
+        origin: WindowId,
+        folders: TransferFolders,
+    },
     /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.
     ReloadConfigFromDisk,
     /// Ctrl+Q in some window: quit at once, or ask in the newest window when transfers run.

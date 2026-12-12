@@ -75,6 +75,13 @@ impl AppEventContext {
                     }
                 });
             }
+            AppEvent::Command(AppCommand::TransferFinished { origin, folders }) => {
+                self.update_each_workspace(cx, |ws, window, cx| {
+                    if window.window_handle().window_id() != origin {
+                        ws.refresh_transfer_folders(&folders, cx);
+                    }
+                });
+            }
             AppEvent::Command(AppCommand::RequestQuit) => self.request_quit(cx),
             AppEvent::Command(AppCommand::CancelTransfersQuit(scope)) => {
                 self.cancel_transfers_for_quit(scope, cx)

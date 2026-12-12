@@ -2,15 +2,115 @@
 
 use super::*;
 
+/// Directories with changed entries, and the parents that display their sizes.
+#[derive(Debug, Clone, Default)]
+pub struct TransferFolders {
+    changed: HashSet<PathBuf>,
+    ancestors: HashSet<PathBuf>,
+}
+
+impl TransferFolders {
+    pub(super) fn new(
+        kind: TransferKind,
+        target: &Path,
+        sources: &[PathBuf],
+        undo: Option<&UndoAction>,
+    ) -> Self {
+        let mut folders = Self::default();
+        folders.add(target);
+        if kind == TransferKind::Move {
+            for parent in sources.iter().filter_map(|path| path.parent()) {
+                folders.add(parent);
+            }
+        }
+        // In a merge the worker records individual children, even on a partial failure.
+        match undo {
+            Some(UndoAction::Copy { created, .. }) => {
+                for parent in created.iter().filter_map(|item| item.path.parent()) {
+                    folders.add(parent);
+                }
+            }
+            Some(UndoAction::Move { pairs, .. }) => {
+                for path in pairs.iter().flat_map(|(from, to)| [from, to]) {
+                    if let Some(parent) = path.parent() {
+                        folders.add(parent);
+                    }
+                }
+            }
+            _ => {}
+        }
+        folders
+    }
+
+    fn add(&mut self, dir: &Path) {
+        if self.changed.contains(dir) {
+            return;
+        }
+        self.changed.insert(dir.to_path_buf());
+        for parent in dir.ancestors().skip(1) {
+            if !self.ancestors.insert(parent.to_path_buf()) {
+                break;
+            }
+        }
+    }
+
+    fn needs_reload(&self, dir: &Path, sizes: bool) -> bool {
+        self.changed.contains(dir) || (sizes && self.ancestors.contains(dir))
+    }
+
+    fn invalidate(&self, cache: &mut HashMap<PathBuf, FolderSize>) {
+        cache.retain(|path, _| {
+            !self.ancestors.contains(path) && !path.ancestors().any(|p| self.changed.contains(p))
+        });
+    }
+}
+
 impl Workspace {
+    pub(super) fn publish_transfer_folders(
+        &mut self,
+        folders: TransferFolders,
+        cx: &mut Context<Self>,
+    ) {
+        self.refresh_transfer_folders(&folders, cx);
+        let command = AppCommand::TransferFinished {
+            origin: self.window_id,
+            folders,
+        };
+        if let Some(bus) = cx.try_global::<AppCommandBus>()
+            && let Err(err) = bus.tx.unbounded_send(command)
+        {
+            eprintln!("file-manager: could not notify other windows of a transfer: {err}");
+        }
+    }
+
+    pub(crate) fn refresh_transfer_folders(
+        &mut self,
+        folders: &TransferFolders,
+        cx: &mut Context<Self>,
+    ) {
+        folders.invalidate(&mut self.folder_size_cache);
+        let sizes = self.settings.calculate_folder_sizes;
+        self.reload_local_panes(|dir| folders.needs_reload(dir, sizes), cx);
+    }
+
     /// Reloads the panes showing `dir`, which changed: the sizes of it, its folders and its
     /// ancestors are counted again. A restored tab not yet opened loads when it is.
     pub(super) fn refresh_panes_showing(&mut self, dir: &Path, cx: &mut Context<Self>) {
         self.invalidate_folder_sizes_under(dir);
+        self.reload_local_panes(|path| path == dir, cx);
+    }
+
+    fn reload_local_panes(&mut self, matches: impl Fn(&Path) -> bool, cx: &mut Context<Self>) {
         let to_reload: Vec<Uuid> = self
             .tabs
             .iter()
-            .filter(|tab| tab.model.pane.location.as_local_path() == Some(dir))
+            .filter(|tab| {
+                tab.model
+                    .pane
+                    .location
+                    .as_local_path()
+                    .is_some_and(&matches)
+            })
             .map(|tab| tab.model.id)
             .filter(|id| !self.deferred_panes.contains(id))
             .collect();
@@ -326,6 +426,65 @@ pub(super) fn leave_missing_folder(pane: &mut PaneModel) -> Option<Location> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_refreshes_a_merged_branch_and_its_ancestors_but_not_the_source() {
+        let root = std::env::temp_dir().join(format!("fm-copy-size-{}", Uuid::new_v4()));
+        let target = root.join("to");
+        let merged = target.join("sub/child");
+        std::fs::create_dir_all(&merged).unwrap();
+        let file = merged.join("new.txt");
+        std::fs::write(&file, [1; 80]).unwrap();
+        let undo = UndoAction::Copy {
+            created: vec![file_manager_ops::CopiedItem::record(&file).unwrap()],
+            replaced: vec![],
+            trashed_copies: vec![],
+        };
+        std::fs::remove_dir_all(&root).unwrap();
+        let folders = TransferFolders::new(
+            TransferKind::Copy,
+            &target,
+            &[root.join("from/sub")],
+            Some(&undo),
+        );
+        assert!(folders.needs_reload(&merged, false));
+        assert!(folders.needs_reload(&target.join("sub"), true));
+        assert!(folders.needs_reload(&root, true));
+        assert!(!folders.needs_reload(&root, false));
+        assert!(!folders.needs_reload(&root.join("from"), true));
+        assert!(!folders.needs_reload(&target.join("submarine"), true));
+    }
+
+    #[test]
+    fn move_discards_cached_totals_on_both_sides_but_keeps_unrelated_branches() {
+        let sources = [PathBuf::from("/root/sub/child/new.txt")];
+        let folders =
+            TransferFolders::new(TransferKind::Move, Path::new("/root/else"), &sources, None);
+        let paths = [
+            "/root",
+            "/root/sub",
+            "/root/sub/child",
+            "/root/else",
+            "/root/submarine",
+        ];
+        let mut cache: HashMap<_, _> = paths
+            .map(|path| {
+                (
+                    PathBuf::from(path),
+                    FolderSize {
+                        bytes: 20,
+                        partial: false,
+                    },
+                )
+            })
+            .into();
+        folders.invalidate(&mut cache);
+        assert_eq!(cache.len(), 1);
+        assert!(cache.contains_key(Path::new("/root/submarine")));
+        assert!(folders.needs_reload(Path::new("/root"), true));
+        assert!(folders.needs_reload(Path::new("/root/sub"), true));
+        assert!(folders.needs_reload(Path::new("/root/else"), false));
+    }
 
     #[test]
     fn a_deleted_folder_leaves_its_nearest_parent_that_exists() {

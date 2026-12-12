@@ -551,15 +551,14 @@ impl Workspace {
             || (status == TransferStatus::Completed && snapshot.permissions_not_kept.is_empty());
         let permissions_note = snapshot.permissions_not_kept_summary();
         let (job_sources, selection_at_start) = self.store_final_snapshot(snapshot);
+        let folders = TransferFolders::new(kind, &target_dir, &job_sources, undo_action.as_ref());
         if let Some(undo) = undo_action {
             self.record_transfer_undo(undo, selection_at_start, &target_dir, cx);
         }
         if kind == TransferKind::Move {
             update_cut_marks(cx, |marks| clear_moved_marks(marks, &job_sources));
         }
-        for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
-            self.refresh_panes_showing(dir, cx);
-        }
+        self.publish_transfer_folders(folders, cx);
         self.relist_drives();
         self.proceed_with_unmount(window, cx);
         self.toast_transfer_outcome(status, left_out, &permissions_note, cx);
@@ -709,20 +708,4 @@ fn left_out_messages(left_out: &LeftOut) -> Vec<String> {
         ));
     }
     messages
-}
-
-/// The folders a transfer changed: the target, its parent, and each source's parent, each once.
-fn dirs_touched_by_transfer(target_dir: &Path, sources: &[PathBuf]) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = vec![target_dir.to_path_buf()];
-    if let Some(parent) = target_dir.parent() {
-        dirs.push(parent.to_path_buf());
-    }
-    for src in sources {
-        if let Some(src_parent) = src.parent()
-            && !dirs.iter().any(|d| d == src_parent)
-        {
-            dirs.push(src_parent.to_path_buf());
-        }
-    }
-    dirs
 }

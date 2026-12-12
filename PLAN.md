@@ -191,7 +191,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Only the instance that owns the single-instance socket restores and saves session.json (user-approved 2026-12-10)
 - [x] `confirm = true` on a [[scripts]] entry asks before running: script name and item count, Enter runs, Escape cancels (user-approved 2026-12-10)
 - [x] `quick_access_order` and `hidden_quick_access` use lowercase names like the other lists (user-approved 2026-12-10)
-- [x] Subfolder changes are not watched; sizes update on F5 (user decision 2026-12-10)
+- [x] External subfolder changes are not watched; sizes update on F5 (user decision 2026-12-10)
 
 ## Deferred (low value)
 
@@ -207,7 +207,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A `font_size_px` of 26+ makes Big and Biggest the same text size (clamped at 32 px) while rows keep growing; row height ignores `font_size_px`, so a large base font is clipped at Normal (format hunt #6)
 - [x] The pane footer groups thousands consistently in item, match, incomplete-folder and selection counts (format hunt).
 - [x] Keep Running, Escape, or a click outside Transfers Running restores the previous dialog and its text while transfers continue (Ctrl+Q or window close; multiwindow hunt #2).
-- [ ] Folder sizes cached in one window stay stale after another window's copy or move into that folder; F5 clears them (multiwindow hunt #4)
+- [x] After a Copy or Move, refresh affected folder sizes and their ancestors in every window of this process (multiwindow hunt #4).
 - [ ] GTK bookmarks are read at startup and at a config reload only, not when `~/.config/gtk-3.0/bookmarks` changes (multiwindow hunt #7)
 - [x] ZIP previews read the selected member by its raw stored name. A damaged earlier local header does not block a direct read of an intact member. Listing still checks all headers.
 - [x] TAR and TAR.GZ browsing, QuickLook and selective extraction use the original path bytes. Names that look identical must not merge folders, preview another entry or extract unselected files (archive hunt #4).
@@ -306,7 +306,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Ctrl+marquee keeps the original selection by location, not by previous row number, through a reload or re-sort. The current rectangle selects the items it now covers (selection hunt #6).
 - [ ] After a marquee the keyboard anchor is the lowest hit, not where the drag started; an empty non-Ctrl drag drops the cursor (selection hunt #7; behaviour choice, low)
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
-- [ ] A copy to a drive that rejects chmod clones the growing `permissions_not_kept` list into every progress snapshot (up to 20 a second): quadratic for many files (verifier batch 85; inferred)
+- [x] Only the final transfer event carries the list of paths whose permissions the drive refused (verifier batch 85).
 - [ ] The Theme row's "Overridden by theme_file" note shows even when the saved pill already matches the forced mode (verifier batch 85)
 - [ ] A launched app that fails while a child it started still holds its stderr gets a toast without the last stderr line: the `tail -c` helper forwards only at end-of-file, and the reaper waits 250 ms (verifier batch 87 #3, run: `sh -c 'echo boom >&2; (sleep 4 &); exit 3'`). A streaming reader that ignores EPIPE (for example a helper mode of the app binary) would fix it
 - [x] Unmount/Eject does not check running transfers, extractions or compressions on the drive; a paused or prompting job can lose its drive mid-way (unmount hunt #1); windows do not see each other's jobs. User 2026-12-11: ask "cancel jobs and unmount?". Done 2026-12-11 (branch unmount-jobs): a dialog lists the jobs on the drive, confirming cancels them and unmounts once they stopped; compressions are drawer jobs now so they can be cancelled
