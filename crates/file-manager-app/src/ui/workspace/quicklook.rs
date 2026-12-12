@@ -440,6 +440,7 @@ impl Workspace {
             return self.close_quicklook(cx);
         }
         if self.preview_selection().is_some() {
+            self.pending_open_with = None;
             self.quicklook_open = true;
             self.context_menu = None;
             self.invalidate_folder_summary();

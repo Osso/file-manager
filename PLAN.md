@@ -126,6 +126,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
 - [x] Open With: list a NoDisplay=true app when it lists the file's type (user-approved 2026-12-11)
 - [x] Open With decodes key-file escapes in `Name`, `Icon` and `Path`. Spaces in the working folder and in `%c` and `%i` arguments are preserved.
+- [x] Discard a pending Open With list when another dialog or overlay opens, even if it closes before the list arrives. A fresh Alt+Enter still works.
 - [x] Open With, Open in Editor, Open in Terminal: an app that exits with an error shows an error toast with the exit code and the last stderr line (user decision 2026-12-11)
 - [x] Remove custom scripts entirely: [[scripts]] and the scripts folder (user decision 2026-12-11; supersedes the scripts answers on shebang, working dir and folder watch)
 - [x] Closing the last tab closes the window (user decision 2026-12-11)

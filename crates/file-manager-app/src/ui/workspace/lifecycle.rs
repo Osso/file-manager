@@ -86,6 +86,7 @@ impl Workspace {
             active_tab_index: 0,
             context_menu: None,
             active_modal: None,
+            pending_open_with: None,
             settings_category: SettingsCategory::Appearance,
             titlebar_drag_armed: false,
             modal_subs: Vec::new(),

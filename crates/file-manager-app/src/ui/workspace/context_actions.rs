@@ -283,6 +283,7 @@ impl Workspace {
     }
 
     pub fn open_with_for(&mut self, path: &Path) {
+        let ticket = *self.pending_open_with.get_or_insert_with(Uuid::new_v4);
         let path_owned = path.to_path_buf();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
@@ -293,6 +294,7 @@ impl Workspace {
             .await;
             let event = match listed {
                 Ok(apps) => BgEvent::OpenWithAppsLoaded {
+                    ticket,
                     path: path_owned,
                     apps,
                 },

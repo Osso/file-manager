@@ -102,7 +102,7 @@ Other workspace shortcuts:
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo. When you undo or redo a rename, selected items stay selected under their new names if they are still listed. |
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item. Single and bulk renames, including their Undo and Redo actions, refuse to overwrite another item, even if it appears during the rename. A filesystem that does not support atomic no-replace renames returns an error. |
 | `Shift+F10` / `Menu` | Open the context menu of the selected item (of the folder when nothing is selected); `↑` `↓` `Home` `End` move, `Enter` runs, `Escape` closes |
-| `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes |
+| `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes. Opening another dialog or overlay cancels the pending list. |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss (also an error message, which stays until dismissed or clicked) / quit |
 | `↑` `↓` or `Ctrl+PageUp` `Ctrl+PageDown` / `PageUp` `PageDown` (Settings) | Previous / next Settings category / scroll the category |

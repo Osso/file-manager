@@ -509,6 +509,8 @@ pub struct Workspace {
     pub active_tab_index: usize,
     pub context_menu: Option<ContextMenuState>,
     pub active_modal: Option<ActiveModal>,
+    /// Lookups started before the next overlay share a ticket. Opening an overlay retires it.
+    pending_open_with: Option<Uuid>,
     pub settings_category: SettingsCategory,
     pub(crate) titlebar_drag_armed: bool,
     modal_subs: Vec<Subscription>,

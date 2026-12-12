@@ -14,6 +14,7 @@ pub(super) enum BgEvent {
         gtk_bookmarks: (Vec<(String, PathBuf)>, Option<String>),
     },
     OpenWithAppsLoaded {
+        ticket: Uuid,
         path: PathBuf,
         apps: Vec<DesktopAppEntry>,
     },

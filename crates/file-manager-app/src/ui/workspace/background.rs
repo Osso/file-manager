@@ -25,7 +25,11 @@ impl Workspace {
                 self.adopt_gtk_bookmarks(gtk_bookmarks, cx);
                 cx.notify();
             }
-            BgEvent::OpenWithAppsLoaded { path, apps } => {
+            BgEvent::OpenWithAppsLoaded { ticket, path, apps } => {
+                if self.pending_open_with != Some(ticket) || self.is_modal_blocking() {
+                    return;
+                }
+                self.pending_open_with = None;
                 self.active_modal = Some(ActiveModal::OpenWithPicker {
                     path,
                     apps,

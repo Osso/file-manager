@@ -10,6 +10,10 @@ impl Render for Workspace {
         for stale in self.stale_gpu_images.drain(..) {
             release_gpu_image(window, stale);
         }
+        // The overlay may already be closed by the time the app list arrives.
+        if self.pending_open_with.is_some() && self.is_modal_blocking() {
+            self.pending_open_with = None;
+        }
         self.settle_focus(window, cx);
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);
