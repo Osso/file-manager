@@ -19,7 +19,6 @@ pub(super) fn render_interface_section(
                 .border_1()
                 .border_color(solid(p.border_subtle))
                 .overflow_hidden()
-                .child(render_top_tab_bar(ws, p, cx))
                 .child(render_restore_session(ws, p, cx))
                 .child(render_sidebar_categories(ws, p, cx))
                 .child(render_quick_access_folders(ws, p, cx))
@@ -27,39 +26,6 @@ pub(super) fn render_interface_section(
                     el.child(render_pinned_folders(ws, p, cx))
                 }),
         )
-}
-
-fn render_top_tab_bar(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    h_flex()
-        .p_3()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
-        .child(setting_label(
-            "Top Tab Bar",
-            "Show or hide browser tabs in the window header.",
-            p,
-        ))
-        .child(choice_pill(
-            "ui-show-tabs",
-            if ws.settings.show_tabs {
-                "Visible"
-            } else {
-                "Hidden"
-            },
-            ws.settings.show_tabs,
-            p,
-            cx.listener(|this, _, _, cx| {
-                this.toggle_show_tabs(cx);
-            }),
-            cx,
-        ))
 }
 
 fn render_restore_session(

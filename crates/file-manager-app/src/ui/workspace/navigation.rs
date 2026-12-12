@@ -22,7 +22,7 @@ impl Workspace {
             .active_tab()
             .is_some_and(|tab| tab.model.pane.location == Location::DiskAnalyzer);
         if from_analyzer && target != Location::DiskAnalyzer {
-            self.open_visible_tab(target, select, window, cx);
+            self.open_tab_with_selection(target, select, window, cx);
         } else {
             self.move_active_pane(target, select, window, cx);
         }

@@ -582,7 +582,7 @@ fn sidebar_nav_row(
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.show_location(Location::local(&path_mid), None, window, cx);
+                this.open_tab_with_selection(Location::local(&path_mid), None, window, cx);
             }),
         )
 }

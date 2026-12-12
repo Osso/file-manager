@@ -330,7 +330,7 @@ impl Workspace {
         } else {
             parent_selecting(&path)
         };
-        self.show_location(location, select, window, cx);
+        self.open_tab_with_selection(location, select, window, cx);
     }
 
     pub fn open_disk_node_item(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {

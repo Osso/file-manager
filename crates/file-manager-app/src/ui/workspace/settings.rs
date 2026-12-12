@@ -203,7 +203,7 @@ impl Workspace {
             return;
         }
         self.close_modal(cx);
-        self.show_location(Location::local(dir), None, window, cx);
+        self.open_tab_with_selection(Location::local(dir), None, window, cx);
     }
 
     pub fn request_config_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -328,12 +328,6 @@ impl Workspace {
 
     pub fn set_default_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
         self.settings.default_view_mode = mode;
-        self.save_settings(cx);
-        cx.notify();
-    }
-
-    pub fn toggle_show_tabs(&mut self, cx: &mut Context<Self>) {
-        self.settings.show_tabs = !self.settings.show_tabs;
         self.save_settings(cx);
         cx.notify();
     }

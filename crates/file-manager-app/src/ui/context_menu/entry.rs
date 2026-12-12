@@ -48,9 +48,7 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
         .shortcut("Space"),
     );
 
-    if ws.settings.show_tabs
-        && let Some(nav_target) = new_tab_target(entry)
-    {
+    if let Some(nav_target) = new_tab_target(entry) {
         rows.push(MenuRow::item(
             "ctx-open-tab",
             "Open in New Tab",

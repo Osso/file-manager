@@ -41,33 +41,17 @@ impl Workspace {
         }
     }
 
-    /// Opens `location` in a new tab, showing the tab bar first if it is hidden (an explicit
-    /// new tab must be visible).
     pub fn open_new_tab(
         &mut self,
         location: Location,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_visible_tab(location, None, window, cx);
+        self.open_tab_with_selection(location, None, window, cx);
     }
 
-    /// Opens `location` in a new tab with `select` preselected, showing the tab bar first.
-    pub(super) fn open_visible_tab(
-        &mut self,
-        location: Location,
-        select: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.settings.show_tabs {
-            self.settings.show_tabs = true;
-            self.save_settings(cx);
-        }
-        self.open_tab_with_selection(location, select, window, cx);
-    }
-
-    pub(super) fn open_tab_with_selection(
+    /// Opens `location` in a new tab, with `select` preselected once it is listed.
+    pub fn open_tab_with_selection(
         &mut self,
         location: Location,
         pending_select: Option<String>,
@@ -95,22 +79,6 @@ impl Workspace {
         self.rebind_watcher(tab_id, cx);
         self.save_session(Some(window), cx);
         cx.notify();
-    }
-
-    /// Shows `location` with `select` preselected: in a new tab when tabs are shown, otherwise
-    /// in the active pane.
-    pub fn show_location(
-        &mut self,
-        location: Location,
-        select: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.settings.show_tabs {
-            self.open_tab_with_selection(location, select, window, cx);
-            return;
-        }
-        self.navigate_pane_selecting(location, select, window, cx);
     }
 
     pub(super) fn restore_tabs_from_session(

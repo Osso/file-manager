@@ -82,7 +82,6 @@ pub enum FolderCommand {
 pub enum ViewCommand {
     ToggleSidebar,
     ToggleHidden,
-    ToggleTabs,
     ToggleRestoreSession,
     ViewMode(ViewMode),
     GroupBy(GroupBy),
@@ -308,7 +307,6 @@ fn execute_view_command(
     match cmd {
         ViewCommand::ToggleSidebar => ws.toggle_sidebar(cx),
         ViewCommand::ToggleHidden => ws.toggle_hidden_for_pane(cx),
-        ViewCommand::ToggleTabs => ws.toggle_show_tabs(cx),
         ViewCommand::ToggleRestoreSession => ws.toggle_restore_tabs_on_startup(window, cx),
         ViewCommand::ViewMode(m) => ws.set_pane_view_mode(m, cx),
         ViewCommand::GroupBy(g) => ws.set_pane_group_by(g, cx),

@@ -49,7 +49,6 @@ struct TomlLayout {
     default_view_mode: Option<ViewMode>,
     #[serde(alias = "group_by")]
     default_group_by: Option<GroupBy>,
-    show_tabs: Option<bool>,
     show_hidden_files: Option<bool>,
     show_file_extensions: Option<bool>,
     show_sidebar: Option<bool>,
@@ -178,7 +177,6 @@ fn apply_layout(s: &mut AppSettings, mut l: TomlLayout, ignored: &mut IgnoredNam
     set(&mut s.size_unit, l.size_unit);
     set(&mut s.default_view_mode, l.default_view_mode);
     set(&mut s.default_group_by, l.default_group_by);
-    set(&mut s.show_tabs, l.show_tabs);
     set(&mut s.show_hidden_files, l.show_hidden_files);
     set(&mut s.show_file_extensions, l.show_file_extensions);
     set(&mut s.show_sidebar, l.show_sidebar);
