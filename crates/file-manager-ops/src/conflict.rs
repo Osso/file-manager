@@ -209,6 +209,20 @@ mod tests {
     }
 
     #[test]
+    fn keep_both_retains_raw_bytes_up_to_the_length_limit() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let name = [b"a".as_slice(), &[0x80; 250], b".txt"].concat();
+        let taken = dir.join(OsStr::from_bytes(&name));
+        std::fs::write(&taken, b"original").unwrap();
+        let free = unique_keep_both_path(&taken);
+        std::fs::write(&free, b"copy").unwrap();
+        let expected = [&name[..247], b" (2).txt"].concat();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(free.file_name().unwrap().as_bytes(), expected);
+    }
+
+    #[test]
     fn generates_unique_keep_both_names() {
         let root =
             std::env::temp_dir().join(format!("file_manager_conflict_test_{}", std::process::id()));
