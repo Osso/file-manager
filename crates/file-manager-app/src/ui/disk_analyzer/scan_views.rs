@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) const TOP_FILE_LIMIT: usize = 2_500;
+const TOP_FILE_LIMIT: usize = 2_500;
 
 /// All inputs to the lists on a fresh scan. Only the root starts expanded.
 #[derive(Default, PartialEq, Eq)]

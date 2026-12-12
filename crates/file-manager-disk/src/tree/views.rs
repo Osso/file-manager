@@ -31,15 +31,17 @@ impl NameFilter {
     }
 }
 
-fn normalize_extension(ext: &OsStr) -> OsString {
-    match ext.to_str() {
+fn normalize_extension(ext: Option<&OsStr>) -> Option<OsString> {
+    let ext = ext?;
+    let lower = match ext.to_str() {
         Some(text) => text
             .trim()
             .trim_start_matches('.')
             .to_ascii_lowercase()
             .into(),
         None => ext.to_ascii_lowercase(),
-    }
+    };
+    (!lower.is_empty()).then_some(lower)
 }
 
 impl DiskTree {
@@ -71,6 +73,7 @@ impl DiskTree {
         }
         suffix.is_none_or(|ext| self.extensions.suffix(node.ext_id).as_ref() == ext)
     }
+
     /// Flattens expanded nodes into display rows sorted per `sort`, honoring hidden/filter options.
     pub fn flatten_visible(
         &self,
@@ -143,9 +146,7 @@ impl DiskTree {
         limit: usize,
     ) -> (Vec<VisibleRow>, Vec<NodeId>) {
         let ids = self.matching_ids(NameFilter::new(filter_query), denied_only, show_hidden);
-        let suffix = ext_filter
-            .map(normalize_extension)
-            .filter(|e| !e.is_empty());
+        let suffix = normalize_extension(ext_filter);
         let files = ids
             .iter()
             .copied()
@@ -181,9 +182,7 @@ impl DiskTree {
         denied_only: bool,
     ) -> Vec<NodeId> {
         let mut filter = NameFilter::new(filter_query);
-        let suffix = ext_filter
-            .map(normalize_extension)
-            .filter(|e| !e.is_empty());
+        let suffix = normalize_extension(ext_filter);
         let mut files = Vec::with_capacity(limit.min(4096));
         self.visit_shown(show_hidden, |id, node| {
             if (!denied_only || node.is_access_denied())
