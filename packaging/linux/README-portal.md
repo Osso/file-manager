@@ -35,7 +35,7 @@ The picker writes the chosen paths, one per line, to `--output-file` (or stdout)
 | Arrows, Shift+arrows | Move, extend the selection |
 | Enter on a folder | Open the folder |
 | Enter on a file | Confirm the selection (open dialogs); nothing in folder dialogs |
-| Ctrl+Enter | Confirm, also from the filter: the selected folder or the current folder in folder dialogs, the name in save dialogs. With one item to return, it is the one under the cursor |
+| Ctrl+Enter | Confirm, also from the filter: the selected folder or the current folder in folder dialogs, the name in save dialogs. In single-selection Open and Folder dialogs, prefer the item under the cursor if it is selected, local, and of the required kind. Otherwise, use the first selected local item of that kind in visible order |
 | Ctrl+T / Ctrl+Shift+T | Picker with 2+ file-type filters: next / previous filter (wrapping). Otherwise Ctrl+T opens a new tab as usual |
 | Escape | Cancel |
 
