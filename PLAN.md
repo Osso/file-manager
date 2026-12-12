@@ -263,6 +263,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A ZIP entry flagged as made on DOS loses its Unix type bits in the zip crate, so a crafted DOS-flagged FIFO is extracted as an empty file (verifier batch 82)
 - [x] A second transfer conflict leaves the active prompt’s “Apply to all” checked. Answering the active prompt clears the box for the next transfer (paste hunt #5).
 - [x] Copy and Move refuse to place or merge a folder into itself through a bind mount of that folder or a descendant. Nested merges also check for a path back into the original source tree (paste hunt #2).
+- [x] Pasting a file into a bind mount of its parent follows the [same-folder rules](docs/specs/clipboard.md). A separate hard link in another folder still prompts.
 - [ ] Drag-over stats the target and every source on each frame on the UI thread (paste hunt #6)
 - [ ] The watch follows the folder's inode: after an ancestor is renamed, the pane keeps the old path until the next change, then jumps to the nearest existing parent instead of following (watch hunt 2026-12-11 #4); a repointed symlinked folder is not noticed
 - [ ] A write through mmap sends no inotify modify event, so the listing keeps the old date until F5 (watch hunt #5)

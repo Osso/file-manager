@@ -626,13 +626,35 @@ fn resolve_transfer_target(
         check_merge(state, src, dest_dir)?;
     }
 
-    // The same entry, also through a linked folder: moving is a harmless no-op, copying
-    // auto-renames to `"name (2).ext"`.
-    if with_real_parent(src) == with_real_parent(&target_dest) {
+    if same_parent(src, dest_dir)? {
         return Ok((kind == TransferKind::Copy).then(|| Target::keep_both(target_dest)));
     }
 
     resolve_destination(state, src, target_dest, is_dir)
+}
+
+/// The destination name comes from `src`. Compare the folders, not the files:
+/// separate hard links are different entries, but a bind mount can alias a parent.
+fn same_parent(src: &Path, dest_dir: &Path) -> Result<bool, WorkerStop> {
+    use std::os::unix::fs::MetadataExt;
+
+    let parent = src.parent().expect("source has a file name");
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    let identity = |dir: &Path| {
+        fs::metadata(dir)
+            .map(|meta| (meta.dev(), meta.ino()))
+            .map_err(|err| {
+                WorkerStop::Failed(format!(
+                    "Cannot identify folder \"{}\": {err}",
+                    dir.display()
+                ))
+            })
+    };
+    Ok(identity(parent)? == identity(dest_dir)?)
 }
 
 /// Top-level items and children of merged folders use the same conflict rules.

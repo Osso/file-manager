@@ -91,6 +91,7 @@ fn bind_mounted_self_targets_are_refused() {
     }
 
     check_bound_merge(&origin, &dest);
+    check_bound_file_paste(&root, &origin, &dest_proj);
     for kind in [TransferKind::Copy, TransferKind::Move] {
         check_nested_merge(&root.join(format!("{kind:?}")), kind);
     }
@@ -141,4 +142,40 @@ fn check_bound_merge(origin: &Path, dest: &Path) {
             "{kind:?}"
         );
     }
+}
+
+fn check_bound_file_paste(root: &Path, origin: &Path, bound: &Path) {
+    let file = origin.join("data.txt");
+    for kind in [TransferKind::Move, TransferKind::Copy] {
+        let (status, undo, prompts) = run_answering(
+            kind,
+            vec![file.clone()],
+            bound.to_owned(),
+            ConflictResolution::Cancel,
+        );
+        assert_eq!(prompts, 0, "{kind:?}: {status:?}");
+        assert_eq!(status, TransferStatus::Completed, "{kind:?}");
+        if kind == TransferKind::Move {
+            assert!(undo.is_none(), "a move onto itself has no undo");
+        }
+    }
+    assert_eq!(fs::read(&file).unwrap(), b"bind data");
+    assert_eq!(fs::read(origin.join("data (2).txt")).unwrap(), b"bind data");
+    check_hardlink_control(root, &file);
+}
+
+fn check_hardlink_control(root: &Path, source: &Path) {
+    let other = root.join("other");
+    fs::create_dir(&other).unwrap();
+    fs::hard_link(source, other.join("data.txt")).unwrap();
+    let (status, _, prompts) = run_answering(
+        TransferKind::Copy,
+        vec![source.to_owned()],
+        other.clone(),
+        ConflictResolution::Skip,
+    );
+    assert_eq!(prompts, 1, "{status:?}");
+    assert_eq!(status, TransferStatus::Completed);
+    assert_eq!(fs::read(other.join("data.txt")).unwrap(), b"bind data");
+    assert!(!other.join("data (2).txt").try_exists().unwrap());
 }
