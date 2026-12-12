@@ -73,29 +73,43 @@ fn parallel_search(
 ) -> Result<SearchOutcome, String> {
     let started = Instant::now();
     let root = match scope {
-        SearchScope::Folder(dir) => dir.clone(),
-        SearchScope::Global => PathBuf::from("/"),
+        SearchScope::Folder(dir) => dir.as_path(),
+        SearchScope::Global => Path::new("/"),
     };
-    let walker = Walker::new(&root, query, cancel, limit);
-    if let Ok(meta) = std::fs::metadata(&root) {
+    let walker = Walker::new(root, query, cancel, limit);
+    if let Ok(meta) = std::fs::metadata(root) {
         walker.first_visit(&meta);
     }
     let seed_dirs = walker.seed_folders()?;
-    seed_dirs.par_iter().for_each(|seed| walker.walk(seed));
+    seed_dirs.into_par_iter().for_each(|seed| walker.walk(seed));
     Ok(walker.into_outcome(limit, started))
 }
 
-/// The best `limit` of `matches` (rank, entry): by rank, then shorter name, then name, then
-/// path. The path last: the walker threads record matches in no set order.
-fn rank_matches(mut matches: Vec<(u8, FileEntry)>, limit: usize) -> Vec<FileEntry> {
-    matches.sort_by(|(ra, a), (rb, b)| {
-        ra.cmp(rb)
-            .then_with(|| a.name.len().cmp(&b.name.len()))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.location.as_local_path().cmp(&b.location.as_local_path()))
+struct SearchHit {
+    rank: u8,
+    name_lower: String,
+    entry: FileEntry,
+}
+
+/// Path breaks ties because the walker threads record matches in no set order.
+fn rank_matches(mut matches: Vec<SearchHit>, limit: usize) -> Vec<FileEntry> {
+    matches.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| a.entry.name.len().cmp(&b.entry.name.len()))
+            .then_with(|| a.name_lower.cmp(&b.name_lower))
+            .then_with(|| {
+                a.entry
+                    .location
+                    .as_local_path()
+                    .cmp(&b.entry.location.as_local_path())
+            })
     });
-    matches.truncate(limit);
-    matches.into_iter().map(|(_, e)| e).collect()
+    matches
+        .into_iter()
+        .take(limit)
+        .map(|hit| hit.entry)
+        .collect()
 }
 
 /// Shared state of one parallel search walk.
@@ -106,7 +120,7 @@ struct Walker<'a> {
     cancel: &'a AtomicBool,
     /// Matches kept for ranking; the walk stops at the first match past it.
     collect_cap: usize,
-    matches: Mutex<Vec<(u8, FileEntry)>>,
+    matches: Mutex<Vec<SearchHit>>,
     total_found: AtomicUsize,
     hit_cap_reached: AtomicBool,
     unreadable_dirs: AtomicUsize,
@@ -174,8 +188,8 @@ impl<'a> Walker<'a> {
     }
 
     /// Depth-first walk below `start` (up to 64 levels), recording every match.
-    fn walk(&self, start: &Path) {
-        let mut stack: Vec<(PathBuf, u16)> = vec![(start.to_path_buf(), 1)];
+    fn walk(&self, start: PathBuf) {
+        let mut stack: Vec<(PathBuf, u16)> = vec![(start, 1)];
         while let Some((dir, depth)) = stack.pop() {
             if self.should_stop() {
                 return;
@@ -303,7 +317,11 @@ impl<'a> Walker<'a> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.len() < self.collect_cap {
-            guard.push((rank, entry));
+            guard.push(SearchHit {
+                rank,
+                name_lower,
+                entry,
+            });
         }
     }
 }
@@ -386,6 +404,37 @@ mod tests {
 
     /// Hits with the same name in many folders come in path order, whichever walker thread
     /// found them first.
+    #[test]
+    fn search_ranks_by_relevance_then_original_byte_length_then_lowercase_name() {
+        let root = std::env::temp_dir().join(format!("fm-rank-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("hit-folder")).unwrap();
+        for name in ["hit", "hitZZ", "hitaa", "hitβ", "xhit", "hitA", "hitÄ"] {
+            std::fs::write(root.join(name), b"x").unwrap();
+        }
+        let scope = SearchScope::Folder(root.clone());
+        let found = execute_search("hit", &scope, 7, &AtomicBool::new(false)).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        let names: Vec<_> = found
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "hit",
+                "hit-folder",
+                "hitA",
+                "hitaa",
+                "hitZZ",
+                "hitÄ",
+                "hitβ"
+            ]
+        );
+        assert_eq!(found.total_matches, 8);
+        assert!(found.truncated);
+    }
+
     #[test]
     fn equal_hits_are_ordered_by_path() {
         let root =
