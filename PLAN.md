@@ -250,6 +250,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5): the tab bar can no longer be hidden
 - [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
 - [x] Group by Date Modified keeps "Unknown date" last in both sort directions (sort hunt #7; decision in `03d5e41`).
+- [x] Archive folders show the latest known date from the folder and its contents, including dates before 1970. Missing or out-of-range dates do not replace a known date.
 - [ ] Date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #8)
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)
 - [ ] Picker killed by SIGTERM/SIGHUP exits 143/129, which the portal script reports as a failure, not a cancel (picker hunt #3; inferred, backend source not on disk)

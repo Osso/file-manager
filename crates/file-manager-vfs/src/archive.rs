@@ -215,7 +215,7 @@ pub fn list_archive_dir(
         ));
     }
 
-    let mut folders: BTreeMap<&OsStr, i64> = BTreeMap::new();
+    let mut folders: BTreeMap<&OsStr, Option<i64>> = BTreeMap::new();
     let mut files = Vec::new();
     for entry in all.iter() {
         let Ok(relative) = entry.inner_path.strip_prefix(&prefix) else {
@@ -226,15 +226,20 @@ pub fn list_archive_dir(
         // Entries below a folder contribute only to the folder's newest modification time.
         if parts.next().is_some() || entry.kind == EntryKind::Dir {
             let slot = folders.entry(name).or_default();
-            *slot = (*slot).max(entry.modified_secs);
+            *slot = (*slot).max(known_date(entry.modified_secs));
         } else {
             files.push(archive_file_entry(archive_path, name, entry, stamp));
         }
     }
-    let folder_rows = folders
-        .into_iter()
-        .map(|(name, mtime)| archive_folder_entry(archive_path, &prefix, name, mtime, stamp));
+    let folder_rows = folders.into_iter().map(|(name, mtime)| {
+        archive_folder_entry(archive_path, &prefix, name, mtime.unwrap_or(0), stamp)
+    });
     Ok(folder_rows.chain(files).collect())
+}
+
+/// Zero means no date, not a time later than all pre-1970 entries.
+fn known_date(seconds: i64) -> Option<i64> {
+    (seconds != 0 && jiff::Timestamp::from_second(seconds).is_ok()).then_some(seconds)
 }
 
 /// Whether `prefix` names a folder of the archive: the root, a folder entry, or the parent of

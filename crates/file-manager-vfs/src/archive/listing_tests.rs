@@ -205,6 +205,57 @@ fn archive_rows_are_flagged_like_local_ones() {
     assert_eq!(row("latest").kind, file_manager_core::FileKind::Symlink);
 }
 
+fn write_sevenz_dates(path: &Path, entries: &[(&str, i64)]) {
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, NtTime};
+    use std::time::{Duration, UNIX_EPOCH};
+    let mut writer = ArchiveWriter::new(File::create_new(path).unwrap()).unwrap();
+    for &(name, seconds) in entries {
+        let delta = Duration::from_secs(seconds.unsigned_abs());
+        let time = if seconds < 0 {
+            UNIX_EPOCH - delta
+        } else {
+            UNIX_EPOCH + delta
+        };
+        let mut entry = ArchiveEntry::new_file(name);
+        entry.has_last_modified_date = true;
+        entry.last_modified_date = NtTime::try_from(time).unwrap();
+        writer
+            .push_archive_entry(entry, Some(&b"data"[..]))
+            .unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+#[test]
+fn archive_folders_use_the_latest_known_date_even_before_1970() {
+    let path = std::env::temp_dir().join(format!("fm_dates_{}.7z", std::process::id()));
+    write_sevenz_dates(
+        &path,
+        &[
+            ("past/older", -32_000_000),
+            ("past/newer", -14_256_000),
+            ("past/unknown", 0),
+            ("mixed/unknown", 0),
+            ("mixed/known", -14_256_000),
+            ("modern/known", 1_700_000_000),
+            ("modern/out-of-range", 500_000_000_000),
+            ("undated/file", 0),
+        ],
+    );
+    let rows = list_archive_dir(&path, "").unwrap();
+    std::fs::remove_file(path).unwrap();
+    let date = |name: &str| {
+        rows.iter()
+            .find(|row| row.name == name)
+            .unwrap()
+            .modified_secs
+    };
+    assert_eq!(date("past"), -14_256_000);
+    assert_eq!(date("mixed"), -14_256_000);
+    assert_eq!(date("modern"), 1_700_000_000);
+    assert_eq!(date("undated"), 0);
+}
+
 #[test]
 fn sevenz_archives_packed_with_ppmd_bzip2_or_deflate_can_be_read() {
     use sevenz_rust2::encoder_options::{Bzip2Options, DeflateOptions, PpmdOptions};
