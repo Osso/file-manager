@@ -40,6 +40,7 @@ File copies and moves from Paste follow the shared [late destination conflict ru
 
 - `crates/file-manager-app/src/ui/workspace/transfers/cut_marks.rs` — a partial move, an inaccessible item and an unrelated path.
 - `crates/file-manager-platform/src/clipboard.rs` — format encoding and parsing unit tests; ignored private Wayland integration test.
+- `crates/file-manager-platform/tests/clipboard_deadline.rs` — `unresponsive_compositor_times_out_and_refuses_overlapping_calls` checks the public `get` and `set` deadlines and rejection of repeated reads, repeated writes, and a clear while a write is pending, using a private unresponsive Wayland socket.
 - Run the ignored Wayland test only in the private smoke session, for example:
   `scripts/smoke.sh target/release/file-manager /tmp /tmp/claude/cb "rt:@env FILE_MANAGER_CLIPBOARD_SMOKE=round-trip <platform test binary> --ignored --exact clipboard::linux::tests::private_wayland_round_trip"`.
   Its output goes to `/tmp/claude/cb/01-rt.txt`.
