@@ -14,7 +14,7 @@ pub(crate) fn new_tab_target(entry: &FileEntry) -> Option<Location> {
 /// `paths` as plain text, one per line: the Copy Path clipboard text. A path that is not UTF-8
 /// (clipboard text is) or holds a line break (it would read as two paths) cannot be copied
 /// as it is: the error names it, and nothing is copied.
-pub(super) fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
+fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
     let lines = paths
         .iter()
         .map(|path| match path.to_str() {
@@ -324,6 +324,28 @@ impl Workspace {
 mod tests {
     use super::*;
     use file_manager_core::{EntryFlags, classify_extension};
+
+    #[test]
+    fn copy_path_text_is_plain_paths_one_per_line() {
+        let paths = [PathBuf::from("/dir/a.txt"), PathBuf::from("/dir/b c.txt")];
+        assert_eq!(path_lines(&paths).unwrap(), "/dir/a.txt\n/dir/b c.txt");
+    }
+
+    #[test]
+    fn copy_path_refuses_a_path_it_cannot_copy_as_it_is() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let latin1 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/dir/caf\xe9.txt"));
+        let lines = [PathBuf::from("/dir/a.txt"), latin1];
+        assert_eq!(
+            path_lines(&lines),
+            Err("Path not copied: \"/dir/caf\u{FFFD}.txt\" is not UTF-8 text".to_string())
+        );
+        for name in ["two\nlines", "two\rlines", "trailing\r"] {
+            let paths = [PathBuf::from("/dir").join(name), PathBuf::from("/dir/b")];
+            let message = format!("Path not copied: \"/dir/{name}\" holds a line break");
+            assert_eq!(path_lines(&paths), Err(message));
+        }
+    }
 
     fn entry(path: &str, is_dir: bool) -> FileEntry {
         let (kind, type_label) = classify_extension("", is_dir, false);

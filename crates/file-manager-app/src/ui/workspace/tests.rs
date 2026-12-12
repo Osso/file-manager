@@ -2,7 +2,6 @@
 
 use super::address_bar::address_target;
 use super::background::reselect_trash_items;
-use super::context_actions::path_lines;
 use super::file_operations::group_paths_into_new_folder;
 use super::keyboard::move_trash_selection;
 use super::marquee::{MarqueeRect, compute_marquee_hits};
@@ -475,34 +474,6 @@ fn breadcrumb_wheel_scroll_unpins_left_and_repins_at_right_end() {
         compute_breadcrumb_scroll_offset(0.0, 0.0, 40.0),
         (0.0, true)
     );
-}
-
-#[test]
-fn copy_path_text_is_plain_paths_one_per_line() {
-    let paths = [PathBuf::from("/dir/a.txt"), PathBuf::from("/dir/b c.txt")];
-    assert_eq!(path_lines(&paths).unwrap(), "/dir/a.txt\n/dir/b c.txt");
-}
-
-/// User decision 2026-12-11: a path that is not UTF-8 or holds a line break is not copied
-/// (it was copied with U+FFFD, or read as two paths).
-#[test]
-fn copy_path_refuses_a_path_it_cannot_copy_as_it_is() {
-    use std::os::unix::ffi::OsStrExt as _;
-    let latin1 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/dir/caf\xe9.txt"));
-    let lines = [PathBuf::from("/dir/a.txt"), latin1];
-    assert_eq!(
-        path_lines(&lines),
-        Err("Path not copied: \"/dir/caf\u{FFFD}.txt\" is not UTF-8 text".to_string())
-    );
-    for name in ["two\nlines", "two\rlines", "trailing\r"] {
-        let paths = [PathBuf::from("/dir").join(name), PathBuf::from("/dir/b")];
-        assert_eq!(
-            path_lines(&paths),
-            Err(format!(
-                "Path not copied: \"/dir/{name}\" holds a line break"
-            ))
-        );
-    }
 }
 
 #[test]

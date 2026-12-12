@@ -39,6 +39,7 @@ File copies and moves from Paste follow the shared [late destination conflict ru
 
 ## Tests asserting this spec
 
+- `crates/file-manager-app/src/ui/workspace/context_actions.rs` — Copy Path preserves spaces and refuses invalid text or line breaks.
 - `crates/file-manager-app/src/ui/workspace/transfers/cut_marks.rs` — a partial move, an inaccessible item and an unrelated path.
 - `crates/file-manager-platform/src/clipboard.rs` — format encoding and parsing unit tests; ignored private Wayland integration test.
 - `crates/file-manager-platform/tests/clipboard_deadline.rs` — `unresponsive_compositor_times_out_and_refuses_overlapping_calls` checks the public `get` and `set` deadlines and rejection of repeated reads, repeated writes, and a clear while a write is pending, using a private unresponsive Wayland socket.
