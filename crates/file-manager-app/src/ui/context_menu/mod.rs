@@ -36,8 +36,8 @@ use entry::build_entry_rows;
 use keys::first_item_row;
 pub use render::render_context_menu;
 use sidebar::{
-    build_bookmark_folder_rows, build_known_folder_rows, build_pinned_folder_rows,
-    build_sidebar_section_rows, build_volume_rows,
+    build_known_folder_rows, build_sidebar_folder_rows, build_sidebar_section_rows,
+    build_volume_rows,
 };
 use types::{
     ClipboardAction, DiskAction, ItemAction, MenuAction, MenuIcon, MenuRow, SidebarAction,
@@ -54,10 +54,10 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
     match target {
         ContextMenuTarget::Entry { entry } => build_entry_rows(ws, entry),
         ContextMenuTarget::PaneBackground { directory } => build_background_rows(ws, directory),
-        ContextMenuTarget::KnownFolder(folder) => build_known_folder_rows(ws, folder),
-        ContextMenuTarget::PinnedFolder(path) => build_pinned_folder_rows(ws, path),
-        ContextMenuTarget::BookmarkFolder(path) => build_bookmark_folder_rows(ws, path),
-        ContextMenuTarget::Volume(vol) => build_volume_rows(ws, vol),
+        ContextMenuTarget::KnownFolder(folder) => build_known_folder_rows(folder),
+        ContextMenuTarget::PinnedFolder(path) => build_sidebar_folder_rows(path, true),
+        ContextMenuTarget::BookmarkFolder(path) => build_sidebar_folder_rows(path, false),
+        ContextMenuTarget::Volume(vol) => build_volume_rows(vol),
         ContextMenuTarget::SidebarSection(section) => build_sidebar_section_rows(ws, section),
         ContextMenuTarget::SidebarBackground => vec![MenuRow::item(
             "ctx-sb-bg-customize",

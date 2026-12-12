@@ -217,7 +217,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Terminal=true apps always get `<terminal> -e argv...`; terminals that want `--` or one string may fail (open-with hunt #3; inferred)
 - [ ] Open With ignores `TryExec`, localized `Name[xx]`, DBusActivatable-only entries and `applications/` subfolders (open-with hunt #6/#7)
 - [ ] The tab strip never scrolls the active tab into view when tabs overflow (tabs hunt #3)
-- [ ] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5)
+- [x] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5): the tab bar can no longer be hidden
 - [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
 - [ ] A file with no or pre-1970 mtime groups under "Earlier"; date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #7/#8)
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)

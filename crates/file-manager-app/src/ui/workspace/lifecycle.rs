@@ -368,7 +368,7 @@ impl Workspace {
             return;
         }
         let (location, select) = launch_target(&intent).unwrap_or((Location::home(), None));
-        self.show_location(location, select, window, cx);
+        self.open_tab_with_selection(location, select, window, cx);
     }
 }
 

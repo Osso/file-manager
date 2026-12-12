@@ -2,22 +2,22 @@
 
 use super::*;
 
-pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> Vec<MenuRow> {
+pub(super) fn build_known_folder_rows(folder: &KnownFolder) -> Vec<MenuRow> {
     let loc = Location::local(&folder.path);
-    let mut rows = vec![MenuRow::item(
-        "ctx-qa-open",
-        "Open",
-        LucideIcon::FolderOpen,
-        MenuAction::OpenEntry(loc.clone(), true),
-    )];
-    if ws.settings.show_tabs {
-        rows.push(MenuRow::item(
+    let mut rows = vec![
+        MenuRow::item(
+            "ctx-qa-open",
+            "Open",
+            LucideIcon::FolderOpen,
+            MenuAction::OpenEntry(loc.clone(), true),
+        ),
+        MenuRow::item(
             "ctx-qa-tab",
             "Open in New Tab",
             LucideIcon::Plus,
-            MenuAction::OpenNewTab(loc.clone()),
-        ));
-    }
+            MenuAction::OpenNewTab(loc),
+        ),
+    ];
     rows.extend([
         MenuRow::Separator,
         MenuRow::item(
@@ -56,21 +56,9 @@ pub(super) fn build_known_folder_rows(ws: &Workspace, folder: &KnownFolder) -> V
     rows
 }
 
-pub(super) fn build_pinned_folder_rows(ws: &Workspace, path: &std::path::Path) -> Vec<MenuRow> {
-    build_sidebar_folder_rows(ws.settings.show_tabs, path, true)
-}
-
-pub(super) fn build_bookmark_folder_rows(ws: &Workspace, path: &std::path::Path) -> Vec<MenuRow> {
-    build_sidebar_folder_rows(ws.settings.show_tabs, path, false)
-}
-
 /// Open, new tab/window and Properties for a sidebar folder; pinned folders also unpin.
-fn build_sidebar_folder_rows(
-    show_tabs: bool,
-    path: &std::path::Path,
-    pinned: bool,
-) -> Vec<MenuRow> {
-    let mut rows = open_folder_rows(show_tabs, path);
+pub(super) fn build_sidebar_folder_rows(path: &std::path::Path, pinned: bool) -> Vec<MenuRow> {
+    let mut rows = open_folder_rows(path);
     rows.push(MenuRow::Separator);
     rows.push(MenuRow::item(
         "ctx-pin-properties",
@@ -93,48 +81,47 @@ fn build_sidebar_folder_rows(
     rows
 }
 
-/// Open, Open in New Tab (when tabs show) and Open in New Window for the folder `path`.
-fn open_folder_rows(show_tabs: bool, path: &std::path::Path) -> Vec<MenuRow> {
+/// Open, Open in New Tab and Open in New Window for the folder `path`.
+fn open_folder_rows(path: &std::path::Path) -> Vec<MenuRow> {
     let loc = Location::local(path);
-    let mut rows = vec![MenuRow::item(
-        "ctx-pin-open",
-        "Open",
-        LucideIcon::FolderOpen,
-        MenuAction::OpenEntry(loc.clone(), true),
-    )];
-    if show_tabs {
-        rows.push(MenuRow::item(
+    vec![
+        MenuRow::item(
+            "ctx-pin-open",
+            "Open",
+            LucideIcon::FolderOpen,
+            MenuAction::OpenEntry(loc.clone(), true),
+        ),
+        MenuRow::item(
             "ctx-pin-tab",
             "Open in New Tab",
             LucideIcon::Plus,
             MenuAction::OpenNewTab(loc),
-        ));
-    }
-    rows.push(MenuRow::item(
-        "ctx-pin-window",
-        "Open in New Window",
-        LucideIcon::ExternalLink,
-        MenuAction::OpenInNewWindow(path.to_path_buf()),
-    ));
-    rows
+        ),
+        MenuRow::item(
+            "ctx-pin-window",
+            "Open in New Window",
+            LucideIcon::ExternalLink,
+            MenuAction::OpenInNewWindow(path.to_path_buf()),
+        ),
+    ]
 }
 
-pub(super) fn build_volume_rows(ws: &Workspace, vol: &VolumeInfo) -> Vec<MenuRow> {
+pub(super) fn build_volume_rows(vol: &VolumeInfo) -> Vec<MenuRow> {
     let loc = Location::local(&vol.root_path);
-    let mut rows = vec![MenuRow::item(
-        "ctx-vol-open",
-        "Open Drive",
-        LucideIcon::HardDrive,
-        MenuAction::OpenEntry(loc.clone(), true),
-    )];
-    if ws.settings.show_tabs {
-        rows.push(MenuRow::item(
+    let mut rows = vec![
+        MenuRow::item(
+            "ctx-vol-open",
+            "Open Drive",
+            LucideIcon::HardDrive,
+            MenuAction::OpenEntry(loc.clone(), true),
+        ),
+        MenuRow::item(
             "ctx-vol-tab",
             "Open in New Tab",
             LucideIcon::Plus,
             MenuAction::OpenNewTab(loc.clone()),
-        ));
-    }
+        ),
+    ];
     rows.extend([
         MenuRow::Separator,
         MenuRow::item(
@@ -235,7 +222,7 @@ mod tests {
     fn pinned_row_has_unpin_bookmark_row_does_not() {
         let path = std::path::Path::new("/data/projects");
         assert_eq!(
-            labels(&build_sidebar_folder_rows(true, path, true)),
+            labels(&build_sidebar_folder_rows(path, true)),
             [
                 "Open",
                 "Open in New Tab",
@@ -245,17 +232,13 @@ mod tests {
             ]
         );
         assert_eq!(
-            labels(&build_sidebar_folder_rows(true, path, false)),
+            labels(&build_sidebar_folder_rows(path, false)),
             [
                 "Open",
                 "Open in New Tab",
                 "Open in New Window",
                 "Properties"
             ]
-        );
-        assert_eq!(
-            labels(&build_sidebar_folder_rows(false, path, true)),
-            ["Open", "Open in New Window", "Properties", "Unpin"]
         );
     }
 }

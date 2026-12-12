@@ -37,10 +37,8 @@ pub fn render_header(
         .border_color(p.border_cut())
         // Sidebar toggle (sibling outside Drag area so clicks always register)
         .child(render_sidebar_toggle(ws, cx))
-        .when(ws.settings.show_tabs, |el| {
-            el.child(render_tab_strip(ws, cx))
-                .child(render_new_tab_button(ws, cx))
-        })
+        .child(render_tab_strip(ws, cx))
+        .child(render_new_tab_button(ws, cx))
         // Flexible draggable empty titlebar spacer
         .child(attach_titlebar_drag(
             div()

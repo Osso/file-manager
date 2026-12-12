@@ -247,7 +247,7 @@ impl Workspace {
         });
         if let Some(loc) = req {
             self.close_global_search(window, cx);
-            self.show_location(loc, None, window, cx);
+            self.open_tab_with_selection(loc, None, window, cx);
         }
     }
 

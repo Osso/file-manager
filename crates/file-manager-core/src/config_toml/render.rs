@@ -176,7 +176,6 @@ fn update_layout(doc: &mut DocumentMut, settings: &AppSettings) {
         ("default_group_by", settings.default_group_by.as_toml_str()),
     ];
     let flags = [
-        ("show_tabs", settings.show_tabs),
         ("show_hidden_files", settings.show_hidden_files),
         ("show_file_extensions", settings.show_file_extensions),
         ("show_sidebar", settings.show_sidebar),
@@ -317,7 +316,7 @@ mod tests {
                    theme = \"files_dark\" # I like dark\n\
                    font_size_px = 16 # bigger\n\
                    [layout]\n\
-                   show_tabs = true # keep\n\
+                   show_hidden_files = true # keep\n\
                    pinned_folders = [\n    \"/srv/a\", # work\n    \"/srv/b\",\n]\n\
                    [favorite_keys]\n\
                    a = \"/srv/a\" # work\n\
@@ -329,7 +328,7 @@ mod tests {
         for kept in [
             "theme = \"files_dark\" # I like dark",
             "font_size_px = 18 # bigger",
-            "show_tabs = true # keep",
+            "show_hidden_files = true # keep",
             "\"/srv/a\", # work",
             "a = \"/srv/a\" # work",
         ] {

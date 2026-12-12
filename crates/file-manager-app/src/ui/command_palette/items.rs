@@ -234,13 +234,6 @@ pub fn all_palette_items(
             cmd: PaletteCommand::View(ViewCommand::ToggleHidden),
         },
         PaletteItem {
-            category: "Layout",
-            title: "Toggle Top Tab Bar".into(),
-            shortcut: None,
-            icon: LucideIcon::LayoutList,
-            cmd: PaletteCommand::View(ViewCommand::ToggleTabs),
-        },
-        PaletteItem {
             category: "App",
             title: "Toggle Restore Tabs & Window on Startup".into(),
             shortcut: None,
