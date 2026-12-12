@@ -3,10 +3,46 @@
 
 use super::*;
 
+/// A trimmed, lower-case name substring filter shared by the filtered tree
+/// flattening and the top-files list. An empty needle matches every name
+/// without lower-casing or allocating.
+struct NameFilter {
+    needle: String,
+}
+
+impl NameFilter {
+    fn new(query: &str) -> Self {
+        let trimmed = query.trim();
+        let needle = if trimmed.is_empty() {
+            String::new()
+        } else {
+            trimmed.to_lowercase()
+        };
+        Self { needle }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.needle.is_empty()
+    }
+
+    /// ASCII names are lower-cased into the caller's reusable `buffer`;
+    /// non-ASCII names keep `str::to_lowercase` semantics exactly.
+    fn matches(&self, name: &str, buffer: &mut String) -> bool {
+        if self.needle.is_empty() {
+            return true;
+        }
+        if !name.is_ascii() {
+            return name.to_lowercase().contains(&self.needle);
+        }
+        buffer.clear();
+        buffer.extend(name.bytes().map(|byte| byte.to_ascii_lowercase() as char));
+        buffer.contains(self.needle.as_str())
+    }
+}
+
 /// The filters of [`DiskTree::top_files`].
 struct TopFilesFilter {
-    /// Lower-case name part; empty matches every name.
-    needle: String,
+    name_filter: NameFilter,
     /// Lower-case extension without the dot.
     ext: Option<String>,
     /// Only items that could not be read: denied folders and denied files.
@@ -14,15 +50,15 @@ struct TopFilesFilter {
 }
 
 impl TopFilesFilter {
-    fn matches_name(&self, node: &FileNode) -> bool {
-        self.needle.is_empty() || node.name.to_lowercase().contains(&self.needle)
+    fn matches_name(&self, node: &FileNode, buffer: &mut String) -> bool {
+        self.name_filter.matches(&node.name, buffer)
     }
 
     /// Whether `node` (not the root) is listed: a file that passes every filter, or with
     /// `denied_only` a denied folder whose name matches.
-    fn keeps(&self, tree: &DiskTree, node: &FileNode) -> bool {
+    fn keeps(&self, tree: &DiskTree, node: &FileNode, buffer: &mut String) -> bool {
         if node.is_dir() {
-            return self.denied_only && node.is_access_denied() && self.matches_name(node);
+            return self.denied_only && node.is_access_denied() && self.matches_name(node, buffer);
         }
         if self.denied_only && !node.is_access_denied() {
             return false;
@@ -32,7 +68,7 @@ impl TopFilesFilter {
         {
             return false;
         }
-        self.matches_name(node)
+        self.matches_name(node, buffer)
     }
 }
 
@@ -46,9 +82,9 @@ impl DiskTree {
         filter_query: &str,
         denied_only: bool,
     ) -> Vec<VisibleRow> {
-        let needle = filter_query.trim().to_lowercase();
-        if !needle.is_empty() || denied_only {
-            return self.flatten_filtered(&needle, denied_only, show_hidden, sort);
+        let name_filter = NameFilter::new(filter_query);
+        if !name_filter.is_empty() || denied_only {
+            return self.flatten_filtered(&name_filter, denied_only, show_hidden, sort);
         }
 
         let mut rows = Vec::with_capacity(512);
@@ -83,11 +119,12 @@ impl DiskTree {
 
     fn flatten_filtered(
         &self,
-        needle: &str,
+        name_filter: &NameFilter,
         denied_only: bool,
         show_hidden: bool,
         sort: DiskSortSpec,
     ) -> Vec<VisibleRow> {
+        let mut buffer = String::new();
         let mut matched: Vec<NodeId> = Vec::with_capacity(256);
         let mut stack = vec![self.root];
 
@@ -96,7 +133,7 @@ impl DiskTree {
                 continue;
             };
             let passes = (!denied_only || node.is_access_denied())
-                && (needle.is_empty() || node.name.to_lowercase().contains(needle));
+                && name_filter.matches(&node.name, &mut buffer);
             if id != self.root && passes {
                 matched.push(id);
             }
@@ -128,13 +165,14 @@ impl DiskTree {
         denied_only: bool,
     ) -> Vec<NodeId> {
         let filter = TopFilesFilter {
-            needle: filter_query.trim().to_lowercase(),
+            name_filter: NameFilter::new(filter_query),
             ext: ext_filter
                 .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
                 .filter(|e| !e.is_empty()),
             denied_only,
         };
 
+        let mut buffer = String::new();
         let mut files: Vec<NodeId> = Vec::with_capacity(limit.min(4096));
         let mut stack = vec![self.root];
         while let Some(id) = stack.pop() {
@@ -144,7 +182,7 @@ impl DiskTree {
             if node.is_dir() {
                 stack.extend(self.children(id));
             }
-            if id != self.root && filter.keeps(self, node) {
+            if id != self.root && filter.keeps(self, node, &mut buffer) {
                 files.push(id);
             }
         }
