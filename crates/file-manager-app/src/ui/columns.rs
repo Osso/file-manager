@@ -571,23 +571,43 @@ mod tests {
     }
 
     #[test]
-    fn columns_listing_filters_and_sorts_real_files() {
-        let path = std::env::temp_dir().join(format!("file-manager-columns-{}", Uuid::new_v4()));
-        std::fs::create_dir(&path).unwrap();
-        for name in ["zeta", "alpha", ".hidden"] {
-            std::fs::write(path.join(name), b"test").unwrap();
+    fn directory_preview_follows_the_pane_sort_and_hidden_setting() {
+        let root = std::env::temp_dir().join(format!("fm-columns-{}", Uuid::new_v4()));
+        let folder = root.join("selected");
+        std::fs::create_dir_all(&folder).unwrap();
+        for (name, body) in [
+            ("zeta", "zz"),
+            ("alpha", "a"),
+            ("middle", "mmm"),
+            (".hidden", "hhhh"),
+        ] {
+            std::fs::write(folder.join(name), body).unwrap();
         }
-        let entries = load_listing(path.clone(), SortSpec::default(), false).unwrap();
-        let all_entries = load_listing(path.clone(), SortSpec::default(), true).unwrap();
-        std::fs::remove_dir_all(path).unwrap();
-        assert_eq!(
-            entries
-                .iter()
-                .map(|entry| entry.name.as_str())
-                .collect::<Vec<_>>(),
-            ["alpha", "zeta"]
-        );
-        assert_eq!(all_entries.len(), 3);
+        let mut pane = PaneModel::new(Location::local(&root), ViewMode::Columns, false);
+        pane.set_entries(file_manager_vfs::local::list_local_dir(&root).unwrap());
+        pane.selection.select_only(0);
+        assert_eq!(preview_names(&pane), ["alpha", "middle", "zeta"]);
+        pane.sort.toggle_column(SortColumn::Size);
+        assert_eq!(preview_names(&pane), ["middle", "zeta", "alpha"]);
+        pane.show_hidden = true;
+        assert_eq!(preview_names(&pane), [".hidden", "middle", "zeta", "alpha"]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn preview_names(pane: &PaneModel) -> Vec<String> {
+        let Some(Request::Directory {
+            path,
+            sort,
+            show_hidden,
+        }) = requests(pane).1
+        else {
+            panic!("expected a directory preview");
+        };
+        load_listing(path, sort, show_hidden)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect()
     }
 
     #[test]

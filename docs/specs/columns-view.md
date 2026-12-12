@@ -38,7 +38,7 @@ Columns view is the default local view. It shows a directory and its context in 
 
 - `crates/file-manager-core/src/workspace_model.rs` — navigation, selection restoration, and filter tests.
 - `crates/file-manager-core/src/workspace_model/filter_tests.rs` — `columns_filter_hiding_the_selection_selects_no_match` checks that a filter which hides the selected item leaves the model selection empty even when matches remain, including after a listing refresh.
-- `crates/file-manager-app/src/ui/columns.rs` — directory listing sort and hidden-file tests.
+- `crates/file-manager-app/src/ui/columns.rs` — `directory_preview_follows_the_pane_sort_and_hidden_setting` checks the selected folder’s preview in name order, then by descending size with hidden files off and on.
 - `crates/file-manager-core/src/config_toml/render.rs` — Columns default and configuration test.
 - `crates/file-manager-core/src/config_toml/parse.rs` — alternative default view setting test.
 
@@ -46,7 +46,6 @@ Columns view is the default local view. It shows a directory and its context in 
 
 - [ ] No test asserts column widths or which column accepts input.
 - [x] `parent_click_enters_a_folder_but_selects_a_file_for_preview` checks the navigation target and the file selected for preview.
-- [ ] No test asserts that the pane settings reach the preview listing.
 - [ ] Selection movement has tests, but no test asserts the keyboard bindings, a full 15-item page step, or opening the selected item with Right or Enter.
 - [ ] Parent navigation and selection restoration have tests, but no test asserts the Left binding.
 - [ ] The quick-filter model tests cover matching and selection, but do not check that the file list retains keyboard focus when the user types a filter in the GUI.
