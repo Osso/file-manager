@@ -206,25 +206,11 @@ impl ScanScope {
     /// root or below it, or an ancestor of it (changing there changes the root's own entry).
     /// A path at or below a mount point the scan left out is not covered.
     fn covers(&self, path: &Path) -> bool {
-        if self
-            .excluded_mounts
-            .iter()
-            .any(|mount| path == mount || path.starts_with(mount))
-        {
-            return false;
-        }
-        path_covers(&self.display_root, path)
-            || self
-                .real_root
-                .as_deref()
-                .is_some_and(|root| path_covers(root, path))
+        let overlaps = |root: &Path| path.starts_with(root) || root.starts_with(path);
+        let within_scope =
+            overlaps(&self.display_root) || self.real_root.as_deref().is_some_and(overlaps);
+        within_scope && !path.ancestors().any(|p| self.excluded_mounts.contains(p))
     }
-}
-
-/// Whether `path` is `root`, below it, or an ancestor of it.
-fn path_covers(root: &Path, path: &Path) -> bool {
-    !root.as_os_str().is_empty()
-        && (path == root || path.starts_with(root) || root.starts_with(path))
 }
 
 /// Arena-backed filesystem snapshot for Disk Space Analyzer.

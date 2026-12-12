@@ -207,16 +207,12 @@ mod tests {
     #[test]
     fn all_drives_covers_changes_on_each_scanned_drive() {
         let mut root_drive = DiskTree::new_root("/", PathBuf::from("/"), false);
-        root_drive.add_node(root_drive.root, "etc", 0, 0, 0, NodeFlags::DIR);
+        root_drive.change_scopes = vec![ScanScope::new(
+            PathBuf::from("/"),
+            None,
+            [PathBuf::from("/home")].into(),
+        )];
         let mut home_drive = DiskTree::new_root("/home", PathBuf::from("/home"), false);
-        home_drive.add_node(
-            home_drive.root,
-            "notes.txt",
-            3,
-            4_096,
-            0,
-            NodeFlags::empty(),
-        );
         home_drive.change_scopes = vec![ScanScope::new(
             PathBuf::from("/home"),
             None,
@@ -230,9 +226,8 @@ mod tests {
 
         assert!(combined.covers_change(Path::new("/etc/hosts")));
         assert!(combined.covers_change(Path::new("/home/restored.txt")));
-        // The `/home` drive scan left its other filesystem out, but the `/` drive is a
-        // separate scope and covers it.
-        assert!(combined.covers_change(Path::new("/home/osso/My Mount/file.bin")));
+        // Neither drive walked this nested mount.
+        assert!(!combined.covers_change(Path::new("/home/osso/My Mount/file.bin")));
     }
 
     /// Each drive reported only its own counts, so the All Drives readout jumped between drives.

@@ -134,6 +134,7 @@ fn folder_display_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DiskTree;
     use std::sync::mpsc;
 
     #[test]
@@ -218,19 +219,8 @@ mod tests {
             dev("/dev/shm"),
             "test needs /dev/shm as a separate mount"
         );
-        let scan = |one_filesystem: bool| {
-            let cancel = Arc::new(AtomicBool::new(false));
-            walk::scan_directory_parallel(
-                Path::new("/dev"),
-                one_filesystem,
-                &cancel,
-                Instant::now(),
-                &Arc::new(|_| {}),
-            )
-            .unwrap()
-        };
-        let folder = scan(false);
-        let volume = scan(true);
+        let folder = scan_folder(Path::new("/dev"), false);
+        let volume = scan_folder(Path::new("/dev"), true);
         let names = |tree: &DiskTree| {
             tree.children(tree.root)
                 .map(|id| tree.get(id).unwrap().name.to_string())

@@ -152,8 +152,7 @@ where
     // folder opened through a link still covers the real paths the Trash restores to.
     let real_root = std::fs::canonicalize(root_path)
         .map_err(|err| format!("Cannot resolve {}: {err}", root_path.display()))?;
-    let scope_mounts = other_mounts.clone();
-    let (root_children, root_incomplete) = scan_io_pool().install(|| {
+    let ((root_children, root_incomplete), excluded_mounts) = scan_io_pool().install(|| {
         let context = WalkContext {
             other_mounts,
             cancel,
@@ -163,7 +162,8 @@ where
             counted_hard_links: Default::default(),
             seen_dirs: Mutex::default(),
         };
-        walk_dir_recursive(root_path, root_dir, &context, 0)
+        let entries = walk_dir_recursive(root_path, root_dir, &context, 0);
+        (entries, context.other_mounts)
     });
 
     if cancel.load(Ordering::Relaxed) {
@@ -182,8 +182,8 @@ where
     tree.raise_modified(tree.root, root_modified);
     tree.change_scopes = vec![ScanScope::new(
         root_path.to_path_buf(),
-        Some(real_root),
-        scope_mounts,
+        (real_root != root_path).then_some(real_root),
+        excluded_mounts,
     )];
     Ok(tree)
 }
