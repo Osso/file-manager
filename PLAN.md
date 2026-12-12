@@ -114,7 +114,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
 - Transfers: overlapping Copy and Move jobs in one process keep running. If they both found a name free, the last to finish wins the clash (user decision 2026-12-10).
 - [x] A file that appears at a previously free destination triggers normal conflict handling unless another overlapping job in the same process put that file there. This includes files created by a separate `--standalone` process.
-- [ ] Verify Keep Both retains 247 raw stem bytes plus ` (2).txt` at the 255-byte limit without splitting valid UTF-8 after invalid bytes.
+- [x] Keep Both retained 247 raw stem bytes plus ` (2).txt` instead of only the suffix. The installed copy preserved both original files. A regression also checks a valid multibyte character after invalid bytes.
 - [x] Copy and Move with Keep Both claim a free sibling without replacing another file. If the name is taken before the transfer finishes, use the next free name. Undo follows the name actually used.
 - [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
 - [x] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10). Settings, Favorites, Open With and the confirmations take the focus when they open; the text prompt keeps it in its field
