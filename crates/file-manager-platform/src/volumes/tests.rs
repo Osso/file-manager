@@ -156,6 +156,15 @@ fn lists_at_least_one_volume() {
 }
 
 #[test]
+fn drive_labels_are_unescaped_from_udev_names() {
+    let label = |raw: &[u8]| linux_mounts::unescape_udev_label(raw);
+    assert_eq!(label(br"Backup\x20\x282023\x29"), "Backup (2023)");
+    assert_eq!(label("Données\\x2fPhotos".as_bytes()), "Données/Photos");
+    // A backslash that starts no escape stays.
+    assert_eq!(label(br"a\xZZ\"), r"a\xZZ\");
+}
+
+#[test]
 fn unescapes_and_filters_linux_proc_mounts() {
     assert_eq!(
         linux_mounts::unescape_proc_mount_field(br"/media/user/My\040Drive"),

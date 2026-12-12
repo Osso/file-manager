@@ -74,8 +74,10 @@ impl MountWatcher {
 /// The mount points in `/proc/self/mounts`.
 pub use file_manager_core::mount_table::mount_points;
 
-/// Returns the list of standard user Quick Access folders available on this machine.
+/// Returns the list of standard user Quick Access folders available on this machine. A folder
+/// set to Home itself (`XDG_DESKTOP_DIR="/home/u"`) is left out: the Home row is that folder.
 pub fn list_known_folders() -> Vec<KnownFolder> {
+    let home = dirs::home_dir();
     let candidates: [(KnownFolderKind, &str, Option<PathBuf>); 6] = [
         (KnownFolderKind::Desktop, "Desktop", dirs::desktop_dir()),
         (
@@ -95,17 +97,12 @@ pub fn list_known_folders() -> Vec<KnownFolder> {
 
     candidates
         .into_iter()
-        .filter_map(|(kind, name, path_opt)| {
-            let path = path_opt?;
-            if path.exists() {
-                Some(KnownFolder {
-                    kind,
-                    name: name.to_string(),
-                    path,
-                })
-            } else {
-                None
-            }
+        .filter_map(|(kind, name, path)| Some((kind, name, path?)))
+        .filter(|(_, _, path)| path.exists() && Some(path) != home.as_ref())
+        .map(|(kind, name, path)| KnownFolder {
+            kind,
+            name: name.to_string(),
+            path,
         })
         .collect()
 }
@@ -121,6 +118,32 @@ mod linux_mounts {
     use file_manager_core::DriveKind;
 
     pub(super) use file_manager_core::mount_table::{mount_fields, unescape_proc_mount_field};
+
+    /// A `/dev/disk/by-label` name as the label it stands for: udev writes `\xHH` for each
+    /// character outside its safe set (space, parentheses, `/`, `&`, ...), so "Backup (2023)" is
+    /// `Backup\x20\x282023\x29`. UTF-8 letters are kept as they are.
+    pub(super) fn unescape_udev_label(raw: &[u8]) -> String {
+        let mut out = Vec::with_capacity(raw.len());
+        let mut rest = raw;
+        while let Some((&byte, tail)) = rest.split_first() {
+            let escaped = tail
+                .strip_prefix(b"x")
+                .and_then(|hex| hex.get(..2))
+                .and_then(|hex| std::str::from_utf8(hex).ok())
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            match escaped {
+                Some(decoded) if byte == b'\\' => {
+                    out.push(decoded);
+                    rest = &tail[3..];
+                }
+                _ => {
+                    out.push(byte);
+                    rest = tail;
+                }
+            }
+        }
+        String::from_utf8_lossy(&out).into_owned()
+    }
 
     /// The lines of mount-table text whose mount is in effect, in table order: a later mount
     /// on the same folder hides an earlier one, pseudo file systems included.
@@ -278,8 +301,7 @@ mod linux_impl {
             return map;
         };
         for entry in rd.flatten() {
-            let label_raw = entry.file_name().to_string_lossy().into_owned();
-            let label = label_raw.replace("\\x20", " ");
+            let label = super::linux_mounts::unescape_udev_label(entry.file_name().as_bytes());
             if let Ok(target) = std::fs::canonicalize(entry.path()) {
                 map.insert(target, label);
             }
