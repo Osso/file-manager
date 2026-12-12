@@ -160,6 +160,9 @@ pub(super) enum DiskEvent {
         permanent: bool,
         /// Present when something moved to the Trash.
         undo: Option<UndoAction>,
+        /// Paths a permanent delete actually removed, so their pins go too
+        /// even when the delete partly failed.
+        deleted: Vec<PathBuf>,
         result: Result<(), String>,
     },
 }

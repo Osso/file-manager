@@ -133,12 +133,15 @@ impl Workspace {
                 name,
                 permanent,
                 undo,
+                deleted,
                 result,
             } => {
                 if let Some(undo) = undo {
                     self.record_trash_action(undo, cx);
-                } else if permanent && result.is_ok() {
-                    self.forget_pins_after_deletes(std::slice::from_ref(&path), cx);
+                } else if permanent {
+                    // `deleted` holds what the worker actually removed, so a
+                    // partly failed permanent delete still drops its pins.
+                    self.forget_pins_after_deletes(&deleted, cx);
                 }
                 self.apply_disk_trash_result((path, name), permanent, result, cx)
             }

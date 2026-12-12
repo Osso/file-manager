@@ -436,6 +436,7 @@ impl Workspace {
     /// as `DiskTrashFinished`.
     fn spawn_disk_delete(&self, confirm: DiskTrashConfirm) {
         let tx = self.bg_tx.clone();
+        let pinned_folders = self.settings.pinned_folders.clone();
         let DiskTrashConfirm {
             path,
             name,
@@ -444,21 +445,32 @@ impl Workspace {
         } = confirm;
         tokio_runtime().spawn(async move {
             let path_for_op = path.clone();
-            // A Trash move is undoable, as from a pane.
-            let (undo, result) = tokio::task::spawn_blocking(move || {
+            // A Trash move is undoable, as from a pane. A permanent delete reports which
+            // pinned paths it actually removed, so a partly failed delete drops their pins.
+            let (undo, deleted, result) = tokio::task::spawn_blocking(move || {
                 if permanent {
-                    (None, delete_permanently_batch(&[path_for_op]))
+                    let (deleted, result) =
+                        super::file_operations::delete_with_pins(&[path_for_op], &pinned_folders);
+                    (None, deleted, result)
                 } else {
-                    file_manager_ops::trash_with_undo(&[path_for_op])
+                    let (undo, result) = file_manager_ops::trash_with_undo(&[path_for_op]);
+                    (undo, Vec::new(), result)
                 }
             })
             .await
-            .unwrap_or_else(|e| (None, Err(format!("Delete worker panicked: {e}"))));
+            .unwrap_or_else(|e| {
+                (
+                    None,
+                    Vec::new(),
+                    Err(format!("Delete worker panicked: {e}")),
+                )
+            });
             let _ = tx.unbounded_send(BgEvent::Disk(DiskEvent::TrashFinished {
                 path,
                 name,
                 permanent,
                 undo,
+                deleted,
                 result,
             }));
         });
