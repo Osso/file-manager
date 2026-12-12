@@ -665,6 +665,147 @@ fn a_drive_that_rejects_permissions_is_named_in_the_finished_row() {
     assert_eq!(finished.permissions_not_kept_summary(), None);
 }
 
+fn refused_paths() -> Vec<PathBuf> {
+    // Fabricated refused paths (no vfat drive needed); order and the duplicate
+    // entry must survive to the Finished snapshot unchanged.
+    vec![
+        PathBuf::from("/mnt/usb/secret.txt"),
+        PathBuf::from("/mnt/usb/secret.txt"),
+        PathBuf::from("/mnt/usb/other.txt"),
+    ]
+}
+
+fn seeded_worker() -> (
+    WorkerState,
+    futures_channel::mpsc::UnboundedReceiver<TransferEvent>,
+    Arc<TransferControl>,
+) {
+    let (tx, rx) = unbounded();
+    let control = Arc::new(TransferControl::new());
+    let queued = queued_transfer(
+        TransferKind::Copy,
+        &[PathBuf::from("/src/a.txt")],
+        PathBuf::from("/mnt/usb"),
+    );
+    let mut state = WorkerState::new(queued, &[PathBuf::from("/src/a.txt")], control.clone(), tx);
+    state.permissions_not_kept = refused_paths();
+    (state, rx, control)
+}
+
+fn next_progress(
+    rx: &mut futures_channel::mpsc::UnboundedReceiver<TransferEvent>,
+) -> TransferSnapshot {
+    match wait_event(rx) {
+        Ok(Some(TransferEvent::Progress(snapshot))) => snapshot,
+        Ok(Some(_)) => panic!("expected a Progress event"),
+        other => panic!("expected a Progress event, got {}", other.is_ok()),
+    }
+}
+
+fn next_finished(
+    rx: &mut futures_channel::mpsc::UnboundedReceiver<TransferEvent>,
+) -> TransferSnapshot {
+    match wait_event(rx) {
+        Ok(Some(TransferEvent::Finished { snapshot, .. })) => snapshot,
+        Ok(Some(_)) => panic!("expected a Finished event"),
+        other => panic!("expected a Finished event, got {}", other.is_ok()),
+    }
+}
+
+#[test]
+fn progress_never_carries_permissions_not_kept_but_the_finished_event_does() {
+    // Running, on the real worker channel.
+    let (mut state, mut rx, _control) = seeded_worker();
+    state.emit_progress(TransferStatus::Running, true);
+    let running = next_progress(&mut rx);
+    assert_eq!(running.status, TransferStatus::Running);
+    assert!(running.permissions_not_kept.is_empty());
+    assert_eq!(running.permissions_not_kept_summary(), None);
+    // Terminal success moves the accumulated paths, in order with the duplicate.
+    state.finish(Ok(()), None);
+    let finished = next_finished(&mut rx);
+    assert_eq!(finished.status, TransferStatus::Completed);
+    assert_eq!(finished.permissions_not_kept, refused_paths());
+    assert_eq!(
+        finished.permissions_not_kept_summary().as_deref(),
+        Some("Permissions could not be kept for 3 items: \"secret.txt\"")
+    );
+}
+
+#[test]
+fn paused_progress_never_carries_permissions_not_kept() {
+    let (mut state, mut rx, control) = seeded_worker();
+    control.toggle_pause();
+    let worker = std::thread::spawn(move || {
+        let result = state.check_pause_or_cancel();
+        (state, result.map_err(|stop| format!("{stop:?}")))
+    });
+    let paused = next_progress(&mut rx);
+    assert_eq!(paused.status, TransferStatus::Paused);
+    assert!(paused.permissions_not_kept.is_empty());
+    assert_eq!(paused.permissions_not_kept_summary(), None);
+    // Resume (toggle back); the worker resumes and its Running progress is empty too.
+    control.toggle_pause();
+    let running = next_progress(&mut rx);
+    assert_eq!(running.status, TransferStatus::Running);
+    assert!(running.permissions_not_kept.is_empty());
+    let (state, result) = worker.join().unwrap();
+    assert!(result.is_ok());
+    assert_eq!(state.permissions_not_kept, refused_paths());
+}
+
+#[test]
+fn waiting_conflict_progress_never_carries_permissions_not_kept() {
+    let (mut state, mut rx, _control) = seeded_worker();
+    let worker = std::thread::spawn(move || {
+        let result = state.resolve_conflict(
+            Path::new("/src/a.txt"),
+            Path::new("/mnt/usb/a.txt"),
+            false,
+        );
+        (state, result.map_err(|stop| format!("{stop:?}")))
+    });
+    let waiting = next_progress(&mut rx);
+    assert_eq!(waiting.status, TransferStatus::WaitingConflict);
+    assert!(waiting.permissions_not_kept.is_empty());
+    assert_eq!(waiting.permissions_not_kept_summary(), None);
+    // The Conflict prompt follows; answer Skip so the job ends normally.
+    match wait_event(&mut rx) {
+        Ok(Some(TransferEvent::Conflict(mut prompt))) => {
+            prompt.respond(ConflictDecision {
+                resolution: ConflictResolution::Skip,
+                apply_to_all: false,
+            });
+        }
+        other => panic!("expected a Conflict event, got {}", other.is_ok()),
+    }
+    let running = next_progress(&mut rx);
+    assert_eq!(running.status, TransferStatus::Running);
+    assert!(running.permissions_not_kept.is_empty());
+    let (state, result) = worker.join().unwrap();
+    assert!(result.is_ok());
+    assert_eq!(state.permissions_not_kept, refused_paths());
+}
+
+#[test]
+fn finished_carries_permissions_not_kept_on_cancel_and_failure_too() {
+    // Cancelled.
+    let (state, mut rx, _control) = seeded_worker();
+    state.finish(Err(WorkerStop::Cancelled), None);
+    let cancelled = next_finished(&mut rx);
+    assert_eq!(cancelled.status, TransferStatus::Cancelled);
+    assert_eq!(cancelled.permissions_not_kept, refused_paths());
+    // Failed.
+    let (state, mut rx, _control) = seeded_worker();
+    state.finish(
+        Err(WorkerStop::Failed("boom".to_string())),
+        None,
+    );
+    let failed = next_finished(&mut rx);
+    assert_eq!(failed.status, TransferStatus::Failed("boom".to_string()));
+    assert_eq!(failed.permissions_not_kept, refused_paths());
+}
+
 #[test]
 fn a_finished_job_reports_all_of_its_work_done() {
     let root = std::env::temp_dir().join(format!(

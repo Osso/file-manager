@@ -106,6 +106,10 @@ pub struct TransferSnapshot {
     pub current_item: String,
     /// Copies whose permission bits the drive refused (vfat, exfat, some FUSE): the files are
     /// there with the drive's default mode. The finished row warns about them.
+    ///
+    /// Populated only on the snapshot carried by `TransferEvent::Finished`, with every
+    /// accumulated path in order (duplicates kept). `TransferEvent::Progress` snapshots
+    /// always carry an empty vec, so running, paused and waiting rows never warn early.
     pub permissions_not_kept: Vec<PathBuf>,
 }
 
@@ -318,8 +322,10 @@ impl WorkerState {
             self.files_done = self.files_total;
             self.bytes_done = self.bytes_total;
         }
+        // Move (not clone) the accumulated paths into the final snapshot only.
+        let permissions_not_kept = std::mem::take(&mut self.permissions_not_kept);
         let _ = self.tx.unbounded_send(TransferEvent::Finished {
-            snapshot: self.snapshot(status),
+            snapshot: self.snapshot(status, permissions_not_kept),
             undo_action,
             left_out: self.left_out,
         });
@@ -341,7 +347,13 @@ impl WorkerState {
         self.emit_progress(TransferStatus::Running, false);
     }
 
-    fn snapshot(&self, status: TransferStatus) -> TransferSnapshot {
+    /// Builds a snapshot carrying `permissions_not_kept`. Progress passes an empty vec;
+    /// only `finish` passes the worker's accumulated paths, moved out of the state.
+    fn snapshot(
+        &self,
+        status: TransferStatus,
+        permissions_not_kept: Vec<PathBuf>,
+    ) -> TransferSnapshot {
         TransferSnapshot {
             job_id: self.job_id,
             kind: self.kind,
@@ -354,7 +366,7 @@ impl WorkerState {
             bytes_total: self.bytes_total,
             speed_bytes_per_sec: self.ema_speed,
             current_item: self.current_item.clone(),
-            permissions_not_kept: self.permissions_not_kept.clone(),
+            permissions_not_kept,
         }
     }
 
@@ -375,9 +387,9 @@ impl WorkerState {
         }
         self.last_bytes = self.bytes_done;
         self.last_emit = Instant::now();
-        let _ = self
-            .tx
-            .unbounded_send(TransferEvent::Progress(self.snapshot(status)));
+        let _ = self.tx.unbounded_send(TransferEvent::Progress(
+            self.snapshot(status, Vec::new()),
+        ));
     }
 
     /// Blocks while paused; returns `Err(Cancelled)` if cancelled.
