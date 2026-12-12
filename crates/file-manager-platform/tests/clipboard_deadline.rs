@@ -1,5 +1,6 @@
 //! Public clipboard calls against a private Wayland socket that never answers.
 
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::Command;
@@ -20,7 +21,7 @@ fn unresponsive_compositor_times_out_and_refuses_overlapping_calls() {
         return check_deadlines();
     }
     let dir = std::env::temp_dir().join(format!("fm-clip-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let out = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
