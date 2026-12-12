@@ -195,14 +195,18 @@ impl Workspace {
 
     fn update_pane_filter(&mut self, tab_id: Uuid, query: String, cx: &mut Context<Self>) {
         let grid_cols = self.grid_view_columns();
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let pane = &mut tab.model.pane;
-            if pane.quick_filter != query {
-                pane.set_quick_filter(query);
-                tab.reveal_cursor(grid_cols);
-                cx.notify();
-            }
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
+            return;
+        };
+        if tab.model.pane.quick_filter == query {
+            return;
         }
+        tab.model.pane.set_quick_filter(query);
+        tab.reveal_cursor(grid_cols);
+        if self.quicklook_open {
+            self.sync_preview_for_selection(cx);
+        }
+        cx.notify();
     }
 
     pub fn clear_pane_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {

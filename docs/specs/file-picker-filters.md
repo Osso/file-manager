@@ -29,8 +29,9 @@ picker ignores filters entirely.
   is still listed; with fewer than 2 filters the keys keep their usual behaviour. Tested by
   unit tests (`switching_filter_keeps_the_cursor_on_a_still_visible_item`) and a headless
   smoke probe (`scripts/smoke.sh` with a wrapper adding the flags).
-- [x] When a filter change moves the selection, Quick Look shows the new file’s contents
-  and title. If nothing remains selected, Quick Look closes and the list accepts typing.
+- [x] When a file-type change or a `Ctrl+F` name filter changes the primary selection,
+  Quick Look shows the new file’s contents and title. If nothing remains selected,
+  Quick Look closes. Clearing the filter does not reopen it.
 - [x] The portal backend passes `TERMFILECHOOSER_FILTERS` / `TERMFILECHOOSER_CURRENT_FILTER`
   (xdg-desktop-portal-termfilechooser 5031652, OpenFile and SaveFile); the bridge script
   forwards each when non-empty.
