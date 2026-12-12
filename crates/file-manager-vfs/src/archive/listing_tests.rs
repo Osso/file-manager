@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn archive_detection_checks_only_the_ascii_suffix() {
+    use ArchiveFormat::*;
+    for (name, expected) in [
+        (b"bad\xff.ZiP".as_slice(), Some(Zip)),
+        (b"bad\xfe.7Z", Some(SevenZ)),
+        (b"bad\xff.Tar", Some(Tar)),
+        (b"bad\xff.TAR.gz", Some(TarGz)),
+        (b"bad\xfe.TgZ", Some(TarGz)),
+        (b"bad.zip\xff", None),
+        (b"zip", None),
+        (b".zip", Some(Zip)),
+    ] {
+        let path = Path::new(OsStr::from_bytes(name));
+        assert_eq!(detect_archive_format(path), expected, "{path:?}");
+    }
+}
+
+#[test]
 fn a_damaged_tar_header_is_an_error_not_a_shorter_listing() {
     let root = std::env::temp_dir().join(format!("file_manager_bad_tar_{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();

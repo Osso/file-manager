@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Write};
-#[cfg(test)]
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
@@ -160,17 +159,17 @@ fn open_zip_entry<'a, R: Read + io::Seek>(
 
 /// Detects the supported virtual archive format from a file's extension.
 pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
-    let lower = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .map(|s| s.to_ascii_lowercase())?;
-    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+    let name = path.file_name()?.as_bytes();
+    let ends_with = |suffix: &[u8]| {
+        name[name.len().saturating_sub(suffix.len())..].eq_ignore_ascii_case(suffix)
+    };
+    if ends_with(b".tar.gz") || ends_with(b".tgz") {
         Some(ArchiveFormat::TarGz)
-    } else if lower.ends_with(".zip") {
+    } else if ends_with(b".zip") {
         Some(ArchiveFormat::Zip)
-    } else if lower.ends_with(".7z") {
+    } else if ends_with(b".7z") {
         Some(ArchiveFormat::SevenZ)
-    } else if lower.ends_with(".tar") {
+    } else if ends_with(b".tar") {
         Some(ArchiveFormat::Tar)
     } else {
         None
