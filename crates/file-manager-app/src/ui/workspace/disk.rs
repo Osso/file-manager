@@ -432,43 +432,32 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Trashes, or deletes for good, the confirmed item off the UI thread; the result arrives
-    /// as `DiskTrashFinished`.
+    /// Trash moves return an undo entry. Permanent deletes report the removed pin paths.
     fn spawn_disk_delete(&self, confirm: DiskTrashConfirm) {
         let tx = self.bg_tx.clone();
-        let pinned_folders = self.settings.pinned_folders.clone();
-        let DiskTrashConfirm {
-            path,
-            name,
-            permanent,
-            ..
-        } = confirm;
+        let pins = confirm
+            .permanent
+            .then(|| self.settings.pinned_folders.clone());
         tokio_runtime().spawn(async move {
-            let path_for_op = path.clone();
-            // A Trash move is undoable, as from a pane. A permanent delete reports which
-            // pinned paths it actually removed, so a partly failed delete drops their pins.
+            let paths = [confirm.path.clone()];
             let (undo, deleted, result) = tokio::task::spawn_blocking(move || {
-                if permanent {
-                    let (deleted, result) =
-                        super::file_operations::delete_with_pins(&[path_for_op], &pinned_folders);
+                if let Some(pins) = pins {
+                    let (deleted, result) = super::file_operations::delete_with_pins(&paths, &pins);
                     (None, deleted, result)
                 } else {
-                    let (undo, result) = file_manager_ops::trash_with_undo(&[path_for_op]);
+                    let (undo, result) = file_manager_ops::trash_with_undo(&paths);
                     (undo, Vec::new(), result)
                 }
             })
             .await
             .unwrap_or_else(|e| {
-                (
-                    None,
-                    Vec::new(),
-                    Err(format!("Delete worker panicked: {e}")),
-                )
+                let error = format!("Delete worker panicked: {e}");
+                (None, Vec::new(), Err(error))
             });
             let _ = tx.unbounded_send(BgEvent::Disk(DiskEvent::TrashFinished {
-                path,
-                name,
-                permanent,
+                path: confirm.path,
+                name: confirm.name,
+                permanent: confirm.permanent,
                 undo,
                 deleted,
                 result,
