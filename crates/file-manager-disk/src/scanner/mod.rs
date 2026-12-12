@@ -174,6 +174,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    fn scan_folder(path: &Path, one_filesystem: bool) -> DiskTree {
+        let cancel = Arc::new(AtomicBool::new(false));
+        walk::scan_directory_parallel(
+            path,
+            one_filesystem,
+            &cancel,
+            Instant::now(),
+            &Arc::new(|_| {}),
+        )
+        .unwrap()
+    }
+
+    /// A folder opened through a link is scanned and shown by the link path, but the Trash
+    /// restores to the real path, so the scan must cover that too.
+    #[test]
+    fn a_folder_scan_opened_through_a_link_covers_the_real_paths_too() {
+        let base = std::env::temp_dir().join(format!("fm_disk_link_root_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let real = base.join("real");
+        std::fs::create_dir_all(real.join("sub")).unwrap();
+        std::fs::write(real.join("sub/kept.bin"), "x").unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let tree = scan_folder(&link, false);
+        assert_eq!(tree.full_path(tree.root), Some(link.clone()));
+        assert!(tree.covers_change(&link.join("sub/restored.bin")));
+        assert!(tree.covers_change(&real.join("sub/restored.bin")));
+        assert!(tree.covers_change(&real.join("sub/kept.bin")));
+        assert!(!tree.covers_change(&base.join("elsewhere.bin")));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// `/dev/shm` is its own filesystem (tmpfs) mounted inside `/dev` (devtmpfs).
     #[test]
     fn a_volume_scan_leaves_out_filesystems_mounted_below_it() {
@@ -184,22 +218,31 @@ mod tests {
             dev("/dev/shm"),
             "test needs /dev/shm as a separate mount"
         );
-        let names = |one_filesystem: bool| {
+        let scan = |one_filesystem: bool| {
             let cancel = Arc::new(AtomicBool::new(false));
-            let tree = walk::scan_directory_parallel(
+            walk::scan_directory_parallel(
                 Path::new("/dev"),
                 one_filesystem,
                 &cancel,
                 Instant::now(),
                 &Arc::new(|_| {}),
             )
-            .unwrap();
+            .unwrap()
+        };
+        let folder = scan(false);
+        let volume = scan(true);
+        let names = |tree: &DiskTree| {
             tree.children(tree.root)
                 .map(|id| tree.get(id).unwrap().name.to_string())
                 .collect::<Vec<_>>()
         };
-        assert!(names(false).iter().any(|n| n == "shm"));
-        assert!(!names(true).iter().any(|n| n == "shm"));
+        assert!(names(&folder).iter().any(|n| n == "shm"));
+        assert!(!names(&volume).iter().any(|n| n == "shm"));
+
+        // A change on the excluded filesystem cannot stale the volume scan, but the
+        // folder scan walked it, so the same change covers the folder scan.
+        assert!(!volume.covers_change(Path::new("/dev/shm/anything.bin")));
+        assert!(folder.covers_change(Path::new("/dev/shm/anything.bin")));
     }
 
     /// A root that lists but whose entries cannot be read (mode 0400) showed as a clean, empty

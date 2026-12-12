@@ -178,6 +178,55 @@ pub fn disk_modified(path: &Path) -> Option<i64> {
     }
 }
 
+/// One root a scan actually walked, for [`DiskTree::covers_change`]: the path as scanned and
+/// shown, the same folder resolved once when the scan ran (so a folder opened through a link
+/// also covers the real paths the Trash restores to), and the mount points of other
+/// filesystems the scan left out.
+#[derive(Debug, Clone)]
+pub(crate) struct ScanScope {
+    display_root: PathBuf,
+    real_root: Option<PathBuf>,
+    excluded_mounts: HashSet<PathBuf>,
+}
+
+impl ScanScope {
+    pub(crate) fn new(
+        display_root: PathBuf,
+        real_root: Option<PathBuf>,
+        excluded_mounts: HashSet<PathBuf>,
+    ) -> Self {
+        Self {
+            display_root,
+            real_root,
+            excluded_mounts,
+        }
+    }
+
+    /// Whether a change at `path` can change what a scan of this root showed: `path` is the
+    /// root or below it, or an ancestor of it (changing there changes the root's own entry).
+    /// A path at or below a mount point the scan left out is not covered.
+    fn covers(&self, path: &Path) -> bool {
+        if self
+            .excluded_mounts
+            .iter()
+            .any(|mount| path == mount || path.starts_with(mount))
+        {
+            return false;
+        }
+        path_covers(&self.display_root, path)
+            || self
+                .real_root
+                .as_deref()
+                .is_some_and(|root| path_covers(root, path))
+    }
+}
+
+/// Whether `path` is `root`, below it, or an ancestor of it.
+fn path_covers(root: &Path, path: &Path) -> bool {
+    !root.as_os_str().is_empty()
+        && (path == root || path.starts_with(root) || root.starts_with(path))
+}
+
 /// Arena-backed filesystem snapshot for Disk Space Analyzer.
 #[derive(Debug, Clone)]
 pub struct DiskTree {
@@ -193,6 +242,10 @@ pub struct DiskTree {
     pub total_dirs: u64,
     pub total_denied: u64,
     pub extensions: ExtInterner,
+    /// The roots this tree is a scan of: seeded from `root_path` by [`DiskTree::new_root`]
+    /// (empty for the virtual All Drives root, which gains each drive's scope when combined),
+    /// and replaced by the scanner with the resolved root and excluded mounts.
+    pub(crate) change_scopes: Vec<ScanScope>,
 }
 
 /// What [`DiskTree::sum_children`] adds up for one folder.
@@ -211,6 +264,11 @@ impl DiskTree {
         root_path: PathBuf,
         is_virtual_multi_root: bool,
     ) -> Self {
+        let change_scopes = if is_virtual_multi_root {
+            Vec::new()
+        } else {
+            vec![ScanScope::new(root_path.clone(), None, HashSet::new())]
+        };
         let root_node = FileNode {
             parent: None,
             first_child: None,
@@ -235,6 +293,7 @@ impl DiskTree {
             total_dirs: 0,
             total_denied: 0,
             extensions: ExtInterner::default(),
+            change_scopes,
         }
     }
 
@@ -374,6 +433,19 @@ impl DiskTree {
                 .find(|&child| self.disk_name(child) == part.as_os_str())?;
         }
         Some(id)
+    }
+
+    /// Whether a change at `path` (a Trash Undo/Redo restoring or re-trashing it) can make
+    /// this scan's totals stale. The changed item need not be in the tree: a restored item
+    /// is absent until the next scan. It matches when it is below a scanned root, the root
+    /// itself, or an ancestor of the root. A volume scan does not cover paths on other
+    /// filesystems mounted below it, which it left out; a folder scan covers every mount
+    /// below it, as it walked them. Matching is by path only, with no filesystem access.
+    pub fn covers_change(&self, path: &Path) -> bool {
+        if path.as_os_str().is_empty() {
+            return false;
+        }
+        self.change_scopes.iter().any(|scope| scope.covers(path))
     }
 
     /// Soft-removes `id`, or else each node under it, whose path is gone (`modified` gives the

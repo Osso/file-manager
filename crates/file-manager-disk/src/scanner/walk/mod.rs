@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::time::Instant;
 
 use super::{DiskScanEvent, DiskScanProgress, folder_display_name, scan_io_pool};
-use crate::tree::{DiskTree, NodeFlags, NodeId, modified_secs};
+use crate::tree::{DiskTree, NodeFlags, NodeId, ScanScope, modified_secs};
 
 mod mounts;
 mod unix;
@@ -148,6 +148,11 @@ where
     } else {
         Default::default()
     };
+    // Resolved once here, in the scan, so `covers_change` needs no filesystem access and a
+    // folder opened through a link still covers the real paths the Trash restores to.
+    let real_root = std::fs::canonicalize(root_path)
+        .map_err(|err| format!("Cannot resolve {}: {err}", root_path.display()))?;
+    let scope_mounts = other_mounts.clone();
     let (root_children, root_incomplete) = scan_io_pool().install(|| {
         let context = WalkContext {
             other_mounts,
@@ -175,6 +180,11 @@ where
     let mut tree = build_walk_tree(root_path, root_children, root_incomplete, &counters);
     // The root shows its own time too, as every other folder does.
     tree.raise_modified(tree.root, root_modified);
+    tree.change_scopes = vec![ScanScope::new(
+        root_path.to_path_buf(),
+        Some(real_root),
+        scope_mounts,
+    )];
     Ok(tree)
 }
 

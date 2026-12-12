@@ -136,6 +136,8 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
         return;
     };
     dst.reserve_nodes(src.nodes.len());
+    // The combined tree covers changes under each drive it was scanned from.
+    dst.change_scopes.extend(src.change_scopes.iter().cloned());
     let new_root = dst.add_node(
         dst_parent,
         root_name,
@@ -196,8 +198,42 @@ fn copy_node(
 mod tests {
     use super::*;
     use crate::tree::NodeFlags;
+    use crate::tree::ScanScope;
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt as _;
+
+    /// The combined tree took each drive's names but not its scan, so a change on a drive
+    /// mounted below another was matched against the wrong root.
+    #[test]
+    fn all_drives_covers_changes_on_each_scanned_drive() {
+        let mut root_drive = DiskTree::new_root("/", PathBuf::from("/"), false);
+        root_drive.add_node(root_drive.root, "etc", 0, 0, 0, NodeFlags::DIR);
+        let mut home_drive = DiskTree::new_root("/home", PathBuf::from("/home"), false);
+        home_drive.add_node(
+            home_drive.root,
+            "notes.txt",
+            3,
+            4_096,
+            0,
+            NodeFlags::empty(),
+        );
+        home_drive.change_scopes = vec![ScanScope::new(
+            PathBuf::from("/home"),
+            None,
+            std::collections::HashSet::from([PathBuf::from("/home/osso/My Mount")]),
+        )];
+
+        let mut combined = DiskTree::new_root("All Drives", PathBuf::new(), true);
+        let root = combined.root;
+        attach_subtree(&mut combined, root, "/", &root_drive);
+        attach_subtree(&mut combined, root, "/home", &home_drive);
+
+        assert!(combined.covers_change(Path::new("/etc/hosts")));
+        assert!(combined.covers_change(Path::new("/home/restored.txt")));
+        // The `/home` drive scan left its other filesystem out, but the `/` drive is a
+        // separate scope and covers it.
+        assert!(combined.covers_change(Path::new("/home/osso/My Mount/file.bin")));
+    }
 
     /// Each drive reported only its own counts, so the All Drives readout jumped between drives.
     #[test]

@@ -110,6 +110,30 @@ fn an_item_that_cannot_be_read_is_not_taken_as_gone() {
     assert!(present.is_some_and(|t| t > 0));
 }
 
+/// A restored item is not in the tree yet; matching is by scanned root path, not by node.
+#[test]
+fn covers_change_matches_below_the_root_the_root_and_its_ancestors_only() {
+    let mut tree = DiskTree::new_root("data", PathBuf::from("/data"), false);
+    let sub = tree.add_node(tree.root, "sub", 0, 0, 0, NodeFlags::DIR);
+    tree.add_node(sub, "a.bin", 7, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+
+    // In the tree, restored and absent, the root itself, and an ancestor of the root.
+    assert!(tree.covers_change(Path::new("/data/sub/a.bin")));
+    assert!(tree.covers_change(Path::new("/data/sub/restored.bin")));
+    assert!(tree.covers_change(Path::new("/data")));
+    assert!(tree.covers_change(Path::new("/")));
+    // A sibling sharing a name prefix, another tree, and no path at all are not covered.
+    assert!(!tree.covers_change(Path::new("/data-other/sub/a.bin")));
+    assert!(!tree.covers_change(Path::new("/other/sub/a.bin")));
+    assert!(!tree.covers_change(Path::new("")));
+
+    // The root filesystem covers every absolute path, as a scan of `/` walked them all.
+    let mut root_fs = DiskTree::new_root("/", PathBuf::from("/"), false);
+    root_fs.add_node(root_fs.root, "f", 1, 4_096, 0, NodeFlags::empty());
+    assert!(root_fs.covers_change(Path::new("/anywhere/f")));
+}
+
 #[test]
 fn a_deep_chain_has_its_full_path_and_soft_delete_reaches_the_root() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
