@@ -49,13 +49,14 @@ fn local_drag_preserves_order_duplicates_and_location_identity() {
         PathBuf::from("/dir/beta"),
     ];
     let payload = build_drag_payload(&selection, &local_entry("beta"), true).unwrap();
-    assert_eq!(*payload.paths, expected);
-    assert_eq!(&*payload.label, "3 items");
+    assert_eq!(payload.paths.resolve(), expected);
+    assert_eq!(&*payload.label(), "3 items");
     let duplicate = build_drag_payload(&selection, &local_entry("beta"), false).unwrap();
-    assert_eq!(*duplicate.paths, expected);
+    assert_eq!(&*duplicate.label(), "3 items");
+    assert_eq!(duplicate.paths.resolve(), expected);
     let singleton = build_drag_payload(&selection, &local_entry("gamma"), false).unwrap();
-    assert_eq!(*singleton.paths, vec![PathBuf::from("/dir/gamma")]);
-    assert_eq!(&*singleton.label, "gamma");
+    assert_eq!(singleton.paths.resolve(), [PathBuf::from("/dir/gamma")]);
+    assert_eq!(&*singleton.label(), "gamma");
 }
 
 #[test]
@@ -70,12 +71,14 @@ fn archive_drag_stays_in_its_archive_and_preserves_order() {
         archive_entry("a1.txt", &a, a1.clone()),
         archive_entry("b1.txt", &b, b1),
         archive_entry("a2.txt", &a, a2.clone()),
+        archive_entry("a1.txt", &a, a1.clone()),
     ];
     let selection = drag_selection(&selected);
     let payload = build_archive_drag_payload(&selection, &a2_entry, true).unwrap();
     assert_eq!(payload.archive_path, a);
-    assert_eq!(*payload.inner_paths, vec![a1, a2]);
-    assert_eq!(&*payload.label, "Extract 2 items");
+    drop(selection);
+    assert_eq!(payload.inner_paths(), [a1.clone(), a2, a1]);
+    assert_eq!(&*payload.label(), "Extract 3 items");
 }
 
 #[test]
@@ -91,12 +94,13 @@ fn archive_drag_matches_full_location_including_the_raw_key() {
     let selection = drag_selection(&selected);
     let duplicate_entry = archive_entry("note.txt", &archive, slash.clone());
     let duplicate = build_archive_drag_payload(&selection, &duplicate_entry, false).unwrap();
-    assert_eq!(*duplicate.inner_paths, vec![slash.clone(), other]);
+    assert_eq!(duplicate.inner_paths(), [slash.clone(), other]);
     let raw_entry = archive_entry("note.txt", &archive, backslash.clone());
     let raw = build_archive_drag_payload(&selection, &raw_entry, false).unwrap();
-    assert_eq!(*raw.inner_paths, vec![backslash]);
-    assert_eq!(raw.inner_paths[0].as_path(), slash.as_path());
-    assert_eq!(raw.inner_paths[0].file_key(), Some(&b"sub\\note.txt"[..]));
+    drop(selection);
+    assert_eq!(raw.inner_paths(), [backslash]);
+    assert_eq!(raw.inner_paths()[0].as_path(), slash.as_path());
+    assert_eq!(raw.inner_paths()[0].file_key(), Some(&b"sub\\note.txt"[..]));
     assert_eq!(raw.archive_path, archive);
-    assert_eq!(&*raw.label, "Extract note.txt");
+    assert_eq!(&*raw.label(), "Extract note.txt");
 }

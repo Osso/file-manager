@@ -288,7 +288,7 @@ impl Workspace {
         }
         self.extract_archive_entries_into(
             drag.archive_path.clone(),
-            drag.inner_paths.to_vec(),
+            drag.inner_paths().to_vec(),
             dest.to_owned(),
             cx,
         );

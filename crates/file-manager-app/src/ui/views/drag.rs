@@ -1,5 +1,6 @@
 //! File and archive drag payloads and drag badges.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -13,8 +14,8 @@ use crate::ui::workspace::{drop_kind, is_valid_trash_drop_target, trash_drop_sou
 /// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
 pub struct DraggedEntries {
-    pub paths: Rc<Vec<PathBuf>>,
-    pub label: SharedString,
+    paths: DragPaths<PathBuf>,
+    name: SharedString,
 }
 
 /// Drag payload for extracting entries directly out of a browsed archive (`Location::Archive`)
@@ -22,8 +23,14 @@ pub struct DraggedEntries {
 #[derive(Clone)]
 pub struct DraggedArchiveEntries {
     pub archive_path: PathBuf,
-    pub inner_paths: Rc<Vec<ArchivePath>>,
-    pub label: SharedString,
+    inner_paths: DragPaths<ArchivePath>,
+    name: SharedString,
+}
+
+impl DraggedArchiveEntries {
+    pub(crate) fn inner_paths(&self) -> &[ArchivePath] {
+        self.inner_paths.resolve()
+    }
 }
 
 struct DragBadgeView {
@@ -107,8 +114,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
     selected: bool,
     palette: Palette,
 ) -> E {
-    let badge = move |label: &SharedString, follows_ctrl, cursor_offset, cx: &mut App| {
-        let label = label.clone();
+    let badge = move |label: SharedString, follows_ctrl, cursor_offset, cx: &mut App| {
         cx.new(|_| DragBadgeView {
             label,
             palette,
@@ -119,7 +125,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
     let el = match build_drag_payload(selection, entry, selected) {
         Some(payload) => {
             el.on_drag(payload, move |drag, offset, _, cx| {
-                badge(&drag.label, true, offset, cx)
+                badge(drag.label(), true, offset, cx)
             })
             .external_drag_payload::<DraggedEntries>(|drag, _, _| build_external_drag_payload(drag))
         }
@@ -127,7 +133,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
     };
     match build_archive_drag_payload(selection, entry, selected) {
         Some(payload) => el.on_drag(payload, move |drag, offset, _, cx| {
-            badge(&drag.label, false, offset, cx)
+            badge(drag.label(), false, offset, cx)
         }),
         None => el,
     }
@@ -141,11 +147,16 @@ pub(crate) fn folder_drop_target<E: InteractiveElement>(
     highlight: impl Fn(StyleRefinement) -> StyleRefinement + Copy + 'static,
     cx: &Context<Workspace>,
 ) -> E {
+    let dest = Rc::new(dest);
     let hover_dest = dest.clone();
     let entries_dest = dest.clone();
     let archive_dest = dest.clone();
     el.drag_over::<DraggedEntries>(move |style, drag, window, _| {
-        if is_valid_internal_drop_target(&drag.paths, &hover_dest, window.modifiers().control) {
+        if is_valid_internal_drop_target(
+            drag.paths.resolve(),
+            &hover_dest,
+            window.modifiers().control,
+        ) {
             highlight(style)
         } else {
             style
@@ -156,7 +167,7 @@ pub(crate) fn folder_drop_target<E: InteractiveElement>(
     .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
         cx.stop_propagation();
         let kind = drop_kind(window.modifiers().control);
-        this.handle_dropped_paths(drag.paths.to_vec(), entries_dest.clone(), kind, cx);
+        this.handle_dropped_paths(drag.paths.resolve(), &entries_dest, kind, cx);
     }))
     .on_drop(
         cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
@@ -167,7 +178,7 @@ pub(crate) fn folder_drop_target<E: InteractiveElement>(
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
         // Files from other apps always copy: they have no original here to move from.
-        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), TransferKind::Copy, cx);
+        this.handle_dropped_paths(ext.paths(), &dest, TransferKind::Copy, cx);
     }))
 }
 
@@ -181,7 +192,7 @@ pub(crate) fn trash_drop_target<E: InteractiveElement>(
     cx: &Context<Workspace>,
 ) -> E {
     el.drag_over::<DraggedEntries>(move |style, drag, _, _| {
-        if is_valid_trash_drop_target(&drag.paths) {
+        if is_valid_trash_drop_target(drag.paths.resolve()) {
             highlight(style)
         } else {
             style
@@ -196,7 +207,7 @@ pub(crate) fn trash_drop_target<E: InteractiveElement>(
     })
     .on_drop(cx.listener(move |this, drag: &DraggedEntries, _, cx| {
         cx.stop_propagation();
-        this.trash_paths(trash_drop_sources(&drag.paths));
+        this.trash_paths(trash_drop_sources(drag.paths.resolve()));
     }))
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
@@ -205,10 +216,11 @@ pub(crate) fn trash_drop_target<E: InteractiveElement>(
 }
 
 fn build_external_drag_payload(drag: &DraggedEntries) -> Option<ExternalDragPayload> {
-    if drag.paths.is_empty() {
+    let paths = drag.paths.resolve();
+    if paths.is_empty() {
         return None;
     }
-    let entries = drag.paths.iter().map(|p| (p.clone(), p.is_dir()));
+    let entries = paths.iter().map(|p| (p.clone(), p.is_dir()));
     Some(ExternalDragPayload::Files(FileDragPaths::new(entries)))
 }
 
@@ -234,8 +246,13 @@ impl DragSelection {
                     archive_path,
                     inner_path,
                 } => {
-                    let members = selection.archives.entry(archive_path.clone()).or_default();
-                    Rc::make_mut(members).push(inner_path.clone());
+                    if let Some(members) = selection.archives.get_mut(archive_path) {
+                        Rc::make_mut(members).push(inner_path.clone());
+                    } else {
+                        selection
+                            .archives
+                            .insert(archive_path.clone(), Rc::new(vec![inner_path.clone()]));
+                    }
                 }
                 _ => {}
             }
@@ -244,15 +261,64 @@ impl DragSelection {
     }
 }
 
-/// An unselected row can still name the same file as a selected one.
-fn drag_paths<T: Clone + PartialEq>(
-    selection: Option<&Rc<Vec<T>>>,
-    path: &T,
-    selected: bool,
-) -> Rc<Vec<T>> {
-    match selection {
-        Some(paths) if selected || paths.contains(path) => Rc::clone(paths),
-        _ => Rc::new(vec![path.clone()]),
+/// An unselected row may name a selected file. Check only the row actually
+/// dragged, once for its badge, hover checks, external payload and drop.
+#[derive(Clone)]
+enum DragPaths<T> {
+    Selected(Rc<Vec<T>>),
+    Row {
+        path: T,
+        selection: Option<Rc<Vec<T>>>,
+        duplicate: OnceCell<bool>,
+    },
+}
+
+impl<T: Clone + PartialEq> DragPaths<T> {
+    fn new(selection: Option<&Rc<Vec<T>>>, path: &T, selected: bool) -> Self {
+        if selected && let Some(paths) = selection {
+            return Self::Selected(Rc::clone(paths));
+        }
+        Self::Row {
+            path: path.clone(),
+            selection: selection.cloned(),
+            duplicate: OnceCell::new(),
+        }
+    }
+
+    fn resolve(&self) -> &[T] {
+        match self {
+            Self::Selected(paths) => paths,
+            Self::Row {
+                path,
+                selection,
+                duplicate,
+            } => {
+                if let Some(paths) = selection
+                    && *duplicate.get_or_init(|| paths.contains(path))
+                {
+                    return paths;
+                }
+                std::slice::from_ref(path)
+            }
+        }
+    }
+}
+
+impl DraggedEntries {
+    fn label(&self) -> SharedString {
+        match self.paths.resolve().len() {
+            1 => self.name.clone(),
+            n => format!("{n} items").into(),
+        }
+    }
+}
+
+impl DraggedArchiveEntries {
+    fn label(&self) -> SharedString {
+        match self.inner_paths().len() {
+            1 => format!("Extract {}", self.name).into(),
+            n => format!("Extract {n} items").into(),
+        }
     }
 }
 
@@ -264,13 +330,10 @@ fn build_drag_payload(
     let Location::Local(path) = &entry.location else {
         return None;
     };
-    let paths = drag_paths(Some(&selection.local), path, selected);
-    let label: SharedString = if paths.len() == 1 {
-        entry.name.clone().into()
-    } else {
-        format!("{} items", paths.len()).into()
-    };
-    Some(DraggedEntries { paths, label })
+    Some(DraggedEntries {
+        paths: DragPaths::new(Some(&selection.local), path, selected),
+        name: entry.name.clone().into(),
+    })
 }
 
 fn build_archive_drag_payload(
@@ -285,16 +348,10 @@ fn build_archive_drag_payload(
     else {
         return None;
     };
-    let inner_paths = drag_paths(selection.archives.get(archive_path), inner_path, selected);
-    let label: SharedString = if inner_paths.len() == 1 {
-        format!("Extract {}", entry.name).into()
-    } else {
-        format!("Extract {} items", inner_paths.len()).into()
-    };
     Some(DraggedArchiveEntries {
         archive_path: archive_path.clone(),
-        inner_paths,
-        label,
+        inner_paths: DragPaths::new(selection.archives.get(archive_path), inner_path, selected),
+        name: entry.name.clone().into(),
     })
 }
 
