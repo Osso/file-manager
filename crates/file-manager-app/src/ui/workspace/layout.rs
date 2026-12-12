@@ -3,11 +3,13 @@
 use super::*;
 use gpui_kit::point;
 
-/// Keep the row's 12 px padding on either side and the existing tile spacing.
+/// The row has 12 px padding on each side. Tiles have 8 px padding and a 1 px
+/// border on each side. Only adjacent tiles need a gap, not the last tile.
 pub(super) fn grid_columns(pane_width: f32, item_size: u16) -> usize {
-    let inner = (pane_width - 24.0).max(160.0);
-    let cell = f32::from(item_size.clamp(80, 180)) + 26.0;
-    ((inner / cell).floor() as usize).clamp(2, 12)
+    let gap = 8.0;
+    let tile = f32::from(item_size.clamp(80, 180)) + 2.0 * (8.0 + 1.0);
+    let inner = pane_width - 2.0 * 12.0;
+    (((inner + gap) / (tile + gap)).floor() as usize).clamp(2, 12)
 }
 
 impl Workspace {

@@ -35,7 +35,8 @@ fn resizing_the_pane_keeps_down_and_marquee_on_the_same_grid_tile() {
     let mut pane = PaneModel::new(Location::local("/dir"), ViewMode::Grid, false);
     pane.set_entries((1..=14).map(|i| file(&format!("{i:02}.txt"), 1)).collect());
     pane.selection.select_only(0);
-    for (width, second_row) in [(1024.0, 7), (903.0, 6)] {
+    // Seven 134 px tiles, six 8 px gaps and two 12 px margins fit exactly at 1010.
+    for (width, second_row) in [(1015.0, 7), (1010.0, 7), (1009.0, 6), (894.0, 6)] {
         let cols = grid_columns(width, 116);
         let rect = MarqueeRect {
             left: 20.,
