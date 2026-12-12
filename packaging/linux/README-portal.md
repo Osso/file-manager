@@ -3,9 +3,13 @@
 file-manager has flags for open, folder and save dialogs:
 
 ```bash
-file-manager --file-picker [--multiple] [--directory] [--initial-name NAME] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_path]
-file-manager --save-picker [--initial-name report.pdf] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_path]
+file-manager --file-picker [--multiple] [--directory] [--initial-name NAME] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [--] [initial_path]
+file-manager --save-picker [--initial-name report.pdf] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [--] [initial_path]
 ```
+
+An option that takes a value uses the next argument even if it looks like a flag.
+For example, `--initial-name --standalone` sets the name to `--standalone`.
+Put `--` before a path that starts with a dash, as in `file-manager --file-picker -- --no-single-instance`.
 
 In an Open file dialog, an existing file as `initial_path` opens its parent folder and
 selects that file if it is listed. `--initial-name` sets the name to select and overrides
