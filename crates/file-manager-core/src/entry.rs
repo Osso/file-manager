@@ -6,6 +6,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::location::Location;
 
+/// Unix seconds, rounded down so half a second before 1970 is -1, not 0.
+pub fn unix_secs(time: std::io::Result<std::time::SystemTime>) -> Option<i64> {
+    match time.ok()?.duration_since(std::time::UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_secs()).ok(),
+        Err(before) => {
+            let before = before.duration();
+            let secs = before.as_secs() + u64::from(before.subsec_nanos() > 0);
+            i64::try_from(secs).ok().map(|secs| -secs)
+        }
+    }
+}
+
 bitflags! {
     /// Compact metadata flags for filesystem entries.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

@@ -242,6 +242,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
 - [x] Outside the watched folder, a 42 KiB pinned folder became a 123-byte file and then a link. Properties showed `123 B` and then `—`, not the cached 42 KiB.
+- [ ] Check dates before 1970 in Properties and Disk Analyzer, including a fractional second before the epoch and a modern control.
 - [x] Properties distinguished file, broken and folder links in three sidebar pins. Previously all three showed `Folder (symbolic link)`.
 - [x] Properties showed `Permission denied (os error 13)` below a mode `000` parent and `Folder` after access returned. A missing pin still showed `Does not exist`. The path displayed CR/LF as `␍␊`.
 - [x] Open With and Delete Permanently show `one␍␊two.txt` without a forced break. Escape preserved both files and the copied URI kept `%0D%0A`. The SaveFile portal replacement prompt showed the same markers in the parent path.

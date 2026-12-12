@@ -109,12 +109,17 @@ pub struct VisibleRow {
 mod extensions;
 pub use extensions::{ExtInterner, ExtensionStat, extension_label};
 
-/// Modification time in Unix seconds; 0 when it cannot be read or is before 1970.
+/// Modification time in Unix seconds; 0 when unavailable.
 pub fn modified_secs(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs() as i64)
+    file_manager_core::entry::unix_secs(meta.modified()).unwrap_or(0)
+}
+
+/// Unknown dates must not displace a known date before 1970.
+fn newest_known(a: i64, b: i64) -> i64 {
+    match (a, b) {
+        (0, time) | (time, 0) => time,
+        _ => a.max(b),
+    }
 }
 
 /// The modification time of `path` for [`DiskTree::remove_missing`]: `None` only when it is
@@ -440,7 +445,7 @@ impl DiskTree {
         let mut cursor = Some(id);
         while let Some(node_id) = cursor {
             let node = &mut self.nodes[node_id as usize];
-            node.modified_ts = node.modified_ts.max(time);
+            node.modified_ts = newest_known(node.modified_ts, time);
             cursor = node.parent;
         }
     }
@@ -537,7 +542,7 @@ impl DiskTree {
             }
             sums.logical_size = sums.logical_size.saturating_add(c.logical_size);
             sums.allocated_size = sums.allocated_size.saturating_add(c.allocated_size);
-            sums.modified_ts = sums.modified_ts.max(c.modified_ts);
+            sums.modified_ts = newest_known(sums.modified_ts, c.modified_ts);
             if c.is_dir() {
                 sums.dir_count = sums.dir_count.saturating_add(1).saturating_add(c.dir_count);
                 sums.file_count = sums.file_count.saturating_add(c.file_count);

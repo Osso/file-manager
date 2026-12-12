@@ -179,13 +179,17 @@ fn properties_distinguish_inaccessible_and_missing_folders() {
 }
 
 fn timestamp_text(value: std::io::Result<std::time::SystemTime>) -> SharedString {
-    match value {
-        Ok(time) => match time.duration_since(std::time::UNIX_EPOCH) {
-            Ok(elapsed) => {
-                crate::theme::format_timestamp(elapsed.as_secs().min(i64::MAX as u64) as i64).into()
-            }
-            Err(_) => "—".into(),
-        },
-        Err(_) => "—".into(),
-    }
+    let seconds = file_manager_core::entry::unix_secs(value).unwrap_or(0);
+    crate::theme::format_timestamp(seconds).into()
+}
+
+#[test]
+fn properties_show_the_last_minute_before_the_epoch() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let before = UNIX_EPOCH - Duration::from_millis(500);
+    assert_eq!(
+        timestamp_text(Ok(before)).as_ref(),
+        crate::theme::format_timestamp(-1)
+    );
+    assert_eq!(timestamp_text(Ok(UNIX_EPOCH)).as_ref(), "—");
 }

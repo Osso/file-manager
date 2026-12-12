@@ -58,6 +58,20 @@ fn an_item_is_found_by_its_path_in_a_folder_scan_and_an_all_drives_scan() {
     assert_eq!(drives.full_path(root_drive).unwrap(), Path::new("/"));
 }
 
+#[test]
+fn missing_dates_do_not_hide_pre_epoch_folder_dates() {
+    let mut tree = DiskTree::new_root("data", PathBuf::from("/data"), false);
+    let dir = tree.add_node(tree.root, "old", 0, 0, -500, NodeFlags::DIR);
+    tree.add_node(dir, "known", 1, 0, -300, NodeFlags::empty());
+    tree.add_node(dir, "unknown", 1, 0, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+    assert_eq!(tree.get(tree.root).unwrap().modified_ts, -300);
+    tree.raise_modified(dir, 0);
+    assert_eq!(tree.get(dir).unwrap().modified_ts, -300);
+    tree.raise_modified(dir, -100);
+    assert_eq!(tree.get(tree.root).unwrap().modified_ts, -100);
+}
+
 /// A permanent delete that stopped at an unreadable folder left every row of the folder,
 /// deleted files too, at full size; and a folder kept the time of a file deleted from it.
 #[test]

@@ -1,7 +1,7 @@
+use file_manager_core::entry::unix_secs;
 use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use file_manager_core::{EntryFlags, FileEntry, Location, PreviewStamp, classify_extension};
 
@@ -103,18 +103,6 @@ pub(crate) fn hidden_flag(name: &str) -> EntryFlags {
     }
 }
 
-/// Seconds since 1970 of `time`, negative before it (rounded down: 0.5 s before is -1).
-fn unix_secs(time: std::io::Result<SystemTime>) -> Option<i64> {
-    match time.ok()?.duration_since(UNIX_EPOCH) {
-        Ok(after) => i64::try_from(after.as_secs()).ok(),
-        Err(before) => {
-            let before = before.duration();
-            let secs = before.as_secs() + u64::from(before.subsec_nanos() > 0);
-            i64::try_from(secs).ok().map(|secs| -secs)
-        }
-    }
-}
-
 fn extract_extension(name: &str) -> String {
     extension_of(name).to_ascii_lowercase()
 }
@@ -132,6 +120,7 @@ pub(crate) fn extension_of(name: &str) -> &str {
 mod tests {
     use super::*;
     use file_manager_core::{FileKind, SortSpec, sort_entries};
+    use std::time::UNIX_EPOCH;
 
     /// A link to a folder sorts with the folders and is a "Folder Link"; a link to a file and a
     /// dangling link stay files.
