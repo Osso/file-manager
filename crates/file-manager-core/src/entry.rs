@@ -374,13 +374,17 @@ fn name_sort_key(name: &str) -> std::borrow::Cow<'_, str> {
     if name.is_ascii() {
         std::borrow::Cow::Borrowed(name)
     } else {
-        std::borrow::Cow::Owned(folded_chars(name).collect())
+        std::borrow::Cow::Owned(match_key(name))
     }
 }
 
 /// Name order: natural (`file2` < `file10`), case- and accent-insensitive; names equal after
 /// folding (`Été`, `ete`) are ordered by their exact text, so the order is stable.
 pub fn cmp_names(a: &str, b: &str) -> Ordering {
+    // Filtered results can contain the same name in many different folders.
+    if a == b {
+        return Ordering::Equal;
+    }
     natural_cmp_ignore_ascii_case(&name_sort_key(a), &name_sort_key(b))
         .then_with(|| natural_cmp_ignore_ascii_case(a, b))
         .then_with(|| a.cmp(b))
@@ -668,6 +672,22 @@ mod tests {
                 "newest_file.zip"
             ]
         );
+    }
+
+    #[test]
+    fn descending_name_sort_keeps_exact_duplicates_in_input_order() {
+        let mut items = ["Été", "file2", "ete", "Été", "file02", "ETE"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| dummy_entry(name, false, Some(i as u64), 0))
+            .collect::<Vec<_>>();
+        let spec = SortSpec {
+            descending: true,
+            ..SortSpec::default()
+        };
+        sort_entries(&mut items, spec);
+        let order: Vec<_> = items.iter().map(|item| item.size.unwrap()).collect();
+        assert_eq!(order, [4, 1, 0, 3, 2, 5]);
     }
 
     #[test]
