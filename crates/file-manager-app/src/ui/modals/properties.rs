@@ -58,9 +58,10 @@ fn property_row(label: &'static str, value: SharedString, p: Palette) -> impl In
 
 /// The (label, value) lines for `path`: existence, kind, size, times, permissions.
 fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, SharedString)> {
-    let path_text: SharedString = path.display().to_string().into();
-    let Ok(meta) = path.symlink_metadata() else {
-        return vec![("Path", path_text), ("Type", "Does not exist".into())];
+    let path_text = crate::ui::single_line_name(path.display().to_string().into());
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(err) => return vec![("Path", path_text), metadata_error_row(err)],
     };
     let kind = if meta.file_type().is_symlink() {
         "Folder (symbolic link)"
@@ -88,6 +89,36 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
             format!("{:04o}", meta.mode() & 0o7777).into(),
         ),
     ]
+}
+
+fn metadata_error_row(err: std::io::Error) -> (&'static str, SharedString) {
+    match err.kind() {
+        std::io::ErrorKind::NotFound => ("Type", "Does not exist".into()),
+        _ => ("Error", err.to_string().into()),
+    }
+}
+
+#[test]
+fn properties_distinguish_inaccessible_and_missing_folders() {
+    use std::os::unix::fs::PermissionsExt;
+    let parent = std::env::temp_dir().join(format!("fm-props-{}", std::process::id()));
+    let child = parent.join("existing");
+    std::fs::create_dir_all(&child).unwrap();
+    let missing = parent.join("missing").symlink_metadata().unwrap_err();
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let denied = child.symlink_metadata();
+    std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_dir_all(parent).unwrap();
+    assert_eq!(
+        metadata_error_row(missing),
+        ("Type", "Does not exist".into())
+    );
+    // Privileged users can still inspect the child.
+    if let Err(err) = denied {
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        let message = err.to_string();
+        assert_eq!(metadata_error_row(err), ("Error", message.into()));
+    }
 }
 
 fn timestamp_text(value: std::io::Result<std::time::SystemTime>) -> SharedString {
