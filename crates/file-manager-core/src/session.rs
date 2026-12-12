@@ -289,8 +289,9 @@ impl AppSession {
     }
 
     /// The session as JSON. JSON holds only UTF-8, so a tab whose path is not valid UTF-8 is
-    /// saved at its deepest UTF-8 ancestor folder (a search there restores to Home, as every
-    /// search does).
+    /// saved at its deepest UTF-8 ancestor folder — for an archive tab, the deepest UTF-8
+    /// ancestor of the inner folder, or the archive root when none is valid (a search there
+    /// restores to Home, as every search does).
     fn to_json(&self) -> Result<String, String> {
         let mut session = self.clone();
         for tab in session.windows.iter_mut().flat_map(|w| &mut w.tabs) {
@@ -323,6 +324,25 @@ impl AppSession {
 }
 
 fn utf8_location(loc: Location) -> Location {
+    if let Location::Archive {
+        archive_path,
+        inner_path,
+    } = &loc
+        && archive_path.to_str().is_some()
+    {
+        if inner_path.to_str().is_some() {
+            return loc;
+        }
+        // The deepest UTF-8 archive folder ancestor, or the archive root when none is valid.
+        let folder = inner_path
+            .ancestors()
+            .skip(1)
+            .find(|a| a.to_str().is_some());
+        return match folder {
+            Some(folder) => Location::archive(archive_path.clone(), folder),
+            None => Location::archive(archive_path.clone(), Path::new("")),
+        };
+    }
     let path = match &loc {
         Location::Local(path)
         | Location::Archive {
@@ -432,6 +452,49 @@ mod tests {
         assert_eq!(
             locations,
             [Location::local("/tmp/ok"), Location::local("/tmp/ok")]
+        );
+    }
+
+    #[test]
+    fn a_tab_in_a_non_utf8_archive_folder_is_saved_at_its_utf8_ancestor() {
+        use std::os::unix::ffi::OsStrExt;
+        let inner = |raw: &[u8]| Path::new(std::ffi::OsStr::from_bytes(raw));
+        let tab = |location| SavedPaneState {
+            location,
+            view_mode: ViewMode::Details,
+            sort: SortSpec::default(),
+            show_hidden: false,
+            group_by: GroupBy::None,
+        };
+        let archive_file = "/tmp/pack.tar";
+        let session = AppSession {
+            windows: vec![SavedWindow {
+                tabs: vec![
+                    tab(Location::archive(archive_file, inner(b"ok/bad\xff/sub"))),
+                    tab(Location::archive(archive_file, inner(b"bad\xff/sub"))),
+                    tab(Location::archive(archive_file, inner(b"bad\xff"))),
+                    tab(Location::archive(archive_file, inner(b"note-\x80.txt"))),
+                    tab(Location::archive(archive_file, "docs/img")),
+                ],
+                ..SavedWindow::default()
+            }],
+            ..AppSession::default()
+        };
+        let restored: AppSession = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+        let locations: Vec<Location> = restored.windows[0]
+            .tabs
+            .iter()
+            .map(|t| t.location.clone())
+            .collect();
+        assert_eq!(
+            locations,
+            [
+                Location::archive(archive_file, "ok"),
+                Location::archive(archive_file, ""),
+                Location::archive(archive_file, ""),
+                Location::archive(archive_file, ""),
+                Location::archive(archive_file, "docs/img"),
+            ]
         );
     }
 

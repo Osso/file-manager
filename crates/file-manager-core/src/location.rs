@@ -20,8 +20,8 @@ pub enum Location {
     /// Virtual path inside an archive file (`.zip`, `.7z`, `.tar`).
     Archive {
         archive_path: PathBuf,
-        /// Forward-slash normalized inner path without leading slash.
-        inner_path: String,
+        /// Normalized inner path without leading slash.
+        inner_path: PathBuf,
     },
     /// Virtual search results view.
     Search { query: String, scope: SearchScope },
@@ -52,10 +52,10 @@ impl Location {
     }
 
     /// Constructs a normalized archive location.
-    pub fn archive(archive_path: impl Into<PathBuf>, inner_path: impl AsRef<str>) -> Self {
+    pub fn archive(archive_path: impl Into<PathBuf>, inner_path: impl AsRef<Path>) -> Self {
         Self::Archive {
             archive_path: normalize_local_path(&archive_path.into()),
-            inner_path: normalize_archive_inner(inner_path.as_ref()),
+            inner_path: normalize_archive_inner(inner_path),
         }
     }
 
@@ -78,7 +78,7 @@ impl Location {
                 if inner_path.is_empty() {
                     archive_path.to_string_lossy().into_owned()
                 } else {
-                    format!("{}/{}", archive_path.display(), inner_path)
+                    format!("{}/{}", archive_path.display(), inner_path.display())
                 }
             }
             Self::Search { query, scope } => match scope {
@@ -106,10 +106,13 @@ impl Location {
                 archive_path,
                 inner_path,
             } => {
-                if let Some(last) = inner_path.rsplit('/').next()
+                if let Some(last) = inner_path
+                    .iter()
+                    .last()
+                    .map(|part| part.to_string_lossy().into_owned())
                     && !last.is_empty()
                 {
-                    return last.to_string();
+                    return last;
                 }
                 archive_path
                     .file_name()
@@ -154,10 +157,11 @@ impl Location {
             } => {
                 if inner_path.is_empty() {
                     archive_path.parent().map(Self::local)
-                } else if let Some((head, _)) = inner_path.rsplit_once('/') {
-                    Some(Self::archive(archive_path.clone(), head))
                 } else {
-                    Some(Self::archive(archive_path.clone(), ""))
+                    Some(Self::archive(
+                        archive_path.clone(),
+                        inner_path.parent().unwrap_or(Path::new("")),
+                    ))
                 }
             }
             Self::Search { scope, .. } => match scope {
@@ -188,14 +192,11 @@ impl Location {
                 if let Some(last) = out.last_mut() {
                     last.target = Self::archive(archive_path.clone(), "");
                 }
-                let mut acc = String::new();
-                for part in inner_path.split('/').filter(|s| !s.is_empty()) {
-                    if !acc.is_empty() {
-                        acc.push('/');
-                    }
-                    acc.push_str(part);
+                let mut acc = PathBuf::new();
+                for part in inner_path.iter() {
+                    acc.push(part);
                     out.push(BreadcrumbSegment {
-                        label: part.to_string(),
+                        label: part.to_string_lossy().into_owned(),
                         target: Self::archive(archive_path.clone(), &acc),
                     });
                 }
@@ -270,14 +271,19 @@ pub fn normalize_local_path(path: &Path) -> PathBuf {
     }
 }
 
-/// Normalizes an archive inner path to use `/` separators with no leading/trailing slash.
-pub fn normalize_archive_inner(inner: &str) -> String {
-    inner
-        .replace('\\', "/")
-        .split('/')
-        .filter(|s| !s.is_empty() && *s != ".")
-        .collect::<Vec<_>>()
-        .join("/")
+/// Normalizes an archive inner path: splits on `/` and `\`, skips empty and `.` parts, and
+/// preserves `..` and every other byte, including names that are not valid UTF-8.
+pub fn normalize_archive_inner(inner: impl AsRef<Path>) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = inner.as_ref().as_os_str().as_bytes();
+    let mut out = PathBuf::new();
+    for part in raw.split(|&b| b == b'/' || b == b'\\') {
+        if part.is_empty() || part == b"." {
+            continue;
+        }
+        out.push(std::ffi::OsStr::from_bytes(part));
+    }
+    out
 }
 
 /// Breadcrumbs of a local directory: "Home" plus the folders below it when `path` is inside
@@ -436,6 +442,43 @@ mod tests {
         );
         let root_arch = Location::archive(archive_file, "");
         assert_eq!(root_arch.parent(), Some(Location::local(parent_dir)));
+    }
+
+    #[test]
+    fn archive_inner_paths_keep_non_utf8_bytes_distinct() {
+        use std::os::unix::ffi::OsStrExt;
+        let inner = |raw: &[u8]| Path::new(std::ffi::OsStr::from_bytes(raw));
+        let normalized = normalize_archive_inner(inner(b"\\a\\b\xff//./../c\\"));
+        assert_eq!(normalized.as_os_str().as_bytes(), b"a/b\xff/../c");
+
+        let archive_file = "/tmp/pack.tar";
+        let names: [&[u8]; 3] = [b"note-\x80.txt", b"note-\x81.txt", b"note-\xef\xbf\xbd.txt"];
+        let locations: Vec<Location> = names
+            .iter()
+            .map(|name| Location::archive(archive_file, inner(name)))
+            .collect();
+        assert_ne!(locations[0], locations[1]);
+        assert_ne!(locations[0], locations[2]);
+        assert_ne!(locations[1], locations[2]);
+
+        // Parent and breadcrumb targets stay byte-exact; labels and the tab title are lossy.
+        let child = Location::archive(archive_file, inner(b"dir-\x81/note-\x80.txt"));
+        assert_eq!(
+            child.parent(),
+            Some(Location::archive(archive_file, inner(b"dir-\x81")))
+        );
+        assert_eq!(child.tab_title(), "note-�.txt");
+        let crumbs = child.breadcrumbs_with_home(Some(Path::new("/tmp")));
+        assert_eq!(
+            crumbs.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            ["Home", "pack.tar", "dir-�", "note-�.txt"]
+        );
+        assert_eq!(
+            crumbs[2].target,
+            Location::archive(archive_file, inner(b"dir-\x81"))
+        );
+        assert_eq!(crumbs[3].target, child);
+        assert_eq!(child.display_path(), "/tmp/pack.tar/dir-�/note-�.txt");
     }
 
     #[test]
