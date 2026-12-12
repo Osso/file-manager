@@ -21,7 +21,7 @@ pub fn render_details_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
             p,
             cx,
         ))
-        .child(render_details_body(ws, model, &tab.ui, cx))
+        .child(render_details_body(ws, model, &tab.ui, p, cx))
         .into_any_element()
 }
 
@@ -42,9 +42,9 @@ fn render_details_body(
     ws: &Workspace,
     model: &PaneModel,
     pane_ui: &PaneUiState,
+    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
-    let p = ws.palette();
     let row_count = model.details_rows.len();
     if row_count == 0 {
         let filtered = !model.quick_filter.trim().is_empty();
@@ -66,6 +66,7 @@ fn render_details_body(
             model,
             ws.measured_pane_width(),
             pane_ui,
+            p,
             cx,
         ))
         .when_some(ws.active_marquee_rect(), |el, (l, t, w, h)| {
@@ -79,6 +80,7 @@ fn render_details_list(
     model: &PaneModel,
     pane_w: f32,
     pane_ui: &PaneUiState,
+    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let row_count = model.details_rows.len();
@@ -94,7 +96,7 @@ fn render_details_list(
             if this.measured_pane_width() != pane_w {
                 window.request_animation_frame();
             }
-            render_details_rows(this, range, &drag_selection, cx)
+            render_details_rows(this, range, &drag_selection, p, cx)
         }),
     )
     .track_scroll(&pane_ui.scroll_handle)
@@ -225,9 +227,9 @@ fn render_details_rows(
     ws: &mut Workspace,
     range: Range<usize>,
     drag_selection: &drag::DragSelection,
+    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
-    let p = ws.palette();
     let unit = ws.settings.size_unit;
     let style = DetailsRowStyle {
         p,
@@ -241,9 +243,13 @@ fn render_details_rows(
         .filter_map(|display_idx| {
             let model = &ws.active_tab()?.model.pane;
             match *model.details_rows.get(display_idx)? {
-                DetailsDisplayRow::GroupHeader { label, count } => {
-                    Some(render_group_header(ws, label, count, style.details_row_h))
-                }
+                DetailsDisplayRow::GroupHeader { label, count } => Some(render_group_header(
+                    ws,
+                    label,
+                    count,
+                    style.details_row_h,
+                    p,
+                )),
                 DetailsDisplayRow::Entry(vis_idx) => {
                     let item = DetailsEntryRow {
                         vis_idx,

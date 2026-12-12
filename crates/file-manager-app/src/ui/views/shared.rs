@@ -141,8 +141,8 @@ pub(in crate::ui) fn render_group_header(
     label: &str,
     count: usize,
     row_h: f32,
+    p: Palette,
 ) -> gpui_kit::AnyElement {
-    let p = ws.palette();
     let header_text: SharedString = format!("{} ({count})", label.to_uppercase()).into();
     h_flex()
         .w_full()
