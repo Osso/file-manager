@@ -552,11 +552,6 @@ impl UndoHistory {
         self.undo_stack.last()
     }
 
-    /// The action the next `redo` would run, without removing it.
-    pub fn peek_redo(&self) -> Option<&UndoAction> {
-        self.redo_stack.last()
-    }
-
     pub fn undo(&mut self) -> Result<String, String> {
         let Some(action) = self.undo_stack.pop() else {
             return Err("Nothing to undo.".to_string());
@@ -571,6 +566,14 @@ impl UndoHistory {
             // A failed entry is dropped, so the next Ctrl+Z reaches the action before it.
             Err(err) => Err(format!("{err}\nRemoved from the undo list: {label}.")),
         }
+    }
+
+    /// The new undo entry describes what actually changed, even if only some
+    /// of the requested items went to the Trash. Never return an earlier entry.
+    pub fn redo_with_action(&mut self) -> (Option<&UndoAction>, Result<String, String>) {
+        let next = self.undo_stack.len();
+        let result = self.redo();
+        (self.undo_stack.get(next), result)
     }
 
     pub fn redo(&mut self) -> Result<String, String> {

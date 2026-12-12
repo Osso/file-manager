@@ -71,7 +71,7 @@ impl Workspace {
     }
 
     /// `result`'s message as a toast of `ok_kind`, or its error as an error toast.
-    fn show_result_toast(
+    pub(super) fn show_result_toast(
         &mut self,
         result: Result<String, String>,
         ok_kind: ToastKind,

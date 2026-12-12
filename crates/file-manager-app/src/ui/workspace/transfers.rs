@@ -351,18 +351,18 @@ impl Workspace {
         {
             self.follow_pins_after_undo(action, cx);
         }
-        self.show_history_step(result, cx);
+        // Restore can return some items before reporting the missing ones.
+        let restore = matches!(action, Some(UndoAction::Trash { .. }));
+        self.show_history_step(result, restore, cx);
     }
 
     pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
-        let action = self.undo_history.peek_redo().cloned();
-        let result = self.undo_history.redo();
-        if result.is_ok()
-            && let Some(action) = &action
-        {
+        let (action, result) = self.undo_history.redo_with_action();
+        let action = action.cloned();
+        if let Some(action) = &action {
             self.follow_pins_after_redo(action, cx);
         }
-        self.show_history_step(result, cx);
+        self.show_history_step(result, action.is_some(), cx);
     }
 
     /// After a successful undo: pins follow the moves back. A pin removed when its folder was
@@ -387,7 +387,7 @@ impl Workspace {
         }
     }
 
-    /// After a successful redo: pins follow the move again, or go with a trashed folder.
+    /// Follow the moves or deletions the redo completed, including a partial Delete.
     fn follow_pins_after_redo(&mut self, action: &UndoAction, cx: &mut Context<Self>) {
         match action {
             UndoAction::Trash { items } => {
@@ -403,16 +403,17 @@ impl Workspace {
         }
     }
 
-    fn show_history_step(&mut self, result: Result<String, String>, cx: &mut Context<Self>) {
-        match result {
-            Ok(msg) => {
-                // The folders it touched are not known here: every size is counted again.
-                self.folder_size_cache.clear();
-                self.refresh_all_panes(cx);
-                self.show_toast(msg, ToastKind::Info, cx);
-            }
-            Err(err) => self.show_toast(err, ToastKind::Error, cx),
+    fn show_history_step(
+        &mut self,
+        result: Result<String, String>,
+        may_have_changed_on_error: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if result.is_ok() || may_have_changed_on_error {
+            self.folder_size_cache.clear();
+            self.refresh_all_panes(cx);
         }
+        self.show_result_toast(result, ToastKind::Info, cx);
     }
 }
 
