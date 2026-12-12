@@ -505,6 +505,7 @@ pub struct Workspace {
     /// Set while Empty Trash runs.
     pub trash_emptying: Option<EmptyTrashProgress>,
     pub tabs: Vec<TabUiState>,
+    pub tab_scroll: ScrollHandle,
     pub active_tab_index: usize,
     pub context_menu: Option<ContextMenuState>,
     pub active_modal: Option<ActiveModal>,

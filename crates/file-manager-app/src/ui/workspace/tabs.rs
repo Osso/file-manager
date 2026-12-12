@@ -74,7 +74,7 @@ impl Workspace {
         let tab_id = model.id;
         let ui = self.create_pane_ui(tab_id, &location, window, cx);
         self.tabs.push(TabUiState { model, ui });
-        self.active_tab_index = self.tabs.len() - 1;
+        self.activate_tab(self.tabs.len() - 1);
         self.focus_after_tab_change(window, cx);
         self.reload_pane_by_id(tab_id, cx);
         self.rebind_watcher(tab_id, cx);
@@ -98,7 +98,7 @@ impl Workspace {
         }
 
         if !self.tabs.is_empty() {
-            self.active_tab_index = session.active_tab_index.min(self.tabs.len() - 1);
+            self.activate_tab(session.active_tab_index.min(self.tabs.len() - 1));
             // Load ONLY the active tab immediately; defer inactive restored tabs until clicked
             // so restoring 10 tabs is just as fast as opening 1.
             for (idx, tab) in self.tabs.iter().enumerate() {
@@ -126,9 +126,15 @@ impl Workspace {
         }
     }
 
+    /// Reveal the tab once, not on every render: the user can still scroll away from it.
+    fn activate_tab(&mut self, index: usize) {
+        self.active_tab_index = index;
+        self.tab_scroll.scroll_to_item(index);
+    }
+
     pub fn select_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index < self.tabs.len() {
-            self.active_tab_index = index;
+            self.activate_tab(index);
             self.context_menu = None;
             self.focus_after_tab_change(window, cx);
             self.ensure_active_tab_loaded(window, cx);
@@ -149,8 +155,8 @@ impl Workspace {
             self.deferred_panes.remove(&removed_id);
             self.cancel_pane_jobs(removed_id);
             self.stop_disk_scan_without_analyzer_tab(cx);
-            self.active_tab_index =
-                active_index_after_close(self.active_tab_index, index, self.tabs.len());
+            let active = active_index_after_close(self.active_tab_index, index, self.tabs.len());
+            self.activate_tab(active);
             self.context_menu = None;
             self.focus_after_tab_change(window, cx);
             self.ensure_active_tab_loaded(window, cx);

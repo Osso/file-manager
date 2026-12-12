@@ -82,7 +82,7 @@ Other workspace shortcuts:
 | :--- | :--- |
 | `Alt+Left` / `Alt+Right` / `Alt+Up` | Go back / forward / to the parent directory |
 | `Ctrl+T` / `Ctrl+W` | Open / close a tab (closing the last tab closes the window). In a [picker with two or more file-type filters](docs/specs/file-picker-filters.md), `Ctrl+T` selects the next filter instead. |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Select the next / previous tab. The tab strip scrolls only as far as needed to show it. |
 | `Ctrl+1` … `Ctrl+9` | Select tab 1–9 |
 | `Ctrl+L` / `Alt+D` | Edit the path in the address bar. Press the shortcut again to restore the current path and clear suggestions. Press `Enter` to open a folder, including one inside a supported archive (for example, `/demo.zip/inner`). If the displayed text is unchanged, `Enter` keeps the original path without navigating. If access to a typed path fails (for example, permission is denied), the app reports the filesystem error instead of `Path not found`. When the field closes, focus returns to the workspace. |
 | `Tab` (address bar) | Complete the directory name like a shell; list the matches when several remain |

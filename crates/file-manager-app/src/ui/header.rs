@@ -14,7 +14,7 @@ use crate::ui::pane::{chrome_icon, icon_button};
 use crate::ui::views::place_drop_target;
 use crate::ui::workspace::{TabUiState, Workspace};
 
-/// Renders the integrated frameless title bar: sidebar toggle, optional scrollable tabs,
+/// Renders the integrated frameless title bar: sidebar toggle, scrollable tabs,
 /// a `WindowControlArea::Drag` spacer and the settings button. No minimize/maximize/close
 /// buttons: the window manager (niri) handles those.
 pub fn render_header(
@@ -80,6 +80,7 @@ fn render_tab_strip(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoEle
         .items_center()
         .gap(ws.ui_px(4.))
         .overflow_x_scroll()
+        .track_scroll(&ws.tab_scroll)
         .children(
             ws.tabs
                 .iter()
