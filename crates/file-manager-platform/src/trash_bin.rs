@@ -121,12 +121,21 @@ pub fn restore_trash_items(ids: &[OsString]) -> Result<usize, String> {
 /// Restores `items` one at a time, newest first, so one item that cannot go back (its original
 /// path is taken, e.g. by an older copy of the same file restored just before) does not stop
 /// the others. Returns how many were restored, or an error naming every item left in the Trash.
-fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
+fn restore_each(items: Vec<trash::TrashItem>) -> Result<usize, String> {
+    restore_each_reported(items, |_| {})
+}
+
+/// Like `restore_each`, calling `on_restored` with an item's original path once its Trash
+/// payload has been renamed back, before its info file is removed.
+fn restore_each_reported(
+    mut items: Vec<trash::TrashItem>,
+    mut on_restored: impl FnMut(&Path),
+) -> Result<usize, String> {
     items.sort_by_key(|item| std::cmp::Reverse(item.time_deleted));
     let total = items.len();
     let mut failures = Vec::new();
     for item in items {
-        if let Err(err) = restore_item(&item) {
+        if let Err(err) = restore_item(&item, &mut on_restored) {
             failures.push(format!(
                 "\"{}\" to \"{}\" ({err})",
                 item.name.to_string_lossy(),
@@ -156,10 +165,10 @@ fn trash_data_path(info: &Path) -> Result<PathBuf, String> {
         .join(info.file_stem().unwrap_or_default()))
 }
 
-/// Moves one Trash item back to its original path, then removes its info file. An empty
-/// placeholder claims the path first, so whatever is already there is never replaced; a
-/// failed move removes it again.
-fn restore_item(item: &trash::TrashItem) -> Result<(), String> {
+/// Moves one Trash item back to its original path, then removes its info file, calling
+/// `on_restored` with the original path between the two. An empty placeholder claims the
+/// path first, so whatever is already there is never replaced; a failed move removes it again.
+fn restore_item(item: &trash::TrashItem, on_restored: &mut dyn FnMut(&Path)) -> Result<(), String> {
     let info = Path::new(&item.id);
     let data = trash_data_path(info)?;
     let target = item.original_path();
@@ -181,6 +190,7 @@ fn restore_item(item: &trash::TrashItem) -> Result<(), String> {
             .unwrap_or_default();
         return Err(format!("{}{left}", fs_error(&data, e)));
     }
+    on_restored(&target);
     std::fs::remove_file(info).map_err(|e| fs_error(info, e))
 }
 
@@ -247,6 +257,15 @@ fn trash_items_with_ids(ids: &[OsString], verb: &str) -> Result<Vec<trash::Trash
 /// current (restored, purged, or replaced since) is named in the error; the others are
 /// still restored, as in `restore_each`.
 pub fn restore_deleted_items(items: &[DeletedItem]) -> Result<usize, String> {
+    restore_deleted_items_reported(items, |_| {})
+}
+
+/// Like `restore_deleted_items`, calling `on_restored` once for each item whose Trash
+/// payload was actually renamed back, before its info file is removed.
+pub fn restore_deleted_items_reported(
+    items: &[DeletedItem],
+    on_restored: impl FnMut(&Path),
+) -> Result<usize, String> {
     let mut by_id: std::collections::HashMap<OsString, trash::TrashItem> =
         trash::os_limited::list()
             .map_err(|e| format!("Failed reading Trash for undo: {e}"))?
@@ -264,7 +283,7 @@ pub fn restore_deleted_items(items: &[DeletedItem]) -> Result<usize, String> {
             None => gone.push(format!("\"{}\"", item.path.display())),
         }
     }
-    let restored = restore_each(chosen);
+    let restored = restore_each_reported(chosen, on_restored);
     if gone.is_empty() {
         return restored;
     }

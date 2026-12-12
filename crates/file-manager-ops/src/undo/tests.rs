@@ -26,7 +26,15 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     let mut history = UndoHistory::default();
     history.push(undo.unwrap());
 
-    assert_eq!(history.undo().unwrap(), "Undid Move 2 items to Trash");
+    let mut restored_paths = Vec::new();
+    assert_eq!(
+        history
+            .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
+            .unwrap(),
+        "Undid Move 2 items to Trash"
+    );
+    restored_paths.sort();
+    assert_eq!(restored_paths, [a.clone(), b.clone()]);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert!(b.exists());
     let in_trash = || file_manager_platform::list_trash_items().unwrap().len();
@@ -35,7 +43,12 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     history.redo().unwrap();
     assert!(!a.exists() && !b.exists());
     assert_eq!(in_trash(), 3);
-    history.undo().unwrap();
+    restored_paths.clear();
+    history
+        .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
+        .unwrap();
+    restored_paths.sort();
+    assert_eq!(restored_paths, [a.clone(), b.clone()]);
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert_eq!(in_trash(), 1);
 
@@ -53,7 +66,14 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     history.push(UndoAction::CreateLinks {
         created: vec![soft.clone(), hard.clone()],
     });
-    assert_eq!(history.undo().unwrap(), "Undid Create 2 links");
+    restored_paths.clear();
+    assert_eq!(
+        history
+            .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
+            .unwrap(),
+        "Undid Create 2 links"
+    );
+    assert!(restored_paths.is_empty());
     assert!(soft.symlink_metadata().is_err() && !hard.exists());
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert_eq!(in_trash(), 3);
@@ -129,7 +149,12 @@ fn undo_ignores_a_later_version_of_the_same_path() {
     };
     let (mut history, a, b) = delete_pair(&root);
     let other = add_later_version(&root, &a);
-    history.undo().unwrap();
+    let mut restored_paths = Vec::new();
+    history
+        .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
+        .unwrap();
+    restored_paths.sort();
+    assert_eq!(restored_paths, [a.clone(), b.clone()]);
     assert_eq!(std::fs::read(&a).unwrap(), b"original");
     assert_eq!(std::fs::read(&b).unwrap(), b"survivor");
     assert_eq!(std::fs::read(&other).unwrap(), b"later");
@@ -150,7 +175,10 @@ fn undo_reports_a_purged_delete_and_restores_the_other_items() {
     let original = only_entry_for(&a);
     let other = add_later_version(&root, &a);
     file_manager_platform::purge_trash_items(&[original]).unwrap();
-    let err = history.undo().unwrap_err();
+    let mut restored_paths = Vec::new();
+    let err = history
+        .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
+        .unwrap_err();
     assert!(
         err.contains("Restored 1 of 2 items. No longer in the Trash:"),
         "{err}"
@@ -160,6 +188,7 @@ fn undo_reports_a_purged_delete_and_restores_the_other_items() {
         err.ends_with("Removed from the undo list: Move 2 items to Trash."),
         "{err}"
     );
+    assert_eq!(restored_paths, [b.clone()]);
     assert!(!a.exists());
     assert_eq!(std::fs::read(b).unwrap(), b"survivor");
     assert_eq!(std::fs::read(other).unwrap(), b"later");

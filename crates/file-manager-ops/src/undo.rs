@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use file_manager_core::{count_noun, rename_no_replace};
-use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_deleted_items};
+use file_manager_platform::{move_to_trash, move_to_trash_recorded};
 use uuid::Uuid;
 
 mod replaced;
@@ -152,6 +152,13 @@ impl UndoAction {
     }
 
     fn execute_undo(&self) -> Result<Option<Self>, String> {
+        self.execute_undo_with_restored(|_| {})
+    }
+
+    fn execute_undo_with_restored(
+        &self,
+        mut on_restored: impl FnMut(&Path),
+    ) -> Result<Option<Self>, String> {
         match self {
             Self::Rename { from, to } => rename_checked(to, from, "undo")?,
             Self::BulkRename { pairs } => {
@@ -177,7 +184,10 @@ impl UndoAction {
             Self::CreateDir { path } => undo_create_dir(path)?,
             Self::CreateFile { path } => undo_create_file(path)?,
             Self::Trash { items } => {
-                restore_deleted_items(items)?;
+                file_manager_platform::trash_bin::restore_deleted_items_reported(
+                    items,
+                    &mut on_restored,
+                )?;
             }
         }
         Ok(Some(self.clone()))
@@ -616,11 +626,17 @@ impl UndoHistory {
     }
 
     pub fn undo(&mut self) -> Result<String, String> {
+        self.undo_with_restored(|_| {})
+    }
+
+    /// Like `undo`, calling `on_restored` once for each Trash item the undo actually
+    /// restored, before its Trash info file is removed.
+    pub fn undo_with_restored(&mut self, on_restored: impl FnMut(&Path)) -> Result<String, String> {
         let Some(action) = self.undo_stack.pop() else {
             return Err("Nothing to undo.".to_string());
         };
         let label = action.label();
-        match action.execute_undo() {
+        match action.execute_undo_with_restored(on_restored) {
             Ok(Some(redo_action)) => {
                 self.redo_stack.push(redo_action);
                 Ok(format!("Undid {label}"))
