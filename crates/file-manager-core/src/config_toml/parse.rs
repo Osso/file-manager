@@ -305,13 +305,14 @@ fn parse_favorite_keys(raw: BTreeMap<String, PathBuf>) -> Result<BTreeMap<char, 
         .collect()
 }
 
-/// The values named in `names` (sidebar sections, Quick Access folders); names that no longer
-/// exist go to `ignored`, so a stale entry does not reject the whole config.
-fn known_names<T: serde::de::DeserializeOwned>(
+/// Keep the first occurrence of each section or folder so a single toggle
+/// removes it. Report unknown names without rejecting the whole config.
+fn known_names<T: serde::de::DeserializeOwned + Copy + Eq + std::hash::Hash>(
     names: Vec<String>,
     ignored: &mut Vec<String>,
 ) -> Vec<T> {
     use serde::de::IntoDeserializer;
+    let mut seen = std::collections::HashSet::new();
     names
         .into_iter()
         .filter_map(|name| {
@@ -323,6 +324,7 @@ fn known_names<T: serde::de::DeserializeOwned>(
             }
             value
         })
+        .filter(|v| seen.insert(*v))
         .collect()
 }
 
@@ -438,6 +440,26 @@ editor_command = "nvim"
         assert!(s.show_hidden_files);
         assert_eq!(s.terminal_command, "kitty");
         assert_eq!(s.editor_command, "nvim");
+    }
+
+    #[test]
+    fn one_toggle_reverses_repeated_sidebar_settings() {
+        let mut s = parse_config_toml(
+            r#"[layout]
+            hidden_sidebar_sections = ["pinned", "quick_access", "pinned"]
+            collapsed_sidebar_sections = ["drives", "drives"]
+            hidden_quick_access = ["downloads", "music", "downloads"]"#,
+        )
+        .unwrap()
+        .settings;
+        s.toggle_sidebar_section_visible(SidebarSection::Pinned);
+        s.toggle_sidebar_section_collapsed(SidebarSection::Drives);
+        s.toggle_quick_access(KnownFolderKind::Downloads);
+        assert!(s.is_sidebar_section_visible(SidebarSection::Pinned));
+        assert!(!s.is_sidebar_section_visible(SidebarSection::QuickAccess));
+        assert!(!s.is_sidebar_section_collapsed(SidebarSection::Drives));
+        assert!(s.is_quick_access_visible(KnownFolderKind::Downloads));
+        assert!(!s.is_quick_access_visible(KnownFolderKind::Music));
     }
 
     #[test]

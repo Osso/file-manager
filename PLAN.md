@@ -187,7 +187,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A GTK bookmark to a Quick Access folder shows twice, and several rows (Quick Access, bookmark, the drive) light up for one folder (sidebar hunt #2; behaviour choice)
 - [ ] Sidebar sections cannot be collapsed or hidden from the keyboard; the palette has no "Customize Sidebar" (sidebar hunt #3)
 - [ ] The dragged sidebar width is not saved, and `estimated_pane_width` assumes 256 px (sidebar hunt #4)
-- [ ] Duplicate names in hand-edited hidden/collapsed sidebar lists make a toggle look like a no-op; Reset is hidden when only collapsed sections differ; a Quick Access reorder forgets the place of a folder missing at that moment (sidebar hunt #7, #8)
+- [x] Sidebar and Quick Access toggles work with repeated names in config.toml. Reset is available when only the collapsed sections differ (sidebar hunt #7).
+- [ ] A Quick Access reorder forgets the place of a folder missing at that moment (sidebar hunt #8).
 - [ ] A `font_size_px` of 26+ makes Big and Biggest the same text size (clamped at 32 px) while rows keep growing; row height ignores `font_size_px`, so a large base font is clipped at Normal (format hunt #6)
 - [x] The pane footer groups thousands consistently in item, match, incomplete-folder and selection counts (format hunt).
 - [ ] The "Transfers Running" question (Ctrl+Q or a window close) replaces any dialog open in that window; Keep Running does not bring it back, so typed text is lost (multiwindow hunt #2)

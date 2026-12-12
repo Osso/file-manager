@@ -304,13 +304,14 @@ impl AppSettings {
         true
     }
 
-    /// Returns `true` when sidebar section order or visibility differs from defaults.
+    /// Whether Reset would change the order, visibility or expansion of a section.
     pub fn has_custom_sidebar_sections(&self) -> bool {
         self.normalized_sidebar_order().as_slice() != SidebarSection::DEFAULT_ORDER
             || !self.hidden_sidebar_sections.is_empty()
+            || !self.collapsed_sidebar_sections.is_empty()
     }
 
-    /// Restores default sidebar section ordering and visibility.
+    /// Restores the default order and shows and expands each section.
     pub fn reset_sidebar_sections(&mut self) {
         self.sidebar_section_order = SidebarSection::DEFAULT_ORDER.to_vec();
         self.hidden_sidebar_sections.clear();
@@ -379,6 +380,16 @@ mod tests {
         assert!(!s.has_custom_sidebar_sections());
         assert!(s.is_sidebar_section_visible(SidebarSection::Pinned));
         assert!(!s.is_sidebar_section_collapsed(SidebarSection::Drives));
+    }
+
+    #[test]
+    fn collapsing_one_section_makes_reset_available() {
+        let mut s = AppSettings::default();
+        s.toggle_sidebar_section_collapsed(SidebarSection::Drives);
+        assert!(s.has_custom_sidebar_sections());
+        s.reset_sidebar_sections();
+        assert!(!s.is_sidebar_section_collapsed(SidebarSection::Drives));
+        assert!(!s.has_custom_sidebar_sections());
     }
 
     #[test]
