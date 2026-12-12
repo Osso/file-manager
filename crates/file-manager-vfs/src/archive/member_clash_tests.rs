@@ -193,3 +193,69 @@ fn selecting_the_second_sevenz_clash_row_previews_and_extracts_only_it() {
     assert_second_clash_row_previews_and_extracts_alone(&path, &root.join("out"));
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+fn self_named_root(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("fm_{tag}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+fn write_self_named_tar(root: &Path) -> PathBuf {
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "payload.tar", b"REPLACEMENT");
+    let src = root.join("payload.tar");
+    std::fs::write(&src, builder.into_inner().unwrap()).unwrap();
+    src
+}
+
+/// A member named like its own source archive: choosing Overwrite (the target
+/// itself) must error mentioning the source archive and leave its bytes intact,
+/// even when the destination folder and the source are reached via symlinks.
+#[test]
+fn overwriting_own_source_archive_via_aliases_errors_and_preserves_it() {
+    let root = self_named_root("tar_self_overwrite");
+    let src = write_self_named_tar(&root);
+    let original = std::fs::read(&src).unwrap();
+    let tmp = std::env::temp_dir();
+    let alias_dir = tmp.join(format!("fm_tar_self_alias_{}", std::process::id()));
+    let alias_src = tmp.join(format!("fm_tar_self_src_{}.tar", std::process::id()));
+    let _ = std::fs::remove_file(&alias_dir);
+    let _ = std::fs::remove_file(&alias_src);
+    std::os::unix::fs::symlink(&root, &alias_dir).unwrap();
+    std::os::unix::fs::symlink(&src, &alias_src).unwrap();
+    let mut overwrite = |clash: &ExtractClash<'_>| Ok(Some(clash.target.to_path_buf()));
+    let err = extract_archive_entries(&alias_src, &[], &alias_dir, &mut overwrite, &no_cancel())
+        .unwrap_err();
+    assert!(err.contains("source archive"), "{err}");
+    assert_eq!(std::fs::read(&src).unwrap(), original);
+    let _ = std::fs::remove_file(&alias_dir);
+    let _ = std::fs::remove_file(&alias_src);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Skip and Keep Both (a different sibling) for a member named like its own
+/// source archive still work and leave the archive bytes intact.
+#[test]
+fn skip_and_keep_both_leave_own_source_archive_intact() {
+    let root = self_named_root("tar_self_choices");
+    let src = write_self_named_tar(&root);
+    let original = std::fs::read(&src).unwrap();
+    let alias_dir =
+        std::env::temp_dir().join(format!("fm_tar_self_choices_{}", std::process::id()));
+    let _ = std::fs::remove_file(&alias_dir);
+    std::os::unix::fs::symlink(&root, &alias_dir).unwrap();
+    let mut skip = |_: &ExtractClash<'_>| Ok(None);
+    let skipped = extract_archive_entries(&src, &[], &alias_dir, &mut skip, &no_cancel()).unwrap();
+    assert_eq!(skipped.written, 0);
+    assert_eq!(std::fs::read(&src).unwrap(), original);
+    let sibling = alias_dir.join("payload (1).tar");
+    let mut keep_both = |_: &ExtractClash<'_>| Ok(Some(sibling.clone()));
+    let kept =
+        extract_archive_entries(&src, &[], &alias_dir, &mut keep_both, &no_cancel()).unwrap();
+    assert_eq!(kept.written, 1);
+    assert_eq!(std::fs::read(&sibling).unwrap(), b"REPLACEMENT");
+    assert_eq!(std::fs::read(&src).unwrap(), original);
+    let _ = std::fs::remove_file(&alias_dir);
+    std::fs::remove_dir_all(root).unwrap();
+}
