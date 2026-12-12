@@ -332,7 +332,6 @@ fn bind_item_edit_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Sta
     el.on_action(unblocked::<CreateNewFolder>(cx, |this, window, cx| {
         this.prompt_new_folder_in_active_folder(window, cx)
     }))
-    // While a Columns folder loads, the selection still points into the folder before.
     .on_action(unblocked::<RenameSelected>(cx, |this, window, cx| {
         if !this.columns_loading() {
             this.prompt_rename_selected(window, cx);

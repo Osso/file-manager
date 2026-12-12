@@ -159,13 +159,11 @@ impl PaneModel {
         self.pending_selection.clear();
     }
 
-    fn clear_entries_if_search_target(&mut self) {
-        if matches!(self.location, Location::Search { .. }) {
-            self.entries.clear();
-            self.filtered_indices.clear();
-            self.details_rows.clear();
-            self.loading = true;
-        }
+    /// Commands such as Bulk Rename can act on every listed item, even without a selection.
+    fn start_location_load(&mut self) {
+        self.clear_listing(None);
+        self.quick_filter.clear();
+        self.loading = true;
     }
 
     /// Navigates to a new location, recording history unless already at that location.
@@ -179,12 +177,7 @@ impl PaneModel {
             self.history_back.remove(0);
         }
         self.history_forward.clear();
-        self.quick_filter.clear();
-        self.clear_selection();
-        self.loading = true;
-        self.error = None;
-        self.pending_selection.clear();
-        self.clear_entries_if_search_target();
+        self.start_location_load();
         true
     }
 
@@ -217,18 +210,12 @@ impl PaneModel {
     pub fn go_back(&mut self) -> Option<Location> {
         let prev = self.history_back.pop()?;
         let cur = std::mem::replace(&mut self.location, prev.clone());
-        // If stepping back to the immediate parent folder, highlight the child folder we came from
-        // so keyboard users can seamlessly press Down/Right into sibling folders.
-        self.pending_selection.clear();
+        self.start_location_load();
+        // In the parent folder, highlight the child we just left.
         if self.preselects && cur.parent().as_ref() == Some(&prev) {
             self.pending_selection.extend(cur.item_in_parent());
         }
         self.history_forward.push(cur);
-        self.quick_filter.clear();
-        self.clear_selection();
-        self.loading = true;
-        self.error = None;
-        self.clear_entries_if_search_target();
         Some(prev)
     }
 
@@ -236,12 +223,7 @@ impl PaneModel {
         let next = self.history_forward.pop()?;
         let cur = std::mem::replace(&mut self.location, next.clone());
         self.history_back.push(cur);
-        self.quick_filter.clear();
-        self.clear_selection();
-        self.loading = true;
-        self.error = None;
-        self.pending_selection.clear();
-        self.clear_entries_if_search_target();
+        self.start_location_load();
         Some(next)
     }
 
@@ -265,7 +247,7 @@ impl PaneModel {
 
     /// Replaces the raw entries assuming they were already sorted off the UI thread by `self.sort`.
     pub fn set_presorted_entries(&mut self, entries: Vec<FileEntry>) {
-        // After a navigation, rows clicked while it loaded were the folder before's: dropped.
+        // Only a refresh of the same location can restore a row selection.
         let saved = if self.loading {
             SavedSelection::default()
         } else {

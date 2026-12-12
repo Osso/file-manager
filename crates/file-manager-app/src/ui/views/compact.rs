@@ -11,12 +11,7 @@ pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let narrow = model.view_mode.for_location(&model.location) == ViewMode::Columns;
-    let row_count = if narrow && model.loading {
-        0
-    } else {
-        model.details_rows.len()
-    };
+    let row_count = model.details_rows.len();
     let content = if row_count == 0 {
         let filtered = !model.quick_filter.trim().is_empty();
         render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()

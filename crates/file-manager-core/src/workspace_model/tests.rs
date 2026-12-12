@@ -210,22 +210,29 @@ fn columns_select_the_first_entry_again_after_a_filter_that_matched_nothing() {
     assert_eq!(selected_names(&pane), ["a"]);
 }
 
-/// `loading` means the entries are not the location's yet: set by each change of location,
-/// cleared by its listing, so a reload of the same folder leaves the shown entries usable.
 #[test]
 fn a_pane_loads_only_until_its_location_is_listed() {
     let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Columns, false);
     assert!(pane.loading, "a new pane has no listing yet");
     pane.set_entries(["a", "b"].map(file).to_vec());
     assert!(!pane.loading);
+    assert!(!pane.navigate_to(Location::local("/tmp/sel")));
+    assert_eq!((pane.entries.len(), pane.filtered_indices.len()), (2, 2));
+    assert_eq!(pane.details_rows.len(), 2);
+    let assert_loading = |pane: &PaneModel| {
+        assert!(pane.loading);
+        assert!(pane.entries.is_empty());
+        assert!(pane.filtered_indices.is_empty());
+        assert!(pane.details_rows.is_empty());
+    };
     assert!(pane.navigate_to(Location::local("/tmp/other")));
-    assert!(pane.loading, "the entries shown are the previous folder's");
+    assert_loading(&pane);
     pane.set_entries(["c"].map(file).to_vec());
     assert!(pane.go_back().is_some());
-    assert!(pane.loading, "Back");
+    assert_loading(&pane);
     pane.set_entries(["a", "b"].map(file).to_vec());
     assert!(pane.go_forward().is_some());
-    assert!(pane.loading, "Forward");
+    assert_loading(&pane);
 }
 
 /// A folder picker pane selects nothing on its own: not the first entry in Columns, not the
@@ -711,8 +718,7 @@ fn groups_entries_by_type_and_date_modified_preserving_order() {
     );
 }
 
-/// A click on the old folder's rows while the new one loads (they stay drawn) does not
-/// select the new folder's item at that row once it is listed.
+/// A late click from the old listing must not select the same row in a new folder.
 #[test]
 fn a_click_during_a_folder_load_does_not_select_in_the_new_folder() {
     let files = |dir: &str, names: &[&str]| -> Vec<FileEntry> {

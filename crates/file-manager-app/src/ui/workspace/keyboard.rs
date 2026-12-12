@@ -344,8 +344,7 @@ impl Workspace {
         self.columns_loading() && !self.quicklook_open && !matches!(key, "left" | "tab")
     }
 
-    /// Columns view while its folder loads: the middle column is blank, but the pane still
-    /// holds the previous folder's entries, which no key may select or act on.
+    /// Columns has no current row until the first listing arrives.
     pub(super) fn columns_loading(&self) -> bool {
         self.columns_active() && self.active_tab().is_some_and(|tab| tab.model.pane.loading)
     }

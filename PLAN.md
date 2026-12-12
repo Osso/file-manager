@@ -280,6 +280,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Quick Look video: the two ffprobe runs of a start cannot be stopped (a stopped start now skips the poster decode); on a hung mount they stay (quicklook hunt #3)
 - [x] The sound ffmpeg of a playing video outlives a crash or SIGKILL of the app (quicklook hunt #4; fixed with PR_SET_PDEATHSIG)
 - [x] A click on the old folder's rows while a new folder loads no longer selects the new folder's item at that row (selection hunt #4)
+- [x] Changing folders clears the old rows immediately. Ctrl+Shift+R during a load cannot offer the previous folder’s files for Bulk Rename (selection hunt #4).
 - [ ] Grouped Grid view has no rubber-band selection and a click on empty space does not clear the selection; the grid marquee math ignores group headers (selection hunt #1)
 - [x] Ctrl+arrow focus on an unselected item: deleting the selected item selects the item at the cursor's old row, not the focused item (selection hunt #3): a deleted selection now selects the item just below it (user decision 2026-12-11)
 - [ ] Marquee and press-to-collapse keep list positions: a reload or Size re-sort during the drag points them at other files (selection hunt #6; a race)
