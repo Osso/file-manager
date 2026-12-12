@@ -343,64 +343,59 @@ impl Workspace {
     }
 
     pub fn undo_last_action(&mut self, cx: &mut Context<Self>) {
-        // What undo will do, so a pin can follow it back once it succeeds.
         let action = self.undo_history.peek_undo().cloned();
-        let result = self.undo_history.undo();
-        if result.is_ok()
-            && let Some(action) = &action
-        {
-            self.follow_pins_after_undo(action, cx);
-        }
         // Restore can return some items before reporting the missing ones.
         let restore = matches!(action, Some(UndoAction::Trash { .. }));
+        let result = self.undo_history.undo();
+        if result.is_ok()
+            && let Some(action) = action
+        {
+            self.follow_history_paths(action, true, cx);
+        }
         self.show_history_step(result, restore, cx);
     }
 
     pub fn redo_last_action(&mut self, cx: &mut Context<Self>) {
         let (action, result) = self.undo_history.redo_with_action();
-        let action = action.cloned();
-        if let Some(action) = &action {
-            self.follow_pins_after_redo(action, cx);
+        let changed = action.is_some();
+        if let Some(action) = action.cloned() {
+            self.follow_history_paths(action, false, cx);
         }
-        self.show_history_step(result, action.is_some(), cx);
+        self.show_history_step(result, changed, cx);
     }
 
-    /// After a successful undo: pins follow the moves back. A pin removed when its folder was
-    /// trashed is not brought back (undo of Trash restores the folder, not the pin).
-    fn follow_pins_after_undo(&mut self, action: &UndoAction, cx: &mut Context<Self>) {
-        let back = |pairs: &[(PathBuf, PathBuf)]| -> Vec<(PathBuf, PathBuf)> {
-            pairs
-                .iter()
-                .map(|(old, new)| (new.clone(), old.clone()))
-                .collect()
+    /// Pins follow moves in either direction. Redo drops only pins actually trashed;
+    /// Undo restores folders, not pins. A rename also keeps selected items selected.
+    fn follow_history_paths(&mut self, action: UndoAction, undo: bool, cx: &mut Context<Self>) {
+        let rename = matches!(
+            action,
+            UndoAction::Rename { .. } | UndoAction::BulkRename { .. }
+        );
+        let mut pairs = match action {
+            UndoAction::Rename { from, to } => vec![(from, to)],
+            UndoAction::BulkRename { pairs }
+            | UndoAction::Move { pairs, .. }
+            | UndoAction::GroupIntoFolder { pairs, .. } => pairs,
+            UndoAction::Trash { items } if !undo => {
+                return self.forget_pins_after_deletes(items.iter().map(|item| &item.path), cx);
+            }
+            _ => return,
         };
-        match action {
-            UndoAction::Rename { from, to } => {
-                self.follow_pins_after_moves(&[(to.clone(), from.clone())], cx)
+        if undo {
+            for (from, to) in &mut pairs {
+                std::mem::swap(from, to);
             }
-            UndoAction::BulkRename { pairs }
-            | UndoAction::Move { pairs, .. }
-            | UndoAction::GroupIntoFolder { pairs, .. } => {
-                self.follow_pins_after_moves(&back(pairs), cx)
-            }
-            _ => {}
         }
-    }
-
-    /// Follow the moves or deletions the redo completed, including a partial Delete.
-    fn follow_pins_after_redo(&mut self, action: &UndoAction, cx: &mut Context<Self>) {
-        match action {
-            UndoAction::Trash { items } => {
-                self.forget_pins_after_deletes(items.iter().map(|item| &item.path), cx)
+        if rename {
+            let paths = pairs
+                .iter()
+                .map(|(from, to)| (from.as_path(), to.as_path()))
+                .collect();
+            for tab in &mut self.tabs {
+                tab.model.pane.follow_renames(&paths);
             }
-            UndoAction::Rename { from, to } => {
-                self.follow_pins_after_moves(&[(from.clone(), to.clone())], cx)
-            }
-            UndoAction::BulkRename { pairs }
-            | UndoAction::Move { pairs, .. }
-            | UndoAction::GroupIntoFolder { pairs, .. } => self.follow_pins_after_moves(pairs, cx),
-            _ => {}
         }
+        self.follow_pins_after_moves(&pairs, cx);
     }
 
     fn show_history_step(

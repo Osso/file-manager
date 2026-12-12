@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
@@ -284,6 +285,33 @@ impl PaneModel {
             self.selection.clear();
             self.select_first_column_entry();
             self.recompute_selection_bytes();
+        }
+    }
+
+    /// Carry selected items through a completed rename before refreshing. An outstanding
+    /// selection (including one in a deferred tab) is newer than the displayed rows.
+    pub fn follow_renames(&mut self, paths: &HashMap<&Path, &Path>) {
+        let pending = !self.pending_selection.is_empty();
+        if self.loading && !pending {
+            return;
+        }
+        let selected = if pending {
+            std::mem::take(&mut self.pending_selection)
+        } else {
+            self.selected_entries()
+                .into_iter()
+                .map(|entry| entry.location.clone())
+                .collect()
+        };
+        let destination = |item: &Location| {
+            item.as_local_path()
+                .and_then(|path| paths.get(path).copied())
+        };
+        if pending || selected.iter().any(|item| destination(item).is_some()) {
+            self.pending_selection = selected
+                .into_iter()
+                .map(|item| destination(&item).map(Location::local).unwrap_or(item))
+                .collect();
         }
     }
 
@@ -631,5 +659,7 @@ fn passes_quick_filter(needle: &str, name: &str) -> bool {
 mod filter_tests;
 #[cfg(test)]
 mod group_order_tests;
+#[cfg(test)]
+mod rename_tests;
 #[cfg(test)]
 mod tests;

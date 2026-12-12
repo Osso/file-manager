@@ -93,7 +93,7 @@ Other workspace shortcuts:
 | `Ctrl+↑` `Ctrl+↓` (Grid: also `Ctrl+←` `Ctrl+→`) / `Ctrl+Space` | Move the cursor without changing the selection / select or unselect the item under the cursor (also in the file picker) |
 | `Ctrl+A` | Select all items |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut selected files to the system clipboard / paste into the transfer queue (pasting cut files empties the clipboard) |
-| `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo |
+| `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo. When you undo or redo a rename, selected items stay selected under their new names if they are still listed. |
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item |
 | `Shift+F10` / `Menu` | Open the context menu of the selected item (of the folder when nothing is selected); `↑` `↓` `Home` `End` move, `Enter` runs, `Escape` closes |
 | `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes |
