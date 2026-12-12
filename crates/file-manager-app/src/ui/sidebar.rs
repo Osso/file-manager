@@ -597,7 +597,7 @@ fn render_pinned_row(
 ) -> impl IntoElement + use<> {
     let target = Location::local(path);
     let active = *current_loc == target;
-    let name: SharedString = target.tab_title().into();
+    let name = super::single_line_name(target.tab_title().into());
     let path_unpin = path.clone();
     let path_menu = path.clone();
 

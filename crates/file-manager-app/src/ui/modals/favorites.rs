@@ -91,16 +91,14 @@ fn render_favorite_row(
                 .truncate()
                 .text_xs()
                 .text_color(solid(p.text_muted))
-                .child(full_path),
+                .child(crate::ui::single_line_name(full_path)),
         )
 }
 
 /// The folder's name, or its whole path when it has none (`/`).
-fn favorite_name(path: &std::path::Path) -> SharedString {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
-        .into()
+pub(super) fn favorite_name(path: &std::path::Path) -> SharedString {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    crate::ui::single_line_name(name.to_string_lossy().into_owned().into())
 }
 
 /// The favorite's key in a small box.

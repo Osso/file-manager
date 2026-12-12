@@ -310,11 +310,7 @@ fn render_pinned_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let label: SharedString = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
-        .into();
+    let label = super::favorites::favorite_name(path);
     let path_unpin = path.to_path_buf();
     reorderable_row(
         ("pin-set-row", idx),
