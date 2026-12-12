@@ -112,15 +112,18 @@ impl Workspace {
         if !self.save_settings(cx) {
             return;
         }
+        self.sync_session_preference(window, cx);
+        cx.notify();
+    }
+
+    /// Apply a saved or reloaded preference. Forget all windows so a later close cannot
+    /// write the old tabs back after session restore is disabled.
+    pub(super) fn sync_session_preference(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.restore_tabs_on_startup {
             self.save_session(Some(window), cx);
         } else {
-            // Only once the setting is on disk: else the next start restores the old tabs
-            // from a config that still says to. The windows' entries go too, so a window
-            // closed meanwhile does not write them back.
             forget_all_window_sessions(cx);
         }
-        cx.notify();
     }
 }
 
@@ -155,7 +158,7 @@ fn write_open_window_sessions(cx: &App) -> Result<(), String> {
 }
 
 /// Drops every window's entry and the saved session: with restore off, nothing may write it.
-pub(super) fn forget_all_window_sessions(cx: &mut App) {
+fn forget_all_window_sessions(cx: &mut App) {
     let open = cx.default_global::<OpenWindowSessions>();
     open.windows.clear();
     if !open.secondary {

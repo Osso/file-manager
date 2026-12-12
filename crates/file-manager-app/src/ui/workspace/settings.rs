@@ -297,11 +297,8 @@ impl Workspace {
     ) {
         // The icon cache is keyed by icon name; the icon style only decides whether it is used.
         let icons_changed = self.settings.icon_theme != settings.icon_theme;
-        // Restore turned on in another window: this window joins the session too.
-        let restore_turned_on =
-            settings.restore_tabs_on_startup && !self.settings.restore_tabs_on_startup;
-        let restore_turned_off =
-            !settings.restore_tabs_on_startup && self.settings.restore_tabs_on_startup;
+        let restore_changed =
+            settings.restore_tabs_on_startup != self.settings.restore_tabs_on_startup;
         let sizes_changed = settings.calculate_folder_sizes != self.settings.calculate_folder_sizes;
         let hidden_changed = settings.show_hidden_files != self.settings.show_hidden_files;
         self.system_is_dark = system_prefers_dark_mode();
@@ -326,13 +323,8 @@ impl Workspace {
             self.preview_location = None;
             self.sync_preview_for_selection(cx);
         }
-        if restore_turned_on {
-            self.save_session(Some(window), cx);
-        }
-        // Off from another window or an edit of config.toml: the saved session goes, and a
-        // window closing later must not write it back.
-        if restore_turned_off {
-            forget_all_window_sessions(cx);
+        if restore_changed {
+            self.sync_session_preference(window, cx);
         }
         if sizes_changed {
             self.apply_calculate_folder_sizes(cx);
