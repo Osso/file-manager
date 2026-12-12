@@ -234,7 +234,7 @@ impl ParsedQuery {
         {
             let norm = p_raw.trim();
             if norm.is_empty() {
-                return Err(format!("{body} needs a folder name, e.g. path:src/ui"));
+                return Err(format!("{body} needs part of a path, e.g. {body}src/ui"));
             }
             choose(&mut self.path_filters, &mut self.exclude_paths, negated).push(norm.to_string());
         } else {
@@ -253,7 +253,6 @@ fn choose<'a, T>(
     if negated { exclude } else { include }
 }
 
-/// Compiles a `/pattern/` term, case-insensitive.
 /// The extensions of `ext:rs;toml,.md`, without dots; empty parts dropped.
 fn parse_extension_list(raw: &str) -> Vec<String> {
     raw.split([';', ','])
@@ -262,6 +261,7 @@ fn parse_extension_list(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// Compiles a `/pattern/` term, case-insensitive.
 fn parse_regex_literal(body: &str) -> Result<Regex, String> {
     RegexBuilder::new(&body[1..body.len() - 1])
         .case_insensitive(true)
@@ -510,6 +510,11 @@ mod tests {
         let q = parse_query("mod path:src/ui").unwrap();
         assert!(q.matches_full_path("/repo/src/ui/mod.rs", "/repo/src/ui/mod.rs"));
         assert!(!q.matches_full_path("/repo/src/core/mod.rs", "/repo/src/core/mod.rs"));
+        let by_name = parse_query("in:dat").unwrap();
+        assert!(by_name.matches_full_path("/repo/x.dat", "x.dat"));
+        let exclude = parse_query("!in:dat").unwrap();
+        assert!(!exclude.matches_full_path("/repo/x.dat", "x.dat"));
+        assert!(exclude.matches_full_path("/data/x.txt", "x.txt"));
     }
 
     #[test]
@@ -619,7 +624,8 @@ mod tests {
             "Invalid size filter size:>99999999999999999999tb, e.g. size:>10mb"
         );
         assert_eq!(err("ext:"), "ext: needs an extension, e.g. ext:pdf;docx");
-        assert_eq!(err("in:"), "in: needs a folder name, e.g. path:src/ui");
+        assert_eq!(err("in:"), "in: needs part of a path, e.g. in:src/ui");
+        assert_eq!(err("path:"), "path: needs part of a path, e.g. path:src/ui");
         assert_eq!(
             err("!size:big"),
             "Invalid size filter size:big, e.g. size:>10mb"
