@@ -106,11 +106,7 @@ impl UndoAction {
                     .collect();
                 rename_pairs_two_phase(&reversed)?;
             }
-            Self::Move { pairs, replaced } => {
-                replaced::check_replaced_files(replaced)?;
-                move_pairs_back(pairs, "undo move")?;
-                restore_replaced(replaced)?;
-            }
+            Self::Move { pairs, replaced } => undo_move_with_replaced(pairs, replaced)?,
             Self::GroupIntoFolder { folder, pairs } => {
                 move_pairs_back(pairs, "undo grouping")?;
                 remove_group_folder(folder);
@@ -243,6 +239,15 @@ fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
         }
         Err(e) => Err(format!("Failed to undo folder creation: {e}")),
     }
+}
+
+fn undo_move_with_replaced(
+    pairs: &[(PathBuf, PathBuf)],
+    replaced: &[ReplacedItem],
+) -> Result<(), String> {
+    replaced::check_replaced_files(replaced)?;
+    move_pairs_back(pairs, "undo move")?;
+    restore_replaced(replaced)
 }
 
 /// Redoes a move that overwrote files: trashes the restored replaced files, then moves
@@ -557,7 +562,7 @@ impl UndoHistory {
             }
             Ok(None) => Ok(format!("Undid {label}")),
             // A failed entry is dropped, so the next Ctrl+Z reaches the action before it.
-            Err(err) => Err(format!("{err} Removed from the undo list: {label}.")),
+            Err(err) => Err(format!("{err}\nRemoved from the undo list: {label}.")),
         }
     }
 
@@ -570,7 +575,7 @@ impl UndoHistory {
         self.undo_stack.extend(undo_action);
         match result {
             Ok(()) => Ok(format!("Redid {label}")),
-            Err(err) => Err(format!("{err} Removed from the redo list: {label}.")),
+            Err(err) => Err(format!("{err}\nRemoved from the redo list: {label}.")),
         }
     }
 }
