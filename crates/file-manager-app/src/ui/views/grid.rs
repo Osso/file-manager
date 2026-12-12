@@ -111,14 +111,14 @@ fn render_grouped_grid_row(
             h_flex()
                 .id(("grid-group-header", ix))
                 .w_full()
-                .h(px(28.))
+                .h(ws.ui_px(28.))
                 .px_3()
                 .gap_2()
                 .items_center()
                 .child(
                     div()
                         .flex_shrink_0()
-                        .text_size(px(11.))
+                        .text_size(ws.ui_px(11.))
                         .font_semibold()
                         .text_color(solid(p.accent_primary))
                         .child(header_text),
@@ -354,7 +354,7 @@ fn render_grid_tile(
         .child(grid_tile_name(entry.name.clone().into(), is_cut, p))
         .child(
             div()
-                .text_size(px(12.))
+                .text_xs()
                 .text_color(solid(p.text_muted))
                 .child(grid_entry_subtitle(entry, ws.settings.size_unit)),
         )
