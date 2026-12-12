@@ -250,7 +250,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Drag-over stats the target and every source on each frame on the UI thread (paste hunt #6)
 - [ ] The watch follows the folder's inode: after an ancestor is renamed, the pane keeps the old path until the next change, then jumps to the nearest existing parent instead of following (watch hunt 2026-12-11 #4); a repointed symlinked folder is not noticed
 - [ ] A write through mmap sends no inotify modify event, so the listing keeps the old date until F5 (watch hunt #5)
-- [ ] A folder unreadable when opened is never watched, so a later chmod is not noticed (watch hunt #6; the no-toast part is deliberate, 36cd368)
+- [x] When a folder opens without read permission, watch its entry in the readable parent. Reload and watch the folder directly when access returns (watch hunt #6).
 - [ ] Preview: the wait for a shell-worker thumbnail has no bound (`loaders.rs` `rx.recv()`), so a preview queued behind many grid thumbnails or a hung mount stays on Loading (preview-fav hunt #4; inferred)
 - [ ] Preview: the refresh stamp is (mtime seconds, size): a same-size rewrite in the same second, or a change inside a previewed folder, does not reload it (preview-fav hunt #5)
 - [ ] PDF preview: pdfinfo/pdftoppm run with no timeout or kill; a PDF that hangs them leaves the process running (preview-fav hunt #6; inferred)

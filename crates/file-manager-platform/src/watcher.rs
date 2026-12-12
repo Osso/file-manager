@@ -22,7 +22,8 @@ pub struct DirectoryWatcher {
     /// inotify follows the folder, not its path: set once the folder watched is deleted or
     /// moved away, after which nothing made at its path is reported.
     ended: Arc<AtomicBool>,
-    /// The folder watched, to notice a drive mounted over its path (no event comes).
+    /// None while listening for access changes in the parent. A direct watch
+    /// records the folder to notice mounts over its path (no event comes).
     folder_id: Option<(u64, u64)>,
     _watcher: Option<notify::RecommendedWatcher>,
 }
@@ -36,23 +37,52 @@ impl DirectoryWatcher {
         directory: PathBuf,
         on_change: impl Fn(WatchEvent) + Send + 'static,
     ) -> Result<Self, String> {
-        use notify::{RecursiveMode, Watcher as _};
+        Self::observe(directory, None, on_change)
+    }
 
-        // Read before the watch starts: a folder replaced in between reads as replaced later.
-        let folder_id = folder_id(&directory);
+    /// A listing already reports its read error. On permission denial, listen
+    /// for changes to just this entry in its parent until a direct watch is possible.
+    pub fn start_listing(
+        directory: PathBuf,
+        on_change: impl Fn(WatchEvent) + Send + 'static,
+    ) -> Result<Option<Self>, String> {
+        match std::fs::read_dir(&directory) {
+            Ok(_) => return Self::start(directory, on_change).map(Some),
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {}
+            Err(_) => return Ok(None),
+        }
+        // A chmod on the target of a link is reported in the target's parent.
+        let Ok(target) = directory.canonicalize() else {
+            return Ok(None);
+        };
+        if !target
+            .parent()
+            .is_some_and(|p| std::fs::read_dir(p).is_ok())
+        {
+            return Ok(None);
+        }
+        Self::observe(directory, Some(target), on_change).map(Some)
+    }
+
+    fn observe(
+        directory: PathBuf,
+        denied: Option<PathBuf>,
+        on_change: impl Fn(WatchEvent) + Send + 'static,
+    ) -> Result<Self, String> {
+        let folder_id = if denied.is_none() {
+            folder_id(&directory)
+        } else {
+            None
+        };
         let stop_flag = Arc::new(AtomicBool::new(false));
         let ended = Arc::new(AtomicBool::new(false));
         let tx = spawn_debounce_thread(directory.clone(), stop_flag.clone(), on_change)?;
-        let (watched, watcher_ended) = (directory.clone(), ended.clone());
-        let mut watcher = notify::recommended_watcher(move |res| {
-            forward_event(res, &watched, &watcher_ended, &tx);
-        })
-        .map_err(|e| format!("Failed creating Linux directory watcher: {e}"))?;
-
-        watcher
-            .watch(&directory, RecursiveMode::NonRecursive)
-            .map_err(|e| format!("Failed watching \"{}\": {e}", directory.display()))?;
-
+        let watcher = watch_events(&directory, denied.as_deref(), ended.clone(), tx.clone())?;
+        // Permission could have changed before the parent watch was installed.
+        if denied.is_some() && std::fs::read_dir(&directory).is_ok() {
+            tx.send(())
+                .map_err(|err| format!("Failed reporting restored access: {err}"))?;
+        }
         Ok(Self {
             stop_flag,
             directory,
@@ -62,14 +92,39 @@ impl DirectoryWatcher {
         })
     }
 
-    /// `false` when the folder at the watched path is not the one watched (deleted or moved
-    /// away, maybe made again, or a drive mounted over it): only a new watcher sees changes
-    /// there.
+    /// A parent watch and a watch on a replaced folder both need to be rebound
+    /// before they can report changes inside the current folder.
     pub fn watches_current_folder(&self) -> bool {
         !self.ended.load(Ordering::Acquire)
             && self.folder_id.is_some()
             && folder_id(&self.directory) == self.folder_id
     }
+}
+
+fn watch_events(
+    directory: &Path,
+    denied: Option<&Path>,
+    ended: Arc<AtomicBool>,
+    tx: std::sync::mpsc::Sender<()>,
+) -> Result<notify::RecommendedWatcher, String> {
+    use notify::{RecursiveMode, Watcher as _};
+    let path = denied.and_then(Path::parent).unwrap_or(directory);
+    let target = denied.unwrap_or(directory).to_owned();
+    let watching_parent = denied.is_some();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        if watching_parent
+            && let Ok(event) = &res
+            && !event.paths.contains(&target)
+        {
+            return;
+        }
+        forward_event(res, &target, &ended, &tx);
+    })
+    .map_err(|e| format!("Failed creating Linux directory watcher: {e}"))?;
+    watcher
+        .watch(path, RecursiveMode::NonRecursive)
+        .map_err(|e| format!("Failed watching \"{}\": {e}", path.display()))?;
+    Ok(watcher)
 }
 
 /// Passes a change of `directory` to the debounce thread, and marks the watch `ended` when

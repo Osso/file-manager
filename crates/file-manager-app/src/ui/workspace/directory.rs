@@ -237,18 +237,18 @@ impl Workspace {
             self.step_pane(tab_id, go_up, window, cx);
             self.save_session(Some(window), cx);
         } else if *location == Location::Trash {
+            self.rebind_if_needed(tab_id, cx);
             self.refresh_trash_items(cx);
         } else if !self.deferred_panes.contains(&tab_id) {
             // A tab not shown yet loads when it is.
+            self.rebind_if_needed(tab_id, cx);
             self.reload_when_listed(tab_id, cx);
-            self.watch_again_if_replaced(tab_id, cx);
         }
     }
 
-    /// Watches the pane's folder again when the one at its path was deleted and made again:
-    /// the old watch follows the deleted folder and never reports again.
-    fn watch_again_if_replaced(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
-        let replaced = self.tabs.iter().any(|tab| {
+    /// Resume watching the folder itself after replacement or restored access.
+    fn rebind_if_needed(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
+        let needs_watch = self.tabs.iter().any(|tab| {
             tab.model.id == tab_id
                 && tab
                     .ui
@@ -256,7 +256,7 @@ impl Workspace {
                     .as_ref()
                     .is_some_and(|watcher| !watcher.watches_current_folder())
         });
-        if replaced {
+        if needs_watch {
             self.rebind_watcher(tab_id, cx);
         }
     }
@@ -272,17 +272,13 @@ impl Workspace {
         let Some(dir) = dir_opt else {
             return;
         };
-        // A folder that cannot be listed cannot be watched either; its listing shows the error.
-        if std::fs::read_dir(&dir).is_err() {
-            return;
-        }
-        match DirectoryWatcher::start(dir, move |ev| {
+        match DirectoryWatcher::start_listing(dir, move |ev| {
             let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::DirectoryChanged {
                 tab_id,
                 directory: ev.directory,
             }));
         }) {
-            Ok(watcher) => ui.watcher = Some(watcher),
+            Ok(watcher) => ui.watcher = watcher,
             Err(err) => self.show_toast(
                 format!("Changes made outside will not show until F5: {err}"),
                 ToastKind::Error,
