@@ -199,7 +199,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Search: a folder below the 64-level depth limit is reported as "could not be read" (search hunt #5)
 - [ ] Path completion hides folder names that are not UTF-8, and the visited-folder suggestion turns their bytes into U+FFFD (search hunt #6); the address bar holds a `String`, so a fix needs a display decision
 - [ ] The quick filter can select the row at the old cursor index, not the cursor row, after Ctrl+arrow moved the cursor away from the selection (search hunt #8); the fallback is intended when no cursor row survives
-- [ ] Undo of a Trash restores the newest Trash item with the same original path deleted since the action, not the exact item (transfer hunt #5; inferred, not run)
+- [ ] Undo of Delete restores the newest Trash item with the same original path, not necessarily the deleted item (transfer hunt #5; reproduced with a second `gone.txt` dated 2099 in a private Trash). Decision requested: track the entry from that Delete.
 - [ ] Undo of a Copy trashes whatever is at the copied path now, also a file made there after the copy (transfer hunt #1b)
 - [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
 - [x] Disk analyzer: a rescan of another target showed the new target's capacity on the old tree (analyzer hunt #5, 2026-12-11)
