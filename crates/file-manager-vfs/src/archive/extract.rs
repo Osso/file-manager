@@ -153,6 +153,15 @@ fn extract_sevenz_entries(
         })
 }
 
+/// TAR hard links can spell `docs/a` as `./docs/a`. Only `/` separates TAR path
+/// components for identity, even though both slash styles map to output folders.
+fn tar_member_key(path: &[u8]) -> Vec<u8> {
+    path.split(|&b| b == b'/')
+        .filter(|part| !part.is_empty() && *part != b".")
+        .collect::<Vec<_>>()
+        .join(&b'/')
+}
+
 fn extract_tar_stream<R: Read>(
     reader: R,
     extraction: &mut Extraction<'_, '_>,
@@ -166,7 +175,7 @@ fn extract_tar_stream<R: Read>(
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
         if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
-            let stored_name = entry.path_bytes().into_owned();
+            let stored_name = tar_member_key(&entry.path_bytes());
             extraction.write(&raw, stored_name, rel_out, &mut entry)?;
         }
     }
@@ -373,7 +382,7 @@ impl Extraction<'_, '_> {
     /// in the archive) is an error: linking to whatever is at its path would be another file.
     fn hard_link_original(&self, original: &Path, rel_out: &Path) -> Result<PathBuf, String> {
         self.written_here
-            .get(original.as_os_str().as_bytes())
+            .get(&tar_member_key(original.as_os_str().as_bytes()))
             .cloned()
             .ok_or_else(|| {
                 format!(

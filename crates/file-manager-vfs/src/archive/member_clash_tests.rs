@@ -10,6 +10,7 @@ fn add_tar_member(builder: &mut tar::Builder<Vec<u8>>, name: &str, data: &[u8]) 
 fn add_tar_hard_link(builder: &mut tar::Builder<Vec<u8>>, name: &str, to: &str) {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Link);
+    header.set_size(0);
     builder.append_link(&mut header, name, to).unwrap();
 }
 
@@ -25,7 +26,7 @@ fn tar_backslash_member_clashes_with_slash_member() {
     let mut builder = tar::Builder::new(Vec::new());
     add_tar_member(&mut builder, "sub/note.txt", b"FIRST");
     add_tar_member(&mut builder, r"sub\note.txt", b"SECOND");
-    add_tar_hard_link(&mut builder, "sub/hard.txt", "sub/note.txt");
+    add_tar_hard_link(&mut builder, "sub/hard.txt", "./sub/note.txt");
     let tar_path = root.join("clash.tar");
     std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
     let out = root.join("out");
@@ -35,14 +36,17 @@ fn tar_backslash_member_clashes_with_slash_member() {
         Ok(None)
     };
     let summary = extract_archive_entries(&tar_path, &[], &out, &mut skip, &no_cancel()).unwrap();
-    let got = (
-        std::fs::read(out.join("sub/note.txt")).unwrap(),
-        std::fs::read(out.join("sub/hard.txt")).unwrap(),
-        out.join(r"sub\note.txt").exists(),
-    );
-    std::fs::remove_dir_all(&root).unwrap();
+    use std::os::unix::fs::MetadataExt;
+    let original = out.join("sub/note.txt");
+    let linked = out.join("sub/hard.txt");
     assert_eq!((asked, summary.written), (1, 2));
-    assert_eq!(got, (b"FIRST".to_vec(), b"FIRST".to_vec(), false));
+    assert_eq!(std::fs::read(&original).unwrap(), b"FIRST");
+    assert_eq!(
+        original.metadata().unwrap().ino(),
+        linked.metadata().unwrap().ino()
+    );
+    assert!(!out.join(r"sub\note.txt").exists());
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 fn write_clash_sevenz(path: &Path) {

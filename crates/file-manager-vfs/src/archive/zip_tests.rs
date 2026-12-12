@@ -255,7 +255,7 @@ fn compressing_a_file_of_4_gib_or_more() {
 #[test]
 fn zip_backslash_entry_clashes_at_its_normalized_path() {
     let root = std::env::temp_dir().join(format!("file_manager_zip_slash_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir(&root).unwrap();
     let zip_path = root.join("slash.zip");
     {
         let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
