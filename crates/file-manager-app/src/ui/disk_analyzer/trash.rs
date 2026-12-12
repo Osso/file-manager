@@ -77,14 +77,14 @@ pub(super) fn render_trash_confirm_bar(
                                 .text_xs()
                                 .font_semibold()
                                 .text_color(solid(p.text_primary))
-                                .child(headline),
+                                .child(crate::ui::single_line_name(headline)),
                         )
                         .child(
                             div()
                                 .truncate()
                                 .text_size(px(11.5))
                                 .text_color(solid(p.text_secondary))
-                                .child(path_str),
+                                .child(crate::ui::single_line_name(path_str)),
                         ),
                 ),
         )
