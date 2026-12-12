@@ -216,6 +216,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
 - [x] Search: the combined count for read errors and the 64-level limit says “folders not fully searched” (search hunt #5).
 - [x] Address suggestions skip visited and pinned folders that cannot be entered as UTF-8, as Tab completion does (search hunt #6). Never insert replacement characters for invalid bytes.
+- [x] Address bar: accepting an inline suggestion with `Right` or `End` dismisses the previous `Tab` matches.
 - [x] Quick filter after Ctrl+arrow (search hunt #8): in Columns, filtering out the selection kept the cursor on `c.keep` when it moved from row 3 to row 2. Ctrl+Space selected `c.keep`.
 - [x] Undo Copy refuses the whole operation before moving anything if it detects a replacement at a recorded path. It checks a new folder as one item, not its contents; for a merge, it checks recorded copies inside the existing folder. In-place edits and missing copies without replacements do not block Undo. See [copy history](README.md) (transfer hunt #1b).
 - [x] Trash Undo and Redo mark affected Disk Analyzer results **Out of date**. Keep the results until a manual rescan succeeds. Do not start a scan automatically.

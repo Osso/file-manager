@@ -85,15 +85,16 @@ impl Workspace {
     /// Right or End at the end of the address: take the inline suggestion. Otherwise the key
     /// keeps its normal cursor movement.
     pub fn accept_address_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.active_tab() else {
+        let Some(tab) = self.active_tab_mut() else {
             return;
         };
-        let ui = &tab.ui;
+        let ui = &mut tab.ui;
         let input = ui.address_input.read(cx);
-        let typed = input.value().to_string();
+        let typed = input.value();
         match &ui.address_suggestion {
             Some(rest) if input.cursor() == typed.len() => {
                 let text = format!("{typed}{rest}");
+                ui.address_candidates.clear();
                 self.replace_address_text(text, window, cx);
             }
             _ => cx.propagate(),

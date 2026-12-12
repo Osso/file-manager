@@ -85,7 +85,7 @@ Other workspace shortcuts:
 | `Ctrl+1` … `Ctrl+9` | Select tab 1–9 |
 | `Ctrl+L` / `Alt+D` | Edit the path in the address bar. Press `Enter` to open a folder, including one inside a supported archive (for example, `/demo.zip/inner`). If the displayed text is unchanged, `Enter` keeps the original path without navigating. If access to a typed path fails (for example, permission is denied), the app reports the filesystem error instead of `Path not found`. When the field closes, focus returns to the workspace. |
 | `Tab` (address bar) | Complete the directory name like a shell; list the matches when several remain |
-| `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory). As with Tab, the address bar skips names it cannot represent as UTF-8. |
+| `Right` / `End` (address bar, at the end) | Accept the grey suggestion (recent folders, favorites, then the first matching directory) and dismiss the previous `Tab` matches. As with Tab, the address bar skips names it cannot represent as UTF-8. |
 | `Ctrl+F` | Open Favorites: press a folder's key to open it in the active pane (in the Open/Save picker: focus the folder filter) |
 | `Ctrl+K` | Open global search |
 | `Ctrl+J` | Move the keys to the Transfers drawer: `↑` `↓` `Home` `End` pick a job, `P` / `Space` pause or resume it, `Delete` / `C` cancel it (a finished one: clear it), `Escape` or `Ctrl+J` give the keys back |
