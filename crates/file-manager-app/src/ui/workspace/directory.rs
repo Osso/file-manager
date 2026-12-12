@@ -199,15 +199,14 @@ impl Workspace {
             self.listing_cancels.insert(tab_id, Arc::clone(&cancel));
         }
         tokio_runtime().spawn(async move {
-            let loc_clone = location.clone();
             let result = tokio::task::spawn_blocking(move || {
-                let (mut entries, note) = match &loc_clone {
+                let (mut entries, note) = match &location {
                     Location::Search { query, scope } => {
                         let outcome = execute_search(query, scope, 1_000, &cancel)?;
                         let note = search_listing_note(&outcome);
                         (outcome.entries, note)
                     }
-                    _ => (file_manager_vfs::list_location(&loc_clone)?, None),
+                    _ => (file_manager_vfs::list_location(&location)?, None),
                 };
                 sort_entries(&mut entries, sort);
                 Ok((entries, note))
@@ -269,8 +268,7 @@ impl Workspace {
         });
     }
 
-    /// Stops the listing and folder-size jobs of the pane of `tab_id`.
-    /// Stops the pane's jobs; what they still report is dropped on arrival.
+    /// Stops this pane's listing and folder-size jobs. Late results are ignored.
     pub(super) fn cancel_pane_jobs(&mut self, tab_id: Uuid) {
         for jobs in [&mut self.folder_size_cancels, &mut self.listing_cancels] {
             if let Some(cancel) = jobs.remove(&tab_id) {

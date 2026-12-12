@@ -436,35 +436,27 @@ impl Workspace {
         else {
             return;
         };
-        if self.folder_size_cache.len() > 20_000 {
-            self.folder_size_cache.clear();
-        }
-        for (path, size) in &sizes {
-            // A lower bound (an unreadable subfolder) is computed again next time.
-            if !size.partial && !self.is_path_under_active_transfer(path) {
-                self.folder_size_cache.insert(path.clone(), *size);
-            }
-        }
         let pane = &mut self.tabs[tab_index].model.pane;
-        let size_map: HashMap<&Path, FolderSize> =
-            sizes.iter().map(|(p, s)| (p.as_path(), *s)).collect();
-        let mut changed = false;
-        for entry in &mut pane.entries {
-            if entry.is_dir()
-                && let Some(local) = entry.location.as_local_path()
-                && let Some(&size) = size_map.get(local)
-            {
-                set_folder_size(entry, size);
-                changed = true;
-            }
-        }
-        if changed {
+        if apply_measured_folder_sizes(&mut pane.entries, &sizes) {
             if pane.sort.column == SortColumn::Size {
                 pane.resort();
             } else {
                 pane.recompute_selection_bytes();
             }
             cx.notify();
+        }
+        self.cache_folder_sizes(sizes);
+    }
+
+    fn cache_folder_sizes(&mut self, sizes: Vec<(PathBuf, FolderSize)>) {
+        if self.folder_size_cache.len() > 20_000 {
+            self.folder_size_cache.clear();
+        }
+        for (path, size) in sizes {
+            // A lower bound (an unreadable subfolder) is computed again next time.
+            if !size.partial && !self.is_path_under_active_transfer(&path) {
+                self.folder_size_cache.insert(path, size);
+            }
         }
     }
 
@@ -533,8 +525,21 @@ pub(super) fn reselect_trash_items(
     kept
 }
 
-/// Fills unknown local folder sizes from `cache`. Returns whether any size was filled and the
-/// folders that still need measuring.
+fn apply_measured_folder_sizes(entries: &mut [FileEntry], sizes: &[(PathBuf, FolderSize)]) -> bool {
+    let by_path: HashMap<&Path, FolderSize> =
+        sizes.iter().map(|(p, s)| (p.as_path(), *s)).collect();
+    let mut changed = false;
+    for entry in entries.iter_mut().filter(|entry| entry.is_dir()) {
+        if let Some(path) = entry.location.as_local_path()
+            && let Some(&size) = by_path.get(path)
+        {
+            set_folder_size(entry, size);
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn set_folder_size(entry: &mut FileEntry, size: FolderSize) {
     entry.size = Some(size.bytes);
     entry.flags.set(EntryFlags::SIZE_PARTIAL, size.partial);
@@ -572,6 +577,8 @@ fn show_listing_error(pane: &mut PaneModel, err: String) -> Option<(PathBuf, Str
     None
 }
 
+/// Fills unknown local folder sizes from `cache`. Returns whether any size was filled and the
+/// folders that still need measuring.
 fn apply_cached_folder_sizes(
     entries: &mut [FileEntry],
     cache: &HashMap<PathBuf, FolderSize>,
@@ -595,4 +602,47 @@ fn apply_cached_folder_sizes(
         }
     }
     (patched, uncached)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn measured_sizes_follow_folder_paths_and_replace_partial_counts() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let folder = root.join("photos");
+        let file = root.join("note");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&file, b"abc").unwrap();
+        let mut entries = file_manager_vfs::list_location(&Location::local(&root)).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        let partial = FolderSize {
+            bytes: 42,
+            partial: true,
+        };
+        assert!(!apply_measured_folder_sizes(
+            &mut entries,
+            &[(file, partial)]
+        ));
+        for size in [
+            partial,
+            FolderSize {
+                bytes: 75,
+                partial: false,
+            },
+        ] {
+            assert!(apply_measured_folder_sizes(
+                &mut entries,
+                &[(folder.clone(), size)]
+            ));
+            let photos = entries.iter().find(|e| e.name == "photos").unwrap();
+            assert_eq!(photos.size, Some(size.bytes));
+            assert_eq!(photos.is_size_partial(), size.partial);
+        }
+        assert_eq!(
+            entries.iter().find(|e| e.name == "note").unwrap().size,
+            Some(3)
+        );
+    }
 }
