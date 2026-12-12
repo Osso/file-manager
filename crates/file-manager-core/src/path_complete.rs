@@ -61,7 +61,9 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
 pub fn suggest_path(typed: &str, recent: &[String], home: Option<&Path>) -> Option<String> {
     let expanded = expand_home(typed, home)?;
     // After a bare `~`, only a `/` continues the home folder: `/home/u2` does not extend `~`.
-    let continues = |rest: &&str| !rest.is_empty() && (typed != "~" || rest.starts_with('/'));
+    let continues = |rest: &&str| {
+        !rest.is_empty() && (typed != "~" || rest.starts_with('/')) && fits_address_bar(rest)
+    };
     let from_recent = recent
         .iter()
         .find_map(|path| path.strip_prefix(expanded.as_str()).filter(continues))
@@ -106,6 +108,11 @@ fn resolve_parent(parent_text: &str, home: Option<&Path>) -> Option<PathBuf> {
     Some(home?.join(home_suffix(parent_text)?))
 }
 
+/// The single-line input drops these bytes, which can change the destination.
+fn fits_address_bar(text: &str) -> bool {
+    !text.contains(['\r', '\n'])
+}
+
 fn matching_directories(parent: &Path, partial: &str) -> impl Iterator<Item = String> {
     let show_hidden = partial.starts_with('.');
     // Unreadable or incomplete paths have no completions.
@@ -115,7 +122,8 @@ fn matching_directories(parent: &Path, partial: &str) -> impl Iterator<Item = St
         let name = entry.file_name().into_string().ok()?;
         let visible = show_hidden || !name.starts_with('.');
         // `Path::is_dir` follows symlinks, so linked directories complete too.
-        (visible && name.starts_with(partial) && entry.path().is_dir()).then_some(name)
+        (visible && name.starts_with(partial) && fits_address_bar(&name) && entry.path().is_dir())
+            .then_some(name)
     })
 }
 
@@ -228,6 +236,28 @@ mod tests {
             suggest_path("~/café", &[], Some(dir.path())).as_deref(),
             Some("α/")
         );
+    }
+
+    #[test]
+    fn completions_skip_line_breaks_in_directory_names_and_recent_paths() {
+        let dir = fixture();
+        let home = dir.path();
+        for name in ["doc\rfile", "doc\nfile", "doc safe", "bad\r\nonly"] {
+            std::fs::create_dir(home.join(name)).unwrap();
+        }
+        let recent = ["doc\rfile", "doc\nfile", "doc safe/child"]
+            .map(|name| home.join(name).display().to_string());
+        assert_eq!(complete("~/doc", home).text, "~/doc safe/");
+        assert_eq!(
+            suggest_path("~/doc", &[], Some(home)).as_deref(),
+            Some(" safe/")
+        );
+        assert_eq!(
+            suggest_path("~/doc", &recent, Some(home)).as_deref(),
+            Some(" safe/child")
+        );
+        assert_eq!(complete("~/bad", home).text, "~/bad");
+        assert_eq!(suggest_path("~/bad", &[], Some(home)), None);
     }
 
     #[test]
