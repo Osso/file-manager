@@ -86,9 +86,28 @@ fn the_selection_stays_on_its_file_when_the_list_around_it_changes() {
     pane.set_entries(["b", "d"].map(file).to_vec());
     assert_eq!(
         selected_names(&pane),
-        ["d"],
-        "a vanished selection is replaced"
+        ["b"],
+        "a vanished selection is replaced by the item below it"
     );
+}
+
+/// User decision 2026-12-11: deleting a selected block selects the item just below it, whichever
+/// way the block was selected; a block at the end leaves the new last item selected.
+#[test]
+fn a_deleted_block_selects_the_item_below_it_whichever_way_it_was_selected() {
+    let mut pane = PaneModel::new(Location::local("/tmp/sel"), ViewMode::Details, false);
+    for (anchor, cursor) in [(1, 2), (2, 1)] {
+        pane.set_entries(["a", "b", "c", "d", "e"].map(file).to_vec());
+        pane.selection.select_only(anchor);
+        pane.selection.select_range(cursor, false);
+        pane.set_entries(["a", "d", "e"].map(file).to_vec());
+        assert_eq!(selected_names(&pane), ["d"], "cursor on item {cursor}");
+    }
+    pane.set_entries(["a", "b", "c"].map(file).to_vec());
+    pane.selection.select_only(2);
+    pane.selection.select_range(1, false);
+    pane.set_entries(["a"].map(file).to_vec());
+    assert_eq!(selected_names(&pane), ["a"]);
 }
 
 #[test]

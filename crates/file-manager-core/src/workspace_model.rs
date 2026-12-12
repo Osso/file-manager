@@ -141,6 +141,8 @@ struct SavedSelection {
     anchor: Option<Location>,
     cursor: Option<Location>,
     cursor_index: Option<usize>,
+    /// The item just below the last selected one: selected when the selection vanishes.
+    after_selected: Option<Location>,
 }
 
 /// Pure navigation and listing model for a single explorer pane.
@@ -463,17 +465,20 @@ impl PaneModel {
             anchor: location_at(self.selection.anchor),
             cursor: location_at(self.selection.cursor),
             cursor_index: self.selection.cursor,
+            after_selected: location_at(self.selection.selected.last().map(|last| last + 1)),
         }
     }
 
     /// Puts `saved` back on the same files at their new visible positions. A cursor file that is
     /// gone moves the cursor to the selected file nearest its old position. When none of the
-    /// selected files is still visible (deleted, filtered out), the item now at the cursor's old
-    /// position is selected, so the keyboard carries on from the same place.
+    /// selected files is still visible (deleted, filtered out), the item that was just below
+    /// them is selected (user decision 2026-12-11), or, when it is gone too, the item now at
+    /// the cursor's old position, so the keyboard carries on from the same place.
     fn restore_selection(&mut self, saved: SavedSelection) {
         let total = self.filtered_indices.len();
         let had_selection = !saved.selected.is_empty();
         self.selection.clear();
+        let mut after_selected = None;
         if had_selection || saved.cursor.is_some() {
             let position: HashMap<&Location, usize> = self
                 .filtered_indices
@@ -493,13 +498,14 @@ impl PaneModel {
             self.selection.cursor =
                 find(&saved.cursor).or_else(|| nearest_selected(&self.selection.selected, old));
             self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
+            after_selected = find(&saved.after_selected);
         }
         let Some(index) = saved.cursor_index.filter(|_| total > 0) else {
             return;
         };
         let index = index.min(total - 1);
         if had_selection && self.selection.is_empty() {
-            self.selection.select_only(index);
+            self.selection.select_only(after_selected.unwrap_or(index));
         } else if self.selection.cursor.is_none() {
             self.selection.cursor = Some(index);
         }

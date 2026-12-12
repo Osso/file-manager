@@ -257,7 +257,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] The sound ffmpeg of a playing video outlives a crash or SIGKILL of the app (quicklook hunt #4; fixed with PR_SET_PDEATHSIG)
 - [x] A click on the old folder's rows while a new folder loads no longer selects the new folder's item at that row (selection hunt #4)
 - [ ] Grouped Grid view has no rubber-band selection and a click on empty space does not clear the selection; the grid marquee math ignores group headers (selection hunt #1)
-- [ ] Ctrl+arrow focus on an unselected item: deleting the selected item selects the item at the cursor's old row, not the focused item (selection hunt #3; rare)
+- [x] Ctrl+arrow focus on an unselected item: deleting the selected item selects the item at the cursor's old row, not the focused item (selection hunt #3): a deleted selection now selects the item just below it (user decision 2026-12-11)
 - [ ] Marquee and press-to-collapse keep list positions: a reload or Size re-sort during the drag points them at other files (selection hunt #6; a race)
 - [ ] After a marquee the keyboard anchor is the lowest hit, not where the drag started; an empty non-Ctrl drag drops the cursor (selection hunt #7; behaviour choice, low)
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
