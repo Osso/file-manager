@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
-use file_manager_core::{ArchivePath, FileEntry, FileKind, IconStyle};
+use file_manager_core::{ArchivePath, FileEntry, FileKind, IconStyle, PreviewStamp};
 use file_manager_platform::{
     RawBgraImage, RenderedPdfPage, ShellWorker, SystemIconRequest, render_pdf_page_from_bytes,
     render_pdf_page_from_path,
@@ -295,6 +295,7 @@ mod tests {
                 },
                 modified_secs: 100,
                 created_secs: 100,
+                preview_stamp: PreviewStamp::default(),
                 flags,
                 kind,
                 type_label: String::new(),
@@ -343,8 +344,7 @@ mod tests {
     fn refresh_retries_missing_thumbnails_without_evicting_images_or_repeating_requests() {
         let key = |name: &str| ThumbnailKey {
             path: PathBuf::from(name),
-            modified_secs: 123,
-            file_size: 12,
+            stamp: PreviewStamp::default(),
             size_px: 128,
         };
         let mut cache = ThumbnailCache::new(2);

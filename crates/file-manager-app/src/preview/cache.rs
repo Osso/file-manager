@@ -2,15 +2,14 @@
 
 use super::*;
 
-/// Cache key uniquely identifying a content thumbnail by path, timestamp, file size and pixel
-/// dimension. The size tells apart two versions
-/// written within one second (the time has whole seconds only), such as a half-written image
-/// whose thumbnail failed and the finished one.
+/// Cache key uniquely identifying a content thumbnail by path, preview stamp and pixel
+/// dimension. The stamp's nanosecond time and byte count tell apart two versions written
+/// within one second, such as a half-written image whose thumbnail failed and the finished
+/// one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ThumbnailKey {
     pub path: PathBuf,
-    pub modified_secs: i64,
-    pub file_size: u64,
+    pub stamp: PreviewStamp,
     pub size_px: i32,
 }
 

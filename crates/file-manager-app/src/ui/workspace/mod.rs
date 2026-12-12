@@ -63,9 +63,9 @@ use file_manager_core::{
     AccentPreset, AppSession, AppSettings, ArchivePath, ColorOverrides, ConfigLoadResult,
     DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
     InterfaceSize, KnownFolder, KnownFolderKind, Location, PaneModel, PickerEntryFilter,
-    PickerFilter, SavedPaneState, SavedWindow, SearchScope, SelectionSet, SidebarSection, SizeUnit,
-    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry,
-    sort_entries, stepped_filter,
+    PickerFilter, PreviewStamp, SavedPaneState, SavedWindow, SearchScope, SelectionSet,
+    SidebarSection, SizeUnit, SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo,
+    WindowGeometry, sort_entries, stepped_filter,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
@@ -274,8 +274,8 @@ struct ToastBanner {
 pub struct VideoPlaybackState {
     pub generation: u64,
     pub path: PathBuf,
-    /// `preview_stamp` of the video when playback started.
-    pub stamp: (i64, Option<u64>),
+    /// The video's `preview_stamp` when playback started.
+    pub stamp: PreviewStamp,
     pub handle: VideoPlayerHandle,
     pub frame: Option<Arc<RenderImage>>,
     pub position_secs: f64,
@@ -295,12 +295,7 @@ pub struct VideoPlaybackState {
 
 impl VideoPlaybackState {
     /// A playback of `path` that has not reported a frame or its timing yet, at full volume.
-    fn new(
-        generation: u64,
-        path: PathBuf,
-        stamp: (i64, Option<u64>),
-        handle: VideoPlayerHandle,
-    ) -> Self {
+    fn new(generation: u64, path: PathBuf, stamp: PreviewStamp, handle: VideoPlayerHandle) -> Self {
         Self {
             generation,
             path,
@@ -533,8 +528,8 @@ pub struct Workspace {
     volumes_listed: u64,
     pub quicklook_open: bool,
     pub preview_location: Option<Location>,
-    /// `preview_stamp` of the previewed item when its preview was loaded.
-    preview_stamp: (i64, Option<u64>),
+    /// The previewed item's `preview_stamp` when its preview was loaded.
+    preview_stamp: PreviewStamp,
     pub preview_payload: PreviewPayload,
     pub preview_generation: u64,
     pub pdf_zoom: f32,

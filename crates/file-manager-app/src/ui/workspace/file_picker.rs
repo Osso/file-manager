@@ -399,7 +399,7 @@ fn render_picker_buttons(
 #[cfg(test)]
 mod tests {
     use super::{OsStr, check_save_target, picker_choice, save_file_name};
-    use crate::ui::workspace::{FileEntry, FileKind, Location, PaneModel};
+    use crate::ui::workspace::{FileEntry, FileKind, Location, PaneModel, PreviewStamp};
     use file_manager_core::{
         EntryFlags, FilterRule, PickerEntryFilter, PickerFilter, ViewMode, stepped_filter,
     };
@@ -421,6 +421,7 @@ mod tests {
             size: Some(1),
             modified_secs: 0,
             created_secs: 0,
+            preview_stamp: PreviewStamp::default(),
             type_label: "File".to_string(),
             flags: if is_dir {
                 EntryFlags::IS_DIR

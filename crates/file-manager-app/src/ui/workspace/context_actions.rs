@@ -334,6 +334,7 @@ mod tests {
             size: None,
             modified_secs: 0,
             created_secs: 0,
+            preview_stamp: PreviewStamp::default(),
             flags: if is_dir {
                 EntryFlags::IS_DIR
             } else {

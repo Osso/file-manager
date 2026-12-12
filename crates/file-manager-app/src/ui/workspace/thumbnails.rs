@@ -13,8 +13,7 @@ impl Workspace {
         let path = entry.location.as_local_path()?;
         let key = ThumbnailKey {
             path: path.to_path_buf(),
-            modified_secs: entry.modified_secs,
-            file_size: entry.size.unwrap_or(0),
+            stamp: entry.preview_stamp,
             size_px,
         };
         if let Some(cached) = self.thumbnails.get(&key) {
@@ -62,7 +61,7 @@ impl Workspace {
     }
 
     /// Invalidates all cached system icons so icon-theme changes appear on refresh without
-    /// restart. Content thumbnails stay: they are keyed by the file's date and size.
+    /// restart. Content thumbnails stay: they are keyed by the file's preview stamp.
     pub fn invalidate_system_icons(&mut self, cx: &mut Context<Self>) {
         self.system_icon_generation = self.system_icon_generation.wrapping_add(1);
         redetect_system_icon_theme();

@@ -95,7 +95,7 @@ impl Workspace {
             volumes_listed: 0,
             quicklook_open: false,
             preview_location: None,
-            preview_stamp: (0, None),
+            preview_stamp: PreviewStamp::default(),
             preview_payload: PreviewPayload::Loading,
             preview_generation: 0,
             pdf_zoom: 1.0,

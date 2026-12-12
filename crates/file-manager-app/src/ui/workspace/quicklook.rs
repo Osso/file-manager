@@ -24,7 +24,7 @@ impl Workspace {
             .active_tab()
             .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| matches!(e.location, Location::Local(_) | Location::Archive { .. }))
-            .map(|e| (e.location.clone(), e.kind, preview_stamp(e)));
+            .map(|e| (e.location.clone(), e.kind, e.preview_stamp));
 
         let Some((location, kind, stamp)) = target else {
             // A load still running for the item before must not show up here.
@@ -119,7 +119,7 @@ impl Workspace {
             .active_tab()
             .and_then(|t| t.model.pane.primary_selected_entry())
             .filter(|e| e.kind == FileKind::Video)
-            .and_then(|e| Some((e.location.as_local_path()?.to_path_buf(), preview_stamp(e))));
+            .and_then(|e| Some((e.location.as_local_path()?.to_path_buf(), e.preview_stamp)));
 
         let Some((path, stamp)) = target_video else {
             self.stop_video_playback();
@@ -139,14 +139,9 @@ impl Workspace {
         self.start_video_playback(path, stamp, cx);
     }
 
-    /// Plays the video at `path` (`stamp`: its time and size) in QuickLook, with the volume and
-    /// mute from the settings.
-    fn start_video_playback(
-        &mut self,
-        path: PathBuf,
-        stamp: (i64, Option<u64>),
-        cx: &mut Context<Self>,
-    ) {
+    /// Plays the video at `path` (`stamp`: its preview stamp) in QuickLook, with the volume
+    /// and mute from the settings.
+    fn start_video_playback(&mut self, path: PathBuf, stamp: PreviewStamp, cx: &mut Context<Self>) {
         let generation = self.video_generation;
         let initial_vol = self.settings.quicklook_video_volume.min(100);
         let initial_muted = self.settings.quicklook_video_muted || initial_vol == 0;
@@ -444,10 +439,4 @@ impl Workspace {
             cx.notify();
         }
     }
-}
-
-/// When the item was last changed, and a file's size: a new value means the preview is stale.
-/// A folder's size is left out, as it arrives later from the size count.
-fn preview_stamp(entry: &FileEntry) -> (i64, Option<u64>) {
-    (entry.modified_secs, entry.size.filter(|_| !entry.is_dir()))
 }
