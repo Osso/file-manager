@@ -34,6 +34,8 @@ Files dropped from other apps always copy. The implementation is in
 - [x] Sidebar places (pinned folders, Quick Access entries, drives, GTK bookmarks) accept
   drops into their folder with the same move/copy rule and the sidebar hover tint; a place
   whose folder is missing accepts nothing.
+  Test: `sidebar_drop_destination_follows_folder_availability` (missing path, folder,
+  and regular file).
 - [x] For a file drop on an active target, report the path and reason if the destination
   becomes inaccessible, goes missing or changes into a file. Test:
   `failed_transfers_distinguish_locked_missing_and_nonfolder_destinations`.
