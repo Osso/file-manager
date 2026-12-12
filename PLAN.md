@@ -206,6 +206,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Keep Running, Escape, or a click outside Transfers Running restores the previous dialog and its text while transfers continue (Ctrl+Q or window close; multiwindow hunt #2).
 - [ ] Folder sizes cached in one window stay stale after another window's copy or move into that folder; F5 clears them (multiwindow hunt #4)
 - [ ] GTK bookmarks are read at startup and at a config reload only, not when `~/.config/gtk-3.0/bookmarks` changes (multiwindow hunt #7)
+- [x] ZIP previews read the selected member by its raw stored name. A damaged earlier local header does not block a direct read of an intact member. Listing still checks all headers.
 - [x] TAR and TAR.GZ browsing, QuickLook and selective extraction use the original path bytes. Names that look identical must not merge folders, preview another entry or extract unselected files (archive hunt #4).
 - [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
 - [x] [Columns](docs/specs/columns-view.md) reloads an unreadable folder preview when access returns, even through a link whose target is outside the current pane (watch hunt #6).

@@ -368,3 +368,28 @@ fn selecting_the_second_zip_clash_row_previews_and_extracts_only_it() {
     assert_second_clash_row_previews_and_extracts_alone(&zip_path, &root.join("out"));
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn zip_preview_skips_unrelated_damaged_headers_but_listing_checks_them() {
+    let root =
+        std::env::temp_dir().join(format!("file_manager_zip_damaged_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let zip_path = root.join("slash.zip");
+    write_slash_clash_zip(&zip_path);
+    let mut damaged = std::fs::read(&zip_path).unwrap();
+    // Damage only the first local header. The central directory is intact.
+    damaged[..4].copy_from_slice(b"BAD!");
+    std::fs::write(&zip_path, &damaged).unwrap();
+    let listing = list_archive_dir(&zip_path, "");
+    let first = read_archive_entry_bytes(&zip_path, &member("sub/note.txt"), 1024);
+    let second = read_archive_entry_bytes(&zip_path, &member(r"sub\note.txt"), 1024);
+    let absent = read_archive_entry_bytes(&zip_path, &member("absent.txt"), 1024);
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(listing.is_err());
+    assert!(first.is_err());
+    assert_eq!(second.unwrap(), (b"SECOND".to_vec(), false));
+    assert_eq!(
+        absent.unwrap_err(),
+        "Entry \"absent.txt\" not found in ZIP archive."
+    );
+}

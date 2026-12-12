@@ -346,27 +346,24 @@ fn read_zip_entry_bytes(
     let file = File::open(archive_path).map_err(|e| format!("Failed opening archive: {e}"))?;
     let mut zip =
         zip::ZipArchive::new(file).map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
-    let pw = cached_archive_password(archive_path);
-    let mut found = None;
-    for i in 0..zip.len() {
-        let raw = zip
-            .by_index_raw(i)
-            .map_err(|e| format_zip_error(archive_path, e))?;
-        if Some(raw.name_raw()) == target.file_key() {
-            if raw.is_dir() {
-                return Err("Selected archive entry is a directory.".to_string());
-            }
-            found = Some(i);
-            break;
-        }
+    let index = target
+        .file_key()
+        .and_then(|name| zip.index_for_name_raw(name))
+        .ok_or_else(|| {
+            format!(
+                "Entry \"{}\" not found in ZIP archive.",
+                target.as_path().display()
+            )
+        })?;
+    let is_dir = zip
+        .by_index_raw(index)
+        .map_err(|e| format_zip_error(archive_path, e))?
+        .is_dir();
+    if is_dir {
+        return Err("Selected archive entry is a directory.".to_string());
     }
-    let i = found.ok_or_else(|| {
-        format!(
-            "Entry \"{}\" not found in ZIP archive.",
-            target.as_path().display()
-        )
-    })?;
-    let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
+    let pw = cached_archive_password(archive_path);
+    let mut entry = open_zip_entry(&mut zip, index, archive_path, pw.as_deref())?;
     read_bounded(&mut entry, max_bytes)
 }
 
