@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::conflict::{
     ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path,
 };
-use crate::undo::{DeletedItem, UndoAction};
+use crate::undo::{CopiedItem, DeletedItem, UndoAction};
 
 mod copy;
 mod moving;
@@ -452,7 +452,7 @@ fn run_transfer_worker(
     let (kind, dest_dir) = (queued.kind, queued.target_dir.clone());
     let mut state = WorkerState::new(queued, &sources, control, tx);
     state.emit_progress(TransferStatus::Running, true);
-    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut done = Completed::default();
     let result = transfer_sources(&mut state, &sources, &dest_dir, &mut done);
     // A cancelled or failed job can still undo the items it finished.
     let undo_action = undo_for_transfer(kind, done, std::mem::take(&mut state.replaced));
@@ -502,14 +502,18 @@ pub fn check_transfer_destination(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Copies or moves each source into `dest_dir`, recording the `(source, target)` pairs it wrote
-/// (see [`copy_entry`]). An item that fails does not stop the others; the job then fails with
-/// every item's error.
+#[derive(Default)]
+struct Completed {
+    copies: Vec<CopiedItem>,
+    moves: Vec<(PathBuf, PathBuf)>,
+}
+
+/// An item that fails does not stop the others; the job then fails with every item's error.
 fn transfer_sources(
     state: &mut WorkerState,
     sources: &[PathBuf],
     dest_dir: &Path,
-    done: &mut Vec<(PathBuf, PathBuf)>,
+    done: &mut Completed,
 ) -> Result<(), WorkerStop> {
     check_transfer_destination(dest_dir).map_err(WorkerStop::Failed)?;
     if let [only] = sources {
@@ -541,15 +545,15 @@ fn transfer_source(
     state: &mut WorkerState,
     src: &Path,
     dest_dir: &Path,
-    done: &mut Vec<(PathBuf, PathBuf)>,
+    done: &mut Completed,
 ) -> Result<(), WorkerStop> {
     let kind = state.kind;
     let Some(final_dest) = resolve_transfer_target(state, kind, src, dest_dir)? else {
         return Ok(());
     };
     match kind {
-        TransferKind::Move => move_entry(state, src, &final_dest, done),
-        TransferKind::Copy => copy_entry(state, src, &final_dest, done),
+        TransferKind::Move => move_entry(state, src, &final_dest, &mut done.moves),
+        TransferKind::Copy => copy_entry(state, src, &final_dest, Some(&mut done.copies)),
         TransferKind::Extract | TransferKind::Compress => Err(WorkerStop::Failed(
             "Archive jobs run outside the transfer worker.".to_string(),
         )),
@@ -558,20 +562,20 @@ fn transfer_source(
 
 fn undo_for_transfer(
     kind: TransferKind,
-    done: Vec<(PathBuf, PathBuf)>,
+    done: Completed,
     replaced: Vec<DeletedItem>,
 ) -> Option<UndoAction> {
-    if done.is_empty() && replaced.is_empty() {
+    if done.moves.is_empty() && done.copies.is_empty() && replaced.is_empty() {
         return None;
     }
     Some(match kind {
         TransferKind::Copy => UndoAction::Copy {
-            created: done.into_iter().map(|(_, dest)| dest).collect(),
+            created: done.copies,
             replaced,
             trashed_copies: Vec::new(),
         },
         TransferKind::Move => UndoAction::Move {
-            pairs: done,
+            pairs: done.moves,
             replaced,
         },
         TransferKind::Extract | TransferKind::Compress => return None,

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use file_manager_platform::{DeletedItem, TrashEntry, list_trash_items, move_to_trash_recorded};
 
-use super::UndoAction;
+use super::{CopiedItem, UndoAction};
 
 pub(super) fn list_trash_ids() -> Result<HashSet<OsString>, String> {
     Ok(list_trash_items()?
@@ -136,15 +136,16 @@ pub(super) fn check_trash_entries(entries: &[DeletedItem]) -> Result<(), String>
 /// Undoes an overwriting copy: trashes the copies, restores what they replaced, and
 /// returns the redo entry with the copies' Trash ids refreshed to where undo left them.
 pub(super) fn undo_overwritten_copy(
-    created: &[PathBuf],
+    created: &[CopiedItem],
     replaced: &[DeletedItem],
 ) -> Result<Option<UndoAction>, String> {
     check_trash_entries(replaced)?;
-    let existing: Vec<PathBuf> = created
-        .iter()
-        .filter(|p| p.symlink_metadata().is_ok())
-        .cloned()
-        .collect();
+    let mut existing = Vec::new();
+    for copy in created {
+        if copy.check_present()? {
+            existing.push(copy.path.clone());
+        }
+    }
     let trashed_copies = trash_for_history(&existing)?;
     restore_replaced(replaced).map_err(|err| restore_after_failure(&trashed_copies, err))?;
     Ok(Some(UndoAction::Copy {
@@ -158,7 +159,7 @@ pub(super) fn undo_overwritten_copy(
 /// undo trashed. A copy gone from the Trash, or a destination taken by another file, stops
 /// the redo before anything moves.
 pub(super) fn redo_overwritten_copy(
-    created: &[PathBuf],
+    created: &[CopiedItem],
     replaced: &[DeletedItem],
     trashed_copies: &[DeletedItem],
 ) -> Result<UndoAction, String> {

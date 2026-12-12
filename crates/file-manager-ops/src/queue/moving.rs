@@ -17,7 +17,9 @@ pub(super) fn move_entry(
     state.check_pause_or_cancel()?;
     let src_is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
     if src_is_folder && dest.is_dir() {
-        transfer_dir_contents(state, TransferKind::Move, src, dest, written)?;
+        transfer_dir_contents(state, src, dest, |state, from, to| {
+            move_entry(state, from, to, written)
+        })?;
         return remove_emptied_source(src);
     }
     if let Some(placed) = rename_for_move(state, src, dest)? {
@@ -75,7 +77,7 @@ fn move_file_across_devices(
     dest: &Path,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
-    copy_entry(state, src, dest, &mut Vec::new())?;
+    copy_entry(state, src, dest, None)?;
     if fs::symlink_metadata(src).is_ok_and(|m| m.is_file() || m.is_symlink()) {
         fs::remove_file(src).map_err(|e| {
             WorkerStop::Failed(format!(
@@ -105,7 +107,9 @@ fn move_folder_across_devices(
         ))
     })?;
     let mut moved = Vec::new();
-    let result = transfer_dir_contents(state, TransferKind::Move, src, dest, &mut moved);
+    let result = transfer_dir_contents(state, src, dest, |state, from, to| {
+        move_entry(state, from, to, &mut moved)
+    });
     let removed = fs::remove_dir(src);
     if removed.is_ok() {
         written.push((src.to_path_buf(), dest.to_path_buf()));

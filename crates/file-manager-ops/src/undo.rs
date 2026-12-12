@@ -11,6 +11,54 @@ use replaced::{redo_overwritten_copy, restore_replaced, undo_overwritten_copy};
 pub use file_manager_platform::DeletedItem;
 pub(crate) use replaced::trash_replaced;
 
+/// One file, link, or whole new folder made by a Copy. The device and inode
+/// survive in-place edits and Trash round trips. Creation time, when available,
+/// also distinguishes a new file that reused the old inode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedItem {
+    pub path: PathBuf,
+    device: u64,
+    inode: u64,
+    created: Option<std::time::SystemTime>,
+}
+
+impl CopiedItem {
+    pub fn record(path: &Path) -> Result<Self, String> {
+        let meta = path
+            .symlink_metadata()
+            .map_err(|err| format!("Cannot identify the copy at \"{}\": {err}", path.display()))?;
+        Ok(Self::from_metadata(path, &meta))
+    }
+
+    fn from_metadata(path: &Path, meta: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            path: path.to_owned(),
+            device: meta.dev(),
+            inode: meta.ino(),
+            created: meta.created().ok(),
+        }
+    }
+
+    /// Missing copies need no removal. A different item or a failed lookup
+    /// blocks the whole undo before any copies go to the Trash.
+    fn check_present(&self) -> Result<bool, String> {
+        let path = &self.path;
+        match path.symlink_metadata() {
+            Ok(meta) if Self::from_metadata(path, &meta) == *self => Ok(true),
+            Ok(_) => Err(format!(
+                "Cannot undo copy: another item is at \"{}\".",
+                path.display()
+            )),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(format!(
+                "Cannot undo copy: cannot check \"{}\": {err}",
+                path.display()
+            )),
+        }
+    }
+}
+
 /// Reversible filesystem transaction recorded for `Ctrl+Z` / `Ctrl+Y`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoAction {
@@ -31,7 +79,7 @@ pub enum UndoAction {
         pairs: Vec<(PathBuf, PathBuf)>,
     },
     Copy {
-        created: Vec<PathBuf>,
+        created: Vec<CopiedItem>,
         /// Destination files the copy overwrote, in the Trash; undo restores them.
         replaced: Vec<DeletedItem>,
         /// Copies moved to the Trash by undo. Only a redo entry has these.
