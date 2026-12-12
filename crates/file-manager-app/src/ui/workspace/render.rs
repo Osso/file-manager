@@ -562,10 +562,10 @@ impl Workspace {
     /// Closes the topmost menu, prompt, dialog, QuickLook or error toast; `false` when none is
     /// open.
     fn dismiss_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.context_menu.is_some() {
-            self.dismiss_context_menu(cx);
-        } else if !self.conflict_queue.is_empty() {
+        if !self.conflict_queue.is_empty() {
             self.resolve_active_conflict(ConflictResolution::Cancel, window, cx);
+        } else if self.context_menu.is_some() {
+            self.dismiss_context_menu(cx);
         } else if self.transfer_cursor().is_some() {
             self.leave_transfer_cursor(cx);
         } else if self.disk_analyzer.confirm_trash.is_some() {
