@@ -1,6 +1,7 @@
 use super::*;
 use futures_channel::mpsc::unbounded;
 
+mod copy_identity;
 mod moves;
 mod overwrites;
 
@@ -284,6 +285,15 @@ fn run_answering(
     dst_dir: PathBuf,
     answer: ConflictResolution,
 ) -> (TransferStatus, Option<UndoAction>, usize) {
+    run_with_conflicts(kind, sources, dst_dir, || answer)
+}
+
+fn run_with_conflicts(
+    kind: TransferKind,
+    sources: Vec<PathBuf>,
+    dst_dir: PathBuf,
+    mut answer: impl FnMut() -> ConflictResolution,
+) -> (TransferStatus, Option<UndoAction>, usize) {
     let (tx, mut rx) = unbounded();
     spawn_transfer_job(kind, sources, dst_dir, tx);
     let mut prompts = 0;
@@ -292,7 +302,7 @@ fn run_answering(
             Ok(Some(TransferEvent::Conflict(mut prompt))) => {
                 prompts += 1;
                 prompt.respond(ConflictDecision {
-                    resolution: answer,
+                    resolution: answer(),
                     apply_to_all: false,
                 });
             }
