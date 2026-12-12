@@ -613,6 +613,21 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// A matching name in the active theme takes priority over a parent's exact size.
+    #[test]
+    fn active_theme_beats_an_exact_size_in_the_parent() {
+        let root = icon_theme_fixture_root("theme-priority");
+        let child = root.join("Child/16x16/places/archive.png");
+        let parent = root.join("Parent/48x48/places/archive.png");
+        std::fs::write(&child, b"small").unwrap();
+        std::fs::write(&parent, b"exact").unwrap();
+        let index = ThemeIndex::default();
+        let roots = std::slice::from_ref(&root);
+        let found = index.find_themed_icon("Child", "archive", 48, roots);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, Some(child));
+    }
+
     /// An icon only the parent theme has is found through Inherits, and through hicolor last.
     #[test]
     fn inherits_reaches_parent_and_then_hicolor() {
