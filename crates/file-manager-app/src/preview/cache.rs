@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// Cache key uniquely identifying a content thumbnail by path, preview stamp and pixel
-/// dimension. The stamp's nanosecond time and byte count tell apart two versions written
-/// within one second, such as a half-written image whose thumbnail failed and the finished
-/// one.
+/// Identifies a content thumbnail by path, preview stamp, and pixel dimension.
+/// The local stamp includes inode change time (`ctime`), so it can distinguish
+/// equal-size edits even when the modification time (`mtime`) is restored.
+/// On reload, links use the target's stamp.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ThumbnailKey {
     pub path: PathBuf,

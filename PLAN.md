@@ -211,7 +211,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] [Columns](docs/specs/columns-view.md) reloads an unreadable folder preview when access returns, even through a link whose target is outside the current pane (watch hunt #6).
 - [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
 - [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
-- [x] QuickLook and Grid use the link target's modification time and size on reload. Use F5 for changes outside the watched folder. The list still shows the link's own date and size (preview hunt #4).
+- [x] On reload, Quick Look and Grid use the local link target's preview stamp. The list still shows the link's own date and size. Press F5 for target changes outside the watched folder (preview hunt #4).
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
 - [x] Revert preference edits when saving fails. Keep completed file operations and report the error (user decision 2026-12-12, config hunt #2).
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
@@ -282,7 +282,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A write through mmap sends no inotify modify event, so the listing keeps the old date until F5 (watch hunt #5)
 - [x] When a folder opens without read permission, watch its entry in the readable parent. Reload and watch the folder directly when access returns (watch hunt #6).
 - [ ] Preview: the wait for a shell-worker thumbnail has no bound (`loaders.rs` `rx.recv()`), so a preview queued behind many grid thumbnails or a hung mount stays on Loading (preview-fav hunt #4; inferred)
-- [x] QuickLook and Grid detect equal-size edits within one second when the filesystem reports a different subsecond modification time (preview-fav hunt #5).
+- [x] On reload, Quick Look and Grid can detect equal-size local edits even when the modification time (`mtime`) is restored. The local preview stamp includes the inode change time (`ctime`). Archive entries use the archive file's stamp. External changes inside subfolders that are not watched still need F5 (preview-fav hunt #5).
 - [x] Reopening Quick Look or pressing F5 recalculates a local folder summary even if an edit inside the folder did not change its timestamp (preview-fav hunt #5).
 - [ ] PDF preview: pdfinfo/pdftoppm run with no timeout or kill; a PDF that hangs them leaves the process running (preview-fav hunt #6; inferred)
 - [ ] TAR / TAR.GZ entry previews read the archive from its start for each entry; fast Up/Down queues full reads that cannot be cancelled (preview-fav hunt #7)

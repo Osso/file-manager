@@ -33,13 +33,16 @@ pub enum FileKind {
     Other,
 }
 
-/// Stamp identifying the previewed content: modification time and length of
-/// the file shown in a preview (the target file for a symlink).
+/// The file backing a preview: a local file, link target or containing archive.
+/// Its change time distinguishes in-place edits that preserve size and mtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PreviewStamp {
     pub modified_secs: i64,
     pub modified_nanos: i64,
     pub bytes: u64,
+    pub changed_secs: i64,
+    pub changed_nanos: i64,
+    pub inode: u64,
 }
 
 /// Single row or grid tile representing an item in a directory, archive, or search result.

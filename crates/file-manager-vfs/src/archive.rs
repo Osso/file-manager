@@ -15,8 +15,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, atomic::AtomicBool};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use std::time::SystemTime;
-
 use file_manager_core::{
     ArchivePath, EntryFlags, FileEntry, Location, PreviewStamp, classify_extension,
     location::normalize_archive_inner,
@@ -63,9 +61,8 @@ enum EntryKind {
     Special,
 }
 
-/// Archive listings by path and the archive's (modified time, size, inode): a replaced archive
-/// misses even within the same second.
-type ArchiveCacheMap = HashMap<(PathBuf, (SystemTime, u64, u64)), Vec<ArchiveRawEntry>>;
+/// Use the same file version for the listing and every preview inside it.
+type ArchiveCacheMap = HashMap<(PathBuf, PreviewStamp), Vec<ArchiveRawEntry>>;
 
 /// Sentinel prefix returned in archive error strings when a `.zip` or `.7z` archive requires a password.
 pub const ARCHIVE_PASSWORD_REQUIRED_PREFIX: &str = "ARCHIVE_PASSWORD_REQUIRED:";
@@ -208,7 +205,7 @@ pub fn list_archive_dir(
     archive_path: &Path,
     inner_path: impl AsRef<Path>,
 ) -> Result<Vec<FileEntry>, String> {
-    let all = load_or_cache_archive_entries(archive_path)?;
+    let (stamp, all) = load_or_cache_archive_entries(archive_path)?;
     let prefix = normalize_archive_inner(inner_path);
     if !has_folder(&all, &prefix) {
         // Not an empty listing: a restored tab or typed path names a folder the archive lacks.
@@ -231,12 +228,12 @@ pub fn list_archive_dir(
             let slot = folders.entry(name).or_default();
             *slot = (*slot).max(entry.modified_secs);
         } else {
-            files.push(archive_file_entry(archive_path, name, entry));
+            files.push(archive_file_entry(archive_path, name, entry, stamp));
         }
     }
     let folder_rows = folders
         .into_iter()
-        .map(|(name, mtime)| archive_folder_entry(archive_path, &prefix, name, mtime));
+        .map(|(name, mtime)| archive_folder_entry(archive_path, &prefix, name, mtime, stamp));
     Ok(folder_rows.chain(files).collect())
 }
 
@@ -250,7 +247,13 @@ fn has_folder(all: &[ArchiveRawEntry], prefix: &Path) -> bool {
         })
 }
 
-fn archive_folder_entry(archive_path: &Path, prefix: &Path, name: &OsStr, mtime: i64) -> FileEntry {
+fn archive_folder_entry(
+    archive_path: &Path,
+    prefix: &Path,
+    name: &OsStr,
+    mtime: i64,
+    preview_stamp: PreviewStamp,
+) -> FileEntry {
     let child_inner = prefix.join(name);
     let name = name.to_string_lossy().into_owned();
     let (kind, type_label) = classify_extension("", true, false);
@@ -262,10 +265,7 @@ fn archive_folder_entry(archive_path: &Path, prefix: &Path, name: &OsStr, mtime:
         size: None,
         modified_secs: mtime,
         created_secs: mtime,
-        preview_stamp: PreviewStamp {
-            modified_secs: mtime,
-            ..Default::default()
-        },
+        preview_stamp,
         flags,
         kind,
         type_label,
@@ -273,7 +273,12 @@ fn archive_folder_entry(archive_path: &Path, prefix: &Path, name: &OsStr, mtime:
 }
 
 /// A file row, flagged and classified as a local listing does it.
-fn archive_file_entry(archive_path: &Path, name: &OsStr, raw: &ArchiveRawEntry) -> FileEntry {
+fn archive_file_entry(
+    archive_path: &Path,
+    name: &OsStr,
+    raw: &ArchiveRawEntry,
+    preview_stamp: PreviewStamp,
+) -> FileEntry {
     let name = name.to_string_lossy().into_owned();
     let ext = crate::local::extension_of(&name).to_ascii_lowercase();
     let is_symlink = matches!(raw.kind, EntryKind::Symlink(_));
@@ -292,11 +297,7 @@ fn archive_file_entry(archive_path: &Path, name: &OsStr, raw: &ArchiveRawEntry) 
         size: Some(raw.size),
         modified_secs: raw.modified_secs,
         created_secs: raw.modified_secs,
-        preview_stamp: PreviewStamp {
-            modified_secs: raw.modified_secs,
-            modified_nanos: 0,
-            bytes: raw.size,
-        },
+        preview_stamp,
         flags,
         kind,
         type_label,
@@ -428,20 +429,16 @@ fn index_archive_format(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, Str
     }
 }
 
-fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
-    use std::os::unix::fs::MetadataExt as _;
+fn load_or_cache_archive_entries(
+    archive_path: &Path,
+) -> Result<(PreviewStamp, Vec<ArchiveRawEntry>), String> {
     let meta = std::fs::metadata(archive_path)
         .map_err(|e| format!("Cannot read {}: {e}", archive_path.display()))?;
-    let modified = meta
-        .modified()
-        .map_err(|e| format!("Cannot read {}: {e}", archive_path.display()))?;
-    let key = (
-        archive_path.to_path_buf(),
-        (modified, meta.len(), meta.ino()),
-    );
+    let stamp = crate::local::content_stamp(&meta);
+    let key = (archive_path.to_path_buf(), stamp);
 
     if let Some(cached) = lock(&ARCHIVE_INDEX_CACHE).get(&key) {
-        return Ok(cached.clone());
+        return Ok((stamp, cached.clone()));
     }
 
     let entries = index_archive(archive_path)?;
@@ -450,7 +447,7 @@ fn load_or_cache_archive_entries(archive_path: &Path) -> Result<Vec<ArchiveRawEn
         guard.clear();
     }
     guard.insert(key, entries.clone());
-    Ok(entries)
+    Ok((stamp, entries))
 }
 
 fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {

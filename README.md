@@ -90,7 +90,7 @@ Other workspace shortcuts:
 | `Ctrl+K` | Open global search |
 | `Ctrl+J` | Move the keys to the Transfers drawer: `↑` `↓` `Home` `End` pick a job, `P` / `Space` pause or resume it, `Delete` / `C` cancel it (a finished one: clear it), `Escape` or `Ctrl+J` give the keys back |
 | `Ctrl+B` / `Ctrl+H` | Toggle the sidebar / hidden files |
-| `F5` / `Ctrl+R` | Refresh the active pane and reload system icons. In Grid, retry missing thumbnails, including ones another app has since created |
+| `F5` / `Ctrl+R` | Refresh the active pane and reload system icons. In Grid, retry missing thumbnails, including ones another app has since created. Use `F5` after an edit outside the watched folder, such as a change to a link target. |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / Bulk Rename. With no rules, names stay unchanged. Find and Replace leaves unmatched names alone. `snake_case` and `kebab-case` keep names such as `---.txt` unchanged unless another rule changes them. |
 | Bulk rename: `Alt+R` / `Alt+C` / `Alt+T` / `Enter` / `Escape` | Find as a regex or as text / match case or not / next casing rule / rename / close |
 | Grid view: `↑` `↓` / `PageUp` `PageDown` / `←` `→` | Move one row / 15 rows / one item (`Shift` extends; `Enter` opens) |

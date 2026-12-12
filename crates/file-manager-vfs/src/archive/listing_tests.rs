@@ -110,6 +110,47 @@ fn an_archive_replaced_with_the_same_time_lists_its_new_contents() {
     assert_eq!(listed, ["second.txt"]);
 }
 
+fn zip_with_stored_members(inside: &[u8], sibling: &str) -> Vec<u8> {
+    let when = zip::DateTime::from_date_and_time(2024, 1, 1, 0, 0, 0).unwrap();
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(when);
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer.start_file("inside.txt", options).unwrap();
+    writer.write_all(inside).unwrap();
+    writer.start_file(sibling, options).unwrap();
+    writer.write_all(b"data").unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn an_in_place_zip_rewrite_with_restored_mtime_relists_new_contents() {
+    let root = std::env::temp_dir().join(format!("fm_zip_inplace_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let archive = root.join("a.zip");
+    let first = zip_with_stored_members(b"AAAA", "aaaa.txt");
+    std::fs::write(&archive, &first).unwrap();
+    let mtime = std::fs::metadata(&archive).unwrap().modified().unwrap();
+    let list = |sibling: &str| {
+        let rows = list_archive_dir(&archive, "").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|e| e.name == sibling));
+        rows.into_iter().find(|e| e.name == "inside.txt").unwrap()
+    };
+    let before = list("aaaa.txt");
+    // Allow a filesystem clock tick before the in-place edit.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let second = zip_with_stored_members(b"BBBB", "bbbb.txt");
+    assert_eq!(second.len(), first.len());
+    std::fs::write(&archive, second).unwrap();
+    File::open(&archive).unwrap().set_modified(mtime).unwrap();
+    let after = list("bbbb.txt");
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_ne!(after.preview_stamp, before.preview_stamp);
+    assert_eq!(after.size, before.size);
+    assert_eq!(after.modified_secs, before.modified_secs);
+}
+
 #[test]
 fn listing_a_folder_the_archive_lacks_is_an_error() {
     let root = std::env::temp_dir().join(format!("file_manager_no_folder_{}", std::process::id()));

@@ -41,21 +41,23 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
 /// leaves a link row without readable content, not a folder.
 pub(crate) fn preview_metadata(path: &Path, meta: &Metadata) -> (bool, PreviewStamp) {
     if !meta.is_symlink() {
-        return content_stamp(meta);
+        return (meta.is_dir(), content_stamp(meta));
     }
     match path.metadata() {
-        Ok(target) => content_stamp(&target),
+        Ok(target) => (target.is_dir(), content_stamp(&target)),
         Err(_) => (false, PreviewStamp::default()),
     }
 }
 
-fn content_stamp(content: &Metadata) -> (bool, PreviewStamp) {
-    let stamp = PreviewStamp {
+pub(crate) fn content_stamp(content: &Metadata) -> PreviewStamp {
+    PreviewStamp {
         modified_secs: content.mtime(),
         modified_nanos: content.mtime_nsec(),
         bytes: if content.is_dir() { 0 } else { content.len() },
-    };
-    (content.is_dir(), stamp)
+        changed_secs: content.ctime(),
+        changed_nanos: content.ctime_nsec(),
+        inode: content.ino(),
+    }
 }
 
 /// The listing entry for `path` named `name`, from its `symlink_metadata`. Directory listings
@@ -183,12 +185,17 @@ mod tests {
         };
         let before = rewrite("BEFORE", 100);
         let after = rewrite("AFTER!", 300);
-        assert_ne!(before[0].preview_stamp, after[0].preview_stamp);
-        for (old, new) in before.iter().zip(after) {
-            assert_eq!(old.modified_secs, new.modified_secs);
-            assert_eq!(old.size, new.size);
-        }
+        // Allow a clock tick, then restore the exact mtime after a second edit.
+        std::thread::sleep(Duration::from_millis(20));
+        let restored = rewrite("LATEST", 300);
         std::fs::remove_dir_all(dir).unwrap();
+        for (old, new) in [(&before, &after), (&after, &restored)] {
+            assert_ne!(old[0].preview_stamp, new[0].preview_stamp);
+            for (old, new) in old.iter().zip(new) {
+                assert_eq!(old.modified_secs, new.modified_secs);
+                assert_eq!(old.size, new.size);
+            }
+        }
     }
 
     /// A file dated before 1970 keeps its date (negative seconds), not 0 ("no date").
