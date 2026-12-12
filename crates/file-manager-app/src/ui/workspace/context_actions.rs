@@ -166,6 +166,31 @@ impl Workspace {
         }
     }
 
+    /// Shift+F10 or the Menu key: the menu of the selection, under the cursor row (which must
+    /// be a selected one: the single-item actions act on it), or of the folder when nothing is
+    /// selected.
+    pub(super) fn open_context_menu_from_keyboard(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let pane = &mut tab.model.pane;
+        let selected = pane
+            .selection
+            .cursor
+            .filter(|&i| pane.selection.contains(i));
+        let row = selected.or_else(|| pane.selection.selected.iter().next().copied());
+        pane.selection.cursor = row.or(pane.selection.cursor);
+        let entry = row.and_then(|idx| pane.visible_entry(idx).cloned());
+        let directory = pane.location.as_local_path().map(Path::to_path_buf);
+        let position = self.keyboard_menu_position(row);
+        let target = match (entry, directory) {
+            (Some(entry), _) => ContextMenuTarget::Entry { entry },
+            (None, Some(directory)) => ContextMenuTarget::PaneBackground { directory },
+            (None, None) => return,
+        };
+        self.open_context_menu(position, target, cx);
+    }
+
     pub fn open_context_menu(
         &mut self,
         position: Point<Pixels>,

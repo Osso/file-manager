@@ -90,6 +90,7 @@ Other workspace shortcuts:
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut selected files to the system clipboard / paste into the transfer queue (pasting cut files empties the clipboard) |
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo |
 | `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item |
+| `Shift+F10` / `Menu` | Open the context menu of the selected item (of the folder when nothing is selected); `↑` `↓` `Home` `End` move, `Enter` runs, `Escape` closes |
 | `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
 | `Ctrl+,` / `Escape` / `Ctrl+Q` | Open settings / cancel or dismiss (also an error message, which stays until dismissed or clicked) / quit |

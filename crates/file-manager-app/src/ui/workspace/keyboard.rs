@@ -499,6 +499,8 @@ impl Workspace {
             }
             "right" => self.navigate_keyboard_right(window, cx),
             "backspace" => self.go_up(window, cx),
+            "f10" if ev.keystroke.modifiers.shift => self.open_context_menu_from_keyboard(cx),
+            "menu" => self.open_context_menu_from_keyboard(cx),
             // `/` cannot occur in a file name, so it opens the filter without typing into it.
             // The Open/Save picker keeps its original keys (filter on Ctrl+F): `/` does nothing.
             "/" if self.file_picker.is_none() => self.focus_filter(window, cx),
