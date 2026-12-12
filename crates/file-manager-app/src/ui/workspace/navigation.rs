@@ -114,7 +114,12 @@ impl Workspace {
         let Some(loc) = step(&mut tab.model.pane) else {
             return false;
         };
+        // The address field is no longer drawn: keys left on it would reach no binding.
+        let editing_here = tab.ui.address_input.focus_handle(cx).is_focused(window);
         show_pane_location(&mut tab.ui, loc.display_path(), true, window, cx);
+        if editing_here {
+            self.focus_handle.focus(window, cx);
+        }
         if !self.deferred_panes.contains(&tab_id) {
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
@@ -435,8 +440,8 @@ pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<S
     }
 }
 
-/// Shows `display` in the pane's address bar, ending an address edit; with `new_folder` the
-/// filter is emptied and closed too.
+/// Shows `display` in the pane's address bar, ending an address edit (its completions and
+/// suggestion go with it); with `new_folder` the filter is emptied and closed too.
 fn show_pane_location(
     ui: &mut PaneUiState,
     display: String,
@@ -445,6 +450,8 @@ fn show_pane_location(
     cx: &mut Context<Workspace>,
 ) {
     ui.editing_address = false;
+    ui.address_candidates.clear();
+    ui.address_suggestion = None;
     ui.address_input
         .update(cx, |s, cx| s.set_value(display, window, cx));
     if new_folder {
