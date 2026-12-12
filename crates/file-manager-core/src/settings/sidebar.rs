@@ -406,16 +406,17 @@ mod tests {
             path: PathBuf::from("/home/demo").join(name),
         };
         use KnownFolderKind::{Desktop, Downloads, Music, Videos};
-        let mut s = AppSettings::default();
-        s.quick_access_order = vec![Desktop, Music, Downloads];
-        let missing = vec![folder(Desktop, "Desktop"), folder(Downloads, "Downloads")];
-        assert!(s.reorder_quick_access(Downloads, Desktop, &missing));
+        let mut s = AppSettings {
+            quick_access_order: vec![Desktop, Music, Downloads],
+            ..AppSettings::default()
+        };
+        let mut available = vec![folder(Desktop, "Desktop"), folder(Downloads, "Downloads")];
+        assert!(s.reorder_quick_access(Downloads, Desktop, &available));
         assert_eq!(s.quick_access_order, vec![Downloads, Music, Desktop]);
-        let mut rediscovered = missing.clone();
-        rediscovered.insert(0, folder(Videos, "Videos"));
-        rediscovered.push(folder(Music, "Music"));
+        available.insert(0, folder(Videos, "Videos"));
+        available.push(folder(Music, "Music"));
         let kinds: Vec<_> = s
-            .ordered_quick_access(&rediscovered)
+            .ordered_quick_access(&available)
             .iter()
             .map(|f| f.kind)
             .collect();
