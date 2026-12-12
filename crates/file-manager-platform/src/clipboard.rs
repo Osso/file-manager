@@ -53,8 +53,12 @@ mod linux {
             let Some(_guard) = try_hold(&WRITE_LOCK) else {
                 return Err("A Wayland clipboard write is still in progress".into());
             };
+            // Without an explicit plain-text offer, wl-clipboard-rs would publish
+            // the first text/* source (our URI list) as plain text instead.
+            let mut options = copy::Options::new();
+            options.omit_additional_text_mime_types(!formats.iter().any(|(mime, _)| *mime == TEXT));
             let sources = formats.into_iter().map(mime_source).collect();
-            copy::Options::new()
+            options
                 .copy_multi(sources)
                 .map_err(|err| format!("Cannot write Wayland file clipboard: {err}"))
         })
@@ -488,6 +492,7 @@ mod linux {
                 assert!(types.lines().any(|offered| offered == mime));
                 assert_eq!(wl_paste(&["-n", "-t", mime]), expected);
             }
+            check_uri_only_selection();
             let uri_list = "# external selection\r\nfile:///tmp/other%20file\r\nfile://localhost/tmp/%E2%98%83\r\n";
             let status = Command::new("wl-copy")
                 .args(["-t", URI_LIST, uri_list])
@@ -500,6 +505,26 @@ mod linux {
                 pasted,
                 Some(ClipboardFiles {
                     paths: vec![PathBuf::from("/tmp/other file"), PathBuf::from("/tmp/☃")],
+                    is_cut: false
+                })
+            );
+        }
+
+        fn check_uri_only_selection() {
+            let paths = vec![PathBuf::from("/tmp/a\r"), PathBuf::from("/tmp/b")];
+            set_clipboard_files(&paths, false).unwrap();
+            let types = wl_paste(&["--list-types"]);
+            let mut offered: Vec<_> = types.lines().collect();
+            offered.sort_unstable();
+            assert_eq!(offered, [KDE_CUT, URI_LIST, GNOME_FILES]);
+            assert_eq!(
+                wl_paste(&["-n", "-t", URI_LIST]),
+                "file:///tmp/a%0D\r\nfile:///tmp/b\r\n"
+            );
+            assert_eq!(
+                get_clipboard_files().unwrap(),
+                Some(ClipboardFiles {
+                    paths,
                     is_cut: false
                 })
             );
