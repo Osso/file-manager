@@ -466,21 +466,7 @@ fn go_up_selects_the_exact_case_child_in_every_view() {
     ] {
         let mut pane = PaneModel::new(Location::local(parent.join("beta")), mode, false);
         assert_eq!(pane.go_up(), Some(Location::local(&parent)));
-        pane.set_presorted_entries(
-            ["Beta", "beta"]
-                .map(|name| FileEntry {
-                    name: name.into(),
-                    extension: String::new(),
-                    location: Location::local(parent.join(name)),
-                    size: None,
-                    modified_secs: 0,
-                    created_secs: 0,
-                    flags: crate::entry::EntryFlags::IS_DIR,
-                    kind: FileKind::Folder,
-                    type_label: "Folder".into(),
-                })
-                .to_vec(),
-        );
+        pane.set_presorted_entries(folders(&Location::local(&parent), &["Beta", "beta"]));
         assert_eq!(
             pane.primary_selected_entry().unwrap().name,
             "beta",
@@ -493,15 +479,19 @@ fn folders(parent: &Location, names: &[&str]) -> Vec<FileEntry> {
     names
         .iter()
         .map(|name| FileEntry {
-            name: (*name).into(),
-            extension: String::new(),
-            location: parent.clone(),
+            location: match parent {
+                Location::Local(path) => Location::local(path.join(name)),
+                Location::Archive {
+                    archive_path,
+                    inner_path,
+                } => Location::archive(archive_path, format!("{inner_path}/{name}")),
+                _ => panic!("unexpected parent: {parent:?}"),
+            },
             size: None,
-            modified_secs: 0,
-            created_secs: 0,
             flags: crate::entry::EntryFlags::IS_DIR,
             kind: FileKind::Folder,
             type_label: "Folder".into(),
+            ..file(name)
         })
         .collect()
 }
