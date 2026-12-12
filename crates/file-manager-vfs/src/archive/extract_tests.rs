@@ -1,3 +1,4 @@
+use super::listing_tests::member;
 use super::*;
 
 #[test]
@@ -329,7 +330,7 @@ fn two_selected_entries_with_one_name_ask_before_the_second_is_written() {
         asked.push(clash.target.to_path_buf());
         Ok(Some(clash.target.with_file_name("x (2).txt")))
     };
-    let selection = [PathBuf::from("a/x.txt"), PathBuf::from("b/x.txt")];
+    let selection = [member("a/x.txt"), member("b/x.txt")];
     extract_archive_entries(&zip_path, &selection, &out, &mut keep_both, &no_cancel()).unwrap();
     let texts = (
         std::fs::read_to_string(out.join("x.txt")).unwrap(),
@@ -433,7 +434,7 @@ fn tar_and_zip_links_are_extracted_as_links() {
     let sub = root.join("sub");
     extract_archive_entries(
         &tar_path,
-        &[PathBuf::from("pkg")],
+        &[ArchivePath::folder("pkg")],
         &sub,
         &mut no_clash,
         &no_cancel(),
@@ -620,7 +621,7 @@ fn sevenz_archives_list_read_and_extract_files_folders_and_links() {
         (top.len(), top[0].name.as_str(), top[0].is_dir()),
         (1, "docs", true)
     );
-    let (bytes, _) = read_archive_entry_bytes(&path, "docs/notes.txt", 1024).unwrap();
+    let (bytes, _) = read_archive_entry_bytes(&path, &member("docs/notes.txt"), 1024).unwrap();
     assert_eq!(bytes, b"seven zip");
 
     let out = root.join("out");
@@ -679,7 +680,7 @@ fn extracts_all_or_filtered_entries_from_tar_gz() {
     let some = root.join("some");
     let extracted = extract_archive_entries(
         &archive,
-        &[PathBuf::from("docs")],
+        &[ArchivePath::folder("docs")],
         &some,
         &mut no_clash,
         &no_cancel(),

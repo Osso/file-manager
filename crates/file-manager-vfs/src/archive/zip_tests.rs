@@ -1,3 +1,4 @@
+use super::listing_tests::{assert_second_clash_row_previews_and_extracts_alone, member};
 use super::*;
 
 /// A compression cancelled before its first item leaves no ZIP behind.
@@ -208,14 +209,14 @@ fn compresses_browses_reads_and_extracts_zip_archive() {
     assert!(inside.iter().any(|e| e.name == "readme.md" && !e.is_dir()));
 
     let (bytes, trunc) =
-        read_archive_entry_bytes(&zip_path, "src_data/nested/code.rs", 1024).unwrap();
+        read_archive_entry_bytes(&zip_path, &member("src_data/nested/code.rs"), 1024).unwrap();
     assert!(!trunc);
     assert_eq!(bytes, b"fn ok() {}");
 
     let extract_dir = root.join("extracted");
     let extracted = extract_archive_entries(
         &zip_path,
-        &[PathBuf::from("src_data/nested")],
+        &[ArchivePath::folder("src_data/nested")],
         &extract_dir,
         &mut no_clash,
         &no_cancel(),
@@ -250,6 +251,15 @@ fn compressing_a_file_of_4_gib_or_more() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+fn write_slash_clash_zip(path: &Path) {
+    let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+    for (name, text) in [("sub/note.txt", "FIRST"), ("sub\\note.txt", "SECOND")] {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(text.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
 /// `sub/note.txt` and a literal `sub\note.txt` normalize to one file: the second entry
 /// must clash at that path, not silently replace the first.
 #[test]
@@ -257,14 +267,7 @@ fn zip_backslash_entry_clashes_at_its_normalized_path() {
     let root = std::env::temp_dir().join(format!("file_manager_zip_slash_{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let zip_path = root.join("slash.zip");
-    {
-        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
-        for (name, text) in [("sub/note.txt", "FIRST"), ("sub\\note.txt", "SECOND")] {
-            zip.start_file(name, SimpleFileOptions::default()).unwrap();
-            zip.write_all(text.as_bytes()).unwrap();
-        }
-        zip.finish().unwrap();
-    }
+    write_slash_clash_zip(&zip_path);
     let out = root.join("out");
     let mut asked = Vec::new();
     let mut keep_both = |clash: &ExtractClash<'_>| {
@@ -279,4 +282,16 @@ fn zip_backslash_entry_clashes_at_its_normalized_path() {
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(asked, [out.join("sub/note.txt")]);
     assert_eq!(texts, ("FIRST".to_string(), "SECOND".to_string()));
+}
+
+/// Selecting the second ZIP row previews and extracts only that entry: the
+/// slash-stored first row must not leak into the preview or the output.
+#[test]
+fn selecting_the_second_zip_clash_row_previews_and_extracts_only_it() {
+    let root = std::env::temp_dir().join(format!("file_manager_zip_sel_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let zip_path = root.join("slash.zip");
+    write_slash_clash_zip(&zip_path);
+    assert_second_clash_row_previews_and_extracts_alone(&zip_path, &root.join("out"));
+    std::fs::remove_dir_all(&root).unwrap();
 }

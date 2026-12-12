@@ -186,7 +186,7 @@ fn sevenz_archives_packed_with_ppmd_bzip2_or_deflate_can_be_read() {
             .unwrap();
         writer.finish().unwrap();
 
-        let (bytes, _) = read_archive_entry_bytes(&path, "notes.txt", 4096)
+        let (bytes, _) = read_archive_entry_bytes(&path, &member("notes.txt"), 4096)
             .unwrap_or_else(|err| panic!("{name}: {err}"));
         assert_eq!(bytes, text, "{name}");
     }
@@ -214,13 +214,13 @@ fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
         .unwrap();
     writer.finish().unwrap();
 
-    let missing = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap_err();
+    let missing = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap_err();
     assert!(is_archive_password_error(&missing), "{missing}");
     set_archive_password(&path, "wrong".to_string());
-    let wrong = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap_err();
+    let wrong = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap_err();
     assert!(is_archive_password_error(&wrong), "{wrong}");
     set_archive_password(&path, "hunter2".to_string());
-    let (bytes, _) = read_archive_entry_bytes(&path, "secret.txt", 1024).unwrap();
+    let (bytes, _) = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap();
     assert_eq!(bytes, b"top secret");
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -246,7 +246,7 @@ fn a_changed_aes_entry_is_an_error_not_wrong_contents() {
     std::fs::write(&zip_path, &bytes).unwrap();
 
     set_archive_password(&zip_path, "hunter2".to_string());
-    let result = read_archive_entry_bytes(&zip_path, "t.txt", 1024);
+    let result = read_archive_entry_bytes(&zip_path, &member("t.txt"), 1024);
     let err = result.unwrap_err();
     assert!(err.contains("authentication code"), "{err}");
     std::fs::remove_dir_all(&root).unwrap();
@@ -279,7 +279,7 @@ fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
     assert_eq!(top[0].name, "notes");
 
     // Reading without password reports a password-required error.
-    let missing_err = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024)
+    let missing_err = read_archive_entry_bytes(&zip_path, &member("notes/secret.txt"), 1024)
         .expect_err("expected password error without password");
     assert!(
         is_archive_password_error(&missing_err),
@@ -288,7 +288,7 @@ fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
 
     // Wrong password also triggers password-required error.
     set_archive_password(&zip_path, "wrong-pass".to_string());
-    let wrong_err = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024)
+    let wrong_err = read_archive_entry_bytes(&zip_path, &member("notes/secret.txt"), 1024)
         .expect_err("expected password error with wrong password");
     assert!(
         is_archive_password_error(&wrong_err),
@@ -297,7 +297,8 @@ fn encrypted_zip_requires_password_and_unlocks_with_cached_secret() {
 
     // Correct password unlocks both preview reading and extraction.
     set_archive_password(&zip_path, "hunter2".to_string());
-    let (bytes, trunc) = read_archive_entry_bytes(&zip_path, "notes/secret.txt", 1024).unwrap();
+    let (bytes, trunc) =
+        read_archive_entry_bytes(&zip_path, &member("notes/secret.txt"), 1024).unwrap();
     assert!(!trunc);
     assert_eq!(bytes, b"top secret payload");
 
@@ -356,7 +357,7 @@ fn a_fifo_named_like_an_archive_is_refused_not_waited_on() {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let results = [
             list_archive_dir(&path, "").map(drop),
-            read_archive_entry_bytes(&path, "a.txt", 16).map(drop),
+            read_archive_entry_bytes(&path, &member("a.txt"), 16).map(drop),
             extract_archive_entries(&path, &[], &dest, &mut |_| Ok(None), &cancel).map(drop),
         ];
         tx.send(results).unwrap();
@@ -387,7 +388,11 @@ fn tar_with_paths(root: &Path, entries: &[(&[u8], &[u8])]) -> PathBuf {
     archive
 }
 
-fn member_path(row: &FileEntry) -> &PathBuf {
+pub(super) fn member(name: &str) -> ArchivePath {
+    ArchivePath::file(name, name.as_bytes())
+}
+
+pub(super) fn member_path(row: &FileEntry) -> &ArchivePath {
     let Location::Archive { inner_path, .. } = &row.location else {
         panic!("archive row without an archive location");
     };
@@ -399,6 +404,39 @@ fn extract_one(archive: &Path, row: &FileEntry, out: &Path) {
     let summary =
         extract_archive_entries(archive, selection, out, &mut no_clash, &no_cancel()).unwrap();
     assert_eq!(summary.written, 1);
+    assert_eq!(std::fs::read_dir(out).unwrap().count(), 1);
+}
+
+/// Two rows can share one normalized path when one entry is stored with a
+/// backslash instead of a slash: selecting the second row must preview and
+/// extract only that entry, with no clash prompt (`no_clash` fails on any prompt).
+pub(super) fn assert_second_clash_row_previews_and_extracts_alone(archive: &Path, out: &Path) {
+    let rows = list_archive_dir(archive, "sub").unwrap();
+    assert_eq!(rows.len(), 2, "{}", archive.display());
+    assert_ne!(rows[0].location, rows[1].location);
+    assert_eq!(
+        member_path(&rows[0]).as_path(),
+        member_path(&rows[1]).as_path()
+    );
+    let bodies: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            read_archive_entry_bytes(archive, member_path(row), 64)
+                .unwrap()
+                .0
+        })
+        .collect();
+    assert_eq!(bodies, vec![b"FIRST".to_vec(), b"SECOND".to_vec()]);
+    let summary = extract_archive_entries(
+        archive,
+        std::slice::from_ref(member_path(&rows[1])),
+        out,
+        &mut no_clash,
+        &no_cancel(),
+    )
+    .unwrap();
+    assert_eq!(summary.written, 1);
+    assert_eq!(std::fs::read(out.join("note.txt")).unwrap(), b"SECOND");
     assert_eq!(std::fs::read_dir(out).unwrap().count(), 1);
 }
 
@@ -415,7 +453,7 @@ fn tar_preview_and_extraction_distinguish_identical_labels() {
     assert_eq!(rows.len(), entries.len());
     for (row, (name, body)) in rows.iter().zip(entries) {
         assert_eq!(row.name, "note-�.txt");
-        assert_eq!(member_path(row).as_os_str().as_bytes(), name);
+        assert_eq!(member_path(row).as_path().as_os_str().as_bytes(), name);
         let (bytes, truncated) = read_archive_entry_bytes(&archive, member_path(row), 64).unwrap();
         assert!(!truncated);
         assert_eq!(bytes, body);
@@ -442,9 +480,12 @@ fn synthesized_tar_folders_with_identical_labels_stay_separate() {
     for (row, (name, _)) in top.iter().zip(entries) {
         assert!(row.is_dir());
         assert_eq!(row.name, "dir-�");
-        let inside = list_archive_dir(&archive, member_path(row)).unwrap();
+        let inside = list_archive_dir(&archive, member_path(row).as_path()).unwrap();
         assert_eq!(inside.len(), 1);
-        assert_eq!(member_path(&inside[0]).as_os_str().as_bytes(), name);
+        assert_eq!(
+            member_path(&inside[0]).as_path().as_os_str().as_bytes(),
+            name
+        );
     }
     let out = root.join("out");
     extract_one(&archive, &top[1], &out);

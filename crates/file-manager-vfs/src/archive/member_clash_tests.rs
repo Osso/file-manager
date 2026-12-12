@@ -1,3 +1,4 @@
+use super::listing_tests::assert_second_clash_row_previews_and_extracts_alone;
 use super::*;
 
 fn add_tar_member(builder: &mut tar::Builder<Vec<u8>>, name: &str, data: &[u8]) {
@@ -86,4 +87,33 @@ fn sevenz_backslash_member_clashes_with_slash_member() {
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!((asked, summary.written), (1, 1));
     assert_eq!(got, (b"FIRST".to_vec(), false));
+}
+
+/// Selecting the second TAR row (stored with a backslash) previews and extracts
+/// only that entry: the slash-stored first row must not leak into either.
+#[test]
+fn selecting_the_second_tar_clash_row_previews_and_extracts_only_it() {
+    let root = std::env::temp_dir().join(format!("file_manager_tar_sel_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "sub/note.txt", b"FIRST");
+    add_tar_member(&mut builder, r"sub\note.txt", b"SECOND");
+    let tar_path = root.join("clash.tar");
+    std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+    assert_second_clash_row_previews_and_extracts_alone(&tar_path, &root.join("out"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Selecting the second 7z row (stored with a backslash) previews and extracts
+/// only that entry: the slash-stored first row must not leak into either.
+#[test]
+fn selecting_the_second_sevenz_clash_row_previews_and_extracts_only_it() {
+    let root = std::env::temp_dir().join(format!("file_manager_7z_sel_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("clash.7z");
+    write_clash_sevenz(&path);
+    assert_second_clash_row_previews_and_extracts_alone(&path, &root.join("out"));
+    std::fs::remove_dir_all(&root).unwrap();
 }
