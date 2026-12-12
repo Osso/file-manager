@@ -7,17 +7,7 @@ use gpui_kit::{Div, Stateful};
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        for stale in self.stale_gpu_images.drain(..) {
-            release_gpu_image(window, stale);
-        }
-        // The overlay may already be closed by the time the app list arrives.
-        if self.pending_open_with.is_some() && self.is_modal_blocking() {
-            self.pending_open_with = None;
-        }
-        self.settle_focus(window, cx);
-        self.capture_window_geometry(window, Some(cx));
-        self.sync_window_title(window);
-        self.sync_columns(cx);
+        self.prepare_frame(window, cx);
         let p = self.palette();
         let body = render_body(self, cx);
         v_flex()
@@ -50,6 +40,20 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    fn prepare_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for stale in self.stale_gpu_images.drain(..) {
+            release_gpu_image(window, stale);
+        }
+        // The overlay may already be closed by the time the app list arrives.
+        if self.pending_open_with.is_some() && self.is_modal_blocking() {
+            self.pending_open_with = None;
+        }
+        self.settle_focus(window, cx);
+        self.capture_window_geometry(window, Some(cx));
+        self.sync_window_title(window);
+        self.sync_columns(cx);
+    }
+
     /// `FileManagerWorkspace`, plus `QuickLook` while Quick Look is open with no modal over it.
     fn key_context(&self) -> gpui_kit::KeyContext {
         let mut key_context = gpui_kit::KeyContext::default();
