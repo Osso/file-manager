@@ -30,7 +30,7 @@ pub(super) fn render_appearance_section(
         .into_owned()
         .into();
     let custom_color_count = ws.effective_colors.active_count();
-    let config_status_note: SharedString = if let Some(ref err) = ws.config_error {
+    let config_status_note: SharedString = if let Some(err) = ws.config_warning() {
         format!("Config warning: {err}").into()
     } else if let Some(ref name) = ws.active_theme_name {
         let overrides = count_noun(custom_color_count, "color override");

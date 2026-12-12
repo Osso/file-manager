@@ -222,7 +222,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Bulk Rename: snake_case and kebab-case leave a stem with no letters or digits unchanged. Other rules still apply (user decision 2026-12-12, rename hunt #8a).
 - [x] Bulk Rename with no rules or a Find that does not match keeps surrounding spaces, trailing dots and control characters in existing names (rename hunt #8b).
 - [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
-- [ ] A config notice ("out of range") stays after a Settings save writes the fixed value: the own-save reload is skipped (settings hunt)
+- [x] After a successful save, Settings clears notices about corrected config.toml values in every window. Theme errors and existing error toasts remain (settings hunt).
 - [x] The command palette includes paths when the same sidebar name leads to different folders (settings hunt).
 - [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
 - [ ] The `FilesSystem` theme reads the OS light/dark mode only on load and save, not live (settings hunt)

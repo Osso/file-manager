@@ -219,6 +219,15 @@ impl Workspace {
         }
     }
 
+    /// A save corrects ignored or clamped values but does not fix a broken theme file.
+    pub(crate) fn config_warning(&self) -> Option<String> {
+        match (&self.config_notice, &self.config_error) {
+            (Some(notice), Some(error)) => Some(format!("{notice}; {error}")),
+            (Some(message), None) | (None, Some(message)) => Some(message.clone()),
+            (None, None) => None,
+        }
+    }
+
     /// Applies a live-reloaded `config.toml` + `theme_file` snapshot without disrupting open tabs.
     /// If the file cannot be loaded, keep the previous settings and report the cause.
     pub fn apply_reloaded_config(
@@ -228,6 +237,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if let Some(err) = loaded.config_file_error() {
+            self.config_notice = None;
             self.config_error = Some(err.to_owned());
             self.show_toast(
                 format!("{err}\nKept the previous settings."),
@@ -241,9 +251,10 @@ impl Workspace {
         self.effective_colors = loaded.effective_colors;
         self.theme_mode_override = loaded.theme_mode_override;
         self.active_theme_name = loaded.theme_name;
-        self.config_error = loaded.error.clone();
+        self.config_notice = loaded.notice;
+        self.config_error = loaded.error;
         self.adopt_settings(loaded.settings, window, cx);
-        if let Some(err) = loaded.error {
+        if let Some(err) = self.config_warning() {
             self.show_toast(err, ToastKind::Error, cx);
         } else {
             self.show_toast("Reloaded config.toml", ToastKind::Info, cx);

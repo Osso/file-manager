@@ -66,6 +66,10 @@ impl AppEventContext {
             }
             AppEvent::Command(AppCommand::SettingsSaved(settings)) => {
                 self.update_each_workspace(cx, |ws, window, cx| {
+                    // Our own write skips the disk reload, including in the saving window.
+                    if ws.config_notice.take().is_some() {
+                        cx.notify();
+                    }
                     if ws.settings != *settings {
                         ws.adopt_settings((*settings).clone(), window, cx);
                     }

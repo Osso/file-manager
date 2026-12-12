@@ -24,6 +24,7 @@ impl Workspace {
             effective_colors,
             theme_mode_override,
             theme_name: active_theme_name,
+            notice: config_notice,
             error: config_error,
             ..
         } = config_load;
@@ -60,6 +61,7 @@ impl Workspace {
             effective_colors,
             theme_mode_override,
             active_theme_name,
+            config_notice,
             config_error,
             system_is_dark,
             volumes: Vec::new(),
@@ -140,7 +142,7 @@ impl Workspace {
         ws.open_initial_tabs(explicit_launch, initial_session, window, cx);
         ws.apply_picker_filter(cx);
 
-        if let Some(err) = ws.config_error.clone() {
+        if let Some(err) = ws.config_warning() {
             ws.show_toast(err, ToastKind::Error, cx);
         }
         if let Some(dir) = missing_picker_dir {
