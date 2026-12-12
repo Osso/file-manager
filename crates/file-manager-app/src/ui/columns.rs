@@ -349,7 +349,7 @@ pub(crate) fn render_columns_view(ws: &Workspace, cx: &mut Context<Workspace>) -
     h_flex()
         .size_full()
         .overflow_hidden()
-        .child(column_slot(relative(0.2), p).child(render_column(ws, ColumnSide::Parent, cx)))
+        .child(column_slot(relative(0.2), p).child(render_column(ws, ColumnSide::Parent, p, cx)))
         .child(column_slot(relative(0.3), p).child(render_compact_view(ws, cx)))
         .child(
             div()
@@ -357,7 +357,7 @@ pub(crate) fn render_columns_view(ws: &Workspace, cx: &mut Context<Workspace>) -
                 .h_full()
                 .min_w_0()
                 .overflow_hidden()
-                .child(render_column(ws, ColumnSide::Preview, cx)),
+                .child(render_column(ws, ColumnSide::Preview, p, cx)),
         )
 }
 
@@ -373,7 +373,12 @@ fn column_slot(width: DefiniteLength, p: Palette) -> Div {
         .border_color(p.border_cut())
 }
 
-fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>) -> AnyElement {
+fn render_column(
+    ws: &Workspace,
+    column: ColumnSide,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     let Some(tab) = ws.active_tab() else {
         return div().into_any_element();
     };
@@ -383,8 +388,8 @@ fn render_column(ws: &Workspace, column: ColumnSide, cx: &mut Context<Workspace>
         .size_full()
         .min_w_0()
         .overflow_hidden()
-        .bg(ws.palette().canvas_bg())
-        .child(render_column_body(ws, tab, column, cx))
+        .bg(p.canvas_bg())
+        .child(render_column_body(ws, tab, column, p, cx))
         .into_any_element()
 }
 
@@ -400,6 +405,7 @@ fn render_column_body(
     ws: &Workspace,
     tab: &TabUiState,
     column: ColumnSide,
+    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let state = &tab.ui.columns;
@@ -409,42 +415,47 @@ fn render_column_body(
             column_id(column),
             entries.len(),
             cx.processor(move |this, range: Range<usize>, _, cx| {
-                render_listing_rows(this, column, range, cx)
+                render_listing_rows(this, column, range, p, cx)
             }),
         )
         .track_scroll(state.scroll(column))
         .size_full()
         .into_any_element(),
-        Some(ColumnContent::Listing(Ok(_))) => column_message(ws, "Empty folder"),
-        Some(ColumnContent::Listing(Err(error))) => column_message(ws, error),
-        Some(ColumnContent::Preview(payload)) => {
-            render_file_preview(ws, &tab.model.pane, payload, slot.generation, cx)
-        }
-        None if slot.key.is_some() => column_message(ws, "Loading…"),
+        Some(ColumnContent::Listing(Ok(_))) => column_message(p, "Empty folder"),
+        Some(ColumnContent::Listing(Err(error))) => column_message(p, error),
+        Some(ColumnContent::Preview(payload)) => render_file_preview(
+            &tab.model.pane,
+            payload,
+            slot.generation,
+            ws.settings.size_unit,
+            p,
+            cx,
+        ),
+        None if slot.key.is_some() => column_message(p, "Loading…"),
         None => div().into_any_element(),
     }
 }
 
-fn column_message(ws: &Workspace, message: &str) -> AnyElement {
+fn column_message(p: Palette, message: &str) -> AnyElement {
     div()
         .p_2()
         .text_xs()
-        .text_color(solid(ws.palette().text_muted))
+        .text_color(solid(p.text_muted))
         .child(message.to_string())
         .into_any_element()
 }
 
 fn render_file_preview(
-    ws: &Workspace,
     pane: &PaneModel,
     payload: &PreviewPayload,
     generation: u64,
+    unit: SizeUnit,
+    p: Palette,
     cx: &gpui_kit::App,
 ) -> AnyElement {
     let Some(entry) = pane.primary_selected_entry() else {
         return div().into_any_element();
     };
-    let p = ws.palette();
     v_flex()
         .size_full()
         .p_2()
@@ -452,12 +463,7 @@ fn render_file_preview(
         .min_w_0()
         .overflow_hidden()
         .child(render_inline_preview(
-            payload,
-            generation,
-            entry.kind,
-            ws.settings.size_unit,
-            p,
-            cx,
+            payload, generation, entry.kind, unit, p, cx,
         ))
         .child(
             crate::ui::file_name_label(entry.name.clone())
@@ -471,6 +477,7 @@ fn render_listing_rows(
     ws: &mut Workspace,
     column: ColumnSide,
     range: Range<usize>,
+    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Vec<AnyElement> {
     let Some(tab) = ws.active_tab() else {
@@ -479,16 +486,18 @@ fn render_listing_rows(
     let Some(ColumnContent::Listing(Ok(entries))) = &tab.ui.columns.slot(column).content else {
         return Vec::new();
     };
-    let current = tab.model.pane.location.clone();
+    let parent = matches!(column, ColumnSide::Parent);
     let items: Vec<_> = range
-        .filter_map(|index| Some((index, entries.get(index)?.clone())))
+        .filter_map(|index| {
+            let entry = entries.get(index)?;
+            let selected = parent && tab.model.pane.location == entry.location;
+            Some((index, entry.clone(), selected))
+        })
         .collect();
     items
         .into_iter()
-        .map(|(index, entry)| {
-            let parent = matches!(column, ColumnSide::Parent);
-            let selected = parent && current == entry.location;
-            let row = render_listing_row(ws, &entry, selected, cx);
+        .map(|(index, entry, selected)| {
+            let row = render_listing_row(ws, &entry, selected, p, cx);
             if !parent || selected {
                 return row.into_any_element();
             }
@@ -517,9 +526,9 @@ fn render_listing_row(
     ws: &mut Workspace,
     entry: &FileEntry,
     selected: bool,
+    p: Palette,
     cx: &gpui_kit::App,
 ) -> Div {
-    let p = ws.palette();
     let sys_icon = ws.get_or_request_entry_icon(entry, 32);
     div()
         .w_full()
@@ -536,7 +545,7 @@ fn render_listing_row(
                 } else {
                     p.row_even_bg()
                 })
-                .child(render_compact_entry_name(ws, entry, sys_icon, cx)),
+                .child(render_compact_entry_name(ws, entry, sys_icon, p, cx)),
         )
 }
 
