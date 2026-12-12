@@ -151,7 +151,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Refresh reloads system icons in the current window. The next lookup detects the desktop theme again in Auto mode and reads fresh indexes and paths in either mode. An older lookup cannot restore stale results (verifier batch 83).
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
-- [x] The MIME database reloads when its files change (user decision 2026-12-11). Open With uses one database snapshot to rank apps. See [picker filters](docs/specs/file-picker-filters.md).
+- [x] The MIME database reloads when its files change (user decision 2026-12-11). Open With uses one database snapshot to rank apps. Tabs without a picker filter skip the picker’s MIME lookup. See [picker filters](docs/specs/file-picker-filters.md).
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question
 - [x] Drag onto a folder always moves; Ctrl held at drop copies; the drag shows Move or Copy; files from other apps stay a copy (user decision 2026-12-11, replaces the 2026-12-09 st_dev rule)

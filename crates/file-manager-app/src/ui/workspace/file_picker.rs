@@ -166,12 +166,8 @@ impl Workspace {
     /// The active filter as a pane test, or `None` when there is none (a folder picker has
     /// none). A tab opened in the picker gets it too.
     pub(super) fn active_filter_matcher(&self) -> Option<PickerEntryFilter> {
-        refresh_mime_db_if_changed();
-        let picker = self.file_picker.as_ref()?;
-        let filter = picker
-            .active_filter
-            .and_then(|index| picker.filters.get(index))?;
-        let matcher = Arc::new(FilterMatcher::new(mime_db(), filter));
+        let filter = self.file_picker.as_ref()?.current_filter()?;
+        let matcher = compile_picker_filter(filter);
         Some(PickerEntryFilter::new(move |entry| {
             matcher.matches(&entry.name)
         }))
@@ -180,13 +176,9 @@ impl Workspace {
     /// Why the picker cannot return `path`: it fails the active filter. Listings never show
     /// such a file, but a global-search hit is not listed through the filter.
     pub(super) fn picker_filter_refusal(&self, path: &Path) -> Option<String> {
-        refresh_mime_db_if_changed();
-        let picker = self.file_picker.as_ref()?;
-        let filter = picker
-            .active_filter
-            .and_then(|index| picker.filters.get(index))?;
+        let filter = self.file_picker.as_ref()?.current_filter()?;
         let name = path.file_name()?.to_string_lossy();
-        (!FilterMatcher::new(mime_db(), filter).matches(&name))
+        (!compile_picker_filter(filter).matches(&name))
             .then(|| format!("\"{name}\" does not match the \"{}\" filter.", filter.name))
     }
 
@@ -311,12 +303,12 @@ pub(super) fn render_file_picker_bar(
 /// The active filter's name, and "Ctrl+T: next filter" when there is another to switch to.
 fn picker_filter_hints(picker: &FilePickerState, p: Palette) -> Vec<Div> {
     let can_cycle = picker.filters.len() >= 2;
-    let label = picker_filter_label(picker).map(|label| {
+    let label = picker.current_filter().map(|filter| {
         div()
             .truncate()
             .text_xs()
             .text_color(solid(p.text_muted))
-            .child(label)
+            .child(filter.name.clone())
     });
     let hint = can_cycle.then(|| {
         div()
@@ -328,12 +320,15 @@ fn picker_filter_hints(picker: &FilePickerState, p: Palette) -> Vec<Div> {
     label.into_iter().chain(hint).collect()
 }
 
-/// The active filter's name for the picker bar, when there is one.
-fn picker_filter_label(picker: &FilePickerState) -> Option<String> {
-    picker
-        .active_filter
-        .and_then(|index| picker.filters.get(index))
-        .map(|filter| filter.name.clone())
+impl FilePickerState {
+    fn current_filter(&self) -> Option<&PickerFilter> {
+        self.filters.get(self.active_filter?)
+    }
+}
+
+fn compile_picker_filter(filter: &PickerFilter) -> FilterMatcher<'static> {
+    refresh_mime_db_if_changed();
+    FilterMatcher::new(mime_db(), filter)
 }
 
 /// The bar's title (the portal's, else one for the picker kind) and the confirm button label.
