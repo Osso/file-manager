@@ -241,6 +241,19 @@ mod tests {
     }
 
     #[test]
+    fn numbered_keep_both_preserves_an_extension_that_fits_the_actual_suffix() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        let ext = "x".repeat(249);
+        let original = dir.join(format!("a.{ext}"));
+        std::fs::write(&original, b"original").unwrap();
+        let copy = unique_keep_both_path(&original);
+        std::fs::write(&copy, b"copy").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(copy, dir.join(format!("a (2).{ext}")));
+    }
+
+    #[test]
     fn generates_unique_keep_both_names() {
         let root =
             std::env::temp_dir().join(format!("file_manager_conflict_test_{}", std::process::id()));
