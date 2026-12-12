@@ -393,6 +393,37 @@ fn a_data_only_encrypted_sevenz_write_error_is_not_a_password_request() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn damaged_plain_sevenz_data_is_not_a_password_request_even_with_a_cached_password() {
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod};
+    let root = std::env::temp_dir().join(format!("fm_plain_crc_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("plain.7z");
+    let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+    writer.set_content_methods(vec![EncoderMethod::COPY.into()]);
+    let data = b"plain contents";
+    writer
+        .push_archive_entry(ArchiveEntry::new_file("plain.txt"), Some(&data[..]))
+        .unwrap();
+    writer.finish().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let offset = bytes.windows(data.len()).position(|w| w == data).unwrap();
+    bytes[offset] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    set_archive_password(&path, "unused".to_owned());
+    let preview = read_archive_entry_bytes(&path, &member("plain.txt"), 1024).unwrap_err();
+    let skipped = read_archive_entry_bytes(&path, &member("other.txt"), 1024).unwrap_err();
+    let out = root.join("out");
+    let extract =
+        extract_archive_entries(&path, &[], &out, &mut no_clash, &no_cancel()).unwrap_err();
+    for err in [preview, skipped, extract] {
+        assert!(!is_archive_password_error(&err), "{err}");
+        assert!(err.to_ascii_lowercase().contains("checksum"), "{err}");
+    }
+    assert!(!out.join("plain.txt").try_exists().unwrap());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// RUSTSEC-2026-0545: zip before 9.0 returned AES entries without checking their
 /// authentication code, so changed encrypted data was shown as the file's contents.
 #[test]
