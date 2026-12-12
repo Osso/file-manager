@@ -10,8 +10,11 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{ListOffset, list};
 
 /// Renders a virtualized Grid of flat tiles with freedesktop thumbnails.
-pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
-    let p = ws.palette();
+pub fn render_grid_view(
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     let Some(tab) = ws.active_tab() else {
         return div().size_full().into_any_element();
     };

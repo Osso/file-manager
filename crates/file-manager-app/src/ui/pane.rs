@@ -35,10 +35,10 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
         Location::DiskAnalyzer => render_disk_analyzer(ws, cx).into_any_element(),
         Location::Trash => render_trash_view(ws, cx).into_any_element(),
         _ => match model.view_mode.for_location(&model.location) {
-            ViewMode::Columns => render_columns_view(ws, cx).into_any_element(),
-            ViewMode::Details => render_details_view(ws, cx).into_any_element(),
-            ViewMode::Grid => render_grid_view(ws, cx).into_any_element(),
-            ViewMode::Compact => render_compact_view(ws, cx).into_any_element(),
+            ViewMode::Columns => render_columns_view(ws, p, cx).into_any_element(),
+            ViewMode::Details => render_details_view(ws, p, cx).into_any_element(),
+            ViewMode::Grid => render_grid_view(ws, p, cx).into_any_element(),
+            ViewMode::Compact => render_compact_view(ws, p, cx).into_any_element(),
         },
     };
 

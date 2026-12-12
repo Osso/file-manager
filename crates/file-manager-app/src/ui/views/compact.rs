@@ -5,18 +5,20 @@ use gpui_kit::component::ActiveTheme as _;
 
 /// Renders a high-density Compact virtualized list (`24px` rows + Drag & Drop), with group
 /// header rows when grouped (never in the Columns middle column).
-pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
-    let p = ws.palette();
+pub fn render_compact_view(
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     let Some(tab) = ws.active_tab() else {
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let row_count = model.details_rows.len();
-    let content = if row_count == 0 {
+    let content = if model.details_rows.is_empty() {
         let filtered = !model.quick_filter.trim().is_empty();
         render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
     } else {
-        render_compact_list(ws, &tab.ui.scroll_handle, model, cx).into_any_element()
+        render_compact_list(ws, &tab.ui.scroll_handle, model, p, cx).into_any_element()
     };
     pane_canvas(model, p, cx).child(content).into_any_element()
 }
@@ -26,9 +28,14 @@ fn render_compact_list(
     ws: &Workspace,
     scroll_handle: &gpui_kit::UniformListScrollHandle,
     model: &file_manager_core::PaneModel,
+    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let p = ws.palette();
+    let style = CompactRowStyle {
+        p,
+        height: ws.compact_row_height(),
+        narrow: model.view_mode.for_location(&model.location) == ViewMode::Columns,
+    };
     let drag_selection = drag::DragSelection::new(model);
     let row_count = model.details_rows.len();
     div()
@@ -47,7 +54,7 @@ fn render_compact_list(
                 "compact-list",
                 row_count,
                 cx.processor(move |this, range: Range<usize>, _window, cx| {
-                    render_compact_rows(this, range, &drag_selection, cx)
+                    render_compact_rows(this, range, &drag_selection, style, cx)
                 }),
             )
             .track_scroll(scroll_handle)
@@ -62,31 +69,18 @@ fn render_compact_rows(
     ws: &mut Workspace,
     range: Range<usize>,
     drag_selection: &drag::DragSelection,
+    style: CompactRowStyle,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
-    let style = CompactRowStyle {
-        p: ws.palette(),
-        compact_row_h: ws.compact_row_height(),
-    };
-    let compact_row_h = style.compact_row_h;
-    let narrow = ws.active_tab().is_some_and(|tab| {
-        let pane = &tab.model.pane;
-        pane.view_mode.for_location(&pane.location) == ViewMode::Columns
-    });
-
     range
         .filter_map(|display_idx| {
             let model = &ws.active_tab()?.model.pane;
             match *model.details_rows.get(display_idx)? {
-                DetailsDisplayRow::GroupHeader { label, count } => Some(render_group_header(
-                    ws,
-                    label,
-                    count,
-                    compact_row_h,
-                    style.p,
-                )),
+                DetailsDisplayRow::GroupHeader { label, count } => {
+                    Some(render_group_header(ws, label, count, style.height, style.p))
+                }
                 DetailsDisplayRow::Entry(vis_idx) => {
-                    render_compact_entry_row(ws, drag_selection, vis_idx, narrow, style, cx)
+                    render_compact_entry_row(ws, drag_selection, vis_idx, style, cx)
                 }
             }
         })
@@ -96,7 +90,8 @@ fn render_compact_rows(
 #[derive(Clone, Copy)]
 struct CompactRowStyle {
     p: Palette,
-    compact_row_h: f32,
+    height: f32,
+    narrow: bool,
 }
 
 /// The row of visible entry `vis_idx`; in the Columns view (`narrow`) it has no size.
@@ -104,7 +99,6 @@ fn render_compact_entry_row(
     ws: &mut Workspace,
     drag_selection: &drag::DragSelection,
     vis_idx: usize,
-    narrow: bool,
     style: CompactRowStyle,
     cx: &mut Context<Workspace>,
 ) -> Option<gpui_kit::AnyElement> {
@@ -132,9 +126,11 @@ fn render_compact_entry_row(
         })
         .map(|el| entry_click_handlers(el, vis_idx, cx))
         .child(render_compact_entry_name(ws, &entry, sys_icon, p, cx))
-        .when(!narrow, |el| el.child(compact_size_label(ws, &entry, p)));
+        .when(!style.narrow, |el| {
+            el.child(compact_size_label(ws, &entry, p))
+        });
 
-    Some(compact_row_gutter(row, narrow, style.compact_row_h, p).into_any_element())
+    Some(compact_row_gutter(row, style).into_any_element())
 }
 
 /// The entry's size, right of its name outside the Columns view.
@@ -152,18 +148,17 @@ fn compact_size_label(
 
 /// The full-width slot around a row; outside the Columns view (`narrow`) its right gutter
 /// leaves room to start a marquee.
-fn compact_row_gutter(
-    row: impl IntoElement,
-    narrow: bool,
-    row_h: f32,
-    p: Palette,
-) -> gpui_kit::Div {
+fn compact_row_gutter(row: impl IntoElement, style: CompactRowStyle) -> gpui_kit::Div {
     div()
         .w_full()
-        .h(px(row_h))
+        .h(px(style.height))
         .pl(px(6.))
-        .pr(px(if narrow { 6. } else { LIST_MARQUEE_GUTTER_PX }))
-        .bg(p.row_outer_bg())
+        .pr(px(if style.narrow {
+            6.
+        } else {
+            LIST_MARQUEE_GUTTER_PX
+        }))
+        .bg(style.p.row_outer_bg())
         .child(row)
 }
 

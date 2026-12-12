@@ -344,13 +344,16 @@ impl Workspace {
     }
 }
 
-pub(crate) fn render_columns_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
-    let p = ws.palette();
+pub(crate) fn render_columns_view(
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
     h_flex()
         .size_full()
         .overflow_hidden()
         .child(column_slot(relative(0.2), p).child(render_column(ws, ColumnSide::Parent, p, cx)))
-        .child(column_slot(relative(0.3), p).child(render_compact_view(ws, cx)))
+        .child(column_slot(relative(0.3), p).child(render_compact_view(ws, p, cx)))
         .child(
             div()
                 .flex_1()
