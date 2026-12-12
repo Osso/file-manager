@@ -708,7 +708,7 @@ fn read_bounded<R: Read + ?Sized>(
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let mut buf = Vec::with_capacity(max_bytes.min(64 * 1024));
-    let mut limited = reader.take((max_bytes + 1) as u64);
+    let mut limited = reader.take((max_bytes as u64).saturating_add(1));
     limited
         .read_to_end(&mut buf)
         .map_err(|e| format!("Failed reading archive entry bytes: {e}"))?;

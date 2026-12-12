@@ -321,6 +321,18 @@ fn write_slash_clash_zip(path: &Path) {
     zip.finish().unwrap();
 }
 
+#[test]
+fn archive_preview_limits_keep_the_truncation_flag_and_allow_usize_max() {
+    let path = std::env::temp_dir().join(format!("fm_preview_limit_{}.zip", std::process::id()));
+    write_slash_clash_zip(&path);
+    let read = |limit| read_archive_entry_bytes(&path, &member("sub/note.txt"), limit).unwrap();
+    assert_eq!(read(0), (vec![], true));
+    assert_eq!(read(4), (b"FIRS".to_vec(), true));
+    assert_eq!(read(5), (b"FIRST".to_vec(), false));
+    assert_eq!(read(usize::MAX), (b"FIRST".to_vec(), false));
+    std::fs::remove_file(path).unwrap();
+}
+
 /// `sub/note.txt` and a literal `sub\note.txt` normalize to one file: the second entry
 /// must clash at that path, not silently replace the first.
 #[test]
