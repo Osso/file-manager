@@ -16,22 +16,21 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let grid = (!model.filtered_indices.is_empty()).then(|| GridRows::new(ws, model, p));
-    let columns = grid
-        .as_ref()
-        .map_or_else(|| ws.grid_view_columns(), |grid| grid.cols);
-    let content = match grid {
-        Some(grid) if model.group_by != GroupBy::None => {
-            render_grouped_grid(ws, &tab.ui, model, grid, cx).into_any_element()
-        }
-        Some(grid) => render_flat_grid(ws, &tab.ui, model, grid, cx).into_any_element(),
-        None => {
-            let filtered = !model.quick_filter.trim().is_empty();
-            render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
-        }
+    let canvas = pane_canvas(model, p, cx);
+    if model.filtered_indices.is_empty() {
+        let filtered = !model.quick_filter.trim().is_empty();
+        let empty = render_empty_state(model.loading, model.error.clone(), filtered, p);
+        return canvas.child(empty).into_any_element();
+    }
+    let grid = GridRows::new(ws, model, p);
+    let columns = grid.cols;
+    let content = if model.group_by == GroupBy::None {
+        render_flat_grid(ws, &tab.ui, model, grid, cx).into_any_element()
+    } else {
+        render_grouped_grid(&tab.ui, model, grid, cx).into_any_element()
     };
     let workspace = cx.entity();
-    pane_canvas(model, p, cx)
+    canvas
         .child(content)
         .on_prepaint(move |_, window, cx| {
             // Both lists have their new bounds now. Rebuild only when the row wrap changed.
@@ -101,7 +100,6 @@ fn render_flat_grid(
 
 /// Grouped Grid: group header rows and tile rows in a virtual list.
 fn render_grouped_grid(
-    ws: &Workspace,
     pane_ui: &PaneUiState,
     model: &file_manager_core::PaneModel,
     grid: GridRows,
