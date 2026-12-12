@@ -617,25 +617,12 @@ mod tests {
         std::fs::write(&file, b"abc").unwrap();
         let mut entries = file_manager_vfs::list_location(&Location::local(&root)).unwrap();
         std::fs::remove_dir_all(root).unwrap();
-        let partial = FolderSize {
-            bytes: 42,
-            partial: true,
-        };
-        assert!(!apply_measured_folder_sizes(
-            &mut entries,
-            &[(file, partial)]
-        ));
-        for size in [
-            partial,
-            FolderSize {
-                bytes: 75,
-                partial: false,
-            },
-        ] {
-            assert!(apply_measured_folder_sizes(
-                &mut entries,
-                &[(folder.clone(), size)]
-            ));
+        let size = |bytes, partial| FolderSize { bytes, partial };
+        let file_result = [(file, size(42, true))];
+        assert!(!apply_measured_folder_sizes(&mut entries, &file_result));
+        for size in [size(42, true), size(75, false)] {
+            let result = [(folder.clone(), size)];
+            assert!(apply_measured_folder_sizes(&mut entries, &result));
             let photos = entries.iter().find(|e| e.name == "photos").unwrap();
             assert_eq!(photos.size, Some(size.bytes));
             assert_eq!(photos.is_size_partial(), size.partial);
