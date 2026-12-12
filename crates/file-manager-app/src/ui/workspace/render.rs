@@ -41,7 +41,7 @@ impl Render for Workspace {
                     .overflow_hidden()
                     .child(body),
             )
-            .map(|el| add_overlays(el, self, window, cx))
+            .map(|el| add_overlays(el, self, cx))
     }
 }
 
@@ -91,12 +91,7 @@ fn bind_pointer_handlers(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stat
 /// Everything drawn over the pane, bottom to top: the picker bar, the transfer drawer, the
 /// context menu, Quick Look, the search, rename and palette overlays, modals, a name clash,
 /// and the toast.
-fn add_overlays(
-    el: Stateful<Div>,
-    ws: &Workspace,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> Stateful<Div> {
+fn add_overlays(el: Stateful<Div>, ws: &Workspace, cx: &mut Context<Workspace>) -> Stateful<Div> {
     let p = ws.palette();
     let has_transfers = !ws.transfers.is_empty();
     // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
@@ -107,7 +102,7 @@ fn add_overlays(
     .when(has_transfers, |el| el.child(render_transfer_drawer(ws, cx)))
     // Floating context menu overlay
     .when_some(ws.context_menu.clone(), |el, menu| {
-        el.child(render_context_menu(ws, &menu, window, cx))
+        el.child(render_context_menu(ws, &menu, cx))
     })
     // QuickLook Spacebar modal overlay
     .when_some(ws.quicklook_entry(), |el, entry| {

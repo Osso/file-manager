@@ -2,18 +2,17 @@
 
 use super::*;
 use crate::theme::Palette;
-use gpui_kit::AnyElement;
+use gpui_kit::base::Positioner;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{Anchor, AnyElement};
 
 const MENU_W: f32 = 286.0;
 const ITEM_H: f32 = 31.0;
-const SEP_H: f32 = 9.0;
 
 /// Renders the flat floating context menu clamped cleanly inside the viewport.
 pub fn render_context_menu(
     ws: &Workspace,
     menu: &ContextMenuState,
-    window: &Window,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
@@ -22,7 +21,18 @@ pub fn render_context_menu(
         return div().into_any_element();
     }
     let highlighted_row = menu.highlighted_row;
-    let (left, top) = menu_origin(menu, &rows, window);
+    let card = v_flex()
+        .id("ctx-menu-card")
+        .w(px(MENU_W))
+        .p_1()
+        .bg(solid(p.bg_elevated))
+        .border_1()
+        .border_color(solid(p.border))
+        .rounded(cx.theme().radius_lg)
+        .occlude()
+        .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
+            render_menu_row(row_idx, row, highlighted_row == Some(row_idx), p, cx)
+        }));
 
     div()
         .id("ctx-menu-overlay")
@@ -31,42 +41,11 @@ pub fn render_context_menu(
         .occlude()
         .child(context_menu_backdrop(cx))
         .child(
-            v_flex()
-                .id("ctx-menu-card")
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(MENU_W))
-                .p_1()
-                .bg(solid(p.bg_elevated))
-                .border_1()
-                .border_color(solid(p.border))
-                .rounded(cx.theme().radius_lg)
-                .occlude()
-                .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
-                    render_menu_row(row_idx, row, highlighted_row == Some(row_idx), p, cx)
-                })),
+            Positioner::corner(Anchor::TopLeft, menu.position)
+                .margin(px(8.))
+                .child(card),
         )
         .into_any_element()
-}
-
-/// Top-left corner of the menu: the click position, moved so the whole menu (its height
-/// estimated from `rows`) stays 8 px inside the window.
-fn menu_origin(menu: &ContextMenuState, rows: &[MenuRow], window: &Window) -> (f32, f32) {
-    let est_h: f32 = 10.0
-        + rows
-            .iter()
-            .map(|r| match r {
-                MenuRow::Separator => SEP_H,
-                MenuRow::Item { .. } => ITEM_H,
-            })
-            .sum::<f32>();
-    let vp = window.viewport_size();
-    let max_x = (f32::from(vp.width) - MENU_W - 8.0).max(8.0);
-    let max_y = (f32::from(vp.height) - est_h - 8.0).max(8.0);
-    let left = f32::from(menu.position.x).clamp(8.0, max_x);
-    let top = f32::from(menu.position.y).clamp(8.0, max_y);
-    (left, top)
 }
 
 /// Covers the window under the menu: any mouse button closes the menu, and scrolling stops here.
