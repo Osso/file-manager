@@ -311,7 +311,7 @@ impl Workspace {
         self.saved_settings = settings;
         // The analyzer's lists, like its treemap, follow the setting.
         if hidden_changed {
-            self.rebuild_disk_views();
+            self.rebuild_disk_views(DiskViewChange::Contents);
         }
         apply_theme(self.palette(), &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));

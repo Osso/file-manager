@@ -26,6 +26,18 @@ impl DiskAnalyzerTab {
     pub const ALL: &'static [Self] = &[Self::Tree, Self::TopFiles, Self::Extensions];
 }
 
+/// Which inputs changed, independent of the tab currently on screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiskViewChange {
+    /// Scan results, deleted paths or the hidden-files setting.
+    Contents,
+    /// Folder expansion or sort order.
+    TreeLayout,
+    /// Name or access-denied filter.
+    Filter,
+    ExtensionFilter,
+}
+
 #[derive(Debug, Clone)]
 pub struct DiskTrashConfirm {
     pub path: PathBuf,
@@ -99,7 +111,7 @@ fn create_disk_filter(
         let value = state.read(cx).value().to_string();
         if this.disk_analyzer.filter_query != value {
             this.disk_analyzer.filter_query = value;
-            this.rebuild_disk_views();
+            this.rebuild_disk_views(DiskViewChange::Filter);
             cx.notify();
         }
     });
@@ -217,7 +229,7 @@ impl DiskAnalyzerState {
         }
     }
 
-    pub fn rebuild_views(&mut self, show_hidden: bool) {
+    pub(crate) fn rebuild_views(&mut self, change: DiskViewChange, show_hidden: bool) {
         let Some(tree) = &self.tree else {
             self.visible_rows.clear();
             self.top_files.clear();
@@ -225,23 +237,29 @@ impl DiskAnalyzerState {
             return;
         };
 
-        self.visible_rows = tree.flatten_visible(
-            &self.expanded,
-            self.sort,
-            show_hidden,
-            &self.filter_query,
-            self.denied_only,
-        );
-        self.top_files = tree.top_files(
-            2_500,
-            show_hidden,
-            &self.filter_query,
-            self.ext_filter.as_deref(),
-            self.denied_only,
-        );
-        self.ext_stats = tree.extension_stats(show_hidden);
-        // A shorter list keeps the cursor on its last row, so Enter still has a row to act on.
-        self.ext_cursor = self.ext_cursor.min(self.ext_stats.len().saturating_sub(1));
+        if change != DiskViewChange::ExtensionFilter {
+            self.visible_rows = tree.flatten_visible(
+                &self.expanded,
+                self.sort,
+                show_hidden,
+                &self.filter_query,
+                self.denied_only,
+            );
+        }
+        if change != DiskViewChange::TreeLayout {
+            self.top_files = tree.top_files(
+                2_500,
+                show_hidden,
+                &self.filter_query,
+                self.ext_filter.as_deref(),
+                self.denied_only,
+            );
+        }
+        if change == DiskViewChange::Contents {
+            self.ext_stats = tree.extension_stats(show_hidden);
+            // Enter must still have a row to act on when the list shrinks.
+            self.ext_cursor = self.ext_cursor.min(self.ext_stats.len().saturating_sub(1));
+        }
         self.drop_hidden_selection();
     }
 

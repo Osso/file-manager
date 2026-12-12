@@ -131,7 +131,7 @@ use crate::ui::command_palette::{
 };
 use crate::ui::context_menu::{ContextMenuState, ContextMenuTarget, render_context_menu};
 use crate::ui::disk_analyzer::{
-    DiskAnalyzerState, DiskAnalyzerTab, DiskTrashConfirm, is_deletable_disk_path,
+    DiskAnalyzerState, DiskAnalyzerTab, DiskTrashConfirm, DiskViewChange, is_deletable_disk_path,
 };
 use crate::ui::global_search::{GlobalSearchState, render_global_search_modal};
 use crate::ui::header::render_header;

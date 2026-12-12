@@ -117,7 +117,7 @@ impl Workspace {
             self.disk_analyzer.sort.column = col;
             self.disk_analyzer.sort.descending = col != DiskSortColumn::Name;
         }
-        self.rebuild_disk_views();
+        self.rebuild_disk_views(DiskViewChange::TreeLayout);
         cx.notify();
     }
 
@@ -128,7 +128,7 @@ impl Workspace {
 
     pub fn toggle_disk_denied_only(&mut self, cx: &mut Context<Self>) {
         self.disk_analyzer.denied_only = !self.disk_analyzer.denied_only;
-        self.rebuild_disk_views();
+        self.rebuild_disk_views(DiskViewChange::Filter);
         cx.notify();
     }
 
@@ -142,21 +142,20 @@ impl Workspace {
         if switch_to_files {
             self.disk_analyzer.active_tab = DiskAnalyzerTab::TopFiles;
         }
-        self.rebuild_disk_views();
+        self.rebuild_disk_views(DiskViewChange::ExtensionFilter);
         cx.notify();
     }
 
-    /// Rebuilds the disk analyzer's lists, with hidden items as the settings say.
-    pub(crate) fn rebuild_disk_views(&mut self) {
+    pub(crate) fn rebuild_disk_views(&mut self, change: DiskViewChange) {
         self.disk_analyzer
-            .rebuild_views(self.settings.show_hidden_files);
+            .rebuild_views(change, self.settings.show_hidden_files);
     }
 
     pub fn clear_disk_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.disk_analyzer.filter_query.clear();
         let input = self.disk_analyzer.filter_input.clone();
         input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.rebuild_disk_views();
+        self.rebuild_disk_views(DiskViewChange::Filter);
         cx.notify();
     }
 
@@ -164,7 +163,7 @@ impl Workspace {
         if !self.disk_analyzer.expanded.remove(&id) {
             self.disk_analyzer.expanded.insert(id);
         }
-        self.rebuild_disk_views();
+        self.rebuild_disk_views(DiskViewChange::TreeLayout);
         cx.notify();
     }
 
@@ -173,7 +172,7 @@ impl Workspace {
         self.disk_analyzer.confirm_trash = None;
         if reveal_in_tree {
             self.disk_analyzer.expand_ancestors_of(id);
-            self.rebuild_disk_views();
+            self.rebuild_disk_views(DiskViewChange::TreeLayout);
             if let Some(pos) = self
                 .disk_analyzer
                 .visible_rows
@@ -501,7 +500,7 @@ impl Workspace {
                 for path in std::mem::take(&mut self.disk_analyzer.deleted_during_scan) {
                     self.disk_analyzer.forget_deleted_items(&path);
                 }
-                self.rebuild_disk_views();
+                self.rebuild_disk_views(DiskViewChange::Contents);
                 cx.notify();
             }
             // Every cancel moved to a new generation first (cancel_disk_scan, start_disk_scan),
@@ -553,7 +552,7 @@ impl Workspace {
         if self.disk_analyzer.scanning {
             self.disk_analyzer.deleted_during_scan.push(path.clone());
         }
-        self.rebuild_disk_views();
+        self.rebuild_disk_views(DiskViewChange::Contents);
         if let Some(parent) = path.parent() {
             self.refresh_panes_showing(parent, cx);
         }
