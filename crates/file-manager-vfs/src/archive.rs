@@ -176,6 +176,24 @@ pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
     }
 }
 
+#[test]
+fn archive_detection_checks_only_the_ascii_suffix() {
+    use ArchiveFormat::*;
+    for (name, expected) in [
+        (b"bad\xff.ZiP".as_slice(), Some(Zip)),
+        (b"bad\xfe.7Z", Some(SevenZ)),
+        (b"bad\xff.Tar", Some(Tar)),
+        (b"bad\xff.TAR.gz", Some(TarGz)),
+        (b"bad\xfe.TgZ", Some(TarGz)),
+        (b"bad.zip\xff", None),
+        (b"zip", None),
+        (b".zip", Some(Zip)),
+    ] {
+        let path = Path::new(OsStr::from_bytes(name));
+        assert_eq!(detect_archive_format(path), expected, "{path:?}");
+    }
+}
+
 /// The format of the archive file at `path`, to read it. Only a regular file (a link to
 /// one too) is read: opening a FIFO named `x.zip` would wait for a writer forever.
 pub(crate) fn archive_file_format(path: &Path) -> Result<ArchiveFormat, String> {
