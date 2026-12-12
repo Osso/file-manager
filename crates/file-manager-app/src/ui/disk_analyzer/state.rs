@@ -5,13 +5,23 @@ use std::path::Path;
 use super::*;
 
 /// The folder `target` scans, when deleting `deleted` took it off the disk.
-fn deleted_scan_root(target: Option<&DiskScanTarget>, deleted: &Path) -> Option<PathBuf> {
+pub(super) fn deleted_scan_root(
+    target: Option<&DiskScanTarget>,
+    deleted: &Path,
+) -> Option<PathBuf> {
     let root = match target? {
         DiskScanTarget::Folder(path) => path,
         DiskScanTarget::Volume(vol) => &vol.root_path,
         DiskScanTarget::AllFixedDrives => return None,
     };
     (root.starts_with(deleted) && disk_modified(root).is_none()).then(|| root.clone())
+}
+
+pub(super) fn remove_missing_path(tree: &mut Arc<DiskTree>, path: &Path) -> bool {
+    let Some(id) = tree.find_path(path).filter(|&id| id != tree.root) else {
+        return false;
+    };
+    Arc::make_mut(tree).remove_missing(id, &disk_modified)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -194,27 +204,18 @@ impl DiskAnalyzerState {
         if self.tree.is_some()
             && let Some(root) = deleted_scan_root(self.tree_target.as_ref(), path)
         {
-            self.tree = None;
-            self.selected_node = None;
-            self.treemap_root = None;
-            self.error = Some(format!("{} was deleted", root.display()));
-        } else if let Some(ref mut tree_arc) = self.tree
-            && let Some(node_id) = tree_arc.find_path(path)
-            && node_id != tree_arc.root
+            self.discard_deleted_root(root);
+        } else if let Some(tree) = &mut self.tree
+            && remove_missing_path(tree, path)
         {
-            let tree_mut = Arc::make_mut(tree_arc);
-            if tree_mut.remove_missing(node_id, &disk_modified) {
-                self.tree_version = self.tree_version.wrapping_add(1);
-            }
-            let dropped = |id: Option<NodeId>| {
-                id.and_then(|id| tree_mut.get(id))
-                    .is_some_and(|n| n.removed)
-            };
+            self.tree_version = self.tree_version.wrapping_add(1);
+            let dropped =
+                |id: Option<NodeId>| id.and_then(|id| tree.get(id)).is_some_and(|n| n.removed);
             if dropped(self.selected_node) {
-                self.selected_node = Some(tree_mut.root);
+                self.selected_node = Some(tree.root);
             }
             if dropped(self.treemap_root) {
-                self.treemap_root = Some(tree_mut.root);
+                self.treemap_root = Some(tree.root);
             }
         }
         self.treemap_hovered = None;
@@ -229,38 +230,71 @@ impl DiskAnalyzerState {
         }
     }
 
+    fn discard_deleted_root(&mut self, root: PathBuf) {
+        self.tree = None;
+        self.selected_node = None;
+        self.treemap_root = None;
+        self.error = Some(format!("{} was deleted", root.display()));
+        self.visible_rows.clear();
+        self.top_files.clear();
+        self.ext_stats.clear();
+    }
+
+    pub(crate) fn view_inputs(&self, show_hidden: bool) -> ViewInputs {
+        ViewInputs {
+            sort: self.sort,
+            filter_query: self.filter_query.clone(),
+            ext_filter: self.ext_filter.clone(),
+            denied_only: self.denied_only,
+            show_hidden,
+        }
+    }
+
     pub(crate) fn rebuild_views(&mut self, change: DiskViewChange, show_hidden: bool) {
         let Some(tree) = &self.tree else {
-            self.visible_rows.clear();
-            self.top_files.clear();
-            self.ext_stats.clear();
             return;
         };
-
+        let inputs = self.view_inputs(show_hidden);
         if change != DiskViewChange::ExtensionFilter {
-            self.visible_rows = tree.flatten_visible(
-                &self.expanded,
-                self.sort,
-                show_hidden,
-                &self.filter_query,
-                self.denied_only,
-            );
+            self.visible_rows = inputs.rows(tree, &self.expanded);
         }
         if change != DiskViewChange::TreeLayout {
-            self.top_files = tree.top_files(
-                2_500,
-                show_hidden,
-                &self.filter_query,
-                self.ext_filter.as_deref(),
-                self.denied_only,
-            );
+            self.top_files = inputs.files(tree);
         }
         if change == DiskViewChange::Contents {
             self.ext_stats = tree.extension_stats(show_hidden);
-            // Enter must still have a row to act on when the list shrinks.
-            self.ext_cursor = self.ext_cursor.min(self.ext_stats.len().saturating_sub(1));
         }
+        self.reconcile_cursors();
+    }
+
+    fn reconcile_cursors(&mut self) {
+        self.ext_cursor = self.ext_cursor.min(self.ext_stats.len().saturating_sub(1));
         self.drop_hidden_selection();
+    }
+
+    pub(crate) fn install_scan(&mut self, scan: PreparedScan) {
+        let root = scan.tree.root;
+        self.scanning = false;
+        self.progress = None;
+        self.error = None;
+        self.elapsed_ms = scan.elapsed_ms;
+        self.replace_tree(scan.tree);
+        self.expanded.clear();
+        self.expanded.insert(root);
+        self.selected_node = Some(root);
+        self.treemap_root = Some(root);
+        self.treemap_hovered = None;
+        self.list_hovered = None;
+        self.dismiss_trash_prompt();
+        match scan.views {
+            Err(deleted) => self.discard_deleted_root(deleted),
+            Ok(views) => {
+                self.visible_rows = views.visible_rows;
+                self.top_files = views.top_files;
+                self.ext_stats = views.ext_stats;
+                self.reconcile_cursors();
+            }
+        }
     }
 
     /// Clears the selection (and a pending delete of it) when the active list no longer shows

@@ -1,6 +1,8 @@
 //! Disk analyzer interactions and scan controls.
 
 use super::*;
+use crate::ui::disk_analyzer::PreparedScan;
+use file_manager_disk::DiskTree;
 
 impl Workspace {
     /// Shows the Disk Space Analyzer in its own tab (the one open, or a new one) and optionally
@@ -483,25 +485,7 @@ impl Workspace {
                 cx.notify();
             }
             DiskScanEvent::Finished { tree, elapsed_ms } => {
-                let root_id = tree.root;
-                self.disk_analyzer.scanning = false;
-                self.disk_analyzer.progress = None;
-                self.disk_analyzer.error = None;
-                self.disk_analyzer.elapsed_ms = elapsed_ms;
-                self.disk_analyzer.replace_tree(tree);
-                self.disk_analyzer.expanded.clear();
-                self.disk_analyzer.expanded.insert(root_id);
-                self.disk_analyzer.selected_node = Some(root_id);
-                self.disk_analyzer.treemap_root = Some(root_id);
-                self.disk_analyzer.treemap_hovered = None;
-                self.disk_analyzer.list_hovered = None;
-                self.disk_analyzer.dismiss_trash_prompt();
-                self.close_disk_node_menu();
-                for path in std::mem::take(&mut self.disk_analyzer.deleted_during_scan) {
-                    self.disk_analyzer.forget_deleted_items(&path);
-                }
-                self.rebuild_disk_views(DiskViewChange::Contents);
-                cx.notify();
+                self.prepare_disk_views(generation, tree, elapsed_ms, cx);
             }
             // Every cancel moved to a new generation first (cancel_disk_scan, start_disk_scan),
             // so a cancelled scan is never the current one.
@@ -515,6 +499,60 @@ impl Workspace {
                 cx.notify();
             }
         }
+    }
+
+    /// Keep the previous tree interactive until all three new lists are ready.
+    fn prepare_disk_views(
+        &mut self,
+        generation: u64,
+        tree: Arc<DiskTree>,
+        elapsed_ms: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let da = &mut self.disk_analyzer;
+        let inputs = da.view_inputs(self.settings.show_hidden_files);
+        let deleted = std::mem::take(&mut da.deleted_during_scan);
+        let target = da.target.clone();
+        let cancel = Arc::clone(&da.cancel);
+        let job = tokio_runtime().spawn_blocking(move || {
+            (!cancel.load(Ordering::Relaxed))
+                .then(|| PreparedScan::build(tree, elapsed_ms, target.as_ref(), deleted, inputs))
+        });
+        cx.spawn(async move |weak, cx| {
+            let result = job.await;
+            // Closing the window drops the workspace and its pending results.
+            let _ = weak.update(cx, |ws, cx| ws.apply_disk_views(generation, result, cx));
+        })
+        .detach();
+    }
+
+    fn apply_disk_views(
+        &mut self,
+        generation: u64,
+        result: Result<Option<PreparedScan>, tokio::task::JoinError>,
+        cx: &mut Context<Self>,
+    ) {
+        let da = &mut self.disk_analyzer;
+        if generation != da.scan_generation {
+            return;
+        }
+        let scan = match result {
+            Ok(Some(scan)) => scan,
+            Ok(None) => return,
+            Err(err) => {
+                let failure = DiskScanEvent::Failed(format!("Cannot prepare disk results: {err}"));
+                self.apply_disk_scan_event(generation, failure, cx);
+                return;
+            }
+        };
+        let inputs = da.view_inputs(self.settings.show_hidden_files);
+        if scan.needs_refresh(&inputs, !da.deleted_during_scan.is_empty()) {
+            self.prepare_disk_views(generation, scan.tree, scan.elapsed_ms, cx);
+            return;
+        }
+        da.install_scan(scan);
+        self.close_disk_node_menu();
+        cx.notify();
     }
 
     /// Closes a menu opened on a row of the tree on screen: its actions name rows by `NodeId`,

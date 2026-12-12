@@ -1,6 +1,7 @@
 use super::*;
 
-#[derive(Clone, Default, PartialEq, Eq)]
+/// All inputs to the lists on a fresh scan. Only the root starts expanded.
+#[derive(Default, PartialEq, Eq)]
 pub(crate) struct ViewInputs {
     pub(crate) show_hidden: bool,
     pub(crate) sort: DiskSortSpec,
@@ -42,6 +43,45 @@ impl ViewInputs {
             top_files: self.files(tree),
             ext_stats: tree.extension_stats(self.show_hidden),
         }
+    }
+}
+
+/// The tree and all its lists are published together or discarded together.
+pub(crate) struct PreparedScan {
+    pub(crate) tree: Arc<DiskTree>,
+    pub(crate) elapsed_ms: u64,
+    pub(super) views: Result<ScanViews, PathBuf>,
+    inputs: ViewInputs,
+}
+
+impl PreparedScan {
+    pub(crate) fn build(
+        mut tree: Arc<DiskTree>,
+        elapsed_ms: u64,
+        target: Option<&DiskScanTarget>,
+        deleted: Vec<PathBuf>,
+        inputs: ViewInputs,
+    ) -> Self {
+        let views = deleted
+            .into_iter()
+            .try_for_each(|path| {
+                if let Some(root) = state::deleted_scan_root(target, &path) {
+                    return Err(root);
+                }
+                state::remove_missing_path(&mut tree, &path);
+                Ok(())
+            })
+            .map(|()| inputs.prepare(&tree));
+        Self {
+            tree,
+            elapsed_ms,
+            views,
+            inputs,
+        }
+    }
+
+    pub(crate) fn needs_refresh(&self, current: &ViewInputs, more_deletes: bool) -> bool {
+        self.views.is_ok() && (more_deletes || self.inputs != *current)
     }
 }
 

@@ -42,7 +42,9 @@ use gpui_kit::component::ActiveTheme as _;
 
 const ROW_HEIGHT: f32 = 28.0;
 
+mod scan_views;
 mod state;
+pub(crate) use scan_views::{PreparedScan, ViewInputs};
 pub(crate) use state::DiskViewChange;
 pub use state::{DiskAnalyzerState, DiskAnalyzerTab, DiskTrashConfirm, is_deletable_disk_path};
 mod toolbar;
