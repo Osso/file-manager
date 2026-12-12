@@ -108,7 +108,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Trash view: Shift+↑/↓ and Ctrl+Space select several items; Delete removes them permanently at once, with no question (user decision 2026-12-10)
 - [x] Bulk Rename: the renamed items stay selected, the cursor on the first one, scrolled into view (user-approved 2026-12-10, hunt prompts-rename #5)
 - [x] Create Symlink/Hardlink Here and Paste as Link: Ctrl+Z moves the created links to the Trash (as for copies); the new link is selected (user-approved 2026-12-10, hunt #6)
-- [x] A new or renamed item that is not listed (hidden dotfile, or the quick filter excludes it): nothing is selected, instead of the item at the old cursor position (user-approved 2026-12-10, hunt #4)
+- [x] If a new or renamed item is not listed (hidden dotfile, or the quick filter excludes it), the selection does not stay at the old cursor position. The selection is empty unless Columns selects the first visible item for its preview when the quick filter is empty (user-approved 2026-12-10, hunt #4).
 
 - [x] Trash view: after a permanent delete nothing is selected, so holding Delete cannot empty the Trash (user decision 2026-12-11)
 - [x] Trash view: a click selects the row; Ctrl+click toggles, Shift+click extends, as in the file list (user-approved 2026-12-11)
