@@ -3,17 +3,19 @@
 
 use super::*;
 
-/// Tree and Top Files reuse one buffer per pass over ASCII names.
+/// An ASCII name can only match an ASCII needle after lowercasing (e.g. K → k).
 struct NameFilter {
     needle: String,
-    ascii: String,
+    ascii_buffer: Option<String>,
 }
 
 impl NameFilter {
     fn new(query: &str) -> Self {
+        let needle = query.trim().to_lowercase();
+        let ascii_buffer = needle.is_ascii().then(String::new);
         Self {
-            needle: query.trim().to_lowercase(),
-            ascii: String::new(),
+            needle,
+            ascii_buffer,
         }
     }
 
@@ -25,9 +27,15 @@ impl NameFilter {
             // Lowercase the whole name: a Greek sigma depends on the surrounding text.
             return name.to_lowercase().contains(&self.needle);
         }
-        name.clone_into(&mut self.ascii);
-        self.ascii.make_ascii_lowercase();
-        self.ascii.contains(&self.needle)
+        let Some(buffer) = &mut self.ascii_buffer else {
+            return false;
+        };
+        if name.len() < self.needle.len() {
+            return false;
+        }
+        name.clone_into(buffer);
+        buffer.make_ascii_lowercase();
+        buffer.contains(&self.needle)
     }
 }
 
