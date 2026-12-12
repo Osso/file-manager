@@ -276,7 +276,9 @@ impl Workspace {
                 && is_archive_password_error(reason)
             {
                 let clean = strip_archive_password_prefix(reason).to_string();
-                *reason = format!("Encrypted archive — {clean}");
+                payload = PreviewPayload::ArchivePassword {
+                    reason: format!("Encrypted archive — {clean}"),
+                };
                 if self.quicklook_open
                     && let Location::Archive { archive_path, .. } = &location
                 {

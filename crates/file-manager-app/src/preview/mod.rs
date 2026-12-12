@@ -99,6 +99,10 @@ pub enum PreviewPayload {
     ReadError {
         reason: String,
     },
+    /// Reopening Quick Look retries the read. Cancelling the prompt does not.
+    ArchivePassword {
+        reason: String,
+    },
     Unsupported {
         reason: String,
     },

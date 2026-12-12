@@ -444,6 +444,10 @@ impl Workspace {
             self.quicklook_open = true;
             self.context_menu = None;
             self.invalidate_folder_summary();
+            // A password may have been supplied elsewhere since the last attempt.
+            if matches!(self.preview_payload, PreviewPayload::ArchivePassword { .. }) {
+                self.preview_location = None;
+            }
             self.sync_preview_for_selection(cx);
             cx.notify();
         }

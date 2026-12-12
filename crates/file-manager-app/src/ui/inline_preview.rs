@@ -122,7 +122,9 @@ pub(super) fn render_inline_preview(
             )
             .into_any_element(),
         // The reason, as QuickLook shows it: a damaged file must not look like any other.
-        PreviewPayload::ReadError { reason } | PreviewPayload::Unsupported { reason } => v_flex()
+        PreviewPayload::ReadError { reason }
+        | PreviewPayload::ArchivePassword { reason }
+        | PreviewPayload::Unsupported { reason } => v_flex()
             .items_center()
             .gap_1p5()
             .child(render_icon_box(icon, icon_hex, cx))

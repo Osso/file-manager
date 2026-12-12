@@ -314,28 +314,6 @@ impl Workspace {
         picker.options.directory
     }
 
-    /// Opening a file inside an archive previews it; an encrypted archive asks for its password.
-    fn open_archive_entry(
-        &mut self,
-        archive_path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.toggle_quicklook(cx);
-        if self.quicklook_open
-            && let PreviewPayload::Unsupported { reason } = &self.preview_payload
-            && let Some(message) = reason.strip_prefix("Encrypted archive — ")
-        {
-            self.open_archive_password_prompt(
-                archive_path,
-                message.to_owned(),
-                ArchivePasswordRetry::Preview,
-                window,
-                cx,
-            );
-        }
-    }
-
     pub fn open_location_or_file(
         &mut self,
         location: Location,
@@ -354,8 +332,8 @@ impl Workspace {
             } else {
                 self.open_item_local(path.to_path_buf());
             }
-        } else if let Location::Archive { archive_path, .. } = location {
-            self.open_archive_entry(archive_path, window, cx);
+        } else if matches!(location, Location::Archive { .. }) {
+            self.toggle_quicklook(cx);
         }
     }
 

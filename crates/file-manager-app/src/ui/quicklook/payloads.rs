@@ -261,7 +261,9 @@ pub(super) fn render_preview_body(
             cx,
         )
         .into_any_element(),
-        PreviewPayload::ReadError { reason } | PreviewPayload::Unsupported { reason } => {
+        PreviewPayload::ReadError { reason }
+        | PreviewPayload::ArchivePassword { reason }
+        | PreviewPayload::Unsupported { reason } => {
             render_unsupported_body(entry, video_err.unwrap_or(reason), p).into_any_element()
         }
     }
