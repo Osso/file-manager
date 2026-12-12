@@ -67,8 +67,17 @@ pub fn suggest_path(typed: &str, recent: &[String], home: Option<&Path>) -> Opti
     let from_recent = recent
         .iter()
         .find_map(|path| path.strip_prefix(expanded.as_str()).filter(continues))
-        .map(str::to_string);
+        .map(recent_suffix);
     from_recent.or_else(|| suggest_from_directory(typed, home))
+}
+
+/// Keep the address parser from trimming the end of the folder name.
+fn recent_suffix(rest: &str) -> String {
+    if rest.ends_with(char::is_whitespace) || rest.ends_with('"') {
+        format!("{rest}/")
+    } else {
+        rest.to_owned()
+    }
 }
 
 fn suggest_from_directory(typed: &str, home: Option<&Path>) -> Option<String> {
@@ -294,6 +303,25 @@ mod tests {
             assert_eq!(
                 suggest_path("~/Mu", &recent, Some(home)).as_deref(),
                 Some("sic/albums")
+            );
+        }
+    }
+
+    #[test]
+    fn accepted_recent_suggestions_parse_as_the_original_folder() {
+        for name in [
+            "space ",
+            "space\u{a0}",
+            "space\"",
+            "space\" ",
+            "space inside",
+        ] {
+            let path = format!("/data/{name}");
+            let typed = "/data/sp";
+            let suffix = suggest_path(typed, std::slice::from_ref(&path), None).unwrap();
+            assert_eq!(
+                crate::Location::parse_user_input(&format!("{typed}{suffix}"), None),
+                Some(crate::Location::local(path))
             );
         }
     }

@@ -244,6 +244,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Search: the combined count for read errors and the 64-level limit says “folders not fully searched” (search hunt #5).
 - [x] Address suggestions skip visited and pinned folders that cannot be entered as UTF-8, as Tab completion does (search hunt #6). Never insert replacement characters for invalid bytes.
 - [x] Tab and inline suggestions skip CR/LF names. In a private session, Tab left `bad` unchanged for `bad\nonly`. Right opened `document` instead of completing `doc\r\nfile`, and End preserved `keep me`.
+- [ ] Verify that accepting recent folder suggestions ending in whitespace or a double quote opens the original folder, not its trimmed sibling.
 - [x] Address completion treats repeated separators after `~/` as home-relative. Recent suggestions also work when the home path ends in `/`.
 - [x] Ctrl+L and Enter keep `ne\r\nsted` even with `nested` beside it. Private clipboard URIs verified Alt+D restart, typed sibling navigation and Back with CR/LF, a trailing space and invalid bytes. Regression: `python3 scripts/test-unchanged-address.py target/release/file-manager`.
 - [x] Address bar: accepting an inline suggestion with `Right` or `End` dismisses the previous `Tab` matches. `Ctrl+L` and `Alt+D` reset both the matches and the suggestion when restarting an edit.
