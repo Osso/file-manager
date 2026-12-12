@@ -204,6 +204,29 @@ mod tests {
     }
 
     #[test]
+    fn counts_files_beyond_the_absolute_path_limit() {
+        use std::os::fd::AsRawFd;
+        let root = std::env::temp_dir().join(format!("fm-long-size-{}", std::process::id()));
+        let mut parent = root.clone();
+        while parent.as_os_str().len() < 3860 {
+            parent.push("d".repeat(100));
+        }
+        std::fs::create_dir_all(&parent).unwrap();
+        let name = "f".repeat(250);
+        let dir = std::fs::File::open(&parent).unwrap();
+        std::fs::write(format!("/proc/self/fd/{}/{name}", dir.as_raw_fd()), b"data").unwrap();
+        let size = compute_folder_size_blocking(&root, &AtomicBool::new(false));
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(
+            size,
+            Some(FolderSize {
+                bytes: 4,
+                partial: false
+            })
+        );
+    }
+
+    #[test]
     fn computes_recursive_folder_sizes() {
         let root =
             std::env::temp_dir().join(format!("file_manager_fsize_test_{}", std::process::id()));
