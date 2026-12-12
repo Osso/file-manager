@@ -266,8 +266,11 @@ fn expansion_hidden_and_extension_views_use_separate_inputs() {
             .map(|row| row.id)
             .collect::<Vec<_>>()
     };
-    assert_eq!(ids(&HashSet::new()), [tree.root, dir, top]);
-    assert_eq!(ids(&HashSet::from([dir])), [tree.root, dir, shown, top]);
+    assert_eq!(ids(&HashSet::from([tree.root])), [tree.root, dir, top]);
+    assert_eq!(
+        ids(&HashSet::from([tree.root, dir])),
+        [tree.root, dir, shown, top]
+    );
 
     assert_eq!(tree.top_files(10, false, "", None, false), [top, shown]);
     assert_eq!(tree.top_files(10, true, "", None, false), [sec, top, shown]);
