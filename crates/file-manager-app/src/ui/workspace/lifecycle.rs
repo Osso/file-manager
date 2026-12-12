@@ -128,6 +128,7 @@ impl Workspace {
         };
 
         forward_bg_events(bg_rx, window, cx);
+        regroup_dates_each_midnight(cx);
         ws.open_initial_tabs(explicit_launch, initial_session, window, cx);
         ws.apply_picker_filter(cx);
 
@@ -254,6 +255,15 @@ impl Workspace {
         }
     }
 
+    fn regroup_by_date(&mut self, cx: &mut Context<Self>) {
+        for tab in &mut self.tabs {
+            if tab.model.pane.group_by == GroupBy::DateModified {
+                tab.model.pane.rebuild_filter();
+            }
+        }
+        cx.notify();
+    }
+
     /// Ctrl+Q: saves the session and quits the application, asking first when transfers
     /// run (see `open_quit_transfers_prompt`).
     pub fn request_app_quit(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
@@ -366,6 +376,26 @@ impl Workspace {
         let (location, select) = launch_target(&intent).unwrap_or((Location::home(), None));
         self.open_tab_with_selection(location, select, window, cx);
     }
+}
+
+/// At each local midnight, regroups the tabs grouped by date: "Today" becomes "Yesterday" while
+/// the window stays open, not only at the next reload.
+fn regroup_dates_each_midnight(cx: &mut Context<Workspace>) {
+    cx.spawn(async move |weak, cx| {
+        loop {
+            let Some(wait) = file_manager_core::time_until_next_day(&jiff::ZonedDateTime::now())
+            else {
+                eprintln!("file-manager: no next day to regroup dates at");
+                return;
+            };
+            // A second past midnight, so the regroup sees the new day.
+            smol_sleep(wait + Duration::from_secs(1)).await;
+            if weak.update(cx, |ws, cx| ws.regroup_by_date(cx)).is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
 }
 
 /// Handles each background result on the UI thread, until the window closes.

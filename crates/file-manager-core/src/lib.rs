@@ -30,4 +30,5 @@ pub use settings::{
 };
 pub use workspace_model::{
     DetailsDisplayRow, GridDisplayRow, PaneModel, PickerEntryFilter, SelectionSet, TabModel,
+    time_until_next_day,
 };

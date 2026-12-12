@@ -76,6 +76,14 @@ pub fn entry_group_bucket(
     }
 }
 
+/// How long from `now` to the start of its next day, in its time zone: when the date groups
+/// change. `None` at the end of the representable time range.
+pub fn time_until_next_day(now: &ZonedDateTime) -> Option<std::time::Duration> {
+    let next_day = now.date().tomorrow().ok()?;
+    let next = next_day.to_zoned_datetime(now.time_zone().clone()).ok()?;
+    std::time::Duration::try_from(now.duration_until(&next)).ok()
+}
+
 /// Calendar days from the day `unix_secs` falls on to `now`'s day, in `now`'s time zone
 /// (negative for a later day); `i64::MAX` for a time out of range.
 fn calendar_days_before(now: &ZonedDateTime, unix_secs: i64) -> i64 {

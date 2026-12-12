@@ -21,6 +21,22 @@ fn fixed_group_now() -> ZonedDateTime {
         .unwrap()
 }
 
+/// The date groups change at local midnight, also on a 23-hour day (US DST starts on
+/// 2026-03-08 in Chicago).
+#[test]
+fn the_next_day_starts_at_local_midnight() {
+    let at = |day, hour, minute| {
+        jiff::civil::date(2026, 3, day)
+            .at(hour, minute, 0, 0)
+            .in_tz("America/Chicago")
+            .unwrap()
+    };
+    let minutes = |now| time_until_next_day(&now).map(|d| d.as_secs() / 60);
+    assert_eq!(minutes(at(7, 23, 30)), Some(30));
+    assert_eq!(minutes(at(8, 0, 30)), Some(22 * 60 + 30));
+    assert_eq!(minutes(fixed_group_now()), Some(12 * 60));
+}
+
 fn grouped_labels<'a>(entries: &'a [FileEntry], order: &[usize], sort: SortSpec) -> Vec<&'a str> {
     let mut filtered = order.to_vec();
     let rows = grouped_rows(
