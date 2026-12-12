@@ -10,7 +10,7 @@ use super::*;
 pub(super) fn copy_entry(
     state: &mut WorkerState,
     src: &Path,
-    dst: &Path,
+    target: &mut Target,
     mut written: Option<&mut Vec<CopiedItem>>,
 ) -> Result<(), WorkerStop> {
     state.check_pause_or_cancel()?;
@@ -18,27 +18,43 @@ pub(super) fn copy_entry(
         .map_err(|e| WorkerStop::Failed(format!("Failed inspecting \"{}\": {e}", src.display())))?;
 
     if meta.is_dir() {
-        // As in `resolve_transfer_target`: a link to a folder is merged into.
-        let merging = dst.is_dir();
-        fs::create_dir_all(dst).map_err(|e| {
-            WorkerStop::Failed(format!("Failed creating folder \"{}\": {e}", dst.display()))
-        })?;
+        let merging = prepare_folder(target)?;
+        let dst = &target.path;
         // A new folder is recorded as a whole, even when the copy stops part way.
         if !merging && let Some(items) = written.take() {
             items.push(CopiedItem::record(dst).map_err(WorkerStop::Failed)?);
         }
-        transfer_dir_contents(state, src, dst, |state, from, to| {
-            copy_entry(state, from, to, written.as_deref_mut())
+        transfer_dir_contents(state, src, dst, |state, from, mut to| {
+            copy_entry(state, from, &mut to, written.as_deref_mut())
         })
     } else if meta.is_symlink() {
-        copy_link(state, src, dst, written)
+        copy_link(state, src, target, written)
     } else if meta.is_file() {
-        copy_file_chunked(state, src, dst, written)
+        copy_file_chunked(state, src, target, written)
     } else {
         state.left_out.special.push(src.to_path_buf());
         state.count_done(src);
         Ok(())
     }
+}
+
+/// Create a folder or merge into an existing one. A copy onto itself must
+/// claim a fresh sibling even if another folder appeared during the copy.
+fn prepare_folder(target: &mut Target) -> Result<bool, WorkerStop> {
+    let failed = |e| {
+        WorkerStop::Failed(format!(
+            "Failed creating folder \"{}\": {e}",
+            target.path.display()
+        ))
+    };
+    if target.keep_both {
+        target.path =
+            keep_both::claim_sibling(&target.path, |path| fs::create_dir(path)).map_err(failed)?;
+        return Ok(false);
+    }
+    let merging = target.path.is_dir();
+    fs::create_dir_all(&target.path).map_err(failed)?;
+    Ok(merging)
 }
 
 /// Creates at `dst` a link with the same target text as the link `src`. Like a file, it is made
@@ -47,17 +63,18 @@ pub(super) fn copy_entry(
 fn copy_link(
     state: &mut WorkerState,
     src: &Path,
-    dst: &Path,
+    target: &mut Target,
     written: Option<&mut Vec<CopiedItem>>,
 ) -> Result<(), WorkerStop> {
-    let target = fs::read_link(src).map_err(|e| {
+    let dst = &target.path;
+    let link_text = fs::read_link(src).map_err(|e| {
         WorkerStop::Failed(format!("Failed reading link \"{}\": {e}", src.display()))
     })?;
     let part = partial_path(dst);
-    let linked = std::os::unix::fs::symlink(&target, &part).map_err(|e| {
+    let linked = std::os::unix::fs::symlink(&link_text, &part).map_err(|e| {
         WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
     });
-    let placed = linked.and_then(|()| place_copy(state, &part, dst, written));
+    let placed = linked.and_then(|()| place_copy(state, &part, target, written));
     if placed.is_err() {
         remove_part(&part);
     }
@@ -74,7 +91,7 @@ pub(super) fn transfer_dir_contents(
     state: &mut WorkerState,
     src: &Path,
     dst: &Path,
-    mut transfer: impl FnMut(&mut WorkerState, &Path, &Path) -> Result<(), WorkerStop>,
+    mut transfer: impl FnMut(&mut WorkerState, &Path, Target) -> Result<(), WorkerStop>,
 ) -> Result<(), WorkerStop> {
     let entries = fs::read_dir(src).map_err(|e| {
         WorkerStop::Failed(format!("Failed listing folder \"{}\": {e}", src.display()))
@@ -90,7 +107,7 @@ pub(super) fn transfer_dir_contents(
         let done = entry.and_then(|entry| {
             let child_src = entry.path();
             match child_target(state, &child_src, dst.join(entry.file_name()))? {
-                Some(target) => transfer(state, &child_src, &target),
+                Some(target) => transfer(state, &child_src, target),
                 None => Ok(()),
             }
         });
@@ -115,10 +132,10 @@ fn child_target(
     state: &mut WorkerState,
     src: &Path,
     planned: PathBuf,
-) -> Result<Option<PathBuf>, WorkerStop> {
+) -> Result<Option<Target>, WorkerStop> {
     let is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
     if fs::symlink_metadata(&planned).is_err() {
-        return Ok(Some(planned));
+        return Ok(Some(Target::exact(planned)));
     }
     if is_folder != planned.is_dir() {
         state.leave_type_clash(src, &planned);
@@ -134,9 +151,10 @@ fn child_target(
 fn copy_file_chunked(
     state: &mut WorkerState,
     src: &Path,
-    dst: &Path,
+    target: &mut Target,
     written: Option<&mut Vec<CopiedItem>>,
 ) -> Result<(), WorkerStop> {
+    let dst = &target.path;
     state.current_item = src
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -152,7 +170,7 @@ fn copy_file_chunked(
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
     let copied = stream_file(state, src, dst, &mut reader, &mut writer)
         .and_then(|()| keep_permissions(state, &reader, &writer, dst))
-        .and_then(|()| place_copy(state, &part, dst, written));
+        .and_then(|()| place_copy(state, &part, target, written));
     if copied.is_err() {
         drop(writer);
         remove_part(&part);
@@ -168,7 +186,7 @@ fn copy_file_chunked(
 fn place_copy(
     state: &mut WorkerState,
     part: &Path,
-    dst: &Path,
+    target: &mut Target,
     written: Option<&mut Vec<CopiedItem>>,
 ) -> Result<(), WorkerStop> {
     let copy = written
@@ -176,11 +194,16 @@ fn place_copy(
         .map(|_| CopiedItem::record(part))
         .transpose()
         .map_err(WorkerStop::Failed)?;
-    trash_overwritten(state, dst)?;
-    fs::rename(part, dst)
-        .map_err(|e| WorkerStop::Failed(format!("Failed writing \"{}\": {e}", dst.display())))?;
+    let dst = &target.path;
+    let failed = |e| WorkerStop::Failed(format!("Failed writing \"{}\": {e}", dst.display()));
+    if target.keep_both {
+        target.path = target.rename_to_free_sibling(part).map_err(failed)?;
+    } else {
+        trash_overwritten(state, dst)?;
+        fs::rename(part, dst).map_err(failed)?;
+    }
     if let (Some(items), Some(mut copy)) = (written, copy) {
-        copy.path = dst.to_owned();
+        copy.path = target.path.clone();
         items.push(copy);
     }
     Ok(())

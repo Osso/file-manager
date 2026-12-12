@@ -10,9 +10,10 @@ use super::*;
 pub(super) fn move_entry(
     state: &mut WorkerState,
     src: &Path,
-    dest: &Path,
+    target: Target,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
+    let dest = &target.path;
     // Each item of a merged folder too: a rename is quick, but there can be many.
     state.check_pause_or_cancel()?;
     let src_is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
@@ -22,7 +23,7 @@ pub(super) fn move_entry(
         })?;
         return remove_emptied_source(src);
     }
-    if let Some(placed) = rename_for_move(state, src, dest)? {
+    if let Some(placed) = rename_for_move(state, src, &target)? {
         state.current_item = src
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -34,7 +35,7 @@ pub(super) fn move_entry(
     if src_is_folder {
         move_folder_across_devices(state, src, dest, written)
     } else {
-        move_file_across_devices(state, src, dest, written)
+        move_file_across_devices(state, src, target, written)
     }
 }
 
@@ -44,10 +45,20 @@ pub(super) fn move_entry(
 fn rename_for_move(
     state: &mut WorkerState,
     src: &Path,
-    dest: &Path,
+    target: &Target,
 ) -> Result<Option<PathBuf>, WorkerStop> {
+    if target.keep_both {
+        return match target.rename_to_free_sibling(src) {
+            Ok(path) => Ok(Some(path)),
+            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => Ok(None),
+            Err(e) => Err(WorkerStop::Failed(format!(
+                "Failed moving \"{}\": {e}",
+                src.display()
+            ))),
+        };
+    }
     let prior = state.replaced.len();
-    let dest = trash_overwritten(state, dest)?;
+    let dest = trash_overwritten(state, &target.path)?;
     let Err(error) = fs::rename(src, &dest) else {
         return Ok(Some(dest));
     };
@@ -74,10 +85,10 @@ fn rename_for_move(
 fn move_file_across_devices(
     state: &mut WorkerState,
     src: &Path,
-    dest: &Path,
+    mut target: Target,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
-    copy_entry(state, src, dest, None)?;
+    copy_entry(state, src, &mut target, None)?;
     if fs::symlink_metadata(src).is_ok_and(|m| m.is_file() || m.is_symlink()) {
         fs::remove_file(src).map_err(|e| {
             WorkerStop::Failed(format!(
@@ -85,7 +96,7 @@ fn move_file_across_devices(
                 src.display()
             ))
         })?;
-        written.push((src.to_path_buf(), dest.to_path_buf()));
+        written.push((src.to_path_buf(), target.path));
     }
     Ok(())
 }

@@ -93,6 +93,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Ctrl+Space toggles the item under the cursor, in the picker and the normal window; Ctrl+arrows move the cursor without changing the selection, and the cursor shows on an unselected item (user-approved 2026-12-10)
 - [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
 - Transfers: two transfers into one folder keep running at the same time; the one that ends last wins a name clash (user decision 2026-12-10: keep as is)
+- [x] Copy and Move with Keep Both claim a free sibling without replacing another file. If the name is taken before the transfer finishes, use the next free name. Undo follows the name actually used.
 - [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
 - [x] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10). Settings, Favorites, Open With and the confirmations take the focus when they open; the text prompt keeps it in its field
 - [x] Transfers drawer: a keyboard cursor over jobs with keys to pause/resume and cancel the job under it (user-approved 2026-12-10): Ctrl+J, ↑/↓, P/Space, Delete/C, Escape

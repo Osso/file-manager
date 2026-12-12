@@ -9,13 +9,15 @@ use futures_channel::mpsc::UnboundedSender;
 use futures_channel::oneshot;
 use uuid::Uuid;
 
-use crate::conflict::{
-    ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path,
-};
+use crate::conflict::{ConflictDecision, ConflictPrompt, ConflictResolution};
 use crate::undo::{CopiedItem, DeletedItem, UndoAction};
 
 mod copy;
+mod keep_both;
 mod moving;
+mod target;
+
+use target::Target;
 
 use copy::{copy_entry, transfer_dir_contents};
 use moving::move_entry;
@@ -548,12 +550,12 @@ fn transfer_source(
     done: &mut Completed,
 ) -> Result<(), WorkerStop> {
     let kind = state.kind;
-    let Some(final_dest) = resolve_transfer_target(state, kind, src, dest_dir)? else {
+    let Some(mut target) = resolve_transfer_target(state, kind, src, dest_dir)? else {
         return Ok(());
     };
     match kind {
-        TransferKind::Move => move_entry(state, src, &final_dest, &mut done.moves),
-        TransferKind::Copy => copy_entry(state, src, &final_dest, Some(&mut done.copies)),
+        TransferKind::Move => move_entry(state, src, target, &mut done.moves),
+        TransferKind::Copy => copy_entry(state, src, &mut target, Some(&mut done.copies)),
         TransferKind::Extract | TransferKind::Compress => Err(WorkerStop::Failed(
             "Archive jobs run outside the transfer worker.".to_string(),
         )),
@@ -600,12 +602,12 @@ fn resolve_transfer_target(
     kind: TransferKind,
     src: &Path,
     dest_dir: &Path,
-) -> Result<Option<PathBuf>, WorkerStop> {
+) -> Result<Option<Target>, WorkerStop> {
     state.check_pause_or_cancel()?;
     let Some(name) = src.file_name() else {
         return Ok(None);
     };
-    let initial_dest = dest_dir.join(name);
+    let target_dest = dest_dir.join(name);
     let Some(src_meta) = inspect_source(state, src)? else {
         return Ok(None);
     };
@@ -622,19 +624,13 @@ fn resolve_transfer_target(
 
     // The same entry, also through a linked folder: moving is a harmless no-op, copying
     // auto-renames to `"name (2).ext"`.
-    let onto_itself = with_real_parent(src) == with_real_parent(&initial_dest);
-    if kind == TransferKind::Move && onto_itself {
-        return Ok(None);
+    if with_real_parent(src) == with_real_parent(&target_dest) {
+        return Ok((kind == TransferKind::Copy).then(|| Target::keep_both(target_dest)));
     }
-    let target_dest = if kind == TransferKind::Copy && onto_itself {
-        unique_keep_both_path(&initial_dest)
-    } else {
-        initial_dest
-    };
 
     // A link at the target is taken even when it dangles; a link to a folder counts as a folder.
     if fs::symlink_metadata(&target_dest).is_err() {
-        return Ok(Some(target_dest));
+        return Ok(Some(Target::exact(target_dest)));
     }
     if is_dir != target_dest.is_dir() {
         state.leave_type_clash(src, &target_dest);
@@ -665,7 +661,7 @@ fn inspect_source(state: &mut WorkerState, src: &Path) -> Result<Option<fs::Meta
 
 /// Folder `src` onto the existing folder `target`: merged, with conflicts resolved per file
 /// inside, unless `target` is a link that leads back into `src` (a merge into itself).
-fn merge_target(kind: TransferKind, src: &Path, target: PathBuf) -> Result<PathBuf, WorkerStop> {
+fn merge_target(kind: TransferKind, src: &Path, target: PathBuf) -> Result<Target, WorkerStop> {
     if real_path(&target)?.starts_with(real_path(src)?) {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself: \"{}\" leads back to it.",
@@ -674,7 +670,7 @@ fn merge_target(kind: TransferKind, src: &Path, target: PathBuf) -> Result<PathB
             target.display()
         )));
     }
-    Ok(target)
+    Ok(Target::exact(target))
 }
 
 /// File `src` onto the existing file or link `target`: asks how to resolve the clash.
@@ -682,15 +678,15 @@ fn resolve_file_clash(
     state: &mut WorkerState,
     src: &Path,
     target: PathBuf,
-) -> Result<Option<PathBuf>, WorkerStop> {
+) -> Result<Option<Target>, WorkerStop> {
     match state.resolve_conflict(src, &target, false)? {
         // A file or link replaces a file or link in one rename once it is complete.
-        ConflictResolution::Overwrite => Ok(Some(target)),
+        ConflictResolution::Overwrite => Ok(Some(Target::exact(target))),
         ConflictResolution::Skip => {
             state.count_done(src);
             Ok(None)
         }
-        ConflictResolution::KeepBoth => Ok(Some(unique_keep_both_path(&target))),
+        ConflictResolution::KeepBoth => Ok(Some(Target::keep_both(target))),
         ConflictResolution::Cancel => Err(WorkerStop::Cancelled),
     }
 }
