@@ -51,13 +51,14 @@ fn rename_for_move(
     };
     let failure = format!("Failed moving \"{}\": {error}", src.display());
     if let Some(item) = state.replaced.get(prior) {
-        let ids = std::slice::from_ref(&item.trash_id);
-        file_manager_platform::restore_trash_items(ids).map_err(|restore| {
-            WorkerStop::Failed(format!(
-                "{failure}. Could not restore \"{}\" from Trash: {restore}",
-                dest.display()
-            ))
-        })?;
+        file_manager_platform::restore_deleted_items(std::slice::from_ref(item)).map_err(
+            |restore| {
+                WorkerStop::Failed(format!(
+                    "{failure}. Could not restore \"{}\" from Trash: {restore}",
+                    dest.display()
+                ))
+            },
+        )?;
         state.replaced.pop();
     }
     match error.kind() {

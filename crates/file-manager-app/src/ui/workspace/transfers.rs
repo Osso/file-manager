@@ -390,7 +390,9 @@ impl Workspace {
     /// After a successful redo: pins follow the move again, or go with a trashed folder.
     fn follow_pins_after_redo(&mut self, action: &UndoAction, cx: &mut Context<Self>) {
         match action {
-            UndoAction::Trash { paths, .. } => self.forget_pins_after_deletes(paths, cx),
+            UndoAction::Trash { items } => {
+                self.forget_pins_after_deletes(items.iter().map(|item| &item.path), cx)
+            }
             UndoAction::Rename { from, to } => {
                 self.follow_pins_after_moves(&[(from.clone(), to.clone())], cx)
             }

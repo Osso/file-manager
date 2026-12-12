@@ -65,7 +65,11 @@ impl Workspace {
 
     /// Drops pins at or under every finished deletion, then saves settings once. Only
     /// paths that actually went are passed: a failed delete keeps its pin.
-    pub(super) fn forget_pins_after_deletes(&mut self, gone: &[PathBuf], cx: &mut Context<Self>) {
+    pub(super) fn forget_pins_after_deletes<'a>(
+        &mut self,
+        gone: impl IntoIterator<Item = &'a PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         let mut changed = false;
         for path in gone {
             changed |= self.settings.remove_pinned_at_or_under(path);

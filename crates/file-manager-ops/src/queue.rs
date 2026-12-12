@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::conflict::{
     ConflictDecision, ConflictPrompt, ConflictResolution, unique_keep_both_path,
 };
-use crate::undo::{ReplacedItem, UndoAction};
+use crate::undo::{DeletedItem, UndoAction};
 
 mod copy;
 mod moving;
@@ -259,7 +259,7 @@ struct WorkerState {
     sticky_conflict: Option<ConflictResolution>,
     left_out: LeftOut,
     /// Destination files overwrites replaced (now in the Trash), for the undo entry.
-    replaced: Vec<ReplacedItem>,
+    replaced: Vec<DeletedItem>,
     /// Copies whose permission bits the drive refused, for the finished row's warning.
     permissions_not_kept: Vec<PathBuf>,
 }
@@ -559,7 +559,7 @@ fn transfer_source(
 fn undo_for_transfer(
     kind: TransferKind,
     done: Vec<(PathBuf, PathBuf)>,
-    replaced: Vec<ReplacedItem>,
+    replaced: Vec<DeletedItem>,
 ) -> Option<UndoAction> {
     if done.is_empty() && replaced.is_empty() {
         return None;
@@ -568,7 +568,7 @@ fn undo_for_transfer(
         TransferKind::Copy => UndoAction::Copy {
             created: done.into_iter().map(|(_, dest)| dest).collect(),
             replaced,
-            created_trash_ids: Vec::new(),
+            trashed_copies: Vec::new(),
         },
         TransferKind::Move => UndoAction::Move {
             pairs: done,

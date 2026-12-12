@@ -136,10 +136,7 @@ impl Workspace {
                 result,
             } => {
                 if let Some(undo) = undo {
-                    if let UndoAction::Trash { paths, .. } = &undo {
-                        self.forget_pins_after_deletes(paths, cx);
-                    }
-                    self.undo_history.push(undo);
+                    self.record_trash_action(undo, cx);
                 } else if permanent && result.is_ok() {
                     self.forget_pins_after_deletes(std::slice::from_ref(&path), cx);
                 }

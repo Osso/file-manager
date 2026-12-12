@@ -49,13 +49,7 @@ impl Workspace {
             }
             BgEvent::TrashFinished { undo, result } => {
                 if let Some(undo) = undo {
-                    // Only items that actually moved to the Trash lose their pin; the
-                    // undo entry names them. Undo of this Trash restores the folder,
-                    // not the pin.
-                    if let UndoAction::Trash { paths, .. } = &undo {
-                        self.forget_pins_after_deletes(paths, cx);
-                    }
-                    self.undo_history.push(undo);
+                    self.record_trash_action(undo, cx);
                 }
                 self.refresh_pane(cx);
                 self.show_result_toast(result, ToastKind::Success, cx);
@@ -65,6 +59,15 @@ impl Workspace {
                 outcome,
             } => self.apply_global_search_result(generation, outcome, cx),
         }
+    }
+
+    /// Only items that moved to the Trash lose their pins. Undo restores the
+    /// folders, not the pins.
+    fn record_trash_action(&mut self, undo: UndoAction, cx: &mut Context<Self>) {
+        if let UndoAction::Trash { items } = &undo {
+            self.forget_pins_after_deletes(items.iter().map(|item| &item.path), cx);
+        }
+        self.undo_history.push(undo);
     }
 
     /// `result`'s message as a toast of `ok_kind`, or its error as an error toast.

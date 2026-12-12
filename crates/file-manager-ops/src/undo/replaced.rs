@@ -1,35 +1,27 @@
-//! Destination files an overwrite replaced: trashed first, restored by undo/redo.
+//! Trash entries for Delete, overwrites and their undo/redo actions.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use file_manager_platform::{
-    TrashEntry, list_trash_items, move_to_trash_recorded, restore_trash_items,
-};
+use file_manager_platform::{DeletedItem, TrashEntry, list_trash_items, move_to_trash_recorded};
 
 use super::UndoAction;
 
-/// A file moved to the Trash during an overwrite, undo or redo.
-/// `since_secs` is the start of the operation, not an identifier.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReplacedItem {
-    pub path: PathBuf,
-    pub since_secs: i64,
-    pub trash_id: OsString,
+pub(super) fn list_trash_ids() -> Result<HashSet<OsString>, String> {
+    Ok(list_trash_items()?
+        .into_iter()
+        .map(|item| item.id)
+        .collect())
 }
 
 /// A previous Trash entry for the same path may have the same or a later
 /// deletion time. Only ids added by this operation can identify its files.
-fn trash_for_history(paths: &[PathBuf]) -> Result<Vec<ReplacedItem>, String> {
+fn trash_for_history(paths: &[PathBuf]) -> Result<Vec<DeletedItem>, String> {
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    let before = list_trash_items()?
-        .into_iter()
-        .map(|item| item.id)
-        .collect();
-    let since_secs = now_secs();
+    let before = list_trash_ids()?;
     let mut moved = Vec::new();
     let result = paths.iter().try_for_each(|path| {
         let (recorded, result) = move_to_trash_recorded(std::slice::from_ref(path));
@@ -40,28 +32,18 @@ fn trash_for_history(paths: &[PathBuf]) -> Result<Vec<ReplacedItem>, String> {
         return result.map(|()| Vec::new());
     }
     let mut errors: Vec<_> = result.err().into_iter().collect();
-    let items = record_new_entries(moved, &before, since_secs, &mut errors);
+    let items = record_new_entries(moved, &before, &mut errors);
     if !errors.is_empty() {
         return Err(restore_after_failure(&items, errors.join("; ")));
     }
     Ok(items)
 }
 
-fn record_new_entries(
-    moved: Vec<PathBuf>,
+fn list_new_entries(
     before: &HashSet<OsString>,
-    since_secs: i64,
-    errors: &mut Vec<String>,
-) -> Vec<ReplacedItem> {
+) -> Result<HashMap<PathBuf, Option<OsString>>, String> {
     let mut added = HashMap::new();
-    let listed = match list_trash_items() {
-        Ok(items) => items,
-        Err(err) => {
-            errors.push(err);
-            Vec::new()
-        }
-    };
-    for item in listed {
+    for item in list_trash_items()? {
         if !before.contains(&item.id) {
             // Two new entries for one path are ambiguous. Never guess which to restore.
             added
@@ -70,34 +52,46 @@ fn record_new_entries(
                 .or_insert(Some(item.id));
         }
     }
+    Ok(added)
+}
+
+/// Keep all entries we can identify, even after a partial Delete.
+pub(super) fn record_new_entries(
+    moved: Vec<PathBuf>,
+    before: &HashSet<OsString>,
+    errors: &mut Vec<String>,
+) -> Vec<DeletedItem> {
+    let mut added = match list_new_entries(before) {
+        Ok(added) => added,
+        Err(err) => {
+            errors.push(format!(
+                "Cannot record the items moved to the Trash for undo: {err}"
+            ));
+            return Vec::new();
+        }
+    };
     let mut items = Vec::with_capacity(moved.len());
     for path in moved {
-        match added.remove(&path).flatten() {
-            Some(trash_id) => items.push(ReplacedItem {
-                path,
-                since_secs,
-                trash_id,
-            }),
-            None => errors.push(format!(
+        let Some(id) = added.remove(&path).flatten() else {
+            errors.push(format!(
                 "Cannot identify the Trash entry for \"{}\".",
                 path.display()
-            )),
+            ));
+            continue;
+        };
+        match DeletedItem::record(path, id) {
+            Ok(item) => items.push(item),
+            Err(err) => errors.push(err),
         }
     }
     items
-}
-
-pub(super) fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Trashes `dst` (about to be overwritten), recording it in `replaced` for undo and
 /// returning the path the Trash recorded. A failed trash replaces nothing.
 pub(crate) fn trash_replaced(
     dst: &Path,
-    replaced: &mut Vec<ReplacedItem>,
+    replaced: &mut Vec<DeletedItem>,
 ) -> Result<PathBuf, String> {
     let mut items = trash_for_history(&[dst.to_owned()])
         .map_err(|err| format!("Cannot replace \"{}\": {err}", dst.display()))?;
@@ -119,18 +113,18 @@ fn list_trash_by_id() -> Result<HashMap<OsString, TrashEntry>, String> {
 
 /// Check the entire batch before moving anything out of the way. A Trash info file
 /// can outlive its data, or its name can be reused for a file from another folder.
-pub(super) fn check_replaced_files(replaced: &[ReplacedItem]) -> Result<(), String> {
-    if replaced.is_empty() {
+pub(super) fn check_trash_entries(entries: &[DeletedItem]) -> Result<(), String> {
+    if entries.is_empty() {
         return Ok(());
     }
     let trash = list_trash_by_id()?;
-    for old in replaced {
+    for old in entries {
         let item = trash
             .get(&old.trash_id)
-            .filter(|item| item.original_path == old.path)
+            .filter(|item| item.original_path == old.path && old.is_current())
             .ok_or_else(|| {
                 format!(
-                    "Cannot undo: the replaced file \"{}\" is no longer in the Trash.",
+                    "Cannot restore \"{}\": its entry is no longer in the Trash.",
                     old.path.display()
                 )
             })?;
@@ -143,21 +137,20 @@ pub(super) fn check_replaced_files(replaced: &[ReplacedItem]) -> Result<(), Stri
 /// returns the redo entry with the copies' Trash ids refreshed to where undo left them.
 pub(super) fn undo_overwritten_copy(
     created: &[PathBuf],
-    replaced: &[ReplacedItem],
+    replaced: &[DeletedItem],
 ) -> Result<Option<UndoAction>, String> {
-    check_replaced_files(replaced)?;
+    check_trash_entries(replaced)?;
     let existing: Vec<PathBuf> = created
         .iter()
         .filter(|p| p.symlink_metadata().is_ok())
         .cloned()
         .collect();
-    let copies = trash_for_history(&existing)?;
-    restore_replaced(replaced).map_err(|err| restore_after_failure(&copies, err))?;
-    let created_trash_ids = copies.into_iter().map(|item| item.trash_id).collect();
+    let trashed_copies = trash_for_history(&existing)?;
+    restore_replaced(replaced).map_err(|err| restore_after_failure(&trashed_copies, err))?;
     Ok(Some(UndoAction::Copy {
         created: created.to_vec(),
         replaced: replaced.to_vec(),
-        created_trash_ids,
+        trashed_copies,
     }))
 }
 
@@ -166,18 +159,14 @@ pub(super) fn undo_overwritten_copy(
 /// the redo before anything moves.
 pub(super) fn redo_overwritten_copy(
     created: &[PathBuf],
-    replaced: &[ReplacedItem],
-    created_trash_ids: &[OsString],
+    replaced: &[DeletedItem],
+    trashed_copies: &[DeletedItem],
 ) -> Result<UndoAction, String> {
-    let trash = list_trash_by_id()?;
-    let mut destinations = HashSet::with_capacity(created_trash_ids.len());
-    for id in created_trash_ids {
-        let item = trash
-            .get(id)
-            .ok_or("Cannot redo: a copy undo moved to the Trash is gone.")?;
-        item.check_data()?;
-        destinations.insert(item.original_path.as_path());
-    }
+    check_trash_entries(trashed_copies)?;
+    let destinations: HashSet<_> = trashed_copies
+        .iter()
+        .map(|item| item.path.as_path())
+        .collect();
     // A copy moved away before undo never went to the Trash. Do not discard
     // the original that undo restored unless its replacement can go back.
     if let Some(old) = replaced
@@ -190,13 +179,11 @@ pub(super) fn redo_overwritten_copy(
         ));
     }
     check_redo_destinations(destinations.into_iter(), replaced)?;
-    let replaced = redo_with_replacements(replaced, || {
-        restore_trash_items(created_trash_ids).map(|_| ())
-    })?;
+    let replaced = redo_with_replacements(replaced, || restore_replaced(trashed_copies))?;
     Ok(UndoAction::Copy {
         created: created.to_vec(),
         replaced,
-        created_trash_ids: Vec::new(),
+        trashed_copies: Vec::new(),
     })
 }
 
@@ -205,7 +192,7 @@ pub(super) fn redo_overwritten_copy(
 /// (redo trashes it first).
 pub(super) fn check_redo_destinations<'a>(
     destinations: impl Iterator<Item = &'a Path>,
-    replaced: &[ReplacedItem],
+    replaced: &[DeletedItem],
 ) -> Result<(), String> {
     if let Some(gone) = replaced
         .iter()
@@ -229,16 +216,16 @@ pub(super) fn check_redo_destinations<'a>(
 
 /// Redo only after recording all the destinations it will replace.
 pub(super) fn redo_with_replacements(
-    replaced: &[ReplacedItem],
+    replaced: &[DeletedItem],
     redo: impl FnOnce() -> Result<(), String>,
-) -> Result<Vec<ReplacedItem>, String> {
+) -> Result<Vec<DeletedItem>, String> {
     let paths: Vec<_> = replaced.iter().map(|item| item.path.clone()).collect();
     let trashed = trash_for_history(&paths)?;
     redo().map_err(|err| restore_after_failure(&trashed, err))?;
     Ok(trashed)
 }
 
-fn restore_after_failure(trashed: &[ReplacedItem], err: String) -> String {
+fn restore_after_failure(trashed: &[DeletedItem], err: String) -> String {
     match restore_replaced(trashed) {
         Ok(()) => err,
         Err(restore) => format!("{err}\nCould not restore all destinations: {restore}"),
@@ -247,10 +234,9 @@ fn restore_after_failure(trashed: &[ReplacedItem], err: String) -> String {
 
 /// Restores every replaced file by its recorded id (same-second entries for one path
 /// must not be confused), naming the item on failure.
-pub(super) fn restore_replaced(replaced: &[ReplacedItem]) -> Result<(), String> {
+pub(super) fn restore_replaced(replaced: &[DeletedItem]) -> Result<(), String> {
     if replaced.is_empty() {
         return Ok(());
     }
-    let ids: Vec<_> = replaced.iter().map(|item| item.trash_id.clone()).collect();
-    restore_trash_items(&ids).map(|_| ())
+    file_manager_platform::restore_deleted_items(replaced).map(|_| ())
 }

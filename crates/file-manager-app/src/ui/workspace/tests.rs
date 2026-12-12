@@ -720,15 +720,20 @@ fn a_finished_paste_selects_what_it_made_in_the_folder() {
             PathBuf::from("/dst/sub/inner.txt"),
         ],
         replaced: Vec::new(),
-        created_trash_ids: Vec::new(),
+        trashed_copies: Vec::new(),
     };
     let moved = UndoAction::Move {
         pairs: vec![(PathBuf::from("/src/c"), PathBuf::from("/dst/c"))],
         replaced: Vec::new(),
     };
+    let info = std::env::temp_dir().join(format!("fm-action-{}.trashinfo", std::process::id()));
+    std::fs::write(&info, "[Trash Info]\nPath=/dst/d\n").unwrap();
+    let deleted =
+        file_manager_platform::DeletedItem::record("/dst/d".into(), info.clone().into_os_string())
+            .unwrap();
+    std::fs::remove_file(info).unwrap();
     let trashed = UndoAction::Trash {
-        paths: vec![PathBuf::from("/dst/d")],
-        since_secs: 0,
+        items: vec![deleted],
     };
 
     assert_eq!(names_made_in(&copy, dir), ["a.txt", "b (copy).txt"]);

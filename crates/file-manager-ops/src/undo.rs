@@ -1,15 +1,14 @@
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use file_manager_core::count_noun;
-use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_trashed_since};
+use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_deleted_items};
 use uuid::Uuid;
 
 mod replaced;
 
 use replaced::{redo_overwritten_copy, restore_replaced, undo_overwritten_copy};
 
-pub use replaced::ReplacedItem;
+pub use file_manager_platform::DeletedItem;
 pub(crate) use replaced::trash_replaced;
 
 /// Reversible filesystem transaction recorded for `Ctrl+Z` / `Ctrl+Y`.
@@ -25,7 +24,7 @@ pub enum UndoAction {
     Move {
         pairs: Vec<(PathBuf, PathBuf)>,
         /// Destination files the move overwrote, in the Trash; undo restores them.
-        replaced: Vec<ReplacedItem>,
+        replaced: Vec<DeletedItem>,
     },
     GroupIntoFolder {
         folder: PathBuf,
@@ -34,10 +33,9 @@ pub enum UndoAction {
     Copy {
         created: Vec<PathBuf>,
         /// Destination files the copy overwrote, in the Trash; undo restores them.
-        replaced: Vec<ReplacedItem>,
-        /// The Trash ids undo recorded for the copies it trashed, for redo to restore
-        /// them by id; empty in a fresh copy entry, where nothing was trashed yet.
-        created_trash_ids: Vec<OsString>,
+        replaced: Vec<DeletedItem>,
+        /// Copies moved to the Trash by undo. Only a redo entry has these.
+        trashed_copies: Vec<DeletedItem>,
     },
     /// Symlinks or hardlinks made by Create … Here or Paste as Link.
     CreateLinks {
@@ -49,22 +47,31 @@ pub enum UndoAction {
     CreateFile {
         path: PathBuf,
     },
-    /// Items moved to the Trash at or after `since_secs` (Unix seconds); undo restores them.
+    /// Only the Trash entries created by this Delete, including a partial success.
     Trash {
-        paths: Vec<PathBuf>,
-        since_secs: i64,
+        items: Vec<DeletedItem>,
     },
 }
 
 /// Moves `paths` to the Trash. Returns the undo action for the items that moved (`None` when
 /// none did) and the error for those that did not.
 pub fn trash_with_undo(paths: &[PathBuf]) -> (Option<UndoAction>, Result<(), String>) {
-    let since_secs = replaced::now_secs();
+    let before = match replaced::list_trash_ids() {
+        Ok(ids) => ids,
+        Err(err) => return (None, Err(err)),
+    };
     let (moved, result) = move_to_trash_recorded(paths);
-    let undo = (!moved.is_empty()).then_some(UndoAction::Trash {
-        paths: moved,
-        since_secs,
-    });
+    if moved.is_empty() {
+        return (None, result);
+    }
+    let mut errors: Vec<_> = result.err().into_iter().collect();
+    let items = replaced::record_new_entries(moved, &before, &mut errors);
+    let undo = (!items.is_empty()).then_some(UndoAction::Trash { items });
+    let result = if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    };
     (undo, result)
 }
 
@@ -89,8 +96,8 @@ impl UndoAction {
             }
             Self::CreateDir { path } => format!("Create folder \"{}\"", file_name_of(path)),
             Self::CreateFile { path } => format!("Create file \"{}\"", file_name_of(path)),
-            Self::Trash { paths, .. } => match paths.as_slice() {
-                [one] => format!("Move \"{}\" to Trash", file_name_of(one)),
+            Self::Trash { items } => match items.as_slice() {
+                [one] => format!("Move \"{}\" to Trash", file_name_of(&one.path)),
                 many => format!("Move {} to Trash", count_noun(many.len(), "item")),
             },
         }
@@ -121,8 +128,8 @@ impl UndoAction {
             }
             Self::CreateDir { path } => undo_create_dir(path)?,
             Self::CreateFile { path } => undo_create_file(path)?,
-            Self::Trash { paths, since_secs } => {
-                restore_trashed_since(paths, *since_secs)?;
+            Self::Trash { items } => {
+                restore_deleted_items(items)?;
             }
         }
         Ok(Some(self.clone()))
@@ -154,14 +161,14 @@ impl UndoAction {
             Self::Copy {
                 created,
                 replaced,
-                created_trash_ids,
+                trashed_copies,
             } => {
-                return entry_or_error(redo_overwritten_copy(created, replaced, created_trash_ids));
+                return entry_or_error(redo_overwritten_copy(created, replaced, trashed_copies));
             }
             Self::CreateLinks { .. } => {
                 Err("Redoing an undone link creation is not supported.".to_string())
             }
-            Self::Trash { paths, .. } => return redo_trash(paths),
+            Self::Trash { items } => return redo_trash(items),
         };
         (result.is_ok().then(|| self.clone()), result)
     }
@@ -241,9 +248,9 @@ fn undo_create_dir(path: &PathBuf) -> Result<(), String> {
 
 fn undo_move_with_replaced(
     pairs: &[(PathBuf, PathBuf)],
-    replaced: &[ReplacedItem],
+    replaced: &[DeletedItem],
 ) -> Result<(), String> {
-    replaced::check_replaced_files(replaced)?;
+    replaced::check_trash_entries(replaced)?;
     move_pairs_back(pairs, "undo move")?;
     restore_replaced(replaced)
 }
@@ -254,7 +261,7 @@ fn undo_move_with_replaced(
 /// once its file is in the Trash.
 fn redo_move_with_replaced(
     pairs: &[(PathBuf, PathBuf)],
-    replaced: &[ReplacedItem],
+    replaced: &[DeletedItem],
 ) -> Result<UndoAction, String> {
     if let Some((gone, _)) = pairs
         .iter()
@@ -278,15 +285,16 @@ fn redo_move_with_replaced(
     })
 }
 
-/// Moves `paths` to the Trash again. An item gone since the undo stops it before anything
+/// Moves `items` to the Trash again. An item gone since the undo stops it before anything
 /// moves, like the other redos; an item that then fails to move leaves the others trashed,
 /// with their undo entry.
-fn redo_trash(paths: &[PathBuf]) -> (Option<UndoAction>, Result<(), String>) {
+fn redo_trash(items: &[DeletedItem]) -> (Option<UndoAction>, Result<(), String>) {
+    let paths: Vec<_> = items.iter().map(|item| item.path.clone()).collect();
     if let Some(gone) = paths.iter().find(|p| p.symlink_metadata().is_err()) {
         let err = format!("Cannot redo: \"{}\" no longer exists.", gone.display());
         return (None, Err(err));
     }
-    trash_with_undo(paths)
+    trash_with_undo(&paths)
 }
 
 /// Undo of a creation acts only on what was created: `path` must still be a `kind` (a link is

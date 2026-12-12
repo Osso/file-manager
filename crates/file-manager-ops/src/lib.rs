@@ -13,4 +13,4 @@ pub use queue::{
     LeftOut, TransferControl, TransferEvent, TransferKind, TransferSnapshot, TransferStatus,
     spawn_transfer_job,
 };
-pub use undo::{ReplacedItem, UndoAction, UndoHistory, rename_pairs_two_phase, trash_with_undo};
+pub use undo::{DeletedItem, UndoAction, UndoHistory, rename_pairs_two_phase, trash_with_undo};

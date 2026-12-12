@@ -253,7 +253,7 @@ fn a_cancelled_copy_can_still_undo_the_items_it_finished() {
             Some(UndoAction::Copy {
                 created: vec![dst.join("a.txt")],
                 replaced: vec![],
-                created_trash_ids: vec![],
+                trashed_copies: vec![],
             })
         ))
     );
