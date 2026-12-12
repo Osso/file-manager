@@ -132,10 +132,12 @@ fn extension_badge(ext: &str) -> SharedString {
 
 /// The folder holding `node_id`, or empty.
 fn parent_folder_text(tree: &DiskTree, node_id: NodeId) -> SharedString {
-    tree.full_path(node_id)
-        .and_then(|fp| fp.parent().map(|pr| pr.to_string_lossy().into_owned()))
-        .unwrap_or_default()
-        .into()
+    crate::ui::single_line_name(
+        tree.full_path(node_id)
+            .and_then(|fp| fp.parent().map(|pr| pr.to_string_lossy().into_owned()))
+            .unwrap_or_default()
+            .into(),
+    )
 }
 
 /// Colour swatch, file name, and its folder in muted text.
@@ -203,4 +205,27 @@ fn top_file_total_cells(
             format_timestamp(node.modified_ts).into(),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_manager_disk::NodeFlags;
+    use std::path::PathBuf;
+
+    #[test]
+    fn parent_folder_text_is_single_line_and_full_path_unchanged() {
+        let mut tree = DiskTree::new_root("root", PathBuf::from("/"), false);
+        let folder = tree.add_node(0, "a\r\nb", 0, 0, 0, NodeFlags::DIR);
+        let file_id = tree.add_node(folder, "child.txt", 1, 1, 0, NodeFlags::empty());
+
+        let text = parent_folder_text(&tree, file_id);
+
+        assert!(!text.contains(['\r', '\n']), "{text:?}");
+        assert_eq!(text.as_ref(), "/a␍␊b");
+        assert_eq!(
+            tree.full_path(file_id).unwrap(),
+            PathBuf::from("/a\r\nb/child.txt")
+        );
+    }
 }
