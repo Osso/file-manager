@@ -38,7 +38,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Delete the legacy settings.json migration
 - [x] Keyboard: Trash view (↑/↓/Home/End highlight, Enter restore, Delete/Shift+Delete delete permanently; palette: Trash: Restore All / Empty Trash)
 - [x] Keyboard: transfer drawer (palette: Transfers: Pause / Resume All, Cancel All, Clear Finished)
-- [x] Keyboard: disk analyzer navigation (arrows, →/← expand, Enter, Backspace zoom out, Ctrl+PageUp/Down tabs, / filter; F5 rescans)
+- [x] Keyboard: disk analyzer navigation (arrows, →/← expand or collapse, Enter on a folder with children sets the treemap root, Ctrl+PageUp/Down tabs, / filter; F5 rescans). Backspace does not zoom or navigate.
 - [x] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
 - [x] Keyboard: disk analyzer scan targets (palette: Analyze Space: All Drives / each drive / Choose Folder...)
 - [x] Unmount / Eject drives (sidebar drive menu, palette "Unmount Drive: …" / "Eject Drive: …") via udisksctl: panes on the drive go Home first, an unlocked LUKS drive is locked again, Eject powers the drive off; errors (busy, no udisks2) are toasts
@@ -46,7 +46,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Ctrl+Z after Delete restores the trashed items (the newest Trash item from each path, trashed at or after the delete); Ctrl+Y moves them to the Trash again
 - [x] QuickLook video: audio playback via ffmpeg -f pulse (mute button, volume slider, M key); process lifecycle smoke-tested, sound not heard (agent-server has no audio server)
 
-- [x] Type-ahead and the / filter ignore accents as the name sort does (`e` finds `Éclair`) (2026-12-09)
+- [x] The quick filter ignores accents as the name sort does (`e` finds `Éclair`).
 - [x] Palette "Bulk Rename (selection or folder)": with nothing selected it renames the visible items (2026-12-09)
 - [x] Grid view: Up/Down move by row, PageUp/PageDown by 15 rows, Left/Right by item (2026-12-09)
 - [x] Palette "Go to …" entry for every sidebar row: Quick Access, pinned folders, drives, GTK bookmarks (2026-12-09)
@@ -67,7 +67,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Name sort: accented letters sort with their base letter (é as e), numbers stay natural — folder views and disk analyzer (`cmp_names`)
 - [x] Disk analyzer: a hard-linked file counts its size once, on the first path the scan reaches (like du); other paths show 0
 - [x] Palette: Unlock Encrypted Drive: <label> for each locked LUKS drive (opens the passphrase prompt)
-- [x] Type-ahead: repeating one letter cycles through names starting with it
+- [x] Typing filters the list without taking keyboard focus. Enter has no filter action. A hidden selection is not replaced, including in Columns.
 - [x] QuickLook video: + / - change volume by 5% (shown in the hint bar)
 - [x] 7z: read PPMd, BZip2 and Deflate archives (sevenz-rust2 features, pure Rust)
 - [x] Compress to ZIP: store symlinks as links (inside folders and selected at the top level); targets kept as written
@@ -175,7 +175,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 - [ ] Typed letters do nothing in the Trash view (no filter there); the disk analyzer only takes `/` (filter hunt #6)
 - [ ] IME commits longer than one character (IBus/fcitx CJK) are dropped while the list has focus, as the workspace has no input handler; `/` first works (filter hunt #7, inferred; dead keys and compose work)
-- [ ] Shift+F10 / Menu key do nothing in the disk analyzer (its own key handler) (2026-12-11). Since Backspace was removed there (user 2026-12-11), zooming the treemap out is mouse-only (Zoom Out button, context menu)
+- [ ] Shift+F10 / Menu key do nothing in the disk analyzer (its own key handler) (2026-12-11).
 - [ ] GTK bookmarks (and XDG folders) to a folder missing at startup are dropped for the session; pins are kept dimmed instead (sidebar hunt #1; with multiwindow #7)
 - [ ] A GTK bookmark to a Quick Access folder shows twice, and several rows (Quick Access, bookmark, the drive) light up for one folder (sidebar hunt #2; behaviour choice)
 - [ ] Sidebar sections cannot be collapsed or hidden from the keyboard; the palette has no "Customize Sidebar" (sidebar hunt #3)
