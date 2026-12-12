@@ -19,18 +19,20 @@ pub struct TrashEntry {
 }
 
 impl TrashEntry {
-    /// Preflight for undo/redo: the actual Trash payload for this entry must still exist.
-    /// A dangling symlink is a valid payload, so the link is not followed.
+    /// Restore moves the data and removes its info file. Check both folders
+    /// before undo or redo moves anything out of the way. Do not follow links.
     pub fn check_data(&self) -> Result<(), String> {
-        trash_data_path(Path::new(&self.id))
-            .and_then(|data| std::fs::symlink_metadata(&data).map_err(|e| fs_error(&data, e)))
-            .map(|_| ())
-            .map_err(|e| {
-                format!(
-                    "Cannot verify Trash data for \"{}\": {e}",
-                    self.original_path.display()
-                )
-            })
+        let info = Path::new(&self.id);
+        let data = trash_data_path(info)?;
+        let check = std::fs::symlink_metadata(&data)
+            .and_then(|_| crate::launch::check_parent_access(&data))
+            .and_then(|()| crate::launch::check_parent_access(info));
+        check.map_err(|err| {
+            format!(
+                "Cannot restore \"{}\" from the Trash: {err}",
+                self.original_path.display()
+            )
+        })
     }
 }
 
@@ -75,7 +77,11 @@ fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
     let mut failures = Vec::new();
     for item in items {
         if let Err(err) = restore_item(&item) {
-            failures.push(format!("\"{}\" ({err})", item.name.to_string_lossy()));
+            failures.push(format!(
+                "\"{}\" to \"{}\" ({err})",
+                item.name.to_string_lossy(),
+                item.original_parent.display()
+            ));
         }
     }
     if failures.is_empty() {
@@ -557,6 +563,7 @@ mod tests {
 
         let err = restored.unwrap_err();
         assert!(err.contains("Permission denied"), "{err}");
+        assert!(err.contains(&home.display().to_string()), "{err}");
         assert!(!placeholder, "an empty f.txt was left at the original path");
     }
 

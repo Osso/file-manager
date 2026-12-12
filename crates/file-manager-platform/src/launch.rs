@@ -435,10 +435,8 @@ pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
     move_to_trash_recorded(paths).1
 }
 
-/// trash 5.4 leaves a placeholder when rename fails. Reject a read-only parent
-/// before it reserves a name. This cannot detect a permission change mid-move;
-/// remove the check when the dependency cleans up its own failed reservations.
-fn check_trash_parent(item: &Path) -> std::io::Result<()> {
+/// Whether the current process can modify the directory containing `item`.
+pub(crate) fn check_parent_access(item: &Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let parent = item
         .parent()
@@ -468,7 +466,9 @@ pub fn move_to_trash_recorded(paths: &[PathBuf]) -> (Vec<PathBuf>, Result<(), St
     let mut moved = Vec::new();
     let mut failures = Vec::new();
     for path in paths {
-        if let Err(err) = check_trash_parent(path) {
+        // trash 5.4 leaves a placeholder on rename failure. Reject read-only folders
+        // until it cleans up its own reservations. Permissions may still change later.
+        if let Err(err) = check_parent_access(path) {
             failures.push(format!("\"{}\" (parent folder: {err})", path.display()));
             continue;
         }

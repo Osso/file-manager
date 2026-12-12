@@ -191,9 +191,7 @@ pub(super) fn redo_overwritten_copy(
     }
     check_redo_destinations(destinations.into_iter(), replaced)?;
     let replaced = redo_with_replacements(replaced, || {
-        restore_trash_items(created_trash_ids)
-            .map(|_| ())
-            .map_err(|err| restore_failed(created, &err))
+        restore_trash_items(created_trash_ids).map(|_| ())
     })?;
     Ok(UndoAction::Copy {
         created: created.to_vec(),
@@ -253,48 +251,6 @@ pub(super) fn restore_replaced(replaced: &[ReplacedItem]) -> Result<(), String> 
     if replaced.is_empty() {
         return Ok(());
     }
-    let paths: Vec<PathBuf> = replaced.iter().map(|item| item.path.clone()).collect();
-    let ids: Vec<OsString> = replaced.iter().map(|item| item.trash_id.clone()).collect();
-    restore_trash_items(&ids).map_err(|err| restore_failed(&paths, &err))?;
-    Ok(())
-}
-
-/// The error for a failed restore: names each item still missing from its place.
-pub(super) fn restore_failed(paths: &[PathBuf], err: &str) -> String {
-    let missing: Vec<String> = paths
-        .iter()
-        .filter(|p| p.symlink_metadata().is_err())
-        .map(|p| format!("\"{}\"", p.display()))
-        .collect();
-    if missing.is_empty() {
-        err.to_string()
-    } else {
-        format!("{err}; {}", newest_trash_note(paths))
-    }
-}
-
-/// The still-missing paths, each with its newest Trash entry's age, so the error names
-/// where the file that did not come back is.
-pub(super) fn newest_trash_note(paths: &[PathBuf]) -> String {
-    let listed = list_trash_items().unwrap_or_default();
-    let parts: Vec<String> = paths
-        .iter()
-        .filter(|p| p.symlink_metadata().is_err())
-        .map(|p| {
-            let newest = listed
-                .iter()
-                .filter(|item| item.original_path == **p)
-                .max_by_key(|item| item.deleted_secs);
-            match newest {
-                Some(item) => format!(
-                    "\"{}\" is still in the Trash as \"{}\" (trashed at {})",
-                    p.display(),
-                    item.name,
-                    item.deleted_secs
-                ),
-                None => format!("\"{}\" is no longer in the Trash", p.display()),
-            }
-        })
-        .collect();
-    parts.join("; ")
+    let ids: Vec<_> = replaced.iter().map(|item| item.trash_id.clone()).collect();
+    restore_trash_items(&ids).map(|_| ())
 }

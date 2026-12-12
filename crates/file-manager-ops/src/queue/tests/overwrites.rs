@@ -452,6 +452,44 @@ fn overwrite_history_ignores_an_existing_trash_entry_with_a_later_date() {
 }
 
 #[test]
+fn undo_keeps_the_moved_file_in_place_when_the_trash_is_read_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = trash_scenario_root("restore_denied");
+    assert!(run_isolated_trash(
+        "undo_keeps_the_moved_file_in_place_when_the_trash_is_read_only",
+        &root,
+        |root| {
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
+            let original = trash_payload_path(&target).unwrap();
+            let unrelated = seed_other_version(&target);
+            for folder in [root.join("data/Trash/info"), root.join("data/Trash/files")] {
+                let mut attempt = crate::UndoHistory::default();
+                attempt.push(history.peek_undo().unwrap().clone());
+                fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+                let result = attempt.undo();
+                fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+                let err = result.unwrap_err();
+                assert!(
+                    err.contains("Permission denied") && err.contains("a.txt"),
+                    "{err}"
+                );
+                assert!(
+                    !source.exists(),
+                    "undo moved the file before checking the Trash"
+                );
+                assert_eq!(fs::read(&target).unwrap(), b"new");
+                assert_eq!(fs::read(&original).unwrap(), b"old");
+                assert_eq!(fs::read(&unrelated).unwrap(), b"unrelated");
+            }
+            history.undo().unwrap();
+            assert_eq!(fs::read(target).unwrap(), b"old");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
+}
+
+#[test]
 fn denied_move_redo_puts_the_destination_back() {
     use std::os::unix::fs::PermissionsExt;
     let root = trash_scenario_root("move_redo_denied");
