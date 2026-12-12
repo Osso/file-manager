@@ -58,13 +58,16 @@ impl AppEventContext {
             .borrow_mut()
             .retain(|w| live_windows.contains(&w.handle));
         match event {
-            AppEvent::ConfigFileChanged | AppEvent::Command(AppCommand::ReloadConfigFromDisk) => {
-                self.reload_config(
-                    matches!(event, AppEvent::Command(AppCommand::ReloadConfigFromDisk)),
-                    cx,
-                );
-            }
-            AppEvent::Command(AppCommand::SettingsSaved(settings)) => {
+            AppEvent::ConfigFileChanged => self.reload_config(false, cx),
+            AppEvent::ExternalIntent(intent) => self.route_external_intent(intent, cx),
+            AppEvent::Command(command) => self.dispatch_command(command, cx),
+        }
+    }
+
+    fn dispatch_command(&self, command: AppCommand, cx: &mut App) {
+        match command {
+            AppCommand::ReloadConfigFromDisk => self.reload_config(true, cx),
+            AppCommand::SettingsSaved(settings) => {
                 self.update_each_workspace(cx, |ws, window, cx| {
                     // Our own write skips the disk reload, including in the saving window.
                     if ws.config_notice.take().is_some() {
@@ -75,31 +78,24 @@ impl AppEventContext {
                     }
                 });
             }
-            AppEvent::Command(AppCommand::TransferFinished { origin, folders }) => {
+            AppCommand::TransferFinished { origin, folders } => {
                 self.update_each_workspace(cx, |ws, window, cx| {
                     if window.window_handle().window_id() != origin {
                         ws.refresh_transfer_folders(&folders, cx);
                     }
                 });
             }
-            AppEvent::Command(AppCommand::RequestQuit) => self.request_quit(cx),
-            AppEvent::Command(AppCommand::CancelTransfersQuit(scope)) => {
-                self.cancel_transfers_for_quit(scope, cx)
-            }
-            AppEvent::Command(AppCommand::TryForceQuit) => self.try_force_quit(cx),
-            AppEvent::Command(AppCommand::CloseWindow(handle)) => {
-                close_window(handle, &self.windows, cx)
-            }
-            AppEvent::Command(AppCommand::OpenNewWindow(path)) => self.route_external_intent(
+            AppCommand::RequestQuit => self.request_quit(cx),
+            AppCommand::CancelTransfersQuit(scope) => self.cancel_transfers_for_quit(scope, cx),
+            AppCommand::TryForceQuit => self.try_force_quit(cx),
+            AppCommand::CloseWindow(handle) => close_window(handle, &self.windows, cx),
+            AppCommand::OpenNewWindow(path) => self.route_external_intent(
                 LaunchIntent::OpenNewWindow {
                     location: Some((*path).clone()),
                     select_file: None,
                 },
                 cx,
             ),
-            AppEvent::ExternalIntent(intent) => {
-                self.route_external_intent(intent, cx);
-            }
         }
     }
 
