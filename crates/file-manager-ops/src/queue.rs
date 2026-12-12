@@ -106,10 +106,7 @@ pub struct TransferSnapshot {
     pub current_item: String,
     /// Copies whose permission bits the drive refused (vfat, exfat, some FUSE): the files are
     /// there with the drive's default mode. The finished row warns about them.
-    ///
-    /// Populated only on the snapshot carried by `TransferEvent::Finished`, with every
-    /// accumulated path in order (duplicates kept). `TransferEvent::Progress` snapshots
-    /// always carry an empty vec, so running, paused and waiting rows never warn early.
+    /// Populated only on the `Finished` snapshot, in order with duplicates; `Progress` is empty.
     pub permissions_not_kept: Vec<PathBuf>,
 }
 
@@ -347,8 +344,7 @@ impl WorkerState {
         self.emit_progress(TransferStatus::Running, false);
     }
 
-    /// Builds a snapshot carrying `permissions_not_kept`. Progress passes an empty vec;
-    /// only `finish` passes the worker's accumulated paths, moved out of the state.
+    /// Progress passes an empty vec; only `finish` passes the accumulated paths.
     fn snapshot(
         &self,
         status: TransferStatus,
@@ -387,9 +383,9 @@ impl WorkerState {
         }
         self.last_bytes = self.bytes_done;
         self.last_emit = Instant::now();
-        let _ = self.tx.unbounded_send(TransferEvent::Progress(
-            self.snapshot(status, Vec::new()),
-        ));
+        let _ = self
+            .tx
+            .unbounded_send(TransferEvent::Progress(self.snapshot(status, Vec::new())));
     }
 
     /// Blocks while paused; returns `Err(Cancelled)` if cancelled.
