@@ -10,6 +10,7 @@ The interface size scales the whole interface, and the navigation toolbar uses t
 - [x] One navigation toolbar (back, forward, up, path bar, filter, view buttons) is drawn across the full window width, between the title bar and the sidebar.
 - [x] In an 828 px window at Normal, the path bar shows `/home/osso/.local/state/remote-agent/sessions/pi-desktop` completely when editing.
 - [x] The Open/Save picker keeps its keys and results.
+- [ ] Grid fits its columns to the space beside the sidebar, with or without groups. At Normal with 116 px items, a 1280 px window shows seven columns with the default sidebar and six with a 377 px sidebar. Down moves to the tile below, and mouse selection follows the new layout.
 
 ## Implementation inventory
 

@@ -28,6 +28,28 @@ fn assert_selected(pane: &PaneModel, names: &[&str], bytes: u64) {
 }
 
 #[test]
+fn resizing_the_pane_keeps_down_and_marquee_on_the_same_grid_tile() {
+    use super::super::layout::grid_columns;
+    use super::{MarqueeRect, compute_marquee_hits};
+
+    let mut pane = PaneModel::new(Location::local("/dir"), ViewMode::Grid, false);
+    pane.set_entries((1..=14).map(|i| file(&format!("{i:02}.txt"), 1)).collect());
+    pane.selection.select_only(0);
+    for (width, second_row) in [(1024.0, 7), (903.0, 6)] {
+        let cols = grid_columns(width, 116);
+        let rect = MarqueeRect {
+            left: 20.,
+            right: 60.,
+            top: 160.,
+            bottom: 210.,
+        };
+        let hits = compute_marquee_hits(ViewMode::Grid, 14, cols, 144., width, (0., width), rect);
+        assert_eq!(hits, [second_row]);
+        assert_eq!(pane.grid_rows_from_cursor(1, cols), Some(second_row));
+    }
+}
+
+#[test]
 fn additive_marquee_tracks_locations_across_refresh_and_removal() {
     let mut pane = PaneModel::new(Location::local("/dir"), ViewMode::Columns, false);
     let mut entries = vec![

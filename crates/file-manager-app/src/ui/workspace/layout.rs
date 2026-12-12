@@ -3,9 +3,15 @@
 use super::*;
 use gpui_kit::point;
 
+/// Keep the row's 12 px padding on either side and the existing tile spacing.
+pub(super) fn grid_columns(pane_width: f32, item_size: u16) -> usize {
+    let inner = (pane_width - 24.0).max(160.0);
+    let cell = f32::from(item_size.clamp(80, 180)) + 26.0;
+    ((inner / cell).floor() as usize).clamp(2, 12)
+}
+
 impl Workspace {
-    /// Estimates the available inner width (in logical px) of the explorer pane for
-    /// responsive Grid column counts.
+    /// The initial pane width before the first list layout.
     pub fn estimated_pane_width(&self) -> f32 {
         let mut width = self
             .last_window_geometry
@@ -57,11 +63,9 @@ impl Workspace {
             .round()
     }
 
-    /// Computes responsive column count for Grid view based on the window width.
+    /// Rendering, keyboard navigation and marquee selection use the same tile count.
     pub fn grid_view_columns(&self) -> usize {
-        let inner = (self.estimated_pane_width() - 24.0).max(160.0);
-        let cell = f32::from(self.settings.grid_item_size.clamp(80, 180)) + 26.0;
-        ((inner / cell).floor() as usize).clamp(2, 12)
+        grid_columns(self.measured_pane_width(), self.settings.grid_item_size)
     }
 
     /// Returns the live measured width (in logical px) of the pane, falling back to
@@ -70,16 +74,7 @@ impl Workspace {
         let Some(tab) = self.active_tab() else {
             return self.estimated_pane_width();
         };
-        let measured_w: f32 = tab
-            .ui
-            .scroll_handle
-            .0
-            .borrow()
-            .base_handle
-            .bounds()
-            .size
-            .width
-            .into();
+        let measured_w: f32 = tab.list_viewport().size.width.into();
         if measured_w > 60.0 {
             measured_w
         } else {
@@ -111,18 +106,13 @@ impl Workspace {
         };
         let pane = &tab.model.pane;
         let mode = pane.view_mode.for_location(&pane.location);
-        let grouped = mode == ViewMode::Grid && pane.group_by != GroupBy::None;
-        let viewport = if grouped {
-            tab.ui.grouped_grid.viewport_bounds()
-        } else {
-            tab.ui.scroll_handle.0.borrow().base_handle.bounds()
-        };
+        let viewport = tab.list_viewport();
         let corner = viewport.origin + point(px(24.), px(8.));
         let Some(idx) = idx else {
             return corner;
         };
         let cols = self.grid_view_columns();
-        let cell = if grouped {
+        let cell = if tab.has_grouped_grid() {
             grouped_grid_cell(&tab.ui, idx)
         } else {
             let row = pane.list_row_of(mode, idx, cols);
@@ -164,6 +154,20 @@ fn grouped_grid_cell(ui: &PaneUiState, idx: usize) -> Option<(usize, Pixels)> {
 }
 
 impl TabUiState {
+    fn has_grouped_grid(&self) -> bool {
+        let pane = &self.model.pane;
+        pane.view_mode.for_location(&pane.location) == ViewMode::Grid
+            && pane.group_by != GroupBy::None
+    }
+
+    fn list_viewport(&self) -> Bounds<Pixels> {
+        if self.has_grouped_grid() {
+            self.ui.grouped_grid.viewport_bounds()
+        } else {
+            self.ui.scroll_handle.0.borrow().base_handle.bounds()
+        }
+    }
+
     /// Scrolls the cursor item into view after the list was rebuilt (sort, filter, hidden
     /// files, grouping, view switch).
     pub(super) fn reveal_cursor(&self, grid_cols: usize) {
@@ -182,7 +186,7 @@ impl TabUiState {
         let pane = &self.model.pane;
         let view_mode = pane.view_mode.for_location(&pane.location);
         let row = pane.list_row_of(view_mode, idx, grid_cols);
-        if view_mode == ViewMode::Grid && pane.group_by != GroupBy::None {
+        if self.has_grouped_grid() {
             reveal_list_row(&self.ui.grouped_grid, row);
         } else {
             self.ui.scroll_handle.scroll_to_item(row, strategy);

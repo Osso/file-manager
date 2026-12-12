@@ -210,7 +210,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] GTK bookmarks (and XDG folders) to a folder missing at startup are dropped for the session; pins are kept dimmed instead (sidebar hunt #1; with multiwindow #7)
 - [ ] A GTK bookmark to a Quick Access folder shows twice, and several rows (Quick Access, bookmark, the drive) light up for one folder (sidebar hunt #2; behaviour choice)
 - [ ] Sidebar sections cannot be collapsed or hidden from the keyboard; the palette has no "Customize Sidebar" (sidebar hunt #3)
-- [ ] The dragged sidebar width is not saved, and `estimated_pane_width` assumes 256 px (sidebar hunt #4)
+- [x] Flat and grouped Grid use the measured pane width after a sidebar resize. Keyboard navigation and selection follow the new rows (sidebar hunt #4).
+- [ ] The dragged sidebar width is not saved (sidebar hunt #4).
 - [x] Sidebar and Quick Access toggles work with repeated names in config.toml. Reset is available when only the collapsed sections differ (sidebar hunt #7).
 - [x] When you reorder Quick Access, folders that are missing keep their saved positions (sidebar hunt #8).
 - [ ] A `font_size_px` of 26+ makes Big and Biggest the same text size (clamped at 32 px) while rows keep growing; row height ignores `font_size_px`, so a large base font is clipped at Normal (format hunt #6)

@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::ui::workspace::PaneUiState;
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{ListOffset, list};
 
@@ -23,7 +24,17 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
     } else {
         render_flat_grid(ws, &tab.ui, model, cx).into_any_element()
     };
-    pane_canvas(model, p, cx).child(content).into_any_element()
+    let columns = ws.grid_view_columns();
+    let workspace = cx.entity();
+    pane_canvas(model, p, cx)
+        .child(content)
+        .on_prepaint(move |_, window, cx| {
+            // Both lists have their new bounds now. Rebuild only when the row wrap changed.
+            if workspace.read(cx).grid_view_columns() != columns {
+                window.request_animation_frame();
+            }
+        })
+        .into_any_element()
 }
 
 /// Layout and drag selection shared by every row in this render.
