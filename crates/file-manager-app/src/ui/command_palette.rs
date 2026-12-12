@@ -359,8 +359,8 @@ fn execute_disk_command(
         DiskCommand::ToggleDeniedOnly => ws.toggle_disk_denied_only(cx),
         DiskCommand::ClearFilters => {
             ws.disk_analyzer.denied_only = false;
+            ws.disk_analyzer.ext_filter = None;
             ws.clear_disk_filter(window, cx);
-            ws.set_disk_ext_filter(None, false, cx);
         }
     }
 }
