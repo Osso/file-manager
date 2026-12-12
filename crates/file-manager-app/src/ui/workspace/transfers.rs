@@ -71,20 +71,20 @@ impl Workspace {
     /// `drop_kind` picks from Ctrl at the drop, files from other apps always copy.
     pub fn handle_dropped_paths(
         &mut self,
-        sources: Vec<PathBuf>,
-        dest_dir: PathBuf,
+        sources: &[PathBuf],
+        dest_dir: &Path,
         kind: TransferKind,
         cx: &mut Context<Self>,
     ) {
         if sources.is_empty() {
             return;
         }
-        if let Err(message) = file_manager_ops::queue::check_transfer_destination(&dest_dir) {
+        if let Err(message) = file_manager_ops::queue::check_transfer_destination(dest_dir) {
             return self.show_toast(message, ToastKind::Error, cx);
         }
-        let effective = filter_effective_transfer_sources(kind, sources, &dest_dir, true);
+        let effective = effective_transfer_sources(kind, sources, dest_dir, true);
         if !effective.is_empty() {
-            self.enqueue_transfer(kind, effective, dest_dir, cx);
+            self.enqueue_transfer(kind, effective, dest_dir.to_owned(), cx);
         }
     }
 
@@ -415,6 +415,23 @@ pub fn drop_kind(control_held: bool) -> TransferKind {
     }
 }
 
+/// The eligible items of a borrowed drop, cloned only after filtering: ineligible
+/// sources (the root folder, same-folder moves, drops into a source itself) never clone.
+pub(super) fn effective_transfer_sources(
+    kind: TransferKind,
+    sources: &[PathBuf],
+    dest_dir: &Path,
+    ignore_self_nesting: bool,
+) -> Vec<PathBuf> {
+    sources
+        .iter()
+        .filter(|src| is_effective_source(kind, src, dest_dir, ignore_self_nesting))
+        .cloned()
+        .collect()
+}
+
+/// The clipboard's owned path: filters the owned list in place, with no clone of the
+/// survivors. Eligibility is the same [`is_effective_source`] as the borrowed path.
 pub(super) fn filter_effective_transfer_sources(
     kind: TransferKind,
     mut sources: Vec<PathBuf>,
