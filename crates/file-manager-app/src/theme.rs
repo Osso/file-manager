@@ -405,10 +405,11 @@ pub fn format_timestamp(unix_secs: i64) -> String {
     format_timestamp_in(unix_secs, &jiff::tz::TimeZone::system())
 }
 
-/// `YYYY-MM-DD HH:MM` of `unix_secs` in `tz`; "—" for none (0 or before) or out of range.
+/// `YYYY-MM-DD HH:MM` of `unix_secs` in `tz` (before 1970 too); "—" for none (0) or out of
+/// range.
 fn format_timestamp_in(unix_secs: i64, tz: &jiff::tz::TimeZone) -> String {
     match jiff::Timestamp::from_second(unix_secs) {
-        Ok(time) if unix_secs > 0 => tz.to_datetime(time).strftime("%Y-%m-%d %H:%M").to_string(),
+        Ok(time) if unix_secs != 0 => tz.to_datetime(time).strftime("%Y-%m-%d %H:%M").to_string(),
         _ => "—".to_string(),
     }
 }

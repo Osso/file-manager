@@ -82,9 +82,16 @@ pub(crate) fn hidden_flag(name: &str) -> EntryFlags {
     }
 }
 
+/// Seconds since 1970 of `time`, negative before it (rounded down: 0.5 s before is -1).
 fn unix_secs(time: std::io::Result<SystemTime>) -> Option<i64> {
-    let since_epoch = time.ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some(since_epoch.as_secs() as i64)
+    match time.ok()?.duration_since(UNIX_EPOCH) {
+        Ok(after) => i64::try_from(after.as_secs()).ok(),
+        Err(before) => {
+            let before = before.duration();
+            let secs = before.as_secs() + u64::from(before.subsec_nanos() > 0);
+            i64::try_from(secs).ok().map(|secs| -secs)
+        }
+    }
 }
 
 fn extract_extension(name: &str) -> String {
@@ -134,6 +141,21 @@ mod tests {
         assert!(shown[2..].iter().all(|(_, is_dir, _)| !is_dir), "{shown:?}");
         let link = &entries[1];
         assert!(link.is_symlink() && link.kind == FileKind::Folder && link.size.is_none());
+    }
+
+    /// A file dated before 1970 keeps its date (negative seconds), not 0 ("no date").
+    #[test]
+    fn a_date_before_1970_is_kept() {
+        let dir = std::env::temp_dir().join(format!("fm_local_1969_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let moon = UNIX_EPOCH - std::time::Duration::from_secs(165 * 86_400); // 1969-07-20
+        let file = std::fs::File::create(dir.join("apollo.txt")).unwrap();
+        file.set_times(std::fs::FileTimes::new().set_modified(moon))
+            .unwrap();
+        let entries = list_local_dir(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(entries[0].modified_secs, -14_256_000);
     }
 
     /// A folder whose names can be read but whose items cannot (mode r--) is an error,

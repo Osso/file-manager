@@ -93,6 +93,11 @@ fn format_timestamp_uses_the_offset_in_effect_at_that_time() {
         "2026-01-01 10:00"
     );
     assert_eq!(format_timestamp_in(0, &chicago), "—");
+    // 1969-07-20 00:00 UTC.
+    assert_eq!(
+        format_timestamp_in(-14_256_000, &chicago),
+        "1969-07-19 19:00"
+    );
 }
 
 #[test]
