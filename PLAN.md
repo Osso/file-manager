@@ -242,7 +242,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
 - [x] Outside the watched folder, a 42 KiB pinned folder became a 123-byte file and then a link. Properties showed `123 B` and then `—`, not the cached 42 KiB.
-- [ ] Verify both pre-1970 dates and a CR/LF filename in Replace or Skip Item. Cancel without changing either file.
+- [x] Replace or Skip Item showed both 1969 dates and `one␍␊two.txt` on one line. Escape preserved the source and destination bytes. The modern-date control capture matched.
 - [x] Properties and Disk Analyzer showed `1969-07-19 19:00` and `1969-12-31 17:59` (−500 ms) in America/Chicago instead of dashes. Both retained `2025-05-05 05:05`.
 - [x] Properties distinguished file, broken and folder links in three sidebar pins. Previously all three showed `Folder (symbolic link)`.
 - [x] Properties showed `Permission denied (os error 13)` below a mode `000` parent and `Folder` after access returned. A missing pin still showed `Does not exist`. The path displayed CR/LF as `␍␊`.
