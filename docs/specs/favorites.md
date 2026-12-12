@@ -17,6 +17,8 @@ Favorites let the user open a pinned folder with one key. They replace the yazi 
 - [x] In the normal window the filter box is visible while focused or non-empty. Escape or a change of folder clears and hides it. Enter in the field has no effect. A filter that hides the selected items drops them from the selection; it does not select others. The Open/Save picker always shows it.
 - [x] Ctrl+L and Tab completion keep the end of a long path visible in the address bar.
 
+If a file operation changes pins but the preference save fails, the app keeps the previous pins and keys. The completed file operation stays in effect. See [Configuration](../../README.md#configuration).
+
 ## Implementation inventory
 
 - `crates/file-manager-core/src/settings/sidebar.rs` — key assignment, lookup, normalization, pin rewrite/removal after app moves/deletes, and tests.

@@ -4,7 +4,7 @@ The interface size scales the whole interface, and the navigation toolbar uses t
 
 ## What it must do
 
-- [x] Settings → Appearance offers five interface sizes: Smallest, Small, Normal, Big and Biggest. The choice applies at once to all windows.
+- [x] Settings → Appearance offers five interface sizes: Smallest, Small, Normal, Big and Biggest. If the save succeeds, the choice applies at once to all windows.
 - [x] The size is stored as `interface_size` (`smallest` | `small` | `normal` | `big` | `biggest`) under `[appearance]` in `config.toml` and survives a restart. The default is `normal`. It replaces the former `ui_scale_pct`.
 - [x] The size scales the text (the base `font_size_px` and the monospace font), the title bar and tabs, the toolbar and path bar, the filter, view and sidebar controls, list rows and file icons. The multipliers are 0.85, 0.92, 1.0, 1.15 and 1.3.
 - [x] One navigation toolbar (back, forward, up, path bar, filter, view buttons) is drawn across the full window width, between the title bar and the sidebar.

@@ -7,7 +7,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 ## Features
 
 - Browse local files with Columns, Details, Grid, or Compact views. Use tabs. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
-- Open more windows (`file-manager --new-window`). All windows share settings and pinned folders: a change in one shows in the others at once. At the next start every window that was open comes back with its tabs; a window closed while others stay open does not.
+- Open more windows (`file-manager --new-window`). All windows share settings and pinned folders: a change you save in one window appears in the others at once. At the next start every window that was open comes back with its tabs; a window closed while others stay open does not.
 - One toolbar with the path bar spans the full window width above the sidebar.
 - Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
 - Preview files with QuickLook. If QuickLook cannot count a folder's items, it shows a read error instead of an item count. Refresh the active pane or reopen QuickLook to retry a local file or folder read after an error. PDFs need poppler (`pdfinfo`, `pdftoppm`). Videos play with sound (`ffmpeg` and `ffprobe` required; sound goes to PulseAudio / PipeWire). Browse ZIP, 7z, TAR, and TAR.GZ archives.
