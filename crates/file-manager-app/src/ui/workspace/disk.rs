@@ -171,7 +171,7 @@ impl Workspace {
 
     pub fn select_disk_node(&mut self, id: NodeId, reveal_in_tree: bool, cx: &mut Context<Self>) {
         self.disk_analyzer.selected_node = Some(id);
-        self.disk_analyzer.confirm_trash = None;
+        self.disk_analyzer.dismiss_trash_prompt();
         if reveal_in_tree {
             self.disk_analyzer.expand_ancestors_of(id);
             self.rebuild_disk_views(DiskViewChange::TreeLayout);
@@ -300,7 +300,9 @@ impl Workspace {
         let can_zoom_out = current_tm_root != root_id;
         let can_delete = node_id != root_id && path.as_deref().is_some_and(is_deletable_disk_path);
 
-        self.disk_analyzer.selected_node = Some(node_id);
+        if self.disk_analyzer.selected_node != Some(node_id) {
+            self.select_disk_node(node_id, false, cx);
+        }
         self.open_context_menu(
             pos,
             ContextMenuTarget::DiskNode {
