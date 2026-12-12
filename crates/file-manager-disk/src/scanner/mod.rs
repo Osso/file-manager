@@ -513,76 +513,54 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    /// Byte suffixes FF/FE stay apart from U+FFFD and from the literal `\xff` label, in a
-    /// scan and in the combined All Drives tree.
     #[test]
     fn invalid_byte_suffixes_group_by_raw_bytes_not_labels() {
         use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt as _;
+        use std::os::unix::ffi::OsStrExt;
+
         let root = std::env::temp_dir().join(format!("fm_ext_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let ff = root.join(OsStr::from_bytes(b"a.\xff"));
-        let fe = root.join(OsStr::from_bytes(b"b.\xfe"));
-        let repl = root.join("c.\u{fffd}");
-        let mixed = root.join(OsStr::from_bytes(b"base\xff.TXT"));
-        let lit = root.join(r"e.\xff");
-        let paths = [&ff, &fe, &repl, &mixed, &lit];
-        for (path, size) in paths.iter().zip([60, 50, 40, 30, 20]) {
-            std::fs::write(path, vec![0u8; size]).unwrap();
+        std::fs::create_dir(&root).unwrap();
+        let cases: [(&[u8], &str, usize); 6] = [
+            (b"a.\xff", r".\xff", 60),
+            (b"b.\xfe", r".\xfe", 50),
+            ("c.�".as_bytes(), ".�", 40),
+            (b"base\xff.TXT", ".txt", 30),
+            (br"e.\xff", "(no extension)", 20),
+            (b"f.X\xffT", r".x\xfft", 10),
+        ];
+        for (name, _, size) in cases {
+            std::fs::write(root.join(OsStr::from_bytes(name)), vec![0; size]).unwrap();
         }
-        let tree = scan_folder(&root, false);
+        let scan = scan_folder(&root, false);
         let mut all = DiskTree::new_root("All Drives", PathBuf::new(), true);
-        let drive_root = all.root;
-        super::aggregate::attach_subtree(&mut all, drive_root, &root.to_string_lossy(), &tree);
+        let parent = all.root;
+        super::aggregate::attach_subtree(&mut all, parent, &root.to_string_lossy(), &scan);
         all.finalize_rollups();
         std::fs::remove_dir_all(&root).unwrap();
-        let groups = |t: &DiskTree| t.extension_stats(true).into_iter().collect::<Vec<_>>();
-        let stats = groups(&tree);
-        assert_eq!(stats.len(), 5);
-        assert_eq!(stats[0].ext, ".\\xff");
-        assert_eq!(stats[1].ext, ".\\xfe");
-        assert_eq!(stats[2].ext, ".\u{fffd}");
-        assert_eq!(stats[3].ext, ".txt");
-        assert_eq!(stats[4].ext, "(no extension)");
-        assert_eq!((stats[0].logical_size, stats[0].file_count), (60, 1));
-        assert_eq!((stats[1].logical_size, stats[1].file_count), (50, 1));
-        assert_eq!((stats[2].logical_size, stats[2].file_count), (40, 1));
-        assert_eq!((stats[3].logical_size, stats[3].file_count), (30, 1));
-        assert_eq!((stats[4].logical_size, stats[4].file_count), (20, 1));
-        let raw = |s: &crate::tree::ExtensionStat| {
-            s.filter_key().map(|k| k.as_os_str().as_bytes().to_vec())
-        };
-        assert_eq!(raw(&stats[0]).unwrap(), b"\xff");
-        assert_eq!(raw(&stats[1]).unwrap(), b"\xfe");
-        assert_eq!(raw(&stats[2]).unwrap(), b"\xef\xbf\xbd");
-        assert_eq!(stats[4].filter_key(), None);
-        let all_stats = groups(&all);
-        assert_eq!(all_stats.len(), 5);
-        assert_eq!(
-            all_stats.iter().zip(&stats).all(|(a, b)| (a.ext == b.ext)
-                && (a.logical_size == b.logical_size)
-                && (a.file_count == b.file_count)
-                && (a.filter_key() == b.filter_key())),
-            true
-        );
-        for (path, i) in [(ff.clone(), 0), (fe.clone(), 1)] {
-            let k = stats[i].filter_key();
-            let id = tree.find_path(&path).unwrap();
-            assert_eq!(tree.full_path(id), Some(path.clone()));
-            assert_eq!(tree.top_files(10, true, "", k.as_deref(), false), [id]);
-            let cid = all.find_path(&path).unwrap();
-            assert_eq!(all.full_path(cid), Some(path));
-            assert_eq!(all.top_files(10, true, "", k.as_deref(), false), [cid]);
-        }
-        assert!(
-            tree.top_files(10, true, "", Some(OsStr::from_bytes(b"\\xff")), false)
-                .is_empty()
-        );
-        for path in [&mixed, &lit] {
-            assert_eq!(
-                tree.full_path(tree.find_path(path).unwrap()),
-                Some(path.clone())
+
+        for tree in [&scan, &all] {
+            let stats = tree.extension_stats(true);
+            assert_eq!(stats.len(), cases.len());
+            for (stat, (name, label, size)) in stats.iter().zip(cases) {
+                assert_eq!(
+                    (stat.ext.as_str(), stat.logical_size, stat.file_count),
+                    (label, size as u64, 1)
+                );
+                let path = root.join(OsStr::from_bytes(name));
+                let id = tree.find_path(&path).unwrap();
+                assert_eq!(tree.full_path(id), Some(path));
+                if label == "(no extension)" {
+                    assert!(stat.filter_key().is_none());
+                    continue;
+                }
+                let key = stat.filter_key().unwrap();
+                let suffix = name.rsplit(|&b| b == b'.').next().unwrap();
+                assert_eq!(key.as_bytes(), suffix.to_ascii_lowercase());
+                assert_eq!(tree.top_files(10, true, "", Some(&key), false), [id]);
+            }
+            assert!(
+                tree.top_files(10, true, "", Some(OsStr::new(r"\xff")), false)
+                    .is_empty()
             );
         }
     }
