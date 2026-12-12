@@ -17,8 +17,8 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 - [x] Do not treat plain text as a file list on paste. Test: `paste_prefers_gnome_then_uri_list_with_kde_flag_and_ignores_plain_text`.
 - [ ] Report an error if Wayland data-control is unavailable. Report an empty or unsupported file clipboard as containing no files.
 - [x] Report an error when a clipboard worker or a clipboard data read does not finish before its deadline. Test: `clipboard_operation_returns_at_deadline_when_compositor_hangs`, `read_times_out_if_sender_keeps_pipe_open`.
-- [ ] Limit a clipboard read or write to two seconds.
-- [ ] Reject a new read or write while a previous one of the same kind is still in progress.
+- [x] Limit the wait for a clipboard read or write to two seconds. Test: `unresponsive_compositor_times_out_and_refuses_overlapping_calls`.
+- [x] Reject a new read or write while a previous one of the same kind is still in progress. This includes clearing the clipboard during a pending write. Test: `unresponsive_compositor_times_out_and_refuses_overlapping_calls`.
 
 File copies and moves from Paste follow the shared [late destination conflict rules](drag-drop.md#late-destination-conflicts).
 
@@ -50,5 +50,3 @@ File copies and moves from Paste follow the shared [late destination conflict ru
 - [ ] No test checks the keyboard shortcuts and the resulting clipboard and transfer actions together.
 - [ ] The error test for unavailable Wayland data-control requires a private compositor and has not been verified in this audit.
 - [ ] No test checks the no-files message for an empty or unsupported clipboard.
-- [ ] No test checks the two-second limit on the public read and write operations.
-- [ ] No test checks rejection of a second read or write while the first is in progress.
