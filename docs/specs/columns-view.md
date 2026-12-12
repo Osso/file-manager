@@ -7,7 +7,7 @@ Columns view is the default local view. It shows a directory and its context in 
 - [ ] Show the parent directory at 20% width, the current directory at 30%, and the preview in the remaining space. The current directory is the interactive column.
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.
 - [ ] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.
-- [ ] Use Left or Backspace to go to the parent directory and restore the selection to the directory just left.
+- [ ] Use Left to go to the parent directory and restore the selection to the directory just left. Backspace never goes up (user decision 2026-12-11).
 - [ ] Typing a printable character in the list opens the filter box with that character added; the list shows only the names that contain the filter text. There is no type-ahead jump (user decision 2026-12-11). The filter matches Unicode letters without case sensitivity and without accents (`e` finds `Éclair`), as the name sort does (test: `the_filter_ignores_case_and_accents`). `/` opens the filter without typing into it; the picker focuses it with Ctrl+F.
 - [x] Use Columns as the default view, and read another default from `config.toml`. Test: `columns_config_round_trip`, `parses_sectioned_config_toml_with_colors_and_scripts`.
 - [ ] Allow the user to select another default view in Settings.
@@ -42,7 +42,7 @@ Columns view is the default local view. It shows a directory and its context in 
 - [ ] No test asserts column widths or which column accepts input.
 - [ ] The listing helper has a test, but no test asserts that the selected item determines the preview or that the pane settings reach the preview listing.
 - [ ] Selection movement has tests, but no test asserts the keyboard bindings, a full 15-item page step, or opening the selected item with Right or Enter.
-- [ ] Parent navigation and selection restoration have tests, but no test asserts the Left and Backspace bindings.
+- [ ] Parent navigation and selection restoration have tests, but no test asserts the Left binding.
 - [ ] Unicode filter matching has a test, but no test asserts that a typed character opens the filter.
 - [ ] Configuration tests cover the default view setting, but no test asserts the settings dialog or that new tabs use the changed default.
 

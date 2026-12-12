@@ -340,9 +340,7 @@ impl Workspace {
     }
 
     fn blocks_key_while_columns_load(&self, key: &str) -> bool {
-        self.columns_loading()
-            && !self.quicklook_open
-            && !matches!(key, "left" | "backspace" | "tab")
+        self.columns_loading() && !self.quicklook_open && !matches!(key, "left" | "tab")
     }
 
     /// Columns view while its folder loads: the middle column is blank, but the pane still
@@ -498,7 +496,6 @@ impl Workspace {
                 }
             }
             "right" => self.navigate_keyboard_right(window, cx),
-            "backspace" => self.go_up(window, cx),
             "f10" if ev.keystroke.modifiers.shift => self.open_context_menu_from_keyboard(cx),
             "menu" => self.open_context_menu_from_keyboard(cx),
             // `/` cannot occur in a file name, so it opens the filter without typing into it.

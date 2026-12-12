@@ -47,8 +47,8 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Home` / `End` | Select the first / last item |
 | `Page Up` / `Page Down` | Move the selection up / down by 15 items |
 | `Right` / `Enter` | Enter the selected directory or open the selected file |
-| `Left` / `Backspace` | Go to the parent directory and select the previous directory |
-| Type a prefix | Jump to a matching name; the same letter again jumps to the next name starting with it |
+| `Left` | Go to the parent directory and select the previous directory |
+| Type a character | Open the filter with that character: the list shows only the names that contain the filter text |
 | `/` | Show and focus the folder filter. The filter box stays hidden until then, so the path bar keeps its width; it hides again when it loses focus while empty, or on Escape. The Open/Save picker always shows it. |
 | `Space` | Toggle QuickLook |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
@@ -63,7 +63,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Command palette `Go to …` | Open a sidebar row: Trash, Quick Access, pinned folders, GTK bookmarks, drives |
 | Command palette `Unmount Drive: …` / `Eject Drive: …` | Unmount a drive (panes on it go Home first); Eject also powers it off. Also in the sidebar drive menu. Needs udisks2 |
 | Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, folders not read only, clear filters |
-| Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Backspace` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move (the treemap outlines the selected item and its header names it) / Tree: expand or collapse a folder, Top Files and Extensions: switch tab / open (Extensions: filter) / zoom the treemap out / switch tab / filter |
+| Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move (the treemap outlines the selected item and its header names it) / Tree: expand or collapse a folder, Top Files and Extensions: switch tab / open (Extensions: filter) / switch tab / filter |
 
 Other workspace shortcuts:
 
@@ -83,7 +83,7 @@ Other workspace shortcuts:
 | `F5` / `Ctrl+R` | Refresh the active pane |
 | `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
 | Bulk rename: `Alt+R` / `Alt+C` / `Alt+T` / `Enter` / `Escape` | Find as a regex or as text / match case or not / next casing rule / rename / close |
-| Grid view: `↑` `↓` / `PageUp` `PageDown` / `←` `→` | Move one row / 15 rows / one item (`Shift` extends; `Backspace` goes up, `Enter` opens) |
+| Grid view: `↑` `↓` / `PageUp` `PageDown` / `←` `→` | Move one row / 15 rows / one item (`Shift` extends; `Enter` opens) |
 | `Ctrl+Home` / `Ctrl+End` | Select the first / last item (`Shift` extends) |
 | `Ctrl+↑` `Ctrl+↓` (Grid: also `Ctrl+←` `Ctrl+→`) / `Ctrl+Space` | Move the cursor without changing the selection / select or unselect the item under the cursor (also in the file picker) |
 | `Ctrl+A` | Select all items |
