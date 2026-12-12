@@ -1,8 +1,8 @@
 # File picker filters
 
 The external picker (`--file-picker` / `--save-picker`) can be given file-type filters: only
-files matching the active filter are listed, folders always are (navigation), and a folder
-picker ignores filters entirely.
+files must match the active file-type filter. Folders are not subject to that filter, and a
+folder picker ignores file-type filters. The quick name filter still applies.
 
 ## What it must do
 
@@ -29,9 +29,9 @@ picker ignores filters entirely.
   is still listed; with fewer than 2 filters the keys keep their usual behaviour. Tested by
   unit tests (`switching_filter_keeps_the_cursor_on_a_still_visible_item`) and a headless
   smoke probe (`scripts/smoke.sh` with a wrapper adding the flags).
-- [x] When a file-type change or a `Ctrl+F` name filter changes the primary selection,
-  Quick Look shows the new file’s contents and title. If nothing remains selected,
-  Quick Look closes. Clearing the filter does not reopen it.
+- [x] While Quick Look is open, a file-type change or an edit to the quick name filter can
+  change the primary selection. Quick Look then previews the new item or closes if nothing
+  remains selected. `Ctrl+F` focuses the quick name filter. Clearing it does not reopen Quick Look.
 - [x] The portal backend passes `TERMFILECHOOSER_FILTERS` / `TERMFILECHOOSER_CURRENT_FILTER`
   (xdg-desktop-portal-termfilechooser 5031652, OpenFile and SaveFile); the bridge script
   forwards each when non-empty.
