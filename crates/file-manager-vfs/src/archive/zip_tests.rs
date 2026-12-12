@@ -249,3 +249,34 @@ fn compressing_a_file_of_4_gib_or_more() {
     assert_eq!(entries[0].size, Some(size));
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// `sub/note.txt` and a literal `sub\note.txt` normalize to one file: the second entry
+/// must clash at that path, not silently replace the first.
+#[test]
+fn zip_backslash_entry_clashes_at_its_normalized_path() {
+    let root = std::env::temp_dir().join(format!("file_manager_zip_slash_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let zip_path = root.join("slash.zip");
+    {
+        let mut zip = zip::ZipWriter::new(File::create(&zip_path).unwrap());
+        for (name, text) in [("sub/note.txt", "FIRST"), ("sub\\note.txt", "SECOND")] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    let out = root.join("out");
+    let mut asked = Vec::new();
+    let mut keep_both = |clash: &ExtractClash<'_>| {
+        asked.push(clash.target.to_path_buf());
+        Ok(Some(clash.target.with_file_name("note (2).txt")))
+    };
+    extract_archive_entries(&zip_path, &[], &out, &mut keep_both, &no_cancel()).unwrap();
+    let texts = (
+        std::fs::read_to_string(out.join("sub/note.txt")).unwrap(),
+        std::fs::read_to_string(out.join("sub/note (2).txt")).unwrap(),
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(asked, [out.join("sub/note.txt")]);
+    assert_eq!(texts, ("FIRST".to_string(), "SECOND".to_string()));
+}
