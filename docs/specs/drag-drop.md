@@ -64,8 +64,6 @@ Files dropped from other apps always copy. The implementation is in
 
 - [ ] Sidebar places and tabs as drop targets are wired and compile-checked, not yet
   exercised by a headless drag (the harness drag helper reaches pane rows first).
-- [ ] A drop on the sidebar Trash row with Ctrl held still trashes (the decision takes no
-  modifier; the hover tint does not change with Ctrl either).
 
 ## Out of scope
 
