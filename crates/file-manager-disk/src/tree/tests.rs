@@ -230,3 +230,22 @@ fn name_sort_is_natural_and_puts_accented_names_with_their_base_letter() {
     let names: Vec<&str> = ids.iter().map(|&id| &*tree.get(id).unwrap().name).collect();
     assert_eq!(names, ["alpha", "Été", "file2", "file10", "zeta"]);
 }
+
+#[test]
+fn many_distinct_extensions_stay_separate_past_the_u16_limit() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    for i in 0..65_538u32 {
+        let name = format!("f.e{i:05}");
+        tree.add_node(tree.root, name, 1, 4_096, 0, NodeFlags::empty());
+    }
+    tree.add_node(tree.root, "plain", 999, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+
+    let stats = tree.extension_stats(true);
+    assert_eq!(stats.len(), 65_539);
+    let plain = stats.iter().find(|s| s.ext == "(no extension)").unwrap();
+    assert_eq!((plain.file_count, plain.logical_size), (1, 999));
+    let top = tree.top_files(1, true, "", Some("e65537"), false);
+    assert_eq!(top.len(), 1);
+    assert_eq!(tree.get(top[0]).unwrap().name.to_string(), "f.e65537");
+}

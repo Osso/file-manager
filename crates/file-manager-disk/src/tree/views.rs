@@ -165,7 +165,7 @@ impl DiskTree {
 
     /// Computes per-extension disk usage sorted by descending logical size.
     pub fn extension_stats(&self, show_hidden: bool) -> Vec<ExtensionStat> {
-        let mut buckets: HashMap<u16, (u64, u64, u64)> = HashMap::new();
+        let mut buckets: HashMap<u32, (u64, u64, u64)> = HashMap::new();
         let mut total_bytes = 0u64;
         let mut stack = vec![self.root];
 
@@ -202,7 +202,7 @@ impl DiskTree {
     /// share of `total_bytes`.
     fn extension_stat(
         &self,
-        ext_id: u16,
+        ext_id: u32,
         (logical_size, allocated_size, file_count): (u64, u64, u64),
         total_bytes: u64,
     ) -> ExtensionStat {

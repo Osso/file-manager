@@ -23,7 +23,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 
 ## Disk analyzer hunt (2026-12-10) — deferred
 
-- [ ] #11(a) more than ~65,534 distinct extensions merge into "(no extension)" (ExtInterner full)
+- [x] #11(a) Disk Analyzer keeps distinct extensions separate beyond 65,534 types. The Extensions table and the Top Files filter use the same groups.
 - [ ] #11(b) distinct non-UTF-8 extensions merge after lossy conversion
 - [ ] #12 Copy Path copies a non-UTF-8 path with U+FFFD (clipboard text is UTF-8)
 

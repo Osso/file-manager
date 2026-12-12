@@ -26,7 +26,7 @@ pub struct FileNode {
     pub next_sibling: Option<NodeId>,
     pub name: Arc<str>,
     /// Interned lowercase extension ID (`0` = no extension / directory).
-    pub ext_id: u16,
+    pub ext_id: u32,
     /// Logical byte size (for directories: recursive sum of descendant files).
     pub logical_size: u64,
     /// Allocated byte size on disk (for directories: recursive sum of descendant files).
@@ -116,10 +116,10 @@ pub struct ExtensionStat {
     pub percent_of_total: f32,
 }
 
-/// Interner mapping lowercase extension strings (`"mp4"`, `"rs"`, ...) to compact `u16` IDs.
+/// Extension IDs have the same capacity as node IDs: every file can have a distinct suffix.
 #[derive(Debug, Clone)]
 pub struct ExtInterner {
-    to_id: HashMap<String, u16>,
+    to_id: HashMap<String, u32>,
     strings: Vec<String>,
 }
 
@@ -133,7 +133,7 @@ impl Default for ExtInterner {
 }
 
 impl ExtInterner {
-    pub fn intern(&mut self, ext: &str) -> u16 {
+    pub fn intern(&mut self, ext: &str) -> u32 {
         if ext.is_empty() {
             return 0;
         }
@@ -141,19 +141,16 @@ impl ExtInterner {
         if let Some(&id) = self.to_id.get(&lower) {
             return id;
         }
-        if self.strings.len() >= u16::MAX as usize {
-            return 0;
-        }
-        let id = self.strings.len() as u16;
+        let id = u32::try_from(self.strings.len()).expect("more extensions than disk nodes");
         self.strings.push(lower.clone());
         self.to_id.insert(lower, id);
         id
     }
 
     #[inline]
-    pub fn resolve(&self, id: u16) -> &str {
+    pub fn resolve(&self, id: u32) -> &str {
         self.strings
-            .get(usize::from(id))
+            .get(id as usize)
             .map(String::as_str)
             .unwrap_or("")
     }
