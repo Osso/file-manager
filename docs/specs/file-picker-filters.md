@@ -20,7 +20,7 @@ picker ignores filters entirely.
   `text/*` is under `text/plain`, everything but `inode/*` under `application/octet-stream`).
   Test: `a_filter_matches_by_exact_alias_subclass_and_implicit_types` (fixture MIME db in a
   temp XDG data dir).
-- [x] The filter applies where the listing is built, so selection, cursor, type-ahead, item
+- [x] The filter applies where the listing is built, so selection, cursor, item
   counts and the quick filter all respect it, in every tab (a tab opened in the picker gets
   the active filter). Test: `a_picker_listing_hides_non_matching_files_but_keeps_folders`;
   the new tab by a headless smoke probe.

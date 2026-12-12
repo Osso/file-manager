@@ -561,11 +561,6 @@ pub struct Workspace {
     /// first (see `push_toast`).
     toasts: Vec<ToastBanner>,
     toast_seq: u64,
-    type_ahead_buf: String,
-    type_ahead_at: Instant,
-    /// The item type-ahead last selected; once the selection moves elsewhere (Enter, arrows, a
-    /// click), the next letter starts a new prefix.
-    type_ahead_hit: Option<Location>,
     last_window_geometry: Option<WindowGeometry>,
     /// This window's entry in `OpenWindowSessions`.
     window_id: WindowId,

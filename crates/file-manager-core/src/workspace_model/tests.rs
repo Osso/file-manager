@@ -392,7 +392,6 @@ fn columns_navigation_restores_child_and_moves_cursor() {
         pane.primary_selected_entry().unwrap().location,
         Location::local(&child)
     );
-    assert_eq!(pane.find_type_ahead("GA"), Some(2));
     assert_eq!(pane.selection.move_cursor(15, 3, false), Some(2));
     assert_eq!(pane.selection.move_cursor(-15, 3, true), Some(0));
     assert_eq!(pane.selection.len(), 3);
@@ -581,11 +580,10 @@ fn handles_100k_entries_sort_filter_and_select_all_fast() {
     pane.resort();
     assert_eq!(pane.visible_entry(0).unwrap().name, "asset_000000.png");
 
-    // Quick filter and type-ahead over 100k names.
+    // Quick filter over 100k names.
     pane.quick_filter = "054321".to_string();
     pane.rebuild_filter();
     assert_eq!(pane.filtered_indices.len(), 1);
-    assert_eq!(pane.find_type_ahead("asset_054321"), Some(0));
 }
 
 #[test]

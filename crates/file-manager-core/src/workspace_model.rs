@@ -10,7 +10,6 @@ use crate::entry::{FileEntry, FileKind, SortColumn, SortSpec, ViewMode, match_ke
 use crate::location::Location;
 
 mod selection;
-mod type_ahead;
 
 pub use selection::SelectionSet;
 

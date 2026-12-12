@@ -499,10 +499,10 @@ impl Workspace {
             }
             "right" => self.navigate_keyboard_right(window, cx),
             "backspace" => self.go_up(window, cx),
-            // `/` cannot occur in a file name, so it never shadows type-ahead.
+            // `/` cannot occur in a file name, so it opens the filter without typing into it.
             // The Open/Save picker keeps its original keys (filter on Ctrl+F).
             "/" if self.file_picker.is_none() => self.focus_filter(window, cx),
-            _ => self.jump_to_typed_prefix(ev, cx),
+            _ => self.filter_typed_character(ev, window, cx),
         }
     }
 
@@ -529,48 +529,22 @@ impl Workspace {
         }
     }
 
-    /// Type-ahead: selects the first item whose name starts with the characters typed in a
-    /// quick burst.
-    fn jump_to_typed_prefix(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let Some(vis_idx) = typed_character(ev).and_then(|ch| self.extend_type_ahead(ch)) else {
+    /// A printable key typed in the file list goes to the filter: the box opens with the
+    /// character added at the end of its text (user decision 2026-12-11: typing filters;
+    /// there is no type-ahead jump).
+    fn filter_typed_character(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(ch), Some(tab)) = (typed_character(ev), self.active_tab()) else {
             return;
         };
-        let grid_cols = self.grid_view_columns();
-        let Some(tab) = self.active_tab_mut() else {
-            return;
-        };
-        let pane = &mut tab.model.pane;
-        pane.selection.select_only(vis_idx);
-        pane.recompute_selection_bytes();
-        let hit = pane.visible_entry(vis_idx).map(|e| e.location.clone());
-        tab.scroll_selection_to_item(vis_idx, grid_cols, ScrollStrategy::Center);
-        self.type_ahead_hit = hit;
-        self.sync_preview_for_selection(cx);
-        cx.notify();
-    }
-
-    /// Adds `ch` to the type-ahead text (a new text after a pause or a move away from the last
-    /// hit) and returns the item it matches.
-    fn extend_type_ahead(&mut self, ch: &str) -> Option<usize> {
-        const TYPE_AHEAD_TIMEOUT: Duration = Duration::from_millis(750);
-        let selected = self
-            .active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
-            .map(|e| e.location.clone());
-        if self.type_ahead_at.elapsed() > TYPE_AHEAD_TIMEOUT || selected != self.type_ahead_hit {
-            self.type_ahead_buf.clear();
-        }
-        self.type_ahead_at = Instant::now();
-        self.type_ahead_buf.push_str(ch);
-        let pane = &self.active_tab()?.model.pane;
-        // A character that matches nothing starts the search again, so the rest of the burst
-        // is not lost to a typo.
-        if let Some(vis_idx) = pane.find_type_ahead(&self.type_ahead_buf) {
-            return Some(vis_idx);
-        }
-        let found = pane.find_type_ahead(ch);
-        self.type_ahead_buf = ch.to_string();
-        found
+        let input = tab.ui.filter_input.clone();
+        let text = format!("{}{ch}", input.read(cx).value());
+        input.update(cx, |s, cx| s.replace_all(text, window, cx));
+        self.focus_filter(window, cx);
     }
 }
 
