@@ -136,7 +136,7 @@ pub(super) enum ItemAction {
     BulkRename,
     CompressToZip,
     ExtractArchiveHere(PathBuf),
-    ExtractArchiveSelection(PathBuf, PathBuf),
+    ExtractArchiveSelection(PathBuf, file_manager_core::ArchivePath),
     NewFolder(PathBuf),
     GroupIntoNewFolder(PathBuf, Vec<PathBuf>),
     NewFile(PathBuf),

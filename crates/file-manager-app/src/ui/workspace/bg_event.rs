@@ -19,7 +19,7 @@ pub(super) enum BgEvent {
     },
     ArchiveOpFinished {
         result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<PathBuf>, PathBuf)>,
+        retry_extract: Option<(PathBuf, Vec<ArchivePath>, PathBuf)>,
         job_id: Option<Uuid>,
     },
     Transfer(TransferEvent),

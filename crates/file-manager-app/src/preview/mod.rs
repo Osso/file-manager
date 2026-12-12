@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
-use file_manager_core::{FileEntry, FileKind, IconStyle};
+use file_manager_core::{ArchivePath, FileEntry, FileKind, IconStyle};
 use file_manager_platform::{
     RawBgraImage, RenderedPdfPage, ShellWorker, SystemIconRequest, render_pdf_page_from_bytes,
     render_pdf_page_from_path,
@@ -188,7 +188,7 @@ mod tests {
         assert!(err.starts_with("Cannot decode image: "), "{err}");
         let payload = load_archive_entry_preview_blocking(
             zip,
-            PathBuf::from("photo.png"),
+            ArchivePath::file("photo.png", b"photo.png"),
             FileKind::Image,
             palette,
         );
@@ -217,7 +217,7 @@ mod tests {
 
         let payload = load_archive_entry_preview_blocking(
             zip,
-            PathBuf::from("notes.txt"),
+            ArchivePath::file("notes.txt", b"notes.txt"),
             FileKind::Document,
             palette,
         );

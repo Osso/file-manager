@@ -41,7 +41,7 @@ fn copied_path(location: &Location) -> Option<PathBuf> {
         Location::Archive {
             archive_path,
             inner_path,
-        } => Some(archive_path.join(inner_path)),
+        } => Some(archive_path.join(inner_path.as_path())),
         _ => None,
     }
 }

@@ -79,7 +79,7 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
             "Copy Path",
             LucideIcon::Link,
             MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![
-                archive_path.join(inner_path),
+                archive_path.join(inner_path.as_path()),
             ])),
         ));
     }

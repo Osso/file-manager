@@ -4,7 +4,7 @@ use super::*;
 use file_manager_core::count_noun;
 
 impl Workspace {
-    pub fn selected_archive_inner_paths(&self, archive_path: &Path) -> Vec<PathBuf> {
+    pub fn selected_archive_inner_paths(&self, archive_path: &Path) -> Vec<ArchivePath> {
         let Some(tab) = self.active_tab() else {
             return Vec::new();
         };
@@ -154,7 +154,7 @@ impl Workspace {
     pub fn extract_archive_beside(
         &mut self,
         archive_path: PathBuf,
-        inner_paths: Vec<PathBuf>,
+        inner_paths: Vec<ArchivePath>,
         cx: &mut Context<Self>,
     ) {
         let Some(parent) = archive_path.parent() else {
@@ -272,7 +272,7 @@ impl Workspace {
     pub fn extract_archive_entries_into(
         &mut self,
         archive_path: PathBuf,
-        inner_paths: Vec<PathBuf>,
+        inner_paths: Vec<ArchivePath>,
         dest_dir: PathBuf,
         cx: &mut Context<Self>,
     ) {

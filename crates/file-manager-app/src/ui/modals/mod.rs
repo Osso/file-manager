@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+pub(crate) use file_manager_core::ArchivePath;
 use file_manager_core::{AccentPreset, IconStyle, SidebarSection, SizeUnit, ThemePreset, ViewMode};
 use file_manager_platform::DesktopAppEntry;
 use gpui_kit::base::FocusTrapElement as _;

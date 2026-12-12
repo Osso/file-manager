@@ -19,7 +19,7 @@ pub struct DraggedEntries {
 #[derive(Clone)]
 pub struct DraggedArchiveEntries {
     pub archive_path: PathBuf,
-    pub inner_paths: Vec<PathBuf>,
+    pub inner_paths: Vec<ArchivePath>,
     pub label: SharedString,
 }
 

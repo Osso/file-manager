@@ -60,12 +60,12 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use file_manager_core::{
-    AccentPreset, AppSession, AppSettings, ColorOverrides, ConfigLoadResult, DetailsDisplayRow,
-    EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle, InterfaceSize,
-    KnownFolder, KnownFolderKind, Location, PaneModel, PickerEntryFilter, PickerFilter,
-    SavedPaneState, SavedWindow, SearchScope, SelectionSet, SidebarSection, SizeUnit, SortColumn,
-    SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry, sort_entries,
-    stepped_filter,
+    AccentPreset, AppSession, AppSettings, ArchivePath, ColorOverrides, ConfigLoadResult,
+    DetailsDisplayRow, EntryFlags, FileEntry, FileKind, GridDisplayRow, GroupBy, IconStyle,
+    InterfaceSize, KnownFolder, KnownFolderKind, Location, PaneModel, PickerEntryFilter,
+    PickerFilter, SavedPaneState, SavedWindow, SearchScope, SelectionSet, SidebarSection, SizeUnit,
+    SortColumn, SortSpec, TabModel, ThemePreset, ViewMode, VolumeInfo, WindowGeometry,
+    sort_entries, stepped_filter,
 };
 use file_manager_disk::{DiskScanEvent, DiskScanTarget, DiskSortColumn, NodeId, spawn_disk_scan};
 use file_manager_ops::{
