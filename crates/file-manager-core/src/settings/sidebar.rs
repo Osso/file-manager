@@ -209,6 +209,12 @@ impl AppSettings {
         };
         let item = order.remove(from_idx);
         order.insert(to_idx, item);
+        // Reinsert absent folders in saved order so each keeps its slot.
+        for (slot, &kind) in self.quick_access_order.iter().enumerate() {
+            if !order.contains(&kind) {
+                order.insert(slot, kind);
+            }
+        }
         self.quick_access_order = order;
         true
     }
@@ -390,6 +396,30 @@ mod tests {
         s.reset_sidebar_sections();
         assert!(!s.is_sidebar_section_collapsed(SidebarSection::Drives));
         assert!(!s.has_custom_sidebar_sections());
+    }
+
+    #[test]
+    fn quick_access_reorder_keeps_missing_folder_in_its_slot() {
+        let folder = |kind: KnownFolderKind, name: &str| KnownFolder {
+            kind,
+            name: name.to_string(),
+            path: PathBuf::from("/home/demo").join(name),
+        };
+        use KnownFolderKind::{Desktop, Downloads, Music, Videos};
+        let mut s = AppSettings::default();
+        s.quick_access_order = vec![Desktop, Music, Downloads];
+        let missing = vec![folder(Desktop, "Desktop"), folder(Downloads, "Downloads")];
+        assert!(s.reorder_quick_access(Downloads, Desktop, &missing));
+        assert_eq!(s.quick_access_order, vec![Downloads, Music, Desktop]);
+        let mut rediscovered = missing.clone();
+        rediscovered.insert(0, folder(Videos, "Videos"));
+        rediscovered.push(folder(Music, "Music"));
+        let kinds: Vec<_> = s
+            .ordered_quick_access(&rediscovered)
+            .iter()
+            .map(|f| f.kind)
+            .collect();
+        assert_eq!(kinds, vec![Downloads, Music, Desktop, Videos]);
     }
 
     #[test]

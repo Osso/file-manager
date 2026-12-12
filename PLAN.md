@@ -188,7 +188,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Sidebar sections cannot be collapsed or hidden from the keyboard; the palette has no "Customize Sidebar" (sidebar hunt #3)
 - [ ] The dragged sidebar width is not saved, and `estimated_pane_width` assumes 256 px (sidebar hunt #4)
 - [x] Sidebar and Quick Access toggles work with repeated names in config.toml. Reset is available when only the collapsed sections differ (sidebar hunt #7).
-- [ ] A Quick Access reorder forgets the place of a folder missing at that moment (sidebar hunt #8).
+- [x] When you reorder Quick Access, folders that are missing keep their saved positions (sidebar hunt #8).
 - [ ] A `font_size_px` of 26+ makes Big and Biggest the same text size (clamped at 32 px) while rows keep growing; row height ignores `font_size_px`, so a large base font is clipped at Normal (format hunt #6)
 - [x] The pane footer groups thousands consistently in item, match, incomplete-folder and selection counts (format hunt).
 - [ ] The "Transfers Running" question (Ctrl+Q or a window close) replaces any dialog open in that window; Keep Running does not bring it back, so typed text is lost (multiwindow hunt #2)
