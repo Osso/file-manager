@@ -136,7 +136,7 @@ pub(super) enum ItemAction {
     BulkRename,
     CompressToZip,
     ExtractArchiveHere(PathBuf),
-    ExtractArchiveSelection(PathBuf, String),
+    ExtractArchiveSelection(PathBuf, PathBuf),
     NewFolder(PathBuf),
     GroupIntoNewFolder(PathBuf, Vec<PathBuf>),
     NewFile(PathBuf),

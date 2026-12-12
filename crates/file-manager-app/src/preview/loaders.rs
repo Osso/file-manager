@@ -198,7 +198,7 @@ fn load_shell_thumbnail(
 /// without extracting anything to disk.
 pub fn load_archive_entry_preview_blocking(
     archive_path: PathBuf,
-    inner_path: String,
+    inner_path: PathBuf,
     kind: FileKind,
     palette: Palette,
 ) -> PreviewPayload {
@@ -207,8 +207,9 @@ pub fn load_archive_entry_preview_blocking(
     }
 
     let ext = inner_path
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
 
     if is_raster_extension(&ext) {
@@ -242,7 +243,7 @@ pub fn load_archive_entry_preview_blocking(
     }
 }
 
-fn load_archive_folder_summary(archive_path: &Path, inner_path: &str) -> PreviewPayload {
+fn load_archive_folder_summary(archive_path: &Path, inner_path: &Path) -> PreviewPayload {
     match file_manager_vfs::archive::list_archive_dir(archive_path, inner_path) {
         Ok(entries) => {
             let folders = entries.iter().filter(|e| e.is_dir()).count();
@@ -262,7 +263,10 @@ fn load_archive_folder_summary(archive_path: &Path, inner_path: &str) -> Preview
 
 /// Reads a whole image or PDF entry: a read error (including a password request) or an entry
 /// over `ARCHIVE_DOCUMENT_MAX_BYTES` is the preview's reason.
-fn read_archive_document(archive_path: &Path, inner_path: &str) -> Result<Vec<u8>, PreviewPayload> {
+fn read_archive_document(
+    archive_path: &Path,
+    inner_path: &Path,
+) -> Result<Vec<u8>, PreviewPayload> {
     match file_manager_vfs::archive::read_archive_entry_bytes(
         archive_path,
         inner_path,
@@ -308,7 +312,7 @@ fn decode_archive_image(bytes: &[u8], ext: &str) -> PreviewPayload {
 
 fn load_archive_text(
     archive_path: &Path,
-    inner_path: &str,
+    inner_path: &Path,
     ext: &str,
     palette: Palette,
 ) -> Option<PreviewPayload> {
@@ -674,7 +678,7 @@ mod tests {
             file_manager_core::AccentPreset::default(),
             true,
         );
-        let payload = load_archive_text(&zip, "long.txt", "txt", palette);
+        let payload = load_archive_text(&zip, Path::new("long.txt"), "txt", palette);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(
             matches!(

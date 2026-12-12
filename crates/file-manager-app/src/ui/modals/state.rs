@@ -97,7 +97,7 @@ pub enum ArchivePasswordRetry {
     BrowsePane,
     Extract {
         archive_path: PathBuf,
-        inner_paths: Vec<String>,
+        inner_paths: Vec<PathBuf>,
         dest_dir: PathBuf,
     },
     Preview,

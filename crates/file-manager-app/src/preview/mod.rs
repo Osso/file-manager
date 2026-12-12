@@ -188,7 +188,7 @@ mod tests {
         assert!(err.starts_with("Cannot decode image: "), "{err}");
         let payload = load_archive_entry_preview_blocking(
             zip,
-            "photo.png".to_string(),
+            PathBuf::from("photo.png"),
             FileKind::Image,
             palette,
         );
@@ -217,7 +217,7 @@ mod tests {
 
         let payload = load_archive_entry_preview_blocking(
             zip,
-            "notes.txt".to_string(),
+            PathBuf::from("notes.txt"),
             FileKind::Document,
             palette,
         );

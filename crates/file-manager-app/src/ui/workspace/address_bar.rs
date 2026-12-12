@@ -197,7 +197,7 @@ pub(super) fn address_target(
 /// no part of it is an archive file. Whether the folder is in the archive shows when it lists.
 fn archive_folder(path: &Path) -> Option<Location> {
     let archive = path.ancestors().skip(1).find(|part| part.is_file())?;
-    let inner = path.strip_prefix(archive).ok()?.to_str()?;
+    let inner = path.strip_prefix(archive).ok()?;
     is_supported_archive(archive).then(|| Location::archive(archive, inner))
 }
 

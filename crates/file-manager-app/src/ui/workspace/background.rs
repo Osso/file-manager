@@ -399,7 +399,7 @@ impl Workspace {
     fn apply_archive_result(
         &mut self,
         result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
+        retry_extract: Option<(PathBuf, Vec<PathBuf>, PathBuf)>,
         job_id: Option<Uuid>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -422,7 +422,7 @@ impl Workspace {
     fn show_archive_result(
         &mut self,
         result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<String>, PathBuf)>,
+        retry_extract: Option<(PathBuf, Vec<PathBuf>, PathBuf)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
