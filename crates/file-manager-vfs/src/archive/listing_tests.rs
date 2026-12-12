@@ -337,6 +337,62 @@ fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn a_data_only_encrypted_sevenz_wrong_password_is_reported_for_preview_and_extraction() {
+    let root = std::env::temp_dir().join(format!("fm_data_pw_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("data.7z");
+    let out = root.join("out");
+    // Data-only encryption: the header is readable, so the wrong password only
+    // fails when the entry data is decoded (preview read and extraction).
+    encrypted_sevenz(&path, false);
+    set_archive_password(&path, "wrong".to_string());
+
+    let preview = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap_err();
+    let extract =
+        extract_archive_entries(&path, &[], &out, &mut no_clash, &no_cancel()).unwrap_err();
+    for error in [preview, extract] {
+        assert!(is_archive_password_error(&error), "{error}");
+        let text = strip_archive_password_prefix(&error).to_ascii_lowercase();
+        assert!(
+            text.contains("password") && text.contains("damaged"),
+            "{text}"
+        );
+    }
+    assert!(!out.join("secret.txt").try_exists().unwrap());
+
+    set_archive_password(&path, "hunter2".to_string());
+    let (bytes, truncated) = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap();
+    assert!(!truncated);
+    assert_eq!(bytes, b"top secret");
+    let selected = [member("secret.txt")];
+    let summary =
+        extract_archive_entries(&path, &selected, &out, &mut no_clash, &no_cancel()).unwrap();
+    assert_eq!(summary.written, 1);
+    assert_eq!(
+        std::fs::read(out.join("secret.txt")).unwrap(),
+        b"top secret"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_data_only_encrypted_sevenz_write_error_is_not_a_password_request() {
+    let root = std::env::temp_dir().join(format!("fm_data_pw_write_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("data.7z");
+    encrypted_sevenz(&path, false);
+    set_archive_password(&path, "hunter2".to_string());
+    // Destination is a regular file, so extraction cannot create the folder.
+    let dest_file = root.join("not_a_dir");
+    std::fs::write(&dest_file, b"blocked").unwrap();
+    let err =
+        extract_archive_entries(&path, &[], &dest_file, &mut no_clash, &no_cancel()).unwrap_err();
+    assert!(!is_archive_password_error(&err), "{err}");
+    assert_eq!(std::fs::read(&dest_file).unwrap(), b"blocked");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// RUSTSEC-2026-0545: zip before 9.0 returned AES entries without checking their
 /// authentication code, so changed encrypted data was shown as the file's contents.
 #[test]
