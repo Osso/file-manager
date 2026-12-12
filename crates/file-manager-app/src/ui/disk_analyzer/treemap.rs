@@ -1,6 +1,7 @@
 //! Interactive treemap rendering.
 
 use super::*;
+use crate::ui::single_line_name;
 use file_manager_disk::TreemapRect;
 use gpui_kit::{App, Hsla};
 
@@ -119,12 +120,16 @@ pub(super) fn render_treemap_pane(
         .into_any_element()
 }
 
+fn node_label(node: &file_manager_disk::FileNode) -> SharedString {
+    single_line_name(SharedString::new(Arc::clone(&node.name)))
+}
+
 fn treemap_breadcrumbs(tree: &DiskTree, treemap_root: NodeId) -> Vec<(NodeId, SharedString)> {
     let mut crumbs: Vec<(NodeId, SharedString)> = Vec::new();
     let mut cursor = Some(treemap_root);
     while let Some(cid) = cursor {
         if let Some(n) = tree.get(cid) {
-            crumbs.push((cid, SharedString::new(Arc::clone(&n.name))));
+            crumbs.push((cid, node_label(n)));
             if cid == tree.root {
                 break;
             }
@@ -154,10 +159,10 @@ fn treemap_hover_info(
             if s.is_empty() {
                 None
             } else {
-                Some(SharedString::from(format_parent_prefix(&s)))
+                Some(single_line_name(format_parent_prefix(&s).into()))
             }
         });
-        let item_name = SharedString::new(Arc::clone(&node.name));
+        let item_name = node_label(node);
         let root_sz = tree.get(treemap_root).map(|r| r.logical_size).unwrap_or(0);
         let pct = if root_sz == 0 {
             0.0
@@ -472,7 +477,7 @@ fn folder_header_text(
     (bold_font, base_font): (&gpui_kit::Font, &gpui_kit::Font),
     p: Palette,
 ) -> (String, Vec<TextRun>) {
-    let mut text = node.name.replace('\n', " ");
+    let mut text = node_label(node).to_string();
     let mut runs = vec![TextRun {
         len: text.len(),
         font: bold_font.clone(),
