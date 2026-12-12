@@ -389,7 +389,7 @@ fn render_details_entry_row(
     let p = style.p;
     let layout = style.layout;
     let local_path = item.entry.location.as_local_path();
-    let is_cut = local_path.is_some_and(|path| ws.is_path_cut(path));
+    let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
     let name_cell = render_name_cell(
         &item.entry,
         sys_icon,

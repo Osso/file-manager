@@ -501,7 +501,7 @@ fn render_listing_row(
                 } else {
                     p.row_even_bg()
                 })
-                .child(render_compact_entry_name(ws, entry, sys_icon)),
+                .child(render_compact_entry_name(ws, entry, sys_icon, cx)),
         )
         .into_any_element()
 }

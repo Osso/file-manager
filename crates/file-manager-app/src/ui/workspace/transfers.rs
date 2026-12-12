@@ -3,11 +3,25 @@
 use super::*;
 use crate::theme::count_noun;
 
-impl Workspace {
-    pub fn is_path_cut(&self, path: &Path) -> bool {
-        self.cut_paths.contains(path)
-    }
+/// The items cut to the clipboard, drawn dimmed. One set for every window: a paste or a new
+/// copy in any window ends the marks in all of them.
+#[derive(Default)]
+struct CutMarks(HashSet<PathBuf>);
 
+impl Global for CutMarks {}
+
+pub(crate) fn is_path_cut(path: &Path, cx: &App) -> bool {
+    cx.try_global::<CutMarks>()
+        .is_some_and(|marks| marks.0.contains(path))
+}
+
+/// Changes the cut marks and redraws every window, since each draws them.
+fn update_cut_marks(cx: &mut App, change: impl FnOnce(&mut HashSet<PathBuf>)) {
+    change(&mut cx.default_global::<CutMarks>().0);
+    cx.refresh_windows();
+}
+
+impl Workspace {
     pub fn copy_or_cut_selected(&mut self, is_cut: bool, cx: &mut Context<Self>) {
         let paths = self.selected_local_paths_for(if is_cut { "Cut" } else { "Copy" }, cx);
         if paths.is_empty() {
@@ -15,10 +29,12 @@ impl Workspace {
         }
         match set_clipboard_files(&paths, is_cut) {
             Ok(()) => {
-                self.cut_paths.clear();
-                if is_cut {
-                    self.cut_paths.extend(paths.iter().cloned());
-                }
+                update_cut_marks(cx, |marks| {
+                    marks.clear();
+                    if is_cut {
+                        marks.extend(paths.iter().cloned());
+                    }
+                });
                 let verb = if is_cut { "Cut" } else { "Copied" };
                 let msg = format!("{verb} {} to clipboard", count_noun(paths.len(), "item"));
                 self.show_toast(msg, ToastKind::Success, cx);
@@ -50,8 +66,7 @@ impl Workspace {
                 }
                 if clip.is_cut {
                     // Cut files are pasted once, as in Nautilus: a second paste finds nothing.
-                    self.cut_paths.clear();
-                    cx.notify();
+                    update_cut_marks(cx, HashSet::clear);
                     if let Err(err) = clear_clipboard() {
                         self.show_toast(err, ToastKind::Error, cx);
                     }
@@ -556,8 +571,9 @@ impl Workspace {
         if kind == TransferKind::Move {
             // Only what actually moved stops being drawn as cut (the system clipboard was emptied
             // at paste); an unrelated drag-and-drop move leaves the cut marks alone.
-            self.cut_paths
-                .retain(|path| path.symlink_metadata().is_ok());
+            update_cut_marks(cx, |marks| {
+                marks.retain(|path| path.symlink_metadata().is_ok())
+            });
         }
         for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
             self.refresh_panes_showing(dir, cx);

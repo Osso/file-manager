@@ -118,7 +118,7 @@ fn render_compact_entry_row(
             )
         })
         .map(|el| entry_click_handlers(el, vis_idx, cx))
-        .child(render_compact_entry_name(ws, &entry, sys_icon))
+        .child(render_compact_entry_name(ws, &entry, sys_icon, cx))
         .when(!narrow, |el| el.child(compact_size_label(ws, &entry)));
 
     Some(compact_row_gutter(row, narrow, compact_row_h, p).into_any_element())
@@ -183,6 +183,7 @@ pub(in crate::ui) fn render_compact_entry_name(
     ws: &Workspace,
     entry: &file_manager_core::FileEntry,
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    cx: &App,
 ) -> impl IntoElement {
     let p = ws.palette();
     let (icon, icon_hex) = file_kind_visual(entry.kind, p);
@@ -190,7 +191,7 @@ pub(in crate::ui) fn render_compact_entry_name(
     let is_cut = entry
         .location
         .as_local_path()
-        .is_some_and(|path| ws.is_path_cut(path));
+        .is_some_and(|path| is_path_cut(path, cx));
     h_flex()
         .flex_1()
         .min_w_0()

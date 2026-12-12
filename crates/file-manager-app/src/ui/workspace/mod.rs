@@ -42,6 +42,7 @@ pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,
 };
+pub(crate) use transfers::is_path_cut;
 pub use transfers::{
     drop_kind, is_valid_internal_drop_target, is_valid_trash_drop_target, trash_drop_sources,
 };
@@ -552,7 +553,6 @@ pub struct Workspace {
     /// When the conflict prompt on screen appeared (see `handle_conflict_key`).
     pub conflict_shown_at: Instant,
     undo_history: UndoHistory,
-    cut_paths: HashSet<PathBuf>,
     shell_worker: ShellWorker,
     thumbnails: ThumbnailCache,
     system_icons: SystemIconCache,

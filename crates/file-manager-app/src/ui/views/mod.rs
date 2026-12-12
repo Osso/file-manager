@@ -8,7 +8,7 @@ use file_manager_core::{
     SortSpec, ViewMode,
 };
 use gpui_kit::{
-    Context, ExternalDragPayload, ExternalPaths, FileDragPaths, MouseButton, MouseDownEvent,
+    App, Context, ExternalDragPayload, ExternalPaths, FileDragPaths, MouseButton, MouseDownEvent,
     ObjectFit, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, Size, StyledExt as _, h_flex, v_flex},
@@ -20,7 +20,7 @@ use gpui_kit::{
 use crate::theme::{
     Palette, file_kind_visual, format_entry_size, format_size, format_timestamp, soft_tint, solid,
 };
-use crate::ui::workspace::{ColumnDivider, Workspace, is_valid_internal_drop_target};
+use crate::ui::workspace::{ColumnDivider, Workspace, is_path_cut, is_valid_internal_drop_target};
 
 mod compact;
 mod details;

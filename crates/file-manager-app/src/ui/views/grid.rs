@@ -323,10 +323,10 @@ fn render_grid_tile(
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
     let (entry, vis_idx) = (tile.entry, tile.vis_idx);
-    let local_path = entry.location.as_local_path().map(Path::to_path_buf);
-    let is_cut = local_path.as_ref().is_some_and(|path| ws.is_path_cut(path));
+    let local_path = entry.location.as_local_path();
+    let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
     let is_dir = entry.is_dir();
-    let drop_dir = if is_dir { local_path.clone() } else { None };
+    let drop_dir = local_path.filter(|_| is_dir).map(Path::to_path_buf);
 
     let visual = match tile.thumb {
         Some(render_img) => {

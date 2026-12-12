@@ -103,7 +103,6 @@ impl Workspace {
             conflict_apply_to_all: false,
             conflict_shown_at: Instant::now(),
             undo_history: UndoHistory::default(),
-            cut_paths: HashSet::new(),
             shell_worker,
             thumbnails: ThumbnailCache::default(),
             system_icons: SystemIconCache::default(),
