@@ -312,17 +312,14 @@ impl<'a> Walker<'a> {
         let rank = query.relevance_rank(&name_lower, is_dir);
         let entry = entry_from_metadata(path, name.into_owned(), meta, (is_dir, stamp));
 
-        let mut guard = self
-            .matches
+        self.matches
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.len() < self.collect_cap {
-            guard.push(SearchHit {
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(SearchHit {
                 rank,
                 name_lower,
                 entry,
             });
-        }
     }
 }
 
