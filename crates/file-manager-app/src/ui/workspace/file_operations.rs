@@ -360,23 +360,22 @@ impl Workspace {
     }
 
     pub fn close_modal(&mut self, cx: &mut Context<Self>) {
-        // Closing the unmount question keeps the jobs (and the drive) as they are:
-        // nothing was cancelled yet, so there is nothing to forget.
-        if self.shows_quit_transfers_prompt() {
-            // Keeping the transfers running abandons the pending quit with the question.
-            self.quit_pending = None;
-        }
         self.active_modal = None;
         self.modal_subs.clear();
         cx.notify();
     }
 
-    /// The Keep Running button: forgets the pending close with the modal (see
-    /// `close_modal`), so the transfers keep running.
-    pub fn dismiss_quit_transfers_prompt(&mut self, cx: &mut Context<Self>) {
-        if self.shows_quit_transfers_prompt() {
+    /// Dismissing the quit question keeps the interrupted prompt's input and subscriptions.
+    pub(crate) fn dismiss_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shows_quit_transfers_prompt() {
             self.close_modal(cx);
+            return;
         }
+        self.active_modal = self.active_modal.take().and_then(ActiveModal::dismiss_quit);
+        if let Some(ActiveModal::TextPrompt { input, .. }) = &self.active_modal {
+            input.update(cx, |state, cx| state.focus(window, cx));
+        }
+        cx.notify();
     }
 
     /// After a failure the old rows only serve to restore selection by ID on

@@ -107,6 +107,8 @@ Other workspace shortcuts:
 | `Alt+V` (password prompt) | Show or hide the password |
 | `Tab` / `Shift+Tab` (a dialog without a text field) | Move through its buttons and stay inside it; its keys and `Escape` keep working |
 
+If `Ctrl+Q` or closing a window opens **Transfers Running**, select **Keep Running**, press `Escape`, or click outside the question. Transfers continue, and the previous dialog returns with its text intact (for example, a typed New Folder name).
+
 ## Search
 
 `Ctrl+K` searches the active folder or everywhere; `Tab` switches between them. Every word must match, in any case (`résumé` finds `Résumé.pdf`):

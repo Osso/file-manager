@@ -303,7 +303,11 @@ impl Workspace {
         scope: QuitScope,
         cx: &mut Context<Self>,
     ) {
-        self.active_modal = Some(ActiveModal::ConfirmQuitTransfers { running, scope });
+        self.active_modal = Some(ActiveModal::quit_prompt(
+            running,
+            scope,
+            self.active_modal.take(),
+        ));
         cx.notify();
     }
 
@@ -333,7 +337,7 @@ impl Workspace {
         if !self.shows_quit_transfers_prompt() {
             return;
         }
-        self.active_modal = None;
+        self.close_modal(cx);
         self.quit_pending = Some(scope);
         self.cancel_all_transfers(cx);
         if scope == QuitScope::App {

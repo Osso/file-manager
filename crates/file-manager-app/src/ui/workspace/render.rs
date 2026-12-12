@@ -135,8 +135,8 @@ fn add_modal_overlays(
         el.child(render_command_palette_modal(ws, cp, cx))
     })
     // Active modal overlay (Settings / Prompts / Confirmations)
-    .when_some(ws.active_modal.clone(), |el, modal| {
-        el.child(render_active_modal(ws, &modal, cx))
+    .when_some(ws.active_modal.as_ref(), |el, modal| {
+        el.child(render_active_modal(ws, modal, cx))
     })
     // Highest-priority Conflict Resolution modal
     .when_some(ws.conflict_queue.front(), |el, prompt| {
@@ -567,6 +567,8 @@ impl Workspace {
     fn dismiss_top_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.conflict_queue.is_empty() {
             self.resolve_active_conflict(ConflictResolution::Cancel, window, cx);
+        } else if self.shows_quit_transfers_prompt() {
+            self.dismiss_modal(window, cx);
         } else if self.context_menu.is_some() {
             self.dismiss_context_menu(cx);
         } else if self.transfer_cursor().is_some() {

@@ -67,9 +67,12 @@ pub fn render_active_modal(
         .items_center()
         .justify_center()
         .occlude()
-        .child(modal_backdrop("modal-backdrop", p, cx, |this, _, cx| {
-            this.close_modal(cx)
-        }))
+        .child(modal_backdrop(
+            "modal-backdrop",
+            p,
+            cx,
+            Workspace::dismiss_modal,
+        ))
         .child(
             div()
                 .relative()
@@ -101,7 +104,7 @@ fn render_modal_card(
         ActiveModal::ConfirmReplace { path } => {
             render_replace_confirm_card(path, p, cx).into_any_element()
         }
-        ActiveModal::ConfirmQuitTransfers { running, scope } => {
+        ActiveModal::ConfirmQuitTransfers { running, scope, .. } => {
             render_quit_transfers_card(*running, *scope, p, cx).into_any_element()
         }
         ActiveModal::ConfirmUnmountJobs {

@@ -82,6 +82,8 @@ pub enum ActiveModal {
     ConfirmQuitTransfers {
         running: usize,
         scope: crate::ui::workspace::QuitScope,
+        /// Dialog this prompt replaced, restored when the prompt is dismissed.
+        interrupted: Option<Box<ActiveModal>>,
     },
     /// Unmounting or ejecting a drive that `count` still-running jobs use: cancel them
     /// first, or keep them (and the drive) running.
@@ -90,6 +92,33 @@ pub enum ActiveModal {
         eject: bool,
         count: usize,
     },
+}
+
+impl ActiveModal {
+    /// Repeated quit requests update the question without stacking another one.
+    pub(crate) fn quit_prompt(
+        running: usize,
+        scope: crate::ui::workspace::QuitScope,
+        previous: Option<Self>,
+    ) -> Self {
+        let interrupted = match previous {
+            Some(Self::ConfirmQuitTransfers { interrupted, .. }) => interrupted,
+            dialog => dialog.map(Box::new),
+        };
+        Self::ConfirmQuitTransfers {
+            running,
+            scope,
+            interrupted,
+        }
+    }
+
+    /// Dialog to restore after dismissing a quit prompt, if this is one.
+    pub(crate) fn dismiss_quit(self) -> Option<Self> {
+        match self {
+            Self::ConfirmQuitTransfers { interrupted, .. } => interrupted.map(|dialog| *dialog),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -164,5 +193,27 @@ impl TextPromptKind {
             )),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::workspace::QuitScope;
+
+    #[test]
+    fn repeated_quit_prompt_restores_original_dialog_on_dismissal() {
+        let first = ActiveModal::quit_prompt(1, QuitScope::Window, Some(ActiveModal::Settings));
+        let second = ActiveModal::quit_prompt(3, QuitScope::App, Some(first));
+
+        assert!(matches!(
+            second,
+            ActiveModal::ConfirmQuitTransfers {
+                running: 3,
+                scope: QuitScope::App,
+                ..
+            }
+        ));
+        assert!(matches!(second.dismiss_quit(), Some(ActiveModal::Settings)));
     }
 }

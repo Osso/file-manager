@@ -329,9 +329,7 @@ impl Workspace {
         ) {
             self.confirm_unmount_jobs(window, cx);
             true
-        } else if let Some(ActiveModal::ConfirmQuitTransfers { scope, .. }) =
-            self.active_modal.clone()
-        {
+        } else if let Some(ActiveModal::ConfirmQuitTransfers { scope, .. }) = self.active_modal {
             self.confirm_quit_transfers(scope, window, cx);
             true
         } else if self.disk_analyzer.confirm_trash.is_some() {

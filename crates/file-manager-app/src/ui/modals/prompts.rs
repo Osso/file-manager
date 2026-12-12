@@ -316,8 +316,8 @@ pub(super) fn render_quit_transfers_card(
                             Button::new("confirm-quit-keep")
                                 .with_size(Size::Small)
                                 .label("Keep Running")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.dismiss_quit_transfers_prompt(cx)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.dismiss_modal(window, cx)
                                 })),
                         )
                         .child(
