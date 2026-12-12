@@ -665,42 +665,34 @@ fn a_drive_that_rejects_permissions_is_named_in_the_finished_row() {
     assert_eq!(finished.permissions_not_kept_summary(), None);
 }
 
-fn seeded_refused() -> (
-    WorkerState,
-    futures_channel::mpsc::UnboundedReceiver<TransferEvent>,
-    Vec<PathBuf>,
-) {
-    let refused: Vec<_> = ["/mnt/usb/a.txt", "/mnt/usb/a.txt", "/mnt/usb/b.txt"]
-        .into_iter()
-        .map(PathBuf::from)
-        .collect();
-    let (tx, rx) = unbounded();
-    let src = [PathBuf::from("/src/a.txt")];
-    let queued = queued_transfer(TransferKind::Copy, &src, PathBuf::from("/mnt/usb"));
-    let mut state = WorkerState::new(queued, &src, Arc::new(TransferControl::new()), tx);
-    state.permissions_not_kept = refused.clone();
-    (state, rx, refused)
-}
-
-#[test]
-fn permissions_not_kept_only_on_finished_events() {
-    // Progress never carries refused paths; Finished moves them in order
-    // (duplicates kept) on success, cancel and failure alike.
+fn check_permission_events(result: Result<(), WorkerStop>, expected: TransferStatus) {
+    let refused = ["/mnt/usb/a.txt", "/mnt/usb/a.txt", "/mnt/usb/b.txt"].map(PathBuf::from);
+    let (tx, mut rx) = unbounded();
+    let queued = queued_transfer(TransferKind::Copy, &[], PathBuf::from("/mnt/usb"));
+    let mut state = WorkerState::new(queued, &[], Arc::new(TransferControl::new()), tx);
+    state.permissions_not_kept = refused.to_vec();
     for status in [
         TransferStatus::Running,
         TransferStatus::Paused,
         TransferStatus::WaitingConflict,
     ] {
-        let (mut state, mut rx, _) = seeded_refused();
         state.emit_progress(status.clone(), true);
-        match rx.try_recv() {
-            Ok(TransferEvent::Progress(s)) => {
-                assert_eq!(s.status, status);
-                assert!(s.permissions_not_kept.is_empty());
-            }
-            _ => panic!("expected a Progress event"),
-        }
+        let TransferEvent::Progress(snapshot) = rx.try_recv().unwrap() else {
+            panic!("expected progress");
+        };
+        assert_eq!(snapshot.status, status);
+        assert!(snapshot.permissions_not_kept.is_empty());
     }
+    state.finish(result, None);
+    let TransferEvent::Finished { snapshot, .. } = rx.try_recv().unwrap() else {
+        panic!("expected the final snapshot");
+    };
+    assert_eq!(snapshot.status, expected);
+    assert_eq!(snapshot.permissions_not_kept, refused);
+}
+
+#[test]
+fn permissions_not_kept_only_on_finished_events() {
     for (result, expected) in [
         (Ok(()), TransferStatus::Completed),
         (Err(WorkerStop::Cancelled), TransferStatus::Cancelled),
@@ -709,15 +701,7 @@ fn permissions_not_kept_only_on_finished_events() {
             TransferStatus::Failed("boom".into()),
         ),
     ] {
-        let (state, mut rx, refused) = seeded_refused();
-        state.finish(result, None);
-        match rx.try_recv() {
-            Ok(TransferEvent::Finished { snapshot, .. }) => {
-                assert_eq!(snapshot.status, expected);
-                assert_eq!(snapshot.permissions_not_kept, refused);
-            }
-            _ => panic!("expected a Finished event"),
-        }
+        check_permission_events(result, expected);
     }
 }
 
