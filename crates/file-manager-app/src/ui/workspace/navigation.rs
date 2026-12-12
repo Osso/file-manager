@@ -114,8 +114,9 @@ impl Workspace {
         let Some(loc) = step(&mut tab.model.pane) else {
             return false;
         };
-        // The address field is no longer drawn: keys left on it would reach no binding.
-        let editing_here = tab.ui.address_input.focus_handle(cx).is_focused(window);
+        // Do not leave focus on an editor that navigation removes from the pane.
+        let editing_here = tab.ui.address_input.focus_handle(cx).is_focused(window)
+            || tab.ui.filter_input.focus_handle(cx).is_focused(window);
         show_pane_location(&mut tab.ui, loc.display_path(), true, window, cx);
         if editing_here {
             self.focus_handle.focus(window, cx);
@@ -215,17 +216,10 @@ impl Workspace {
         tab.model.pane.rebuild_filter();
         tab.reveal_cursor(grid_cols);
         let ui = &mut tab.ui;
-        ui.filter_open = false;
         ui.filter_input
             .update(cx, |s, cx| s.set_value("", window, cx));
+        self.focus_handle.focus(window, cx);
         cx.notify();
-    }
-
-    fn close_pane_filter(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            tab.ui.filter_open = false;
-            cx.notify();
-        }
     }
 
     pub fn set_pane_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
@@ -459,8 +453,11 @@ pub(super) fn subscribe_filter_input(
             InputEvent::PressEnter {
                 secondary: true, ..
             } if this.file_picker.is_some() => this.confirm_file_picker(cx),
-            InputEvent::Blur if state.read(cx).value().is_empty() => {
-                this.close_pane_filter(tab_id, cx);
+            InputEvent::Focus | InputEvent::Blur => {
+                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.model.id == tab_id) {
+                    tab.ui.filter_open = matches!(event, InputEvent::Focus);
+                    cx.notify();
+                }
             }
             _ => {}
         },

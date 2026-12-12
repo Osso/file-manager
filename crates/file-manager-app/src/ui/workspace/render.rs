@@ -623,7 +623,6 @@ impl Workspace {
             {
                 // An open, empty filter box closes too (the picker's always shows).
                 self.clear_pane_filter(window, cx);
-                self.focus_handle.focus(window, cx);
             } else if self.file_picker.is_some() {
                 self.cancel_file_picker();
             }

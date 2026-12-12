@@ -361,7 +361,7 @@ pub struct PaneUiState {
     pub crumb_last_path: RefCell<String>,
     pub address_input: Entity<InputState>,
     pub filter_input: Entity<InputState>,
-    /// The filter box is shown after `/` until it loses focus while empty.
+    /// Direct editing by shortcut or click. A non-empty filter also shows without focus.
     pub filter_open: bool,
     pub editing_address: bool,
     /// Directory names offered by the last ambiguous Tab completion in the address bar.
