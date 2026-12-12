@@ -27,20 +27,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
-            let ui = &mut tab.ui;
-            ui.editing_address = false;
-            ui.address_candidates.clear();
-            ui.address_suggestion = None;
-        }
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
+            return;
+        };
+        tab.ui.editing_address = false;
+        tab.ui.address_candidates.clear();
+        tab.ui.address_suggestion = None;
         // The field is no longer drawn: keys left on it would reach no workspace binding.
         self.focus_handle.focus(window, cx);
-        let shown = self
-            .tabs
-            .iter()
-            .find(|t| t.model.id == tab_id)
-            .and_then(|t| t.model.pane.location.as_local_path().map(Path::to_path_buf));
-        match address_target(raw, shown.as_deref()) {
+        match address_target(raw, &tab.model.pane.location) {
             Ok(Some((target, select))) => self.navigate_pane_selecting(target, select, window, cx),
             Ok(None) => cx.notify(),
             Err(message) => {
@@ -164,32 +159,34 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
 /// Where the address `raw` typed over the folder `shown` leads, and the item to select there:
 /// an archive file opens as a folder, another file opens its folder with the file selected,
 /// and a path below an archive file opens that folder inside it (as the address bar shows
-/// one). `None` for empty text; an error for a path that does not exist, or a relative one
-/// with no folder on disk shown.
+/// one). Empty or unchanged text just ends the edit.
 pub(super) fn address_target(
     raw: &str,
-    shown: Option<&Path>,
+    shown: &Location,
 ) -> Result<Option<(Location, Option<String>)>, String> {
-    if raw.trim().is_empty() {
+    // Display text can be lossy. Parsing it back can open a different folder.
+    if raw.trim().is_empty() || raw == shown.display_path() {
         return Ok(None);
     }
-    let target = Location::parse_user_input(raw, shown)
+    let target = Location::parse_user_input(raw, shown.as_local_path())
         .ok_or("A relative path needs a folder on disk shown.")?;
     let Some(local) = target.as_local_path() else {
         return Ok(Some((target, None)));
     };
-    if !local.exists() {
-        return archive_folder(local)
-            .map(|inside| Some((inside, None)))
-            .ok_or_else(|| format!("Path not found: {}", local.display()));
+    match local.metadata() {
+        Ok(meta) if meta.is_dir() => Ok(Some((target, None))),
+        Ok(_) if is_supported_archive(local) => Ok(Some((Location::archive(local, ""), None))),
+        Ok(_) => Ok(Some(parent_selecting(local))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => {
+            let inside = archive_folder(local)
+                .ok_or_else(|| format!("Path not found: {}", local.display()))?;
+            Ok(Some((inside, None)))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("Path not found: {}", local.display()))
+        }
+        Err(e) => Err(format!("Cannot access \"{}\": {e}", local.display())),
     }
-    if local.is_dir() {
-        return Ok(Some((target, None)));
-    }
-    if is_supported_archive(local) {
-        return Ok(Some((Location::archive(local, ""), None)));
-    }
-    Ok(Some(parent_selecting(local)))
 }
 
 /// `path` as a folder inside the archive file it runs through (`/d/a.zip/inner`); `None` when
@@ -198,4 +195,36 @@ fn archive_folder(path: &Path) -> Option<Location> {
     let archive = path.ancestors().skip(1).find(|part| part.is_file())?;
     let inner = path.strip_prefix(archive).ok()?.to_str()?;
     is_supported_archive(archive).then(|| Location::archive(archive, inner))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn unchanged_display_text_does_not_open_a_lossy_path() {
+        let raw = std::ffi::OsStr::from_bytes(b"/tmp/bad\xffdir");
+        let shown = Location::local(raw);
+        assert_eq!(address_target("/tmp/bad�dir", &shown), Ok(None));
+    }
+
+    #[test]
+    fn an_inaccessible_address_reports_the_filesystem_error() {
+        let dir = std::env::temp_dir().join(format!("fm-addr-perms-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let child = dir.join("report.txt");
+        std::fs::write(&child, "report").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let result = address_target("report.txt", &Location::local(&dir));
+        let metadata = child.metadata();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let error = metadata.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let message = result.unwrap_err();
+        assert!(message.contains(&error.to_string()), "{message}");
+        assert!(message.contains("report.txt"), "{message}");
+    }
 }

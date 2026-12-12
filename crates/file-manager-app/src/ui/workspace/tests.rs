@@ -623,7 +623,7 @@ fn a_typed_file_path_opens_its_folder_with_the_file_selected() {
     let dir = std::env::temp_dir().join(format!("fm-address-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::write(dir.join("notes.txt"), "x").unwrap();
-    let typed = |raw: &str| address_target(raw, Some(&dir));
+    let typed = |raw: &str| address_target(raw, &Location::local(&dir));
     let file = typed("notes.txt");
     let folder = typed("sub");
     std::fs::remove_dir_all(&dir).unwrap();
@@ -644,7 +644,7 @@ fn a_typed_path_below_an_archive_opens_inside_it() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.zip"), "not read here").unwrap();
     std::fs::write(dir.join("notes.txt"), "x").unwrap();
-    let typed = |raw: &str| address_target(raw, Some(&dir));
+    let typed = |raw: &str| address_target(raw, &Location::local(&dir));
     let inside = typed("a.zip/inner/deeper");
     let below_text = typed("notes.txt/inner");
     let missing = typed("gone/inner");
