@@ -175,6 +175,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 ## Deferred (low value)
 
+- [ ] The "Transfers Running" question (Ctrl+Q or a window close) replaces any dialog open in that window; Keep Running does not bring it back, so typed text is lost (multiwindow hunt #2)
+- [ ] Folder sizes cached in one window stay stale after another window's copy or move into that folder; F5 clears them (multiwindow hunt #4)
+- [ ] GTK bookmarks are read at startup and at a config reload only, not when `~/.config/gtk-3.0/bookmarks` changes (multiwindow hunt #7)
 - [ ] A TAR with two names that differ only in non-UTF-8 bytes previews the first for both rows (archive hunt #4); extraction is right
 - [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
 - [ ] A Columns preview folder unreadable when selected gets no watcher until the selection changes (watch hunt #6)

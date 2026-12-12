@@ -239,25 +239,29 @@ impl AppEventContext {
         loaded
     }
 
-    /// Ctrl+Q: with no transfer running the app quits at once; otherwise the newest
-    /// non-picker window asks once, naming every window's running transfers together.
+    /// Ctrl+Q: with no transfer running the app quits at once; otherwise one window asks,
+    /// naming every window's running transfers together: the focused one (where Ctrl+Q was
+    /// pressed), else the newest, never a picker. It is raised, so the question is seen.
     fn request_quit(&self, cx: &mut App) {
         let running = self.total_running_transfers(cx);
         if running == 0 {
             self.force_quit(cx);
             return;
         }
+        let focused = cx.active_window();
         let Some((handle, ws)) = self
             .windows
             .borrow()
             .iter()
-            .rev()
-            .find(|w| w.workspace.read(cx).file_picker.is_none())
+            .filter(|w| w.workspace.read(cx).file_picker.is_none())
+            // The last of equals wins: without a focused window, the newest.
+            .max_by_key(|w| Some(w.handle) == focused)
             .map(|w| (w.handle, w.workspace.clone()))
         else {
             return;
         };
-        update_workspace(handle, &ws, cx, |ws, _window, cx| {
+        update_workspace(handle, &ws, cx, |ws, window, cx| {
+            window.activate_window();
             ws.open_quit_transfers_prompt(running, QuitScope::App, cx);
         });
     }
