@@ -680,7 +680,8 @@ impl PaneModel {
         self.iter_selected_entries().collect()
     }
 
-    fn iter_selected_entries(&self) -> impl Iterator<Item = &FileEntry> {
+    /// Selected entries in visible order, without collecting them.
+    pub fn iter_selected_entries(&self) -> impl Iterator<Item = &FileEntry> {
         self.selection
             .selected
             .iter()
