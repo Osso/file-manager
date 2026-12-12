@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Use the same folder check for the first tab and the missing-folder notice.
+fn resolve_picker_start(requested: Option<PathBuf>) -> (Location, Option<PathBuf>) {
+    match requested {
+        Some(dir) if dir.is_dir() => (Location::local(dir), None),
+        missing => (Location::home(), missing),
+    }
+}
+
 fn initial_file(options: &FilePickerOptions, start: &Location) -> Option<Location> {
     if options.save || options.directory {
         return None;
@@ -34,16 +42,14 @@ impl Workspace {
         spawn_startup_probe(bg_tx.clone());
 
         let shell_worker = ShellWorker::spawn();
-        let mut missing_picker_dir = None;
-        let (file_picker, explicit_launch) = match initial_intent {
-            LaunchIntent::FilePicker(opts) => {
-                missing_picker_dir = opts.initial_dir.clone().filter(|p| !p.is_dir());
-                // An open dialog given a file starts with that file selected.
-                let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
-                let select = initial_file(&picker.options, &start_dir);
-                (Some(picker), Some((start_dir, select)))
+        let (file_picker, explicit_launch, missing_picker_dir) = match initial_intent {
+            LaunchIntent::FilePicker(mut opts) => {
+                let (start, missing) = resolve_picker_start(opts.initial_dir.take());
+                let select = initial_file(&opts, &start);
+                let picker = Self::build_file_picker(opts, window, cx);
+                (Some(picker), Some((start, select)), missing)
             }
-            intent => (None, launch_target(&intent)),
+            intent => (None, launch_target(&intent), None),
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
 
@@ -193,29 +199,21 @@ impl Workspace {
         }
     }
 
-    /// Picker state for `--file-picker` / `--save-picker` runs and the folder to start in.
+    /// Picker state for `--file-picker` / `--save-picker` runs.
     fn build_file_picker(
         options: FilePickerOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (FilePickerState, Location) {
-        let start_dir = options
-            .initial_dir
-            .clone()
-            .filter(|p| p.is_dir())
-            .map(Location::local)
-            .unwrap_or_else(Location::home);
+    ) -> FilePickerState {
+        let (filters, active_filter) = resolve_picker_filters(&options);
         let mut picker = FilePickerState {
-            filters: Vec::new(),
-            active_filter: None,
+            filters,
+            active_filter,
             options,
             save_input: None,
             save_original: None,
             _subs: Vec::new(),
         };
-        let (filters, active) = resolve_picker_filters(&picker.options);
-        picker.filters = filters;
-        picker.active_filter = active;
         if picker.options.save {
             picker.save_original = picker.options.initial_name.take();
             let initial_name = picker
@@ -227,7 +225,7 @@ impl Workspace {
             picker._subs.push(sub);
             picker.save_input = Some(input);
         }
-        (picker, start_dir)
+        picker
     }
 
     /// The save picker's name field, holding `initial_name`; Enter saves.
@@ -524,6 +522,20 @@ fn relist_after_mount_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_start_folder_is_reported_only_when_the_picker_uses_home_instead() {
+        let dir = std::env::temp_dir().join(format!("fm-start-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let present = resolve_picker_start(Some(dir.clone()));
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(present, (Location::local(&dir), None));
+        assert_eq!(
+            resolve_picker_start(Some(dir.clone())),
+            (Location::home(), Some(dir))
+        );
+        assert_eq!(resolve_picker_start(None), (Location::home(), None));
+    }
 
     #[test]
     fn only_an_open_file_picker_preselects_the_initial_name() {
