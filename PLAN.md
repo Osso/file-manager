@@ -158,6 +158,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Refresh reloads system icons in the current window. The next lookup detects the desktop theme again in Auto mode and reads fresh indexes and paths in either mode. An older lookup cannot restore stale results (verifier batch 83).
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] Return the original extraction selection from the worker only when a password retry needs it.
+- [x] Do not prompt for a password because an archive error quotes a password-like path. Preserve 7z extraction errors and report cancellation before output or at a conflict.
 - [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
 - [x] The MIME database reloads when its files change (user decision 2026-12-11), including rewrites that preserve size and modification time but change the inode’s change time. Each Open With lookup uses the same refreshed MIME database snapshot to classify the filename and rank apps, even if another lookup refreshes the cache at the same time. Tabs without a picker filter skip the picker’s MIME lookup. See [picker filters](docs/specs/file-picker-filters.md).
 - Drag move vs copy by drive: user asked "isn't it weird that behavior randomly changes without the user knowing? a mounted path is just path" (2026-12-11); see the follow-up question

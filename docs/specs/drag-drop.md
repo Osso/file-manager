@@ -53,6 +53,8 @@ Files dropped from other apps always copy. The implementation is in
   do not show a local folder are not extraction targets.
 - [x] If Overwrite or Overwrite All would replace the source archive, stop extraction
   with an error. Keep earlier extracted files. Skip, Keep Both and Cancel remain available.
+  An archive or folder name containing `password` or `ARCHIVE_PASSWORD_REQUIRED:`
+  must not change this error into a password prompt.
 
 ### Late destination conflicts
 

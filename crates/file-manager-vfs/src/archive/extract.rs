@@ -151,31 +151,28 @@ fn extract_sevenz_entries(
     archive_path: &Path,
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
+    use sevenz_rust2::EntryDecision::{Continue, Stop};
+    check_cancelled(extraction.cancel)?;
     let mut reader = open_sevenz(archive_path)?;
-    reader
-        .for_each_entries(|entry, r| {
-            if extraction.cancelled() {
-                return Ok(false);
-            }
-            // An anti-item marks a deletion in an updated archive; it holds no file.
-            if entry.is_anti_item() {
-                return Ok(true);
-            }
-            let raw = sevenz_raw_entry(entry);
-            if let Some(rel_out) = extraction.selection.relative_path(&raw) {
-                extraction
-                    .write(&raw, rel_out, r)
-                    .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
-            }
-            Ok(true)
-        })
-        .map_err(|e| {
-            if extraction.cancelled() {
-                EXTRACT_CANCELLED.to_string()
-            } else {
-                format_sevenz_error(archive_path, e)
-            }
-        })?;
+    // Keep write errors and conflict decisions separate from decoder errors.
+    let mut written = Ok(());
+    let decoded = reader.for_each_entries_with_decision(|entry, r| {
+        if extraction.cancelled() {
+            return Ok(Stop);
+        }
+        // An anti-item marks a deletion in an updated archive; it holds no file.
+        if entry.is_anti_item() {
+            return Ok(Continue);
+        }
+        let raw = sevenz_raw_entry(entry);
+        if let Some(rel_out) = extraction.selection.relative_path(&raw) {
+            written = extraction.write(&raw, rel_out, r);
+        }
+        Ok(if written.is_ok() { Continue } else { Stop })
+    });
+    check_cancelled(extraction.cancel)?;
+    written?;
+    decoded.map_err(|e| format_sevenz_error(archive_path, e))?;
     // The 7z reader can ask for a password when it opens the first data block.
     // Writes create their parents. An empty archive still gets a destination.
     if extraction.summary.written == 0 {

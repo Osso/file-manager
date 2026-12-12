@@ -161,14 +161,9 @@ fn cancelling_a_7z_before_writing_or_at_a_conflict_reports_cancellation() {
     assert_eq!(std::fs::read(out.join("one")).unwrap(), b"old");
     assert!(!out.join("two").exists());
     std::fs::remove_dir_all(&root).unwrap();
-    assert_eq!(
-        (before, created, conflict),
-        (
-            Err(EXTRACT_CANCELLED.to_owned()),
-            false,
-            Err(EXTRACT_CANCELLED.to_owned())
-        )
-    );
+    assert_eq!(before.unwrap_err(), EXTRACT_CANCELLED);
+    assert!(!created);
+    assert_eq!(conflict.unwrap_err(), EXTRACT_CANCELLED);
 }
 
 #[test]

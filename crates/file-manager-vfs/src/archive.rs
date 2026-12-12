@@ -93,7 +93,7 @@ pub fn set_archive_password(archive_path: &Path, password: String) {
 
 /// Returns `true` when an error string from `file-manager-vfs::archive` indicates a missing or wrong archive password.
 pub fn is_archive_password_error(err: &str) -> bool {
-    err.contains(ARCHIVE_PASSWORD_REQUIRED_PREFIX)
+    err.starts_with(ARCHIVE_PASSWORD_REQUIRED_PREFIX)
 }
 
 /// Removes the internal sentinel prefix before displaying an archive error to the user.
@@ -127,15 +127,10 @@ fn format_zip_error(archive_path: &Path, err: zip::result::ZipError) -> String {
 }
 
 fn format_sevenz_error(archive_path: &Path, err: sevenz_rust2::Error) -> String {
-    let text = err.to_string();
-    let lower = text.to_ascii_lowercase();
     if matches!(
         err,
         sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_)
-    ) || lower.contains("password")
-        || lower.contains("encrypted")
-        || lower.contains("decrypt")
-    {
+    ) {
         format!(
             "{ARCHIVE_PASSWORD_REQUIRED_PREFIX}Password required or incorrect for \"{}\".",
             archive_path
