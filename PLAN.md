@@ -262,7 +262,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A malformed `--filters` (an empty line) exits 2 even for a folder picker that ignores filters (picker hunt #7)
 - [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)
 - [ ] Extracted folders get umask modes, not their stored mode (a 0700 folder becomes 0755); setting it needs to wait until the folder is filled (create hunt #3)
-- [ ] Compress writes straight to the final .zip name: a kill mid-way leaves a corrupt zip under that name (create hunt #5)
+- [x] Compress publishes only finished ZIPs, reserves numbered names across windows and never replaces a late arrival (create hunt #5). See [Compress to ZIP](README.md#features).
 - [x] Extract asks how to handle a file clash when `a/b` and `a\b` map to the same output file in ZIP, 7z and TAR archives. A repeated TAR member still updates its own copy (create hunt #2).
 - [x] When different separators make two archive files share a displayed path, QuickLook and single-file extraction use the selected member. Selecting the folder for extraction still includes both.
 - [ ] No ~/Templates for New File (create hunt #8, feature)

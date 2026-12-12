@@ -15,7 +15,7 @@ fn a_cancelled_compression_leaves_no_zip() {
     let result = compress_to_zip_cancellable(&[source], &output, &cancel);
 
     assert_eq!(result.unwrap_err(), COMPRESS_CANCELLED);
-    assert!(!output.exists(), "an unfinished ZIP is removed");
+    assert!(!output.exists() && partial_file(&root).is_none());
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -35,10 +35,11 @@ fn a_failed_compression_leaves_no_zip_and_never_replaces_a_file() {
 
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert!(result.is_err());
-    assert!(!output.exists(), "an unfinished ZIP is removed");
+    assert!(!output.exists() && partial_file(&root).is_none());
     std::fs::write(&output, b"someone else's").unwrap();
     assert!(compress_to_zip(&[readable], &output).is_err());
     assert_eq!(std::fs::read(&output).unwrap(), b"someone else's");
+    assert!(partial_file(&root).is_none());
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -249,6 +250,66 @@ fn compressing_a_file_of_4_gib_or_more() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].size, Some(size));
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn partial_file(root: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(root)
+        .unwrap()
+        .map(|item| item.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "part"))
+}
+
+fn interrupt_compression(root: &Path) -> Result<(), String> {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "archive::zip_tests::killing_compression_midway_leaves_no_saved_zip",
+            "--nocapture",
+        ])
+        .env("FM_ZIP_KILL_ROOT", root)
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let result = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Err(format!("ZIP child finished before interruption: {status}"));
+        }
+        if partial_file(root).is_some_and(|file| file.metadata().is_ok_and(|m| m.len() > 0)) {
+            break Ok(());
+        }
+        if Instant::now() >= deadline {
+            break Err("No ZIP bytes written before timeout".to_string());
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    result
+}
+
+#[test]
+fn killing_compression_midway_leaves_no_saved_zip() {
+    if let Some(root) = std::env::var_os("FM_ZIP_KILL_ROOT") {
+        let root = PathBuf::from(root);
+        compress_to_zip(&[root.join("sparse.bin")], &root.join("saved.zip")).unwrap();
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("fm_zip_kill_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    File::create(root.join("sparse.bin"))
+        .unwrap()
+        .set_len(1 << 30)
+        .unwrap();
+    let result = interrupt_compression(&root);
+    let published = root.join("saved.zip").try_exists().unwrap();
+    std::fs::remove_dir_all(&root).unwrap();
+    result.unwrap();
+    assert!(
+        !published,
+        "a partial archive appeared under its final name"
+    );
 }
 
 fn write_slash_clash_zip(path: &Path) {

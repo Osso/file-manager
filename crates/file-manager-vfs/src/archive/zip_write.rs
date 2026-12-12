@@ -42,6 +42,29 @@ fn compress_to_zip_inner(
     output_zip: &Path,
     cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<ZipSummary, String> {
+    validate_sources(sources)?;
+    let part = partial_sibling(output_zip);
+    let out_file = File::create_new(&part)
+        .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
+    let result = write_zip(zip::ZipWriter::new(out_file), sources, cancel).and_then(|summary| {
+        check_cancelled(cancel)?;
+        // Another process may have claimed the announced name while we compressed.
+        file_manager_core::rename_no_replace(&part, output_zip)
+            .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
+        invalidate_archive_cache(output_zip);
+        Ok(summary)
+    });
+    result.map_err(|err| match std::fs::remove_file(&part) {
+        Ok(()) => err,
+        Err(rm) if rm.kind() == io::ErrorKind::NotFound => err,
+        Err(rm) => format!(
+            "{err} The unfinished ZIP \"{}\" could not be removed: {rm}",
+            part.display()
+        ),
+    })
+}
+
+fn validate_sources(sources: &[PathBuf]) -> Result<(), String> {
     if sources.is_empty() {
         return Err("No items selected to compress.".to_string());
     }
@@ -58,20 +81,7 @@ fn compress_to_zip_inner(
             ));
         }
     }
-    // A new file only: something that appeared at this name since it was chosen is kept.
-    let out_file = File::create_new(output_zip)
-        .map_err(|e| format!("Failed creating ZIP \"{}\": {e}", output_zip.display()))?;
-    let written = write_zip(zip::ZipWriter::new(out_file), sources, cancel).map_err(|err| {
-        match std::fs::remove_file(output_zip) {
-            Ok(()) => err,
-            Err(rm) => format!(
-                "{err} The unfinished ZIP \"{}\" could not be removed: {rm}",
-                output_zip.display()
-            ),
-        }
-    });
-    invalidate_archive_cache(output_zip);
-    written
+    Ok(())
 }
 
 fn write_zip(

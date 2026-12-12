@@ -111,7 +111,13 @@ fn shortened(stem: &[u8], max: usize) -> &[u8] {
 /// `dest` when nothing is there (not even a dangling link), otherwise the first free sibling
 /// named with the `"name (2).ext"` convention.
 pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
-    let taken = |path: &Path| std::fs::symlink_metadata(path).is_ok();
+    unique_keep_both_path_excluding(dest, |_| false)
+}
+
+/// Like [`unique_keep_both_path`], but a candidate for which `reserved` returns `true` is
+/// also taken, even when nothing is on disk there yet.
+pub fn unique_keep_both_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> bool) -> PathBuf {
+    let taken = |path: &Path| reserved(path) || std::fs::symlink_metadata(path).is_ok();
     if !taken(dest) {
         return dest.to_path_buf();
     }
@@ -205,5 +211,20 @@ mod tests {
         assert_eq!(d2.file_name().unwrap(), "Assets (2)");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn excluding_skips_reserved_base_and_on_disk_names() {
+        let dir = std::env::temp_dir().join(format!("fm_keep_both_{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+
+        let base = dir.join("report.pdf");
+        std::fs::write(dir.join("report (2).pdf"), b"a").unwrap();
+        let third = dir.join("report (3).pdf");
+        let result = unique_keep_both_path_excluding(&base, |path| path == base || path == third);
+        let released = unique_keep_both_path_excluding(&base, |path| path == third);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(result, dir.join("report (4).pdf"));
+        assert_eq!(released, base);
     }
 }

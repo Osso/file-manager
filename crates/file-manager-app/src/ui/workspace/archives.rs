@@ -2,6 +2,32 @@
 
 use super::*;
 use file_manager_core::count_noun;
+use file_manager_ops::conflict::unique_keep_both_path_excluding;
+use std::os::unix::fs::MetadataExt;
+
+/// A running compression has a name but no visible ZIP yet. Match the parent
+/// directory by identity so windows reached through different paths agree.
+#[derive(Default)]
+struct ZipNames(HashMap<Uuid, (u64, u64, OsString)>);
+
+impl Global for ZipNames {}
+
+impl ZipNames {
+    fn reserve(&mut self, job_id: Uuid, dir: &Path, name: OsString) -> Result<PathBuf, String> {
+        let parent = dir
+            .metadata()
+            .map_err(|e| format!("Cannot inspect {}: {e}", dir.display()))?;
+        let output = unique_keep_both_path_excluding(&dir.join(name), |path| {
+            self.0.values().any(|(dev, ino, name)| {
+                (*dev, *ino) == (parent.dev(), parent.ino()) && path.ends_with(name)
+            })
+        });
+        let name = output.file_name().expect("a ZIP name has a file name");
+        self.0
+            .insert(job_id, (parent.dev(), parent.ino(), name.to_owned()));
+        Ok(output)
+    }
+}
 
 impl Workspace {
     pub fn selected_archive_inner_paths(&self, archive_path: &Path) -> Vec<ArchivePath> {
@@ -24,24 +50,26 @@ impl Workspace {
 
     pub fn compress_selected_to_zip(&mut self, cx: &mut Context<Self>) {
         let sources = self.selected_local_paths();
-        if sources.is_empty() {
-            self.show_toast(
+        let Some(dest_dir) = sources.first().and_then(|p| p.parent()).map(Path::to_owned) else {
+            return self.show_toast(
                 "Select local files or folders to compress.",
                 ToastKind::Info,
                 cx,
             );
-            return;
-        }
-        let Some(dest_dir) = sources[0].parent().map(|p| p.to_path_buf()) else {
-            return;
         };
-        let output_zip = unique_keep_both_path(&dest_dir.join(zip_name_for(&sources)));
+        let job_id = Uuid::new_v4();
+        let names = cx.default_global::<ZipNames>();
+        let output_zip = match names.reserve(job_id, &dest_dir, zip_name_for(&sources)) {
+            Ok(path) => path,
+            Err(err) => return self.show_toast(err, ToastKind::Error, cx),
+        };
         let zip_label = output_zip
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Archive.zip".to_string());
+            .expect("reserved ZIP name")
+            .to_string_lossy()
+            .into_owned();
 
-        let (job_id, cancel) = self.begin_compression_job(&sources, &output_zip, &dest_dir, cx);
+        let cancel = self.begin_compression_job(job_id, &sources, &output_zip, &dest_dir, cx);
         self.show_toast(
             format!("Compressing to \"{zip_label}\"..."),
             ToastKind::Info,
@@ -79,16 +107,15 @@ impl Workspace {
         });
     }
 
-    /// Adds the compression `sources` -> `output_zip` to the drawer and returns its job id
-    /// and cancel flag (see `begin_extraction_job`).
+    /// Adds the compression to the drawer and returns its cancel flag.
     fn begin_compression_job(
         &mut self,
+        job_id: Uuid,
         sources: &[PathBuf],
         output_zip: &Path,
         dest_dir: &Path,
         cx: &mut Context<Self>,
-    ) -> (Uuid, Arc<AtomicBool>) {
-        let job_id = Uuid::new_v4();
+    ) -> Arc<AtomicBool> {
         let cancel = Arc::new(AtomicBool::new(false));
         self.transfers.push(TransferJobState {
             snapshot: TransferSnapshot {
@@ -115,7 +142,7 @@ impl Workspace {
         });
         self.archive_job_cancels.insert(job_id, cancel.clone());
         cx.notify();
-        (job_id, cancel)
+        cancel
     }
 
     /// Extracts the selected archive beside it, or, inside an archive, the selected entries
@@ -220,6 +247,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.archive_job_cancels.remove(&job_id);
+        cx.default_global::<ZipNames>().0.remove(&job_id);
         // A job no longer in the drawer (dismissed while it ran) still ends a pending
         // quit or unmount that waits for it.
         let Some(job) = self
@@ -437,6 +465,27 @@ fn zip_created_message(zip_label: &str, summary: &ZipSummary) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlapping_compressions_reserve_names_even_through_a_folder_link() {
+        let dir = std::env::temp_dir().join(format!("fm-zip-names-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let link = dir.join("alias");
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let mut names = ZipNames::default();
+        let first = Uuid::new_v4();
+        let name = || OsString::from("photo.zip");
+        assert_eq!(
+            names.reserve(first, &dir, name()).unwrap(),
+            dir.join("photo.zip")
+        );
+        let next = names.reserve(Uuid::new_v4(), &link, name()).unwrap();
+        assert_eq!(next, link.join("photo (2).zip"));
+        names.0.remove(&first);
+        let freed = names.reserve(Uuid::new_v4(), &dir, name()).unwrap();
+        assert_eq!(freed, dir.join("photo.zip"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn zip_names_and_the_created_message_say_what_was_left_out() {

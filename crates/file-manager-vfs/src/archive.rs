@@ -400,6 +400,17 @@ fn read_sevenz_entry_bytes(
     })
 }
 
+/// Stage archive writes beside the destination without lengthening its file name.
+fn partial_sibling(target: &Path) -> PathBuf {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    target.with_file_name(format!(
+        ".file-manager-{}-{unique}.part",
+        std::process::id()
+    ))
+}
+
 pub fn invalidate_archive_cache(archive_path: &Path) {
     lock(&ARCHIVE_INDEX_CACHE).retain(|(p, _), _| p != archive_path);
 }

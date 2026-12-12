@@ -525,18 +525,6 @@ fn read_link_body(reader: &mut dyn Read, rel_out: &Path) -> Result<PathBuf, Stri
     Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
 
-/// A hidden sibling of `target` that an extracted item is made at before it replaces `target`.
-/// It does not repeat the name, so it fits wherever a 255-byte name does.
-fn partial_sibling(target: &Path) -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    target.with_file_name(format!(
-        ".file-manager-{}-{unique}.part",
-        std::process::id()
-    ))
-}
-
 /// File selections identify a stored member. A selected folder includes all its
 /// children, including files that share the same normalized output name.
 fn match_extract_relative<'a>(
