@@ -187,10 +187,7 @@ impl Workspace {
             } else {
                 70
             };
-            video.volume = restored;
-            video.muted = false;
-            video.handle.set_volume(restored as f64 / 100.0);
-            video.handle.set_muted(false);
+            Self::apply_video_audio(video, restored, false);
             self.settings.quicklook_video_volume = restored;
             self.settings.quicklook_video_muted = false;
         } else {
@@ -206,10 +203,7 @@ impl Workspace {
         let vol = percent.min(100);
         let muted = vol == 0;
         if let Some(video) = self.video_playback.as_mut() {
-            video.volume = vol;
-            video.muted = muted;
-            video.handle.set_volume(vol as f64 / 100.0);
-            video.handle.set_muted(muted);
+            Self::apply_video_audio(video, vol, muted);
         }
         self.settings.quicklook_video_muted = muted;
         if vol > 0 {
@@ -219,6 +213,25 @@ impl Workspace {
             self.save_settings(cx);
         }
         cx.notify();
+    }
+
+    /// Assigns `volume` (percent) and `muted` to the playback state and its handle.
+    fn apply_video_audio(video: &mut VideoPlaybackState, volume: u8, muted: bool) {
+        video.volume = volume;
+        video.muted = muted;
+        video.handle.set_volume(volume as f64 / 100.0);
+        video.handle.set_muted(muted);
+    }
+
+    /// Restores the active player's volume and mute from the settings, without
+    /// saving, seeking, or reopening the video. Used to revert to the last
+    /// committed snapshot after a failed preference save.
+    pub(super) fn restore_video_audio(&mut self) {
+        let volume = self.settings.quicklook_video_volume.min(100);
+        let muted = self.settings.quicklook_video_muted || volume == 0;
+        if let Some(video) = self.video_playback.as_mut() {
+            Self::apply_video_audio(video, volume, muted);
+        }
     }
 
     pub fn video_set_volume_from_position(
