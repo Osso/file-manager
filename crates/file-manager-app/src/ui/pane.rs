@@ -116,7 +116,7 @@ pub fn render_pane_toolbar(ws: &Workspace, cx: &mut Context<Workspace>) -> AnyEl
     };
     let pane_ui = &tab.ui;
     let model = &tab.model.pane;
-    let editing_address = pane_ui.editing_address;
+    let editing_address = pane_ui.initial_address.is_some();
     v_flex()
         .w_full()
         .flex_shrink_0()
@@ -175,7 +175,7 @@ fn render_address_bar(
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     let full_path: SharedString = pin_breadcrumbs_on_new_path(model, pane_ui).into();
-    if pane_ui.editing_address {
+    if pane_ui.initial_address.is_some() {
         render_address_editor(ws, pane_ui, full_path, cx)
     } else {
         render_breadcrumb_bar(ws, model, pane_ui, full_path, cx)
@@ -193,7 +193,7 @@ fn pin_breadcrumbs_on_new_path(model: &PaneModel, pane_ui: &PaneUiState) -> Stri
             pane_ui.crumb_pin_end.set(true);
         }
     }
-    if !pane_ui.editing_address && pane_ui.crumb_pin_end.get() {
+    if pane_ui.initial_address.is_none() && pane_ui.crumb_pin_end.get() {
         pane_ui.crumb_scroll.set_offset(Point {
             x: px(-1_000_000.0),
             y: px(0.0),

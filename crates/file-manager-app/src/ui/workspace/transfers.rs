@@ -319,7 +319,7 @@ impl Workspace {
             Some(ActiveModal::TextPrompt { input, .. }) => Some(input),
             None => self
                 .active_tab()
-                .filter(|tab| tab.ui.editing_address)
+                .filter(|tab| tab.ui.initial_address.is_some())
                 .map(|tab| &tab.ui.address_input),
             Some(_) => None,
         };

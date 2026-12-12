@@ -630,7 +630,7 @@ impl Workspace {
             self.focus_handle.focus(window, cx);
         } else if let Some(tab) = self.active_tab() {
             let tab_id = tab.model.id;
-            if tab.ui.editing_address {
+            if tab.ui.initial_address.is_some() {
                 self.cancel_address_edit(tab_id, window, cx);
                 self.focus_handle.focus(window, cx);
             } else if !tab.model.pane.quick_filter.is_empty()
