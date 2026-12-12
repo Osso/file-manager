@@ -21,7 +21,7 @@ Columns view is the default local view. It shows a directory and its context in 
 - `crates/file-manager-app/src/ui/columns.rs` — column layout and preview content.
 - `crates/file-manager-app/src/ui/views/compact.rs` — interactive current-directory listing.
 - `crates/file-manager-app/src/ui/inline_preview.rs` — inline file preview.
-- `crates/file-manager-app/src/ui/workspace/keyboard.rs` — keyboard navigation; typing opens the filter.
+- `crates/file-manager-app/src/ui/workspace/keyboard.rs` — keyboard navigation and quick-filter edits without moving focus from the list.
 - `crates/file-manager-app/src/ui/workspace/navigation.rs` — parent navigation and item opening.
 - `crates/file-manager-core/src/workspace_model.rs` — selection, navigation, and the quick filter.
 - `crates/file-manager-core/src/settings/mod.rs` — default view setting.
@@ -43,7 +43,7 @@ Columns view is the default local view. It shows a directory and its context in 
 - [ ] The listing helper has a test, but no test asserts that the selected item determines the preview or that the pane settings reach the preview listing.
 - [ ] Selection movement has tests, but no test asserts the keyboard bindings, a full 15-item page step, or opening the selected item with Right or Enter.
 - [ ] Parent navigation and selection restoration have tests, but no test asserts the Left binding.
-- [ ] Unicode filter matching has a test, but no test asserts that a typed character opens the filter.
+- [ ] The Unicode matching test does not cover typing a quick filter while list focus stays in place.
 - [ ] Configuration tests cover the default view setting, but no test asserts the settings dialog or that new tabs use the changed default.
 
 ## Out of scope
