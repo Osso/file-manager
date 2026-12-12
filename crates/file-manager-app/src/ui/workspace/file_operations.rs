@@ -1,7 +1,7 @@
 //! File prompts, deletion, trash, and modal controls.
 
 use super::*;
-use crate::theme::count_noun;
+use file_manager_core::count_noun;
 
 impl Workspace {
     pub fn open_luks_unlock_prompt(
@@ -559,7 +559,10 @@ pub(super) fn group_paths_into_new_folder(
 fn trash_done_message(verb: &str, items: &[(OsString, String)]) -> String {
     match items {
         [(_, name)] => format!("{verb} \"{name}\""),
-        _ => format!("{verb} {}", crate::theme::count_noun(items.len(), "item")),
+        _ => format!(
+            "{verb} {}",
+            file_manager_core::count_noun(items.len(), "item")
+        ),
     }
 }
 

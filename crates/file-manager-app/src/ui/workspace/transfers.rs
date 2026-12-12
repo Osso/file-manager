@@ -1,7 +1,7 @@
 //! Clipboard, transfer operations, conflicts, and undo history.
 
 use super::*;
-use crate::theme::count_noun;
+use file_manager_core::count_noun;
 
 /// The items cut to the clipboard, drawn dimmed. One set for every window: a paste or a new
 /// copy in any window ends the marks in all of them.
@@ -707,7 +707,7 @@ fn left_out_messages(left_out: &LeftOut) -> Vec<String> {
     if !left_out.special.is_empty() {
         messages.push(format!(
             "Left out {} (sockets, FIFOs and devices are not copied): {}",
-            crate::theme::count_noun(left_out.special.len(), "special file"),
+            file_manager_core::count_noun(left_out.special.len(), "special file"),
             named(&left_out.special)
         ));
     }

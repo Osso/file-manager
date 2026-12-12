@@ -1,6 +1,7 @@
 //! Appearance, theme and icon options.
 
 use super::*;
+use file_manager_core::count_noun;
 
 pub(super) fn render_appearance_section(
     ws: &Workspace,
@@ -37,8 +38,8 @@ pub(super) fn render_appearance_section(
         )
         .into()
     } else if custom_color_count > 0 {
-        format!("Live-reloaded TOML · {custom_color_count} custom [colors] override(s) active")
-            .into()
+        let overrides = count_noun(custom_color_count, "custom [colors] override");
+        format!("Live-reloaded TOML · {overrides} active").into()
     } else {
         format!("Live-reloaded TOML · {config_path_display}").into()
     };

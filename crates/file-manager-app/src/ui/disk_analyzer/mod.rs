@@ -33,10 +33,11 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    Palette, count_noun, crisp_resize_handle_appearance, format_count, format_size,
-    format_timestamp, full_hit_input, soft_tint, solid, usage_bar_color,
+    Palette, crisp_resize_handle_appearance, format_size, format_timestamp, full_hit_input,
+    soft_tint, solid, usage_bar_color,
 };
 use crate::ui::workspace::Workspace;
+use file_manager_core::{count_noun, format_count};
 use gpui_kit::component::ActiveTheme as _;
 
 const ROW_HEIGHT: f32 = 28.0;

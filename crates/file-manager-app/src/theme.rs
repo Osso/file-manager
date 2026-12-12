@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use file_manager_core::{
     AccentPreset, AppSettings, ColorOverrides, DriveKind, FileEntry, FileKind, KnownFolderKind,
-    SizeUnit, ThemePreset,
+    SizeUnit, ThemePreset, count_noun, format_count,
 };
 use gpui_kit::{
     AnyView, App, Axis, ElementId, Entity, Hsla, MouseButton, SharedString, Window,
@@ -379,24 +379,6 @@ pub fn count_items(count: usize, more: bool) -> String {
     } else {
         count_noun(count, "item")
     }
-}
-
-pub fn count_noun(count: usize, noun: &str) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{} {noun}{plural}", format_count(count as u64))
-}
-
-pub fn format_count(n: u64) -> String {
-    let s = n.to_string();
-    let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, &b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(b as char);
-    }
-    out
 }
 
 /// `YYYY-MM-DD HH:MM` in local time, using the zone offset in effect at `unix_secs`

@@ -1,7 +1,7 @@
 //! Bulk rename dialog controls.
 
 use super::*;
-use crate::theme::count_noun;
+use file_manager_core::count_noun;
 use file_manager_ops::BulkRenamePreviewRow;
 
 impl Workspace {

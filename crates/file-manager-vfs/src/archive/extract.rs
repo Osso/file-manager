@@ -1,6 +1,7 @@
 //! Zip-Slip-safe extraction of a whole archive or of selected entries and folders.
 
 use super::*;
+use file_manager_core::count_noun;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -63,8 +64,8 @@ pub fn extract_archive_entries(
     match extract_entries(format, archive_path, &filters, &mut extraction) {
         Ok(()) => Ok(extraction.summary),
         Err(err) if extraction.summary.written > 0 => Err(format!(
-            "{err} ({} item(s) extracted before this were kept in \"{}\".)",
-            extraction.summary.written,
+            "{err} (Kept the {} extracted before this in \"{}\".)",
+            count_noun(extraction.summary.written, "item"),
             dest_dir.display()
         )),
         Err(err) => Err(err),

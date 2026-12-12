@@ -290,7 +290,7 @@ pub(super) fn render_quit_transfers_card(
 ) -> impl IntoElement {
     let summary: SharedString = format!(
         "{} {} running. Cancel {} and quit? The partial copies will be removed.",
-        crate::theme::count_noun(running, "transfer"),
+        file_manager_core::count_noun(running, "transfer"),
         if running == 1 { "is" } else { "are" },
         if running == 1 { "it" } else { "them" }
     )
@@ -345,7 +345,7 @@ pub(super) fn render_unmount_jobs_card(
     let action = if eject { "eject" } else { "unmount" };
     let summary: SharedString = format!(
         "{} {} {}. Cancel {} and {action}?",
-        crate::theme::count_noun(count, "job"),
+        file_manager_core::count_noun(count, "job"),
         if count == 1 {
             "still uses"
         } else {

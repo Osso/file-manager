@@ -12,10 +12,8 @@ use gpui_kit::{
 };
 
 use crate::preview::PreviewPayload;
-use crate::theme::{
-    Palette, count_items, count_noun, file_kind_visual, format_size, soft_tint, solid,
-};
-use file_manager_core::FileKind;
+use crate::theme::{Palette, count_items, file_kind_visual, format_size, soft_tint, solid};
+use file_manager_core::{FileKind, count_noun};
 use gpui_kit::component::ActiveTheme as _;
 
 /// Small preview of the selected entry; kinds without one show the entry's tinted icon.

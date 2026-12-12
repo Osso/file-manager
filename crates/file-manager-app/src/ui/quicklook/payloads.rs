@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use super::*;
 use crate::preview::HighlightedLine;
-use crate::theme::{count_items, count_noun};
+use crate::theme::count_items;
+use file_manager_core::count_noun;
 use gpui_kit::RenderImage;
 use gpui_kit::component::ActiveTheme as _;
 

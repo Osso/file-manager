@@ -57,7 +57,7 @@ fn restoring_twins_brings_back_the_newest_and_the_others_and_names_what_stayed()
     let err = file_manager_platform::restore_trash_items(&ids).unwrap_err();
 
     assert!(
-        err.starts_with("Restored 2 of 3 item(s). Not restored: \"notes.txt\""),
+        err.starts_with("Restored 2 of 3 items. Not restored: \"notes.txt\""),
         "{err}"
     );
     assert!(err.contains("already exists"), "{err}");

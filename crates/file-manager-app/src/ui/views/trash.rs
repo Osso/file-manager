@@ -1,6 +1,6 @@
 //! Trash view.
 
-use crate::theme::count_noun;
+use file_manager_core::count_noun;
 use file_manager_platform::{EmptyTrashProgress, TrashEntry};
 
 use super::*;

@@ -1,4 +1,4 @@
-use super::{apply_shape_and_fonts, count_noun, format_size, format_timestamp_in, override_notes};
+use super::{apply_shape_and_fonts, format_size, format_timestamp_in, override_notes};
 use file_manager_core::{ColorOverrides, ThemePreset};
 
 /// Which override wins over the Theme/Accent pills: a theme_file's mode overrides the
@@ -98,14 +98,6 @@ fn format_timestamp_uses_the_offset_in_effect_at_that_time() {
         format_timestamp_in(-14_256_000, &chicago),
         "1969-07-19 19:00"
     );
-}
-
-#[test]
-fn count_noun_uses_singular_only_for_one() {
-    assert_eq!(count_noun(0, "item"), "0 items");
-    assert_eq!(count_noun(1, "item"), "1 item");
-    assert_eq!(count_noun(2, "folder"), "2 folders");
-    assert_eq!(count_noun(1234, "file"), "1,234 files");
 }
 
 /// Sizes keep three significant digits after rounding, so a value just under a unit shows in

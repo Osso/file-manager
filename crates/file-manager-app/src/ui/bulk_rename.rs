@@ -18,8 +18,9 @@ use gpui_kit::{
     px, uniform_list,
 };
 
-use crate::theme::{Palette, count_noun, full_hit_input, soft_tint, solid};
+use crate::theme::{Palette, full_hit_input, soft_tint, solid};
 use crate::ui::workspace::Workspace;
+use file_manager_core::count_noun;
 use gpui_kit::component::ActiveTheme as _;
 
 /// Interactive state for the `Ctrl+Shift+R` Bulk Rename modal.

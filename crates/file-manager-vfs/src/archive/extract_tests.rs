@@ -75,7 +75,7 @@ fn clashing_files_go_where_the_resolver_says() {
     assert_eq!(
         err,
         format!(
-            "Extraction cancelled. (1 item(s) extracted before this were kept in \"{}\".)",
+            "Extraction cancelled. (Kept the 1 item extracted before this in \"{}\".)",
             dest.display()
         )
     );

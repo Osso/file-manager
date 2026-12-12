@@ -1,6 +1,7 @@
 //! Archive selection, compression, and extraction.
 
 use super::*;
+use file_manager_core::count_noun;
 
 impl Workspace {
     pub fn selected_archive_inner_paths(&self, archive_path: &Path) -> Vec<String> {
@@ -374,13 +375,13 @@ fn archive_stem_name(path: &Path) -> String {
 /// The toast after an extraction: what was written, and what was left out and why.
 fn extraction_message(summary: &ExtractSummary, dest_label: &str) -> String {
     let mut message = format!(
-        "Extracted {} file(s) into \"{dest_label}\"",
-        summary.written
+        "Extracted {} into \"{dest_label}\"",
+        count_noun(summary.written, "file")
     );
     if summary.special_left_out > 0 {
         message.push_str(&format!(
-            "; {} device(s) or pipe(s) left out",
-            summary.special_left_out
+            "; {} left out (devices, pipes)",
+            count_noun(summary.special_left_out, "special file")
         ));
     }
     if !summary.type_clashes.is_empty() {
@@ -412,13 +413,16 @@ fn zip_name_for(sources: &[PathBuf]) -> std::ffi::OsString {
     name
 }
 
-/// "Created \"a.zip\" (3 file(s))", followed by what the zip left out.
+/// "Created \"a.zip\" (3 files)", followed by what the zip left out.
 fn zip_created_message(zip_label: &str, summary: &ZipSummary) -> String {
-    let mut message = format!("Created \"{zip_label}\" ({} file(s))", summary.stored);
+    let mut message = format!(
+        "Created \"{zip_label}\" ({})",
+        count_noun(summary.stored, "file")
+    );
     if summary.special_left_out > 0 {
         message.push_str(&format!(
-            "; {} special file(s) (sockets, FIFOs, devices) left out",
-            summary.special_left_out
+            "; {} (sockets, FIFOs, devices) left out",
+            count_noun(summary.special_left_out, "special file")
         ));
     }
     if !summary.not_utf8.is_empty() {
@@ -451,13 +455,13 @@ mod tests {
         };
         assert_eq!(
             zip_created_message("a.zip", &summary),
-            "Created \"a.zip\" (3 file(s))"
+            "Created \"a.zip\" (3 files)"
         );
         summary.special_left_out = 1;
         summary.not_utf8 = vec!["x".into(), "y".into()];
         assert_eq!(
             zip_created_message("a.zip", &summary),
-            "Created \"a.zip\" (3 file(s)); 1 special file(s) (sockets, FIFOs, devices) left \
+            "Created \"a.zip\" (3 files); 1 special file (sockets, FIFOs, devices) left \
              out; left out, as ZIP cannot store a name or link target that is not UTF-8: x, y"
         );
     }

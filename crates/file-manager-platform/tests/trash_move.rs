@@ -22,7 +22,7 @@ fn an_item_that_cannot_be_trashed_does_not_stop_the_rest() {
         file_manager_platform::move_to_trash(&[a.clone(), missing.clone(), b.clone()]).unwrap_err();
 
     assert!(
-        err.starts_with("Moved 2 of 3 item(s) to Trash. Not moved: \""),
+        err.starts_with("Moved 2 of 3 items to Trash. Not moved: \""),
         "{err}"
     );
     assert!(err.contains("missing.txt"), "{err}");

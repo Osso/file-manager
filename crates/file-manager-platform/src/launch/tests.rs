@@ -27,7 +27,7 @@ fn a_batch_delete_names_every_item_it_could_not_delete() {
 
     let err = result.unwrap_err();
     assert!(
-        err.starts_with("Deleted 1 of 3 item(s). Not deleted: "),
+        err.starts_with("Deleted 1 of 3 items. Not deleted: "),
         "{err}"
     );
     assert!(

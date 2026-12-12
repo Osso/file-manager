@@ -1,7 +1,7 @@
 //! Symlinks and hardlinks: Create Link beside an item, Paste as Link.
 
 use super::*;
-use crate::theme::count_noun;
+use file_manager_core::count_noun;
 use std::ffi::OsString;
 
 impl Workspace {

@@ -3,6 +3,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use file_manager_core::count_noun;
+
 /// Lightweight display entry representing one item currently in the Trash.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashEntry {
@@ -64,8 +66,9 @@ fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
         return Ok(total);
     }
     Err(format!(
-        "Restored {} of {total} item(s). Not restored: {}",
+        "Restored {} of {}. Not restored: {}",
         total - failures.len(),
+        count_noun(total, "item"),
         failures.join("; ")
     ))
 }
@@ -152,9 +155,9 @@ fn trash_items_with_ids(ids: &[OsString], verb: &str) -> Result<Vec<trash::Trash
         .collect();
     if found.len() < ids.len() {
         return Err(format!(
-            "Cannot {verb}: {} of {} item(s) are no longer in the Trash.",
+            "Cannot {verb}: {} of {} no longer in the Trash.",
             ids.len() - found.len(),
-            ids.len()
+            count_noun(ids.len(), "item")
         ));
     }
     Ok(found)
@@ -186,7 +189,10 @@ pub fn restore_trashed_since(paths: &[PathBuf], since_secs: i64) -> Result<usize
     }
     let gone = format!("No longer in the Trash: {}", gone.join(", "));
     Err(match restored {
-        Ok(count) => format!("Restored {count} of {} item(s). {gone}", paths.len()),
+        Ok(count) => format!(
+            "Restored {count} of {}. {gone}",
+            count_noun(paths.len(), "item")
+        ),
         Err(err) => format!("{err}. {gone}"),
     })
 }
@@ -202,8 +208,10 @@ pub fn restore_all_trash_items() -> Result<usize, String> {
 pub fn purge_trash_items(ids: &[OsString]) -> Result<usize, String> {
     let matched = trash_items_with_ids(ids, "delete")?;
     let count = matched.len();
-    trash::os_limited::purge_all(matched)
-        .map_err(|e| format!("Failed purging Trash item(s): {}", describe_trash_error(&e)))?;
+    trash::os_limited::purge_all(matched).map_err(|e| {
+        let what = count_noun(count, "Trash item");
+        format!("Failed purging {what}: {}", describe_trash_error(&e))
+    })?;
     Ok(count)
 }
 
@@ -249,8 +257,8 @@ fn empty_trash_folders(
     match failures.first() {
         None => Ok(pairs.len()),
         Some(first) => Err(format!(
-            "Emptied Trash except {} item(s). First error: {first}",
-            failures.len()
+            "Emptied Trash except {}. First error: {first}",
+            count_noun(failures.len(), "item")
         )),
     }
 }

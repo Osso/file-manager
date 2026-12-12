@@ -1,6 +1,7 @@
 //! Platform-agnostic domain models for File Manager.
 
 pub mod config_toml;
+pub mod count;
 pub mod entry;
 pub mod location;
 pub mod mount_table;
@@ -14,6 +15,7 @@ pub use config_toml::{
     ColorOverrides, ConfigLoadResult, FileStamp, GroupBy, ThemeFile, is_known_config_stamp,
     read_file_stamp, remember_config_stamp,
 };
+pub use count::{count_noun, format_count};
 pub use entry::{
     DriveKind, EntryFlags, FileEntry, FileKind, KnownFolder, KnownFolderKind, SortColumn, SortSpec,
     ViewMode, VolumeInfo, classify_extension, cmp_names, is_case_alias, sort_entries,

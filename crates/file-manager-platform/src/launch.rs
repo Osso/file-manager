@@ -1,4 +1,5 @@
 use crate::linux_desktop::split_exec;
+use file_manager_core::count_noun;
 use std::ffi::OsString;
 use std::io::Read;
 use std::os::unix::process::ExitStatusExt as _;
@@ -459,9 +460,9 @@ pub fn move_to_trash_recorded(paths: &[PathBuf]) -> (Vec<PathBuf>, Result<(), St
         return (moved, Ok(()));
     }
     let message = format!(
-        "Moved {} of {} item(s) to Trash. Not moved: {}",
+        "Moved {} of {} to Trash. Not moved: {}",
         moved.len(),
-        paths.len(),
+        count_noun(paths.len(), "item"),
         failures.join("; ")
     );
     (moved, Err(message))
@@ -478,9 +479,9 @@ pub fn delete_permanently_batch(paths: &[PathBuf]) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "Deleted {} of {} item(s). Not deleted: {}",
+        "Deleted {} of {}. Not deleted: {}",
         paths.len() - failures.len(),
-        paths.len(),
+        count_noun(paths.len(), "item"),
         failures.join("; ")
     ))
 }

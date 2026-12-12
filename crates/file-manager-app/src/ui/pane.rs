@@ -1,4 +1,6 @@
-use file_manager_core::{BreadcrumbSegment, GroupBy, Location, PaneModel, SizeUnit, ViewMode};
+use file_manager_core::{
+    BreadcrumbSegment, GroupBy, Location, PaneModel, SizeUnit, ViewMode, count_noun,
+};
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, MouseButton, MouseDownEvent, Point,
     ScrollEvent, SharedString, Stateful, Window,
@@ -11,9 +13,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{
-    Palette, count_noun, format_size, full_hit_input, path_tooltip, soft_tint, solid,
-};
+use crate::theme::{Palette, format_size, full_hit_input, path_tooltip, soft_tint, solid};
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,

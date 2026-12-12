@@ -90,7 +90,7 @@ fn an_overwriting_copy_trashes_the_old_file_and_undo_restores_it() {
             );
             assert_eq!(
                 undo.as_ref().map(|u| u.label()),
-                Some("Copy 1 item(s)".to_string())
+                Some("Copy 1 item".to_string())
             );
             let mut history = crate::UndoHistory::default();
             history.push(undo.unwrap());

@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use file_manager_core::count_noun;
 use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_trashed_since};
 use uuid::Uuid;
 
@@ -71,22 +72,26 @@ impl UndoAction {
     pub fn label(&self) -> String {
         match self {
             Self::Rename { to, .. } => format!("Rename \"{}\"", file_name_of(to)),
-            Self::BulkRename { pairs } => format!("Bulk Rename {} item(s)", pairs.len()),
-            Self::Move { pairs, .. } => format!("Move {} item(s)", pairs.len()),
+            Self::BulkRename { pairs } => {
+                format!("Bulk Rename {}", count_noun(pairs.len(), "item"))
+            }
+            Self::Move { pairs, .. } => format!("Move {}", count_noun(pairs.len(), "item")),
             Self::GroupIntoFolder { folder, pairs } => {
                 format!(
-                    "Group {} item(s) into \"{}\"",
-                    pairs.len(),
+                    "Group {} into \"{}\"",
+                    count_noun(pairs.len(), "item"),
                     file_name_of(folder)
                 )
             }
-            Self::Copy { created, .. } => format!("Copy {} item(s)", created.len()),
-            Self::CreateLinks { created } => format!("Create {} link(s)", created.len()),
+            Self::Copy { created, .. } => format!("Copy {}", count_noun(created.len(), "item")),
+            Self::CreateLinks { created } => {
+                format!("Create {}", count_noun(created.len(), "link"))
+            }
             Self::CreateDir { path } => format!("Create folder \"{}\"", file_name_of(path)),
             Self::CreateFile { path } => format!("Create file \"{}\"", file_name_of(path)),
             Self::Trash { paths, .. } => match paths.as_slice() {
                 [one] => format!("Move \"{}\" to Trash", file_name_of(one)),
-                many => format!("Move {} item(s) to Trash", many.len()),
+                many => format!("Move {} to Trash", count_noun(many.len(), "item")),
             },
         }
     }

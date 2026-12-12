@@ -42,7 +42,7 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     let mut history = UndoHistory::default();
     history.push(undo.unwrap());
 
-    assert_eq!(history.undo().unwrap(), "Undid Move 2 item(s) to Trash");
+    assert_eq!(history.undo().unwrap(), "Undid Move 2 items to Trash");
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert!(b.exists());
     let in_trash = || file_manager_platform::list_trash_items().unwrap().len();
@@ -69,7 +69,7 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     history.push(UndoAction::CreateLinks {
         created: vec![soft.clone(), hard.clone()],
     });
-    assert_eq!(history.undo().unwrap(), "Undid Create 2 link(s)");
+    assert_eq!(history.undo().unwrap(), "Undid Create 2 links");
     assert!(soft.symlink_metadata().is_err() && !hard.exists());
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert_eq!(in_trash(), 3);
@@ -300,7 +300,7 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     let err = history.undo().unwrap_err();
     assert!(err.contains("no longer exists"), "{err}");
     assert!(
-        err.ends_with("Move 2 item(s) was removed from the undo list."),
+        err.ends_with("Move 2 items was removed from the undo list."),
         "{err}"
     );
     assert_eq!(names_in(&dir), ["a", "b", "to"]);
