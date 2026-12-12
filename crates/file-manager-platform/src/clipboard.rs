@@ -16,7 +16,7 @@ mod linux {
     use std::io::{self, Read};
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard, TryLockError, mpsc};
     use std::time::{Duration, Instant};
     use wl_clipboard_rs::{copy, paste};
@@ -107,16 +107,23 @@ mod linux {
         paths: &[PathBuf],
         is_cut: bool,
     ) -> Result<Vec<(&'static str, String)>, String> {
-        let uris = paths
-            .iter()
-            .map(|path| encode_uri(path))
-            .collect::<Result<Vec<_>, _>>()?;
+        let bytes = checked_path_bytes(paths)?;
         let intent = if is_cut { "cut" } else { "copy" };
-        let kde_intent = if is_cut { "1" } else { "0" };
+        let mut gnome =
+            String::with_capacity(intent.len() + bytes + paths.len() * "\nfile://".len());
+        let mut uris = String::with_capacity(bytes + paths.len() * "file://\r\n".len());
+        gnome.push_str(intent);
+        for path in paths {
+            gnome.push('\n');
+            let start = gnome.len();
+            crate::linux_desktop::append_file_uri(&mut gnome, path);
+            uris.push_str(&gnome[start..]);
+            uris.push_str("\r\n");
+        }
         let mut formats = vec![
-            (GNOME_FILES, format!("{intent}\n{}", uris.join("\n"))),
-            (URI_LIST, format!("{}\r\n", uris.join("\r\n"))),
-            (KDE_CUT, kde_intent.to_owned()),
+            (GNOME_FILES, gnome),
+            (URI_LIST, uris),
+            (KDE_CUT, if is_cut { "1" } else { "0" }.to_owned()),
         ];
         let text_paths: Option<Vec<&str>> = paths
             .iter()
@@ -130,15 +137,20 @@ mod linux {
         Ok(formats)
     }
 
-    fn encode_uri(path: &Path) -> Result<String, String> {
-        let bytes = path.as_os_str().as_bytes();
-        if !path.is_absolute() || bytes.contains(&0) {
-            return Err(format!(
-                "Clipboard path must be an absolute file path: {}",
-                path.display()
-            ));
+    /// Validate before allocating the offers. Escapes may expand the byte count.
+    fn checked_path_bytes(paths: &[PathBuf]) -> Result<usize, String> {
+        let mut total = 0;
+        for path in paths {
+            let bytes = path.as_os_str().as_bytes();
+            if !path.is_absolute() || bytes.contains(&0) {
+                return Err(format!(
+                    "Clipboard path must be an absolute file path: {}",
+                    path.display()
+                ));
+            }
+            total += bytes.len();
         }
-        Ok(crate::linux_desktop::file_uri(path))
+        Ok(total)
     }
 
     fn parse_uri_list(text: &str, is_cut: bool) -> Option<ClipboardFiles> {
@@ -307,7 +319,16 @@ mod linux {
                 "copy\nfile:///tmp/a%20b\nfile:///tmp/%C3%A9%25%23%3F.txt"
             );
             assert_eq!(copy[2].1, "0");
-            assert!(encode_formats(&[PathBuf::from("relative")], false).is_err());
+            let invalid = [
+                PathBuf::from("/ok"),
+                PathBuf::from("relative"),
+                PathBuf::from("/bad\0"),
+            ];
+            assert_eq!(
+                encode_formats(&invalid, false).unwrap_err(),
+                "Clipboard path must be an absolute file path: relative"
+            );
+            assert!(encode_formats(&invalid[2..], true).is_err());
             // A name that is not UTF-8, or has a line break, is offered as URIs only.
             for odd in [
                 PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/\xff.txt".to_vec())),
@@ -456,9 +477,10 @@ mod linux {
         #[test]
         fn preserves_non_utf8_file_names_in_uris() {
             let path = PathBuf::from(OsString::from_vec(b"/tmp/\xff\n".to_vec()));
-            let uri = encode_uri(&path).unwrap();
+            let formats = encode_formats(std::slice::from_ref(&path), false).unwrap();
+            let uri = formats[1].1.trim_end_matches("\r\n");
             assert_eq!(uri, "file:///tmp/%FF%0A");
-            assert_eq!(crate::linux_desktop::file_uri_to_path(&uri), Some(path));
+            assert_eq!(crate::linux_desktop::file_uri_to_path(uri), Some(path));
         }
 
         // Run only inside a dedicated headless compositor, never on a desktop session.

@@ -45,11 +45,6 @@ fn copied_path(location: &Location) -> Option<PathBuf> {
 }
 
 impl Workspace {
-    pub fn copy_text_to_clipboard(&mut self, text: &str, notice: &str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
-        self.show_toast(notice, ToastKind::Success, cx);
-    }
-
     /// Copies one or more local paths as plain text, one per line.
     pub fn copy_paths_to_clipboard(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         if paths.is_empty() {
@@ -64,7 +59,8 @@ impl Workspace {
         } else {
             "Path copied".to_string()
         };
-        self.copy_text_to_clipboard(&joined, &notice, cx);
+        cx.write_to_clipboard(ClipboardItem::new_string(joined));
+        self.show_toast(notice, ToastKind::Success, cx);
     }
 
     /// Copies the selected items' paths, one per line (palette "Copy Path of Selection").

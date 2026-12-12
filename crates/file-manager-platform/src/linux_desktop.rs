@@ -112,6 +112,13 @@ pub fn list_gtk_bookmarks() -> (Vec<(String, PathBuf)>, Option<String>) {
 /// freedesktop thumbnail names are the MD5 of exactly this text, so another escape set misses
 /// the thumbnails GNOME and XFCE write.
 pub(crate) fn file_uri(path: &Path) -> String {
+    let mut uri = String::with_capacity("file://".len() + path.as_os_str().len());
+    append_file_uri(&mut uri, path);
+    uri
+}
+
+/// Append one absolute file URI without allocating a string for each clipboard item.
+pub(crate) fn append_file_uri(output: &mut String, path: &Path) {
     use std::os::unix::ffi::OsStrExt;
     const ESCAPE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
@@ -131,8 +138,11 @@ pub(crate) fn file_uri(path: &Path) -> String {
         .remove(b':')
         .remove(b'=')
         .remove(b'@');
-    let encoded = percent_encoding::percent_encode(path.as_os_str().as_bytes(), ESCAPE);
-    format!("file://{encoded}")
+    output.push_str("file://");
+    output.extend(percent_encoding::percent_encode(
+        path.as_os_str().as_bytes(),
+        ESCAPE,
+    ));
 }
 
 /// The local path a file URI names (`file:///…`, `file://localhost/…`, or `file:/…` without an
