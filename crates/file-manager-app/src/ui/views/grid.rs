@@ -335,7 +335,6 @@ fn render_grid_tile(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
-    let dimensions = grid.dimensions;
     let (entry, vis_idx) = (tile.entry, tile.vis_idx);
     let local_path = entry.location.as_local_path();
     let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
@@ -344,11 +343,11 @@ fn render_grid_tile(
 
     let visual = match tile.thumb {
         Some(render_img) => {
-            render_grid_thumbnail(render_img, is_dir, dimensions, cx).into_any_element()
+            render_grid_thumbnail(render_img, is_dir, grid.dimensions, cx).into_any_element()
         }
         None => {
             let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-            render_grid_fallback_icon(icon, icon_hex, dimensions.icon, is_cut, p, cx)
+            render_grid_fallback_icon(icon, icon_hex, grid.dimensions.icon, is_cut, p, cx)
                 .into_any_element()
         }
     };
