@@ -125,7 +125,6 @@ impl ActiveModal {
 pub enum ArchivePasswordRetry {
     BrowsePane,
     Extract {
-        archive_path: PathBuf,
         inner_paths: Vec<file_manager_core::ArchivePath>,
         dest_dir: PathBuf,
     },
@@ -149,6 +148,7 @@ pub enum TextPromptKind {
     },
     ArchivePassword {
         archive_path: PathBuf,
+        message: String,
         retry: ArchivePasswordRetry,
     },
     LuksUnlock {
@@ -181,13 +181,7 @@ impl TextPromptKind {
                 1 => "Create a new folder and move 1 selected item into it.".to_string(),
                 n => format!("Create a new folder and move {n} selected items into it."),
             }),
-            Self::ArchivePassword { archive_path, .. } => {
-                let name = archive_path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| archive_path.display().to_string());
-                Some(format!("Enter the password to unlock \"{name}\"."))
-            }
+            Self::ArchivePassword { message, .. } => Some(message.clone()),
             Self::LuksUnlock { device, label } => Some(format!(
                 "Enter LUKS passphrase to unlock and mount \"{label}\" ({device})."
             )),

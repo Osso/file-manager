@@ -96,6 +96,7 @@ impl Workspace {
     pub fn open_archive_password_prompt(
         &mut self,
         archive_path: PathBuf,
+        message: String,
         retry: ArchivePasswordRetry,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -106,6 +107,7 @@ impl Workspace {
             "",
             TextPromptKind::ArchivePassword {
                 archive_path,
+                message,
                 retry,
             },
             window,
@@ -161,7 +163,10 @@ impl Workspace {
             TextPromptKind::ArchivePassword {
                 archive_path,
                 retry,
-            } => return self.submit_archive_password(&archive_path, retry, value, window, cx),
+                ..
+            } => {
+                return self.submit_archive_password(archive_path, retry, value, window, cx);
+            }
             TextPromptKind::LuksUnlock { device, label } => {
                 return self.submit_luks_unlock(device, label, value, window, cx);
             }
@@ -243,7 +248,7 @@ impl Workspace {
 
     fn submit_archive_password(
         &mut self,
-        archive_path: &Path,
+        archive_path: PathBuf,
         retry: ArchivePasswordRetry,
         value: String,
         window: &mut Window,
@@ -253,14 +258,13 @@ impl Workspace {
             self.show_toast("Password cannot be empty.", ToastKind::Error, cx);
             return;
         }
-        set_archive_password(archive_path, value);
+        set_archive_password(&archive_path, value);
         self.close_modal(cx);
         match retry {
             ArchivePasswordRetry::BrowsePane => {
                 self.refresh_pane(cx);
             }
             ArchivePasswordRetry::Extract {
-                archive_path,
                 inner_paths,
                 dest_dir,
             } => {

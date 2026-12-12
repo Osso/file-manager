@@ -323,13 +323,12 @@ impl Workspace {
     ) {
         self.toggle_quicklook(cx);
         if self.quicklook_open
-            && matches!(
-                &self.preview_payload,
-                PreviewPayload::Unsupported { reason } if reason.starts_with("Encrypted archive")
-            )
+            && let PreviewPayload::Unsupported { reason } = &self.preview_payload
+            && let Some(message) = reason.strip_prefix("Encrypted archive — ")
         {
             self.open_archive_password_prompt(
                 archive_path,
+                message.to_owned(),
                 ArchivePasswordRetry::Preview,
                 window,
                 cx,

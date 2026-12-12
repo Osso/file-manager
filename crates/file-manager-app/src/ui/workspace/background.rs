@@ -53,13 +53,11 @@ impl Workspace {
                 self.drop_transfers(|job| job.snapshot.job_id != job_id, cx);
                 self.proceed_with_quit(window, cx);
                 self.proceed_with_unmount(window, cx);
-                self.show_toast(message, ToastKind::Info, cx);
                 let retry = ArchivePasswordRetry::Extract {
-                    archive_path: archive_path.clone(),
                     inner_paths,
                     dest_dir,
                 };
-                self.open_archive_password_prompt(archive_path, retry, window, cx);
+                self.open_archive_password_prompt(archive_path, message, retry, window, cx);
             }
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
             BgEvent::ShellOpFinished { result, refresh } => {
@@ -227,9 +225,9 @@ impl Workspace {
         if !uncached_folders.is_empty() {
             self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
         }
-        if let Some(archive_path) = archive_password_needed {
+        if let Some((archive_path, message)) = archive_password_needed {
             let retry = ArchivePasswordRetry::BrowsePane;
-            self.open_archive_password_prompt(archive_path, retry, window, cx);
+            self.open_archive_password_prompt(archive_path, message, retry, window, cx);
         }
         // The folder changed while it was listed.
         if self.listings_in_flight.remove(&tab_id) == Some(true) {
@@ -273,7 +271,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if generation == self.preview_generation {
-            let mut unlock_archive: Option<PathBuf> = None;
+            let mut unlock_archive = None;
             if let PreviewPayload::Unsupported { ref mut reason } = payload
                 && is_archive_password_error(reason)
             {
@@ -282,15 +280,16 @@ impl Workspace {
                 if self.quicklook_open
                     && let Location::Archive { archive_path, .. } = &location
                 {
-                    unlock_archive = Some(archive_path.clone());
+                    unlock_archive = Some((archive_path.clone(), clean));
                 }
             }
             self.cache_pdf_page(&payload);
             self.preview_location = Some(location);
             self.replace_preview_payload(payload);
-            if let Some(archive_path) = unlock_archive {
+            if let Some((archive_path, message)) = unlock_archive {
                 self.open_archive_password_prompt(
                     archive_path,
+                    message,
                     ArchivePasswordRetry::Preview,
                     window,
                     cx,
@@ -564,18 +563,19 @@ fn show_listed_entries(
 
 /// Empties `pane` with the listing error shown in it. Returns the archive to ask a password
 /// for, when the error is that one is needed.
-fn show_listing_error(pane: &mut PaneModel, err: String) -> Option<PathBuf> {
-    let mut archive_password_needed = None;
-    let message = if is_archive_password_error(&err)
+fn show_listing_error(pane: &mut PaneModel, err: String) -> Option<(PathBuf, String)> {
+    if is_archive_password_error(&err)
         && let Location::Archive { archive_path, .. } = &pane.location
     {
-        archive_password_needed = Some(archive_path.clone());
-        strip_archive_password_prefix(&err).to_string()
-    } else {
-        err
-    };
-    pane.clear_listing(Some(message));
-    archive_password_needed
+        let prompt = (
+            archive_path.clone(),
+            strip_archive_password_prefix(&err).to_owned(),
+        );
+        pane.clear_listing(Some(prompt.1.clone()));
+        return Some(prompt);
+    }
+    pane.clear_listing(Some(err));
+    None
 }
 
 fn apply_cached_folder_sizes(
