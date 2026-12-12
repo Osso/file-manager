@@ -2,6 +2,7 @@
 
 use super::*;
 use file_manager_core::count_noun;
+use std::os::unix::ffi::OsStrExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -115,7 +116,7 @@ fn extract_zip_entries(
         };
         let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
         let raw = zip_raw_entry(&entry, archive_path)?;
-        extraction.write(&raw, rel_out, &mut entry)?;
+        extraction.write(&raw, entry.name_raw().to_vec(), rel_out, &mut entry)?;
     }
     Ok(())
 }
@@ -138,7 +139,7 @@ fn extract_sevenz_entries(
             let raw = sevenz_raw_entry(entry);
             if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
                 extraction
-                    .write(&raw, rel_out, r)
+                    .write(&raw, entry.name().as_bytes().to_vec(), rel_out, r)
                     .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
             }
             Ok(true)
@@ -165,7 +166,8 @@ fn extract_tar_stream<R: Read>(
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
         if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
-            extraction.write(&raw, rel_out, &mut entry)?;
+            let stored_name = entry.path_bytes().into_owned();
+            extraction.write(&raw, stored_name, rel_out, &mut entry)?;
         }
     }
     Ok(())
@@ -175,16 +177,14 @@ fn extract_tar_stream<R: Read>(
 struct Extraction<'a, 'r> {
     dest_dir: &'a Path,
     cancel: &'a Arc<AtomicBool>,
-    /// The extracted archive paths (empty: everything), to place hard-link targets.
+    /// The selected archive paths (empty: everything).
     filters: &'a [PathBuf],
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
-    /// Where this extraction wrote each file and link, by the path the entry asked for (they
-    /// differ after "keep both") and its archive path. A path the archive holds twice (a tar
-    /// with an appended newer copy) replaces its own earlier copy without asking, and a hard
-    /// link links to it; another entry that asks for the same path (`a/x.txt` and `b/x.txt`
-    /// extracted as a selection) is a clash.
-    written_here: HashMap<(PathBuf, PathBuf), PathBuf>,
+    /// Stored member name → actual output, including Keep Both. A repeated TAR member
+    /// updates its own copy. Distinct names like `a/b` and `a\b` can request the same
+    /// output, but must never share a conflict decision.
+    written_here: HashMap<Vec<u8>, PathBuf>,
 }
 
 /// What an extraction wrote and what it left out.
@@ -215,6 +215,7 @@ impl Extraction<'_, '_> {
     fn write(
         &mut self,
         entry: &ArchiveRawEntry,
+        stored_name: Vec<u8>,
         rel_out: &Path,
         reader: &mut dyn Read,
     ) -> Result<(), String> {
@@ -239,13 +240,14 @@ impl Extraction<'_, '_> {
         else {
             return Ok(());
         };
-        let Some(chosen) = self.choose_target(&target, entry, existing_is_dir.is_some())? else {
+        let Some(chosen) =
+            self.choose_target(&target, entry, &stored_name, existing_is_dir.is_some())?
+        else {
             return Ok(());
         };
         self.place_content(content, reader, &chosen, rel_out)?;
         self.summary.written += 1;
-        self.written_here
-            .insert((target, entry.inner_path.clone()), chosen);
+        self.written_here.insert(stored_name, chosen);
         Ok(())
     }
 
@@ -301,16 +303,16 @@ impl Extraction<'_, '_> {
         }
     }
 
-    /// Where an entry planned for `planned` goes: where an earlier entry with that path went, or
+    /// Where an entry planned for `planned` goes: where the same stored member went, or
     /// where `resolve` says when something is already there (`None`: skipped), else `planned`.
     fn choose_target(
         &mut self,
         planned: &Path,
         entry: &ArchiveRawEntry,
+        stored_name: &[u8],
         exists: bool,
     ) -> Result<Option<PathBuf>, String> {
-        let key = (planned.to_path_buf(), entry.inner_path.clone());
-        if let Some(earlier) = self.written_here.get(&key) {
+        if let Some(earlier) = self.written_here.get(stored_name) {
             return Ok(Some(earlier.clone()));
         }
         if !exists {
@@ -370,23 +372,14 @@ impl Extraction<'_, '_> {
     /// this extraction did not write (left out of the selection, skipped on a clash, or later
     /// in the archive) is an error: linking to whatever is at its path would be another file.
     fn hard_link_original(&self, original: &Path, rel_out: &Path) -> Result<PathBuf, String> {
-        let name = normalize_archive_inner(original);
-        let original_rel = match_extract_relative(&name, self.filters).ok_or_else(|| {
-            format!(
-                "\"{}\" links to \"{}\", which is not extracted.",
-                rel_out.display(),
-                name.display()
-            )
-        })?;
-        let original_path = safe_join(self.dest_dir, original_rel)?;
         self.written_here
-            .get(&(original_path, name.clone()))
+            .get(original.as_os_str().as_bytes())
             .cloned()
             .ok_or_else(|| {
                 format!(
                     "\"{}\" links to \"{}\", which was not extracted.",
                     rel_out.display(),
-                    name.display()
+                    original.display()
                 )
             })
     }

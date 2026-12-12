@@ -678,4 +678,6 @@ mod extract_tests;
 #[cfg(test)]
 mod listing_tests;
 #[cfg(test)]
+mod member_clash_tests;
+#[cfg(test)]
 mod zip_tests;

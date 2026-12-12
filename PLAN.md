@@ -244,7 +244,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)
 - [ ] Extracted folders get umask modes, not their stored mode (a 0700 folder becomes 0755); setting it needs to wait until the folder is filled (create hunt #3)
 - [ ] Compress writes straight to the final .zip name: a kill mid-way leaves a corrupt zip under that name (create hunt #5)
-- [ ] Two ZIP entries that normalize to one path (`a/b` and `a\\b`) overwrite each other without a prompt; the rule is meant for TAR appends (create hunt #2)
+- [x] Extract asks about different stored names with the same output path (`a/b` and `a\\b`) in ZIP, 7z and TAR archives. A repeated TAR member still updates its own copy (create hunt #2).
 - [ ] No ~/Templates for New File (create hunt #8, feature)
 - [ ] The status bar selection total drops the "≥" of a partial or pending folder size, and counts a hard link once per selected item (properties hunt #6)
 - [ ] The folder preview summary counts a link to a folder as a file and counts hidden items the pane hides (properties hunt #7)
