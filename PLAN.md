@@ -246,7 +246,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Disk analyzer is a tab of its own; folders opened from it open in other tabs (analyzer hunt #6; user decision 2026-12-11)
 - [x] Analyze Folder keeps walking into drives mounted inside the folder (analyzer hunt #4; user decision 2026-12-11: keep, no change)
 - [x] Disk Analyzer: after deleting or trashing the counted hard link, count its bytes on the next surviving path in scan order without a rescan (analyzer hunt #2).
-- [ ] Disk Analyzer: prepare Tree, Top Files and Extensions off the UI thread when a scan finishes. Verify replacement scans, cancellation, filters, and deletion during a scan (analyzer hunt #1).
+- [x] Disk Analyzer prepares Tree, Top Files and Extensions off the UI thread when a scan finishes. With the worker paused, cancellation, replacement scans, filter edits and Trash preserved the correct results (analyzer hunt #1).
 - [ ] Disk Analyzer: changing filters on a displayed tree still traverses it on the UI thread (analyzer hunt #1).
 - [x] Rebuild only the Disk Analyzer lists affected by expansion, sorting, or filtering. All three tabs matched the previous build in 42 pane comparisons.
 - [x] Reuse a buffer for ASCII names in Disk Analyzer filters. On 500,000 files, a no-match query took 3,031 allocations across Tree and Top Files instead of 1,001,527. Unicode lowercasing and accent handling are unchanged.
