@@ -1,13 +1,12 @@
 //! Virtualized thumbnail grid and tiles.
 
 use std::path::Path;
-use std::rc::Rc;
 
 use super::*;
 use crate::ui::workspace::PaneUiState;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{ListOffset, list};
+use gpui_kit::list;
 
 /// Renders a virtualized Grid of flat tiles with freedesktop thumbnails.
 pub fn render_grid_view(
@@ -108,20 +107,9 @@ fn render_grouped_grid(
     grid: GridRows,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let cols = grid.cols;
-    let state = pane_ui.grouped_grid.clone();
-    if !model.grouped_grid_matches(&pane_ui.grouped_grid_rows.borrow(), cols) {
-        let rows = model.build_grid_display_rows(cols);
-        // New rows need measuring; keep the scroll position, as the uniform lists do.
-        let top = state.logical_scroll_top();
-        state.reset_with_uniform_height(rows.len(), px(grid.height));
-        state.scroll_to(ListOffset {
-            item_ix: top.item_ix.min(rows.len().saturating_sub(1)),
-            offset_in_item: top.offset_in_item,
-        });
-        *pane_ui.grouped_grid_rows.borrow_mut() = Rc::new(rows);
-    }
-    let rows = pane_ui.grouped_grid_rows.borrow().clone();
+    let (state, rows) = pane_ui
+        .grouped_grid
+        .prepare(model, grid.cols, px(grid.height));
     list(
         state,
         cx.processor(move |this, ix: usize, _window, cx| {

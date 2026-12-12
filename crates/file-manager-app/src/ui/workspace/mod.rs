@@ -351,10 +351,8 @@ pub struct TransferJobState {
 /// UI-bound state for a single explorer pane.
 pub struct PaneUiState {
     pub scroll_handle: UniformListScrollHandle,
-    /// Virtual list of the grouped Grid (group headers are shorter than tile rows, so it cannot
-    /// be a uniform list) and the rows it was last laid out with.
-    pub grouped_grid: ListState,
-    pub grouped_grid_rows: RefCell<Rc<Vec<GridDisplayRow>>>,
+    /// Group headers are shorter than tile rows, so this is not a uniform list.
+    pub(crate) grouped_grid: layout::GroupedGrid,
     columns: columns::ColumnsState,
     pub crumb_scroll: ScrollHandle,
     pub crumb_pin_end: Cell<bool>,
