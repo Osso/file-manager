@@ -6,7 +6,7 @@ impl Workspace {
     /// Returns the cached content thumbnail of local file `entry` (none for a file without
     /// one), or queues a deduplicated lookup on the shell worker.
     pub fn get_or_request_thumbnail(
-        &mut self,
+        &self,
         entry: &FileEntry,
         size_px: i32,
     ) -> Option<Arc<RenderImage>> {
@@ -36,7 +36,7 @@ impl Workspace {
     /// or queues a deduplicated lookup, returning `None` when File Manager's built-in vector
     /// icon should be rendered (or while the first lookup is in flight).
     pub fn get_or_request_entry_icon(
-        &mut self,
+        &self,
         entry: &FileEntry,
         size_px: i32,
     ) -> Option<Arc<RenderImage>> {

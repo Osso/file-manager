@@ -1,6 +1,7 @@
 //! Thumbnail and system icon cache keys and storage.
 
 use super::*;
+use std::cell::RefCell;
 use std::hash::Hash;
 
 /// Identifies a content thumbnail by path, preview stamp, and pixel dimension.
@@ -58,7 +59,9 @@ pub struct ImageCache<K> {
     max_entries: usize,
     entries: HashMap<K, Option<Arc<RenderImage>>>,
     order: VecDeque<K>,
-    in_flight: HashSet<K>,
+    // Rendering can queue a lookup while borrowing the pane's entries. Only
+    // the pending set changes here; results still require exclusive access.
+    in_flight: RefCell<HashSet<K>>,
 }
 
 impl<K: Clone + Eq + Hash> ImageCache<K> {
@@ -68,7 +71,7 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
             max_entries,
             entries: HashMap::with_capacity(max_entries),
             order: VecDeque::with_capacity(max_entries),
-            in_flight: HashSet::new(),
+            in_flight: RefCell::default(),
         }
     }
 
@@ -78,13 +81,13 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
     }
 
     /// Marks `key` as in-flight if neither cached nor already requested.
-    pub fn try_mark_in_flight(&mut self, key: K) -> bool {
-        !self.entries.contains_key(&key) && self.in_flight.insert(key)
+    pub fn try_mark_in_flight(&self, key: K) -> bool {
+        !self.entries.contains_key(&key) && self.in_flight.borrow_mut().insert(key)
     }
 
     /// Return the replaced or evicted image so the window can release its GPU texture.
     pub fn insert(&mut self, key: K, image: Option<Arc<RenderImage>>) -> Option<Arc<RenderImage>> {
-        self.in_flight.remove(&key);
+        self.in_flight.get_mut().remove(&key);
         if let Some(slot) = self.entries.get_mut(&key) {
             return std::mem::replace(slot, image);
         }
@@ -113,7 +116,7 @@ impl SystemIconCache {
     /// A theme change invalidates both cached icons and pending lookups.
     pub fn clear_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
-        self.in_flight.clear();
+        self.in_flight.get_mut().clear();
         self.entries.drain().filter_map(|(_, img)| img).collect()
     }
 }

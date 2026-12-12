@@ -377,6 +377,22 @@ mod tests {
     }
 
     #[test]
+    fn drawing_a_cached_icon_can_queue_a_different_size_once() {
+        let mut cache = SystemIconCache::new(2);
+        let small = SystemIconKey::GenericFolder { size_px: 32 };
+        let large = SystemIconKey::GenericFolder { size_px: 48 };
+        let frame = Frame::new(RgbaImage::new(2, 2));
+        let image = Arc::new(RenderImage::new(smallvec![frame]));
+        cache.insert(small.clone(), Some(image.clone()));
+        let displayed = cache.get(&small).unwrap().as_ref().unwrap();
+        assert!(cache.try_mark_in_flight(large.clone()));
+        assert!(!cache.try_mark_in_flight(large.clone()));
+        assert!(Arc::ptr_eq(displayed, &image));
+        cache.insert(large.clone(), None);
+        assert!(!cache.try_mark_in_flight(large));
+    }
+
+    #[test]
     fn replacing_an_image_releases_it_without_changing_fifo_order() {
         let mut cache = ThumbnailCache::new(2);
         let key = |name: &str| ThumbnailKey {

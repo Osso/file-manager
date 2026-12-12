@@ -126,7 +126,7 @@ fn render_grouped_grid(
 }
 
 fn render_grouped_grid_row(
-    ws: &mut Workspace,
+    ws: &Workspace,
     row: &GridDisplayRow,
     ix: usize,
     grid: &GridRows,
@@ -161,7 +161,7 @@ fn render_grouped_grid_row(
 }
 
 fn render_grid_rows(
-    ws: &mut Workspace,
+    ws: &Workspace,
     grid: &GridRows,
     range: Range<usize>,
     cx: &mut Context<Workspace>,
@@ -183,27 +183,27 @@ fn render_grid_rows(
 /// One row of tiles for the visible indices `vis_indices`, padded to `cols` cells. Thumbnails
 /// are requested here, so only rows on screen load them.
 fn render_tile_row(
-    ws: &mut Workspace,
+    ws: &Workspace,
     vis_indices: impl Iterator<Item = usize>,
     grid: &GridRows,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
-    let items = tile_row_items(ws, vis_indices);
-    let pad_count = grid.cols.saturating_sub(items.len());
-    let tiles: Vec<_> = items
-        .into_iter()
-        .map(|(vis_idx, entry, selected, is_cursor)| {
-            let thumb = grid_tile_thumbnail(ws, &entry, grid.dimensions.thumb_request_px);
+    let pane = ws.active_tab().map(|tab| &tab.model.pane);
+    let tiles: Vec<_> = vis_indices
+        .filter_map(|vis_idx| {
+            let pane = pane?;
+            let entry = pane.visible_entry(vis_idx)?;
             let tile = GridTile {
                 vis_idx,
-                entry: &entry,
-                selected,
-                is_cursor,
-                thumb,
+                entry,
+                selected: pane.selection.contains(vis_idx),
+                is_cursor: pane.selection.cursor == Some(vis_idx),
+                thumb: grid_tile_thumbnail(ws, entry, grid.dimensions.thumb_request_px),
             };
-            render_grid_tile(ws, tile, grid, cx)
+            Some(render_grid_tile(ws, tile, grid, cx))
         })
         .collect();
+    let pad_count = grid.cols.saturating_sub(tiles.len());
     h_flex()
         .w_full()
         .h(px(grid.height))
@@ -216,53 +216,20 @@ fn render_tile_row(
         .into_any_element()
 }
 
-/// The entry, selected and cursor flags of each visible index of the active pane.
-fn tile_row_items(
-    ws: &Workspace,
-    vis_indices: impl Iterator<Item = usize>,
-) -> Vec<(usize, file_manager_core::FileEntry, bool, bool)> {
-    let Some(tab) = ws.active_tab() else {
-        return Vec::new();
-    };
-    let model = &tab.model.pane;
-    vis_indices
-        .filter_map(|vis_idx| {
-            let entry = model.visible_entry(vis_idx)?.clone();
-            let selected = model.selection.contains(vis_idx);
-            let is_cursor = model.selection.cursor == Some(vis_idx);
-            Some((vis_idx, entry, selected, is_cursor))
-        })
-        .collect()
-}
-
 /// The cached thumbnail (files) or theme icon for `entry`, requested when missing. `None`
 /// means the tile draws its fallback glyph.
 fn grid_tile_thumbnail(
-    ws: &mut Workspace,
+    ws: &Workspace,
     entry: &file_manager_core::FileEntry,
     request_px: i32,
 ) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
-    let icon_style = ws.settings.icon_style;
-    if entry.is_dir() {
-        if icon_style.uses_system_folder_icons() {
-            ws.get_or_request_entry_icon(entry, 48)
-        } else {
-            None
-        }
-    } else if entry.location.as_local_path().is_some() {
-        // The file's own picture; else (none, or still loading) its themed type icon, cached
-        // apart so a refresh renews icons without decoding every picture again.
-        ws.get_or_request_thumbnail(entry, request_px).or_else(|| {
-            icon_style
-                .uses_system_file_icons()
-                .then(|| ws.get_or_request_entry_icon(entry, request_px))
-                .flatten()
-        })
-    } else if icon_style.uses_system_file_icons() {
-        ws.get_or_request_entry_icon(entry, 48)
-    } else {
-        None
+    if entry.is_dir() || entry.location.as_local_path().is_none() {
+        return ws.get_or_request_entry_icon(entry, 48);
     }
+    // Local content and themed icons use separate caches. Refreshing the
+    // theme does not require decoding a picture again.
+    ws.get_or_request_thumbnail(entry, request_px)
+        .or_else(|| ws.get_or_request_entry_icon(entry, request_px))
 }
 
 /// Tile geometry for the current grid item size.
