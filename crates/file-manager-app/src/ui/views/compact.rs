@@ -66,7 +66,7 @@ fn render_compact_list(
 }
 
 fn render_compact_rows(
-    ws: &mut Workspace,
+    ws: &Workspace,
     range: Range<usize>,
     drag_selection: &drag::DragSelection,
     style: CompactRowStyle,
@@ -96,7 +96,7 @@ struct CompactRowStyle {
 
 /// The row of visible entry `vis_idx`; in the Columns view (`narrow`) it has no size.
 fn render_compact_entry_row(
-    ws: &mut Workspace,
+    ws: &Workspace,
     drag_selection: &drag::DragSelection,
     vis_idx: usize,
     style: CompactRowStyle,
@@ -104,10 +104,10 @@ fn render_compact_entry_row(
 ) -> Option<gpui_kit::AnyElement> {
     let p = style.p;
     let model = &ws.active_tab()?.model.pane;
-    let entry = model.visible_entry(vis_idx)?.clone();
+    let entry = model.visible_entry(vis_idx)?;
     let selected = model.selection.contains(vis_idx);
     let is_cursor = model.selection.cursor == Some(vis_idx);
-    let sys_icon = ws.get_or_request_entry_icon(&entry, 32);
+    let sys_icon = ws.get_or_request_entry_icon(entry, 32);
     let drop_dir = entry
         .location
         .as_local_path()
@@ -115,7 +115,7 @@ fn render_compact_entry_row(
         .map(|path| path.to_path_buf());
 
     let row = compact_row_frame(vis_idx, selected, is_cursor, p, cx)
-        .map(|el| entry_drag_source(el, drag_selection, &entry, selected, p))
+        .map(|el| entry_drag_source(el, drag_selection, entry, selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
                 el,
@@ -125,9 +125,9 @@ fn render_compact_entry_row(
             )
         })
         .map(|el| entry_click_handlers(el, vis_idx, cx))
-        .child(render_compact_entry_name(ws, &entry, sys_icon, p, cx))
+        .child(render_compact_entry_name(ws, entry, sys_icon, p, cx))
         .when(!style.narrow, |el| {
-            el.child(compact_size_label(ws, &entry, p))
+            el.child(compact_size_label(ws, entry, p))
         });
 
     Some(compact_row_gutter(row, style).into_any_element())

@@ -227,7 +227,7 @@ fn render_header_cell(
 }
 
 fn render_details_rows(
-    ws: &mut Workspace,
+    ws: &Workspace,
     range: Range<usize>,
     drag_selection: &drag::DragSelection,
     p: Palette,
@@ -249,16 +249,17 @@ fn render_details_rows(
                     Some(render_group_header(ws, label, count, style.height, p))
                 }
                 DetailsDisplayRow::Entry(vis_idx) => {
+                    let entry = model.visible_entry(vis_idx)?;
                     let item = DetailsEntryRow {
                         vis_idx,
-                        entry: model.visible_entry(vis_idx)?.clone(),
+                        entry,
                         selected: model.selection.contains(vis_idx),
                         is_cursor: model.selection.cursor == Some(vis_idx),
                     };
-                    let sys_icon = ws.get_or_request_entry_icon(&item.entry, 32);
+                    let sys_icon = ws.get_or_request_entry_icon(item.entry, 32);
                     Some(render_details_entry_row(
                         drag_selection,
-                        item,
+                        &item,
                         sys_icon,
                         style,
                         cx,
@@ -376,9 +377,9 @@ fn sort_direction_icon(descending: bool) -> LucideIcon {
     }
 }
 
-struct DetailsEntryRow {
+struct DetailsEntryRow<'a> {
     vis_idx: usize,
-    entry: file_manager_core::FileEntry,
+    entry: &'a file_manager_core::FileEntry,
     selected: bool,
     is_cursor: bool,
 }
@@ -394,7 +395,7 @@ struct DetailsRowStyle {
 
 fn render_details_entry_row(
     drag_selection: &drag::DragSelection,
-    item: DetailsEntryRow,
+    item: &DetailsEntryRow<'_>,
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     style: DetailsRowStyle,
     cx: &mut Context<Workspace>,
@@ -404,17 +405,17 @@ fn render_details_entry_row(
     let local_path = item.entry.location.as_local_path();
     let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
     let name_cell = render_name_cell(
-        &item.entry,
+        item.entry,
         sys_icon,
         layout.name_w,
         style.icon_px,
         is_cut,
         p,
     );
-    let row = details_row_box(drag_selection, &item, p, layout.total_cols_w, cx)
+    let row = details_row_box(drag_selection, item, p, layout.total_cols_w, cx)
         .map(|el| entry_click_handlers(el, item.vis_idx, cx))
         .child(name_cell)
-        .children(data_cells(&item.entry, style));
+        .children(data_cells(item.entry, style));
 
     h_flex()
         .w_full()
@@ -429,7 +430,7 @@ fn render_details_entry_row(
 /// entry as a drag source and, for a folder, as a drop target.
 fn details_row_box(
     drag_selection: &drag::DragSelection,
-    item: &DetailsEntryRow,
+    item: &DetailsEntryRow<'_>,
     p: Palette,
     cols_w: f32,
     cx: &Context<Workspace>,
@@ -455,7 +456,7 @@ fn details_row_box(
         .border_b_1()
         .border_color(cursor_line)
         .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-        .map(|el| entry_drag_source(el, drag_selection, &item.entry, selected, p))
+        .map(|el| entry_drag_source(el, drag_selection, item.entry, selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
                 el,
@@ -468,7 +469,7 @@ fn details_row_box(
 
 /// The background (selection tint, else odd/even zebra) and the underline (accent under the
 /// keyboard cursor, else none).
-fn details_row_colors(item: &DetailsEntryRow, p: Palette) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+fn details_row_colors(item: &DetailsEntryRow<'_>, p: Palette) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
     let row_bg = if item.selected {
         soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
     } else if item.vis_idx % 2 == 1 {
