@@ -234,7 +234,7 @@ pub struct PendingUnmount {
 #[derive(Debug, Clone)]
 pub enum AppCommand {
     /// A window wrote these settings to `config.toml`; the other windows take them.
-    SettingsSaved(Box<AppSettings>),
+    SettingsSaved(Arc<AppSettings>),
     /// Triggers a full reload of `config.toml` + `theme_file` across all open windows.
     ReloadConfigFromDisk,
     /// Ctrl+Q in some window: quit at once, or ask in the newest window when transfers run.
@@ -482,6 +482,8 @@ pub struct Workspace {
     /// (Shift+↑ / ↓ by a line, Shift+PageUp / PageDown by a screen).
     pub quicklook_scroll: ScrollHandle,
     pub settings: AppSettings,
+    /// Last successful load or save, before live edits such as column drags.
+    saved_settings: Arc<AppSettings>,
     pub effective_colors: ColorOverrides,
     pub theme_mode_override: Option<bool>,
     pub active_theme_name: Option<String>,

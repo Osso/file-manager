@@ -51,14 +51,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.settings.rewrite_pinned_after_moves(pairs) {
-            for path in self.settings.unpin_non_utf8_folders() {
+            let unpinned = self.settings.unpin_non_utf8_folders();
+            if !self.save_settings(cx) {
+                return;
+            }
+            for path in unpinned {
                 let message = format!(
                     "Unpinned {}: its new name is not valid UTF-8, which config.toml cannot store",
                     path.display()
                 );
                 self.show_toast(message, ToastKind::Error, cx);
             }
-            self.save_settings(cx);
             cx.notify();
         }
     }
@@ -117,9 +120,11 @@ impl Workspace {
     }
 
     pub fn set_theme(&mut self, preset: ThemePreset, cx: &mut Context<Self>) {
-        self.system_is_dark = system_prefers_dark_mode();
         self.settings.theme = preset;
-        self.save_settings(cx);
+        if !self.save_settings(cx) {
+            return;
+        }
+        self.system_is_dark = system_prefers_dark_mode();
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         if self.quicklook_open {
@@ -131,9 +136,10 @@ impl Workspace {
 
     pub fn set_accent(&mut self, preset: AccentPreset, cx: &mut Context<Self>) {
         self.settings.accent = preset;
-        self.save_settings(cx);
-        apply_theme(self.palette(), &self.settings, cx);
-        cx.notify();
+        if self.save_settings(cx) {
+            apply_theme(self.palette(), &self.settings, cx);
+            cx.notify();
+        }
     }
 
     pub fn set_interface_size(
@@ -146,7 +152,9 @@ impl Workspace {
             return;
         }
         self.settings.interface_size = size;
-        self.save_settings(cx);
+        if !self.save_settings(cx) {
+            return;
+        }
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         window.set_rem_size(px(effective_rem_size(&self.settings)));
@@ -166,11 +174,13 @@ impl Workspace {
     pub fn clear_custom_color_overrides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.theme_file = None;
         self.settings.colors = ColorOverrides::default();
+        if !self.save_settings(cx) {
+            return;
+        }
         self.effective_colors = ColorOverrides::default();
         self.theme_mode_override = None;
         self.active_theme_name = None;
         self.config_error = None;
-        self.save_settings(cx);
         let p = self.palette();
         apply_theme(p, &self.settings, cx);
         self.request_config_reload(window, cx);
@@ -253,7 +263,7 @@ impl Workspace {
         self.active_theme_name = loaded.theme_name;
         self.config_notice = loaded.notice;
         self.config_error = loaded.error;
-        self.adopt_settings(loaded.settings, window, cx);
+        self.adopt_settings(Arc::new(loaded.settings), window, cx);
         if let Some(err) = self.config_warning() {
             self.show_toast(err, ToastKind::Error, cx);
         } else {
@@ -281,7 +291,7 @@ impl Workspace {
     /// them.
     pub fn adopt_settings(
         &mut self,
-        settings: AppSettings,
+        settings: Arc<AppSettings>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -295,7 +305,8 @@ impl Workspace {
         let sizes_changed = settings.calculate_folder_sizes != self.settings.calculate_folder_sizes;
         let hidden_changed = settings.show_hidden_files != self.settings.show_hidden_files;
         self.system_is_dark = system_prefers_dark_mode();
-        self.settings = settings;
+        self.settings.clone_from(&settings);
+        self.saved_settings = settings;
         // The analyzer's lists, like its treemap, follow the setting.
         if hidden_changed {
             self.rebuild_disk_views();
@@ -346,8 +357,7 @@ impl Workspace {
     }
 
     pub fn hide_quick_access(&mut self, kind: KnownFolderKind, cx: &mut Context<Self>) {
-        if self.settings.hide_quick_access(kind) {
-            self.save_settings(cx);
+        if self.settings.hide_quick_access(kind) && self.save_settings(cx) {
             self.show_toast(
                 "Removed from Quick Access (restore anytime in Settings)",
                 ToastKind::Info,

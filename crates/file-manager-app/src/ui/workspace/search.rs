@@ -275,9 +275,10 @@ impl Workspace {
 
     pub fn toggle_calculate_folder_sizes(&mut self, cx: &mut Context<Self>) {
         self.settings.calculate_folder_sizes = !self.settings.calculate_folder_sizes;
-        self.save_settings(cx);
-        self.apply_calculate_folder_sizes(cx);
-        cx.notify();
+        if self.save_settings(cx) {
+            self.apply_calculate_folder_sizes(cx);
+            cx.notify();
+        }
     }
 
     /// Starts folder sizes in the shown pane (other tabs when shown), or stops the running ones.

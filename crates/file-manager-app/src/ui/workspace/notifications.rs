@@ -57,35 +57,38 @@ impl Workspace {
         true
     }
 
-    /// Writes `config.toml` and gives the settings to the other windows; a failure is shown as
-    /// an error toast instead of being dropped. Returns whether the file was written.
+    /// Publish only a successful save. A failed edit must not leak into a later save.
     pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
-        // The file wins: its edit loads now, and this change is not written over it.
-        if AppSettings::config_changed_outside() {
-            self.show_toast(
-                "config.toml was changed outside File Manager: it is loaded again, and this \
-                 change is not saved. Make the change again.",
-                ToastKind::Error,
-                cx,
-            );
+        let audio_changed = self.settings.quicklook_video_muted
+            != self.saved_settings.quicklook_video_muted
+            || self.settings.quicklook_video_volume != self.saved_settings.quicklook_video_volume;
+        let result = if AppSettings::config_changed_outside() {
+            // Roll back now: an invalid external edit cannot be adopted on reload.
+            self.settings.clone_from(&self.saved_settings);
             if let Some(bus) = cx.try_global::<AppCommandBus>() {
                 let _ = bus.tx.unbounded_send(AppCommand::ReloadConfigFromDisk);
             }
+            Err(
+                "config.toml was changed outside File Manager: it is loaded again, and this \
+                 change is not saved. Make the change again."
+                    .to_owned(),
+            )
+        } else {
+            persist_preferences(&mut self.settings, &mut self.saved_settings)
+        };
+        if let Err(err) = result {
+            if audio_changed {
+                self.restore_video_audio();
+            }
+            self.show_toast(err, ToastKind::Error, cx);
             return false;
         }
-        match self.settings.save() {
-            Ok(()) => {
-                if let Some(bus) = cx.try_global::<AppCommandBus>() {
-                    let settings = Box::new(self.settings.clone());
-                    let _ = bus.tx.unbounded_send(AppCommand::SettingsSaved(settings));
-                }
-                true
-            }
-            Err(err) => {
-                self.show_toast(err, ToastKind::Error, cx);
-                false
-            }
+        if let Some(bus) = cx.try_global::<AppCommandBus>() {
+            let _ = bus
+                .tx
+                .unbounded_send(AppCommand::SettingsSaved(self.saved_settings.clone()));
         }
+        true
     }
 
     pub fn is_modal_blocking(&self) -> bool {
@@ -117,6 +120,21 @@ impl Workspace {
             || !self.conflict_queue.is_empty()
     }
 }
+
+fn persist_preferences(
+    current: &mut AppSettings,
+    saved: &mut Arc<AppSettings>,
+) -> Result<(), String> {
+    if let Err(err) = current.save() {
+        current.clone_from(saved);
+        return Err(err);
+    }
+    *saved = Arc::new(current.clone());
+    Ok(())
+}
+
+#[cfg(test)]
+mod save_tests;
 
 /// Errors kept on screen at once; an older one goes when another comes.
 const MAX_ERROR_TOASTS: usize = 5;

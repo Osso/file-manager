@@ -71,7 +71,7 @@ impl AppEventContext {
                         cx.notify();
                     }
                     if ws.settings != *settings {
-                        ws.adopt_settings((*settings).clone(), window, cx);
+                        ws.adopt_settings(settings.clone(), window, cx);
                     }
                 });
             }

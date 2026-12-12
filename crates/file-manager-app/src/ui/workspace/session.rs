@@ -109,10 +109,12 @@ impl Workspace {
 
     pub fn toggle_restore_tabs_on_startup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.restore_tabs_on_startup = !self.settings.restore_tabs_on_startup;
-        let saved = self.save_settings(cx);
+        if !self.save_settings(cx) {
+            return;
+        }
         if self.settings.restore_tabs_on_startup {
             self.save_session(Some(window), cx);
-        } else if saved {
+        } else {
             // Only once the setting is on disk: else the next start restores the old tabs
             // from a config that still says to. The windows' entries go too, so a window
             // closed meanwhile does not write them back.

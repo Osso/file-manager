@@ -57,6 +57,7 @@ impl Workspace {
             modal_focus: cx.focus_handle(),
             settings_scroll: ScrollHandle::new(),
             quicklook_scroll: ScrollHandle::new(),
+            saved_settings: Arc::new(settings.clone()),
             settings,
             effective_colors,
             theme_mode_override,

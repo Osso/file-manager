@@ -201,7 +201,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
 - [x] QuickLook and Grid use the link target's modification time and size on reload. Use F5 for changes outside the watched folder. The list still shows the link's own date and size (preview hunt #4).
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
-- [ ] A failed settings save is not rolled back: 28 of the 30 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert
+- [x] Revert preference edits when saving fails. Keep completed file operations and report the error (user decision 2026-12-12, config hunt #2).
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
 - [x] Search: the combined count for read errors and the 64-level limit says “folders not fully searched” (search hunt #5).
