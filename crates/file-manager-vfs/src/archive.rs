@@ -5,8 +5,10 @@
 //! - Deflate `.zip` compression from selected files and folders
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read, Write};
+#[cfg(test)]
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
@@ -39,7 +41,7 @@ pub enum ArchiveFormat {
 
 #[derive(Debug, Clone)]
 struct ArchiveRawEntry {
-    inner_path: String,
+    inner_path: PathBuf,
     kind: EntryKind,
     size: u64,
     modified_secs: i64,
@@ -200,65 +202,55 @@ pub fn is_supported_archive(path: &Path) -> bool {
 }
 
 /// Lists immediate virtual children of `inner_path` inside `archive_path`.
-pub fn list_archive_dir(archive_path: &Path, inner_path: &str) -> Result<Vec<FileEntry>, String> {
+pub fn list_archive_dir(
+    archive_path: &Path,
+    inner_path: impl AsRef<Path>,
+) -> Result<Vec<FileEntry>, String> {
     let all = load_or_cache_archive_entries(archive_path)?;
     let prefix = normalize_archive_inner(inner_path);
     if !has_folder(&all, &prefix) {
         // Not an empty listing: a restored tab or typed path names a folder the archive lacks.
-        return Err(format!("There is no folder \"{prefix}\" in this archive."));
+        return Err(format!(
+            "There is no folder \"{}\" in this archive.",
+            prefix.display()
+        ));
     }
 
-    let mut folders: BTreeMap<String, i64> = BTreeMap::new();
-    let mut files: Vec<(String, ArchiveRawEntry)> = Vec::new();
-
+    let mut folders: BTreeMap<&OsStr, i64> = BTreeMap::new();
+    let mut files = Vec::new();
     for entry in &all {
-        let Some(rel) = child_relative_path(&entry.inner_path, &prefix) else {
+        let Ok(relative) = entry.inner_path.strip_prefix(&prefix) else {
             continue;
         };
-        // An entry below a subfolder only marks that subfolder; folders take the newest mtime.
-        let folder = match rel.split_once('/') {
-            Some((dir_name, _)) => Some(dir_name),
-            None if entry.kind == EntryKind::Dir => Some(rel),
-            None => None,
-        };
-        match folder {
-            Some(name) if !name.is_empty() => {
-                let slot = folders.entry(name.to_string()).or_insert(0);
-                *slot = (*slot).max(entry.modified_secs);
-            }
-            Some(_) => {}
-            None => files.push((rel.to_string(), entry.clone())),
+        let mut parts = relative.iter();
+        let Some(name) = parts.next() else { continue };
+        // Entries below a folder contribute only to the folder's newest modification time.
+        if parts.next().is_some() || entry.kind == EntryKind::Dir {
+            let slot = folders.entry(name).or_default();
+            *slot = (*slot).max(entry.modified_secs);
+        } else {
+            files.push(archive_file_entry(archive_path, name, entry));
         }
     }
-
     let folder_rows = folders
         .into_iter()
         .map(|(name, mtime)| archive_folder_entry(archive_path, &prefix, name, mtime));
-    let file_rows = files
-        .into_iter()
-        .map(|(name, raw)| archive_file_entry(archive_path, name, &raw));
-    Ok(folder_rows.chain(file_rows).collect())
+    Ok(folder_rows.chain(files).collect())
 }
 
 /// Whether `prefix` names a folder of the archive: the root, a folder entry, or the parent of
 /// any entry.
-fn has_folder(all: &[ArchiveRawEntry], prefix: &str) -> bool {
-    prefix.is_empty()
+fn has_folder(all: &[ArchiveRawEntry], prefix: &Path) -> bool {
+    prefix.as_os_str().is_empty()
         || all.iter().any(|entry| {
-            (entry.inner_path == prefix && entry.kind == EntryKind::Dir)
-                || entry
-                    .inner_path
-                    .strip_prefix(prefix)
-                    .is_some_and(|rest| rest.starts_with('/'))
+            entry.inner_path.starts_with(prefix)
+                && (entry.inner_path != prefix || entry.kind == EntryKind::Dir)
         })
 }
 
-fn archive_folder_entry(archive_path: &Path, prefix: &str, name: String, mtime: i64) -> FileEntry {
-    let child_inner = if prefix.is_empty() {
-        name.clone()
-    } else {
-        format!("{prefix}/{name}")
-    };
+fn archive_folder_entry(archive_path: &Path, prefix: &Path, name: &OsStr, mtime: i64) -> FileEntry {
+    let child_inner = prefix.join(name);
+    let name = name.to_string_lossy().into_owned();
     let (kind, type_label) = classify_extension("", true, false);
     let flags = EntryFlags::IS_DIR | crate::local::hidden_flag(&name);
     FileEntry {
@@ -275,7 +267,8 @@ fn archive_folder_entry(archive_path: &Path, prefix: &str, name: String, mtime: 
 }
 
 /// A file row, flagged and classified as a local listing does it.
-fn archive_file_entry(archive_path: &Path, name: String, raw: &ArchiveRawEntry) -> FileEntry {
+fn archive_file_entry(archive_path: &Path, name: &OsStr, raw: &ArchiveRawEntry) -> FileEntry {
+    let name = name.to_string_lossy().into_owned();
     let ext = crate::local::extension_of(&name).to_ascii_lowercase();
     let is_symlink = matches!(raw.kind, EntryKind::Symlink(_));
     let (kind, type_label) = classify_extension(&ext, false, is_symlink);
@@ -296,26 +289,15 @@ fn archive_file_entry(archive_path: &Path, name: String, raw: &ArchiveRawEntry) 
     }
 }
 
-/// `inner` relative to the archive folder `prefix` ("" for the root); `None` when `inner` is not
-/// strictly below `prefix`.
-fn child_relative_path<'a>(inner: &'a str, prefix: &str) -> Option<&'a str> {
-    let rel = if prefix.is_empty() {
-        inner
-    } else {
-        inner.strip_prefix(prefix)?.strip_prefix('/')?
-    };
-    (!rel.is_empty()).then_some(rel)
-}
-
 /// Reads up to `max_bytes` from a single file inside an archive for instant Columns/QuickLook previews.
 pub fn read_archive_entry_bytes(
     archive_path: &Path,
-    inner_path: &str,
+    inner_path: impl AsRef<Path>,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let format = archive_file_format(archive_path)?;
     let target = normalize_archive_inner(inner_path);
-    if target.is_empty() {
+    if target.as_os_str().is_empty() {
         return Err("Archive path refers to a directory.".to_string());
     }
 
@@ -339,7 +321,7 @@ pub fn read_archive_entry_bytes(
 /// Reads up to `max_bytes` of the ZIP file entry named `target`.
 fn read_zip_entry_bytes(
     archive_path: &Path,
-    target: &str,
+    target: &Path,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let file = File::open(archive_path).map_err(|e| format!("Failed opening archive: {e}"))?;
@@ -359,7 +341,8 @@ fn read_zip_entry_bytes(
             break;
         }
     }
-    let i = found.ok_or_else(|| format!("Entry \"{target}\" not found in ZIP archive."))?;
+    let i =
+        found.ok_or_else(|| format!("Entry \"{}\" not found in ZIP archive.", target.display()))?;
     let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
     read_bounded(&mut entry, max_bytes)
 }
@@ -367,7 +350,7 @@ fn read_zip_entry_bytes(
 /// Reads up to `max_bytes` of the 7z file entry named `target`.
 fn read_sevenz_entry_bytes(
     archive_path: &Path,
-    target: &str,
+    target: &Path,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let mut reader = open_sevenz(archive_path)?;
@@ -386,7 +369,7 @@ fn read_sevenz_entry_bytes(
             Ok(true)
         })
         .map_err(|e| format_sevenz_error(archive_path, e))?;
-    found.ok_or_else(|| format!("Entry \"{target}\" not found in 7z archive."))
+    found.ok_or_else(|| format!("Entry \"{}\" not found in 7z archive.", target.display()))
 }
 
 pub fn invalidate_archive_cache(archive_path: &Path) {
@@ -395,8 +378,10 @@ pub fn invalidate_archive_cache(archive_path: &Path) {
 
 /// Whether an archive path (as normalized, `/`-separated) has a `..` part: extracted, it
 /// would land outside the destination, so it is neither listed nor written.
-fn escapes_archive_root(inner_path: &str) -> bool {
-    inner_path.split('/').any(|part| part == "..")
+fn escapes_archive_root(inner_path: &Path) -> bool {
+    inner_path
+        .components()
+        .any(|part| part == Component::ParentDir)
 }
 
 /// The entries of `archive_path`, less those with a `..` part ([`escapes_archive_root`]).
@@ -454,7 +439,7 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     for i in 0..zip.len() {
         let entry = zip.by_index_raw(i).map_err(|e| format_zip_error(path, e))?;
         let raw = zip_raw_entry(&entry, path)?;
-        if !raw.inner_path.is_empty() {
+        if !raw.inner_path.as_os_str().is_empty() {
             out.push(raw);
         }
     }
@@ -465,11 +450,11 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
 fn zip_entry_name<R: Read>(
     entry: &zip::read::ZipFile<'_, R>,
     archive_path: &Path,
-) -> Result<String, String> {
+) -> Result<PathBuf, String> {
     let name = entry
         .name()
         .map_err(|e| format_zip_error(archive_path, e))?;
-    Ok(normalize_archive_inner(&name))
+    Ok(normalize_archive_inner(&*name))
 }
 
 /// Whether a stored Unix `mode` is a FIFO, a device or a socket: an entry that is left out, as
@@ -541,7 +526,7 @@ fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> 
     for item in entries {
         let item = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&item)?;
-        if !raw.inner_path.is_empty() {
+        if !raw.inner_path.as_os_str().is_empty() {
             out.push(raw);
         }
     }
@@ -573,7 +558,7 @@ fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, 
         EntryKind::Special
     };
     Ok(ArchiveRawEntry {
-        inner_path: normalize_archive_inner(&raw_path.to_string_lossy()),
+        inner_path: normalize_archive_inner(raw_path),
         kind,
         size: header.size().unwrap_or(0),
         modified_secs: header.mtime().unwrap_or(0) as i64,
@@ -586,7 +571,7 @@ fn index_sevenz(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let mut out = Vec::with_capacity(reader.archive().files.len());
     for entry in reader.archive().files.iter().filter(|e| !e.is_anti_item()) {
         let raw = sevenz_raw_entry(entry);
-        if !raw.inner_path.is_empty() {
+        if !raw.inner_path.as_os_str().is_empty() {
             out.push(raw);
         }
     }
@@ -627,7 +612,7 @@ fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
 
 fn read_tar_entry_bytes<R: Read>(
     reader: R,
-    target: &str,
+    target: &Path,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let mut tar = tar::Archive::new(reader);
@@ -639,14 +624,17 @@ fn read_tar_entry_bytes<R: Read>(
         let raw_path = entry
             .path()
             .map_err(|e| format!("Invalid TAR entry path: {e}"))?;
-        if normalize_archive_inner(&raw_path.to_string_lossy()) == target {
+        if normalize_archive_inner(raw_path) == target {
             if entry.header().entry_type().is_dir() {
                 return Err("Selected archive entry is a directory.".to_string());
             }
             return read_bounded(&mut entry, max_bytes);
         }
     }
-    Err(format!("Entry \"{target}\" not found in TAR archive."))
+    Err(format!(
+        "Entry \"{}\" not found in TAR archive.",
+        target.display()
+    ))
 }
 
 /// Opens a 7z archive with the cached password for it, if any.

@@ -37,7 +37,7 @@ pub type ResolveClash<'r> = dyn FnMut(&ExtractClash<'_>) -> Result<Option<PathBu
 /// is [`EXTRACT_CANCELLED`]; entries already finished stay.
 pub fn extract_archive_entries(
     archive_path: &Path,
-    inner_paths: &[String],
+    inner_paths: &[PathBuf],
     dest_dir: &Path,
     resolve: &mut ResolveClash<'_>,
     cancel: &Arc<AtomicBool>,
@@ -46,10 +46,10 @@ pub fn extract_archive_entries(
     std::fs::create_dir_all(dest_dir)
         .map_err(|e| format!("Failed creating destination folder: {e}"))?;
 
-    let filters: Vec<String> = inner_paths
+    let filters: Vec<PathBuf> = inner_paths
         .iter()
-        .map(|s| normalize_archive_inner(s))
-        .filter(|s| !s.is_empty())
+        .map(normalize_archive_inner)
+        .filter(|s| !s.as_os_str().is_empty())
         .collect();
     let mut extraction = Extraction {
         dest_dir,
@@ -61,7 +61,7 @@ pub fn extract_archive_entries(
     };
 
     // What was written before an error stays: the error says so.
-    match extract_entries(format, archive_path, &filters, &mut extraction) {
+    match extract_entries(format, archive_path, &mut extraction) {
         Ok(()) => Ok(extraction.summary),
         Err(err) if extraction.summary.written > 0 => Err(format!(
             "{err} (Kept the {} extracted before this in \"{}\".)",
@@ -76,29 +76,27 @@ pub fn extract_archive_entries(
 fn extract_entries(
     format: ArchiveFormat,
     archive_path: &Path,
-    filters: &[String],
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
     match format {
-        ArchiveFormat::Zip => extract_zip_entries(archive_path, filters, extraction),
+        ArchiveFormat::Zip => extract_zip_entries(archive_path, extraction),
         ArchiveFormat::Tar => {
             let file =
                 File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
-            extract_tar_stream(file, filters, extraction)
+            extract_tar_stream(file, extraction)
         }
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
-            extract_tar_stream(MultiGzDecoder::new(file), filters, extraction)
+            extract_tar_stream(MultiGzDecoder::new(file), extraction)
         }
-        ArchiveFormat::SevenZ => extract_sevenz_entries(archive_path, filters, extraction),
+        ArchiveFormat::SevenZ => extract_sevenz_entries(archive_path, extraction),
     }
 }
 
 /// [`extract_entries`] for a ZIP archive.
 fn extract_zip_entries(
     archive_path: &Path,
-    filters: &[String],
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
     let file = File::open(archive_path).map_err(|e| format!("Failed opening ZIP archive: {e}"))?;
@@ -112,12 +110,12 @@ fn extract_zip_entries(
             .map_err(|e| format_zip_error(archive_path, e))?;
         let norm = zip_entry_name(&raw, archive_path)?;
         drop(raw);
-        let Some(rel_out) = match_extract_relative(&norm, filters) else {
+        let Some(rel_out) = match_extract_relative(&norm, extraction.filters) else {
             continue;
         };
         let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
         let raw = zip_raw_entry(&entry, archive_path)?;
-        extraction.write(&raw, Path::new(&rel_out), &mut entry)?;
+        extraction.write(&raw, rel_out, &mut entry)?;
     }
     Ok(())
 }
@@ -125,7 +123,6 @@ fn extract_zip_entries(
 /// [`extract_entries`] for a 7z archive.
 fn extract_sevenz_entries(
     archive_path: &Path,
-    filters: &[String],
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
     let mut reader = open_sevenz(archive_path)?;
@@ -139,9 +136,9 @@ fn extract_sevenz_entries(
                 return Ok(true);
             }
             let raw = sevenz_raw_entry(entry);
-            if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
+            if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
                 extraction
-                    .write(&raw, Path::new(&rel_out), r)
+                    .write(&raw, rel_out, r)
                     .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
             }
             Ok(true)
@@ -157,7 +154,6 @@ fn extract_sevenz_entries(
 
 fn extract_tar_stream<R: Read>(
     reader: R,
-    filters: &[String],
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
     let mut tar = tar::Archive::new(reader);
@@ -168,10 +164,8 @@ fn extract_tar_stream<R: Read>(
         check_cancelled(extraction.cancel)?;
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
-        if let Some(rel_out) = match_extract_relative(&raw.inner_path, filters) {
-            // The listing shows names as UTF-8; the file gets the name's real bytes.
-            let rel_out = real_name_path(&entry.path_bytes(), &rel_out);
-            extraction.write(&raw, &rel_out, &mut entry)?;
+        if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
+            extraction.write(&raw, rel_out, &mut entry)?;
         }
     }
     Ok(())
@@ -182,7 +176,7 @@ struct Extraction<'a, 'r> {
     dest_dir: &'a Path,
     cancel: &'a Arc<AtomicBool>,
     /// The extracted archive paths (empty: everything), to place hard-link targets.
-    filters: &'a [String],
+    filters: &'a [PathBuf],
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
     /// Where this extraction wrote each file and link, by the path the entry asked for (they
@@ -190,7 +184,7 @@ struct Extraction<'a, 'r> {
     /// with an appended newer copy) replaces its own earlier copy without asking, and a hard
     /// link links to it; another entry that asks for the same path (`a/x.txt` and `b/x.txt`
     /// extracted as a selection) is a clash.
-    written_here: HashMap<(PathBuf, String), PathBuf>,
+    written_here: HashMap<(PathBuf, PathBuf), PathBuf>,
 }
 
 /// What an extraction wrote and what it left out.
@@ -226,7 +220,9 @@ impl Extraction<'_, '_> {
     ) -> Result<(), String> {
         check_cancelled(self.cancel)?;
         if escapes_archive_root(&entry.inner_path) {
-            self.summary.outside_left_out.push(entry.inner_path.clone());
+            self.summary
+                .outside_left_out
+                .push(rel_text(&entry.inner_path));
             return Ok(());
         }
         let target = safe_join(self.dest_dir, rel_out)?;
@@ -374,22 +370,23 @@ impl Extraction<'_, '_> {
     /// this extraction did not write (left out of the selection, skipped on a clash, or later
     /// in the archive) is an error: linking to whatever is at its path would be another file.
     fn hard_link_original(&self, original: &Path, rel_out: &Path) -> Result<PathBuf, String> {
-        let name = normalize_archive_inner(&original.to_string_lossy());
+        let name = normalize_archive_inner(original);
         let original_rel = match_extract_relative(&name, self.filters).ok_or_else(|| {
             format!(
-                "\"{}\" links to \"{name}\", which is not extracted.",
-                rel_out.display()
+                "\"{}\" links to \"{}\", which is not extracted.",
+                rel_out.display(),
+                name.display()
             )
         })?;
-        let original_rel = real_name_path(original.as_os_str().as_bytes(), &original_rel);
-        let original_path = safe_join(self.dest_dir, &original_rel)?;
+        let original_path = safe_join(self.dest_dir, original_rel)?;
         self.written_here
             .get(&(original_path, name.clone()))
             .cloned()
             .ok_or_else(|| {
                 format!(
-                    "\"{}\" links to \"{name}\", which was not extracted.",
-                    rel_out.display()
+                    "\"{}\" links to \"{}\", which was not extracted.",
+                    rel_out.display(),
+                    name.display()
                 )
             })
     }
@@ -521,26 +518,16 @@ fn partial_sibling(target: &Path) -> PathBuf {
 
 /// Determines whether `norm_entry` matches `filters` (empty = extract everything) and returns
 /// the clean relative output path under `dest_dir`.
-fn match_extract_relative(norm_entry: &str, filters: &[String]) -> Option<String> {
-    if norm_entry.is_empty() {
+fn match_extract_relative<'a>(entry: &'a Path, filters: &[PathBuf]) -> Option<&'a Path> {
+    if entry.as_os_str().is_empty() {
         return None;
     }
     if filters.is_empty() {
-        return Some(norm_entry.to_string());
+        return Some(entry);
     }
-    for f in filters {
-        if norm_entry == f {
-            let leaf = norm_entry.rsplit('/').next().unwrap_or(norm_entry);
-            return Some(leaf.to_string());
-        }
-        if let Some(rest) = norm_entry.strip_prefix(f)
-            && let Some(sub) = rest.strip_prefix('/')
-        {
-            let folder_name = f.rsplit('/').next().unwrap_or(f);
-            return Some(format!("{folder_name}/{sub}"));
-        }
-    }
-    None
+    // Keep the selected folder itself and any children below it, not its ancestors.
+    let selected = filters.iter().find(|path| entry.starts_with(path))?;
+    entry.strip_prefix(selected.parent()?).ok()
 }
 
 /// Joins `rel` onto `dest_dir`, rejecting any `..` or root traversal (Zip-Slip guard).
@@ -559,21 +546,6 @@ fn safe_join(dest_dir: &Path, rel: &Path) -> Result<PathBuf, String> {
         }
     }
     Ok(out)
-}
-
-/// `rel_out` (an output path made from the UTF-8 form of an archive name) with the real bytes
-/// of `raw_name`: its last components, as many as `rel_out` has. The two split alike, as the
-/// separators are ASCII and a name's UTF-8 form only replaces bytes that are not.
-fn real_name_path(raw_name: &[u8], rel_out: &str) -> PathBuf {
-    let parts: Vec<&[u8]> = raw_name
-        .split(|&b| b == b'/' || b == b'\\')
-        .filter(|part| !part.is_empty() && *part != b".")
-        .collect();
-    let keep = rel_out.split('/').count().min(parts.len());
-    parts[parts.len() - keep..]
-        .iter()
-        .map(|part| std::ffi::OsStr::from_bytes(part))
-        .collect()
 }
 
 /// `rel_out` for a message or a summary list.
