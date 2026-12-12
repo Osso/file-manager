@@ -241,7 +241,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Revert preference edits when saving fails. Keep completed file operations and report the error (user decision 2026-12-12, config hunt #2).
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
-- [ ] Verify that search stops at the same collection limit in the starting folder and in a single subfolder. At exactly twice the display limit the count stays exact.
+- [x] Search stops at the same collection limit in the starting folder and a single subfolder. With 1,200 files, Ctrl+K showed 400 of 801+ matches, then exactly 100 for a narrower query. At twice the display limit the count stays exact.
 - [x] Search: the combined count for read errors and the 64-level limit says “folders not fully searched” (search hunt #5).
 - [x] Address suggestions skip visited and pinned folders that cannot be entered as UTF-8, as Tab completion does (search hunt #6). Never insert replacement characters for invalid bytes.
 - [x] Tab and inline suggestions skip CR/LF names. In a private session, Tab left `bad` unchanged for `bad\nonly`. Right opened `document` instead of completing `doc\r\nfile`, and End preserved `keep me`.
