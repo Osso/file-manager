@@ -199,7 +199,8 @@ mod tests {
     }
 
     #[test]
-    fn counts_files_beyond_the_absolute_path_limit() {
+    fn lists_finds_and_counts_files_beyond_the_absolute_path_limit() {
+        use file_manager_core::SearchScope;
         use std::os::fd::AsRawFd;
         let root = std::env::temp_dir().join(format!("fm-long-size-{}", std::process::id()));
         let mut parent = root.clone();
@@ -210,7 +211,11 @@ mod tests {
         let name = "f".repeat(250);
         let dir = std::fs::File::open(&parent).unwrap();
         std::fs::write(format!("/proc/self/fd/{}/{name}", dir.as_raw_fd()), b"data").unwrap();
-        let size = compute_folder_size_blocking(&root, &AtomicBool::new(false));
+        let cancel = AtomicBool::new(false);
+        let size = compute_folder_size_blocking(&root, &cancel);
+        let listing = crate::local::list_local_dir(&parent).unwrap();
+        let scope = SearchScope::Folder(root.clone());
+        let found = crate::search::execute_search("fff", &scope, 10, &cancel).unwrap();
         std::fs::remove_dir_all(root).unwrap();
         assert_eq!(
             size,
@@ -219,6 +224,16 @@ mod tests {
                 partial: false
             })
         );
+        assert_eq!(
+            (listing.len(), found.entries.len(), found.unreadable_note()),
+            (1, 1, None)
+        );
+        assert_eq!(
+            listing[0].location.as_local_path(),
+            Some(parent.join(name).as_path())
+        );
+        assert_eq!(listing[0].size, Some(4));
+        assert_eq!(found.entries, listing);
     }
 
     #[test]
