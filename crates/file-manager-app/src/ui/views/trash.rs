@@ -280,18 +280,20 @@ fn render_trash_row_buttons(
         .gap_1()
         .child(
             Button::new(("trash-restore", i))
-                .with_size(Size::XSmall)
+                .with_size(Size::Small)
                 .secondary()
-                .label("Restore")
+                .icon(LucideIcon::Undo2)
+                .tooltip("Restore")
                 .on_click(cx.listener(move |this, _, _, _| {
                     this.restore_trash_entries(vec![restore.clone()]);
                 })),
         )
         .child(
             Button::new(("trash-purge", i))
-                .with_size(Size::XSmall)
+                .with_size(Size::Small)
                 .danger()
-                .label("Delete")
+                .icon(LucideIcon::Trash)
+                .tooltip("Delete permanently")
                 .on_click(cx.listener(move |this, _, _, _| {
                     this.purge_trash_entries(vec![purge.clone()]);
                 })),
