@@ -2,6 +2,7 @@
 
 use super::*;
 use file_manager_core::count_noun;
+use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,6 +51,7 @@ pub fn extract_archive_entries(
         cancel,
         resolve,
         summary: ExtractSummary::default(),
+        reported_clashes: HashSet::new(),
         written_here: HashMap::new(),
     };
 
@@ -208,6 +210,8 @@ struct Extraction<'a, 'r> {
     filters: &'a [ArchivePath],
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
+    /// The summary preserves entry order, but descendants report a blocking file only once.
+    reported_clashes: HashSet<String>,
     /// Stored member name → actual output, including Keep Both. A repeated TAR member
     /// updates its own copy. Distinct names like `a/b` and `a\b` can request the same
     /// output, but must never share a conflict decision.
@@ -294,7 +298,7 @@ impl Extraction<'_, '_> {
         let content = match &entry.kind {
             EntryKind::Dir => {
                 if existing_is_dir == Some(false) {
-                    self.summary.type_clashes.push(rel_text(rel_out));
+                    self.note_type_clash(rel_text(rel_out));
                     return Ok(None);
                 }
                 return std::fs::create_dir_all(target)
@@ -313,22 +317,24 @@ impl Extraction<'_, '_> {
             }
         };
         if existing_is_dir == Some(true) {
-            self.summary.type_clashes.push(rel_text(rel_out));
+            self.note_type_clash(rel_text(rel_out));
             return Ok(None);
         }
         Ok(Some(content))
     }
 
-    /// The entry belongs in a folder that is a file here (`file`): left out, like that folder,
-    /// and the file named once.
+    fn note_type_clash(&mut self, name: String) {
+        self.reported_clashes.insert(name.clone());
+        self.summary.type_clashes.push(name);
+    }
+
     fn note_folder_file_clash(&mut self, file: &Path) {
         let rel = file
             .strip_prefix(self.dest_dir)
             .unwrap_or(file)
-            .to_string_lossy()
-            .into_owned();
-        if !self.summary.type_clashes.contains(&rel) {
-            self.summary.type_clashes.push(rel);
+            .to_string_lossy();
+        if !self.reported_clashes.contains(rel.as_ref()) {
+            self.note_type_clash(rel.into_owned());
         }
     }
 

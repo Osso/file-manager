@@ -8,6 +8,26 @@ fn add_tar_member(builder: &mut tar::Builder<Vec<u8>>, name: &str, data: &[u8]) 
     builder.append_data(&mut header, name, data).unwrap();
 }
 
+#[test]
+fn blocked_children_share_one_report_but_direct_clashes_keep_their_order() {
+    let root = std::env::temp_dir().join(format!("fm_tar_conflicts_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    for name in ["z", "z/first", "a/child", "a", r"z\second", "a", "last"] {
+        add_tar_member(&mut builder, name, b"data");
+    }
+    let path = root.join("conflicts.tar");
+    std::fs::write(&path, builder.into_inner().unwrap()).unwrap();
+    let out = root.join("out");
+    let summary = extract_archive_entries(&path, &[], &out, &mut no_clash, &no_cancel()).unwrap();
+    assert_eq!(summary.type_clashes, ["z", "a", "a"]);
+    assert_eq!(summary.written, 3);
+    for name in ["z", "a/child", "last"] {
+        assert_eq!(std::fs::read(out.join(name)).unwrap(), b"data");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn add_tar_hard_link(builder: &mut tar::Builder<Vec<u8>>, name: &str, to: &str) {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Link);
