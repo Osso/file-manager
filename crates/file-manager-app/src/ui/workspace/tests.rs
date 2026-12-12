@@ -630,7 +630,7 @@ fn a_typed_file_path_opens_its_folder_with_the_file_selected() {
 
     assert_eq!(
         file,
-        Ok(Some((Location::local(&dir), Some("notes.txt".to_string()))))
+        Ok(Some((Location::local(&dir), Some("notes.txt".into()))))
     );
     assert_eq!(folder, Ok(Some((Location::local(dir.join("sub")), None))));
 }
@@ -726,8 +726,10 @@ fn a_finished_paste_selects_what_it_made_in_the_folder() {
         replaced: Vec::new(),
         trashed_copies: Vec::new(),
     };
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::OsStr::from_bytes(b"c\xff");
     let moved = UndoAction::Move {
-        pairs: vec![(PathBuf::from("/src/c"), dir.join("c"))],
+        pairs: vec![(PathBuf::from("/src/c"), dir.join(name))],
         replaced: Vec::new(),
     };
     let info = std::env::temp_dir().join(format!("fm-action-{}.trashinfo", std::process::id()));
@@ -743,6 +745,6 @@ fn a_finished_paste_selects_what_it_made_in_the_folder() {
     std::fs::remove_dir_all(&dir).unwrap();
 
     assert_eq!(names_made_in(&copy, &dir), ["a.txt", "b (copy).txt"]);
-    assert_eq!(names_made_in(&moved, &dir), ["c"]);
+    assert_eq!(names_made_in(&moved, &dir), [name]);
     assert!(names_made_in(&trashed, &dir).is_empty());
 }

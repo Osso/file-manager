@@ -5,7 +5,7 @@ Columns view is the default local view. It shows a directory and its context in 
 ## What it must do
 
 - [ ] Show the parent directory at 20% width, the current directory at 30%, and the preview in the remaining space. The current directory handles keyboard selection.
-- [x] One click on a file in the parent column shows the parent in the middle column, selects the file and previews it. One click on a sibling folder enters it directly. The right column stays a preview.
+- [x] One click on a file in the parent column shows the parent in the middle column, selects only that file and previews it, even if two names display the same text. One click on a sibling folder enters it directly. The right column stays a preview.
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.
 - [x] If a folder preview starts without read permission and the target's parent can be watched, reload it when access returns. This includes links to folders outside the current directory. Keep the same selection and show later changes inside the folder.
 - [ ] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.

@@ -480,16 +480,17 @@ pub fn is_valid_trash_drop_target(sources: &[PathBuf]) -> bool {
 }
 
 /// The names selected in `pane`.
-fn selected_names(pane: &PaneModel) -> BTreeSet<String> {
+fn selected_names(pane: &PaneModel) -> BTreeSet<OsString> {
     pane.selected_entries()
         .into_iter()
-        .map(|entry| entry.name.clone())
+        .filter_map(|entry| entry.location.name_in_parent())
+        .map(ToOwned::to_owned)
         .collect()
 }
 
 /// The names of the items `undo` made directly in `dir`: what a finished paste or drop
 /// selects there.
-pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<String> {
+pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<OsString> {
     let made: Vec<&PathBuf> = match undo {
         UndoAction::Copy { created, .. } => created.iter().map(|item| &item.path).collect(),
         UndoAction::Move { pairs, .. } => pairs.iter().map(|(_, to)| to).collect(),
@@ -498,7 +499,7 @@ pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<String> {
     made.into_iter()
         .filter(|path| path.parent() == Some(dir))
         .filter_map(|path| path.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
+        .map(ToOwned::to_owned)
         .collect()
 }
 
@@ -593,7 +594,7 @@ impl Workspace {
     fn record_transfer_undo(
         &mut self,
         undo: UndoAction,
-        selection_at_start: Option<(Uuid, BTreeSet<String>)>,
+        selection_at_start: Option<(Uuid, BTreeSet<OsString>)>,
         target_dir: &Path,
         cx: &mut Context<Self>,
     ) {
@@ -612,7 +613,7 @@ impl Workspace {
     fn store_final_snapshot(
         &mut self,
         snapshot: TransferSnapshot,
-    ) -> (Vec<PathBuf>, Option<(Uuid, BTreeSet<String>)>) {
+    ) -> (Vec<PathBuf>, Option<(Uuid, BTreeSet<OsString>)>) {
         let job_id = snapshot.job_id;
         let Some(job) = self
             .transfers
@@ -632,8 +633,8 @@ impl Workspace {
         &mut self,
         tab_id: Uuid,
         dir: &Path,
-        before: &BTreeSet<String>,
-        made: Vec<String>,
+        before: &BTreeSet<OsString>,
+        made: Vec<OsString>,
     ) {
         if made.is_empty() {
             return;

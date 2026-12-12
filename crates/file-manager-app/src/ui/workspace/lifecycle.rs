@@ -30,7 +30,11 @@ impl Workspace {
             LaunchIntent::FilePicker(opts) => {
                 missing_picker_dir = opts.initial_dir.clone().filter(|p| !p.is_dir());
                 // An open dialog given a file starts with that file selected.
-                let select = opts.initial_name.clone().filter(|_| !opts.save);
+                let select = opts
+                    .initial_name
+                    .as_deref()
+                    .filter(|_| !opts.save)
+                    .map(OsString::from);
                 let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
                 (Some(picker), Some((start_dir, select)))
             }
@@ -151,7 +155,7 @@ impl Workspace {
     /// restored. A window from a saved session joins the shared session at once.
     fn open_initial_tabs(
         &mut self,
-        explicit_launch: Option<(Location, Option<String>)>,
+        explicit_launch: Option<(Location, Option<OsString>)>,
         initial_session: Option<SavedWindow>,
         window: &mut Window,
         cx: &mut Context<Self>,

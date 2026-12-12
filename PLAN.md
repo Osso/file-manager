@@ -34,6 +34,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)
 - [x] Trash rows use icons for Restore and Delete permanently, with tooltips. The header keeps its text buttons.
+- [x] Select by the original filename bytes after navigation or a file operation. Two names that display the same text must not select each other.
 - [x] [Columns](docs/specs/columns-view.md): click a file in the parent column to select and preview it, or click a sibling folder to enter it.
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
 - [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)
@@ -311,7 +312,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [x] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
 - [x] ~~The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)~~ (scripts removed 2026-12-11)
-- [ ] Trash: the Delete key, the row’s Delete permanently icon, and Empty Trash have no confirmation, and the next row is selected after a delete (trash hunt #1)
+- [ ] Trash: the Delete key, the row’s Delete permanently icon, and Empty Trash have no confirmation (trash hunt #1). The cursor stays on a row, but a deleted selection does not transfer to the next item.
 - [x] Trash rows ignore mouse clicks (trash hunt #7)
 - [x] Open With hides NoDisplay=true apps that handle the type (open-with hunt #5)
 - [x] Open With / editor / terminal launches that exit non-zero report nothing but stderr (open-with hunt #2). Done 2026-12-11 (branch launch-errors): a toast with the exit code and the last stderr line

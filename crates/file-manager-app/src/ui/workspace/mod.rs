@@ -345,7 +345,7 @@ pub struct TransferJobState {
     /// The active tab when the job started, if it showed the target folder, and the names
     /// selected in it then: the finished job selects what it made there unless the user
     /// changed the selection since.
-    pub selection_at_start: Option<(Uuid, BTreeSet<String>)>,
+    pub selection_at_start: Option<(Uuid, BTreeSet<OsString>)>,
 }
 
 /// UI-bound state for a single explorer pane.

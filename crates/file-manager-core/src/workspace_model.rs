@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
@@ -98,7 +99,7 @@ pub struct PaneModel {
     pub listing_note: Option<String>,
     pub load_generation: u64,
     /// Names to select once the current folder load finishes, the cursor on the first listed.
-    pub pending_select_names: Vec<String>,
+    pub pending_select_names: Vec<OsString>,
     /// Whether the pane selects on its own: the first entry in Columns, the folder left by Up
     /// or Back. Off in a folder picker, which returns only a folder the user picked (user
     /// decision 2026-12-11).
@@ -112,26 +113,6 @@ fn nearest_selected(selected: &BTreeSet<usize>, old: usize) -> Option<usize> {
     match (before, after) {
         (Some(&b), Some(&a)) => Some(if old - b <= a - old { b } else { a }),
         (b, a) => b.or(a).copied(),
-    }
-}
-
-/// The name `location` has in the listing of its parent: a folder, an archive file, or a folder
-/// inside an archive. Up and Back select it there.
-fn name_in_parent(location: &Location) -> Option<String> {
-    match location {
-        Location::Local(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()),
-        Location::Archive {
-            archive_path,
-            inner_path,
-        } if inner_path.is_empty() => archive_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned()),
-        Location::Archive { inner_path, .. } => inner_path
-            .trim_end_matches('/')
-            .rsplit('/')
-            .next()
-            .map(str::to_string),
-        _ => None,
     }
 }
 
@@ -239,7 +220,7 @@ impl PaneModel {
         // If stepping back to the immediate parent folder, highlight the child folder we came from
         // so keyboard users can seamlessly press Down/Right into sibling folders.
         let child_name = if cur.parent().as_ref() == Some(&prev) {
-            name_in_parent(&cur)
+            cur.name_in_parent().map(ToOwned::to_owned)
         } else {
             None
         };
@@ -270,7 +251,7 @@ impl PaneModel {
 
     pub fn go_up(&mut self) -> Option<Location> {
         let parent = self.location.parent()?;
-        let previous_name = name_in_parent(&self.location);
+        let previous_name = self.location.name_in_parent().map(ToOwned::to_owned);
         if self.navigate_to(parent.clone()) {
             self.pending_select_names = previous_name
                 .filter(|_| self.preselects)
@@ -314,13 +295,16 @@ impl PaneModel {
 
     /// Selects only the listed entries with one of `names`, the cursor on the first; returns
     /// its visible index, or `None` (and changes nothing) when none of them is listed.
-    pub fn select_names(&mut self, names: &[String]) -> Option<usize> {
-        let wanted: HashSet<&str> = names.iter().map(String::as_str).collect();
+    pub fn select_names(&mut self, names: &[OsString]) -> Option<usize> {
+        let wanted: HashSet<_> = names.iter().map(OsString::as_os_str).collect();
         let listed: BTreeSet<usize> = self
             .filtered_indices
             .iter()
             .enumerate()
-            .filter(|&(_, &idx)| wanted.contains(self.entries[idx].name.as_str()))
+            .filter(|&(_, &idx)| {
+                let name = self.entries[idx].location.name_in_parent();
+                name.is_some_and(|name| wanted.contains(name))
+            })
             .map(|(visible_idx, _)| visible_idx)
             .collect();
         let first = *listed.first()?;

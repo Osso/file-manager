@@ -12,7 +12,7 @@ impl Workspace {
     pub fn navigate_pane_selecting(
         &mut self,
         target: Location,
-        select: Option<String>,
+        select: Option<OsString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -32,7 +32,7 @@ impl Workspace {
     fn move_active_pane(
         &mut self,
         target: Location,
-        select: Option<String>,
+        select: Option<OsString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -385,8 +385,8 @@ pub(super) fn compute_breadcrumb_scroll_offset(curr_x: f32, max_x: f32, dx: f32)
 }
 
 /// The folder containing `path`, with `path`'s name to preselect.
-pub(super) fn parent_selecting(path: &Path) -> (Location, Option<String>) {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+pub(super) fn parent_selecting(path: &Path) -> (Location, Option<OsString>) {
+    let name = path.file_name().map(ToOwned::to_owned);
     let parent = path
         .parent()
         .map(Location::local)
@@ -396,7 +396,7 @@ pub(super) fn parent_selecting(path: &Path) -> (Location, Option<String>) {
 
 /// Folder and preselected entry for a navigation intent; `None` for the default start location
 /// and for the file picker.
-pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<String>)> {
+pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<OsString>)> {
     match intent {
         LaunchIntent::OpenLocation(path)
         | LaunchIntent::OpenNewWindow {
@@ -473,7 +473,7 @@ mod tests {
     fn launch_target_opens_folders_and_preselects_files() {
         let file = PathBuf::from("/data/docs/report.pdf");
         let folder = PathBuf::from("/data/docs");
-        let in_parent = Some((Location::local(&folder), Some("report.pdf".to_string())));
+        let in_parent = Some((Location::local(&folder), Some("report.pdf".into())));
 
         assert_eq!(
             launch_target(&LaunchIntent::OpenLocation(folder.clone())),

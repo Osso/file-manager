@@ -504,7 +504,7 @@ fn render_listing_rows(
 }
 
 /// Enter a sibling folder directly. For a file, show it selected in its own folder.
-fn parent_row_target(entry: &FileEntry) -> (Location, Option<String>) {
+fn parent_row_target(entry: &FileEntry) -> (Location, Option<OsString>) {
     if let Location::Local(path) = &entry.location
         && !entry.is_dir()
     {
@@ -548,20 +548,25 @@ mod tests {
     fn parent_click_enters_a_folder_but_selects_a_file_for_preview() {
         let parent = std::env::temp_dir().join(format!("fm-parent-{}", Uuid::new_v4()));
         let folder = parent.join("other");
-        let file = parent.join("note.txt");
+        use std::os::unix::ffi::OsStrExt;
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(&file, "parent file").unwrap();
+        for raw in [b"note-\x80.txt", b"note-\x81.txt"] {
+            std::fs::write(parent.join(std::ffi::OsStr::from_bytes(raw)), raw).unwrap();
+        }
         let entries = load_listing(parent.clone(), SortSpec::default(), false).unwrap();
         std::fs::remove_dir_all(&parent).unwrap();
         assert_eq!(
             parent_row_target(&entries[0]),
             (Location::local(folder), None)
         );
-        let (target, select) = parent_row_target(&entries[1]);
+        assert_eq!(entries[1].name, entries[2].name);
+        let file = entries[2].location.as_local_path().unwrap().to_owned();
+        let (target, select) = parent_row_target(&entries[2]);
         assert_eq!(target, Location::local(&parent));
         let mut pane = PaneModel::new(target, ViewMode::Columns, false);
         pane.pending_select_names = select.into_iter().collect();
         pane.set_entries(entries);
+        assert_eq!(pane.selected_entries().len(), 1);
         assert!(matches!(requests(&pane).1, Some(Request::File { path, .. }) if path == file));
     }
 

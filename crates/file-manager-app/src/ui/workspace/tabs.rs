@@ -54,7 +54,7 @@ impl Workspace {
     pub fn open_tab_with_selection(
         &mut self,
         location: Location,
-        pending_select: Option<String>,
+        pending_select: Option<OsString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

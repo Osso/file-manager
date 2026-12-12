@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -126,6 +127,19 @@ impl Location {
             }
             Self::DiskAnalyzer => "Disk Space Analyzer".to_string(),
             Self::Trash => "Trash".to_string(),
+        }
+    }
+
+    /// Exact name in the parent listing. Different local names can display as the same text.
+    pub fn name_in_parent(&self) -> Option<&OsStr> {
+        match self {
+            Self::Local(path) => path.file_name(),
+            Self::Archive {
+                archive_path,
+                inner_path,
+            } if inner_path.is_empty() => archive_path.file_name(),
+            Self::Archive { inner_path, .. } => Path::new(inner_path).file_name(),
+            _ => None,
         }
     }
 
