@@ -233,6 +233,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Analyze Folder keeps walking into drives mounted inside the folder (analyzer hunt #4; user decision 2026-12-11: keep, no change)
 - [ ] Disk analyzer: trashing the path that carries a hard-linked file's size leaves the totals wrong until Rescan (analyzer hunt #2)
 - [ ] Disk analyzer: rebuild_views (`ui/disk_analyzer/state.rs`) runs on the UI thread and freezes it on scans of millions of files (analyzer hunt #1; performance)
+- [x] Navigate the Disk Analyzer tree and Top Files without copying all node IDs on each key.
 - [ ] Disk analyzer: All Drives skips btrfs subvolumes and internal mounts (analyzer hunt #3)
 - [ ] Disk analyzer: the tree does not follow changes made outside the analyzer until Rescan (analyzer hunt #7)
 - [x] A watched folder deleted and made again keeps a dead watcher until F5 (nav hunt #6; fixed, see watcher: watch a folder made again)
@@ -283,7 +284,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A second transfer conflict leaves the active prompt’s “Apply to all” checked. Answering the active prompt clears the box for the next transfer (paste hunt #5).
 - [x] Copy and Move refuse to place or merge a folder into itself through a bind mount of that folder or a descendant. Nested merges also check for a path back into the original source tree (paste hunt #2).
 - [x] Pasting a file into a bind mount of its parent follows the [same-folder rules](docs/specs/clipboard.md). A separate hard link in another folder still prompts.
-- [x] Internal drag hover checks paths and Ctrl without reading source or target metadata (`519ab07`, paste hunt #6). Rendering sidebar and tab destinations still checks folder availability.
+- [x] Internal drag hover checks paths and Ctrl without reading source or target metadata (`519ab07`, paste hunt #6). Sidebar rows share one folder check for dimming and drop availability.
 - [ ] The watch follows the folder's inode: after an ancestor is renamed, the pane keeps the old path until the next change, then jumps to the nearest existing parent instead of following (watch hunt 2026-12-11 #4); a repointed symlinked folder is not noticed
 - [ ] A write through mmap sends no inotify modify event, so the listing keeps the old date until F5 (watch hunt #5)
 - [x] When a folder opens without read permission, watch its entry in the readable parent. Reload and watch the folder directly when access returns (watch hunt #6).

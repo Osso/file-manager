@@ -124,12 +124,17 @@ fn render_sidebar_rows(
         })
         .collect();
     let home = ("sb-home", LucideIcon::House, "Home", Location::home());
-    let home_path = home.3.as_local_path().map(Path::to_path_buf);
+    let home_path = home
+        .3
+        .as_local_path()
+        .filter(|path| path.is_dir())
+        .map(Path::to_path_buf);
     let trash = ("sb-trash", LucideIcon::Trash, "Trash", Location::Trash);
     let p = ws.palette();
     // Home takes drops like a pinned folder; a drop on Trash trashes, undoably.
-    let home_row = sidebar_shortcut(ws, home, current_loc, cx)
-        .when_some(home_path, |row, path| place_row(row, &path, p, cx));
+    let home_row = sidebar_shortcut(ws, home, current_loc, cx).when_some(home_path, |row, path| {
+        place_drop_target(row, path, sidebar_drop_highlight(p), cx)
+    });
     let trash_row = sidebar_shortcut(ws, trash, current_loc, cx)
         .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx));
     v_flex()
@@ -265,7 +270,6 @@ fn render_quick_access_row(
     let folder_ctx = folder.clone();
     let label: SharedString = folder.name.clone().into();
     sidebar_nav_row(ws, ("sb-known", i), folder.path.clone(), active, p, cx)
-        .map(|row| place_row(row, &folder.path, p, cx))
         .map(|row| {
             reorder_drag(
                 row,
@@ -367,7 +371,6 @@ fn render_drive_row(
     let p = ws.palette();
     let vol_ctx = vol.clone();
     sidebar_nav_row(ws, ("sb-drive", i), vol.root_path.clone(), active, p, cx)
-        .map(|row| place_row(row, &vol.root_path, p, cx))
         .h(ws.ui_px(36.))
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
         .child(sidebar_row_icon(
@@ -513,21 +516,6 @@ fn reorder_section_by_drag(
     )
 }
 
-/// A sidebar row goes to `path` on click, reorders what it carries by drag and drop, and
-/// accepts dropped files into `path` while it is a folder that exists.
-fn place_row(
-    row: gpui_kit::Stateful<gpui_kit::Div>,
-    path: &Path,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    if path.is_dir() {
-        place_drop_target(row, path.to_path_buf(), sidebar_drop_highlight(p), cx)
-    } else {
-        row
-    }
-}
-
 /// A right click on `row` opens the context menu of `target`.
 fn open_menu_on_right_click(
     row: gpui_kit::Stateful<gpui_kit::Div>,
@@ -544,8 +532,7 @@ fn open_menu_on_right_click(
 }
 
 /// A sidebar row for a folder: highlighted when `active`; left click opens `path` in the active
-/// pane, middle click opens it in a new tab (or the active pane when tabs are hidden).
-/// A folder that is gone is dimmed.
+/// pane, middle click opens it in a new tab. Missing folders are dimmed and reject drops.
 fn sidebar_nav_row(
     ws: &Workspace,
     id: impl Into<gpui_kit::ElementId>,
@@ -555,11 +542,10 @@ fn sidebar_nav_row(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let path_mid = path.clone();
-    // A folder that was deleted, renamed or unmounted: the row stays, dimmed.
-    let missing = !path.is_dir();
+    let destination = path.is_dir().then(|| path.clone());
     h_flex()
         .id(id)
-        .when(missing, |row| row.opacity(0.45))
+        .when(destination.is_none(), |row| row.opacity(0.45))
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
@@ -585,6 +571,9 @@ fn sidebar_nav_row(
                 this.open_tab_with_selection(Location::local(&path_mid), None, window, cx);
             }),
         )
+        .when_some(destination, |row, path| {
+            place_drop_target(row, path, sidebar_drop_highlight(p), cx)
+        })
 }
 
 /// A pinned folder: opens on click, reorders by drag and drop, unpins with its × button.
@@ -603,7 +592,6 @@ fn render_pinned_row(
     let path_menu = path.clone();
 
     sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, p, cx)
-        .map(|row| place_row(row, path, p, cx))
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::PinnedFolder(path_menu), cx))
         .map(|row| {
             reorder_drag(
@@ -670,8 +658,7 @@ fn render_gtk_bookmark_row(
 ) -> impl IntoElement + use<> {
     let active = *current_loc == Location::local(&path);
     let path_menu = path.clone();
-    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path.clone(), active, p, cx)
-        .map(|row| place_row(row, &path, p, cx))
+    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, p, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::BookmarkFolder(path_menu), cx))
         .child(sidebar_row_icon(
             ws,

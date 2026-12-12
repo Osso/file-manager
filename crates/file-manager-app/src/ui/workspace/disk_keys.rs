@@ -123,28 +123,19 @@ impl Workspace {
         self.set_disk_treemap_root(id, cx);
     }
 
-    /// The node ids of the active list (tree rows or Top Files) in display order.
-    fn disk_list_ids(&self) -> Vec<NodeId> {
-        match self.disk_analyzer.active_tab {
-            DiskAnalyzerTab::Tree => self
-                .disk_analyzer
-                .visible_rows
-                .iter()
-                .map(|r| r.id)
-                .collect(),
-            DiskAnalyzerTab::TopFiles => self.disk_analyzer.top_files.clone(),
-            DiskAnalyzerTab::Extensions => Vec::new(),
-        }
-    }
-
     fn step_disk_selection(&mut self, key: &str, cx: &mut Context<Self>) {
-        let ids = self.disk_list_ids();
-        let current = self
-            .disk_analyzer
-            .selected_node
-            .and_then(|id| ids.iter().position(|row| *row == id));
-        if let Some(index) = stepped_row(current, ids.len(), key) {
-            self.select_disk_row(ids[index], index, cx);
+        let da = &self.disk_analyzer;
+        let target = match da.active_tab {
+            DiskAnalyzerTab::Tree => {
+                stepped_disk_row(&da.visible_rows, da.selected_node, key, |row| row.id)
+            }
+            DiskAnalyzerTab::TopFiles => {
+                stepped_disk_row(&da.top_files, da.selected_node, key, |id| *id)
+            }
+            DiskAnalyzerTab::Extensions => None,
+        };
+        if let Some((id, index)) = target {
+            self.select_disk_row(id, index, cx);
         }
     }
 
@@ -218,5 +209,36 @@ impl Workspace {
             .enumerate()
             .find(|(_, row)| row.id == id)
             .map(|(index, row)| (index, *row))
+    }
+}
+
+/// Navigate in display order without copying the full list of node IDs on each key.
+fn stepped_disk_row<T>(
+    rows: &[T],
+    selected: Option<NodeId>,
+    key: &str,
+    id: impl Fn(&T) -> NodeId,
+) -> Option<(NodeId, usize)> {
+    let current = selected.and_then(|node| rows.iter().position(|row| id(row) == node));
+    let next = stepped_row(current, rows.len(), key)?;
+    Some((id(&rows[next]), next))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_keys_follow_display_order_and_start_on_the_first_visible_node() {
+        let step = |selected, key| stepped_disk_row(&[91, 3, 70], selected, key, |id| *id);
+        assert_eq!(step(Some(91), "down"), Some((3, 1)));
+        assert_eq!(step(Some(70), "up"), Some((3, 1)));
+        assert_eq!(step(Some(3), "pagedown"), Some((70, 2)));
+        assert_eq!(step(Some(42), "end"), Some((91, 0)));
+        assert_eq!(step(None, "up"), Some((91, 0)));
+        assert_eq!(
+            stepped_disk_row(&[], None, "down", |row: &VisibleRow| row.id),
+            None
+        );
     }
 }
