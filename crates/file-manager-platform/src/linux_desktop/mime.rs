@@ -77,6 +77,8 @@ struct GlobIndex {
     /// The text after `*` in a pattern with no other wildcard (`*.tar.gz` -> `.tar.gz`) -> its
     /// rules, in file order.
     suffixes: HashMap<String, Vec<usize>>,
+    /// Distinct byte lengths in `suffixes`, shortest first.
+    suffix_lengths: Vec<usize>,
     /// Every other pattern's rule, in file order.
     others: Vec<usize>,
 }
@@ -98,10 +100,14 @@ impl GlobIndex {
                 _ => others.push(index),
             }
         }
+        let mut suffix_lengths: Vec<_> = suffixes.keys().map(String::len).collect();
+        suffix_lengths.sort_unstable();
+        suffix_lengths.dedup();
         Self {
             rules,
             literals,
             suffixes,
+            suffix_lengths,
             others,
         }
     }
@@ -113,6 +119,7 @@ impl GlobIndex {
     /// (patterns are compared as written, as xdgmime does), so `x.c` is C, not the C++ `*.C`.
     fn best_match(&self, name: &str) -> Option<&str> {
         let lower = name.to_lowercase();
+        let folded = (lower != name).then_some(lower.as_str());
         let literal = |candidate: &str, folded: bool| {
             let indices = self.literals.get(candidate)?;
             indices
@@ -121,21 +128,22 @@ impl GlobIndex {
                 .copied()
         };
         literal(name, false)
-            .or_else(|| literal(&lower, true))
+            .or_else(|| folded.and_then(|text| literal(text, true)))
             .or_else(|| self.best_glob(name, false))
-            .or_else(|| self.best_glob(&lower, true))
+            .or_else(|| folded.and_then(|text| self.best_glob(text, true)))
             .map(|index| self.rules[index].mime.as_str())
     }
 
     /// The matching non-literal rule with the highest weight, then the longest pattern, then
     /// the first in file order; `folded` skips the rules flagged `cs`.
     fn best_glob(&self, candidate: &str, folded: bool) -> Option<usize> {
-        let suffix_starts = candidate
-            .char_indices()
-            .map(|(at, _)| at)
-            .chain([candidate.len()]);
-        let by_suffix = suffix_starts
-            .filter_map(|at| self.suffixes.get(&candidate[at..]))
+        // A byte length can cut through a UTF-8 character. Such a suffix cannot match.
+        let by_suffix = self
+            .suffix_lengths
+            .iter()
+            .take_while(|&&len| len <= candidate.len())
+            .filter_map(|&len| candidate.get(candidate.len() - len..))
+            .filter_map(|suffix| self.suffixes.get(suffix))
             .flatten();
         let by_pattern = self
             .others
@@ -445,6 +453,24 @@ mod tests {
         assert_eq!(matched("notes.md"), Some("text/markdown".to_string()));
         assert_eq!(matched("Makefile"), Some("text/x-other".to_string()));
         assert_eq!(matched("MAKEFILE"), Some("text/x-makefile".to_string()));
+    }
+
+    #[test]
+    fn compound_suffixes_and_wildcards_match_unicode_names_by_weight() {
+        let globs = "10:application/x-any:*\n\
+                     50:application/gzip:*.gz\n\
+                     70:text/x-cafe:café*\n\
+                     80:application/x-compressed-tar:*.tar.gz\n\
+                     90:text/x-split:*.éar.gz\n";
+        let index = GlobIndex::new(parse_globs2([globs]));
+        // The eight-byte suffix starts inside the `é` of `café.tar.gz`.
+        assert_eq!(
+            index.best_match("café.tar.gz"),
+            Some("application/x-compressed-tar")
+        );
+        assert_eq!(index.best_match("café.txt"), Some("text/x-cafe"));
+        assert_eq!(index.best_match("backup.gz"), Some("application/gzip"));
+        assert_eq!(index.best_match("photo.zzqq"), Some("application/x-any"));
     }
 
     const FIXTURE_GLOBS2: &str = "50:image/png:*.png\n50:image/jpeg:*.jpg\n\
