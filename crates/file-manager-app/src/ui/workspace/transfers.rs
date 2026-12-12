@@ -346,7 +346,9 @@ impl Workspace {
         let action = self.undo_history.peek_undo().cloned();
         // Restore can return some items before reporting the missing ones.
         let restore = matches!(action, Some(UndoAction::Trash { .. }));
-        let result = self.undo_history.undo();
+        let result = self.undo_history.undo_with_restored(|path| {
+            self.disk_analyzer.note_trash_history_change(path);
+        });
         if result.is_ok()
             && let Some(action) = action
         {
@@ -377,6 +379,9 @@ impl Workspace {
             | UndoAction::Move { pairs, .. }
             | UndoAction::GroupIntoFolder { pairs, .. } => pairs,
             UndoAction::Trash { items } if !undo => {
+                for item in &items {
+                    self.disk_analyzer.note_trash_history_change(&item.path);
+                }
                 return self.forget_pins_after_deletes(items.iter().map(|item| &item.path), cx);
             }
             _ => return,

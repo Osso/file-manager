@@ -98,6 +98,14 @@ pub(super) fn render_target_toolbar(
                 .flex_shrink_0()
                 .items_center()
                 .gap_1p5()
+                .when(da.tree.is_some() && da.out_of_date, |el| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(solid(p.status_warning))
+                            .child("Out of date"),
+                    )
+                })
                 .child(if scanning {
                     Button::new("da-cancel-scan")
                         .with_size(Size::XSmall)

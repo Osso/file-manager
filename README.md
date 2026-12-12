@@ -64,7 +64,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Command palette `Sort by …` | Sort the file list by Name, Date Modified, Type or Size (again: reverse) |
 | Command palette `Copy Path of Selection` / `Open Selected Folder in New Tab` / `Pin Selected Folder to Sidebar` | The right-click entries, for the selection |
 | Command palette `Transfers: …` | Pause / resume all, cancel all, clear finished transfers |
-| Command palette `Analyze Space: …` | Scan All Drives, one drive, or a chosen folder in the disk analyzer |
+| Command palette `Analyze Space: …` | Scan All Drives, one drive, or a chosen folder in the disk analyzer. Undo or redo a move to Trash and affected results show **Out of date**. Press `F5` or click **Rescan** to update them. |
 | Command palette `Go to …` | Open a sidebar row: Trash, Quick Access, pinned folders, GTK bookmarks, drives. A local folder shows its path in parentheses if another sidebar row has the same label but a different destination |
 | Command palette `Unmount Drive: …` / `Eject Drive: …` | Unmount a drive (panes on it go Home first); Eject also powers it off. Also in the sidebar drive menu. Needs udisks2 |
 | Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, folders not read only, clear filters |

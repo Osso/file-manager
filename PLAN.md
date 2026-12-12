@@ -206,7 +206,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Address suggestions skip visited and pinned folders that cannot be entered as UTF-8, as Tab completion does (search hunt #6). Never insert replacement characters for invalid bytes.
 - [x] Quick filter after Ctrl+arrow (search hunt #8): in Columns, filtering out the selection kept the cursor on `c.keep` when it moved from row 3 to row 2. Ctrl+Space selected `c.keep`.
 - [x] Undo Copy refuses the whole operation before moving anything if it detects a replacement at a recorded path. It checks a new folder as one item, not its contents; for a merge, it checks recorded copies inside the existing folder. In-place edits and missing copies without replacements do not block Undo. See [copy history](README.md) (transfer hunt #1b).
-- [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
+- [x] Trash Undo and Redo mark affected Disk Analyzer results **Out of date**. Keep the results until a manual rescan succeeds. Do not start a scan automatically.
 - [x] Disk analyzer: a rescan of another target showed the new target's capacity on the old tree (analyzer hunt #5, 2026-12-11)
 - [x] Disk analyzer is a tab of its own; folders opened from it open in other tabs (analyzer hunt #6; user decision 2026-12-11)
 - [x] Analyze Folder keeps walking into drives mounted inside the folder (analyzer hunt #4; user decision 2026-12-11: keep, no change)

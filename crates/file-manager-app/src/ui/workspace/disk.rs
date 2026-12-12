@@ -53,6 +53,7 @@ impl Workspace {
         self.disk_analyzer.target = Some(target.clone());
         self.disk_analyzer.scanning = true;
         self.disk_analyzer.deleted_during_scan.clear();
+        self.disk_analyzer.history_during_scan.clear();
         self.disk_analyzer.progress = None;
         self.disk_analyzer.error = None;
         self.disk_analyzer.dismiss_trash_prompt();
@@ -488,9 +489,7 @@ impl Workspace {
                 self.disk_analyzer.progress = None;
                 self.disk_analyzer.error = None;
                 self.disk_analyzer.elapsed_ms = elapsed_ms;
-                self.disk_analyzer.tree = Some(tree);
-                self.disk_analyzer.tree_target = self.disk_analyzer.target.clone();
-                self.disk_analyzer.tree_version = self.disk_analyzer.tree_version.wrapping_add(1);
+                self.disk_analyzer.replace_tree(tree);
                 self.disk_analyzer.expanded.clear();
                 self.disk_analyzer.expanded.insert(root_id);
                 self.disk_analyzer.selected_node = Some(root_id);
@@ -534,6 +533,7 @@ impl Workspace {
     /// The tree on screen keeps the target it is a scan of, so its rows are not taken for the
     /// target of a scan that did not finish.
     fn pair_disk_target_with_tree(&mut self) {
+        self.disk_analyzer.history_during_scan.clear();
         if self.disk_analyzer.tree.is_some() {
             self.disk_analyzer.target = self.disk_analyzer.tree_target.clone();
         }

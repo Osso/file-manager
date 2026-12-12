@@ -54,6 +54,9 @@ pub struct DiskAnalyzerState {
     pub elapsed_ms: u64,
     pub error: Option<String>,
     pub tree: Option<Arc<DiskTree>>,
+    pub(super) out_of_date: bool,
+    /// A running scan can cover different paths from the tree still on screen.
+    pub history_during_scan: Vec<PathBuf>,
     pub tree_version: u64,
     pub active_tab: DiskAnalyzerTab,
     pub sort: DiskSortSpec,
@@ -113,6 +116,8 @@ impl DiskAnalyzerState {
             elapsed_ms: 0,
             error: None,
             tree: None,
+            out_of_date: false,
+            history_during_scan: Vec::new(),
             tree_version: 0,
             active_tab: DiskAnalyzerTab::Tree,
             sort: DiskSortSpec::default(),
@@ -139,6 +144,29 @@ impl DiskAnalyzerState {
             deleted_during_scan: Vec::new(),
             _filter_sub: filter_sub,
         }
+    }
+
+    /// A restored file may be absent from the tree. Match scan roots, not listed nodes.
+    pub fn note_trash_history_change(&mut self, path: &Path) {
+        self.out_of_date |= self
+            .tree
+            .as_ref()
+            .is_some_and(|tree| tree.covers_change(path));
+        if self.scanning {
+            self.history_during_scan.push(path.to_owned());
+        }
+    }
+
+    /// Only replacing the displayed results can clear their warning. A change made while
+    /// the new scan was running may have happened after the scanner read that folder.
+    pub fn replace_tree(&mut self, tree: Arc<DiskTree>) {
+        self.out_of_date = self
+            .history_during_scan
+            .drain(..)
+            .any(|path| tree.covers_change(&path));
+        self.tree = Some(tree);
+        self.tree_target = self.target.clone();
+        self.tree_version = self.tree_version.wrapping_add(1);
     }
 
     /// Drops what a delete or trash of `path` took off the disk from the tree on screen, which
