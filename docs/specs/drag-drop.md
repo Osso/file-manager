@@ -16,7 +16,10 @@ Files dropped from other apps always copy. The implementation is in
   decision, `drop_kind(control_held)`, feeds the drop, the hover highlight and the badge.
   Test: `ignores_dropping_items_back_into_same_directory_or_self`.
 - [x] The drag badge shows "Move: …" or "Copy: …" and follows Ctrl while dragging.
-- [x] Dragging a selected file carries the selected paths in visible order, including duplicates. Dragging a path outside the selection carries that path alone. Archive drags include only members of the same archive and distinguish stored names that display alike.
+- [x] Dragging a selected path carries the selected paths in visible order, including
+  duplicates. This also applies to an unselected row for the same path. A path outside
+  the selection travels alone. Archive drags use only members of that archive and
+  distinguish stored names that display alike.
 - [x] Files dropped from other apps (external drops) stay a copy.
 - [x] Dropping into the source folder itself, onto the folder itself, or into a descendant
   of a dragged folder does nothing; with Ctrl held, a same-folder drop copies (the
@@ -80,6 +83,8 @@ These rules apply to file copies and moves, not archive extraction.
 
 ## Tests asserting this spec
 
+- `crates/file-manager-app/src/ui/views/drag/tests.rs` — drag selection order, duplicates,
+  single items and archive member identity.
 - `crates/file-manager-ops/src/queue/tests/late_files.rs` — late outside files, overlapping
   transfers, and replacement of the first transfer's file.
 - `crates/file-manager-ops/src/queue/tests/late_keep_both.rs` — a late suffix conflict
