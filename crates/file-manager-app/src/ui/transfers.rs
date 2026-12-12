@@ -174,7 +174,7 @@ fn render_job_title(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let title: SharedString = snap.title.clone().into();
+    let title = super::single_line_name(snap.title.clone().into());
     h_flex()
         .items_center()
         .justify_between()
@@ -281,7 +281,6 @@ fn render_status_row(
     status_text: SharedString,
     p: Palette,
 ) -> impl IntoElement {
-    let current: SharedString = snap.current_item.clone().into();
     h_flex()
         .items_center()
         .justify_between()
@@ -293,18 +292,21 @@ fn render_status_row(
                 .truncate()
                 .text_size(px(13.))
                 .text_color(solid(p.text_muted))
-                .child(status_text),
+                .child(super::single_line_name(status_text)),
         )
-        .when(!current.is_empty() && !snap.status.is_terminal(), |el| {
-            el.child(
-                div()
-                    .max_w(px(130.))
-                    .truncate()
-                    .text_size(px(12.))
-                    .text_color(solid(p.text_secondary))
-                    .child(current),
-            )
-        })
+        .when(
+            !snap.current_item.is_empty() && !snap.status.is_terminal(),
+            |el| {
+                el.child(
+                    div()
+                        .max_w(px(130.))
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(solid(p.text_secondary))
+                        .child(super::single_line_name(snap.current_item.clone().into())),
+                )
+            },
+        )
 }
 
 /// Renders the interactive File Conflict Resolution modal (`Overwrite | Skip | Keep Both | Cancel`).

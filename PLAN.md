@@ -168,6 +168,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Refresh reloads system icons in the current window. The next lookup detects the desktop theme again in Auto mode and reads fresh indexes and paths in either mode. An older lookup cannot restore stale results (verifier batch 83).
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] Return the original extraction selection from the worker only when a password retry needs it. Keep the selection on empty input and move it back to the worker on submission without a copy.
+- [ ] Verify CR/LF names stay on one line in the transfer drawer and ZIP notification while archive and member names keep their bytes.
 - [x] Compressing `photo.txt` beside a folder called `photo.zip` created `photo (2).zip` instead of `photo.zip (2)`. The ZIP member, original file and folder contents matched.
 - [x] Compressing a 254-byte UTF-8 name produced a 254-byte ZIP name with or without ` (2)`. Both archives retained the original member name and contents. The existing destination was unchanged.
 - [x] Keep dots in a folder name when compressing it to ZIP. Preserve file, symbolic link and multiple-item naming.

@@ -64,7 +64,7 @@ impl Workspace {
 
         let cancel = self.begin_compression_job(job_id, &sources, &output_zip, &dest_dir, cx);
         self.show_toast(
-            format!("Compressing to \"{zip_label}\"..."),
+            crate::ui::single_line_name(format!("Compressing to \"{zip_label}\"...").into()),
             ToastKind::Info,
             cx,
         );
@@ -267,7 +267,7 @@ impl Workspace {
         if completed && let Some(parent) = target_dir.parent() {
             self.refresh_panes_showing(parent, cx);
         }
-        self.show_toast(msg, kind, cx);
+        self.show_toast(crate::ui::single_line_name(msg.into()), kind, cx);
         self.dismiss_transfer_later(job_id, window, cx);
         self.relist_drives();
         // A quit, window close or unmount that cancelled this job waits for it to end.
