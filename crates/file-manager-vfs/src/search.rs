@@ -481,13 +481,19 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let scope = SearchScope::Folder(root.clone());
         let capped = execute_search("hit", &scope, 5, &cancel).unwrap();
+        let flat = SearchScope::Folder(root.join("nested"));
+        let direct = execute_search("hit", &flat, 5, &cancel).unwrap();
+        let exact = execute_search("hit", &flat, 15, &cancel).unwrap();
         let all = execute_search("hit", &scope, 100, &cancel).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(capped.entries.len(), 5);
         assert!(capped.truncated && capped.stopped_early);
-        assert_eq!(capped.total_text(), format!("{}+", capped.total_matches));
-        assert!(capped.total_matches < 30);
+        assert_eq!(capped.total_text(), "11+");
+        assert_eq!(direct.total_text(), "11+");
+        assert_eq!(direct.entries.len(), 5);
+        assert_eq!(exact.total_text(), "30");
+        assert!(exact.truncated && !exact.stopped_early);
         assert!(!all.truncated && !all.stopped_early);
         assert_eq!(all.total_text(), "30");
     }
