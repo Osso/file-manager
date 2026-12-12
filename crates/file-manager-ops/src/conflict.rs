@@ -118,8 +118,29 @@ pub fn zip_output_name(base: &OsStr) -> OsString {
     name
 }
 
+/// A link beside a folder keeps its entire name, including any dots.
+pub fn link_name_beside(target: &Path, hardlink: bool) -> OsString {
+    let suffix = if hardlink {
+        " - hardlink"
+    } else {
+        " - symlink"
+    };
+    let name = target.file_name().unwrap_or_default().as_bytes();
+    let dot = target
+        .extension()
+        .filter(|_| !target.is_dir())
+        .map(|ext| name.len() - ext.len() - 1);
+    suffixed_name(name, dot, suffix)
+}
+
+fn suffixed_name(name: &[u8], dot: Option<usize>, suffix: &str) -> OsString {
+    use std::os::unix::ffi::OsStringExt;
+    let (stem, ext) = split_name(name, dot, NAME_MAX - suffix.len());
+    OsString::from_vec([stem, suffix.as_bytes(), ext].concat())
+}
+
 /// Keep the extension when it fits alongside at least one stem character.
-fn split_keep_both_name(name: &[u8], dot: Option<usize>, room: usize) -> (&[u8], &[u8]) {
+fn split_name(name: &[u8], dot: Option<usize>, room: usize) -> (&[u8], &[u8]) {
     if let Some(dot) = dot {
         let (stem, ext) = name.split_at(dot);
         let prefix = shortened(stem, room.saturating_sub(ext.len()));
@@ -165,12 +186,7 @@ fn unique_sibling(
         .iter()
         .rposition(|&b| b == b'.')
         .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !is_dir());
-    let with_suffix = |suffix: &str| {
-        let room = NAME_MAX - suffix.len();
-        let (stem, ext) = split_keep_both_name(file_name, split, room);
-        let name = [stem, suffix.as_bytes(), ext].concat();
-        parent.join(OsStr::from_bytes(&name))
-    };
+    let with_suffix = |suffix: &str| parent.join(suffixed_name(file_name, split, suffix));
 
     for counter in 2u32..10_000 {
         let candidate = with_suffix(&format!(" ({counter})"));

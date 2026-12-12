@@ -2,15 +2,14 @@
 
 use super::*;
 use file_manager_core::count_noun;
-use std::ffi::OsString;
+use file_manager_ops::conflict::link_name_beside;
 
 impl Workspace {
     pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
         let Some(parent) = target.parent() else {
             return;
         };
-        let suffix = if hardlink { "hardlink" } else { "symlink" };
-        let dest = unique_keep_both_path(&parent.join(link_name_beside(&target, suffix)));
+        let dest = unique_keep_both_path(&parent.join(link_name_beside(&target, hardlink)));
         match make_link(&target, &dest, hardlink) {
             Ok(()) => {
                 let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
@@ -83,18 +82,6 @@ impl Workspace {
     }
 }
 
-/// "photo - symlink.jpg" for `target` photo.jpg and `suffix` "symlink" (a folder keeps no
-/// extension). A name that is not UTF-8 keeps its bytes.
-fn link_name_beside(target: &Path, suffix: &str) -> OsString {
-    let mut name = target.file_stem().unwrap_or_default().to_os_string();
-    name.push(format!(" - {suffix}"));
-    if let Some(ext) = target.extension().filter(|_| !target.is_dir()) {
-        name.push(".");
-        name.push(ext);
-    }
-    name
-}
-
 fn make_link(target: &Path, dest: &Path, hardlink: bool) -> Result<(), String> {
     if hardlink {
         create_hardlink(target, dest)
@@ -132,16 +119,40 @@ mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
+    #[test]
+    fn dotted_folder_and_long_file_links_keep_their_targets() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let folder = root.join("release.1.2");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = root.join(format!("{}.txt", "é".repeat(125)));
+        std::fs::write(&file, b"content").unwrap();
+        for (target, hardlink, expected) in [
+            (&folder, false, "release.1.2 - symlink".to_string()),
+            (&file, false, format!("{} - symlink.txt", "é".repeat(120))),
+            (&file, true, format!("{} - hardlink.txt", "é".repeat(120))),
+        ] {
+            let dest = root.join(link_name_beside(target, hardlink));
+            assert_eq!(dest, root.join(expected));
+            make_link(target, &dest, hardlink).unwrap();
+            if hardlink {
+                assert_eq!(std::fs::read(dest).unwrap(), b"content");
+            } else {
+                assert_eq!(std::fs::read_link(dest).unwrap(), *target);
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// A link beside a file keeps its name and extension, also a name that is not UTF-8.
     #[test]
     fn link_names_keep_the_target_name() {
         assert_eq!(
-            link_name_beside(Path::new("/nonexistent/photo.jpg"), "symlink"),
+            link_name_beside(Path::new("/nonexistent/photo.jpg"), false),
             "photo - symlink.jpg"
         );
         let latin1 = Path::new(OsStr::from_bytes(b"/nonexistent/caf\xe9.txt"));
         assert_eq!(
-            link_name_beside(latin1, "hardlink").as_bytes(),
+            link_name_beside(latin1, true).as_bytes(),
             b"caf\xe9 - hardlink.txt"
         );
     }
