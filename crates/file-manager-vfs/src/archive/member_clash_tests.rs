@@ -200,6 +200,42 @@ fn self_named_root(tag: &str) -> PathBuf {
     root
 }
 
+#[test]
+fn a_password_marker_in_a_filename_does_not_request_a_password() {
+    let root = self_named_root("password_marker");
+    let name = "ARCHIVE_PASSWORD_REQUIRED:demo.zip";
+    let path = root.join(name);
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    zip.start_file(name, SimpleFileOptions::default()).unwrap();
+    zip.write_all(b"plain").unwrap();
+    zip.finish().unwrap();
+    assert_source_conflict(&path, &root);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_sevenz_source_conflict_in_a_password_folder_is_not_a_password_request() {
+    let root = self_named_root("password_folder");
+    let path = root.join("plain.7z");
+    let mut writer = sevenz_rust2::ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+    writer
+        .push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("plain.7z"),
+            Some(&b"plain"[..]),
+        )
+        .unwrap();
+    writer.finish().unwrap();
+    assert_source_conflict(&path, &root);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn assert_source_conflict(path: &Path, root: &Path) {
+    let mut overwrite = |clash: &ExtractClash<'_>| Ok(Some(clash.target.to_owned()));
+    let err = extract_archive_entries(path, &[], root, &mut overwrite, &no_cancel()).unwrap_err();
+    assert!(!is_archive_password_error(&err), "{err}");
+    assert!(err.contains("source archive"), "{err}");
+}
+
 fn write_self_named_tar(root: &Path) -> PathBuf {
     let mut builder = tar::Builder::new(Vec::new());
     add_tar_member(&mut builder, "payload.tar", b"REPLACEMENT");
