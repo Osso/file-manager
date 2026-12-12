@@ -9,12 +9,35 @@ use std::sync::OnceLock;
 #[derive(Default)]
 pub(super) struct FolderGuard {
     mounts: OnceLock<Result<HashMap<PathBuf, PathBuf>, String>>,
+    source_root: Option<PathBuf>,
 }
 
 impl FolderGuard {
-    pub fn contains(&self, source: &Path, destination: &Path) -> Result<bool, WorkerStop> {
-        let source = real_path(source)?;
+    /// A nested merge may point to a different part of the same source tree.
+    pub fn start_folder(&mut self, source: &Path) {
+        self.source_root = Some(source.to_owned());
+    }
+
+    pub fn containing_source<'a>(
+        &'a self,
+        source: &'a Path,
+        destination: &Path,
+    ) -> Result<Option<&'a Path>, WorkerStop> {
         let destination = real_path(destination)?;
+        if self.inside(source, &destination)? {
+            return Ok(Some(source));
+        }
+        if let Some(root) = &self.source_root
+            && root != source
+            && self.inside(root, &destination)?
+        {
+            return Ok(Some(root));
+        }
+        Ok(None)
+    }
+
+    fn inside(&self, source: &Path, destination: &Path) -> Result<bool, WorkerStop> {
+        let source = real_path(source)?;
         if destination.starts_with(&source) {
             return Ok(true);
         }
@@ -24,7 +47,7 @@ impl FolderGuard {
             .as_ref()
             .map_err(|error| WorkerStop::Failed(error.clone()))?;
         let source = filesystem_path(&source, mounts)?;
-        Ok(filesystem_path(&destination, mounts)?.starts_with(source))
+        Ok(filesystem_path(destination, mounts)?.starts_with(source))
     }
 }
 

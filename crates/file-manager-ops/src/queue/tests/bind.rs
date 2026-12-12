@@ -91,6 +91,35 @@ fn bind_mounted_self_targets_are_refused() {
     }
 
     check_bound_merge(&origin, &dest);
+    for kind in [TransferKind::Copy, TransferKind::Move] {
+        check_nested_merge(&root.join(format!("{kind:?}")), kind);
+    }
+}
+
+fn check_nested_merge(root: &Path, kind: TransferKind) {
+    let origin = root.join("origin/proj");
+    let dest = root.join("dest");
+    let alias = dest.join("proj/sub");
+    fs::create_dir_all(origin.join("sub")).unwrap();
+    fs::create_dir_all(&alias).unwrap();
+    fs::write(origin.join("ok.txt"), b"sibling").unwrap();
+    fs::write(origin.join("sub/data.txt"), b"nested").unwrap();
+    bind_mount(&origin, &alias);
+
+    let (status, _, prompts) = run_answering(
+        kind,
+        vec![origin.clone()],
+        dest.clone(),
+        ConflictResolution::Cancel,
+    );
+    assert_eq!(prompts, 0, "{kind:?}: {status:?}");
+    assert!(
+        matches!(&status, TransferStatus::Failed(err) if err.contains("into itself")),
+        "{kind:?}: {status:?}"
+    );
+    assert_eq!(fs::read(origin.join("sub/data.txt")).unwrap(), b"nested");
+    assert!(!origin.join("data.txt").try_exists().unwrap());
+    assert_eq!(fs::read(dest.join("proj/ok.txt")).unwrap(), b"sibling");
 }
 
 fn check_bound_merge(origin: &Path, dest: &Path) {

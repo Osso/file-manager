@@ -621,12 +621,9 @@ fn resolve_transfer_target(
     };
     let is_dir = src_meta.is_dir();
 
-    if is_dir && state.folders.contains(src, dest_dir)? {
-        return Err(WorkerStop::Failed(format!(
-            "Cannot {} \"{}\" into itself.",
-            kind.verb(),
-            src.display()
-        )));
+    if is_dir {
+        state.folders.start_folder(src);
+        check_merge(state, src, dest_dir)?;
     }
 
     // The same entry, also through a linked folder: moving is a harmless no-op, copying
@@ -680,7 +677,7 @@ fn inspect_source(state: &mut WorkerState, src: &Path) -> Result<Option<fs::Meta
 
 /// A merge can lead back into the source through a link or bind mount.
 fn check_merge(state: &WorkerState, src: &Path, target: &Path) -> Result<(), WorkerStop> {
-    if state.folders.contains(src, target)? {
+    if let Some(src) = state.folders.containing_source(src, target)? {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself: \"{}\" leads back to it.",
             state.kind.verb(),
