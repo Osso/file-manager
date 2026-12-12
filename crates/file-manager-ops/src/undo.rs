@@ -151,14 +151,7 @@ impl UndoAction {
         }
     }
 
-    fn execute_undo(&self) -> Result<Option<Self>, String> {
-        self.execute_undo_with_restored(|_| {})
-    }
-
-    fn execute_undo_with_restored(
-        &self,
-        mut on_restored: impl FnMut(&Path),
-    ) -> Result<Option<Self>, String> {
+    fn execute_undo(&self, on_restored: impl FnMut(&Path)) -> Result<Option<Self>, String> {
         match self {
             Self::Rename { from, to } => rename_checked(to, from, "undo")?,
             Self::BulkRename { pairs } => {
@@ -186,7 +179,7 @@ impl UndoAction {
             Self::Trash { items } => {
                 file_manager_platform::trash_bin::restore_deleted_items_reported(
                     items,
-                    &mut on_restored,
+                    on_restored,
                 )?;
             }
         }
@@ -636,7 +629,7 @@ impl UndoHistory {
             return Err("Nothing to undo.".to_string());
         };
         let label = action.label();
-        match action.execute_undo_with_restored(on_restored) {
+        match action.execute_undo(on_restored) {
             Ok(Some(redo_action)) => {
                 self.redo_stack.push(redo_action);
                 Ok(format!("Undid {label}"))

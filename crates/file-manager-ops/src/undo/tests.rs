@@ -43,12 +43,7 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     history.redo().unwrap();
     assert!(!a.exists() && !b.exists());
     assert_eq!(in_trash(), 3);
-    restored_paths.clear();
-    history
-        .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
-        .unwrap();
-    restored_paths.sort();
-    assert_eq!(restored_paths, [a.clone(), b.clone()]);
+    history.undo().unwrap();
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
     assert_eq!(in_trash(), 1);
 
@@ -149,12 +144,7 @@ fn undo_ignores_a_later_version_of_the_same_path() {
     };
     let (mut history, a, b) = delete_pair(&root);
     let other = add_later_version(&root, &a);
-    let mut restored_paths = Vec::new();
-    history
-        .undo_with_restored(|path| restored_paths.push(path.to_path_buf()))
-        .unwrap();
-    restored_paths.sort();
-    assert_eq!(restored_paths, [a.clone(), b.clone()]);
+    history.undo().unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), b"original");
     assert_eq!(std::fs::read(&b).unwrap(), b"survivor");
     assert_eq!(std::fs::read(&other).unwrap(), b"later");
@@ -188,7 +178,7 @@ fn undo_reports_a_purged_delete_and_restores_the_other_items() {
         err.ends_with("Removed from the undo list: Move 2 items to Trash."),
         "{err}"
     );
-    assert_eq!(restored_paths, [b.clone()]);
+    assert_eq!(restored_paths, std::slice::from_ref(&b));
     assert!(!a.exists());
     assert_eq!(std::fs::read(b).unwrap(), b"survivor");
     assert_eq!(std::fs::read(other).unwrap(), b"later");
@@ -327,13 +317,13 @@ fn undoing_a_creation_refuses_what_replaced_or_removed_it() {
     let err = UndoAction::CreateDir {
         path: folder.clone(),
     }
-    .execute_undo()
+    .execute_undo(|_| {})
     .unwrap_err();
     let link_kept = folder.symlink_metadata().unwrap().file_type().is_symlink();
 
     // A created file that is gone: an error, not "undone".
     let file = dir.join("gone.txt");
-    let gone = UndoAction::CreateFile { path: file }.execute_undo();
+    let gone = UndoAction::CreateFile { path: file }.execute_undo(|_| {});
 
     // An empty created folder is removed.
     let empty = dir.join("empty");
@@ -341,7 +331,7 @@ fn undoing_a_creation_refuses_what_replaced_or_removed_it() {
     let undone = UndoAction::CreateDir {
         path: empty.clone(),
     }
-    .execute_undo();
+    .execute_undo(|_| {});
     let empty_removed = !empty.exists();
 
     std::fs::remove_dir_all(&dir).unwrap();

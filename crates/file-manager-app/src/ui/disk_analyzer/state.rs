@@ -87,24 +87,28 @@ pub struct DiskAnalyzerState {
     _filter_sub: Subscription,
 }
 
+fn create_disk_filter(
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> (Entity<InputState>, Subscription) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter analyzed items..."));
+    let subscription = cx.subscribe_in(&input, window, |this, state, ev: &InputEvent, _, cx| {
+        if !matches!(ev, InputEvent::Change) {
+            return;
+        }
+        let value = state.read(cx).value().to_string();
+        if this.disk_analyzer.filter_query != value {
+            this.disk_analyzer.filter_query = value;
+            this.rebuild_disk_views();
+            cx.notify();
+        }
+    });
+    (input, subscription)
+}
+
 impl DiskAnalyzerState {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
-        let filter_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter analyzed items..."));
-        let filter_sub = cx.subscribe_in(
-            &filter_input,
-            window,
-            |this, state, ev: &InputEvent, _window, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    let val = state.read(cx).value().to_string();
-                    if this.disk_analyzer.filter_query != val {
-                        this.disk_analyzer.filter_query = val;
-                        this.rebuild_disk_views();
-                        cx.notify();
-                    }
-                }
-            },
-        );
+        let (filter_input, filter_sub) = create_disk_filter(window, cx);
 
         Self {
             target: None,
