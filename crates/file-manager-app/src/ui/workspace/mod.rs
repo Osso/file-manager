@@ -413,8 +413,7 @@ pub struct MarqueeSelection {
     pub current_x: f32,
     pub current_y: f32,
     pub active: bool,
-    pub additive: bool,
-    pub initial_selection: Vec<usize>,
+    pub initial_selection: Rc<HashSet<Location>>,
 }
 
 /// Tracks the last single-clicked target so rapid clicks after opening or navigating into a folder

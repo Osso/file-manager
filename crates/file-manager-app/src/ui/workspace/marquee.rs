@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 impl Workspace {
     /// Starts rubber-band drag selection when left-clicking empty background inside a file list.
     pub fn begin_marquee_selection(
@@ -38,8 +41,7 @@ impl Workspace {
             current_x: origin_x,
             current_y: origin_y,
             active: false,
-            additive,
-            initial_selection,
+            initial_selection: Rc::new(initial_selection),
         });
 
         self.sync_preview_for_selection(cx);
@@ -108,13 +110,18 @@ impl Workspace {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
-        select_marquee_hits(&mut tab.model.pane, view_mode, raw_hits, drag);
+        select_marquee_hits(
+            &mut tab.model.pane,
+            view_mode,
+            raw_hits,
+            &drag.initial_selection,
+        );
         cx.notify();
     }
 
     /// Records the pointer on the marquee and returns the drag once it has moved past the
     /// 4 px threshold; `None` before that or with no marquee.
-    fn move_marquee_pointer(&mut self, x: f32, y: f32) -> Option<MarqueeDrag> {
+    fn move_marquee_pointer(&mut self, x: f32, y: f32) -> Option<MarqueeSelection> {
         let m = self.marquee.as_mut()?;
         m.current_x = x;
         m.current_y = y;
@@ -124,13 +131,7 @@ impl Workspace {
             }
             m.active = true;
         }
-        Some(MarqueeDrag {
-            tab_id: m.tab_id,
-            origin_x: m.origin_x,
-            origin_content_y: m.origin_content_y,
-            additive: m.additive,
-            initial_selection: m.initial_selection.clone(),
-        })
+        Some(m.clone())
     }
 
     /// The x range (list-local) a list row covers for the marquee; the whole width in Grid.
@@ -228,7 +229,7 @@ fn select_marquee_hits(
     pane: &mut PaneModel,
     view_mode: ViewMode,
     raw_hits: Vec<usize>,
-    drag: MarqueeDrag,
+    initial: &HashSet<Location>,
 ) {
     let hits: Vec<usize> = if view_mode == ViewMode::Grid {
         raw_hits
@@ -241,15 +242,17 @@ fn select_marquee_hits(
             })
             .collect()
     };
-    let total = pane.filtered_indices.len();
     let selection = &mut pane.selection;
-    selection.selected.clear();
-    if drag.additive {
-        selection.selected.extend(
-            drag.initial_selection
-                .into_iter()
-                .filter(|&idx| idx < total),
-        );
+    // A refresh already moved the selection to its new rows. Keep only the
+    // original items and replace the previous rectangle's hits with this one's.
+    if initial.is_empty() {
+        selection.selected.clear();
+    } else {
+        selection.selected.retain(|&row| {
+            pane.filtered_indices
+                .get(row)
+                .is_some_and(|&index| initial.contains(&pane.entries[index].location))
+        });
     }
     selection.selected.extend(hits.iter().copied());
     selection.anchor = selection.selected.iter().next().copied();
@@ -340,15 +343,6 @@ fn grid_marquee_hits(
         .collect()
 }
 
-/// What a marquee drag started with, copied out of `MarqueeState` for one pointer move.
-struct MarqueeDrag {
-    tab_id: Uuid,
-    origin_x: f32,
-    origin_content_y: f32,
-    additive: bool,
-    initial_selection: Vec<usize>,
-}
-
 /// The list's top edge and its scroll offset (negative when scrolled down), in window pixels.
 fn list_top_and_offset(scroll_handle: &UniformListScrollHandle) -> (f32, f32) {
     let state = scroll_handle.0.borrow();
@@ -359,12 +353,15 @@ fn list_top_and_offset(scroll_handle: &UniformListScrollHandle) -> (f32, f32) {
 
 /// The selection a marquee adds to: the current one with Ctrl (`additive`), else none (the
 /// pane's selection is cleared).
-fn marquee_initial_selection(pane: &mut PaneModel, additive: bool) -> Vec<usize> {
-    if additive {
-        pane.selection.selected.iter().copied().collect()
-    } else {
+fn marquee_initial_selection(pane: &mut PaneModel, additive: bool) -> HashSet<Location> {
+    if !additive {
         pane.selection.clear();
         pane.recompute_selection_bytes();
-        Vec::new()
     }
+    pane.selection
+        .selected
+        .iter()
+        .filter_map(|&row| pane.visible_entry(row))
+        .map(|entry| entry.location.clone())
+        .collect()
 }
