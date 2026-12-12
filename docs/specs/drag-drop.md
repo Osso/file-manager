@@ -60,6 +60,15 @@ These rules apply to file copies and moves, not archive extraction.
 - [x] If a Keep Both suffix is taken before placement, use the next free suffix without
   moving the competing file to Trash. Undo follows the name used for the copy or move.
 
+### Transfer completion
+
+- [ ] Only the `Finished` event carries the accumulated `permissions_not_kept` paths,
+  in order and with duplicates. Every `Progress` event carries an empty list.
+- [ ] When Copy or Move ends, refresh affected folder sizes automatically in the same
+  File Manager process, including in other windows when folder size calculation is on.
+  This covers the destination, the source side of a move, folders changed by a merge,
+  and their ancestors. For external changes inside subfolders, press F5 to refresh.
+
 ## How it works
 
 - [Drag and drop architecture](../wiki/systems/drag-drop.md) (not yet written).

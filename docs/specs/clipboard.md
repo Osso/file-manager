@@ -21,7 +21,7 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 - [x] Limit the wait for a clipboard read or write to two seconds. Test: `unresponsive_compositor_times_out_and_refuses_overlapping_calls`.
 - [x] Reject a new read or write while a previous one of the same kind is still in progress. This includes clearing the clipboard during a pending write. Test: `unresponsive_compositor_times_out_and_refuses_overlapping_calls`.
 
-File copies and moves from Paste follow the shared [late destination conflict rules](drag-drop.md#late-destination-conflicts).
+File copies and moves from Paste follow the shared [late destination conflict rules](drag-drop.md#late-destination-conflicts) and [transfer completion rules](drag-drop.md#transfer-completion).
 
 ## How it works
 
