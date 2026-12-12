@@ -249,3 +249,40 @@ fn many_distinct_extensions_stay_separate_past_the_u16_limit() {
     assert_eq!(top.len(), 1);
     assert_eq!(tree.get(top[0]).unwrap().name.to_string(), "f.e65537");
 }
+
+#[test]
+fn expansion_hidden_and_extension_views_use_separate_inputs() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let top = tree.add_node(tree.root, "top.bin", 300, 4_096, 0, NodeFlags::empty());
+    let dir = tree.add_node(tree.root, "dir", 0, 0, 0, NodeFlags::DIR);
+    let shown = tree.add_node(dir, "shown.bin", 200, 4_096, 0, NodeFlags::empty());
+    let hid = tree.add_node(dir, ".secret", 0, 0, 0, NodeFlags::DIR | NodeFlags::HIDDEN);
+    let sec = tree.add_node(hid, "secret.bin", 1_000, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+
+    let ids = |expanded: &HashSet<NodeId>| {
+        tree.flatten_visible(expanded, DiskSortSpec::default(), false, "", false)
+            .iter()
+            .map(|row| row.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&HashSet::new()), [tree.root, dir, top]);
+    assert_eq!(ids(&HashSet::from([dir])), [tree.root, dir, shown, top]);
+
+    assert_eq!(tree.top_files(10, false, "", None, false), [top, shown]);
+    assert_eq!(tree.top_files(10, true, "", None, false), [sec, top, shown]);
+
+    let bin = |show_hidden: bool| {
+        tree.extension_stats(show_hidden)
+            .into_iter()
+            .find(|s| s.ext == ".bin")
+            .unwrap()
+    };
+    let no_hidden = bin(false);
+    assert_eq!((no_hidden.logical_size, no_hidden.file_count), (500, 2));
+    let with_hidden = bin(true);
+    assert_eq!(
+        (with_hidden.logical_size, with_hidden.file_count),
+        (1_500, 3)
+    );
+}
