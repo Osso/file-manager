@@ -47,11 +47,11 @@ Files dropped from other apps always copy. The implementation is in
   `a_trash_drop_trashes_every_named_source_and_nothing_else`.
 - [x] Tabs accept drops into the tab's current folder with the same rule, only when the tab
   shows a local folder that exists.
-- [ ] Dragging archive members onto a local folder tab or a sidebar folder extracts
+- [x] Dragging archive members onto a local folder tab or a sidebar folder extracts
   the selected members into that folder, with or without Ctrl. Keep the archive intact
   and use the normal extraction conflict prompt. Missing folders, Trash and tabs that
   do not show a local folder are not extraction targets.
-- [ ] If Overwrite or Overwrite All would replace the source archive, stop extraction
+- [x] If Overwrite or Overwrite All would replace the source archive, stop extraction
   with an error. Keep earlier extracted files. Skip, Keep Both and Cancel remain available.
 
 ### Late destination conflicts
@@ -120,7 +120,6 @@ These rules apply to file copies and moves, not archive extraction.
 - `crates/file-manager-app/src/ui/workspace/tests.rs` —
   `ignores_dropping_items_back_into_same_directory_or_self`,
   `a_trash_drop_trashes_every_named_source_and_nothing_else`.
-
 - `crates/file-manager-vfs/src/archive/member_clash_tests.rs` — VFS extraction tests:
   - `overwriting_own_source_archive_via_aliases_errors_and_preserves_it` — refuses
     replacement through symlink aliases and preserves the archive bytes.
@@ -136,6 +135,14 @@ These rules apply to file copies and moves, not archive extraction.
   the target contains both selected files with their original bytes.
 - Drag a single file onto Home and a GTK bookmark in separate runs. Each receives
   the file. A missing pin rejects the drop and leaves the source intact.
+- Repeat the two-item drag from a browsed ZIP onto a folder tab and a pin. Only
+  the selected files appear. Ctrl keeps the **Extract** badge for archive items and
+  shows **Copy** for local items. A missing pin, the archive tab and Trash accept no
+  archive members.
+- Drop a ZIP member named `archive.zip` beside its own `archive.zip`. Overwrite and
+  Overwrite All report an error without changing the ZIP bytes. An earlier file written
+  with Overwrite All stays. Keep Both writes `archive (2).zip`; Skip continues with the
+  next file; Cancel stops.
 
 ## Out of scope
 
