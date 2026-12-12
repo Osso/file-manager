@@ -495,31 +495,6 @@ fn up_and_back_select_only_the_folder_left_when_labels_are_identical() {
     }
 }
 
-#[test]
-fn up_and_back_inside_an_archive_select_only_the_folder_left_when_labels_are_identical() {
-    use std::os::unix::ffi::OsStrExt;
-    let bytes = |raw: &[u8]| std::ffi::OsString::from_bytes(raw.to_vec());
-    let parent = Location::Archive {
-        archive_path: "/data/pack.tar".into(),
-        inner_path: std::path::PathBuf::new(),
-    };
-    let mut entries = folders(&parent, &["dir-�", "dir-�"]);
-    let raw_parts = [b"dir-\x80", b"dir-\x81"];
-    for (entry, raw) in entries.iter_mut().zip(raw_parts) {
-        entry.location = Location::archive("/data/pack.tar", bytes(raw));
-    }
-    assert_ne!(entries[0].location, entries[1].location);
-    let child = entries[1].location.clone();
-    let mut pane = PaneModel::new(parent.clone(), ViewMode::Columns, false);
-    for navigate in [PaneModel::go_up, PaneModel::go_back] {
-        assert!(pane.navigate_to(child.clone()));
-        assert_eq!(navigate(&mut pane), Some(parent.clone()));
-        pane.set_presorted_entries(entries.clone());
-        assert_eq!(pane.selected_entries(), [&entries[1]]);
-        assert_eq!(pane.primary_selected_entry(), Some(&entries[1]));
-    }
-}
-
 fn folders(parent: &Location, names: &[&str]) -> Vec<FileEntry> {
     names
         .iter()

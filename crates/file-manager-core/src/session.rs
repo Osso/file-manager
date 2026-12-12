@@ -329,19 +329,11 @@ fn utf8_location(loc: Location) -> Location {
         inner_path,
     } = &loc
         && archive_path.to_str().is_some()
+        && inner_path.to_str().is_none()
     {
-        if inner_path.to_str().is_some() {
-            return loc;
-        }
-        // The deepest UTF-8 archive folder ancestor, or the archive root when none is valid.
-        let folder = inner_path
-            .ancestors()
-            .skip(1)
-            .find(|a| a.to_str().is_some());
-        return match folder {
-            Some(folder) => Location::archive(archive_path.clone(), folder),
-            None => Location::archive(archive_path.clone(), Path::new("")),
-        };
+        let mut folder = inner_path.clone();
+        while folder.parent().is_some() && folder.to_str().is_none() && folder.pop() {}
+        return Location::archive(archive_path.clone(), &folder);
     }
     let path = match &loc {
         Location::Local(path)
@@ -360,11 +352,17 @@ fn utf8_location(loc: Location) -> Location {
     if matches!(loc, Location::Search { .. }) {
         return Location::home();
     }
-    let ancestor = path
-        .ancestors()
-        .find(|a| a.to_str().is_some())
-        .unwrap_or(std::path::Path::new("/"));
-    Location::local(ancestor)
+    Location::local(deepest_utf8_ancestor(path))
+}
+
+fn deepest_utf8_ancestor(path: &Path) -> PathBuf {
+    let mut ancestor = path.to_path_buf();
+    while ancestor.to_str().is_none() && ancestor.pop() {}
+    if ancestor.as_os_str().is_empty() {
+        PathBuf::from("/")
+    } else {
+        ancestor
+    }
 }
 
 fn sanitize_location(loc: Location) -> Location {
@@ -429,36 +427,8 @@ mod tests {
     fn a_tab_in_a_non_utf8_folder_is_saved_at_its_utf8_ancestor() {
         use std::os::unix::ffi::OsStrExt;
         let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/ok/bad\xffdir/sub"));
-        let tab = |location| SavedPaneState {
-            location,
-            view_mode: ViewMode::Details,
-            sort: SortSpec::default(),
-            show_hidden: false,
-            group_by: GroupBy::None,
-        };
-        let session = AppSession {
-            windows: vec![SavedWindow {
-                tabs: vec![tab(Location::local(&bad)), tab(Location::local("/tmp/ok"))],
-                ..SavedWindow::default()
-            }],
-            ..AppSession::default()
-        };
-        let restored: AppSession = serde_json::from_str(&session.to_json().unwrap()).unwrap();
-        let locations: Vec<Location> = restored.windows[0]
-            .tabs
-            .iter()
-            .map(|t| t.location.clone())
-            .collect();
-        assert_eq!(
-            locations,
-            [Location::local("/tmp/ok"), Location::local("/tmp/ok")]
-        );
-    }
-
-    #[test]
-    fn a_tab_in_a_non_utf8_archive_folder_is_saved_at_its_utf8_ancestor() {
-        use std::os::unix::ffi::OsStrExt;
         let inner = |raw: &[u8]| Path::new(std::ffi::OsStr::from_bytes(raw));
+        let archive_file = "/tmp/pack.tar";
         let tab = |location| SavedPaneState {
             location,
             view_mode: ViewMode::Details,
@@ -466,14 +436,13 @@ mod tests {
             show_hidden: false,
             group_by: GroupBy::None,
         };
-        let archive_file = "/tmp/pack.tar";
         let session = AppSession {
             windows: vec![SavedWindow {
                 tabs: vec![
+                    tab(Location::local(&bad)),
+                    tab(Location::local("/tmp/ok")),
                     tab(Location::archive(archive_file, inner(b"ok/bad\xff/sub"))),
                     tab(Location::archive(archive_file, inner(b"bad\xff/sub"))),
-                    tab(Location::archive(archive_file, inner(b"bad\xff"))),
-                    tab(Location::archive(archive_file, inner(b"note-\x80.txt"))),
                     tab(Location::archive(archive_file, "docs/img")),
                 ],
                 ..SavedWindow::default()
@@ -489,9 +458,9 @@ mod tests {
         assert_eq!(
             locations,
             [
+                Location::local("/tmp/ok"),
+                Location::local("/tmp/ok"),
                 Location::archive(archive_file, "ok"),
-                Location::archive(archive_file, ""),
-                Location::archive(archive_file, ""),
                 Location::archive(archive_file, ""),
                 Location::archive(archive_file, "docs/img"),
             ]

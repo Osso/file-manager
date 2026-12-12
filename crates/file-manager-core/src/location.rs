@@ -75,7 +75,7 @@ impl Location {
                 archive_path,
                 inner_path,
             } => {
-                if inner_path.is_empty() {
+                if inner_path.as_os_str().is_empty() {
                     archive_path.to_string_lossy().into_owned()
                 } else {
                     format!("{}/{}", archive_path.display(), inner_path.display())
@@ -108,7 +108,7 @@ impl Location {
             } => {
                 if let Some(last) = inner_path
                     .iter()
-                    .last()
+                    .next_back()
                     .map(|part| part.to_string_lossy().into_owned())
                     && !last.is_empty()
                 {
@@ -138,7 +138,7 @@ impl Location {
             Self::Archive {
                 archive_path,
                 inner_path,
-            } if inner_path.is_empty() => Some(Self::local(archive_path)),
+            } if inner_path.as_os_str().is_empty() => Some(Self::local(archive_path)),
             Self::Local(_) | Self::Archive { .. } => Some(self.clone()),
             _ => None,
         }
@@ -155,7 +155,7 @@ impl Location {
                 archive_path,
                 inner_path,
             } => {
-                if inner_path.is_empty() {
+                if inner_path.as_os_str().is_empty() {
                     archive_path.parent().map(Self::local)
                 } else {
                     Some(Self::archive(
@@ -447,7 +447,9 @@ mod tests {
     #[test]
     fn archive_inner_paths_keep_non_utf8_bytes_distinct() {
         use std::os::unix::ffi::OsStrExt;
-        let inner = |raw: &[u8]| Path::new(std::ffi::OsStr::from_bytes(raw));
+        fn inner(raw: &[u8]) -> &Path {
+            Path::new(std::ffi::OsStr::from_bytes(raw))
+        }
         let normalized = normalize_archive_inner(inner(b"\\a\\b\xff//./../c\\"));
         assert_eq!(normalized.as_os_str().as_bytes(), b"a/b\xff/../c");
 
