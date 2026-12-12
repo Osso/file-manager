@@ -19,9 +19,15 @@ pub(super) enum BgEvent {
         apps: Vec<DesktopAppEntry>,
     },
     ArchiveOpFinished {
-        result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<ArchivePath>, PathBuf)>,
-        job_id: Option<Uuid>,
+        job_id: Uuid,
+        result: Result<String, String>,
+    },
+    ExtractionNeedsPassword {
+        job_id: Uuid,
+        message: String,
+        archive_path: PathBuf,
+        inner_paths: Vec<ArchivePath>,
+        dest_dir: PathBuf,
     },
     Transfer(TransferEvent),
     ShellOpFinished {

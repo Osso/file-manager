@@ -70,18 +70,17 @@ impl Workspace {
             cx,
         );
 
-        self.spawn_zip_compression(sources, output_zip, zip_label, dest_dir, job_id, cancel);
+        self.spawn_zip_compression(sources, output_zip, zip_label, job_id, cancel);
     }
 
     /// Compresses `sources` into `output_zip` in the background; reports the result (named
-    /// `zip_label`, refreshing `dest_dir`) as `ArchiveOpFinished`, carrying `job_id` so the
+    /// `zip_label`) as `ArchiveOpFinished`, carrying `job_id` so the
     /// drawer row ends like a finished extraction (and a pending quit or unmount proceeds).
     fn spawn_zip_compression(
         &self,
         sources: Vec<PathBuf>,
         output_zip: PathBuf,
         zip_label: String,
-        dest_dir: PathBuf,
         job_id: Uuid,
         cancel: Arc<AtomicBool>,
     ) {
@@ -89,15 +88,11 @@ impl Workspace {
         tokio_runtime().spawn(async move {
             let result = tokio::task::spawn_blocking(move || {
                 let summary = compress_to_zip_cancellable(&sources, &output_zip, &cancel)?;
-                Ok((zip_created_message(&zip_label, &summary), dest_dir))
+                Ok(zip_created_message(&zip_label, &summary))
             })
             .await
             .unwrap_or_else(|e| Err(format!("Compression task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
-                result,
-                retry_extract: None,
-                job_id: Some(job_id),
-            });
+            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished { job_id, result });
         });
     }
 
@@ -186,10 +181,8 @@ impl Workspace {
     }
 
     /// Adds the extraction `archive_path` -> `dest_dir` to the drawer and returns its job id
-    /// and cancel flag. The extraction's [`BgEvent::ArchiveOpFinished`] carries the job id,
-    /// and `finish_extraction_job` ends the row like a finished transfer (Cancelled when
-    /// cancelled, as they are).
-    pub(super) fn begin_extraction_job(
+    /// and cancel flag. A password request retires this job before starting its retry.
+    fn begin_extraction_job(
         &mut self,
         archive_path: &Path,
         dest_dir: &Path,
@@ -236,7 +229,7 @@ impl Workspace {
     pub(super) fn finish_archive_job(
         &mut self,
         job_id: Uuid,
-        result: &Result<(String, PathBuf), String>,
+        result: Result<String, String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -249,38 +242,31 @@ impl Workspace {
             .iter_mut()
             .find(|j| j.snapshot.job_id == job_id)
         else {
-            match result {
-                Ok((msg, _)) => self.show_toast(msg.clone(), ToastKind::Success, cx),
-                Err(err) => self.show_toast(err.clone(), ToastKind::Error, cx),
-            }
+            self.show_result_toast(result, ToastKind::Success, cx);
             self.proceed_with_quit(window, cx);
             self.proceed_with_unmount(window, cx);
             return;
         };
         let target_dir = job.snapshot.target_dir.clone();
         let (status, msg, kind) = match result {
-            Ok((msg, _)) => {
+            Ok(msg) => {
                 job.snapshot.files_total = job.snapshot.files_done.max(1);
                 job.snapshot.files_done = job.snapshot.files_total;
-                (TransferStatus::Completed, msg.clone(), ToastKind::Success)
+                (TransferStatus::Completed, msg, ToastKind::Success)
             }
             Err(err) if err.starts_with(EXTRACT_CANCELLED) || err == COMPRESS_CANCELLED => {
-                (TransferStatus::Cancelled, err.clone(), ToastKind::Info)
+                (TransferStatus::Cancelled, err, ToastKind::Info)
             }
             Err(err) => {
-                let err = strip_archive_password_prefix(err).to_string();
+                let err = strip_archive_password_prefix(&err).to_string();
                 (TransferStatus::Failed(err.clone()), err, ToastKind::Error)
             }
         };
+        let completed = status == TransferStatus::Completed;
         job.snapshot.status = status;
-        match &result {
-            Ok(_) => {
-                self.refresh_panes_showing(&target_dir, cx);
-                if let Some(parent) = target_dir.parent() {
-                    self.refresh_panes_showing(parent, cx);
-                }
-            }
-            Err(_) => self.refresh_panes_showing(&target_dir, cx),
+        self.refresh_panes_showing(&target_dir, cx);
+        if completed && let Some(parent) = target_dir.parent() {
+            self.refresh_panes_showing(parent, cx);
         }
         self.show_toast(msg, kind, cx);
         self.dismiss_transfer_later(job_id, window, cx);
@@ -316,33 +302,53 @@ impl Workspace {
         dest_dir: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let dest_label = dest_dir_name(&dest_dir);
         let (job_id, cancel) = self.begin_extraction_job(&archive_path, &dest_dir, cx);
-
         let tx = self.bg_tx.clone();
-        let retry_archive = archive_path.clone();
-        let retry_inner = inner_paths.clone();
-        let retry_dest = dest_dir.clone();
         tokio_runtime().spawn(async move {
             let mut resolve = ask_conflict_dialog(tx.clone());
-            let result = tokio::task::spawn_blocking(move || {
-                let summary = extract_archive_entries(
+            let event = tokio::task::spawn_blocking(move || {
+                let result = extract_archive_entries(
                     &archive_path,
                     &inner_paths,
                     &dest_dir,
                     &mut resolve,
                     &cancel,
-                )?;
-                Ok((extraction_message(&summary, &dest_label), dest_dir))
+                );
+                extraction_event(job_id, result, archive_path, inner_paths, dest_dir)
             })
             .await
-            .unwrap_or_else(|e| Err(format!("Extraction task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::ArchiveOpFinished {
-                result,
-                retry_extract: Some((retry_archive, retry_inner, retry_dest)),
-                job_id: Some(job_id),
+            .unwrap_or_else(|e| BgEvent::ArchiveOpFinished {
+                job_id,
+                result: Err(format!("Extraction task failed: {e}")),
             });
+            let _ = tx.unbounded_send(event);
         });
+    }
+}
+
+/// Only a password prompt needs the selection again. Move it back from the worker
+/// in that case instead of copying it before every extraction.
+fn extraction_event(
+    job_id: Uuid,
+    result: Result<ExtractSummary, String>,
+    archive_path: PathBuf,
+    inner_paths: Vec<ArchivePath>,
+    dest_dir: PathBuf,
+) -> BgEvent {
+    if let Err(err) = &result
+        && is_archive_password_error(err)
+    {
+        return BgEvent::ExtractionNeedsPassword {
+            job_id,
+            message: strip_archive_password_prefix(err).to_owned(),
+            archive_path,
+            inner_paths,
+            dest_dir,
+        };
+    }
+    BgEvent::ArchiveOpFinished {
+        job_id,
+        result: result.map(|summary| extraction_message(&summary, &dest_dir_name(&dest_dir))),
     }
 }
 

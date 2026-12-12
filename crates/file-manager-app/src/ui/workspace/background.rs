@@ -38,11 +38,29 @@ impl Workspace {
                 });
                 cx.notify();
             }
-            BgEvent::ArchiveOpFinished {
-                result,
-                retry_extract,
+            BgEvent::ArchiveOpFinished { job_id, result } => {
+                self.finish_archive_job(job_id, result, window, cx);
+            }
+            BgEvent::ExtractionNeedsPassword {
                 job_id,
-            } => self.apply_archive_result(result, retry_extract, job_id, window, cx),
+                message,
+                archive_path,
+                inner_paths,
+                dest_dir,
+            } => {
+                // The retry gets a new drawer row.
+                self.archive_job_cancels.remove(&job_id);
+                self.drop_transfers(|job| job.snapshot.job_id != job_id, cx);
+                self.proceed_with_quit(window, cx);
+                self.proceed_with_unmount(window, cx);
+                self.show_toast(message, ToastKind::Info, cx);
+                let retry = ArchivePasswordRetry::Extract {
+                    archive_path: archive_path.clone(),
+                    inner_paths,
+                    dest_dir,
+                };
+                self.open_archive_password_prompt(archive_path, retry, window, cx);
+            }
             BgEvent::Transfer(xfer_ev) => self.apply_transfer_event(xfer_ev, window, cx),
             BgEvent::ShellOpFinished { result, refresh } => {
                 self.finish_shell_op(result, refresh, cx)
@@ -397,71 +415,6 @@ impl Workspace {
                 cx.notify();
             }
             VideoNotify::Problem(err) => self.show_toast(err, ToastKind::Error, cx),
-        }
-    }
-
-    fn apply_archive_result(
-        &mut self,
-        result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<ArchivePath>, PathBuf)>,
-        job_id: Option<Uuid>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let asks_password = retry_extract.is_some()
-            && matches!(&result, Err(err) if is_archive_password_error(err));
-        if let Some(job_id) = job_id {
-            if !asks_password {
-                return self.finish_archive_job(job_id, &result, window, cx);
-            }
-            // The extraction with the password gets a row of its own.
-            self.archive_job_cancels.remove(&job_id);
-            self.drop_transfers(|job| job.snapshot.job_id != job_id, cx);
-            self.proceed_with_quit(window, cx);
-            self.proceed_with_unmount(window, cx);
-        }
-        self.show_archive_result(result, retry_extract, window, cx);
-    }
-
-    fn show_archive_result(
-        &mut self,
-        result: Result<(String, PathBuf), String>,
-        retry_extract: Option<(PathBuf, Vec<ArchivePath>, PathBuf)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match result {
-            Ok((msg, target_dir)) => {
-                self.refresh_panes_showing(&target_dir, cx);
-                if let Some(parent) = target_dir.parent() {
-                    self.refresh_panes_showing(parent, cx);
-                }
-                self.show_toast(msg, ToastKind::Success, cx);
-            }
-            Err(err) => {
-                if is_archive_password_error(&err)
-                    && let Some((archive_path, inner_paths, dest_dir)) = retry_extract
-                {
-                    let clean = strip_archive_password_prefix(&err).to_string();
-                    self.show_toast(clean, ToastKind::Info, cx);
-                    self.open_archive_password_prompt(
-                        archive_path.clone(),
-                        ArchivePasswordRetry::Extract {
-                            archive_path,
-                            inner_paths,
-                            dest_dir,
-                        },
-                        window,
-                        cx,
-                    );
-                } else {
-                    self.show_toast(
-                        strip_archive_password_prefix(&err).to_string(),
-                        ToastKind::Error,
-                        cx,
-                    );
-                }
-            }
         }
     }
 
