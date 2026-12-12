@@ -16,15 +16,20 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         return div().size_full().into_any_element();
     };
     let model = &tab.model.pane;
-    let content = if model.filtered_indices.is_empty() {
-        let filtered = !model.quick_filter.trim().is_empty();
-        render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
-    } else if model.group_by != GroupBy::None {
-        render_grouped_grid(ws, &tab.ui, model, cx).into_any_element()
-    } else {
-        render_flat_grid(ws, &tab.ui, model, cx).into_any_element()
+    let grid = (!model.filtered_indices.is_empty()).then(|| GridRows::new(ws, model, p));
+    let columns = grid
+        .as_ref()
+        .map_or_else(|| ws.grid_view_columns(), |grid| grid.cols);
+    let content = match grid {
+        Some(grid) if model.group_by != GroupBy::None => {
+            render_grouped_grid(ws, &tab.ui, model, grid, cx).into_any_element()
+        }
+        Some(grid) => render_flat_grid(ws, &tab.ui, model, grid, cx).into_any_element(),
+        None => {
+            let filtered = !model.quick_filter.trim().is_empty();
+            render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
+        }
     };
-    let columns = ws.grid_view_columns();
     let workspace = cx.entity();
     pane_canvas(model, p, cx)
         .child(content)
@@ -37,8 +42,9 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         .into_any_element()
 }
 
-/// Layout and drag selection shared by every row in this render.
+/// Palette, layout and drag selection shared by every row in this render.
 struct GridRows {
+    palette: Palette,
     cols: usize,
     height: f32,
     dimensions: GridTileDimensions,
@@ -46,8 +52,9 @@ struct GridRows {
 }
 
 impl GridRows {
-    fn new(ws: &Workspace, model: &file_manager_core::PaneModel) -> Self {
+    fn new(ws: &Workspace, model: &file_manager_core::PaneModel, palette: Palette) -> Self {
         Self {
+            palette,
             cols: ws.grid_view_columns(),
             height: ws.grid_row_height(),
             dimensions: grid_tile_dimensions(ws),
@@ -61,10 +68,10 @@ fn render_flat_grid(
     ws: &Workspace,
     pane_ui: &PaneUiState,
     model: &file_manager_core::PaneModel,
+    grid: GridRows,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let p = ws.palette();
-    let grid = GridRows::new(ws, model);
+    let p = grid.palette;
     div()
         .relative()
         .flex_1()
@@ -97,9 +104,9 @@ fn render_grouped_grid(
     ws: &Workspace,
     pane_ui: &PaneUiState,
     model: &file_manager_core::PaneModel,
+    grid: GridRows,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let grid = GridRows::new(ws, model);
     let cols = grid.cols;
     let state = pane_ui.grouped_grid.clone();
     if !model.grouped_grid_matches(&pane_ui.grouped_grid_rows.borrow(), cols) {
@@ -131,7 +138,7 @@ fn render_grouped_grid_row(
     grid: &GridRows,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
-    let p = ws.palette();
+    let p = grid.palette;
     match row {
         GridDisplayRow::GroupHeader { label, count } => {
             let header_text: SharedString = format!("{} ({count})", label.to_uppercase()).into();
@@ -345,7 +352,7 @@ fn render_grid_tile(
     grid: &GridRows,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let p = ws.palette();
+    let p = grid.palette;
     let (entry, vis_idx) = (tile.entry, tile.vis_idx);
     let local_path = entry.location.as_local_path();
     let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
