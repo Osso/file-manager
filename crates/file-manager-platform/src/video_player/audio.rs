@@ -54,7 +54,7 @@ pub(super) fn audio_args(path: &Path, start_secs: f64, volume: f64) -> Vec<std::
 }
 
 pub(super) fn spawn_audio(path: &Path, start_secs: f64, volume: f64) -> Result<Sound, String> {
-    let child = Command::new("ffmpeg")
+    let child = dies_with_playback_thread(&mut Command::new("ffmpeg"))
         .args(audio_args(path, start_secs, volume))
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -285,7 +285,7 @@ fn spawn_stream_decoder(
 ) -> Result<Child, String> {
     let vf = format!("fps={PLAYBACK_FPS},scale={out_w}:{out_h}");
     let pos_arg = format!("{:.3}", start_secs.max(0.0));
-    Command::new("ffmpeg")
+    dies_with_playback_thread(&mut Command::new("ffmpeg"))
         .args(["-v", "error", "-ss", &pos_arg, "-i"])
         .arg(path)
         .args(["-vf", &vf, "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1"])
@@ -294,6 +294,23 @@ fn spawn_stream_decoder(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| cannot_run("ffmpeg", &e))
+}
+
+/// `cmd` with its child killed when the thread that starts it (the playback thread) ends. That
+/// thread stops its ffmpeg processes itself, but a crash or kill of the app skips that, and the
+/// sound would play on.
+fn dies_with_playback_thread(cmd: &mut Command) -> &mut Command {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs in the forked child before exec and only calls prctl, which is
+    // async-signal-safe and touches no memory of the parent.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        })
+    }
 }
 
 fn cannot_run(program: &str, err: &std::io::Error) -> String {

@@ -219,3 +219,22 @@ fn a_pipe_named_like_a_video_is_refused_without_reading_it() {
         Some("Pipes, sockets and devices have no preview.")
     );
 }
+
+/// A sound or decoder process ends with the playback thread that started it, so a crash or
+/// kill of the app does not leave the sound playing.
+#[test]
+fn ffmpeg_children_die_with_the_playback_thread() {
+    use std::os::unix::process::ExitStatusExt;
+    let mut child = std::thread::spawn(|| {
+        dies_with_playback_thread(&mut Command::new("sleep"))
+            .arg("30")
+            .spawn()
+            .unwrap()
+    })
+    .join()
+    .unwrap();
+    let started = Instant::now();
+    let status = child.wait().unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGKILL));
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
