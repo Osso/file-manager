@@ -136,6 +136,11 @@ pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
     unique_sibling(dest, || dest.is_dir(), |_| false)
 }
 
+/// Number a new folder after its whole name, regardless of what occupies the path.
+pub fn unique_folder_path(dest: &Path) -> PathBuf {
+    unique_sibling(dest, || true, |_| false)
+}
+
 /// Choose a file name even when the original name belongs to a directory.
 /// A reserved candidate counts as taken before it appears on disk.
 pub fn unique_file_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> bool) -> PathBuf {

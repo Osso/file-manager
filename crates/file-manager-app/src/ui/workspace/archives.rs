@@ -2,7 +2,7 @@
 
 use super::*;
 use file_manager_core::count_noun;
-use file_manager_ops::conflict::{unique_file_path_excluding, zip_output_name};
+use file_manager_ops::conflict::{unique_file_path_excluding, unique_folder_path, zip_output_name};
 use std::os::unix::fs::MetadataExt;
 
 /// A running compression has a name but no visible ZIP yet. Match the parent
@@ -172,10 +172,9 @@ impl Workspace {
         inner_paths: Vec<ArchivePath>,
         cx: &mut Context<Self>,
     ) {
-        let Some(parent) = archive_path.parent() else {
+        let Some(dest_dir) = extraction_folder(&archive_path) else {
             return;
         };
-        let dest_dir = unique_keep_both_path(&parent.join(archive_stem_name(&archive_path)));
         self.extract_archive_entries_into(archive_path, inner_paths, dest_dir, cx);
     }
 
@@ -399,19 +398,20 @@ fn ask_conflict_dialog(
     }
 }
 
-fn archive_stem_name(path: &Path) -> String {
-    let raw = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Extracted".to_string());
-    let lower = raw.to_ascii_lowercase();
-    if lower.ends_with(".tar.gz") && raw.len() > 7 {
-        return raw[..raw.len() - 7].to_string();
-    }
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Extracted".to_string())
+fn extraction_folder(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = path.file_name()?.as_bytes();
+    let stem = if name.len() > 7 && name[name.len() - 7..].eq_ignore_ascii_case(b".tar.gz") {
+        std::ffi::OsStr::from_bytes(&name[..name.len() - 7])
+    } else {
+        path.file_stem()?
+    };
+    // A stem made of . or .. does not name a child of the archive's parent.
+    let folder = match stem.as_bytes() {
+        b"." | b".." => std::ffi::OsStr::new("Extracted"),
+        _ => stem,
+    };
+    Some(unique_folder_path(&path.with_file_name(folder)))
 }
 
 /// The toast after an extraction: what was written, and what was left out and why.
@@ -486,6 +486,21 @@ fn zip_created_message(zip_label: &str, summary: &ZipSummary) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extraction_numbers_the_whole_folder_and_keeps_dot_stems_beside_the_archive() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("release.2"), b"existing").unwrap();
+        let folder = |name: &str| extraction_folder(&dir.join(name)).unwrap();
+        for name in ["release.2.zip", "release.2.TAR.GZ"] {
+            assert_eq!(folder(name), dir.join("release.2 (2)"));
+        }
+        for name in ["..zip", "...zip", "..tar.gz", "...tar.gz"] {
+            assert_eq!(folder(name), dir.join("Extracted"));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn overlapping_compressions_reserve_names_even_through_a_folder_link() {
