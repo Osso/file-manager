@@ -261,12 +261,8 @@ impl Workspace {
             .watcher
             .as_ref()
             .is_some_and(|watcher| !watcher.watches_current_folder());
-        let rebind_path = match &request {
-            Request::Directory { path, .. } if needs_rebind => Some(path.clone()),
-            _ => None,
-        };
-        if let Some(path) = rebind_path {
-            self.watch_column_folder(tab_id, column, path, cx);
+        if needs_rebind && let Request::Directory { path, .. } = &request {
+            self.watch_column_folder(tab_id, column, path.clone(), cx);
         }
         self.spawn_column_load(tab_id, pane_id, column, generation, request);
     }
@@ -475,7 +471,7 @@ fn render_listing_rows(
     ws: &mut Workspace,
     column: ColumnSide,
     range: Range<usize>,
-    cx: &gpui_kit::App,
+    cx: &mut Context<Workspace>,
 ) -> Vec<AnyElement> {
     let Some(tab) = ws.active_tab() else {
         return Vec::new();
@@ -485,15 +481,36 @@ fn render_listing_rows(
     };
     let current = tab.model.pane.location.clone();
     let items: Vec<_> = range
-        .filter_map(|index| entries.get(index).cloned())
+        .filter_map(|index| Some((index, entries.get(index)?.clone())))
         .collect();
     items
         .into_iter()
-        .map(|entry| {
-            let selected = matches!(column, ColumnSide::Parent) && current == entry.location;
-            render_listing_row(ws, &entry, selected, cx)
+        .map(|(index, entry)| {
+            let parent = matches!(column, ColumnSide::Parent);
+            let selected = parent && current == entry.location;
+            let row = render_listing_row(ws, &entry, selected, cx);
+            if !parent || selected {
+                return row.into_any_element();
+            }
+            let (target, select) = parent_row_target(&entry);
+            row.id(("parent-entry", index))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.navigate_pane_selecting(target.clone(), select.clone(), window, cx);
+                }))
+                .into_any_element()
         })
         .collect()
+}
+
+/// Enter a sibling folder directly. For a file, show it selected in its own folder.
+fn parent_row_target(entry: &FileEntry) -> (Location, Option<String>) {
+    if let Location::Local(path) = &entry.location
+        && !entry.is_dir()
+    {
+        return parent_selecting(path);
+    }
+    (entry.location.clone(), None)
 }
 
 fn render_listing_row(
@@ -501,7 +518,7 @@ fn render_listing_row(
     entry: &FileEntry,
     selected: bool,
     cx: &gpui_kit::App,
-) -> AnyElement {
+) -> Div {
     let p = ws.palette();
     let sys_icon = ws.get_or_request_entry_icon(entry, 32);
     div()
@@ -521,12 +538,32 @@ fn render_listing_row(
                 })
                 .child(render_compact_entry_name(ws, entry, sys_icon, cx)),
         )
-        .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parent_click_enters_a_folder_but_selects_a_file_for_preview() {
+        let parent = std::env::temp_dir().join(format!("fm-parent-{}", Uuid::new_v4()));
+        let folder = parent.join("other");
+        let file = parent.join("note.txt");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&file, "parent file").unwrap();
+        let entries = load_listing(parent.clone(), SortSpec::default(), false).unwrap();
+        std::fs::remove_dir_all(&parent).unwrap();
+        assert_eq!(
+            parent_row_target(&entries[0]),
+            (Location::local(folder), None)
+        );
+        let (target, select) = parent_row_target(&entries[1]);
+        assert_eq!(target, Location::local(&parent));
+        let mut pane = PaneModel::new(target, ViewMode::Columns, false);
+        pane.pending_select_names = select.into_iter().collect();
+        pane.set_entries(entries);
+        assert!(matches!(requests(&pane).1, Some(Request::File { path, .. }) if path == file));
+    }
 
     #[test]
     fn columns_listing_filters_and_sorts_real_files() {

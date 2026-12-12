@@ -34,6 +34,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)
 - [x] Trash rows use icons for Restore and Delete permanently, with tooltips. The header keeps its text buttons.
+- [x] [Columns](docs/specs/columns-view.md): click a file in the parent column to select and preview it, or click a sibling folder to enter it.
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
 - [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)
 - [x] Delete the legacy settings.json migration

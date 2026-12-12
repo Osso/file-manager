@@ -4,7 +4,8 @@ Columns view is the default local view. It shows a directory and its context in 
 
 ## What it must do
 
-- [ ] Show the parent directory at 20% width, the current directory at 30%, and the preview in the remaining space. The current directory is the interactive column.
+- [ ] Show the parent directory at 20% width, the current directory at 30%, and the preview in the remaining space. The current directory handles keyboard selection.
+- [x] One click on a file in the parent column shows the parent in the middle column, selects the file and previews it. One click on a sibling folder enters it directly. The right column stays a preview.
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.
 - [x] If a folder preview starts without read permission and the target's parent can be watched, reload it when access returns. This includes links to folders outside the current directory. Keep the same selection and show later changes inside the folder.
 - [ ] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.
@@ -42,7 +43,8 @@ Columns view is the default local view. It shows a directory and its context in 
 ## Known gaps (current cycle)
 
 - [ ] No test asserts column widths or which column accepts input.
-- [ ] The listing helper has a test, but no test asserts that the selected item determines the preview or that the pane settings reach the preview listing.
+- [x] `parent_click_enters_a_folder_but_selects_a_file_for_preview` checks the navigation target and the file selected for preview.
+- [ ] No test asserts that the pane settings reach the preview listing.
 - [ ] Selection movement has tests, but no test asserts the keyboard bindings, a full 15-item page step, or opening the selected item with Right or Enter.
 - [ ] Parent navigation and selection restoration have tests, but no test asserts the Left binding.
 - [ ] The quick-filter model tests cover matching and selection, but do not check that the file list retains keyboard focus when the user types a filter in the GUI.
