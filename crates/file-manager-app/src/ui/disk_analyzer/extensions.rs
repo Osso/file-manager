@@ -106,6 +106,7 @@ fn render_extension_row(
             MouseButton::Left,
             cx.listener(move |this, _, _, cx| {
                 if let Some(ref ext) = clickable_ext {
+                    this.disk_analyzer.ext_cursor = ix;
                     this.set_disk_ext_filter(Some(ext.clone()), true, cx);
                 }
             }),

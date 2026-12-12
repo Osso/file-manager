@@ -37,6 +37,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Selecting a suffix preserves whitespace. Keyboard and mouse showed the 16 KiB nonbreaking-space prefix, 8 KiB space-only, 4 KiB line-feed and 1 KiB plain groups separately. Name filtering and F5 kept the chosen group. Extension labels and delete prompts show line breaks as `␍` and `␊`.
 - [x] Reuse the extension lookup buffer in a scan. After initial insertion, 500,000 repeated lookups needed no allocations. Mixed-case totals and Top Files filters matched the previous build.
 - [x] #11(b) Extensions and Top Files distinguish `\xff`, `\xfe` and valid `�` suffixes. Keyboard and mouse filters agree. File names and paths are unchanged.
+- [ ] Extensions regression: click the third suffix, return from Top Files and press Enter. It must still filter by that suffix. Return and press Down then Enter to filter by the fourth. Clicking `(no extension)` must do nothing.
 - [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
 
 ## Approved changes (user decisions, 2026-12-09)
