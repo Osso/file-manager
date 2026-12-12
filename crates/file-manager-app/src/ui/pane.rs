@@ -320,7 +320,7 @@ fn render_filter_box(
         .rounded(ws.radius())
         .bg(p.input_bg())
         .border_1()
-        .border_color(if filter_non_empty {
+        .border_color(if pane_ui.filter_open {
             solid(p.accent_primary)
         } else {
             p.border_cut()
