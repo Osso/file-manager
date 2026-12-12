@@ -228,17 +228,11 @@ impl Workspace {
         if watched_dir(location).as_ref() != Some(&directory) {
             return;
         }
-        if let Location::Local(path) = location
-            && let Some(parent) = nearest_folder_left(path)
-        {
-            let parent = Location::local(parent);
-            let go_up =
-                |pane: &mut PaneModel| pane.leave_deleted_folder(parent.clone()).then_some(parent);
-            self.step_pane(tab_id, go_up, window, cx);
-            self.save_session(Some(window), cx);
-        } else if *location == Location::Trash {
+        if *location == Location::Trash {
             self.rebind_if_needed(tab_id, cx);
             self.refresh_trash_items(cx);
+        } else if self.step_pane(tab_id, leave_missing_folder, window, cx) {
+            self.save_session(Some(window), cx);
         } else if !self.deferred_panes.contains(&tab_id) {
             // A tab not shown yet loads when it is.
             self.rebind_if_needed(tab_id, cx);
@@ -318,15 +312,15 @@ fn watched_dir(location: &Location) -> Option<PathBuf> {
     }
 }
 
-/// The nearest parent folder of `path` that exists, when `path` itself no longer does.
-fn nearest_folder_left(path: &Path) -> Option<PathBuf> {
+/// Move up only when the local folder is gone, not when access is denied.
+pub(super) fn leave_missing_folder(pane: &mut PaneModel) -> Option<Location> {
+    let path = pane.location.as_local_path()?;
     if !matches!(path.try_exists(), Ok(false)) {
         return None;
     }
-    path.ancestors()
-        .skip(1)
-        .find(|p| p.is_dir())
-        .map(Path::to_path_buf)
+    let parent = path.ancestors().skip(1).find(|p| p.is_dir())?;
+    let parent = Location::local(parent);
+    pane.leave_deleted_folder(parent.clone()).then_some(parent)
 }
 
 #[cfg(test)]
@@ -338,10 +332,16 @@ mod tests {
         let root = std::env::temp_dir().join(format!("fm_folder_left_{}", std::process::id()));
         let shown = root.join("build/out/debug");
         std::fs::create_dir_all(&shown).unwrap();
-        assert_eq!(nearest_folder_left(&shown), None);
+        let mut pane = PaneModel::new(Location::local(&shown), ViewMode::Details, false);
+
+        assert_eq!(leave_missing_folder(&mut pane), None);
+        assert_eq!(pane.location, Location::local(&shown));
 
         std::fs::remove_dir_all(root.join("build/out")).unwrap();
-        assert_eq!(nearest_folder_left(&shown), Some(root.join("build")));
+        let surviving = Location::local(root.join("build"));
+        assert_eq!(leave_missing_folder(&mut pane), Some(surviving.clone()));
+        assert_eq!(pane.location, surviving);
+        assert_eq!(pane.go_back(), None);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

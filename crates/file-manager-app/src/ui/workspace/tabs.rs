@@ -1,5 +1,6 @@
 //! Tabs: opening, restoring, selecting and closing them.
 
+use super::directory::leave_missing_folder;
 use super::navigation::subscribe_filter_input;
 use super::*;
 
@@ -111,11 +112,15 @@ impl Workspace {
         }
     }
 
-    pub(super) fn ensure_active_tab_loaded(&mut self, cx: &mut Context<Self>) {
+    fn ensure_active_tab_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab_id) = self.active_tab().map(|t| t.model.id) else {
             return;
         };
-        if self.deferred_panes.remove(&tab_id) {
+        if !self.deferred_panes.remove(&tab_id) {
+            return;
+        }
+        // Restored tabs have no watcher before their first activation.
+        if !self.step_pane(tab_id, leave_missing_folder, window, cx) {
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
         }
@@ -126,7 +131,7 @@ impl Workspace {
             self.active_tab_index = index;
             self.context_menu = None;
             self.focus_after_tab_change(window, cx);
-            self.ensure_active_tab_loaded(cx);
+            self.ensure_active_tab_loaded(window, cx);
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window), cx);
             cx.notify();
@@ -148,7 +153,7 @@ impl Workspace {
                 active_index_after_close(self.active_tab_index, index, self.tabs.len());
             self.context_menu = None;
             self.focus_after_tab_change(window, cx);
-            self.ensure_active_tab_loaded(cx);
+            self.ensure_active_tab_loaded(window, cx);
             self.sync_preview_for_selection(cx);
             self.save_session(Some(window), cx);
             cx.notify();
