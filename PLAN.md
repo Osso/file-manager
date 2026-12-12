@@ -114,7 +114,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
 - Transfers: overlapping Copy and Move jobs in one process keep running. If they both found a name free, the last to finish wins the clash (user decision 2026-12-10).
 - [x] A file that appears at a previously free destination triggers normal conflict handling unless another overlapping job in the same process put that file there. This includes files created by a separate `--standalone` process.
-- [ ] Verify Keep Both inserts ` (2)` before a 249-letter extension when the result fits exactly in 255 bytes.
+- [x] Keep Both inserted ` (2)` before a 249-letter extension at exactly 255 bytes. Both original files kept their contents. The previous build appended the number after the extension.
 - [x] Keep Both retained 247 raw stem bytes plus ` (2).txt` instead of only the suffix. The installed copy preserved both original files. A regression also checks a valid multibyte character after invalid bytes.
 - [x] Copy and Move with Keep Both claim a free sibling without replacing another file. If the name is taken before the transfer finishes, use the next free name. Undo follows the name actually used.
 - [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
