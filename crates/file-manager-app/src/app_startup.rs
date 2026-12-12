@@ -12,7 +12,6 @@ use crate::ui::workspace::{
 use crate::{
     app_assets::FileManagerAssets,
     app_events::{AppEvent, AppEventContext, watch_config_folder},
-    cli_args::take_standalone_arg,
     theme,
     window_management::{StartupWindows, open_startup_windows},
 };
@@ -90,18 +89,6 @@ fn start_app(
     spawn_app_event_loop(events, app_ev_rx, cx);
 }
 
-/// The launch the command line asks for, whether `--new-window` was given, and whether this
-/// process runs on its own (`--standalone`, or a File Picker: an isolated dialog process, so
-/// portal/CLI callers block until the user selects path(s) or cancels, without touching
-/// session state).
-fn read_command_line() -> (LaunchIntent, bool, bool) {
-    let mut raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    let standalone = take_standalone_arg(&mut raw_args);
-    let (launch_intent, force_new_window) = parse_launch_args(&raw_args);
-    let standalone = standalone || matches!(launch_intent, LaunchIntent::FilePicker(_));
-    (launch_intent, force_new_window, standalone)
-}
-
 /// A plain launch while File Manager runs opens another window.
 fn opens_another_window(standalone: bool, launch_intent: &LaunchIntent) -> bool {
     !standalone && matches!(launch_intent, LaunchIntent::OpenDefault) && is_app_instance_running()
@@ -145,10 +132,10 @@ fn spawn_app_event_loop(
     .detach();
 }
 
-/// The launch the command line asks for and whether `--new-window` was given; a bad command
-/// line prints the usage and exits with status 2.
-fn parse_launch_args(raw_args: &[std::ffi::OsString]) -> (LaunchIntent, bool) {
-    parse_cli_args(raw_args).unwrap_or_else(|err| {
+/// A bad command line prints the usage and exits with status 2.
+fn read_command_line() -> (LaunchIntent, bool, bool) {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    parse_cli_args(&args).unwrap_or_else(|err| {
         eprintln!(
             "file-manager: {err}\nUsage: file-manager [--new-window] [--select] [--standalone] [PATH]\n       \
              file-manager --file-picker|--save-picker [--multiple] [--directory] \

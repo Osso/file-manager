@@ -5,7 +5,8 @@ fn args(list: &[&str]) -> Vec<OsString> {
 }
 
 fn parse(args: &[OsString]) -> (LaunchIntent, bool) {
-    parse_cli_args(args).expect("valid arguments")
+    let (intent, force_new_window, _) = parse_cli_args(args).expect("valid arguments");
+    (intent, force_new_window)
 }
 
 #[test]
@@ -164,6 +165,44 @@ fn parses_open_select_new_window_and_picker_args() {
             }),
             true
         )
+    );
+}
+
+#[test]
+fn standalone_flags_only_apply_in_option_position() {
+    let cwd = std::env::current_dir().unwrap();
+    for flag in ["--STANDALONE", "--No-Single-Instance"] {
+        assert_eq!(
+            parse_cli_args(&args(&[flag, "--new-window"])),
+            Ok((LaunchIntent::OpenDefault, true, true))
+        );
+        assert_eq!(
+            parse_cli_args(&args(&["--select", "--", flag])),
+            Ok((LaunchIntent::SelectFile(cwd.join(flag)), false, false))
+        );
+    }
+}
+
+#[test]
+fn save_picker_with_value_flags_and_no_single_instance_keeps_exact_values() {
+    assert_eq!(
+        parse_cli_args(&args(&[
+            "--save-picker",
+            "--initial-name",
+            "--standalone",
+            "--title",
+            "--no-single-instance",
+        ])),
+        Ok((
+            LaunchIntent::FilePicker(FilePickerOptions {
+                save: true,
+                initial_name: Some(OsString::from("--standalone")),
+                title: Some("--no-single-instance".to_string()),
+                ..FilePickerOptions::default()
+            }),
+            true,
+            true,
+        ))
     );
 }
 

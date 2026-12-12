@@ -241,7 +241,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Save picker: keep the exact name chosen from the list or supplied at launch until the first edit. Trim and validate typed names as before (picker hunt #4).
 - [x] Save picker: report a failed target lookup instead of skipping the Replace prompt on permission errors (picker hunt #5).
 - [ ] Save picker: no check that the folder is writable (picker hunt #5).
-- [ ] Picker CLI: `--standalone` is stripped even in value position; no `--opt=value`; picker-only flags without a picker flag are ignored silently; contradictory flags accepted (picker hunt #6)
+- [x] CLI: `--standalone` and `--no-single-instance` are literal picker option values and literal paths after `--` (picker hunt #6).
+- [ ] Picker CLI: no `--opt=value`; picker-only flags without a picker flag are ignored silently; contradictory flags accepted (picker hunt #6)
 - [ ] A malformed `--filters` (an empty line) exits 2 even for a folder picker that ignores filters (picker hunt #7)
 - [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)
 - [ ] Extracted folders get umask modes, not their stored mode (a 0700 folder becomes 0755); setting it needs to wait until the folder is filled (create hunt #3)

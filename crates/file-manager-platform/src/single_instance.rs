@@ -62,11 +62,12 @@ impl LaunchIntent {
     }
 }
 
-/// Parses process arguments (excluding `argv[0]`) into a `LaunchIntent` and `force_new_window`.
+/// Parses arguments after `argv[0]` into `(intent, force_new_window, standalone)`.
+/// Pickers always open a separate window in their own process.
 /// Paths are taken byte for byte, so names that are not UTF-8, or that start or end with a
 /// space or a quote, open as given. An unknown option is an error; after `--` every argument is
 /// a path. Only the first path opens.
-pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String> {
+pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool, bool), String> {
     let cli = CliArgs::read(args)?;
     // A running instance opens it too, from its own folder.
     let path = cli.path.map(|path| launch_path(&path)).transpose()?;
@@ -75,20 +76,21 @@ pub fn parse_cli_args(args: &[OsString]) -> Result<(LaunchIntent, bool), String>
         if let Some(path) = path {
             set_picker_start(&mut picker, path);
         }
-        return Ok((LaunchIntent::FilePicker(picker), true));
+        return Ok((LaunchIntent::FilePicker(picker), true, true));
     }
     let intent = match path {
         None => LaunchIntent::OpenDefault,
         Some(path) if cli.select_mode || path.is_file() => LaunchIntent::SelectFile(path),
         Some(path) => LaunchIntent::OpenLocation(path),
     };
-    Ok((intent, cli.force_new_window))
+    Ok((intent, cli.force_new_window, cli.standalone))
 }
 
 /// The command line as given: its flags and its first path.
 #[derive(Default)]
 struct CliArgs {
     force_new_window: bool,
+    standalone: bool,
     select_mode: bool,
     picker_mode: bool,
     picker: FilePickerOptions,
@@ -131,6 +133,7 @@ impl CliArgs {
             "--multiple" => picker.multiple = true,
             "--directory" | "--dir-picker" => (self.picker_mode, picker.directory) = (true, true),
             "--new-window" | "-n" => self.force_new_window = true,
+            "--standalone" | "--no-single-instance" => self.standalone = true,
             "--select" => self.select_mode = true,
             _ => return apply_picker_value_flag(picker, flag, arg, rest),
         }
