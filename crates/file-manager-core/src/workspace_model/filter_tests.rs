@@ -126,23 +126,7 @@ fn an_unlisted_name_gives_the_reason() {
     assert_eq!(pane.unlisted_reason(".notes"), None);
 }
 
-fn search_result(path: &str) -> FileEntry {
-    FileEntry {
-        name: path.rsplit('/').next().unwrap().into(),
-        extension: String::new(),
-        location: Location::local(path),
-        size: Some(1),
-        modified_secs: 0,
-        created_secs: 0,
-        flags: EntryFlags::empty(),
-        kind: FileKind::Other,
-        type_label: "File".into(),
-    }
-}
-
-/// After a rename in search results, the pending selection names a full location: two results
-/// share the display name `bb-match.txt`, and the one that was not renamed comes first, so
-/// selecting by name would pick the wrong file.
+/// The unrelated result has the same basename as the renamed file and comes first.
 #[test]
 fn a_pending_location_selects_only_that_search_result_after_a_rename() {
     let intended = Location::local("/dir/one/bb-match.txt");
@@ -154,22 +138,12 @@ fn a_pending_location_selects_only_that_search_result_after_a_rename() {
         ViewMode::Details,
         false,
     );
-    pane.pending_selection = [Location::local("/dir/one/bb-match.txt")].into();
-    pane.set_entries(vec![
-        search_result("/dir/two/bb-match.txt"),
-        search_result("/dir/one/bb-match.txt"),
-    ]);
-    let selected: Vec<Location> = pane
-        .selected_entries()
-        .iter()
-        .map(|entry| entry.location.clone())
-        .collect();
-    assert_eq!(selected, [intended.clone()], "only the renamed result");
+    let mut results = pane_listing(&["bb-match.txt", "bb-match.txt"], false).entries;
+    results[0].location = Location::local("/dir/two/bb-match.txt");
+    results[1].location = intended.clone();
+    pane.pending_selection = [intended.clone()].into();
+    pane.set_presorted_entries(results);
+    assert_eq!(pane.selected_entries().len(), 1);
+    assert_eq!(pane.selected_entries()[0].location, intended);
     assert_eq!(pane.selection.cursor, Some(1));
-    assert_eq!(
-        pane.visible_entry(pane.selection.cursor.unwrap())
-            .unwrap()
-            .location,
-        intended
-    );
 }

@@ -54,7 +54,7 @@ impl Workspace {
     pub fn open_tab_with_selection(
         &mut self,
         location: Location,
-        pending_select: Option<OsString>,
+        pending_select: Option<Location>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -64,7 +64,7 @@ impl Workspace {
             self.settings.show_hidden_files,
         );
         model.pane.group_by = self.settings.default_group_by;
-        model.pane.pending_select_names = pending_select.into_iter().collect();
+        model.pane.pending_selection = pending_select.into_iter().collect();
         model.pane.entry_filter = self.active_filter_matcher();
         model.pane.preselects = !self
             .file_picker

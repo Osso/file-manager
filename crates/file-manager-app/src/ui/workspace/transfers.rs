@@ -479,18 +479,19 @@ pub fn is_valid_trash_drop_target(sources: &[PathBuf]) -> bool {
     !trash_drop_sources(sources).is_empty()
 }
 
-/// The names selected in `pane`.
+/// The names selected in `pane`. A transfer only applies to the same local folder, so
+/// file names are an exact before-snapshot there (selection itself is by `Location`).
 fn selected_names(pane: &PaneModel) -> BTreeSet<OsString> {
     pane.selected_entries()
         .into_iter()
-        .filter_map(|entry| entry.location.name_in_parent())
+        .filter_map(|entry| entry.location.as_local_path()?.file_name())
         .map(ToOwned::to_owned)
         .collect()
 }
 
-/// The names of the items `undo` made directly in `dir`: what a finished paste or drop
-/// selects there.
-pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<OsString> {
+/// The locations of the items `undo` made directly in `dir`, from their original
+/// destination paths: what a finished paste or drop selects there.
+pub(super) fn locations_made_in(undo: &UndoAction, dir: &Path) -> HashSet<Location> {
     let made: Vec<&PathBuf> = match undo {
         UndoAction::Copy { created, .. } => created.iter().map(|item| &item.path).collect(),
         UndoAction::Move { pairs, .. } => pairs.iter().map(|(_, to)| to).collect(),
@@ -498,8 +499,7 @@ pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<OsString> {
     };
     made.into_iter()
         .filter(|path| path.parent() == Some(dir))
-        .filter_map(|path| path.file_name())
-        .map(ToOwned::to_owned)
+        .map(Location::local)
         .collect()
 }
 
@@ -602,7 +602,7 @@ impl Workspace {
             self.follow_pins_after_moves(pairs, cx);
         }
         if let Some((tab_id, before)) = selection_at_start {
-            let made = names_made_in(&undo, target_dir);
+            let made = locations_made_in(&undo, target_dir);
             self.select_after_reload(tab_id, target_dir, &before, made);
         }
         self.undo_history.push(undo);
@@ -634,7 +634,7 @@ impl Workspace {
         tab_id: Uuid,
         dir: &Path,
         before: &BTreeSet<OsString>,
-        made: Vec<OsString>,
+        made: HashSet<Location>,
     ) {
         if made.is_empty() {
             return;
@@ -643,7 +643,7 @@ impl Workspace {
             && tab.model.pane.location.as_local_path() == Some(dir)
             && selected_names(&tab.model.pane) == *before
         {
-            tab.model.pane.pending_select_names = made;
+            tab.model.pane.pending_selection = made;
         }
     }
 

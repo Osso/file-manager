@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -130,15 +129,14 @@ impl Location {
         }
     }
 
-    /// Exact name in the parent listing. Different local names can display as the same text.
-    pub fn name_in_parent(&self) -> Option<&OsStr> {
+    /// The item to highlight after going up. An archive root is a local file in its parent.
+    pub(crate) fn item_in_parent(&self) -> Option<Self> {
         match self {
-            Self::Local(path) => path.file_name(),
             Self::Archive {
                 archive_path,
                 inner_path,
-            } if inner_path.is_empty() => archive_path.file_name(),
-            Self::Archive { inner_path, .. } => Path::new(inner_path).file_name(),
+            } if inner_path.is_empty() => Some(Self::local(archive_path)),
+            Self::Local(_) | Self::Archive { .. } => Some(self.clone()),
             _ => None,
         }
     }

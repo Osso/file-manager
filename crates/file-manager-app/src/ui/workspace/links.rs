@@ -39,11 +39,7 @@ impl Workspace {
         if let Some(tab) = self.active_tab_mut()
             && tab.model.pane.location.as_local_path() == Some(dir)
         {
-            tab.model.pane.pending_select_names = created
-                .iter()
-                .filter_map(|link| link.file_name())
-                .map(ToOwned::to_owned)
-                .collect();
+            tab.model.pane.pending_selection = created.iter().map(Location::local).collect();
         }
         self.undo_history.push(UndoAction::CreateLinks { created });
         self.refresh_pane(cx);

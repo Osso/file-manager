@@ -584,7 +584,7 @@ fn set_folder_size(entry: &mut FileEntry, size: FolderSize) {
 }
 
 /// Shows a folder's listed `entries` in `tab` (`presorted` when they come in the pane's sort),
-/// keeping the cursor in view when the load was to select a name or the view is Columns.
+/// keeping the cursor in view when the load was to select an item or the view is Columns.
 fn show_listed_entries(
     tab: &mut TabUiState,
     entries: Vec<FileEntry>,
@@ -592,7 +592,7 @@ fn show_listed_entries(
     grid_cols: usize,
 ) {
     let pane = &mut tab.model.pane;
-    let had_pending = !pane.pending_select_names.is_empty();
+    let had_pending = !pane.pending_selection.is_empty();
     if presorted {
         pane.set_presorted_entries(entries);
     } else {

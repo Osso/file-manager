@@ -167,7 +167,7 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
 pub(super) fn address_target(
     raw: &str,
     shown: &Location,
-) -> Result<Option<(Location, Option<OsString>)>, String> {
+) -> Result<Option<(Location, Option<Location>)>, String> {
     // Display text can be lossy. Parsing it back can open a different folder.
     if raw.trim().is_empty() || raw == shown.display_path() {
         return Ok(None);

@@ -11,7 +11,7 @@ use super::selection::apply_entry_left_mouse_down_selection;
 use super::selection::compute_column_resize_drag;
 use super::transfers::{
     count_running, drop_kind, filter_effective_transfer_sources, is_valid_trash_drop_target,
-    names_made_in, trash_drop_sources,
+    locations_made_in, trash_drop_sources,
 };
 use super::*;
 
@@ -628,10 +628,8 @@ fn a_typed_file_path_opens_its_folder_with_the_file_selected() {
     let folder = typed("sub");
     std::fs::remove_dir_all(&dir).unwrap();
 
-    assert_eq!(
-        file,
-        Ok(Some((Location::local(&dir), Some("notes.txt".into()))))
-    );
+    let note = Location::local(dir.join("notes.txt"));
+    assert_eq!(file, Ok(Some((Location::local(&dir), Some(note)))));
     assert_eq!(folder, Ok(Some((Location::local(dir.join("sub")), None))));
 }
 
@@ -744,7 +742,9 @@ fn a_finished_paste_selects_what_it_made_in_the_folder() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 
-    assert_eq!(names_made_in(&copy, &dir), ["a.txt", "b (copy).txt"]);
-    assert_eq!(names_made_in(&moved, &dir), [name]);
-    assert!(names_made_in(&trashed, &dir).is_empty());
+    let copied = ["a.txt", "b (copy).txt"].map(|file| Location::local(dir.join(file)));
+    let target = Location::local(dir.join(name));
+    assert_eq!(locations_made_in(&copy, &dir), copied.into());
+    assert_eq!(locations_made_in(&moved, &dir), [target].into());
+    assert!(locations_made_in(&trashed, &dir).is_empty());
 }

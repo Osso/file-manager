@@ -2,6 +2,14 @@
 
 use super::*;
 
+fn initial_file(options: &FilePickerOptions, start: &Location) -> Option<Location> {
+    if options.save {
+        return None;
+    }
+    let name = options.initial_name.as_ref()?;
+    Some(Location::local(start.as_local_path()?.join(name)))
+}
+
 impl Workspace {
     pub fn new(
         config_load: ConfigLoadResult,
@@ -30,8 +38,8 @@ impl Workspace {
             LaunchIntent::FilePicker(opts) => {
                 missing_picker_dir = opts.initial_dir.clone().filter(|p| !p.is_dir());
                 // An open dialog given a file starts with that file selected.
-                let select = opts.initial_name.clone().filter(|_| !opts.save);
                 let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
+                let select = initial_file(&picker.options, &start_dir);
                 (Some(picker), Some((start_dir, select)))
             }
             intent => (None, launch_target(&intent)),
@@ -151,7 +159,7 @@ impl Workspace {
     /// restored. A window from a saved session joins the shared session at once.
     fn open_initial_tabs(
         &mut self,
-        explicit_launch: Option<(Location, Option<OsString>)>,
+        explicit_launch: Option<(Location, Option<Location>)>,
         initial_session: Option<SavedWindow>,
         window: &mut Window,
         cx: &mut Context<Self>,

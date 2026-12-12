@@ -7,12 +7,11 @@ impl Workspace {
         self.navigate_pane_selecting(target, None, window, cx);
     }
 
-    /// Shows `target` in the active pane and selects the entry called `select` in it: once it
-    /// is listed, or at once when the pane already shows `target`.
+    /// Shows `target` and selects the requested item when listed, or immediately if visible.
     pub fn navigate_pane_selecting(
         &mut self,
         target: Location,
-        select: Option<OsString>,
+        select: Option<Location>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -32,7 +31,7 @@ impl Workspace {
     fn move_active_pane(
         &mut self,
         target: Location,
-        select: Option<OsString>,
+        select: Option<Location>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -46,16 +45,13 @@ impl Workspace {
         };
         let tab_id = tab.model.id;
         let changed = tab.model.pane.navigate_to(target.clone());
-        if changed {
-            tab.model.pane.pending_select_names = select.into_iter().collect();
-        } else if let Some(name) = select {
-            match tab.model.pane.select_names(std::slice::from_ref(&name)) {
-                Some(idx) => tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center),
-                // Not listed yet: the listing on its way selects it. With none on its way the
-                // name is not here (hidden, filtered out), and a later refresh must not clear
-                // the selection looking for it.
-                None if listing_on_its_way => tab.model.pane.pending_select_names = vec![name],
-                None => {}
+        if let Some(item) = select {
+            let wanted = HashSet::from([item]);
+            if !changed && let Some(idx) = tab.model.pane.select_locations(&wanted) {
+                tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
+            } else if changed || listing_on_its_way {
+                // A hidden or filtered item must not clear the selection on a later refresh.
+                tab.model.pane.pending_selection = wanted;
             }
         }
         // The filter is cleared and closed with the folder; the same folder keeps it (and its box).
@@ -384,19 +380,19 @@ pub(super) fn compute_breadcrumb_scroll_offset(curr_x: f32, max_x: f32, dx: f32)
     (next_x, next_x <= -max_x + 0.5)
 }
 
-/// The folder containing `path`, with `path`'s name to preselect.
-pub(super) fn parent_selecting(path: &Path) -> (Location, Option<OsString>) {
-    let name = path.file_name().map(ToOwned::to_owned);
+/// The folder containing `path`, with the item to preselect.
+pub(super) fn parent_selecting(path: &Path) -> (Location, Option<Location>) {
+    let item = path.file_name().map(|_| Location::local(path));
     let parent = path
         .parent()
         .map(Location::local)
         .unwrap_or_else(Location::home);
-    (parent, name)
+    (parent, item)
 }
 
 /// Folder and preselected entry for a navigation intent; `None` for the default start location
 /// and for the file picker.
-pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<OsString>)> {
+pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<Location>)> {
     match intent {
         LaunchIntent::OpenLocation(path)
         | LaunchIntent::OpenNewWindow {
@@ -473,7 +469,7 @@ mod tests {
     fn launch_target_opens_folders_and_preselects_files() {
         let file = PathBuf::from("/data/docs/report.pdf");
         let folder = PathBuf::from("/data/docs");
-        let in_parent = Some((Location::local(&folder), Some("report.pdf".into())));
+        let in_parent = Some((Location::local(&folder), Some(Location::local(&file))));
 
         assert_eq!(
             launch_target(&LaunchIntent::OpenLocation(folder.clone())),

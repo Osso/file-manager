@@ -118,7 +118,7 @@ fn an_unlisted_item_to_select_leaves_nothing_selected() {
     pane.selection.select_only(1);
 
     // `b` renamed to `.b` with hidden files off.
-    pane.pending_select_names = vec![".b".into()];
+    pane.pending_selection = [file(".b").location].into();
     let mut hidden = file(".b");
     hidden.flags.insert(crate::entry::EntryFlags::IS_HIDDEN);
     pane.set_entries(vec![file("a"), hidden, file("c")]);
@@ -130,12 +130,12 @@ fn an_unlisted_item_to_select_leaves_nothing_selected() {
     pane.selection.select_only(0);
     pane.quick_filter = "c".into();
     pane.rebuild_filter();
-    pane.pending_select_names = vec!["new".into()];
+    pane.pending_selection = [file("new").location].into();
     pane.set_entries(["a", "c", "new"].map(file).to_vec());
     assert!(selected_names(&pane).is_empty());
 
     // A listed one is selected.
-    pane.pending_select_names = vec!["c".into()];
+    pane.pending_selection = [file("c").location].into();
     pane.set_entries(["a", "c", "new"].map(file).to_vec());
     assert_eq!(selected_names(&pane), ["c"]);
 }
@@ -148,7 +148,7 @@ fn several_names_to_select_are_all_selected_with_the_cursor_on_the_first_listed(
     pane.selection.select_range(1, true);
 
     // b1, b2 renamed to z2, z1: they sort after c.
-    pane.pending_select_names = vec!["z2".into(), "z1".into()];
+    pane.pending_selection = [file("z2").location, file("z1").location].into();
     pane.set_entries(["z2", "c", "z1"].map(file).to_vec());
     assert_eq!(selected_names(&pane), ["z1", "z2"]);
     assert_eq!(pane.selection.cursor, Some(1));
@@ -249,7 +249,7 @@ fn a_pane_that_does_not_preselect_leaves_the_selection_to_the_user() {
     );
     assert!(pane.navigate_to(Location::local("/tmp/sel/beta")));
     assert_eq!(pane.go_back(), Some(Location::local("/tmp/sel")));
-    assert!(pane.pending_select_names.is_empty(), "Back does not either");
+    assert!(pane.pending_selection.is_empty(), "Back does not either");
 }
 
 #[test]

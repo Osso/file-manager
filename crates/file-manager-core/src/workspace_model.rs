@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ffi::OsString;
 use std::sync::Arc;
 
 use jiff::ZonedDateTime;
@@ -98,8 +97,8 @@ pub struct PaneModel {
     /// matches  •  3 folders not fully searched").
     pub listing_note: Option<String>,
     pub load_generation: u64,
-    /// Names to select once the current folder load finishes, the cursor on the first listed.
-    pub pending_select_names: Vec<OsString>,
+    /// Items to select after loading. Search can list equal names from different folders.
+    pub pending_selection: HashSet<Location>,
     /// Whether the pane selects on its own: the first entry in Columns, the folder left by Up
     /// or Back. Off in a folder picker, which returns only a folder the user picked (user
     /// decision 2026-12-11).
@@ -138,7 +137,7 @@ impl PaneModel {
             error: None,
             listing_note: None,
             load_generation: 0,
-            pending_select_names: Vec::new(),
+            pending_selection: HashSet::new(),
             preselects: true,
         }
     }
@@ -154,7 +153,7 @@ impl PaneModel {
         self.loading = false;
         self.error = error;
         self.listing_note = None;
-        self.pending_select_names.clear();
+        self.pending_selection.clear();
     }
 
     fn clear_entries_if_search_target(&mut self) {
@@ -182,8 +181,7 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.loading = true;
         self.error = None;
-        // A name to select belongs to the folder it was set for.
-        self.pending_select_names.clear();
+        self.pending_selection.clear();
         self.clear_entries_if_search_target();
         true
     }
@@ -219,18 +217,16 @@ impl PaneModel {
         let cur = std::mem::replace(&mut self.location, prev.clone());
         // If stepping back to the immediate parent folder, highlight the child folder we came from
         // so keyboard users can seamlessly press Down/Right into sibling folders.
-        let child_name = if cur.parent().as_ref() == Some(&prev) {
-            cur.name_in_parent().map(ToOwned::to_owned)
-        } else {
-            None
-        };
+        self.pending_selection.clear();
+        if self.preselects && cur.parent().as_ref() == Some(&prev) {
+            self.pending_selection.extend(cur.item_in_parent());
+        }
         self.history_forward.push(cur);
         self.quick_filter.clear();
         self.selection.clear();
         self.selected_bytes = 0;
         self.loading = true;
         self.error = None;
-        self.pending_select_names = child_name.filter(|_| self.preselects).into_iter().collect();
         self.clear_entries_if_search_target();
         Some(prev)
     }
@@ -244,23 +240,21 @@ impl PaneModel {
         self.selected_bytes = 0;
         self.loading = true;
         self.error = None;
-        self.pending_select_names.clear();
+        self.pending_selection.clear();
         self.clear_entries_if_search_target();
         Some(next)
     }
 
     pub fn go_up(&mut self) -> Option<Location> {
         let parent = self.location.parent()?;
-        let previous_name = self.location.name_in_parent().map(ToOwned::to_owned);
-        if self.navigate_to(parent.clone()) {
-            self.pending_select_names = previous_name
-                .filter(|_| self.preselects)
-                .into_iter()
-                .collect();
-            Some(parent)
-        } else {
-            None
+        let previous = self.location.item_in_parent();
+        if !self.navigate_to(parent.clone()) {
+            return None;
         }
+        if self.preselects {
+            self.pending_selection.extend(previous);
+        }
+        Some(parent)
     }
 
     /// Replaces the raw entries, applies sorting and filtering, and restores pending selection if any.
@@ -285,26 +279,22 @@ impl PaneModel {
         // A new or renamed item that is not listed (hidden, or the filter leaves it out) leaves
         // nothing selected here: no other item stands in for it. Columns view then selects the
         // first entry, as in any folder without a selection, for its preview column.
-        let names = std::mem::take(&mut self.pending_select_names);
-        if !names.is_empty() && self.select_names(&names).is_none() {
+        let pending = std::mem::take(&mut self.pending_selection);
+        if !pending.is_empty() && self.select_locations(&pending).is_none() {
             self.selection.clear();
             self.select_first_column_entry();
             self.recompute_selection_bytes();
         }
     }
 
-    /// Selects only the listed entries with one of `names`, the cursor on the first; returns
-    /// its visible index, or `None` (and changes nothing) when none of them is listed.
-    pub fn select_names(&mut self, names: &[OsString]) -> Option<usize> {
-        let wanted: HashSet<_> = names.iter().map(OsString::as_os_str).collect();
+    /// Selects the listed items in `wanted` and returns the first visible match for the cursor.
+    /// If none is listed, returns `None` without changing selection.
+    pub fn select_locations(&mut self, wanted: &HashSet<Location>) -> Option<usize> {
         let listed: BTreeSet<usize> = self
             .filtered_indices
             .iter()
             .enumerate()
-            .filter(|&(_, &idx)| {
-                let name = self.entries[idx].location.name_in_parent();
-                name.is_some_and(|name| wanted.contains(name))
-            })
+            .filter(|&(_, &idx)| wanted.contains(&self.entries[idx].location))
             .map(|(visible_idx, _)| visible_idx)
             .collect();
         let first = *listed.first()?;

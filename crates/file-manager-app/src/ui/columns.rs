@@ -504,7 +504,7 @@ fn render_listing_rows(
 }
 
 /// Enter a sibling folder directly. For a file, show it selected in its own folder.
-fn parent_row_target(entry: &FileEntry) -> (Location, Option<OsString>) {
+fn parent_row_target(entry: &FileEntry) -> (Location, Option<Location>) {
     if let Location::Local(path) = &entry.location
         && !entry.is_dir()
     {
@@ -564,7 +564,7 @@ mod tests {
         let (target, select) = parent_row_target(&entries[2]);
         assert_eq!(target, Location::local(&parent));
         let mut pane = PaneModel::new(target, ViewMode::Columns, false);
-        pane.pending_select_names = select.into_iter().collect();
+        pane.pending_selection = select.into_iter().collect();
         pane.set_entries(entries);
         assert_eq!(pane.selected_entries().len(), 1);
         assert!(matches!(requests(&pane).1, Some(Request::File { path, .. }) if path == file));

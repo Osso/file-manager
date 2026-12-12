@@ -36,7 +36,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Trash rows use icons for Restore and Delete permanently, with tooltips. The header keeps its text buttons.
 - [x] Open picker: preserve the filename bytes from a file argument or `--initial-name` so the picker selects only that file.
 - [x] Bulk Rename keeps the exact paths of unchanged items for conflict checks and selection, even when their displayed names are identical.
-- [x] Select by the original filename bytes after navigation or a file operation. Two names that display the same text must not select each other.
+- [x] Select by full location after navigation or a file operation. Renaming a search hit must not select another result with the same name in a different folder.
 - [x] [Columns](docs/specs/columns-view.md): click a file in the parent column to select and preview it, or click a sibling folder to enter it.
 - [x] Config reload toast only for external edits, not the app's own saves (the stamp of the last write/load replaces the 700 ms window)
 - [x] config.toml: drop flat top-level keys; unknown keys are an error (serde_ignored; shown as a toast at startup)

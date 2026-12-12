@@ -212,10 +212,9 @@ impl Workspace {
         self.undo_history.push(undo_action);
         self.close_bulk_rename(window, cx);
         if let Some(tab) = self.active_tab_mut() {
-            tab.model.pane.pending_select_names = rows
+            tab.model.pane.pending_selection = rows
                 .iter()
-                .filter_map(|row| row.destination.file_name())
-                .map(ToOwned::to_owned)
+                .map(|row| Location::local(&row.destination))
                 .collect();
         }
         self.refresh_pane(cx);
