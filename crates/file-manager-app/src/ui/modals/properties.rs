@@ -71,12 +71,7 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
     };
     let size: SharedString = match ws.cached_folder_size(path) {
         Some(size) => {
-            let text = crate::theme::format_size(size.bytes, ws.settings.size_unit);
-            if size.partial {
-                format!("\u{2265} {text}")
-            } else {
-                text
-            }
+            crate::theme::format_known_size(size.bytes, size.partial, ws.settings.size_unit)
         }
         None => "—".to_string(),
     }

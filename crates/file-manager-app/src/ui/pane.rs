@@ -1,6 +1,6 @@
-use file_manager_core::{
-    BreadcrumbSegment, GroupBy, Location, PaneModel, SizeUnit, ViewMode, count_noun, format_count,
-};
+mod summary;
+
+use file_manager_core::{BreadcrumbSegment, GroupBy, Location, PaneModel, ViewMode};
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, MouseButton, MouseDownEvent, Point,
     ScrollEvent, SharedString, Stateful, Window,
@@ -13,7 +13,7 @@ use gpui_kit::{
     px,
 };
 
-use crate::theme::{Palette, format_size, full_hit_input, path_tooltip, soft_tint, solid};
+use crate::theme::{Palette, full_hit_input, path_tooltip, soft_tint, solid};
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,
@@ -85,7 +85,7 @@ fn render_pane_footer(ws: &Workspace, model: &PaneModel, p: Palette) -> impl Int
                 } else {
                     solid(p.text_muted)
                 })
-                .child(pane_summary(model, ws.settings.size_unit)),
+                .child(summary::pane_summary(model, ws.settings.size_unit)),
         )
         .when(!model.quick_filter.trim().is_empty(), |inner| {
             inner.child(filtered_badge(ws, p))
@@ -102,28 +102,6 @@ fn filtered_badge(ws: &Workspace, p: Palette) -> impl IntoElement {
         .text_xs()
         .text_color(solid(p.text_secondary))
         .child("Filtered")
-}
-
-/// "12 items  •  2 selected (3.4 MB)", the pane error, or the loading notice.
-fn pane_summary(model: &PaneModel, unit: SizeUnit) -> SharedString {
-    if let Some(err) = &model.error {
-        return err.clone().into();
-    }
-    if model.loading {
-        return "Loading directory...".into();
-    }
-    let mut items = count_noun(model.filtered_indices.len(), "item");
-    if let Some(note) = &model.listing_note {
-        items.push_str(note);
-    }
-    if model.selection.is_empty() {
-        return items.into();
-    }
-    let n = format_count(model.selection.len() as u64);
-    match model.selected_bytes {
-        0 => format!("{items}  •  {n} selected").into(),
-        bytes => format!("{items}  •  {n} selected ({})", format_size(bytes, unit)).into(),
-    }
 }
 
 fn is_special_location(location: &Location) -> bool {

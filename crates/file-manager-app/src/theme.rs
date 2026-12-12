@@ -332,12 +332,16 @@ pub fn usage_bar_color(fraction: f32, p: Palette) -> u32 {
 /// The entry's size as shown in lists, "≥ 1.2 GB" for a folder some of which could not be
 /// read; `None` when no size is known.
 pub fn format_entry_size(entry: &FileEntry, unit: SizeUnit) -> Option<String> {
-    let size = format_size(entry.size?, unit);
-    Some(if entry.is_size_partial() {
-        format!("≥ {size}")
-    } else {
-        size
-    })
+    Some(format_known_size(
+        entry.size?,
+        entry.is_size_partial(),
+        unit,
+    ))
+}
+
+pub fn format_known_size(bytes: u64, partial: bool, unit: SizeUnit) -> String {
+    let size = format_size(bytes, unit);
+    if partial { format!("≥ {size}") } else { size }
 }
 
 pub fn format_size(bytes: u64, unit: SizeUnit) -> String {

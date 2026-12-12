@@ -89,6 +89,8 @@ pub struct PaneModel {
     pub selection: SelectionSet,
     /// Cached byte total of selected entries so status-bar rendering stays O(1) on 100k+ items.
     pub selected_bytes: u64,
+    /// The total is a lower bound if any selected size is partial or unknown.
+    pub selected_size_partial: bool,
     /// The entries are not this location's yet: set when the location changes, cleared when
     /// its listing arrives. A reload of the same location keeps it clear, so the entries
     /// shown (this folder's) stay usable while the new listing is read.
@@ -134,6 +136,7 @@ impl PaneModel {
             details_rows: Vec::new(),
             selection: SelectionSet::default(),
             selected_bytes: 0,
+            selected_size_partial: false,
             loading: true,
             error: None,
             listing_note: None,
@@ -149,8 +152,7 @@ impl PaneModel {
         self.entries.clear();
         self.filtered_indices.clear();
         self.details_rows.clear();
-        self.selection.clear();
-        self.selected_bytes = 0;
+        self.clear_selection();
         self.loading = false;
         self.error = error;
         self.listing_note = None;
@@ -178,8 +180,7 @@ impl PaneModel {
         }
         self.history_forward.clear();
         self.quick_filter.clear();
-        self.selection.clear();
-        self.selected_bytes = 0;
+        self.clear_selection();
         self.loading = true;
         self.error = None;
         self.pending_selection.clear();
@@ -224,8 +225,7 @@ impl PaneModel {
         }
         self.history_forward.push(cur);
         self.quick_filter.clear();
-        self.selection.clear();
-        self.selected_bytes = 0;
+        self.clear_selection();
         self.loading = true;
         self.error = None;
         self.clear_entries_if_search_target();
@@ -237,8 +237,7 @@ impl PaneModel {
         let cur = std::mem::replace(&mut self.location, next.clone());
         self.history_back.push(cur);
         self.quick_filter.clear();
-        self.selection.clear();
-        self.selected_bytes = 0;
+        self.clear_selection();
         self.loading = true;
         self.error = None;
         self.pending_selection.clear();
@@ -282,9 +281,8 @@ impl PaneModel {
         // first entry, as in any folder without a selection, for its preview column.
         let pending = std::mem::take(&mut self.pending_selection);
         if !pending.is_empty() && self.select_locations(&pending).is_none() {
-            self.selection.clear();
+            self.clear_selection();
             self.select_first_column_entry();
-            self.recompute_selection_bytes();
         }
     }
 
@@ -348,17 +346,28 @@ impl PaneModel {
         }
     }
 
+    /// Clears the selection and its cached size total.
+    fn clear_selection(&mut self) {
+        self.selection.clear();
+        self.selected_bytes = 0;
+        self.selected_size_partial = false;
+    }
+
     /// Recomputes `selected_bytes` after any selection or folder-size change so UI renders in O(1).
     pub fn recompute_selection_bytes(&mut self) {
-        self.selected_bytes = self
-            .selection
-            .selected
-            .iter()
-            .filter_map(|&vis_idx| {
-                let entry_idx = *self.filtered_indices.get(vis_idx)?;
-                self.entries.get(entry_idx)?.size
-            })
-            .sum();
+        let mut bytes = 0u64;
+        let mut partial = false;
+        for &vis_idx in &self.selection.selected {
+            let Some(entry) = self.visible_entry(vis_idx) else {
+                continue;
+            };
+            partial |= entry.size.is_none() || entry.is_size_partial();
+            if let Some(size) = entry.size {
+                bytes += size;
+            }
+        }
+        self.selected_bytes = bytes;
+        self.selected_size_partial = partial;
     }
 
     /// Re-sorts existing entries in place and refreshes the filtered view in O(N log N) time.
