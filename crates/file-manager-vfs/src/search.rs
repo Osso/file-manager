@@ -87,8 +87,21 @@ fn parallel_search(
 
 struct SearchHit {
     rank: u8,
-    name_lower: String,
+    lowercase: Option<String>,
     entry: FileEntry,
+}
+
+impl SearchHit {
+    fn name_lower(&self) -> &str {
+        self.lowercase.as_deref().unwrap_or(&self.entry.name)
+    }
+}
+
+/// Lowercase ASCII names already contain their search key. Keep Unicode casing whole.
+fn lowercase_key(name: &str) -> Option<String> {
+    name.bytes()
+        .any(|b| !b.is_ascii() || b.is_ascii_uppercase())
+        .then(|| name.to_lowercase())
 }
 
 /// Path breaks ties because the walker threads record matches in no set order.
@@ -97,7 +110,7 @@ fn rank_matches(mut matches: Vec<SearchHit>, limit: usize) -> Vec<FileEntry> {
         a.rank
             .cmp(&b.rank)
             .then_with(|| a.entry.name.len().cmp(&b.entry.name.len()))
-            .then_with(|| a.name_lower.cmp(&b.name_lower))
+            .then_with(|| a.name_lower().cmp(b.name_lower()))
             .then_with(|| {
                 a.entry
                     .location
@@ -270,14 +283,15 @@ impl<'a> Walker<'a> {
             return;
         };
         let name = name_os.to_string_lossy();
-        let name_lower = name.to_lowercase();
+        let lowercase = lowercase_key(&name);
+        let name_lower = lowercase.as_deref().unwrap_or(&name);
         // As the result entry has it: a link to a folder is a folder to dir:, file: and ext:.
         let (is_dir, stamp) = preview_metadata(path, meta);
         let size = if is_dir { 0 } else { meta.len() };
 
         if !query.matches_fast(QueryCandidate {
             name: &name,
-            name_lower: &name_lower,
+            name_lower,
             is_dir,
             size,
         }) {
@@ -294,7 +308,7 @@ impl<'a> Walker<'a> {
             return;
         }
 
-        let rank = query.relevance_rank(&name_lower, is_dir);
+        let rank = query.relevance_rank(name_lower, is_dir);
         let entry = entry_from_metadata(path, name.into_owned(), meta, (is_dir, stamp));
 
         self.matches
@@ -302,7 +316,7 @@ impl<'a> Walker<'a> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(SearchHit {
                 rank,
-                name_lower,
+                lowercase,
                 entry,
             });
     }
@@ -384,8 +398,6 @@ mod tests {
         );
     }
 
-    /// Hits with the same name in many folders come in path order, whichever walker thread
-    /// found them first.
     #[test]
     fn search_ranks_by_relevance_then_original_byte_length_then_lowercase_name() {
         let root = std::env::temp_dir().join(format!("fm-rank-{}", std::process::id()));
@@ -417,6 +429,8 @@ mod tests {
         assert!(found.truncated);
     }
 
+    /// Hits with the same name in many folders come in path order, whichever walker thread
+    /// found them first.
     #[test]
     fn equal_hits_are_ordered_by_path() {
         let root =
@@ -639,6 +653,8 @@ mod tests {
         std::fs::create_dir_all(root.join("Étés")).unwrap();
         std::fs::write(root.join("Étés").join("Résumé.pdf"), b"x").unwrap();
         std::fs::write(root.join("resume.pdf"), b"x").unwrap();
+        std::fs::write(root.join("Kit.txt"), b"x").unwrap();
+        std::fs::write(root.join("kit.txt"), b"x").unwrap();
 
         let cancel = AtomicBool::new(false);
         let scope = SearchScope::Folder(root.clone());
@@ -652,6 +668,7 @@ mod tests {
             names.sort();
             names
         };
+        assert_eq!(names("KIT"), ["kit.txt", "Kit.txt"]);
         assert_eq!(names("RÉSUMÉ"), ["Résumé.pdf"]);
         assert_eq!(names("ext:pdf in:éTÉs"), ["Résumé.pdf"]);
         assert_eq!(names("ext:pdf !ÉTÉS"), ["resume.pdf"]);
