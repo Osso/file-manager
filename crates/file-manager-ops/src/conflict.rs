@@ -77,17 +77,13 @@ impl ConflictPrompt {
 /// Size and modification time of `path`, 0 when unreadable.
 fn size_and_mtime(path: &Path) -> (u64, i64) {
     std::fs::symlink_metadata(path)
-        .map(|m| (m.len(), mtime_secs(&m)))
+        .map(|m| {
+            (
+                m.len(),
+                file_manager_core::entry::unix_secs(m.modified()).unwrap_or(0),
+            )
+        })
         .unwrap_or((0, 0))
-}
-
-/// Modification time in Unix seconds, 0 when unavailable.
-fn mtime_secs(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
 }
 
 /// The longest file name Linux filesystems take, in bytes.
@@ -155,6 +151,30 @@ pub fn unique_keep_both_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conflict_preserves_both_pre_epoch_dates_and_the_destination_name() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let dest = root.join("dest/one\r\ntwo.txt");
+        let source = root.join("one\r\ntwo.txt");
+        std::fs::create_dir_all(root.join("dest")).unwrap();
+        for (path, age) in [
+            (&source, Duration::from_secs(14_256_000)),
+            (&dest, Duration::from_millis(500)),
+        ] {
+            std::fs::File::create(path)
+                .unwrap()
+                .set_modified(UNIX_EPOCH - age)
+                .unwrap();
+        }
+        let (tx, _rx) = oneshot::channel();
+        let prompt = ConflictPrompt::new(&source, &dest, false, tx);
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(prompt.source_modified_secs, -14_256_000);
+        assert_eq!(prompt.dest_modified_secs, -1);
+        assert_eq!(prompt.dest_path, dest);
+    }
 
     /// A name at the length limit is shortened to take " (2)", not made too long to create;
     /// a multi-byte letter is not cut in two.

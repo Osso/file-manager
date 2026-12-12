@@ -127,7 +127,7 @@ fn render_modal_card(
 }
 
 /// Display the last component, or the path itself for a root.
-fn modal_file_name(path: &std::path::Path) -> SharedString {
+pub(super) fn modal_file_name(path: &std::path::Path) -> SharedString {
     let name = path.file_name().unwrap_or(path.as_os_str());
     crate::ui::single_line_name(name.to_string_lossy().into_owned().into())
 }

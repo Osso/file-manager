@@ -338,12 +338,7 @@ fn render_conflict_body(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let item_name: SharedString = prompt
-        .dest_path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| prompt.dest_path.display().to_string())
-        .into();
+    let item_name = super::modals::modal_file_name(&prompt.dest_path);
     v_flex()
         .p_4()
         .gap_3()
