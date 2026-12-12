@@ -200,7 +200,8 @@ fn render_config_update(existing: Option<&str>, settings: &AppSettings) -> Resul
 }
 
 /// The settings in config.toml text `raw` with the theme file in `dir`; defaults when it does not
-/// parse. Notices about dropped or changed values come before any theme error.
+/// parse. Config notices (dropped or clamped values, in `notice`) stay separate from any
+/// theme error in `error`, so a save that fixes the config clears the notice alone.
 fn load_config_text(raw: &str, dir: &Path) -> ConfigLoadResult {
     let parsed = match parse_config_toml(raw) {
         Ok(parsed) => parsed,
@@ -212,14 +213,7 @@ fn load_config_text(raw: &str, dir: &Path) -> ConfigLoadResult {
         }
     };
     let mut result = load_theme_diagnostics(parsed.settings, dir);
-    if let Some(notice) = parsed.notice {
-        // Not "config.toml: …": that prefix marks a file that did not parse.
-        let notice = format!("Config: {notice}");
-        result.error = Some(match result.error {
-            Some(theme_error) => format!("{notice}; {theme_error}"),
-            None => notice,
-        });
-    }
+    result.notice = parsed.notice.map(|n| format!("Config: {n}"));
     result
 }
 
@@ -232,6 +226,7 @@ fn load_theme_diagnostics(settings: AppSettings, dir: &Path) -> ConfigLoadResult
         theme_mode_override,
         theme_name,
         resolved_theme_path,
+        notice: None,
         error,
         stamp: None,
     }
@@ -244,6 +239,7 @@ fn default_diagnostics(settings: AppSettings, error: Option<String>) -> ConfigLo
         theme_mode_override: None,
         theme_name: None,
         resolved_theme_path: None,
+        notice: None,
         error,
         stamp: None,
     }
@@ -268,6 +264,34 @@ mod tests {
         assert!(themed.error.as_deref().unwrap().contains("missing.toml"));
         assert_eq!(themed.config_file_error(), None);
         assert_eq!(themed.settings.font_size_px, 19);
+    }
+
+    /// A clamped value is a notice, not an error: saving the loaded (already clamped)
+    /// settings writes the fixed value, so reloading the rendered text has no notice,
+    /// while a missing-theme error in the same config is still reported on its own.
+    #[test]
+    fn a_clamped_notice_clears_on_save_reload_but_the_theme_error_survives() {
+        let dir = std::env::temp_dir().join(format!("fm-config-notice-{}", uuid::Uuid::new_v4()));
+        let raw = "[appearance]\ngrid_item_size = 400\ntheme_file = 'missing-theme.toml'\n";
+        let before = load_config_text(raw, &dir);
+        assert_eq!(before.settings.grid_item_size, 180);
+        assert_eq!(
+            before.notice.as_deref(),
+            Some("Config: out of range, using grid_item_size 400 → 180")
+        );
+        let theme_error = before.error.clone().expect("missing theme is an error");
+        assert!(
+            theme_error.contains("missing-theme.toml"),
+            "theme error unchanged: {theme_error}"
+        );
+        assert_eq!(before.config_file_error(), None);
+
+        let saved = render_config_update(Some(raw), &before.settings).unwrap();
+        let after = load_config_text(&saved, &dir);
+        assert_eq!(after.settings.grid_item_size, 180);
+        assert_eq!(after.notice, None);
+        assert_eq!(after.error.as_deref(), Some(theme_error.as_str()));
+        assert_eq!(after.config_file_error(), None);
     }
 
     #[test]

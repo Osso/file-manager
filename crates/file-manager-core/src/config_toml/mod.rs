@@ -66,6 +66,10 @@ pub struct ConfigLoadResult {
     pub theme_mode_override: Option<bool>,
     pub theme_name: Option<String>,
     pub resolved_theme_path: Option<PathBuf>,
+    /// Values in the config that were clamped or ignored. Not an error: after a save
+    /// writes the fixed value the notice is gone on reload, while `error` may stay.
+    pub notice: Option<String>,
+    /// Only an actual config file error (`config.toml: …`) or a theme error.
     pub error: Option<String>,
     /// Stamp of the `config.toml` text these settings came from: what the watcher treats as
     /// already loaded.
