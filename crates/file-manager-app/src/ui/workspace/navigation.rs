@@ -58,17 +58,8 @@ impl Workspace {
                 None => {}
             }
         }
-        let ui = &mut tab.ui;
-        ui.editing_address = false;
-        let display = target.display_path();
-        ui.address_input
-            .update(cx, |s, cx| s.set_value(display, window, cx));
-        // The filter is cleared with the folder; the same folder keeps it (and its box).
-        if changed {
-            ui.filter_input
-                .update(cx, |s, cx| s.set_value("", window, cx));
-        }
-
+        // The filter is cleared and closed with the folder; the same folder keeps it (and its box).
+        show_pane_location(&mut tab.ui, target.display_path(), changed, window, cx);
         if changed {
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
@@ -123,13 +114,7 @@ impl Workspace {
         let Some(loc) = step(&mut tab.model.pane) else {
             return false;
         };
-        let display = loc.display_path();
-        let ui = &mut tab.ui;
-        ui.editing_address = false;
-        ui.address_input
-            .update(cx, |s, cx| s.set_value(display, window, cx));
-        ui.filter_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
+        show_pane_location(&mut tab.ui, loc.display_path(), true, window, cx);
         if !self.deferred_panes.contains(&tab_id) {
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
@@ -209,8 +194,7 @@ impl Workspace {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             let pane = &mut tab.model.pane;
             if pane.quick_filter != query {
-                pane.quick_filter = query;
-                pane.rebuild_filter();
+                pane.set_quick_filter(query);
                 tab.reveal_cursor(grid_cols);
                 cx.notify();
             }
@@ -234,9 +218,14 @@ impl Workspace {
 
     /// Enter in the filter: select the first match and move focus to the list, keeping the
     /// filter, so arrows walk the matches and Enter opens (or, in the picker, returns) one.
+    /// An empty filter only closes, leaving the selection alone.
     fn focus_first_filter_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut()
+            && tab.model.pane.quick_filter.trim().is_empty()
+        {
+            tab.ui.filter_open = false;
+        } else if let Some(tab) = self.active_tab_mut()
             && !tab.model.pane.filtered_indices.is_empty()
         {
             tab.model.pane.selection.select_only(0);
@@ -443,6 +432,25 @@ pub(super) fn launch_target(intent: &LaunchIntent) -> Option<(Location, Option<S
         LaunchIntent::OpenDefault
         | LaunchIntent::OpenNewWindow { .. }
         | LaunchIntent::FilePicker(_) => None,
+    }
+}
+
+/// Shows `display` in the pane's address bar, ending an address edit; with `new_folder` the
+/// filter is emptied and closed too.
+fn show_pane_location(
+    ui: &mut PaneUiState,
+    display: String,
+    new_folder: bool,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    ui.editing_address = false;
+    ui.address_input
+        .update(cx, |s, cx| s.set_value(display, window, cx));
+    if new_folder {
+        ui.filter_open = false;
+        ui.filter_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
     }
 }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::entry::{FileKind, SortColumn};
 
 fn modified_entry_at(name: &str, modified_secs: i64) -> FileEntry {
     FileEntry {

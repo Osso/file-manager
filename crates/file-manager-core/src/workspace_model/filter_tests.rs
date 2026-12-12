@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::entry::EntryFlags;
+use crate::entry::FileKind;
 
 /// A pane at /data listing `names`, each a folder or (with `folders` false) a 1-byte file.
 fn pane_listing(names: &[&str], folders: bool) -> PaneModel {
@@ -28,6 +29,32 @@ fn pane_listing(names: &[&str], folders: bool) -> PaneModel {
             .collect(),
     );
     pane
+}
+
+/// A filter that hides the selection leaves nothing selected: Delete or F2 next must not act on
+/// a file the user did not pick (here apricot, now where cherry was).
+#[test]
+fn a_selection_the_filter_hides_is_dropped_not_replaced() {
+    let mut pane = pane_listing(&["apple", "apricot", "banana", "cherry"], false);
+    pane.selection.select_only(3);
+    pane.set_quick_filter("ap".into());
+    assert!(pane.selected_entries().is_empty());
+    assert_eq!(pane.selected_bytes, 0);
+    pane.set_quick_filter(String::new());
+    assert!(
+        pane.selected_entries().is_empty(),
+        "clearing the filter picks nothing either"
+    );
+
+    // A selected file that still matches stays selected.
+    pane.selection.select_only(1);
+    pane.set_quick_filter("ap".into());
+    let names: Vec<_> = pane
+        .selected_entries()
+        .iter()
+        .map(|e| e.name.clone())
+        .collect();
+    assert_eq!(names, ["apricot"]);
 }
 
 #[test]

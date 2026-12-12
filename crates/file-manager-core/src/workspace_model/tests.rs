@@ -1,6 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
+use crate::entry::FileKind;
 
 #[test]
 fn focus_moves_leave_the_selection_and_ctrl_space_toggles_the_cursor_item() {

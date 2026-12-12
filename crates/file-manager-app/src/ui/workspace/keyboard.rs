@@ -500,8 +500,9 @@ impl Workspace {
             "right" => self.navigate_keyboard_right(window, cx),
             "backspace" => self.go_up(window, cx),
             // `/` cannot occur in a file name, so it opens the filter without typing into it.
-            // The Open/Save picker keeps its original keys (filter on Ctrl+F).
+            // The Open/Save picker keeps its original keys (filter on Ctrl+F): `/` does nothing.
             "/" if self.file_picker.is_none() => self.focus_filter(window, cx),
+            "/" => {}
             _ => self.filter_typed_character(ev, window, cx),
         }
     }

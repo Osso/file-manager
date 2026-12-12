@@ -326,7 +326,7 @@ pub fn classify_extension(ext: &str, is_dir: bool, is_symlink: bool) -> (FileKin
     }
 }
 
-/// `text` as type-ahead and the filter match it: lowercased, with accents removed as the name
+/// `text` as the quick filter matches it: lowercased, with accents removed as the name
 /// sort removes them (`Été` → `ete`).
 pub fn match_key(text: &str) -> String {
     if text.is_ascii() {

@@ -6,47 +6,15 @@ use jiff::ZonedDateTime;
 use uuid::Uuid;
 
 use crate::config_toml::GroupBy;
-use crate::entry::{FileEntry, FileKind, SortColumn, SortSpec, ViewMode, match_key};
+use crate::entry::{FileEntry, SortSpec, ViewMode, match_key};
 use crate::location::Location;
 
+mod grouping;
 mod selection;
 
+use grouping::grouped_rows;
+pub use grouping::{entry_group_bucket, time_until_next_day};
 pub use selection::SelectionSet;
-
-/// Sorts `filtered` (positions in `entries`) into `group_by` groups, keeping the order within a
-/// group, and returns the rows: each group's header, then its entries. Date groups run oldest
-/// first when the Modified sort is ascending; see `date_groups_reversed`.
-fn grouped_rows(
-    entries: &[FileEntry],
-    filtered: &mut [usize],
-    group_by: GroupBy,
-    sort: SortSpec,
-    now: &ZonedDateTime,
-) -> Vec<DetailsDisplayRow> {
-    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, now);
-    if date_groups_reversed(group_by, sort) {
-        filtered.sort_by_key(|&idx| std::cmp::Reverse(bucket(idx).0));
-    } else {
-        filtered.sort_by_key(|&idx| bucket(idx).0);
-    }
-    let mut rows = Vec::with_capacity(filtered.len() + 10);
-    let mut start = 0;
-    for group in filtered.chunk_by(|&a, &b| bucket(a).0 == bucket(b).0) {
-        rows.push(DetailsDisplayRow::GroupHeader {
-            label: bucket(group[0]).1,
-            count: group.len(),
-        });
-        rows.extend((start..start + group.len()).map(DetailsDisplayRow::Entry));
-        start += group.len();
-    }
-    rows
-}
-
-/// Whether date groups run oldest first: only an ascending Modified sort reverses them.
-/// Descending Modified and every other column keep the newest-first group order.
-fn date_groups_reversed(group_by: GroupBy, sort: SortSpec) -> bool {
-    group_by == GroupBy::DateModified && sort.column == SortColumn::Modified && !sort.descending
-}
 
 /// One virtualized row in the Details view (either a group header or an entry index into `filtered_indices`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,69 +28,6 @@ pub enum DetailsDisplayRow {
 pub enum GridDisplayRow {
     GroupHeader { label: &'static str, count: usize },
     Entries(Vec<usize>),
-}
-
-/// Maps `entry` to `(sort_order, group_label)` for the requested `GroupBy` mode. Date groups
-/// count calendar days back from `now`, in its time zone; a file with no date (time 0, shown
-/// as "—") or one out of range is in a last "Unknown date" group (user decision 2026-12-11).
-pub fn entry_group_bucket(
-    entry: &FileEntry,
-    group_by: GroupBy,
-    now: &ZonedDateTime,
-) -> (u8, &'static str) {
-    match group_by {
-        GroupBy::None => (0, ""),
-        GroupBy::Type => type_group(entry.kind),
-        GroupBy::DateModified => match calendar_days_before(now, entry.modified_secs) {
-            Some(days) if entry.modified_secs != 0 => date_group(days),
-            _ => (6, "Unknown date"),
-        },
-    }
-}
-
-/// How long from `now` to the start of its next day, in its time zone: when the date groups
-/// change. `None` at the end of the representable time range.
-pub fn time_until_next_day(now: &ZonedDateTime) -> Option<std::time::Duration> {
-    let next_day = now.date().tomorrow().ok()?;
-    let next = next_day.to_zoned_datetime(now.time_zone().clone()).ok()?;
-    std::time::Duration::try_from(now.duration_until(&next)).ok()
-}
-
-/// Calendar days from the day `unix_secs` falls on to `now`'s day, in `now`'s time zone
-/// (negative for a later day); `None` for a time out of range.
-fn calendar_days_before(now: &ZonedDateTime, unix_secs: i64) -> Option<i64> {
-    jiff::Timestamp::from_second(unix_secs)
-        .and_then(|t| now.date().since(now.time_zone().to_datetime(t).date()))
-        .ok()
-        .map(|span| i64::from(span.get_days()))
-}
-
-/// The Group by Type bucket of `kind`.
-fn type_group(kind: FileKind) -> (u8, &'static str) {
-    match kind {
-        FileKind::Folder => (0, "Folders"),
-        FileKind::Image => (1, "Images"),
-        FileKind::Video => (2, "Videos"),
-        FileKind::Audio => (3, "Audio"),
-        FileKind::Code => (4, "Code"),
-        FileKind::Document => (5, "Documents"),
-        FileKind::Archive => (6, "Archives"),
-        FileKind::Executable => (7, "Executables"),
-        FileKind::Symlink => (8, "Links"),
-        FileKind::Other => (9, "Files"),
-    }
-}
-
-/// The Group by Date Modified bucket of a file changed `days_ago` calendar days back.
-fn date_group(days_ago: i64) -> (u8, &'static str) {
-    match days_ago {
-        ..=0 => (0, "Today"),
-        1 => (1, "Yesterday"),
-        2..=6 => (2, "This Week"),
-        7..=29 => (3, "This Month"),
-        30..=364 => (4, "This Year"),
-        _ => (5, "Earlier"),
-    }
 }
 
 /// The picker's file-type test on an entry, installed by the app from the active filter and
@@ -156,6 +61,9 @@ struct SavedSelection {
     cursor_index: Option<usize>,
     /// The item just below the last selected one: selected when the selection vanishes.
     after_selected: Option<Location>,
+    /// A selection that vanishes is dropped instead (the quick filter hid it): nothing the user
+    /// did not pick gets selected.
+    drop_vanished: bool,
 }
 
 /// Pure navigation and listing model for a single explorer pane.
@@ -456,6 +364,17 @@ impl PaneModel {
         self.rebuild_filter_keeping(saved);
     }
 
+    /// Sets the quick filter. A selection it hides is dropped, not replaced by another file, so
+    /// the next Delete or F2 cannot act on a file the user did not pick; the cursor stays.
+    pub fn set_quick_filter(&mut self, query: String) {
+        let saved = SavedSelection {
+            drop_vanished: true,
+            ..self.save_selection()
+        };
+        self.quick_filter = query;
+        self.rebuild_filter_keeping(saved);
+    }
+
     /// Rebuilds `filtered_indices` and `details_rows` using `show_hidden`, `quick_filter`, and
     /// `group_by`. The selection stays on the same files.
     pub fn rebuild_filter(&mut self) {
@@ -479,6 +398,7 @@ impl PaneModel {
             cursor: location_at(self.selection.cursor),
             cursor_index: self.selection.cursor,
             after_selected: location_at(self.selection.selected.last().map(|last| last + 1)),
+            drop_vanished: false,
         }
     }
 
@@ -517,7 +437,7 @@ impl PaneModel {
             return;
         };
         let index = index.min(total - 1);
-        if had_selection && self.selection.is_empty() {
+        if had_selection && self.selection.is_empty() && !saved.drop_vanished {
             self.selection.select_only(after_selected.unwrap_or(index));
         } else if self.selection.cursor.is_none() {
             self.selection.cursor = Some(index);
