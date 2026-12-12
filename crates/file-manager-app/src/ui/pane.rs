@@ -576,10 +576,9 @@ fn render_breadcrumb_bar(
 ) -> AnyElement {
     let p = ws.palette();
     let control_h = ws.ui_px(CONTROL_HEIGHT);
-    let tooltip_path = full_path;
-
+    // A pending tooltip must not follow a breadcrumb click to a different path.
     h_flex()
-        .id("toolbar-102")
+        .id(ElementId::Name(full_path.clone()))
         .flex_1()
         .min_w(px(140.))
         .h(control_h)
@@ -591,7 +590,7 @@ fn render_breadcrumb_bar(
         .border_1()
         .border_color(solid(p.border))
         .cursor_text()
-        .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
+        .tooltip(move |window, cx| path_tooltip(full_path.clone(), window, cx))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
