@@ -64,7 +64,11 @@ fn render_compact_rows(
     drag_selection: &drag::DragSelection,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
-    let compact_row_h = ws.compact_row_height();
+    let style = CompactRowStyle {
+        p: ws.palette(),
+        compact_row_h: ws.compact_row_height(),
+    };
+    let compact_row_h = style.compact_row_h;
     let narrow = ws.active_tab().is_some_and(|tab| {
         let pane = &tab.model.pane;
         pane.view_mode.for_location(&pane.location) == ViewMode::Columns
@@ -74,15 +78,25 @@ fn render_compact_rows(
         .filter_map(|display_idx| {
             let model = &ws.active_tab()?.model.pane;
             match *model.details_rows.get(display_idx)? {
-                DetailsDisplayRow::GroupHeader { label, count } => {
-                    Some(render_group_header(ws, label, count, compact_row_h))
-                }
+                DetailsDisplayRow::GroupHeader { label, count } => Some(render_group_header(
+                    ws,
+                    label,
+                    count,
+                    compact_row_h,
+                    style.p,
+                )),
                 DetailsDisplayRow::Entry(vis_idx) => {
-                    render_compact_entry_row(ws, drag_selection, vis_idx, narrow, compact_row_h, cx)
+                    render_compact_entry_row(ws, drag_selection, vis_idx, narrow, style, cx)
                 }
             }
         })
         .collect()
+}
+
+#[derive(Clone, Copy)]
+struct CompactRowStyle {
+    p: Palette,
+    compact_row_h: f32,
 }
 
 /// The row of visible entry `vis_idx`; in the Columns view (`narrow`) it has no size.
@@ -91,10 +105,10 @@ fn render_compact_entry_row(
     drag_selection: &drag::DragSelection,
     vis_idx: usize,
     narrow: bool,
-    compact_row_h: f32,
+    style: CompactRowStyle,
     cx: &mut Context<Workspace>,
 ) -> Option<gpui_kit::AnyElement> {
-    let p = ws.palette();
+    let p = style.p;
     let model = &ws.active_tab()?.model.pane;
     let entry = model.visible_entry(vis_idx)?.clone();
     let selected = model.selection.contains(vis_idx);
@@ -117,18 +131,22 @@ fn render_compact_entry_row(
             )
         })
         .map(|el| entry_click_handlers(el, vis_idx, cx))
-        .child(render_compact_entry_name(ws, &entry, sys_icon, cx))
-        .when(!narrow, |el| el.child(compact_size_label(ws, &entry)));
+        .child(render_compact_entry_name(ws, &entry, sys_icon, p, cx))
+        .when(!narrow, |el| el.child(compact_size_label(ws, &entry, p)));
 
-    Some(compact_row_gutter(row, narrow, compact_row_h, p).into_any_element())
+    Some(compact_row_gutter(row, narrow, style.compact_row_h, p).into_any_element())
 }
 
 /// The entry's size, right of its name outside the Columns view.
-fn compact_size_label(ws: &Workspace, entry: &file_manager_core::FileEntry) -> impl IntoElement {
+fn compact_size_label(
+    ws: &Workspace,
+    entry: &file_manager_core::FileEntry,
+    p: Palette,
+) -> impl IntoElement {
     let size = format_entry_size(entry, ws.settings.size_unit).unwrap_or_default();
     div()
         .text_size(ws.ui_px(13.))
-        .text_color(solid(ws.palette().text_muted))
+        .text_color(solid(p.text_muted))
         .child(size)
 }
 
@@ -182,9 +200,9 @@ pub(in crate::ui) fn render_compact_entry_name(
     ws: &Workspace,
     entry: &file_manager_core::FileEntry,
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    p: Palette,
     cx: &App,
 ) -> impl IntoElement {
-    let p = ws.palette();
     let (icon, icon_hex) = file_kind_visual(entry.kind, p);
     let icon_px = (15.0 * ws.ui_scale_factor()).round().clamp(12.0, 22.0);
     let is_cut = entry
