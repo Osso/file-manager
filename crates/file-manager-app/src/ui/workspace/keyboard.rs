@@ -370,38 +370,23 @@ impl Workspace {
         });
     }
 
-    /// Ctrl+arrows move the cursor and leave the selection as it is; Ctrl+Space selects or
-    /// unselects the item under the cursor. Returns whether the key was one of these.
+    /// Ctrl+Space changes membership. Ctrl+arrows only move focus, so the selection
+    /// totals stay valid even when the preview changes.
     fn handle_focus_key(&mut self, key: &str, is_held: bool, cx: &mut Context<Self>) -> bool {
-        let grid = self.active_view_mode() == Some(ViewMode::Grid);
-        let step = if matches!(key, "up" | "left") { -1 } else { 1 };
-        match key {
-            // A held key repeats: the item would flicker in and out of the selection.
-            "space" if is_held => {}
-            "space" => {
-                self.update_keyboard_selection(cx, |selection, _| selection.toggle_at_cursor())
+        if key == "space" {
+            if !is_held {
+                self.update_keyboard_selection(cx, |selection, _| selection.toggle_at_cursor());
             }
-            "up" | "down" if grid => {
-                let cols = self.grid_view_columns();
-                let Some(target) = self
-                    .active_tab()
-                    .and_then(|tab| tab.model.pane.grid_rows_from_cursor(step, cols))
-                else {
-                    return true;
-                };
-                self.update_keyboard_selection(cx, |selection, _| {
-                    selection.focus(target);
-                    Some(target)
-                });
-            }
-            "left" | "right" if !grid => return false,
-            "up" | "down" | "left" | "right" => {
-                self.update_keyboard_selection(cx, |selection, total| {
-                    selection.move_focus(step, total)
-                });
-            }
-            _ => return false,
+            return true;
         }
+        let cols = self.grid_view_columns();
+        let Some(tab) = self.active_tab_mut() else {
+            return false;
+        };
+        if !super::selection::move_pane_focus(&mut tab.model.pane, key, cols) {
+            return false;
+        }
+        self.finish_keyboard_move(cx);
         true
     }
 
@@ -425,7 +410,13 @@ impl Workspace {
             return;
         }
         pane.recompute_selection_bytes();
-        tab.reveal_cursor(ScrollStrategy::Nearest);
+        self.finish_keyboard_move(cx);
+    }
+
+    fn finish_keyboard_move(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.active_tab() {
+            tab.reveal_cursor(ScrollStrategy::Nearest);
+        }
         self.sync_preview_for_selection(cx);
         cx.notify();
     }

@@ -385,6 +385,27 @@ pub(super) fn compute_column_resize_drag(
     )
 }
 
+/// Ctrl+arrows move the cursor and Shift anchor without changing the selected files.
+pub(super) fn move_pane_focus(pane: &mut PaneModel, key: &str, cols: usize) -> bool {
+    let grid = pane.view_mode.for_location(&pane.location) == ViewMode::Grid;
+    let step = if matches!(key, "up" | "left") { -1 } else { 1 };
+    match key {
+        "up" | "down" if grid => {
+            let Some(target) = pane.grid_rows_from_cursor(step, cols) else {
+                return false;
+            };
+            pane.selection.focus(target);
+            true
+        }
+        "left" | "right" if !grid => false,
+        "up" | "down" | "left" | "right" => pane
+            .selection
+            .move_focus(step, pane.filtered_indices.len())
+            .is_some(),
+        _ => false,
+    }
+}
+
 /// A reload or size sort can move the pressed item before the button is released.
 fn collapse_to_pressed_item(pane: &mut PaneModel, pressed: &Location) -> bool {
     let row = pane.selection.selected.iter().copied().find(|&index| {
