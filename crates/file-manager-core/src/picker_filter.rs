@@ -62,7 +62,8 @@ pub fn resolve_filters(
     current: Option<PickerFilter>,
 ) -> (Vec<PickerFilter>, Option<usize>) {
     let Some(current) = current else {
-        return (listed.clone(), (!listed.is_empty()).then_some(0));
+        let active = (!listed.is_empty()).then_some(0);
+        return (listed, active);
     };
     match listed.iter().position(|filter| filter == &current) {
         Some(index) => (listed, Some(index)),
@@ -80,8 +81,9 @@ pub fn stepped_filter(active: Option<usize>, len: usize, step: isize) -> Option<
     if len == 0 {
         return None;
     }
-    let active = active.unwrap_or(0);
-    let stepped = (active as isize + step).rem_euclid(len as isize);
+    // Keep the full unsigned index and signed step until after wrapping.
+    let active = active.unwrap_or(0) as i128;
+    let stepped = (active + step as i128).rem_euclid(len as i128);
     Some(stepped as usize)
 }
 
@@ -173,5 +175,10 @@ mod tests {
         assert_eq!(stepped_filter(Some(1), 3, -1), Some(0));
         assert_eq!(stepped_filter(None, 2, 1), Some(1));
         assert_eq!(stepped_filter(Some(0), 0, 1), None);
+        assert_eq!(stepped_filter(Some(2), 3, isize::MAX), Some(0));
+        assert_eq!(
+            stepped_filter(Some(0), usize::MAX, -1),
+            Some(usize::MAX - 1)
+        );
     }
 }
