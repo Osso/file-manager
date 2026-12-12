@@ -87,11 +87,7 @@ pub(super) fn render_open_with_card(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let file_name: SharedString = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
-        .into();
+    let file_name = modal_file_name(path);
 
     modal_card("open-with-modal-card", 440., p, cx)
         .max_h(px(520.))
@@ -234,13 +230,11 @@ pub(super) fn render_replace_confirm_card(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
+    let name = modal_file_name(path);
     let folder = path
         .parent()
-        .map_or_else(String::new, |d| d.display().to_string());
+        .map(|d| crate::ui::single_line_name(d.display().to_string().into()))
+        .unwrap_or_default();
     let summary: SharedString =
         format!("\"{name}\" already exists in \"{folder}\". Replace it?").into();
     modal_card("confirm-replace-card", 440., p, cx)
@@ -404,18 +398,23 @@ pub(super) fn render_unmount_jobs_card(
         )
 }
 
-/// Asks before deleting `count` items, the first named `first`, permanently.
+/// Show a name only for a single deletion.
 pub(super) fn render_delete_confirm_card(
-    first: &str,
-    count: usize,
+    paths: &[PathBuf],
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let summary: SharedString = if count == 1 {
-        format!("Permanently delete \"{first}\"? This cannot be undone.").into()
-    } else {
-        format!("Permanently delete {count} selected items? This cannot be undone.").into()
-    };
+    let summary: SharedString = match paths {
+        [path] => format!(
+            "Permanently delete \"{}\"? This cannot be undone.",
+            modal_file_name(path)
+        ),
+        _ => format!(
+            "Permanently delete {} selected items? This cannot be undone.",
+            paths.len()
+        ),
+    }
+    .into();
 
     modal_card("confirm-del-card", 440., p, cx)
         .child(modal_title_bar("Delete Permanently", p.status_error, p))

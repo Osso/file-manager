@@ -65,7 +65,7 @@ fn render_favorite_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let name = favorite_name(&path);
+    let name = modal_file_name(&path);
     let full_path: SharedString = path.display().to_string().into();
     let key_label: SharedString = key.map(String::from).unwrap_or_default().into();
     picker_row(("favorite-row", index), highlighted, p, cx)
@@ -93,12 +93,6 @@ fn render_favorite_row(
                 .text_color(solid(p.text_muted))
                 .child(crate::ui::single_line_name(full_path)),
         )
-}
-
-/// The folder's name, or its whole path when it has none (`/`).
-pub(super) fn favorite_name(path: &std::path::Path) -> SharedString {
-    let name = path.file_name().unwrap_or(path.as_os_str());
-    crate::ui::single_line_name(name.to_string_lossy().into_owned().into())
 }
 
 /// The favorite's key in a small box.

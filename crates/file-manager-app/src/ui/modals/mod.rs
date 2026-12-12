@@ -98,8 +98,7 @@ fn render_modal_card(
             input,
         } => render_text_prompt_card(title, confirm_label, kind, input, p, cx).into_any_element(),
         ActiveModal::ConfirmPermanentDelete { paths } => {
-            render_delete_confirm_card(&first_path_name(paths), paths.len(), p, cx)
-                .into_any_element()
+            render_delete_confirm_card(paths, p, cx).into_any_element()
         }
         ActiveModal::ConfirmReplace { path } => {
             render_replace_confirm_card(path, p, cx).into_any_element()
@@ -127,12 +126,10 @@ fn render_modal_card(
     }
 }
 
-/// The name of the first of `paths`, or its whole path when it has none (`/`).
-fn first_path_name(paths: &[PathBuf]) -> String {
-    paths[0].file_name().map_or_else(
-        || paths[0].display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+/// Display the last component, or the path itself for a root.
+fn modal_file_name(path: &std::path::Path) -> SharedString {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    crate::ui::single_line_name(name.to_string_lossy().into_owned().into())
 }
 
 /// Dimmed full-window layer behind a modal card. It swallows scrolling; any mouse button
