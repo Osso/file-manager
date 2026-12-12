@@ -451,7 +451,7 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
     let mut out = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
         let entry = zip.by_index_raw(i).map_err(|e| format_zip_error(path, e))?;
-        let raw = zip_raw_entry(&entry, path)?;
+        let raw = zip_raw_entry(&entry.entry(), path)?;
         if !raw.inner_path.as_os_str().is_empty() {
             out.push(raw);
         }
@@ -460,8 +460,8 @@ fn index_zip(path: &Path) -> Result<Vec<ArchiveRawEntry>, String> {
 }
 
 /// The entry's archive path, normalized; a name the zip crate cannot decode is an error.
-fn zip_entry_name<R: Read>(
-    entry: &zip::read::ZipFile<'_, R>,
+fn zip_entry_name(
+    entry: &zip::read::ZipFileEntry<'_>,
     archive_path: &Path,
 ) -> Result<PathBuf, String> {
     let name = entry
@@ -479,8 +479,8 @@ fn is_special_mode(mode: Option<u32>) -> bool {
     )
 }
 
-fn zip_raw_entry<R: Read>(
-    entry: &zip::read::ZipFile<'_, R>,
+fn zip_raw_entry(
+    entry: &zip::read::ZipFileEntry<'_>,
     archive_path: &Path,
 ) -> Result<ArchiveRawEntry, String> {
     Ok(ArchiveRawEntry {

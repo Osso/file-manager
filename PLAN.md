@@ -136,7 +136,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [ ] Icon theme lookup picks the closest size per theme, not an exact size anywhere in the inherited chain first (verifier batch 84, minor)
 - [ ] Folder sizes stop at mount points by path text: a folder reached through a symlinked ancestor (/home -> /var/home) does not match its mount point (verifier batch 84, inferred)
 - [ ] effective_icon_theme: a Refresh during the gsettings call can be overwritten by the older result (verifier batch 83, minor race)
-- [ ] Extraction of an encrypted archive makes its folder before the password is asked; Cancel at the prompt leaves it empty (verifier batch 84)
+- [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
 - [x] The MIME database reloads when its files change (user decision 2026-12-11)
 - Picker globs keep the glob crate's dialect, not GTK fnmatch (user decision 2026-12-11)

@@ -44,9 +44,6 @@ pub fn extract_archive_entries(
     cancel: &Arc<AtomicBool>,
 ) -> Result<ExtractSummary, String> {
     let format = archive_file_format(archive_path)?;
-    std::fs::create_dir_all(dest_dir)
-        .map_err(|e| format!("Failed creating destination folder: {e}"))?;
-
     let mut extraction = Extraction {
         dest_dir,
         filters: inner_paths,
@@ -90,6 +87,35 @@ fn extract_entries(
     }
 }
 
+/// ZIP folders can precede the first password-protected file. Check the first
+/// selected encrypted entry before creating any of those folders. Only the
+/// central directory is scanned; no file contents are decompressed here.
+fn check_zip_password(
+    zip: &mut zip::ZipArchive<File>,
+    path: &Path,
+    password: Option<&str>,
+    extraction: &Extraction<'_, '_>,
+) -> Result<(), String> {
+    for i in 0..zip.len() {
+        // The extraction loop handles a drawer cancellation before its first write.
+        if extraction.cancelled() {
+            break;
+        }
+        let entry = zip
+            .by_index_data(i)
+            .map_err(|e| format_zip_error(path, e))?;
+        if !entry.encrypted() {
+            continue;
+        }
+        let member = zip_raw_entry(&entry, path)?;
+        if match_extract_relative(&member, extraction.filters).is_some() {
+            open_zip_entry(zip, i, path, password)?;
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// [`extract_entries`] for a ZIP archive.
 fn extract_zip_entries(
     archive_path: &Path,
@@ -99,13 +125,14 @@ fn extract_zip_entries(
     let mut zip =
         zip::ZipArchive::new(file).map_err(|e| format!("Failed reading ZIP archive: {e}"))?;
     let pw = cached_archive_password(archive_path);
+    check_zip_password(&mut zip, archive_path, pw.as_deref(), extraction)?;
+    extraction.create_destination()?;
     for i in 0..zip.len() {
         check_cancelled(extraction.cancel)?;
         let raw = zip
-            .by_index_raw(i)
+            .by_index_data(i)
             .map_err(|e| format_zip_error(archive_path, e))?;
         let member = zip_raw_entry(&raw, archive_path)?;
-        drop(raw);
         let Some(rel_out) = match_extract_relative(&member, extraction.filters) else {
             continue;
         };
@@ -144,13 +171,20 @@ fn extract_sevenz_entries(
             } else {
                 format_sevenz_error(archive_path, e)
             }
-        })
+        })?;
+    // The 7z reader can ask for a password when it opens the first data block.
+    // Writes create their parents. An empty archive still gets a destination.
+    if extraction.summary.written == 0 {
+        extraction.create_destination()?;
+    }
+    Ok(())
 }
 
 fn extract_tar_stream<R: Read>(
     reader: R,
     extraction: &mut Extraction<'_, '_>,
 ) -> Result<(), String> {
+    extraction.create_destination()?;
     let mut tar = tar::Archive::new(reader);
     let entries = tar
         .entries()
@@ -194,6 +228,11 @@ pub struct ExtractSummary {
 }
 
 impl Extraction<'_, '_> {
+    fn create_destination(&self) -> Result<(), String> {
+        std::fs::create_dir_all(self.dest_dir)
+            .map_err(|e| format!("Failed creating destination folder: {e}"))
+    }
+
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Acquire)
     }

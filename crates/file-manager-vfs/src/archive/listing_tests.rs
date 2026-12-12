@@ -193,15 +193,17 @@ fn sevenz_archives_packed_with_ppmd_bzip2_or_deflate_can_be_read() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-#[test]
-fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
+fn assert_password_before_output(path: &Path, out: &Path) {
+    let err = extract_archive_entries(path, &[], out, &mut no_clash, &no_cancel()).unwrap_err();
+    assert!(is_archive_password_error(&err), "{err}");
+    assert!(!out.try_exists().unwrap(), "{}", out.display());
+}
+
+fn encrypted_sevenz(path: &Path, encrypt_header: bool) {
     use sevenz_rust2::encoder_options::AesEncoderOptions;
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod, Password};
-    let root = std::env::temp_dir().join(format!("file_manager_7z_aes_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
-    let path = root.join("secret.7z");
-    let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+    let mut writer = ArchiveWriter::new(File::create(path).unwrap()).unwrap();
+    writer.set_encrypt_header(encrypt_header);
     writer.set_content_methods(vec![
         AesEncoderOptions::new(Password::from("hunter2")).into(),
         EncoderMethod::LZMA2.into(),
@@ -213,7 +215,16 @@ fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
         )
         .unwrap();
     writer.finish().unwrap();
+}
 
+#[test]
+fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
+    let root = std::env::temp_dir().join(format!("file_manager_7z_aes_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let out = root.join("out");
+    let path = root.join("secret.7z");
+    encrypted_sevenz(&path, true);
+    assert_password_before_output(&path, &out);
     let missing = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap_err();
     assert!(is_archive_password_error(&missing), "{missing}");
     set_archive_password(&path, "wrong".to_string());
@@ -222,6 +233,15 @@ fn an_encrypted_sevenz_asks_for_the_password_and_opens_with_it() {
     set_archive_password(&path, "hunter2".to_string());
     let (bytes, _) = read_archive_entry_bytes(&path, &member("secret.txt"), 1024).unwrap();
     assert_eq!(bytes, b"top secret");
+    let data_only = root.join("data.7z");
+    encrypted_sevenz(&data_only, false);
+    assert_password_before_output(&data_only, &out);
+    set_archive_password(&data_only, "hunter2".into());
+    extract_archive_entries(&data_only, &[], &out, &mut no_clash, &no_cancel()).unwrap();
+    assert_eq!(
+        std::fs::read(out.join("secret.txt")).unwrap(),
+        b"top secret"
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -250,6 +270,31 @@ fn a_changed_aes_entry_is_an_error_not_wrong_contents() {
     let err = result.unwrap_err();
     assert!(err.contains("authentication code"), "{err}");
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn encrypted_zip_waits_for_a_password_only_when_the_selection_needs_it() {
+    let root = std::env::temp_dir().join(format!("fm_zip_prompt_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("locked.zip");
+    let out = root.join("out");
+    let mut writer = zip::ZipWriter::new(File::create(&path).unwrap());
+    let plain = SimpleFileOptions::default();
+    writer.add_directory("notes/", plain).unwrap();
+    let locked = plain.with_aes_encryption(zip::AesMode::Aes256, "fixture");
+    writer.start_file("notes/locked.txt", locked).unwrap();
+    writer.write_all(b"inside").unwrap();
+    writer.start_file("public.txt", plain).unwrap();
+    writer.write_all(b"outside").unwrap();
+    writer.finish().unwrap();
+    assert_password_before_output(&path, &out);
+    let selected = [member("public.txt")];
+    extract_archive_entries(&path, &selected, &out, &mut no_clash, &no_cancel()).unwrap();
+    set_archive_password(&path, "wrong".into());
+    assert_password_before_output(&path, &root.join("retry"));
+    assert_eq!(std::fs::read(out.join("public.txt")).unwrap(), b"outside");
+    assert!(!out.join("notes").try_exists().unwrap());
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
