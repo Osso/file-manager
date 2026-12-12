@@ -517,7 +517,6 @@ impl Workspace {
                 }
             }
             TransferEvent::Conflict(prompt) => {
-                self.conflict_apply_to_all = false;
                 if self.conflict_queue.is_empty() {
                     self.conflict_shown_at = Instant::now();
                 }

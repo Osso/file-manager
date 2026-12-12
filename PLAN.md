@@ -258,7 +258,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A panicking decoder ends the shell worker: no thumbnails or icons until restart (thumbnail hunt #4; trigger inferred, so not fixed speculatively)
 - [ ] Thumbnail cache lookup canonicalizes the path (GNOME hashes the path as given) and reads only normal/ and large/ (thumbnail hunt #3)
 - [ ] A ZIP entry flagged as made on DOS loses its Unix type bits in the zip crate, so a crafted DOS-flagged FIFO is extracted as an empty file (verifier batch 82)
-- [ ] A conflict prompt that queues behind another resets the first one's "apply to all" tick (paste hunt #5; fails safe; needs two prompting transfers to prove)
+- [x] A second transfer conflict leaves the active prompt’s “Apply to all” checked. Answering the active prompt clears the box for the next transfer (paste hunt #5).
 - [ ] Copying into a bind-mount alias of the source folder passes the "into itself" guard (paste hunt #2; inferred)
 - [ ] Drag-over stats the target and every source on each frame on the UI thread (paste hunt #6)
 - [ ] The watch follows the folder's inode: after an ancestor is renamed, the pane keeps the old path until the next change, then jumps to the nearest existing parent instead of following (watch hunt 2026-12-11 #4); a repointed symlinked folder is not noticed
