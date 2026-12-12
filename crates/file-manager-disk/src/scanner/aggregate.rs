@@ -1,5 +1,6 @@
 //! Concurrent volume scans and combined tree aggregation.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -151,6 +152,16 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
             .insert(new_root, src.root_path.clone().into_os_string());
     }
 
+    // Remap this drive's hard-link edges onto the combined ids. Only linked ids are
+    // tracked, so an unlinked drive costs no extra memory.
+    let mut linked_ids: HashSet<NodeId> = HashSet::new();
+    linked_ids.extend(src.next_hard_link.keys().copied());
+    linked_ids.extend(src.next_hard_link.values().copied());
+    let mut id_map: HashMap<NodeId, NodeId> = HashMap::with_capacity(linked_ids.len());
+    if linked_ids.contains(&src.root) {
+        id_map.insert(src.root, new_root);
+    }
+
     let mut stack: Vec<(NodeId, NodeId)> = vec![(src.root, new_root)];
     while let Some((src_id, dst_id)) = stack.pop() {
         for child_id in src.children(src_id) {
@@ -158,9 +169,18 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
                 continue;
             };
             let new_child = copy_node(dst, dst_id, src, child_id, child);
+            if linked_ids.contains(&child_id) {
+                id_map.insert(child_id, new_child);
+            }
             if child.is_dir() {
                 stack.push((child_id, new_child));
             }
+        }
+    }
+
+    for (src_from, src_to) in &src.next_hard_link {
+        if let (Some(&dst_from), Some(&dst_to)) = (id_map.get(src_from), id_map.get(src_to)) {
+            dst.next_hard_link.insert(dst_from, dst_to);
         }
     }
 }
@@ -285,5 +305,53 @@ mod tests {
 
         let file = combined.find_path(&mount.join("f.txt")).expect("listed");
         assert_eq!(combined.full_path(file).unwrap(), mount.join("f.txt"));
+    }
+
+    /// Deleting the counted hard-link owner in the combined tree moves its sizes to the
+    /// surviving link, so the root totals keep the bytes. The second drive shares local
+    /// node ids with the first: its ids must not be mistaken for the first drive's links.
+    #[test]
+    fn deleting_a_hard_link_owner_after_aggregation_keeps_the_survivors_sizes() {
+        const SIZE: u64 = 32 * 1024;
+        let mut drive_a = DiskTree::new_root("/a", PathBuf::from("/a"), false);
+        let dir1 = drive_a.add_node(drive_a.root, "d1", 0, 0, 0, NodeFlags::DIR);
+        let owner_src = drive_a.add_node(dir1, "owner", SIZE, SIZE, 0, NodeFlags::empty());
+        let dir2 = drive_a.add_node(drive_a.root, "d2", 0, 0, 0, NodeFlags::DIR);
+        let survivor_src = drive_a.add_node(dir2, "survivor", 0, 0, 0, NodeFlags::empty());
+        drive_a.next_hard_link.insert(owner_src, survivor_src);
+
+        let mut drive_b = DiskTree::new_root("/b", PathBuf::from("/b"), false);
+        drive_b.add_node(drive_b.root, "other", 4_096, 4_096, 0, NodeFlags::empty());
+
+        let mut combined = DiskTree::new_root("All Drives", PathBuf::new(), true);
+        let root = combined.root;
+        attach_subtree(&mut combined, root, "/b", &drive_b);
+        attach_subtree(&mut combined, root, "/a", &drive_a);
+        combined.finalize_rollups();
+
+        let owner = combined
+            .find_path(Path::new("/a/d1/owner"))
+            .expect("owner listed");
+        let survivor = combined
+            .find_path(Path::new("/a/d2/survivor"))
+            .expect("survivor listed");
+        let other = combined
+            .find_path(Path::new("/b/other"))
+            .expect("other listed");
+        assert_eq!(combined.next_hard_link.get(&owner), Some(&survivor));
+        assert_eq!(combined.get(survivor).unwrap().logical_size, 0);
+        let root_logical = combined.get(root).unwrap().logical_size;
+        let root_allocated = combined.get(root).unwrap().allocated_size;
+        assert_eq!(root_logical, SIZE + 4_096);
+        assert_eq!(root_allocated, SIZE + 4_096);
+
+        assert!(combined.remove_subtree_soft(owner));
+
+        let survivor_node = combined.get(survivor).unwrap();
+        assert_eq!(survivor_node.logical_size, SIZE);
+        assert_eq!(survivor_node.allocated_size, SIZE);
+        assert_eq!(combined.get(root).unwrap().logical_size, root_logical);
+        assert_eq!(combined.get(root).unwrap().allocated_size, root_allocated);
+        assert_eq!(combined.get(other).unwrap().logical_size, 4_096);
     }
 }
