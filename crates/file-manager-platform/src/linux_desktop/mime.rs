@@ -249,21 +249,22 @@ impl MimeDb {
         if is_implicit_subclass(file, ancestor) {
             return true;
         }
-        let mut queue: Vec<&str> = vec![file];
-        let mut seen: HashSet<String> = HashSet::new();
-        while let Some(current) = queue.pop() {
-            if !seen.insert(current.to_string()) {
-                continue;
-            }
-            let Some(parents) = self.parents.get(current) else {
-                continue;
-            };
+        let Some(parents) = self.parents.get(file) else {
+            return false;
+        };
+        let mut pending = vec![parents];
+        let mut seen = HashSet::new();
+        while let Some(parents) = pending.pop() {
             for parent in parents {
                 let parent = self.canonical(parent);
                 if parent == ancestor || is_implicit_subclass(parent, ancestor) {
                     return true;
                 }
-                queue.push(parent);
+                if seen.insert(parent)
+                    && let Some(next) = self.parents.get(parent)
+                {
+                    pending.push(next);
+                }
             }
         }
         false
@@ -605,5 +606,19 @@ mod tests {
             aliases,
             HashMap::from([("one".to_string(), "two".to_string())])
         );
+    }
+
+    #[test]
+    fn subclass_cycle_terminates_and_resolves_aliased_parents() {
+        let db = MimeDb::from_texts(
+            &[],
+            &["application/x-leaf application/x-mid-alias\n\
+              application/x-mid application/x-root\n\
+              application/x-root application/x-leaf\n"],
+            &["application/x-mid-alias application/x-mid\n"],
+        );
+        assert!(db.type_matches("application/x-leaf", "application/x-mid"));
+        assert!(db.type_matches("application/x-leaf", "application/x-root"));
+        assert!(!db.type_matches("application/x-leaf", "application/x-unrelated"));
     }
 }
