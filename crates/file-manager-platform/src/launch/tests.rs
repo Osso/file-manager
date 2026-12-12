@@ -13,28 +13,41 @@ fn a_batch_delete_names_every_item_it_could_not_delete() {
         std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o500)).unwrap();
     }
     std::fs::write(root.join("a.txt"), b"a").unwrap();
+    // A 0400 folder cannot be searched (no x), so inspecting its child fails.
+    let hidden = root.join("hidden");
+    std::fs::create_dir_all(&hidden).unwrap();
+    std::fs::write(hidden.join("in.txt"), b"x").unwrap();
+    std::fs::set_permissions(&hidden, std::fs::Permissions::from_mode(0o400)).unwrap();
 
-    let result = delete_permanently_batch(&[
-        locked1.join("in.txt"),
-        root.join("a.txt"),
-        locked2.join("in.txt"),
-    ]);
+    let mut deleted = Vec::new();
+    let result = delete_permanently_batch(
+        &[
+            locked1.join("in.txt"),
+            root.join("a.txt"),
+            locked2.join("in.txt"),
+            hidden.join("in.txt"),
+        ],
+        |p| deleted.push(p.to_path_buf()),
+    );
     let a_left = root.join("a.txt").exists();
-    for locked in [&locked1, &locked2] {
-        std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for (locked, mode) in [(&locked1, 0o755), (&locked2, 0o755), (&hidden, 0o755)] {
+        std::fs::set_permissions(locked, std::fs::Permissions::from_mode(mode)).unwrap();
     }
     std::fs::remove_dir_all(&root).unwrap();
 
     let err = result.unwrap_err();
     assert!(
-        err.starts_with("Deleted 1 of 3 items. Not deleted: "),
+        err.starts_with("Deleted 1 of 4 items. Not deleted: "),
         "{err}"
     );
     assert!(
         err.contains("locked1/in.txt") && err.contains("locked2/in.txt"),
         "{err}"
     );
+    assert!(err.contains("hidden/in.txt"), "{err}");
+    assert!(err.contains("Failed to inspect"), "{err}");
     assert!(!a_left);
+    assert_eq!(deleted, [root.join("a.txt")]);
 }
 
 /// A folder with items that cannot go (inside two read-only subfolders) still loses
@@ -60,8 +73,13 @@ fn a_permanent_delete_goes_on_past_an_item_it_cannot_delete() {
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
         }
     };
+    // A symlink to a file is removed as a link, and the target stays.
+    std::os::unix::fs::symlink("a.txt", tree.join("link.txt")).unwrap();
     set_mode(0o500);
-    let result = delete_permanently_batch(std::slice::from_ref(&tree));
+    let mut deleted = Vec::new();
+    let result = delete_permanently_batch(std::slice::from_ref(&tree), |p| {
+        deleted.push(p.to_path_buf())
+    });
     set_mode(0o755);
     let mut left: Vec<String> = walk_names(&tree);
     left.sort();
@@ -74,6 +92,29 @@ fn a_permanent_delete_goes_on_past_an_item_it_cannot_delete() {
     );
     assert!(!err.contains("Directory not empty"), "{err}");
     assert_eq!(left, ["m_ro", "m_ro/stuck.txt", "n_ro", "n_ro/stuck.txt"]);
+    // Every removal was reported, including the subfolder's file, the symlink, and
+    // those deleted before the read-only contents stopped the walk. The tree, its
+    // read-only folders, and the stuck files were not reported.
+    let mut reported: Vec<String> = deleted
+        .iter()
+        .map(|p| p.strip_prefix(&tree).unwrap_or(p).display().to_string())
+        .collect();
+    reported.sort();
+    assert_eq!(
+        reported,
+        [
+            "a.txt",
+            "b.txt",
+            "link.txt",
+            "sub",
+            "sub/in.txt",
+            "y.txt",
+            "z.txt"
+        ]
+    );
+    assert!(!deleted.contains(&tree));
+    assert!(!deleted.contains(&tree.join("m_ro")));
+    assert!(!deleted.contains(&tree.join("n_ro")));
 }
 
 /// Every path under `dir`, relative to it.
