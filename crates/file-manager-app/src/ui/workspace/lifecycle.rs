@@ -53,9 +53,7 @@ impl Workspace {
         };
         let initial_window_geom = initial_session.as_ref().and_then(|s| s.window);
 
-        let window_bounds_sub = cx.observe_window_bounds(window, |this, window, cx| {
-            this.capture_window_geometry(window, Some(cx));
-        });
+        let window_bounds_sub = Self::observe_bounds(window, cx, initial_session.is_some());
         let disk_analyzer = DiskAnalyzerState::new(window, cx);
 
         let mut ws = Self {
@@ -162,6 +160,21 @@ impl Workspace {
         }
         ws.focus_initial_target(window, cx);
         ws
+    }
+
+    fn observe_bounds(
+        window: &mut Window,
+        cx: &Context<Self>,
+        mut restoring: bool,
+    ) -> Subscription {
+        cx.observe_window_bounds(window, move |this, window, cx| {
+            this.capture_window_geometry(window, Some(cx));
+            // The first layout uses the requested width. The compositor can assign a
+            // narrower one before the restored window appears.
+            if std::mem::take(&mut restoring) {
+                this.tab_scroll.scroll_to_item(this.active_tab_index);
+            }
+        })
     }
 
     /// Opens the first tabs: the saved session's tabs when restoring is on, then the launch
