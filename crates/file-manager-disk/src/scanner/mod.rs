@@ -512,4 +512,78 @@ mod tests {
         assert_eq!(tree.total_dirs, 2);
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    /// Byte suffixes FF/FE stay apart from U+FFFD and from the literal `\xff` label, in a
+    /// scan and in the combined All Drives tree.
+    #[test]
+    fn invalid_byte_suffixes_group_by_raw_bytes_not_labels() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt as _;
+        let root = std::env::temp_dir().join(format!("fm_ext_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let ff = root.join(OsStr::from_bytes(b"a.\xff"));
+        let fe = root.join(OsStr::from_bytes(b"b.\xfe"));
+        let repl = root.join("c.\u{fffd}");
+        let mixed = root.join(OsStr::from_bytes(b"base\xff.TXT"));
+        let lit = root.join(r"e.\xff");
+        let paths = [&ff, &fe, &repl, &mixed, &lit];
+        for (path, size) in paths.iter().zip([60, 50, 40, 30, 20]) {
+            std::fs::write(path, vec![0u8; size]).unwrap();
+        }
+        let tree = scan_folder(&root, false);
+        let mut all = DiskTree::new_root("All Drives", PathBuf::new(), true);
+        let drive_root = all.root;
+        super::aggregate::attach_subtree(&mut all, drive_root, &root.to_string_lossy(), &tree);
+        all.finalize_rollups();
+        std::fs::remove_dir_all(&root).unwrap();
+        let groups = |t: &DiskTree| t.extension_stats(true).into_iter().collect::<Vec<_>>();
+        let stats = groups(&tree);
+        assert_eq!(stats.len(), 5);
+        assert_eq!(stats[0].ext, ".\\xff");
+        assert_eq!(stats[1].ext, ".\\xfe");
+        assert_eq!(stats[2].ext, ".\u{fffd}");
+        assert_eq!(stats[3].ext, ".txt");
+        assert_eq!(stats[4].ext, "(no extension)");
+        assert_eq!((stats[0].logical_size, stats[0].file_count), (60, 1));
+        assert_eq!((stats[1].logical_size, stats[1].file_count), (50, 1));
+        assert_eq!((stats[2].logical_size, stats[2].file_count), (40, 1));
+        assert_eq!((stats[3].logical_size, stats[3].file_count), (30, 1));
+        assert_eq!((stats[4].logical_size, stats[4].file_count), (20, 1));
+        let raw = |s: &crate::tree::ExtensionStat| {
+            s.filter_key().map(|k| k.as_os_str().as_bytes().to_vec())
+        };
+        assert_eq!(raw(&stats[0]).unwrap(), b"\xff");
+        assert_eq!(raw(&stats[1]).unwrap(), b"\xfe");
+        assert_eq!(raw(&stats[2]).unwrap(), b"\xef\xbf\xbd");
+        assert_eq!(stats[4].filter_key(), None);
+        let all_stats = groups(&all);
+        assert_eq!(all_stats.len(), 5);
+        assert_eq!(
+            all_stats.iter().zip(&stats).all(|(a, b)| (a.ext == b.ext)
+                && (a.logical_size == b.logical_size)
+                && (a.file_count == b.file_count)
+                && (a.filter_key() == b.filter_key())),
+            true
+        );
+        for (path, i) in [(ff.clone(), 0), (fe.clone(), 1)] {
+            let k = stats[i].filter_key();
+            let id = tree.find_path(&path).unwrap();
+            assert_eq!(tree.full_path(id), Some(path.clone()));
+            assert_eq!(tree.top_files(10, true, "", k.as_deref(), false), [id]);
+            let cid = all.find_path(&path).unwrap();
+            assert_eq!(all.full_path(cid), Some(path));
+            assert_eq!(all.top_files(10, true, "", k.as_deref(), false), [cid]);
+        }
+        assert!(
+            tree.top_files(10, true, "", Some(OsStr::from_bytes(b"\\xff")), false)
+                .is_empty()
+        );
+        for path in [&mixed, &lit] {
+            assert_eq!(
+                tree.full_path(tree.find_path(path).unwrap()),
+                Some(path.clone())
+            );
+        }
+    }
 }
