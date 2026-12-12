@@ -40,7 +40,7 @@ pub struct GlobalSearchState {
     pub total_text: String,
     pub elapsed_ms: u64,
     pub truncated: bool,
-    /// "3 folders could not be read" when the last search could not cover everything.
+    /// "3 folders not fully searched" after a read error or the depth limit.
     pub unreadable_note: Option<String>,
     pub searching: bool,
     /// The error toast of the last search, dismissed when the query is edited.
@@ -336,6 +336,8 @@ fn status_summary(state: &GlobalSearchState) -> SharedString {
             state.total_text,
             state.elapsed_ms
         )
+    } else if state.results.len() == 1 {
+        format!("1 match ({} ms)", state.elapsed_ms)
     } else {
         format!("{} matches ({} ms)", state.results.len(), state.elapsed_ms)
     };

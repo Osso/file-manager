@@ -23,7 +23,7 @@ pub struct SearchOutcome {
     /// The walk stopped at twice the limit (speed): there may be more matches than counted, and
     /// the ranked results are the best of those found.
     pub stopped_early: bool,
-    /// Folders below the searched one that could not be read, so were not searched.
+    /// Folders not fully searched because of a read error or the depth limit.
     pub unreadable_dirs: usize,
 }
 
@@ -34,12 +34,12 @@ impl SearchOutcome {
         format!("{}{more}", self.total_matches)
     }
 
-    /// "37 folders could not be read" when the search did not cover everything.
+    /// Report both read errors and the depth limit without implying a permission problem.
     pub fn unreadable_note(&self) -> Option<String> {
         match self.unreadable_dirs {
             0 => None,
-            1 => Some("1 folder could not be read".to_string()),
-            n => Some(format!("{n} folders could not be read")),
+            1 => Some("1 folder not fully searched".to_string()),
+            n => Some(format!("{n} folders not fully searched")),
         }
     }
 }
@@ -474,6 +474,26 @@ mod tests {
     }
 
     #[test]
+    fn search_includes_level_64_and_reports_the_next_folder_as_incomplete() {
+        let root = std::env::temp_dir().join(format!("fm-depth-{}", std::process::id()));
+        let limit = root.join("d/".repeat(64));
+        let beyond = limit.join("beyond");
+        std::fs::create_dir_all(&beyond).unwrap();
+        std::fs::write(limit.join("found.dat"), b"one").unwrap();
+        std::fs::write(beyond.join("skipped.dat"), b"two").unwrap();
+        let scope = SearchScope::Folder(root.clone());
+        let result = execute_search("ext:dat", &scope, 100, &AtomicBool::new(false));
+        std::fs::remove_dir_all(root).unwrap();
+        let result = result.unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].name, "found.dat");
+        assert_eq!(
+            result.unreadable_note().as_deref(),
+            Some("1 folder not fully searched")
+        );
+    }
+
+    #[test]
     fn folders_that_cannot_be_read_are_counted() {
         use std::os::unix::fs::PermissionsExt;
         let root =
@@ -497,7 +517,7 @@ mod tests {
             assert_eq!(names, ["seen.txt"]);
             assert_eq!(
                 res.unreadable_note().as_deref(),
-                Some("1 folder could not be read")
+                Some("1 folder not fully searched")
             );
         }
     }
@@ -522,7 +542,7 @@ mod tests {
         if stat_fails {
             assert_eq!(
                 res.unwrap().unreadable_note().as_deref(),
-                Some("1 folder could not be read")
+                Some("1 folder not fully searched")
             );
         }
     }

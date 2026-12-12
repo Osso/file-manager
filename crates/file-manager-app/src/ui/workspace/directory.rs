@@ -292,7 +292,7 @@ impl Workspace {
     }
 }
 
-/// " of 2345 matches  •  3 folders could not be read": what a search tab leaves out, to follow
+/// " of 2345 matches  •  3 folders not fully searched": what a search tab leaves out, to follow
 /// the item count.
 fn search_listing_note(outcome: &SearchOutcome) -> Option<String> {
     let mut note = String::new();
@@ -374,7 +374,7 @@ mod tests {
         );
         assert_eq!(
             search_listing_note(&outcome(true, 3)).as_deref(),
-            Some(" of 2345 matches  •  3 folders could not be read")
+            Some(" of 2345 matches  •  3 folders not fully searched")
         );
     }
 }

@@ -94,7 +94,7 @@ pub struct PaneModel {
     pub loading: bool,
     pub error: Option<String>,
     /// What the listing left out, appended to the item count (search: "1000 items of 2345
-    /// matches  •  3 folders could not be read").
+    /// matches  •  3 folders not fully searched").
     pub listing_note: Option<String>,
     pub load_generation: u64,
     /// Names to select once the current folder load finishes, the cursor on the first listed.
