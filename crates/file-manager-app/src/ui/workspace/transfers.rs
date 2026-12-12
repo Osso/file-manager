@@ -491,7 +491,7 @@ fn selected_names(pane: &PaneModel) -> BTreeSet<String> {
 /// selects there.
 pub(super) fn names_made_in(undo: &UndoAction, dir: &Path) -> Vec<String> {
     let made: Vec<&PathBuf> = match undo {
-        UndoAction::Copy { created, .. } => created.iter().collect(),
+        UndoAction::Copy { created, .. } => created.iter().map(|item| &item.path).collect(),
         UndoAction::Move { pairs, .. } => pairs.iter().map(|(_, to)| to).collect(),
         _ => Vec::new(),
     };

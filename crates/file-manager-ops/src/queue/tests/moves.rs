@@ -245,13 +245,14 @@ fn a_cancelled_copy_can_still_undo_the_items_it_finished() {
             TransferEvent::Progress(_) => {}
         }
     }
+    let created = crate::CopiedItem::record(&dst.join("a.txt")).unwrap();
     let _ = fs::remove_dir_all(&root);
     assert_eq!(
         finished,
         Some((
             TransferStatus::Cancelled,
             Some(UndoAction::Copy {
-                created: vec![dst.join("a.txt")],
+                created: vec![created],
                 replaced: vec![],
                 trashed_copies: vec![],
             })
@@ -279,11 +280,12 @@ fn undo_after_merging_into_an_existing_folder_keeps_what_was_there() {
     let Some(UndoAction::Copy { mut created, .. }) = copy_undo else {
         panic!("copy undo expected");
     };
-    created.sort();
-    assert_eq!(
-        created,
-        [dst.join("folder/new.txt"), dst.join("folder/sub")]
-    );
+    created.sort_by(|a, b| a.path.cmp(&b.path));
+    let expected: Vec<_> = [dst.join("folder/new.txt"), dst.join("folder/sub")]
+        .iter()
+        .map(|path| crate::CopiedItem::record(path).unwrap())
+        .collect();
+    assert_eq!(created, expected);
 
     fs::remove_dir_all(&dst).unwrap();
     fs::create_dir_all(dst.join("folder")).unwrap();

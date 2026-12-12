@@ -712,31 +712,37 @@ fn quit_asks_only_while_a_transfer_has_not_finished() {
 /// not items made inside a merged subfolder or elsewhere (user-approved 2026-12-11).
 #[test]
 fn a_finished_paste_selects_what_it_made_in_the_folder() {
-    let dir = Path::new("/dst");
+    let dir = std::env::temp_dir().join(format!("fm-made-in-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    for name in ["a.txt", "b (copy).txt", "sub/inner.txt"] {
+        std::fs::write(dir.join(name), b"x").unwrap();
+    }
     let copy = UndoAction::Copy {
-        created: vec![
-            PathBuf::from("/dst/a.txt"),
-            PathBuf::from("/dst/b (copy).txt"),
-            PathBuf::from("/dst/sub/inner.txt"),
-        ],
+        created: ["a.txt", "b (copy).txt", "sub/inner.txt"]
+            .iter()
+            .map(|name| file_manager_ops::CopiedItem::record(&dir.join(name)).unwrap())
+            .collect(),
         replaced: Vec::new(),
         trashed_copies: Vec::new(),
     };
     let moved = UndoAction::Move {
-        pairs: vec![(PathBuf::from("/src/c"), PathBuf::from("/dst/c"))],
+        pairs: vec![(PathBuf::from("/src/c"), dir.join("c"))],
         replaced: Vec::new(),
     };
     let info = std::env::temp_dir().join(format!("fm-action-{}.trashinfo", std::process::id()));
     std::fs::write(&info, "[Trash Info]\nPath=/dst/d\n").unwrap();
     let deleted =
-        file_manager_platform::DeletedItem::record("/dst/d".into(), info.clone().into_os_string())
+        file_manager_platform::DeletedItem::record(dir.join("d"), info.clone().into_os_string())
             .unwrap();
     std::fs::remove_file(info).unwrap();
     let trashed = UndoAction::Trash {
         items: vec![deleted],
     };
 
-    assert_eq!(names_made_in(&copy, dir), ["a.txt", "b (copy).txt"]);
-    assert_eq!(names_made_in(&moved, dir), ["c"]);
-    assert!(names_made_in(&trashed, dir).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(names_made_in(&copy, &dir), ["a.txt", "b (copy).txt"]);
+    assert_eq!(names_made_in(&moved, &dir), ["c"]);
+    assert!(names_made_in(&trashed, &dir).is_empty());
 }
