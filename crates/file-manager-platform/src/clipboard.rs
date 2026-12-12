@@ -116,7 +116,7 @@ mod linux {
         ];
         let text_paths: Option<Vec<&str>> = paths
             .iter()
-            .map(|path| path.to_str().filter(|text| !text.contains('\n')))
+            .map(|path| path.to_str().filter(|text| !text.contains(['\r', '\n'])))
             .collect();
         if let Some(text_paths) = text_paths {
             let text = text_paths.join("\n");
@@ -316,6 +316,19 @@ mod linux {
                     .collect();
                 assert_eq!(mimes, [GNOME_FILES, URI_LIST, KDE_CUT]);
             }
+        }
+
+        #[test]
+        fn carriage_returns_survive_file_copy_without_ambiguous_text() {
+            let paths = [PathBuf::from("/a\r"), PathBuf::from("/b\rc")];
+            assert_eq!(
+                encode_formats(&paths, false).unwrap(),
+                [
+                    (GNOME_FILES, "copy\nfile:///a%0D\nfile:///b%0Dc".into()),
+                    (URI_LIST, "file:///a%0D\r\nfile:///b%0Dc\r\n".into()),
+                    (KDE_CUT, "0".into()),
+                ]
+            );
         }
 
         #[test]

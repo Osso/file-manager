@@ -11,9 +11,6 @@ pub(crate) fn new_tab_target(entry: &FileEntry) -> Option<Location> {
     is_supported_archive(path).then(|| Location::archive(path, ""))
 }
 
-/// The path Copy Path copies for an item: its own path, or for an item inside an archive the
-/// archive's path joined with the inner one. Kept as bytes, so a name that is not UTF-8 is
-/// refused by the copy, not changed.
 /// `paths` as plain text, one per line: the Copy Path clipboard text. A path that is not UTF-8
 /// (clipboard text is) or holds a line break (it would read as two paths) cannot be copied
 /// as it is: the error names it, and nothing is copied.
@@ -21,7 +18,7 @@ pub(super) fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
     let lines = paths
         .iter()
         .map(|path| match path.to_str() {
-            Some(text) if !text.contains('\n') => Ok(text),
+            Some(text) if !text.contains(['\r', '\n']) => Ok(text),
             Some(_) => Err(format!(
                 "Path not copied: \"{}\" holds a line break",
                 path.display()
@@ -35,6 +32,7 @@ pub(super) fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// Keep the original bytes until `path_lines` validates the whole selection.
 fn copied_path(location: &Location) -> Option<PathBuf> {
     match location {
         Location::Local(path) => Some(path.clone()),

@@ -494,10 +494,15 @@ fn copy_path_refuses_a_path_it_cannot_copy_as_it_is() {
         path_lines(&lines),
         Err("Path not copied: \"/dir/caf\u{FFFD}.txt\" is not UTF-8 text".to_string())
     );
-    assert_eq!(
-        path_lines(&[PathBuf::from("/dir/two\nlines")]),
-        Err("Path not copied: \"/dir/two\nlines\" holds a line break".to_string())
-    );
+    for name in ["two\nlines", "two\rlines", "trailing\r"] {
+        let paths = [PathBuf::from("/dir").join(name), PathBuf::from("/dir/b")];
+        assert_eq!(
+            path_lines(&paths),
+            Err(format!(
+                "Path not copied: \"/dir/{name}\" holds a line break"
+            ))
+        );
+    }
 }
 
 #[test]

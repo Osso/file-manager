@@ -142,7 +142,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11). Done 2026-12-11 (branch override-pills): the Theme row names a theme_file mode override ("forces dark/light mode"), the Accent row names the winning `[colors]` or theme_file accent with its hex; pills stay clickable
 - [x] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)
 - [x] Move completion leaves existing Cut indicators for unrelated and inaccessible paths in place. See [Clipboard](docs/specs/clipboard.md).
-- [x] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
+- [x] Copy Path refuses non-UTF-8 paths and line breaks, including carriage returns. It leaves the clipboard unchanged and names the item in an error toast (user decision 2026-12-11). See [clipboard rules](docs/specs/clipboard.md).
 - [x] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
 - [x] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
 - [x] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11, branch drag-move-copy)
