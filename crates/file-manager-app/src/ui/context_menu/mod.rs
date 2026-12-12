@@ -1,6 +1,7 @@
 //! Context menu target routing and shared interfaces.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use file_manager_core::{
     FileEntry, GroupBy, KnownFolder, KnownFolderKind, Location, SidebarSection, VolumeInfo,

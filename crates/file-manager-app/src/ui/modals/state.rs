@@ -138,7 +138,7 @@ pub enum TextPromptKind {
     },
     GroupIntoNewFolder {
         parent: PathBuf,
-        sources: Vec<PathBuf>,
+        sources: std::rc::Rc<[PathBuf]>,
     },
     NewFile {
         parent: PathBuf,

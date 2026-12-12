@@ -126,7 +126,7 @@ pub(super) enum ClipboardAction {
     PasteInto(PathBuf),
     PasteAsSymlink(PathBuf),
     PasteAsHardlink(PathBuf),
-    CopyPaths(Vec<PathBuf>),
+    CopyPaths(Rc<[PathBuf]>),
 }
 
 /// Creating, renaming, linking, compressing and extracting items.
@@ -138,7 +138,7 @@ pub(super) enum ItemAction {
     ExtractArchiveHere(PathBuf),
     ExtractArchiveSelection(PathBuf, file_manager_core::ArchivePath),
     NewFolder(PathBuf),
-    GroupIntoNewFolder(PathBuf, Vec<PathBuf>),
+    GroupIntoNewFolder(PathBuf, Rc<[PathBuf]>),
     NewFile(PathBuf),
     CreateSymlinkHere(PathBuf),
     CreateHardlinkHere(PathBuf),

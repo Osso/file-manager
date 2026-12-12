@@ -78,9 +78,9 @@ pub(super) fn build_entry_rows(ws: &Workspace, entry: &FileEntry) -> Vec<MenuRow
             "ctx-arch-copy-path",
             "Copy Path",
             LucideIcon::Link,
-            MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![
-                archive_path.join(inner_path.as_path()),
-            ])),
+            MenuAction::Clipboard(ClipboardAction::CopyPaths(
+                [archive_path.join(inner_path.as_path())].into(),
+            )),
         ));
     }
     rows
@@ -148,25 +148,26 @@ fn append_local_entry_rows(
     is_dir: bool,
     is_archive_file: bool,
 ) {
-    let path_buf = path.to_path_buf();
     let mut selected_paths = ws.selected_local_paths();
     if selected_paths.is_empty() {
-        selected_paths.push(path_buf.clone());
+        selected_paths.push(path.to_path_buf());
     }
+    // Both actions use the same selection from this menu build, in visible order.
+    let selected_paths: Rc<[PathBuf]> = selected_paths.into();
 
     if is_archive_file {
         rows.push(MenuRow::item(
             "ctx-extract-here",
             "Extract Archive Here",
             LucideIcon::Download,
-            MenuAction::Item(ItemAction::ExtractArchiveHere(path_buf.clone())),
+            MenuAction::Item(ItemAction::ExtractArchiveHere(path.to_path_buf())),
         ));
     }
     rows.push(MenuRow::Separator);
-    append_clipboard_rows(rows, &path_buf, is_dir);
-    append_rename_rows(rows, entry, &path_buf, &selected_paths);
-    append_path_rows(rows, &path_buf, &selected_paths, is_dir);
-    append_file_tool_rows(rows, &path_buf, is_dir);
+    append_clipboard_rows(rows, path, is_dir);
+    append_rename_rows(rows, &entry.name, path, selected_paths.clone());
+    append_path_rows(rows, path, selected_paths, is_dir);
+    append_file_tool_rows(rows, path, is_dir);
     append_delete_rows(rows);
 }
 
@@ -203,9 +204,9 @@ fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
 /// Rename, Bulk Rename, and New Folder with Selection when the selection shares one folder.
 fn append_rename_rows(
     rows: &mut Vec<MenuRow>,
-    entry: &FileEntry,
+    name: &str,
     path_buf: &std::path::Path,
-    selected_paths: &[PathBuf],
+    selected_paths: Rc<[PathBuf]>,
 ) {
     rows.push(
         MenuRow::item(
@@ -214,7 +215,7 @@ fn append_rename_rows(
             LucideIcon::Pencil,
             MenuAction::Item(ItemAction::RenameEntry(
                 path_buf.to_path_buf(),
-                entry.name.clone(),
+                name.to_owned(),
             )),
         )
         .shortcut("F2"),
@@ -228,15 +229,12 @@ fn append_rename_rows(
         )
         .shortcut("Ctrl+Shift+R"),
     );
-    if let Some(parent_dir) = shared_parent(selected_paths) {
+    if let Some(parent_dir) = shared_parent(&selected_paths) {
         rows.push(MenuRow::item(
             "ctx-group-new-folder",
             label_with_count("New Folder with Selection", selected_paths.len()),
             LucideIcon::FolderPlus,
-            MenuAction::Item(ItemAction::GroupIntoNewFolder(
-                parent_dir,
-                selected_paths.to_vec(),
-            )),
+            MenuAction::Item(ItemAction::GroupIntoNewFolder(parent_dir, selected_paths)),
         ));
     }
 }
@@ -245,7 +243,7 @@ fn append_rename_rows(
 fn append_path_rows(
     rows: &mut Vec<MenuRow>,
     path_buf: &std::path::Path,
-    selected_paths: &[PathBuf],
+    selected_paths: Rc<[PathBuf]>,
     is_dir: bool,
 ) {
     let count = selected_paths.len();
@@ -263,7 +261,7 @@ fn append_path_rows(
             "Copy Path".into()
         },
         LucideIcon::Link,
-        MenuAction::Clipboard(ClipboardAction::CopyPaths(selected_paths.to_vec())),
+        MenuAction::Clipboard(ClipboardAction::CopyPaths(selected_paths)),
     ));
     rows.push(MenuRow::item(
         "ctx-create-symlink",
@@ -302,6 +300,36 @@ fn label_with_count(label: &str, count: usize) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_and_group_keep_the_displayed_selection_order() {
+        let paths = [PathBuf::from("/dir/b.txt"), PathBuf::from("/dir/a.txt")];
+        let selected: Rc<[PathBuf]> = paths.clone().into();
+        let mut rows = Vec::new();
+        append_rename_rows(&mut rows, "b.txt", &paths[0], selected.clone());
+        append_path_rows(&mut rows, &paths[0], selected, false);
+        let mut actions = rows.into_iter().filter_map(|row| {
+            let MenuRow::Item { label, action, .. } = row else {
+                return None;
+            };
+            let files = match action {
+                MenuAction::Item(ItemAction::GroupIntoNewFolder(parent, sources)) => {
+                    assert_eq!(parent, PathBuf::from("/dir"));
+                    sources
+                }
+                MenuAction::Clipboard(ClipboardAction::CopyPaths(files)) => files,
+                _ => return None,
+            };
+            assert_eq!(&*files, &paths);
+            Some(label.to_string())
+        });
+        assert_eq!(
+            actions.next().as_deref(),
+            Some("New Folder with Selection (2)")
+        );
+        assert_eq!(actions.next().as_deref(), Some("Copy Paths (2)"));
+        assert_eq!(actions.next(), None);
+    }
 
     #[test]
     fn shared_parent_requires_one_folder() {

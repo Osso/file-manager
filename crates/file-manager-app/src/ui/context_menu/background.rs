@@ -74,7 +74,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             "ctx-bg-copy-path",
             "Copy Folder Path",
             LucideIcon::Copy,
-            MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![directory.to_path_buf()])),
+            MenuAction::Clipboard(ClipboardAction::CopyPaths([directory.to_path_buf()].into())),
         ),
         MenuRow::item(
             "ctx-bg-terminal",

@@ -30,7 +30,7 @@ pub(super) fn build_known_folder_rows(folder: &KnownFolder) -> Vec<MenuRow> {
             "ctx-qa-copy-path",
             "Copy Path",
             LucideIcon::Copy,
-            MenuAction::Clipboard(ClipboardAction::CopyPaths(vec![folder.path.clone()])),
+            MenuAction::Clipboard(ClipboardAction::CopyPaths([folder.path.clone()].into())),
         ),
         MenuRow::item(
             "ctx-qa-terminal",

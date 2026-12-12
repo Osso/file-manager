@@ -43,7 +43,7 @@ impl Workspace {
     pub fn open_group_into_new_folder_prompt(
         &mut self,
         parent: PathBuf,
-        sources: Vec<PathBuf>,
+        sources: Rc<[PathBuf]>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
