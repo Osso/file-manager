@@ -12,8 +12,8 @@ use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Component, Path, PathBuf};
 #[cfg(test)]
-use std::sync::{Arc, atomic::AtomicBool};
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use file_manager_core::{
     ArchivePath, EntryFlags, FileEntry, Location, PreviewStamp, classify_extension,
@@ -62,7 +62,7 @@ enum EntryKind {
 }
 
 /// Use the same file version for the listing and every preview inside it.
-type ArchiveCacheMap = HashMap<(PathBuf, PreviewStamp), Vec<ArchiveRawEntry>>;
+type ArchiveCacheMap = HashMap<(PathBuf, PreviewStamp), Arc<Vec<ArchiveRawEntry>>>;
 
 /// Sentinel prefix returned in archive error strings when a `.zip` or `.7z` archive requires a password.
 pub const ARCHIVE_PASSWORD_REQUIRED_PREFIX: &str = "ARCHIVE_PASSWORD_REQUIRED:";
@@ -217,7 +217,7 @@ pub fn list_archive_dir(
 
     let mut folders: BTreeMap<&OsStr, i64> = BTreeMap::new();
     let mut files = Vec::new();
-    for entry in &all {
+    for entry in all.iter() {
         let Ok(relative) = entry.inner_path.strip_prefix(&prefix) else {
             continue;
         };
@@ -431,22 +431,22 @@ fn index_archive_format(archive_path: &Path) -> Result<Vec<ArchiveRawEntry>, Str
 
 fn load_or_cache_archive_entries(
     archive_path: &Path,
-) -> Result<(PreviewStamp, Vec<ArchiveRawEntry>), String> {
+) -> Result<(PreviewStamp, Arc<Vec<ArchiveRawEntry>>), String> {
     let meta = std::fs::metadata(archive_path)
         .map_err(|e| format!("Cannot read {}: {e}", archive_path.display()))?;
     let stamp = crate::local::content_stamp(&meta);
     let key = (archive_path.to_path_buf(), stamp);
 
     if let Some(cached) = lock(&ARCHIVE_INDEX_CACHE).get(&key) {
-        return Ok((stamp, cached.clone()));
+        return Ok((stamp, Arc::clone(cached)));
     }
 
-    let entries = index_archive(archive_path)?;
+    let entries = Arc::new(index_archive(archive_path)?);
     let mut guard = lock(&ARCHIVE_INDEX_CACHE);
     if guard.len() >= 16 {
         guard.clear();
     }
-    guard.insert(key, entries.clone());
+    guard.insert(key, Arc::clone(&entries));
     Ok((stamp, entries))
 }
 
