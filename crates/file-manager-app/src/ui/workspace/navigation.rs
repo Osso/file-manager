@@ -241,6 +241,7 @@ impl Workspace {
             pane.show_hidden = !pane.show_hidden;
             pane.rebuild_filter();
             tab.reveal_cursor(grid_cols);
+            self.sync_preview_for_selection(cx);
             self.save_session(None, cx);
             cx.notify();
         }

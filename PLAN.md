@@ -254,6 +254,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] No ~/Templates for New File (create hunt #8, feature)
 - [x] The status bar marks a nonzero selection total with “≥” if a selected size is partial or unknown (properties hunt #6).
 - [ ] The status bar counts a hard link once per selected item (properties hunt #6).
+- [x] After Ctrl+H hides the item in Quick Look, the preview follows the new selection or closes if nothing is selected.
 - [ ] The folder preview summary counts a link to a folder as a file and counts hidden items the pane hides (properties hunt #7)
 - [ ] Drive "used" includes reserved blocks (total - bavail), about 5% more than df's Used on ext4 (properties hunt #8)
 - [ ] Thumbnail and icon jobs share one FIFO worker with no cancellation: rows scrolled past and folders left still decode first (thumbnail hunt #1)
