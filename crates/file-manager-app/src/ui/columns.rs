@@ -219,12 +219,10 @@ impl Workspace {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        // A folder that cannot be listed cannot be watched either; the column shows the error.
-        if std::fs::read_dir(&path).is_err() {
-            return;
-        }
         let tx = self.bg_tx.clone();
-        let watcher = DirectoryWatcher::start(path, move |_| {
+        // A folder whose listing is denied is watched through its parent, so restored
+        // access is reported; None means there is nothing to watch.
+        let watcher = DirectoryWatcher::start_listing(path, move |_| {
             let _ = tx.unbounded_send(BgEvent::Listing(ListingEvent::ColumnFolderChanged {
                 tab_id,
                 column,
@@ -234,7 +232,7 @@ impl Workspace {
             return;
         };
         match watcher {
-            Ok(watcher) => tab.ui.columns.slot_mut(column).watcher = Some(watcher),
+            Ok(watcher) => tab.ui.columns.slot_mut(column).watcher = watcher,
             Err(err) => self.show_toast(
                 format!("Changes made outside will not show in this column until F5: {err}"),
                 ToastKind::Error,
@@ -243,14 +241,34 @@ impl Workspace {
         }
     }
 
-    pub(super) fn reload_column(&mut self, tab_id: Uuid, column: ColumnSide) {
+    pub(super) fn reload_column(
+        &mut self,
+        tab_id: Uuid,
+        column: ColumnSide,
+        cx: &mut Context<Self>,
+    ) {
         let Some(tab) = self.tabs.iter_mut().find(|tab| tab.model.id == tab_id) else {
             return;
         };
         let pane_id = tab.model.pane.id;
-        if let Some((generation, request)) = tab.ui.columns.slot_mut(column).reload() {
-            self.spawn_column_load(tab_id, pane_id, column, generation, request);
+        let slot = tab.ui.columns.slot_mut(column);
+        let Some((generation, request)) = slot.reload() else {
+            return;
+        };
+        // A watcher in the parent (access was denied) or on a replaced folder cannot
+        // report changes inside; rebind it before reloading, so later changes are seen.
+        let needs_rebind = slot
+            .watcher
+            .as_ref()
+            .is_some_and(|watcher| !watcher.watches_current_folder());
+        let rebind_path = match &request {
+            Request::Directory { path, .. } if needs_rebind => Some(path.clone()),
+            _ => None,
+        };
+        if let Some(path) = rebind_path {
+            self.watch_column_folder(tab_id, column, path, cx);
         }
+        self.spawn_column_load(tab_id, pane_id, column, generation, request);
     }
 
     fn spawn_column_load(

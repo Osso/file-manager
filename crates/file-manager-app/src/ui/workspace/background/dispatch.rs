@@ -21,7 +21,7 @@ impl Workspace {
                 self.apply_column_result(tab_id, pane_id, column, generation, content, cx);
             }
             ListingEvent::ColumnFolderChanged { tab_id, column } => {
-                self.reload_column(tab_id, column);
+                self.reload_column(tab_id, column, cx);
             }
             ListingEvent::DirectoryLoaded {
                 tab_id,
