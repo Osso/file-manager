@@ -566,33 +566,26 @@ mod tests {
     fn check_data_accepts_a_dangling_link_and_rejects_an_orphan_info_file() {
         let root = std::env::temp_dir().join(format!("fm-trash-check-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let (files, info, home) = (
-            root.join("Trash/files"),
-            root.join("Trash/info"),
-            root.join("home"),
-        );
-        std::fs::create_dir_all(&files).unwrap();
-        std::fs::create_dir_all(&info).unwrap();
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(info.join("link.trashinfo"), "[Trash Info]\n").unwrap();
-        std::os::unix::fs::symlink(home.join("no-such-target"), files.join("link")).unwrap();
-        std::fs::write(info.join("gone.txt.trashinfo"), "[Trash Info]\n").unwrap();
-        let entry = |name: &str| TrashEntry {
-            id: info.join(format!("{name}.trashinfo")).into_os_string(),
-            name: name.to_string(),
-            original_parent: home.clone(),
-            original_path: home.join(name),
-            deleted_secs: 0,
+        let home = root.join("home");
+        let (item, data) = fake_trash_item(&root, &home, "link", |data| {
+            std::os::unix::fs::symlink(home.join("no-such-target"), data).unwrap();
+        });
+        let entry = TrashEntry {
+            original_path: item.original_path(),
+            original_parent: item.original_parent,
+            id: item.id,
+            name: "link".into(),
+            deleted_secs: item.time_deleted,
         };
-        let link = entry("link").check_data();
-        let orphan_path = home.join("gone.txt");
-        let orphan = entry("gone.txt").check_data();
+        let link = entry.check_data();
+        std::fs::remove_file(data).unwrap();
+        let orphan = entry.check_data();
         std::fs::remove_dir_all(&root).unwrap();
 
         assert_eq!(link, Ok(()));
         let err = orphan.unwrap_err();
         assert!(
-            err.contains(&format!("\"{}\"", orphan_path.display())),
+            err.contains(&format!("\"{}\"", entry.original_path.display())),
             "{err}"
         );
         assert!(err.contains("No such file or directory"), "{err}");
