@@ -157,7 +157,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Folder sizes exclude nested mounts even through a symlinked ancestor. Sizing a mount itself still counts its contents (verifier batch 84).
 - [x] Refresh reloads system icons in the current window. The next lookup detects the desktop theme again in Auto mode and reads fresh indexes and paths in either mode. An older lookup cannot restore stale results (verifier batch 83).
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
-- [x] Return the original extraction selection from the worker only when a password retry needs it.
+- [x] Return the original extraction selection from the worker only when a password retry needs it. Keep the selection on empty input and move it back to the worker on submission without a copy.
 - [x] Keep dots in a folder name when compressing it to ZIP. Preserve file, symbolic link and multiple-item naming.
 - [x] Do not prompt for a password because an archive error quotes a password-like path. Preserve 7z extraction errors and report cancellation before output or at a conflict.
 - [x] Offer a password retry for encrypted 7z data read failures in preview and extraction. Explain possible damage and keep the decoder reason. Do not retry plain reads or output errors as passwords.

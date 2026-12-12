@@ -45,7 +45,6 @@ impl SettingsCategory {
 }
 
 /// Modal dialog state for Settings and quick file prompts.
-#[derive(Clone)]
 pub enum ActiveModal {
     Settings,
     TextPrompt {
@@ -121,7 +120,6 @@ impl ActiveModal {
     }
 }
 
-#[derive(Clone)]
 pub enum ArchivePasswordRetry {
     BrowsePane,
     Extract {
@@ -131,7 +129,6 @@ pub enum ArchivePasswordRetry {
     Preview,
 }
 
-#[derive(Clone)]
 pub enum TextPromptKind {
     NewFolder {
         parent: PathBuf,

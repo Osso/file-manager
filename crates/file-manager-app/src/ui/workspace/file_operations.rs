@@ -159,23 +159,19 @@ impl Workspace {
             return;
         };
         let value = input.read(cx).value().to_string();
-        let outcome = match kind.clone() {
-            TextPromptKind::ArchivePassword {
-                archive_path,
-                retry,
-                ..
-            } => return self.submit_archive_password(archive_path, retry, value, window, cx),
+        let outcome = match kind {
+            TextPromptKind::ArchivePassword { .. } => {
+                return self.submit_archive_password(value, window, cx);
+            }
             TextPromptKind::LuksUnlock { device, label } => {
-                return self.submit_luks_unlock(device, label, value, window, cx);
+                return self.submit_luks_unlock(device.clone(), label.clone(), value, window, cx);
             }
-            TextPromptKind::NewFolder { parent } => {
-                file_manager_vfs::create_folder(&parent, &value)
-                    .map(|p| Some((p.clone(), UndoAction::CreateDir { path: p }, None)))
-            }
+            TextPromptKind::NewFolder { parent } => file_manager_vfs::create_folder(parent, &value)
+                .map(|p| Some((p.clone(), UndoAction::CreateDir { path: p }, None))),
             TextPromptKind::GroupIntoNewFolder { parent, sources } => {
-                group_into_new_folder_outcome(&parent, &value, &sources)
+                group_into_new_folder_outcome(parent, &value, sources)
             }
-            TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
+            TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(parent, &value)
                 .map(|p| Some((p.clone(), UndoAction::CreateFile { path: p }, None))),
             // An unchanged name renames nothing.
             TextPromptKind::Rename { target } => rename_outcome(target, &value),
@@ -237,8 +233,6 @@ impl Workspace {
 
     fn submit_archive_password(
         &mut self,
-        archive_path: PathBuf,
-        retry: ArchivePasswordRetry,
         value: String,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -247,6 +241,19 @@ impl Workspace {
             self.show_toast("Password cannot be empty.", ToastKind::Error, cx);
             return;
         }
+        // Move the original selection back to the worker only after accepting the input.
+        let Some(ActiveModal::TextPrompt {
+            kind:
+                TextPromptKind::ArchivePassword {
+                    archive_path,
+                    retry,
+                    ..
+                },
+            ..
+        }) = self.active_modal.take()
+        else {
+            unreachable!("only an archive password prompt submits an archive password");
+        };
         set_archive_password(&archive_path, value);
         self.close_modal(cx);
         match retry {
@@ -574,11 +581,11 @@ fn trash_done_message(verb: &str, items: &[(OsString, String)]) -> String {
 /// toast. `None`: nothing changed.
 type PromptDone = Option<(PathBuf, UndoAction, Option<String>)>;
 
-fn rename_outcome(target: PathBuf, value: &str) -> Result<PromptDone, String> {
-    let path = file_manager_vfs::rename_item(&target, value)?;
+fn rename_outcome(target: &Path, value: &str) -> Result<PromptDone, String> {
+    let path = file_manager_vfs::rename_item(target, value)?;
     Ok((path != target).then(|| {
         let undo = UndoAction::Rename {
-            from: target,
+            from: target.to_owned(),
             to: path.clone(),
         };
         (path, undo, None)
