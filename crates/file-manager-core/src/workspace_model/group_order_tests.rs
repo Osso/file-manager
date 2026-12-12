@@ -21,6 +21,35 @@ fn fixed_group_now() -> ZonedDateTime {
         .unwrap()
 }
 
+/// User decision 2026-12-11: a file with no date (time 0, shown as "—") or a date out of range
+/// is under "Unknown date", after "Earlier"; a date before 1970 is a real (Earlier) date.
+#[test]
+fn files_with_no_date_are_grouped_as_unknown_date_last() {
+    let entries = vec![
+        modified_entry_at("no-date", 0),
+        modified_entry_at("earlier", 1_750_006_800),
+        modified_entry_at("out-of-range", 1 << 62),
+        modified_entry_at("before-1970", -14_256_000),
+    ];
+    let now = fixed_group_now();
+    let label = |i: usize| entry_group_bucket(&entries[i], GroupBy::DateModified, &now).1;
+    assert_eq!(
+        [label(0), label(1), label(2), label(3)],
+        ["Unknown date", "Earlier", "Unknown date", "Earlier"]
+    );
+    assert_eq!(
+        grouped_labels(&entries, &[0, 1, 2, 3], sort_spec(SortColumn::Name, false)),
+        [
+            "Earlier",
+            "earlier",
+            "before-1970",
+            "Unknown date",
+            "no-date",
+            "out-of-range"
+        ]
+    );
+}
+
 /// The date groups change at local midnight, also on a 23-hour day (US DST starts on
 /// 2026-03-08 in Chicago).
 #[test]
