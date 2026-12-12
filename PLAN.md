@@ -173,6 +173,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 ## Deferred (low value)
 
+- [ ] Typed letters do nothing in the Trash view (no filter there); the disk analyzer only takes `/` (filter hunt #6)
+- [ ] IME commits longer than one character (IBus/fcitx CJK) are dropped while the list has focus, as the workspace has no input handler; `/` first works (filter hunt #7, inferred; dead keys and compose work)
+- [ ] Shift+F10 / Menu key do nothing in the disk analyzer (its own key handler) (2026-12-11)
 - [ ] GTK bookmarks (and XDG folders) to a folder missing at startup are dropped for the session; pins are kept dimmed instead (sidebar hunt #1; with multiwindow #7)
 - [ ] A GTK bookmark to a Quick Access folder shows twice, and several rows (Quick Access, bookmark, the drive) light up for one folder (sidebar hunt #2; behaviour choice)
 - [ ] Sidebar sections cannot be collapsed or hidden from the keyboard; the palette has no "Customize Sidebar" (sidebar hunt #3)
