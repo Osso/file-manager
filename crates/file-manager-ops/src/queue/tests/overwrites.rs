@@ -183,6 +183,53 @@ fn an_overwriting_move_trashes_the_old_file_and_undo_restores_it() {
     assert!(ok);
 }
 
+/// Trashing the destination can succeed even though the source cannot be renamed.
+#[test]
+fn a_denied_move_restores_only_its_own_destination() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = trash_scenario_root("denied_move");
+    assert!(run_isolated_trash(
+        "a_denied_move_restores_only_its_own_destination",
+        &root,
+        |root| {
+            let src = root.join("src");
+            let locked = root.join("locked");
+            let dst = root.join("dst");
+            for dir in [&src, &locked, &dst] {
+                fs::create_dir_all(dir).unwrap();
+            }
+            fs::write(src.join("a"), b"new a").unwrap();
+            fs::write(locked.join("b"), b"new b").unwrap();
+            fs::write(dst.join("a"), b"old a").unwrap();
+            fs::write(dst.join("b"), b"old b").unwrap();
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+            let (status, undo, prompts) = run_answering(
+                TransferKind::Move,
+                vec![src.join("a"), locked.join("b")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+            assert_eq!(prompts, 2);
+            assert!(
+                matches!(&status, TransferStatus::Failed(e) if e.contains("locked/b")),
+                "{status:?}"
+            );
+            assert_eq!(fs::read(locked.join("b")).unwrap(), b"new b");
+            assert_eq!(fs::read(dst.join("b")).unwrap(), b"old b");
+            assert_eq!(fs::read(dst.join("a")).unwrap(), b"new a");
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            history.undo().unwrap();
+            assert_eq!(fs::read(src.join("a")).unwrap(), b"new a");
+            assert_eq!(fs::read(dst.join("a")).unwrap(), b"old a");
+            assert_eq!(fs::read(dst.join("b")).unwrap(), b"old b");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
+}
+
 /// An overwriting move and copy, each undone, then made unredoable (the moved file
 /// deleted; the copy purged from the Trash): redo fails before it trashes anything, so
 /// the old files undo restored stay in place.

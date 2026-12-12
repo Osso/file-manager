@@ -20,36 +20,49 @@ pub(super) fn move_entry(
         transfer_dir_contents(state, TransferKind::Move, src, dest, written)?;
         return remove_emptied_source(src);
     }
-    // A destination already there goes to the Trash first, so undo restores it instead of
-    // the rename replacing it for good; from here on the Trash's recorded path is the
-    // destination being written.
-    let dest = if fs::symlink_metadata(dest).is_ok() {
-        trash_overwritten(state, dest)?
-    } else {
-        dest.to_path_buf()
-    };
-    match fs::rename(src, &dest) {
-        Ok(()) => {
-            written.push((src.to_path_buf(), dest.clone()));
-            state.current_item = src
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            state.count_done(&dest);
-            return Ok(());
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(WorkerStop::Failed(format!(
-                "Failed moving \"{}\": {e}",
-                src.display()
-            )));
-        }
-        Err(_) => {}
+    if let Some(placed) = rename_for_move(state, src, dest)? {
+        state.current_item = src
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        state.count_done(&placed);
+        written.push((src.to_path_buf(), placed));
+        return Ok(());
     }
     if src_is_folder {
-        move_folder_across_devices(state, src, &dest, written)
+        move_folder_across_devices(state, src, dest, written)
     } else {
-        move_file_across_devices(state, src, &dest, written)
+        move_file_across_devices(state, src, dest, written)
+    }
+}
+
+/// Return the path used for undo, or `None` if the move needs a cross-device copy.
+/// On failure put back only this rename's destination. The copy path handles its own
+/// overwrite once it has finished writing the temporary file.
+fn rename_for_move(
+    state: &mut WorkerState,
+    src: &Path,
+    dest: &Path,
+) -> Result<Option<PathBuf>, WorkerStop> {
+    let prior = state.replaced.len();
+    let dest = trash_overwritten(state, dest)?;
+    let Err(error) = fs::rename(src, &dest) else {
+        return Ok(Some(dest));
+    };
+    let failure = format!("Failed moving \"{}\": {error}", src.display());
+    if let Some(item) = state.replaced.get(prior) {
+        let ids = std::slice::from_ref(&item.trash_id);
+        file_manager_platform::restore_trash_items(ids).map_err(|restore| {
+            WorkerStop::Failed(format!(
+                "{failure}. Could not restore \"{}\" from Trash: {restore}",
+                dest.display()
+            ))
+        })?;
+        state.replaced.pop();
+    }
+    match error.kind() {
+        std::io::ErrorKind::CrossesDevices => Ok(None),
+        _ => Err(WorkerStop::Failed(failure)),
     }
 }
 
