@@ -63,13 +63,7 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
         Ok(meta) => meta,
         Err(err) => return vec![("Path", path_text), metadata_error_row(err)],
     };
-    let kind = if meta.file_type().is_symlink() {
-        "Folder (symbolic link)"
-    } else if meta.is_dir() {
-        "Folder"
-    } else {
-        "File"
-    };
+    let kind = property_type(path, &meta);
     let size: SharedString = match ws.cached_folder_size(path) {
         Some(size) => {
             crate::theme::format_known_size(size.bytes, size.partial, ws.settings.size_unit)
@@ -79,7 +73,7 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
     .into();
     vec![
         ("Path", path_text),
-        ("Type", kind.into()),
+        ("Type", kind),
         ("Size", size),
         ("Modified", timestamp_text(meta.modified())),
         ("Created", timestamp_text(meta.created())),
@@ -89,6 +83,38 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
             format!("{:04o}", meta.mode() & 0o7777).into(),
         ),
     ]
+}
+
+/// Only the type describes the target. Times and permissions belong to the link.
+fn property_type(path: &std::path::Path, meta: &std::fs::Metadata) -> SharedString {
+    if !meta.is_symlink() {
+        return if meta.is_dir() { "Folder" } else { "File" }.into();
+    }
+    match path.metadata() {
+        Ok(target) if target.is_dir() => "Folder (symbolic link)".into(),
+        Ok(target) if target.is_file() => "File (symbolic link)".into(),
+        Ok(_) => "Symbolic link".into(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => "Broken symbolic link".into(),
+        Err(err) => format!("Symbolic link (target: {err})").into(),
+    }
+}
+
+#[test]
+fn properties_follow_changes_to_the_link_target_type() {
+    let root = std::env::temp_dir().join(format!("fm-link-props-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let link = root.join("pin");
+    let target = root.join("target");
+    std::os::unix::fs::symlink("target", &link).unwrap();
+    let meta = link.symlink_metadata().unwrap();
+    let kind = || property_type(&link, &meta);
+    assert_eq!(kind().as_ref(), "Broken symbolic link");
+    std::fs::write(&target, b"file").unwrap();
+    assert_eq!(kind().as_ref(), "File (symbolic link)");
+    std::fs::remove_file(&target).unwrap();
+    std::fs::create_dir(&target).unwrap();
+    assert_eq!(kind().as_ref(), "Folder (symbolic link)");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn metadata_error_row(err: std::io::Error) -> (&'static str, SharedString) {
