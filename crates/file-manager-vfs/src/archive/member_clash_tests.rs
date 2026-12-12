@@ -1,0 +1,85 @@
+use super::*;
+
+fn add_tar_member(builder: &mut tar::Builder<Vec<u8>>, name: &str, data: &[u8]) {
+    let mut header = tar::Header::new_gnu();
+    header.set_size(data.len() as u64);
+    header.set_cksum();
+    builder.append_data(&mut header, name, data).unwrap();
+}
+
+fn add_tar_hard_link(builder: &mut tar::Builder<Vec<u8>>, name: &str, to: &str) {
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Link);
+    builder.append_link(&mut header, name, to).unwrap();
+}
+
+/// A backslash member name (`sub\note.txt`, one backslash) normalizes to the same
+/// archive path as `sub/note.txt`: the second entry must be offered as a clash
+/// (here: skipped), not silently replace the first. A hard link naming the first
+/// stored name must still resolve to the first entry.
+#[test]
+fn tar_backslash_member_clashes_with_slash_member() {
+    let root = std::env::temp_dir().join(format!("file_manager_tar_bs_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "sub/note.txt", b"FIRST");
+    add_tar_member(&mut builder, r"sub\note.txt", b"SECOND");
+    add_tar_hard_link(&mut builder, "sub/hard.txt", "sub/note.txt");
+    let tar_path = root.join("clash.tar");
+    std::fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
+    let out = root.join("out");
+    let mut asked = 0;
+    let mut skip = |_: &ExtractClash<'_>| {
+        asked += 1;
+        Ok(None)
+    };
+    let summary = extract_archive_entries(&tar_path, &[], &out, &mut skip, &no_cancel()).unwrap();
+    let got = (
+        std::fs::read(out.join("sub/note.txt")).unwrap(),
+        std::fs::read(out.join("sub/hard.txt")).unwrap(),
+        out.join(r"sub\note.txt").exists(),
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!((asked, summary.written), (1, 2));
+    assert_eq!(got, (b"FIRST".to_vec(), b"FIRST".to_vec(), false));
+}
+
+fn write_clash_sevenz(path: &Path) {
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+    let mut writer = ArchiveWriter::new(File::create(path).unwrap()).unwrap();
+    for (name, data) in [
+        ("sub/note.txt", &b"FIRST"[..]),
+        (r"sub\note.txt", &b"SECOND"[..]),
+    ] {
+        writer
+            .push_archive_entry(ArchiveEntry::new_file(name), Some(data))
+            .unwrap();
+    }
+    writer.finish().unwrap();
+}
+
+/// The same backslash/slash collision in a 7z archive: the second entry must be
+/// offered as a clash (here: skipped) and the first output stays intact.
+#[test]
+fn sevenz_backslash_member_clashes_with_slash_member() {
+    let root = std::env::temp_dir().join(format!("file_manager_7z_bs_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("clash.7z");
+    write_clash_sevenz(&path);
+    let out = root.join("out");
+    let mut asked = 0;
+    let mut skip = |_: &ExtractClash<'_>| {
+        asked += 1;
+        Ok(None)
+    };
+    let summary = extract_archive_entries(&path, &[], &out, &mut skip, &no_cancel()).unwrap();
+    let got = (
+        std::fs::read(out.join("sub/note.txt")).unwrap(),
+        out.join(r"sub\note.txt").exists(),
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!((asked, summary.written), (1, 1));
+    assert_eq!(got, (b"FIRST".to_vec(), false));
+}
