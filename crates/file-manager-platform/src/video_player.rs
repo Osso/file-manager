@@ -661,6 +661,20 @@ fn show_next_frame(
     Ok(())
 }
 
+/// Shows the poster frame (half a second in, or the first frame of a short clip) and reports
+/// the player ready.
+fn show_poster(
+    pb: &mut Playback,
+    push_frame: &impl Fn(VideoFrameSnapshot),
+    on_notify: &impl Fn(VideoNotify),
+) {
+    pb.position_secs = if pb.duration_secs > 1.5 { 0.5 } else { 0.0 };
+    if !show_frame_at_position(pb, push_frame, on_notify) {
+        pb.position_secs = 0.0;
+    }
+    on_notify(VideoNotify::Ready);
+}
+
 fn run_video_loop(
     path: PathBuf,
     options: VideoStartOptions,
@@ -689,12 +703,7 @@ fn run_video_loop(
         }
     };
 
-    // Poster frame.
-    pb.position_secs = if pb.duration_secs > 1.5 { 0.5 } else { 0.0 };
-    if !show_frame_at_position(&pb, &push_frame, on_notify) {
-        pb.position_secs = 0.0;
-    }
-    on_notify(VideoNotify::Ready);
+    show_poster(&mut pb, &push_frame, on_notify);
 
     while !stopped.load(Ordering::Acquire) {
         let timeout = Duration::from_millis(if pb.playing { 10 } else { 40 });
