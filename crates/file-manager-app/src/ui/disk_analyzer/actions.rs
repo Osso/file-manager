@@ -91,7 +91,9 @@ fn render_ext_filter_chip(
         .on_click(cx.listener(|this, _, _, cx| {
             this.set_disk_ext_filter(None, false, cx);
         }))
-        .child(SharedString::from(format!("ext: .{ext}")))
+        .child(crate::ui::single_line_name(SharedString::from(format!(
+            "ext: .{ext}"
+        ))))
         .child(Icon::new(LucideIcon::X).xsmall())
 }
 

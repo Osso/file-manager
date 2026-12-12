@@ -126,7 +126,7 @@ fn extension_badge(ext: &str) -> SharedString {
     if ext.is_empty() {
         "—".into()
     } else {
-        format!(".{ext}").into()
+        crate::ui::single_line_name(format!(".{ext}").into())
     }
 }
 

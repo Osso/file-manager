@@ -173,7 +173,7 @@ fn extension_name_cell(ext: SharedString, color: u32, p: Palette) -> impl IntoEl
                 .text_xs()
                 .font_medium()
                 .text_color(solid(p.text_primary))
-                .child(ext),
+                .child(crate::ui::single_line_name(ext)),
         )
 }
 
