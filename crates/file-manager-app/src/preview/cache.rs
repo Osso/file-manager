@@ -1,6 +1,7 @@
 //! Thumbnail and system icon cache keys and storage.
 
 use super::*;
+use std::hash::Hash;
 
 /// Identifies a content thumbnail by path, preview stamp, and pixel dimension.
 /// The local stamp includes inode change time (`ctime`), so it can distinguish
@@ -48,13 +49,58 @@ pub fn resolve_system_icon_target(
     ))
 }
 
-/// Bounded in-memory cache of themed system icons (`RenderImage`s) preventing duplicate
-/// lookups and returning evicted GPU images for clean disposal.
-pub struct SystemIconCache {
+pub type SystemIconCache = ImageCache<SystemIconKey>;
+pub type ThumbnailCache = ImageCache<ThumbnailKey>;
+
+/// Bounded FIFO of decoded images and completed misses. Pending lookups do not
+/// occupy a slot until the worker returns.
+pub struct ImageCache<K> {
     max_entries: usize,
-    entries: HashMap<SystemIconKey, Option<Arc<RenderImage>>>,
-    order: VecDeque<SystemIconKey>,
-    in_flight: HashSet<SystemIconKey>,
+    entries: HashMap<K, Option<Arc<RenderImage>>>,
+    order: VecDeque<K>,
+    in_flight: HashSet<K>,
+}
+
+impl<K: Clone + Eq + Hash> ImageCache<K> {
+    pub fn new(max_entries: usize) -> Self {
+        assert!(max_entries > 0, "image cache needs at least one slot");
+        Self {
+            max_entries,
+            entries: HashMap::with_capacity(max_entries),
+            order: VecDeque::with_capacity(max_entries),
+            in_flight: HashSet::new(),
+        }
+    }
+
+    /// `Some(None)` is a completed miss. `None` means no result yet.
+    pub fn get(&self, key: &K) -> Option<&Option<Arc<RenderImage>>> {
+        self.entries.get(key)
+    }
+
+    /// Marks `key` as in-flight if neither cached nor already requested.
+    pub fn try_mark_in_flight(&mut self, key: K) -> bool {
+        !self.entries.contains_key(&key) && self.in_flight.insert(key)
+    }
+
+    /// Return the replaced or evicted image so the window can release its GPU texture.
+    pub fn insert(&mut self, key: K, image: Option<Arc<RenderImage>>) -> Option<Arc<RenderImage>> {
+        self.in_flight.remove(&key);
+        if let Some(slot) = self.entries.get_mut(&key) {
+            return std::mem::replace(slot, image);
+        }
+        let evicted = if self.entries.len() == self.max_entries {
+            let oldest = self
+                .order
+                .pop_front()
+                .expect("full image cache has a first key");
+            self.entries.remove(&oldest).flatten()
+        } else {
+            None
+        };
+        self.order.push_back(key.clone());
+        self.entries.insert(key, image);
+        evicted
+    }
 }
 
 impl Default for SystemIconCache {
@@ -64,72 +110,12 @@ impl Default for SystemIconCache {
 }
 
 impl SystemIconCache {
-    pub fn new(max_entries: usize) -> Self {
-        Self {
-            max_entries,
-            entries: HashMap::with_capacity(max_entries),
-            order: VecDeque::with_capacity(max_entries),
-            in_flight: HashSet::new(),
-        }
-    }
-
-    /// Returns `Some(Some(img))` if cached, `Some(None)` if lookup failed, or `None` if uncached.
-    pub fn get(&self, key: &SystemIconKey) -> Option<&Option<Arc<RenderImage>>> {
-        self.entries.get(key)
-    }
-
-    /// Marks `key` as in-flight if neither cached nor already requested.
-    pub fn try_mark_in_flight(&mut self, key: SystemIconKey) -> bool {
-        if self.entries.contains_key(&key) || self.in_flight.contains(&key) {
-            return false;
-        }
-        self.in_flight.insert(key);
-        true
-    }
-
-    /// Stores a completed icon lookup and returns any evicted `RenderImage` so the caller can
-    /// release its GPU texture via `window.drop_image`.
-    pub fn insert(
-        &mut self,
-        key: SystemIconKey,
-        image: Option<Arc<RenderImage>>,
-    ) -> Option<Arc<RenderImage>> {
-        self.in_flight.remove(&key);
-        if let Some(slot) = self.entries.get_mut(&key) {
-            return std::mem::replace(slot, image);
-        }
-        let mut evicted_img = None;
-        while self.entries.len() >= self.max_entries {
-            if let Some(oldest) = self.order.pop_front() {
-                if let Some(old_val) = self.entries.remove(&oldest)
-                    && old_val.is_some()
-                {
-                    evicted_img = old_val;
-                }
-            } else {
-                break;
-            }
-        }
-        self.order.push_back(key.clone());
-        self.entries.insert(key, image);
-        evicted_img
-    }
-
-    /// Clears all cached and in-flight system icons and returns previously cached GPU images
-    /// so the caller can dispose them cleanly via `window.drop_image`.
+    /// A theme change invalidates both cached icons and pending lookups.
     pub fn clear_and_drain_images(&mut self) -> Vec<Arc<RenderImage>> {
         self.order.clear();
         self.in_flight.clear();
         self.entries.drain().filter_map(|(_, img)| img).collect()
     }
-}
-
-/// Bounded cache of file thumbnails and completed lookups that found no image.
-pub struct ThumbnailCache {
-    max_entries: usize,
-    entries: HashMap<ThumbnailKey, Option<Arc<RenderImage>>>,
-    order: VecDeque<ThumbnailKey>,
-    in_flight: HashSet<ThumbnailKey>,
 }
 
 impl Default for ThumbnailCache {
@@ -139,58 +125,10 @@ impl Default for ThumbnailCache {
 }
 
 impl ThumbnailCache {
-    pub fn new(max_entries: usize) -> Self {
-        Self {
-            max_entries,
-            entries: HashMap::with_capacity(max_entries),
-            order: VecDeque::with_capacity(max_entries),
-            in_flight: HashSet::new(),
-        }
-    }
-
-    /// Returns `Some(Some(img))` if cached with image, `Some(None)` if lookup returned no image,
-    /// or `None` if not yet fetched.
-    pub fn get(&self, key: &ThumbnailKey) -> Option<&Option<Arc<RenderImage>>> {
-        self.entries.get(key)
-    }
-
-    /// Marks `key` as in-flight if neither cached nor already requested.
-    pub fn try_mark_in_flight(&mut self, key: ThumbnailKey) -> bool {
-        if self.entries.contains_key(&key) || self.in_flight.contains(&key) {
-            return false;
-        }
-        self.in_flight.insert(key);
-        true
-    }
-
     /// Another app can supply a thumbnail without changing the source file.
     /// Retry completed misses on refresh, keeping decoded images and active requests.
     pub fn forget_misses(&mut self) {
         self.entries.retain(|_, image| image.is_some());
         self.order.retain(|key| self.entries.contains_key(key));
-    }
-
-    /// Stores a completed lookup result, evicting the oldest entries when full. Returns the
-    /// images it replaced or evicted so the caller can release their GPU textures with
-    /// `window.drop_image`.
-    pub fn insert(
-        &mut self,
-        key: ThumbnailKey,
-        image: Option<Arc<RenderImage>>,
-    ) -> Vec<Arc<RenderImage>> {
-        self.in_flight.remove(&key);
-        if let Some(slot) = self.entries.get_mut(&key) {
-            return std::mem::replace(slot, image).into_iter().collect();
-        }
-        let mut released = Vec::new();
-        while self.entries.len() >= self.max_entries {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
-            released.extend(self.entries.remove(&oldest).flatten());
-        }
-        self.order.push_back(key.clone());
-        self.entries.insert(key, image);
-        released
     }
 }

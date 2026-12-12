@@ -377,6 +377,38 @@ mod tests {
     }
 
     #[test]
+    fn replacing_an_image_releases_it_without_changing_fifo_order() {
+        let mut cache = ThumbnailCache::new(2);
+        let key = |name: &str| ThumbnailKey {
+            path: name.into(),
+            stamp: PreviewStamp::default(),
+            size_px: 128,
+        };
+        let image = || {
+            Arc::new(RenderImage::new(smallvec![Frame::new(RgbaImage::new(
+                2, 2
+            ))]))
+        };
+        let first = image();
+        let replacement = image();
+        let second = image();
+        assert!(cache.insert(key("a.png"), Some(first.clone())).is_none());
+        assert!(cache.insert(key("b.png"), Some(second.clone())).is_none());
+        let old = cache
+            .insert(key("a.png"), Some(replacement.clone()))
+            .unwrap();
+        assert!(Arc::ptr_eq(&old, &first));
+        let evicted = cache.insert(key("missing.pdf"), None).unwrap();
+        assert!(Arc::ptr_eq(&evicted, &replacement));
+        assert!(cache.try_mark_in_flight(key("a.png")));
+        assert!(!cache.try_mark_in_flight(key("missing.pdf")));
+        assert!(Arc::ptr_eq(
+            cache.get(&key("b.png")).unwrap().as_ref().unwrap(),
+            &second
+        ));
+    }
+
+    #[test]
     fn icon_cache_invalidation_clears_system_icons() {
         let make_img = || {
             let buf = RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));

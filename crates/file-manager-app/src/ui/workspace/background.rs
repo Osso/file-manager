@@ -157,7 +157,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        for released in self.thumbnails.insert(key, image) {
+        if let Some(released) = self.thumbnails.insert(key, image) {
             release_gpu_image(window, released);
         }
         cx.notify();
