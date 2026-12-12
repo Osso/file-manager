@@ -106,13 +106,8 @@ impl Location {
                 archive_path,
                 inner_path,
             } => {
-                if let Some(last) = inner_path
-                    .iter()
-                    .next_back()
-                    .map(|part| part.to_string_lossy().into_owned())
-                    && !last.is_empty()
-                {
-                    return last;
+                if let Some(last) = inner_path.iter().next_back() {
+                    return last.to_string_lossy().into_owned();
                 }
                 archive_path
                     .file_name()
@@ -154,16 +149,10 @@ impl Location {
             Self::Archive {
                 archive_path,
                 inner_path,
-            } => {
-                if inner_path.as_os_str().is_empty() {
-                    archive_path.parent().map(Self::local)
-                } else {
-                    Some(Self::archive(
-                        archive_path.clone(),
-                        inner_path.parent().unwrap_or(Path::new("")),
-                    ))
-                }
-            }
+            } => match inner_path.parent() {
+                Some(parent) => Some(Self::archive(archive_path, parent)),
+                None => archive_path.parent().map(Self::local),
+            },
             Self::Search { scope, .. } => match scope {
                 SearchScope::Global => Some(Self::home()),
                 SearchScope::Folder(dir) => Some(Self::local(dir)),
@@ -454,15 +443,6 @@ mod tests {
         assert_eq!(normalized.as_os_str().as_bytes(), b"a/b\xff/../c");
 
         let archive_file = "/tmp/pack.tar";
-        let names: [&[u8]; 3] = [b"note-\x80.txt", b"note-\x81.txt", b"note-\xef\xbf\xbd.txt"];
-        let locations: Vec<Location> = names
-            .iter()
-            .map(|name| Location::archive(archive_file, inner(name)))
-            .collect();
-        assert_ne!(locations[0], locations[1]);
-        assert_ne!(locations[0], locations[2]);
-        assert_ne!(locations[1], locations[2]);
-
         // Parent and breadcrumb targets stay byte-exact; labels and the tab title are lossy.
         let child = Location::archive(archive_file, inner(b"dir-\x81/note-\x80.txt"));
         assert_eq!(

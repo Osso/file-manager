@@ -324,45 +324,29 @@ impl AppSession {
 }
 
 fn utf8_location(loc: Location) -> Location {
-    if let Location::Archive {
-        archive_path,
-        inner_path,
-    } = &loc
-        && archive_path.to_str().is_some()
-        && inner_path.to_str().is_none()
-    {
-        let mut folder = inner_path.clone();
-        while folder.parent().is_some() && folder.to_str().is_none() && folder.pop() {}
-        return Location::archive(archive_path.clone(), &folder);
-    }
-    let path = match &loc {
+    match &loc {
         Location::Local(path)
         | Location::Archive {
             archive_path: path, ..
-        } => path,
+        } if path.to_str().is_none() => Location::local(deepest_utf8_ancestor(path)),
+        Location::Archive {
+            archive_path,
+            inner_path,
+        } if inner_path.to_str().is_none() => {
+            Location::archive(archive_path, deepest_utf8_ancestor(inner_path))
+        }
         Location::Search {
             scope: SearchScope::Folder(path),
             ..
-        } => path,
-        _ => return loc,
-    };
-    if path.to_str().is_some() {
-        return loc;
+        } if path.to_str().is_none() => Location::home(),
+        _ => loc,
     }
-    if matches!(loc, Location::Search { .. }) {
-        return Location::home();
-    }
-    Location::local(deepest_utf8_ancestor(path))
 }
 
-fn deepest_utf8_ancestor(path: &Path) -> PathBuf {
-    let mut ancestor = path.to_path_buf();
-    while ancestor.to_str().is_none() && ancestor.pop() {}
-    if ancestor.as_os_str().is_empty() {
-        PathBuf::from("/")
-    } else {
-        ancestor
-    }
+fn deepest_utf8_ancestor(path: &Path) -> &Path {
+    path.ancestors()
+        .find(|a| a.to_str().is_some())
+        .unwrap_or(Path::new("/"))
 }
 
 fn sanitize_location(loc: Location) -> Location {
@@ -427,7 +411,7 @@ mod tests {
     fn a_tab_in_a_non_utf8_folder_is_saved_at_its_utf8_ancestor() {
         use std::os::unix::ffi::OsStrExt;
         let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/ok/bad\xffdir/sub"));
-        let inner = |raw: &[u8]| Path::new(std::ffi::OsStr::from_bytes(raw));
+        use std::ffi::OsStr;
         let archive_file = "/tmp/pack.tar";
         let tab = |location| SavedPaneState {
             location,
@@ -441,8 +425,14 @@ mod tests {
                 tabs: vec![
                     tab(Location::local(&bad)),
                     tab(Location::local("/tmp/ok")),
-                    tab(Location::archive(archive_file, inner(b"ok/bad\xff/sub"))),
-                    tab(Location::archive(archive_file, inner(b"bad\xff/sub"))),
+                    tab(Location::archive(
+                        archive_file,
+                        OsStr::from_bytes(b"ok/bad\xff/sub"),
+                    )),
+                    tab(Location::archive(
+                        archive_file,
+                        OsStr::from_bytes(b"bad\xff/sub"),
+                    )),
                     tab(Location::archive(archive_file, "docs/img")),
                 ],
                 ..SavedWindow::default()
