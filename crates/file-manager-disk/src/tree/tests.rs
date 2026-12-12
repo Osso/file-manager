@@ -343,3 +343,38 @@ fn expansion_hidden_and_extension_views_use_separate_inputs() {
         (1_500, 3)
     );
 }
+
+#[test]
+fn filtered_lists_separate_row_top_denied_and_hidden_rules() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let a = tree.add_node(tree.root, "a", 0, 0, 0, NodeFlags::DIR);
+    let small = tree.add_node(a, "hit.bin", 300, 4_096, 0, NodeFlags::empty());
+    tree.add_node(a, "miss.bin", 200, 4_096, 0, NodeFlags::empty());
+    let b = tree.add_node(tree.root, "b", 0, 0, 0, NodeFlags::DIR);
+    let big = tree.add_node(b, "hit.bin", 400, 4_096, 0, NodeFlags::empty());
+    let txt = tree.add_node(b, "hit.txt", 100, 4_096, 0, NodeFlags::empty());
+    let denied_flags = NodeFlags::DIR | NodeFlags::ACCESS_DENIED;
+    let denied = tree.add_node(tree.root, "hitdn", 0, 0, 0, denied_flags);
+    let hidden_dir = NodeFlags::DIR | NodeFlags::HIDDEN;
+    let hid = tree.add_node(tree.root, ".hid", 0, 0, 0, hidden_dir);
+    let hidden = tree.add_node(hid, "hit.bin", 1_000, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+    let by_name = DiskSortSpec {
+        column: DiskSortColumn::Name,
+        descending: false,
+    };
+    let ids = |rows: &[VisibleRow]| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+    let bin = Some(OsStr::new(".bin"));
+    let (rows, top) = tree.filtered_lists(by_name, false, "hit", None, false, 2);
+    assert_eq!(ids(&rows), [big, small, txt, denied]);
+    assert_eq!(top, [big, small]);
+    let (rows, top) = tree.filtered_lists(by_name, false, "hit", bin, false, 10);
+    assert_eq!(ids(&rows), [big, small, txt, denied]);
+    assert_eq!(top, [big, small]);
+    let (rows, top) = tree.filtered_lists(by_name, false, "hit", bin, true, 10);
+    assert_eq!(ids(&rows), [denied]);
+    assert_eq!(top, [denied]);
+    let (rows, top) = tree.filtered_lists(by_name, true, "hit", None, false, 1);
+    assert_eq!(ids(&rows), [hidden, big, small, txt, denied]);
+    assert_eq!(top, [hidden]);
+}
