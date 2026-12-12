@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bitflags::bitflags;
 use serde::{Deserialize, Serialize};
@@ -457,12 +457,10 @@ pub fn sort_entries(entries: &mut [FileEntry], spec: SortSpec) {
 /// The longest name Linux file systems take, in bytes (`NAME_MAX`).
 const NAME_MAX: usize = 255;
 
-/// Checks a new file or folder name and returns it without surrounding spaces: not empty, not
-/// `.` or `..`, no `/` or control characters, at most 255 bytes.
 /// True when `target` reaches the very entry `source` names only because the filesystem ignores
 /// case (`a.txt` -> `A.txt` on vfat or exfat): the same inode, and no entry in the folder is
 /// spelled exactly as `target`. A hard link to `source` is an entry of its own, so it is not.
-pub fn is_case_alias(source: &std::path::Path, target: &std::path::Path) -> bool {
+pub fn is_case_alias(source: &Path, target: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let (Ok(a), Ok(b)) = (source.symlink_metadata(), target.symlink_metadata()) else {
         return false;
@@ -476,6 +474,41 @@ pub fn is_case_alias(source: &std::path::Path, target: &std::path::Path) -> bool
             .is_ok_and(|mut entries| !entries.any(|e| e.is_ok_and(|e| e.file_name() == name)))
 }
 
+/// Claim a free destination in the rename itself. Never retry a failed claim with rename(2).
+pub fn rename_no_replace(source: &Path, target: &Path) -> std::io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE)?;
+    Ok(())
+}
+
+/// On a case-insensitive volume a case-only rename must first vacate the shared name.
+pub fn rename_entry(source: &Path, target: &Path) -> std::io::Result<()> {
+    match rename_no_replace(source, target) {
+        Err(err)
+            if err.kind() == std::io::ErrorKind::AlreadyExists && is_case_alias(source, target) => {
+        }
+        result => return result,
+    }
+    let staged = source.with_file_name(format!(
+        ".file_manager_ren_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    rename_no_replace(source, &staged)?;
+    if let Err(error) = rename_no_replace(&staged, target) {
+        if let Err(restore) = rename_no_replace(&staged, source) {
+            return Err(std::io::Error::other(format!(
+                "{error}; could not restore \"{}\" from \"{}\": {restore}",
+                source.display(),
+                staged.display()
+            )));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Checks a new file or folder name and returns it without surrounding spaces: not empty, not
+/// `.` or `..`, no `/` or control characters, at most 255 bytes.
 pub fn validate_entry_name(name: &str) -> Result<&str, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {

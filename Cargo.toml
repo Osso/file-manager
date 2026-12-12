@@ -35,6 +35,8 @@ md-5 = "0.10"
 notify = { version = "8.2", default-features = false }
 rayon = "1.10"
 regex = "1.11"
+# Safe Linux renameat2(RENAME_NOREPLACE) for file renames and their rollback.
+rustix = { version = "1.1", features = ["fs"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

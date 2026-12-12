@@ -215,7 +215,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Disk analyzer: All Drives skips btrfs subvolumes and internal mounts (analyzer hunt #3)
 - [ ] Disk analyzer: the tree does not follow changes made outside the analyzer until Rescan (analyzer hunt #7)
 - [x] A watched folder deleted and made again keeps a dead watcher until F5 (nav hunt #6; fixed, see watcher: watch a folder made again)
-- [ ] Single rename can replace a file another program creates between the exists check and rename(2) (rename hunt #6; a race, inferred); needs renameat2(RENAME_NOREPLACE)
+- [x] Single rename and its Undo/Redo use an atomic no-replace rename. Concurrent renames to the same destination must keep both files (rename hunt #6).
 - [ ] F2 during a Columns load does nothing, silently (rename hunt #7a)
 - [ ] Bulk rename: kebab/snake case of a punctuation-only stem (`---.txt`) gives a hidden `.txt`; with no rules a name with leading/trailing spaces still counts as changed (rename hunt #8a/b)
 - [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
