@@ -88,7 +88,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped); superseded 2026-12-11: each tab saves it
 - [x] Ctrl+K search: Tab switches the scope (Everywhere / the folder it was opened from)
 - [x] Save dialog: ask before replacing an existing file (user-approved 2026-12-09)
-- [x] Tar extraction: names that are not UTF-8 keep their real bytes; a path that appears twice in the archive is written once, the later entry wins without a prompt (user-approved 2026-12-09)
+- [x] Tar extraction: names that are not UTF-8 keep their real bytes; a repeated file member updates its earlier copy without a prompt (user-approved 2026-12-09). `a/b` and `./a/b` identify the same TAR member.
 - [x] Search: `kb`/`mb`/`gb`/`tb` (and `k`/`m`/`g`/`t`) are powers of 1000, `kib`/`mib`/`gib`/`tib` powers of 1024 (user-approved 2026-12-10)
 - [x] Ctrl+Space toggles the item under the cursor, in the picker and the normal window; Ctrl+arrows move the cursor without changing the selection, and the cursor shows on an unselected item (user-approved 2026-12-10)
 - [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
@@ -244,7 +244,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)
 - [ ] Extracted folders get umask modes, not their stored mode (a 0700 folder becomes 0755); setting it needs to wait until the folder is filled (create hunt #3)
 - [ ] Compress writes straight to the final .zip name: a kill mid-way leaves a corrupt zip under that name (create hunt #5)
-- [x] Extract asks about different stored names with the same output path (`a/b` and `a\\b`) in ZIP, 7z and TAR archives. A repeated TAR member still updates its own copy (create hunt #2).
+- [x] Extract asks how to handle a file clash when `a/b` and `a\b` map to the same output file in ZIP, 7z and TAR archives. A repeated TAR member still updates its own copy (create hunt #2).
 - [ ] No ~/Templates for New File (create hunt #8, feature)
 - [ ] The status bar selection total drops the "≥" of a partial or pending folder size, and counts a hard link once per selected item (properties hunt #6)
 - [ ] The folder preview summary counts a link to a folder as a file and counts hidden items the pane hides (properties hunt #7)
