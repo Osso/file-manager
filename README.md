@@ -86,7 +86,7 @@ Other workspace shortcuts:
 | `Ctrl+J` | Move the keys to the Transfers drawer: `↑` `↓` `Home` `End` pick a job, `P` / `Space` pause or resume it, `Delete` / `C` cancel it (a finished one: clear it), `Escape` or `Ctrl+J` give the keys back |
 | `Ctrl+B` / `Ctrl+H` | Toggle the sidebar / hidden files |
 | `F5` / `Ctrl+R` | Refresh the active pane. In Grid, retry missing thumbnails, including ones another app has since created |
-| `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / bulk rename |
+| `Ctrl+Shift+P` / `Ctrl+Shift+R` | Open the command palette / Bulk Rename. With no rules, names stay unchanged. Find and Replace leaves unmatched names alone. |
 | Bulk rename: `Alt+R` / `Alt+C` / `Alt+T` / `Enter` / `Escape` | Find as a regex or as text / match case or not / next casing rule / rename / close |
 | Grid view: `↑` `↓` / `PageUp` `PageDown` / `←` `→` | Move one row / 15 rows / one item (`Shift` extends; `Enter` opens) |
 | `Ctrl+Home` / `Ctrl+End` | Select the first / last item (`Shift` extends) |

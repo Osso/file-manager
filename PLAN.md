@@ -217,7 +217,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A watched folder deleted and made again keeps a dead watcher until F5 (nav hunt #6; fixed, see watcher: watch a folder made again)
 - [x] Single and bulk renames, their Undo/Redo actions, and rename rollback claim destinations without replacing existing entries. If a later rename fails after a swap, rollback attempts to restore the original names and reports any restore failures (rename hunt #6).
 - [ ] F2 during a Columns load does nothing, silently (rename hunt #7a)
-- [ ] Bulk rename: kebab/snake case of a punctuation-only stem (`---.txt`) gives a hidden `.txt`; with no rules a name with leading/trailing spaces still counts as changed (rename hunt #8a/b)
+- [ ] Bulk rename: kebab/snake case of a punctuation-only stem (`---.txt`) gives a hidden `.txt` (rename hunt #8a).
+- [x] Bulk Rename with no rules or a Find that does not match keeps surrounding spaces, trailing dots and control characters in existing names (rename hunt #8b).
 - [ ] An inactive restored tab whose folder is deleted after startup shows a listing error instead of moving to the nearest parent (nav hunt #8; inferred)
 - [ ] A config notice ("out of range") stays after a Settings save writes the fixed value: the own-save reload is skipped (settings hunt)
 - [x] The command palette includes paths when the same sidebar name leads to different folders (settings hunt).

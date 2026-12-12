@@ -158,10 +158,14 @@ fn preview_row(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let raw_name = renamed_name(src, &old_name, spec, compiled_find, counter_val);
-    // The same rule as a single rename: surrounding spaces go.
-    let (new_name, invalid) = match validate_entry_name(&raw_name) {
-        Ok(name) => (name.to_string(), None),
-        Err(err) => (raw_name, Some(err)),
+    // Like F2, validate a new name only. Existing names can contain spaces or control bytes.
+    let (new_name, invalid) = if raw_name == old_name {
+        (raw_name, None)
+    } else {
+        match validate_entry_name(&raw_name) {
+            Ok(name) => (name.to_string(), None),
+            Err(err) => (raw_name, Some(err)),
+        }
     };
     let changed = new_name != old_name;
     // Unchanged rows keep their original bytes, not the preview's replacement characters.
@@ -208,12 +212,7 @@ fn renamed_name(
     compiled_find: Option<&regex::Regex>,
     counter_val: usize,
 ) -> String {
-    let is_dir = src.is_dir();
-    let (_, orig_ext) = split_name_ext(old_name, is_dir);
-    let date_str = file_modified_date_ymd(src);
-
-    // Step 1: Find & Replace on full filename or stem
-    let mut working_name = match compiled_find {
+    let working_name = match compiled_find {
         None => old_name.to_string(),
         Some(re) if spec.use_regex => re.replace_all(old_name, spec.replace.as_str()).into_owned(),
         Some(re) => re
@@ -221,29 +220,27 @@ fn renamed_name(
             .into_owned(),
     };
 
-    // Step 2: Optional template expansion (`{name}`, `{ext}`, `{n}`, `{n:03}`, `{date}`)
+    let ext_override = spec.extension_override.trim().trim_start_matches('.');
+    let has_template = !spec.template.trim().is_empty();
+    // Splitting and rejoining an untouched name such as `notes.` would lose the dot.
+    if !has_template && spec.casing == RenameCasing::Unchanged && ext_override.is_empty() {
+        return working_name;
+    }
+    let is_dir = src.is_dir();
     let (mut stem, mut ext) = split_name_ext(&working_name, is_dir);
-    if !spec.template.trim().is_empty() {
+    if has_template {
+        let date_str = file_modified_date_ymd(src);
         let expanded = expand_template(&spec.template, &stem, &ext, counter_val, &date_str);
         if spec.template.to_ascii_lowercase().contains("{ext}") || is_dir {
-            working_name = expanded;
-            let (s, e) = split_name_ext(&working_name, is_dir);
-            stem = s;
-            ext = e;
+            (stem, ext) = split_name_ext(&expanded, is_dir);
         } else {
             stem = expanded;
         }
     }
 
-    // Step 3: Casing on stem
     stem = apply_casing(&stem, spec.casing);
-
-    // Step 4: Optional extension override (for files)
-    let ext_override = spec.extension_override.trim().trim_start_matches('.');
     if !is_dir && !ext_override.is_empty() {
         ext = ext_override.to_string();
-    } else if !is_dir && spec.template.trim().is_empty() && spec.find.is_empty() {
-        ext = orig_ext;
     }
 
     if !is_dir && !ext.is_empty() {
@@ -482,6 +479,33 @@ mod tests {
             assert_eq!(
                 std::fs::read_to_string(&paths[index]).unwrap(),
                 index.to_string()
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn bulk_rename_leaves_unmatched_names_alone_even_when_they_would_not_validate() {
+        let root = std::env::temp_dir().join(format!("fm-bulk-noop-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let paths = ["alpha.txt", " space.txt ", "trailing.", "a\tb.txt"].map(|n| root.join(n));
+        for path in &paths {
+            std::fs::write(path, path.file_name().unwrap().as_encoded_bytes()).unwrap();
+        }
+        let initial = preview_bulk_rename(&paths, &BulkRenameSpec::default()).unwrap();
+        assert!(initial.iter().all(|r| !r.changed && r.conflict.is_none()));
+        let spec = BulkRenameSpec {
+            find: "alpha".into(),
+            replace: "bravo".into(),
+            ..Default::default()
+        };
+        let rows = preview_bulk_rename(&paths, &spec).unwrap();
+        execute_bulk_rename(&rows).unwrap();
+        assert_eq!(std::fs::read(root.join("bravo.txt")).unwrap(), b"alpha.txt");
+        for path in &paths[1..] {
+            assert_eq!(
+                std::fs::read(path).unwrap(),
+                path.file_name().unwrap().as_encoded_bytes()
             );
         }
         std::fs::remove_dir_all(root).unwrap();
