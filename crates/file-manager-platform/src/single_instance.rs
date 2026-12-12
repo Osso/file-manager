@@ -16,7 +16,7 @@ pub struct FilePickerOptions {
     pub multiple: bool,
     pub directory: bool,
     pub initial_dir: Option<PathBuf>,
-    pub initial_name: Option<String>,
+    pub initial_name: Option<OsString>,
     pub output_file: Option<PathBuf>,
     pub title: Option<String>,
     /// The picker's file-type filters, as given (`--filters`); empty when none was given.
@@ -146,11 +146,10 @@ fn apply_picker_value_flag<'a>(
     arg: &OsString,
     rest: &mut impl Iterator<Item = &'a OsString>,
 ) -> Result<bool, String> {
-    let text = |value: &OsString| value.to_string_lossy().into_owned();
     match flag {
         "--output-file" => picker.output_file = Some(value_of(arg, rest)?.into()),
-        "--initial-name" => picker.initial_name = Some(text(value_of(arg, rest)?)),
-        "--title" => picker.title = Some(text(value_of(arg, rest)?)),
+        "--initial-name" => picker.initial_name = Some(value_of(arg, rest)?.clone()),
+        "--title" => picker.title = Some(value_of(arg, rest)?.to_string_lossy().into_owned()),
         "--filters" => picker.filters = parse_filter_value(value_of(arg, rest)?, "--filters")?,
         "--current-filter" => {
             picker.current_filter =
@@ -239,7 +238,7 @@ fn set_picker_start(opts: &mut FilePickerOptions, path: PathBuf) {
         return;
     }
     if opts.initial_name.is_none() {
-        opts.initial_name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        opts.initial_name = path.file_name().map(ToOwned::to_owned);
     }
     opts.initial_dir = path.parent().map(Path::to_path_buf);
 }

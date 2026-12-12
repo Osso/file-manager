@@ -93,6 +93,30 @@ fn a_path_argument_is_taken_byte_for_byte() {
 }
 
 #[test]
+fn open_picker_keeps_the_exact_file_argument_or_explicit_initial_name() {
+    use std::os::unix::ffi::OsStringExt;
+    let dir = std::env::temp_dir().join(format!("fm-picker-start-{}", std::process::id()));
+    let name = OsString::from_vec(b"note-\x80.txt".to_vec());
+    let other = OsString::from_vec(b"note-\x81.txt".to_vec());
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join(&name);
+    std::fs::write(&path, b"picked").unwrap();
+    let mut args = vec![OsString::from("--file-picker"), path.into_os_string()];
+    let positional = parse(&args);
+    args.extend(["--initial-name".into(), other.clone()]);
+    let explicit = parse(&args);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    for ((intent, _), expected) in [(positional, name), (explicit, other)] {
+        let LaunchIntent::FilePicker(opts) = intent else {
+            panic!("not a picker")
+        };
+        assert_eq!(opts.initial_dir.as_ref(), Some(&dir));
+        assert_eq!(opts.initial_name, Some(expected));
+    }
+}
+
+#[test]
 fn parses_open_select_new_window_and_picker_args() {
     assert_eq!(parse(&[]), (LaunchIntent::OpenDefault, false));
     assert_eq!(
@@ -132,7 +156,7 @@ fn parses_open_select_new_window_and_picker_args() {
                 multiple: false,
                 directory: false,
                 initial_dir: Some(PathBuf::from("/tmp")),
-                initial_name: Some("report.pdf".to_string()),
+                initial_name: Some("report.pdf".into()),
                 output_file: Some(PathBuf::from("/tmp/out.txt")),
                 title: None,
                 filters: Vec::new(),

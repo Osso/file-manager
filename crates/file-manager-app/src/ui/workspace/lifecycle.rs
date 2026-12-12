@@ -30,11 +30,7 @@ impl Workspace {
             LaunchIntent::FilePicker(opts) => {
                 missing_picker_dir = opts.initial_dir.clone().filter(|p| !p.is_dir());
                 // An open dialog given a file starts with that file selected.
-                let select = opts
-                    .initial_name
-                    .as_deref()
-                    .filter(|_| !opts.save)
-                    .map(OsString::from);
+                let select = opts.initial_name.clone().filter(|_| !opts.save);
                 let (picker, start_dir) = Self::build_file_picker(opts, window, cx);
                 (Some(picker), Some((start_dir, select)))
             }
@@ -212,7 +208,8 @@ impl Workspace {
             let initial_name = picker
                 .options
                 .initial_name
-                .clone()
+                .as_deref()
+                .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "untitled".to_string());
             let (input, sub) = Self::build_save_name_input(initial_name, window, cx);
             picker._subs.push(sub);
