@@ -35,8 +35,10 @@ pub fn render_grid_view(
     canvas
         .child(content)
         .on_prepaint(move |_, window, cx| {
-            // Both lists have their new bounds now. Rebuild only when the row wrap changed.
-            if workspace.read(cx).grid_view_columns() != columns {
+            let ws = workspace.read(cx);
+            if let Some(tab) = ws.active_tab()
+                && tab.ui.grid.finish_frame(columns, ws.grid_view_columns())
+            {
                 window.request_animation_frame();
             }
         })
@@ -72,6 +74,9 @@ fn render_flat_grid(
     grid: GridRows,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    if let Some((row, strategy)) = pane_ui.grid.scroll_target(model, grid.cols) {
+        pane_ui.scroll_handle.scroll_to_item(row, strategy);
+    }
     let p = grid.palette;
     div()
         .relative()
@@ -108,8 +113,8 @@ fn render_grouped_grid(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let (state, rows) = pane_ui
-        .grouped_grid
-        .prepare(model, grid.cols, px(grid.height));
+        .grid
+        .prepare_grouped(model, grid.cols, px(grid.height));
     list(
         state,
         cx.processor(move |this, ix: usize, _window, cx| {

@@ -115,7 +115,7 @@ impl Workspace {
         };
         let cols = self.grid_view_columns();
         let cell = if tab.has_grouped_grid() {
-            tab.ui.grouped_grid.cell(idx)
+            tab.ui.grid.grouped_cell(idx)
         } else {
             let row = pane.list_row_of(mode, idx, cols);
             let height = match mode {
@@ -142,29 +142,46 @@ impl Workspace {
     }
 }
 
-pub(crate) struct GroupedGrid {
+pub(crate) struct GridLayout {
+    // Headers are shorter than tiles. Only grouped views need a variable-height list.
     list: ListState,
     rows: RefCell<Rc<Vec<GridDisplayRow>>>,
-    reveal_cursor: Cell<bool>,
+    pending_reveal: Cell<Option<ScrollStrategy>>,
 }
 
-impl GroupedGrid {
+impl GridLayout {
     pub(super) fn new() -> Self {
         Self {
             list: ListState::new(0, ListAlignment::Top, px(400.)),
             rows: RefCell::default(),
-            reveal_cursor: Cell::new(false),
+            pending_reveal: Cell::new(None),
         }
     }
 
-    /// Request a single reveal without pinning the cursor during manual scrolling.
-    fn request_reveal(&self) {
-        self.reveal_cursor.set(true);
+    /// Switching lists can change the measured width. Only consume a reveal
+    /// once the displayed rows use the actual number of columns.
+    /// Returns true when another frame is necessary.
+    pub(crate) fn finish_frame(&self, rendered: usize, measured: usize) -> bool {
+        if rendered != measured {
+            return true;
+        }
+        self.pending_reveal.set(None);
+        false
+    }
+
+    pub(crate) fn scroll_target(
+        &self,
+        pane: &PaneModel,
+        cols: usize,
+    ) -> Option<(usize, ScrollStrategy)> {
+        let strategy = self.pending_reveal.get()?;
+        let row = pane.list_row_of(ViewMode::Grid, pane.selection.cursor?, cols);
+        Some((row, strategy))
     }
 
     /// GPUI clamps scroll requests to the list's current item count. Install the
     /// new rows first, then resolve the cursor using this frame's column count.
-    pub(crate) fn prepare(
+    pub(crate) fn prepare_grouped(
         &self,
         pane: &PaneModel,
         cols: usize,
@@ -180,16 +197,14 @@ impl GroupedGrid {
             });
             *self.rows.borrow_mut() = Rc::new(rows);
         }
-        if self.reveal_cursor.take()
-            && let Some(idx) = pane.selection.cursor
-        {
-            reveal_list_row(&self.list, pane.list_row_of(ViewMode::Grid, idx, cols));
+        if let Some((row, _)) = self.scroll_target(pane, cols) {
+            reveal_list_row(&self.list, row);
         }
         (self.list.clone(), self.rows.borrow().clone())
     }
 
     /// The column and measured row bottom of an entry in the last layout.
-    fn cell(&self, idx: usize) -> Option<(usize, Pixels)> {
+    fn grouped_cell(&self, idx: usize) -> Option<(usize, Pixels)> {
         self.rows
             .borrow()
             .iter()
@@ -214,7 +229,7 @@ impl TabUiState {
 
     fn list_viewport(&self) -> Bounds<Pixels> {
         if self.has_grouped_grid() {
-            self.ui.grouped_grid.list.viewport_bounds()
+            self.ui.grid.list.viewport_bounds()
         } else {
             self.ui.scroll_handle.0.borrow().base_handle.bounds()
         }
@@ -222,27 +237,19 @@ impl TabUiState {
 
     /// Scrolls the cursor item into view after the list was rebuilt (sort, filter, hidden
     /// files, grouping, view switch).
-    pub(super) fn reveal_cursor(&self, grid_cols: usize) {
-        if let Some(idx) = self.model.pane.selection.cursor {
-            self.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Nearest);
-        }
-    }
-
-    /// Scrolls the row holding visible entry `idx` into view.
-    pub(super) fn scroll_selection_to_item(
-        &self,
-        idx: usize,
-        grid_cols: usize,
-        strategy: ScrollStrategy,
-    ) {
-        if self.has_grouped_grid() {
-            self.ui.grouped_grid.request_reveal();
-            return;
-        }
+    pub(super) fn reveal_cursor(&self, strategy: ScrollStrategy) {
         let pane = &self.model.pane;
         let view_mode = pane.view_mode.for_location(&pane.location);
-        let row = pane.list_row_of(view_mode, idx, grid_cols);
-        self.ui.scroll_handle.scroll_to_item(row, strategy);
+        if view_mode == ViewMode::Grid {
+            // Resolve the row only when we know how many tiles fit.
+            self.ui
+                .grid
+                .pending_reveal
+                .set(pane.selection.cursor.map(|_| strategy));
+        } else if let Some(idx) = pane.selection.cursor {
+            let row = pane.list_row_of(view_mode, idx, 1);
+            self.ui.scroll_handle.scroll_to_item(row, strategy);
+        }
     }
 }
 
@@ -278,26 +285,47 @@ mod tests {
     #[test]
     fn grouped_grid_reveals_after_regrouping_and_filter_expansion_but_not_on_redraw() {
         let mut pane = grid_with_numbered_files();
-        let grid = GroupedGrid::new();
+        let grid = GridLayout::new();
         pane.selection.select_only(36);
         pane.set_group_by(GroupBy::Type);
-        grid.request_reveal();
-        let (list, _) = grid.prepare(&pane, 4, px(144.));
+        grid.pending_reveal.set(Some(ScrollStrategy::Nearest));
+        let (list, _) = grid.prepare_grouped(&pane, 7, px(144.));
+        assert_eq!(list.logical_scroll_top().item_ix, 6);
+        assert!(grid.finish_frame(7, 4));
+        grid.prepare_grouped(&pane, 4, px(144.));
         assert_eq!(list.logical_scroll_top().item_ix, 10);
-        pane.set_quick_filter("file3".into());
-        grid.request_reveal();
-        grid.prepare(&pane, 4, px(144.));
-        assert_eq!(list.logical_scroll_top().item_ix, 2);
-        pane.set_quick_filter(String::new());
-        grid.request_reveal();
-        grid.prepare(&pane, 4, px(144.));
-        assert_eq!(list.logical_scroll_top().item_ix, 10);
+        for (query, row) in [("file3", 2), ("", 10)] {
+            grid.pending_reveal.set(Some(ScrollStrategy::Nearest));
+            pane.set_quick_filter(query.into());
+            grid.prepare_grouped(&pane, 4, px(144.));
+            assert_eq!(list.logical_scroll_top().item_ix, row);
+            assert!(!grid.finish_frame(4, 4));
+        }
         list.scroll_to(ListOffset {
             item_ix: 3,
             offset_in_item: px(9.),
         });
-        grid.prepare(&pane, 4, px(144.));
+        grid.prepare_grouped(&pane, 4, px(144.));
         assert_eq!(list.logical_scroll_top().item_ix, 3);
         assert_eq!(list.logical_scroll_top().offset_in_item, px(9.));
+    }
+
+    #[test]
+    fn flat_grid_recomputes_the_target_until_the_column_count_matches() {
+        let mut pane = grid_with_numbered_files();
+        let grid = GridLayout::new();
+        pane.selection.select_only(36);
+        grid.pending_reveal.set(Some(ScrollStrategy::Center));
+        assert_eq!(
+            grid.scroll_target(&pane, 7),
+            Some((5, ScrollStrategy::Center))
+        );
+        assert!(grid.finish_frame(7, 6));
+        assert_eq!(
+            grid.scroll_target(&pane, 6),
+            Some((6, ScrollStrategy::Center))
+        );
+        assert!(!grid.finish_frame(6, 6));
+        assert_eq!(grid.scroll_target(&pane, 6), None);
     }
 }

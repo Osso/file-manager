@@ -118,25 +118,23 @@ impl Workspace {
     /// matching files are listed. The cursor stays on its
     /// item when that item is still listed.
     pub(super) fn apply_picker_filter(&mut self, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         let Some(active) = self.active_filter_matcher() else {
             return self.clear_picker_filter(cx);
         };
         for tab in &mut self.tabs {
             tab.model.pane.entry_filter = Some(active.clone());
             tab.model.pane.rebuild_filter();
-            tab.reveal_cursor(grid_cols);
+            tab.reveal_cursor(ScrollStrategy::Nearest);
         }
         cx.notify();
     }
 
     /// No active filter (none given): every pane lists everything again.
     fn clear_picker_filter(&mut self, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         for tab in &mut self.tabs {
             if tab.model.pane.entry_filter.take().is_some() {
                 tab.model.pane.rebuild_filter();
-                tab.reveal_cursor(grid_cols);
+                tab.reveal_cursor(ScrollStrategy::Nearest);
             }
         }
         cx.notify();

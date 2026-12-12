@@ -25,7 +25,7 @@ impl Workspace {
 
         PaneUiState {
             scroll_handle: UniformListScrollHandle::new(),
-            grouped_grid: layout::GroupedGrid::new(),
+            grid: layout::GridLayout::new(),
             columns: columns::ColumnsState::default(),
             crumb_scroll: ScrollHandle::new(),
             crumb_pin_end: Cell::new(true),

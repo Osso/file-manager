@@ -36,7 +36,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.pending_collapse_selection = None;
-        let grid_cols = self.grid_view_columns();
         let listing_on_its_way = self
             .active_tab()
             .is_some_and(|tab| self.listings_in_flight.contains_key(&tab.model.id));
@@ -47,8 +46,8 @@ impl Workspace {
         let changed = tab.model.pane.navigate_to(target.clone());
         if let Some(item) = select {
             let wanted = HashSet::from([item]);
-            if !changed && let Some(idx) = tab.model.pane.select_locations(&wanted) {
-                tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
+            if !changed && tab.model.pane.select_locations(&wanted).is_some() {
+                tab.reveal_cursor(ScrollStrategy::Center);
             } else if changed || listing_on_its_way {
                 // A hidden or filtered item must not clear the selection on a later refresh.
                 tab.model.pane.pending_selection = wanted;
@@ -194,7 +193,6 @@ impl Workspace {
     }
 
     fn update_pane_filter(&mut self, tab_id: Uuid, query: String, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
@@ -202,7 +200,7 @@ impl Workspace {
             return;
         }
         tab.model.pane.set_quick_filter(query);
-        tab.reveal_cursor(grid_cols);
+        tab.reveal_cursor(ScrollStrategy::Nearest);
         if self.quicklook_open {
             self.sync_preview_for_selection(cx);
         }
@@ -210,13 +208,12 @@ impl Workspace {
     }
 
     pub fn clear_pane_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         tab.model.pane.quick_filter.clear();
         tab.model.pane.rebuild_filter();
-        tab.reveal_cursor(grid_cols);
+        tab.reveal_cursor(ScrollStrategy::Nearest);
         let ui = &mut tab.ui;
         ui.filter_input
             .update(cx, |s, cx| s.set_value("", window, cx));
@@ -225,26 +222,24 @@ impl Workspace {
     }
 
     pub fn set_pane_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.view_mode = mode;
             // Columns shows no groups, the other views do.
             pane.rebuild_filter();
             pane.select_first_column_entry();
-            tab.reveal_cursor(grid_cols);
+            tab.reveal_cursor(ScrollStrategy::Nearest);
             self.save_session(None, cx);
             cx.notify();
         }
     }
 
     pub fn toggle_hidden_for_pane(&mut self, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.show_hidden = !pane.show_hidden;
             pane.rebuild_filter();
-            tab.reveal_cursor(grid_cols);
+            tab.reveal_cursor(ScrollStrategy::Nearest);
             self.sync_preview_for_selection(cx);
             self.save_session(None, cx);
             cx.notify();
@@ -252,12 +247,11 @@ impl Workspace {
     }
 
     pub fn toggle_sort_column(&mut self, column: SortColumn, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             pane.sort.toggle_column(column);
             pane.resort();
-            tab.reveal_cursor(grid_cols);
+            tab.reveal_cursor(ScrollStrategy::Nearest);
             self.save_session(None, cx);
             cx.notify();
         }
@@ -338,10 +332,9 @@ impl Workspace {
     }
 
     pub fn set_pane_group_by(&mut self, group_by: GroupBy, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
         if let Some(tab) = self.active_tab_mut() {
             tab.model.pane.set_group_by(group_by);
-            tab.reveal_cursor(grid_cols);
+            tab.reveal_cursor(ScrollStrategy::Nearest);
             cx.notify();
         }
     }

@@ -194,7 +194,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let calc_folders = self.settings.calculate_folder_sizes;
-        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
@@ -215,7 +214,7 @@ impl Workspace {
                 // Sizes from the cache can change a size sort the listing came in.
                 let presorted = pane.sort == sort
                     && !(patched_cached_sizes && pane.sort.column == SortColumn::Size);
-                show_listed_entries(tab, entries, presorted, grid_cols);
+                show_listed_entries(tab, entries, presorted);
             }
             Err(err) => {
                 archive_password_needed = show_listing_error(&mut tab.model.pane, err);
@@ -543,12 +542,7 @@ fn set_folder_size(entry: &mut FileEntry, size: FolderSize) {
 
 /// Shows a folder's listed `entries` in `tab` (`presorted` when they come in the pane's sort),
 /// keeping the cursor in view when the load was to select an item or the view is Columns.
-fn show_listed_entries(
-    tab: &mut TabUiState,
-    entries: Vec<FileEntry>,
-    presorted: bool,
-    grid_cols: usize,
-) {
+fn show_listed_entries(tab: &mut TabUiState, entries: Vec<FileEntry>, presorted: bool) {
     let pane = &mut tab.model.pane;
     let had_pending = !pane.pending_selection.is_empty();
     if presorted {
@@ -556,10 +550,8 @@ fn show_listed_entries(
     } else {
         pane.set_entries(entries);
     }
-    if (had_pending || pane.view_mode.for_location(&pane.location) == ViewMode::Columns)
-        && let Some(idx) = pane.selection.cursor
-    {
-        tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Center);
+    if had_pending || pane.view_mode.for_location(&pane.location) == ViewMode::Columns {
+        tab.reveal_cursor(ScrollStrategy::Center);
     }
 }
 

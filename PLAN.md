@@ -212,7 +212,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A GTK bookmark to a Quick Access folder shows twice, and several rows (Quick Access, bookmark, the drive) light up for one folder (sidebar hunt #2; behaviour choice)
 - [ ] Sidebar sections cannot be collapsed or hidden from the keyboard; the palette has no "Customize Sidebar" (sidebar hunt #3)
 - [x] Flat and grouped Grid use the measured pane width after a sidebar resize. Keyboard navigation and selection follow the new rows (sidebar hunt #4).
-- [x] Reveal the cursor after grouped Grid installs its new rows. Grouping or clearing a filter must not leave the selected file offscreen. Ordinary redraws preserve manual scrolling.
+- [x] Reveal the cursor after Grid installs its rows at the measured width. Grouping, ungrouping or clearing a filter must not leave the selected file offscreen, even after a sidebar resize. Ordinary redraws preserve manual scrolling.
 - [ ] The dragged sidebar width is not saved (sidebar hunt #4).
 - [x] Sidebar and Quick Access toggles work with repeated names in config.toml. Reset is available when only the collapsed sections differ (sidebar hunt #7).
 - [x] When you reorder Quick Access, folders that are missing keep their saved positions (sidebar hunt #8).

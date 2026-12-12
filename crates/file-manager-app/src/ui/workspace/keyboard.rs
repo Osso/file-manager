@@ -416,17 +416,16 @@ impl Workspace {
         cx: &mut Context<Self>,
         select: impl FnOnce(&mut file_manager_core::SelectionSet, usize) -> Option<usize>,
     ) {
-        let grid_cols = self.grid_view_columns();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let pane = &mut tab.model.pane;
         let total = pane.filtered_indices.len();
-        let Some(idx) = select(&mut pane.selection, total) else {
+        if select(&mut pane.selection, total).is_none() {
             return;
-        };
+        }
         pane.recompute_selection_bytes();
-        tab.scroll_selection_to_item(idx, grid_cols, ScrollStrategy::Nearest);
+        tab.reveal_cursor(ScrollStrategy::Nearest);
         self.sync_preview_for_selection(cx);
         cx.notify();
     }

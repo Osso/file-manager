@@ -351,8 +351,7 @@ pub struct TransferJobState {
 /// UI-bound state for a single explorer pane.
 pub struct PaneUiState {
     pub scroll_handle: UniformListScrollHandle,
-    /// Group headers are shorter than tile rows, so this is not a uniform list.
-    pub(crate) grouped_grid: layout::GroupedGrid,
+    pub(crate) grid: layout::GridLayout,
     columns: columns::ColumnsState,
     pub crumb_scroll: ScrollHandle,
     pub crumb_pin_end: Cell<bool>,
