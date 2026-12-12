@@ -37,7 +37,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Selecting a suffix preserves whitespace. Keyboard and mouse showed the 16 KiB nonbreaking-space prefix, 8 KiB space-only, 4 KiB line-feed and 1 KiB plain groups separately. Name filtering and F5 kept the chosen group. Extension labels and delete prompts show line breaks as `␍` and `␊`.
 - [x] Reuse the extension lookup buffer in a scan. After initial insertion, 500,000 repeated lookups needed no allocations. Mixed-case totals and Top Files filters matched the previous build.
 - [x] #11(b) Extensions and Top Files distinguish `\xff`, `\xfe` and valid `�` suffixes. Keyboard and mouse filters agree. File names and paths are unchanged.
-- [ ] Extensions regression: click the third suffix, return from Top Files and press Enter. It must still filter by that suffix. Return and press Down then Enter to filter by the fourth. Clicking `(no extension)` must do nothing.
+- [x] Extensions: after clicking `.md`, returning from Top Files and pressing Enter selected `.md` again. Down then Enter selected the next suffix. Clicking `(no extension)` did nothing. All eight mouse and keyboard views matched.
 - [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
 
 ## Approved changes (user decisions, 2026-12-09)
@@ -252,7 +252,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Analyze Folder keeps walking into drives mounted inside the folder (analyzer hunt #4; user decision 2026-12-11: keep, no change)
 - [x] Disk Analyzer: after deleting or trashing the counted hard link, count its bytes on the next surviving path in scan order without a rescan (analyzer hunt #2).
 - [x] Disk Analyzer prepares Tree, Top Files and Extensions off the UI thread when a scan finishes. With the worker paused, cancellation, replacement scans, filter edits and Trash preserved the correct results (analyzer hunt #1).
-- [ ] Disk Analyzer: changing filters on a displayed tree still traverses it on the UI thread (analyzer hunt #1).
+- [x] Keep interactive filtering of displayed Disk Analyzer results synchronous (user decision 2026-12-12; analyzer hunt #1).
 - [x] Match names once when Disk Analyzer needs both filtered lists. Ordered results matched the previous build for seven queries on 300,000 files and 20 UI comparisons.
 - [x] Rebuild only the Disk Analyzer lists affected by expansion, sorting, or filtering. All three tabs matched the previous build in 42 pane comparisons.
 - [x] Reuse a buffer for ASCII names in Disk Analyzer filters. On 500,000 files, a no-match query took 3,031 allocations across Tree and Top Files instead of 1,001,527. Unicode lowercasing and accent handling are unchanged.
