@@ -2,7 +2,7 @@
 
 use super::*;
 use file_manager_core::count_noun;
-use file_manager_ops::conflict::{unique_keep_both_path_excluding, zip_output_name};
+use file_manager_ops::conflict::{unique_file_path_excluding, zip_output_name};
 use std::os::unix::fs::MetadataExt;
 
 /// A running compression has a name but no visible ZIP yet. Match the parent
@@ -17,7 +17,7 @@ impl ZipNames {
         let parent = dir
             .metadata()
             .map_err(|e| format!("Cannot inspect {}: {e}", dir.display()))?;
-        let output = unique_keep_both_path_excluding(&dir.join(name), |path| {
+        let output = unique_file_path_excluding(&dir.join(name), |path| {
             self.0.values().any(|(dev, ino, name)| {
                 (*dev, *ino) == (parent.dev(), parent.ino()) && path.ends_with(name)
             })
@@ -505,6 +505,20 @@ mod tests {
         names.0.remove(&first);
         let freed = names.reserve(Uuid::new_v4(), &dir, name()).unwrap();
         assert_eq!(freed, dir.join("photo.zip"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn zip_reservations_keep_the_extension_when_a_folder_has_the_same_name() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir_all(dir.join("photo.zip")).unwrap();
+        let mut names = ZipNames::default();
+        for number in [2, 3] {
+            let output = names
+                .reserve(Uuid::new_v4(), &dir, "photo.zip".into())
+                .unwrap();
+            assert_eq!(output, dir.join(format!("photo ({number}).zip")));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

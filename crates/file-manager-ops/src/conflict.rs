@@ -133,12 +133,20 @@ fn split_keep_both_name(name: &[u8], dot: Option<usize>, room: usize) -> (&[u8],
 /// `dest` when nothing is there (not even a dangling link), otherwise the first free sibling
 /// named with the `"name (2).ext"` convention.
 pub fn unique_keep_both_path(dest: &Path) -> PathBuf {
-    unique_keep_both_path_excluding(dest, |_| false)
+    unique_sibling(dest, || dest.is_dir(), |_| false)
 }
 
-/// Like [`unique_keep_both_path`], but a candidate for which `reserved` returns `true` is
-/// also taken, even when nothing is on disk there yet.
-pub fn unique_keep_both_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> bool) -> PathBuf {
+/// Choose a file name even when the original name belongs to a directory.
+/// A reserved candidate counts as taken before it appears on disk.
+pub fn unique_file_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> bool) -> PathBuf {
+    unique_sibling(dest, || false, reserved)
+}
+
+fn unique_sibling(
+    dest: &Path,
+    is_dir: impl FnOnce() -> bool,
+    reserved: impl Fn(&Path) -> bool,
+) -> PathBuf {
     let taken = |path: &Path| reserved(path) || std::fs::symlink_metadata(path).is_ok();
     if !taken(dest) {
         return dest.to_path_buf();
@@ -151,7 +159,7 @@ pub fn unique_keep_both_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> 
     let split = file_name
         .iter()
         .rposition(|&b| b == b'.')
-        .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !dest.is_dir());
+        .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !is_dir());
     let with_suffix = |suffix: &str| {
         let room = NAME_MAX - suffix.len();
         let (stem, ext) = split_keep_both_name(file_name, split, room);
@@ -249,7 +257,7 @@ mod tests {
         let prefix = [b"\xff".as_slice(), &[b'a'; 245]].concat();
         let name = [prefix.as_slice(), "éab.txt".as_bytes()].concat();
         let base = dir.join(OsStr::from_bytes(&name));
-        let free = unique_keep_both_path_excluding(&base, |path| path == base);
+        let free = unique_file_path_excluding(&base, |path| path == base);
         let expected = [prefix.as_slice(), b" (2).txt"].concat();
         assert_eq!(free.file_name().unwrap().as_bytes(), expected);
     }
@@ -271,7 +279,7 @@ mod tests {
     fn keep_both_preserves_a_multibyte_stem_when_the_extension_would_crowd_it_out() {
         let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
         let base = dir.join(format!("é.{}", "x".repeat(249)));
-        let copy = unique_keep_both_path_excluding(&base, |path| path == base);
+        let copy = unique_file_path_excluding(&base, |path| path == base);
         assert_eq!(copy, dir.join(format!("é.{} (2)", "x".repeat(248))));
     }
 
@@ -292,10 +300,10 @@ mod tests {
         let p3 = unique_keep_both_path(&p1);
         assert_eq!(p3.file_name().unwrap(), "report (3).pdf");
 
-        let d1 = root.join("Assets");
+        let d1 = root.join("Assets.v1");
         std::fs::create_dir(&d1).unwrap();
         let d2 = unique_keep_both_path(&d1);
-        assert_eq!(d2.file_name().unwrap(), "Assets (2)");
+        assert_eq!(d2.file_name().unwrap(), "Assets.v1 (2)");
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -308,8 +316,8 @@ mod tests {
         let base = dir.join("report.pdf");
         std::fs::write(dir.join("report (2).pdf"), b"a").unwrap();
         let third = dir.join("report (3).pdf");
-        let result = unique_keep_both_path_excluding(&base, |path| path == base || path == third);
-        let released = unique_keep_both_path_excluding(&base, |path| path == third);
+        let result = unique_file_path_excluding(&base, |path| path == base || path == third);
+        let released = unique_file_path_excluding(&base, |path| path == third);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(result, dir.join("report (4).pdf"));
         assert_eq!(released, base);
