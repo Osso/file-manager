@@ -95,6 +95,12 @@ These rules apply to file copies and moves, not archive extraction.
 - `crates/file-manager-app/src/ui/views/drag.rs` — drag sources and badge,
   `folder_drop_target` (entry rows, pane background, sidebar places and tabs),
   `trash_drop_target` (the sidebar Trash row).
+- `crates/file-manager-app/src/ui/workspace/archives.rs` — `extract_dropped_entries`
+  checks that the drop destination is an existing folder, then starts extraction of the
+  dragged members with the normal extraction conflict dialog.
+- `crates/file-manager-vfs/src/archive/extract.rs` — rejects a conflict resolution that
+  would replace the source archive or its backing file. Extraction stops with an error
+  and keeps items written before that error.
 - `crates/file-manager-app/src/ui/workspace/selection.rs` — keeps Ctrl state in step while
   dragging.
 - `crates/file-manager-app/src/ui/sidebar.rs` — places pass their folder to
@@ -114,6 +120,14 @@ These rules apply to file copies and moves, not archive extraction.
 - `crates/file-manager-app/src/ui/workspace/tests.rs` —
   `ignores_dropping_items_back_into_same_directory_or_self`,
   `a_trash_drop_trashes_every_named_source_and_nothing_else`.
+
+- `crates/file-manager-vfs/src/archive/member_clash_tests.rs` — VFS extraction tests:
+  - `overwriting_own_source_archive_via_aliases_errors_and_preserves_it` — refuses
+    replacement through symlink aliases and preserves the archive bytes.
+  - `overwrite_replaces_a_separate_hard_link_but_not_the_source_archive` — permits
+    replacement of a separate hard link but refuses replacement of the source entry.
+  - `skip_and_keep_both_leave_own_source_archive_intact` — Skip writes nothing;
+    Keep Both writes to a sibling path. Neither changes the archive bytes.
 
 ### Private display checks
 
