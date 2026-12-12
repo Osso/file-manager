@@ -189,7 +189,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] The dragged sidebar width is not saved, and `estimated_pane_width` assumes 256 px (sidebar hunt #4)
 - [ ] Duplicate names in hand-edited hidden/collapsed sidebar lists make a toggle look like a no-op; Reset is hidden when only collapsed sections differ; a Quick Access reorder forgets the place of a folder missing at that moment (sidebar hunt #7, #8)
 - [ ] A `font_size_px` of 26+ makes Big and Biggest the same text size (clamped at 32 px) while rows keep growing; row height ignores `font_size_px`, so a large base font is clipped at Normal (format hunt #6)
-- [ ] The search tab's "of N matches" note does not group thousands (directory.rs `search_listing_note`), and the status bar's selected count is not grouped (pane.rs is at its length limit) (format hunt, minor)
+- [x] The pane footer groups thousands consistently in item, match, incomplete-folder and selection counts (format hunt).
 - [ ] The "Transfers Running" question (Ctrl+Q or a window close) replaces any dialog open in that window; Keep Running does not bring it back, so typed text is lost (multiwindow hunt #2)
 - [ ] Folder sizes cached in one window stay stale after another window's copy or move into that folder; F5 clears them (multiwindow hunt #4)
 - [ ] GTK bookmarks are read at startup and at a config reload only, not when `~/.config/gtk-3.0/bookmarks` changes (multiwindow hunt #7)

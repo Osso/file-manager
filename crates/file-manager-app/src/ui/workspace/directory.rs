@@ -288,7 +288,7 @@ impl Workspace {
     }
 }
 
-/// " of 2345 matches  •  3 folders not fully searched": what a search tab leaves out, to follow
+/// " of 2,345 matches  •  3 folders not fully searched": what a search tab leaves out, to follow
 /// the item count.
 fn search_listing_note(outcome: &SearchOutcome) -> Option<String> {
     let mut note = String::new();
@@ -362,15 +362,15 @@ mod tests {
         };
         assert_eq!(
             search_listing_note(&stopped).as_deref(),
-            Some(" of 2345+ matches")
+            Some(" of 2,345+ matches")
         );
         assert_eq!(
             search_listing_note(&outcome(true, 0)).as_deref(),
-            Some(" of 2345 matches")
+            Some(" of 2,345 matches")
         );
         assert_eq!(
-            search_listing_note(&outcome(true, 3)).as_deref(),
-            Some(" of 2345 matches  •  3 folders not fully searched")
+            search_listing_note(&outcome(true, 1_024)).as_deref(),
+            Some(" of 2,345 matches  •  1,024 folders not fully searched")
         );
     }
 }

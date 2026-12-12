@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use file_manager_core::{FileEntry, SearchScope};
+use file_manager_core::{FileEntry, SearchScope, count_noun, format_count};
 use rayon::prelude::*;
 
 use crate::local::{entry_from_metadata, preview_metadata};
@@ -28,18 +28,17 @@ pub struct SearchOutcome {
 }
 
 impl SearchOutcome {
-    /// The match count as shown: "2345", or "801+" when the walk stopped before counting all.
+    /// The match count as shown: "2,345", or "801+" when the walk stopped before counting all.
     pub fn total_text(&self) -> String {
         let more = if self.stopped_early { "+" } else { "" };
-        format!("{}{more}", self.total_matches)
+        format!("{}{more}", format_count(self.total_matches as u64))
     }
 
     /// Report both read errors and the depth limit without implying a permission problem.
     pub fn unreadable_note(&self) -> Option<String> {
         match self.unreadable_dirs {
             0 => None,
-            1 => Some("1 folder not fully searched".to_string()),
-            n => Some(format!("{n} folders not fully searched")),
+            n => Some(format!("{} not fully searched", count_noun(n, "folder"))),
         }
     }
 }

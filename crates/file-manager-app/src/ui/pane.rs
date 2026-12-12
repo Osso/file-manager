@@ -1,5 +1,5 @@
 use file_manager_core::{
-    BreadcrumbSegment, GroupBy, Location, PaneModel, SizeUnit, ViewMode, count_noun,
+    BreadcrumbSegment, GroupBy, Location, PaneModel, SizeUnit, ViewMode, count_noun, format_count,
 };
 use gpui_kit::{
     AnyElement, Context, Div, ElementId, FontWeight, MouseButton, MouseDownEvent, Point,
@@ -46,7 +46,6 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
         .size_full()
         .bg(p.pane_container_bg())
         .overflow_hidden()
-        // Main scrollable / virtualized body
         .child(
             div()
                 .flex_1()
@@ -117,11 +116,13 @@ fn pane_summary(model: &PaneModel, unit: SizeUnit) -> SharedString {
     if let Some(note) = &model.listing_note {
         items.push_str(note);
     }
-    let selected = model.selection.len();
-    match (selected, model.selected_bytes) {
-        (0, _) => items.into(),
-        (n, 0) => format!("{items}  •  {n} selected").into(),
-        (n, bytes) => format!("{items}  •  {n} selected ({})", format_size(bytes, unit)).into(),
+    if model.selection.is_empty() {
+        return items.into();
+    }
+    let n = format_count(model.selection.len() as u64);
+    match model.selected_bytes {
+        0 => format!("{items}  •  {n} selected").into(),
+        bytes => format!("{items}  •  {n} selected ({})", format_size(bytes, unit)).into(),
     }
 }
 
