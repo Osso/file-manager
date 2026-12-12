@@ -207,7 +207,7 @@ impl AppEventContext {
         let offset = (window_count as f32).min(MAX_CASCADE_STEPS) * CASCADE_STEP_PX;
         open_workspace_window(
             WorkspaceWindowRequest {
-                config_load: AppSettings::load_with_diagnostics(),
+                config_load: self.new_window_config(cx),
                 system_is_dark: system_prefers_dark_mode(),
                 intent,
                 session: None,
@@ -218,6 +218,25 @@ impl AppEventContext {
             self.windows.clone(),
             cx,
         );
+    }
+
+    /// The settings a new window starts with: `config.toml` as on disk, or, when it does not
+    /// parse, the settings the open windows kept at its reload (with the error, which the new
+    /// window shows). Defaults would show a window without the pins and theme of the others.
+    fn new_window_config(&self, cx: &App) -> ConfigLoadResult {
+        let mut loaded = AppSettings::load_with_diagnostics();
+        let unparsed = loaded
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with("config.toml:"));
+        if unparsed && let Some(open) = self.windows.borrow().last() {
+            let ws = open.workspace.read(cx);
+            loaded.settings = ws.settings.clone();
+            loaded.effective_colors = ws.effective_colors.clone();
+            loaded.theme_mode_override = ws.theme_mode_override;
+            loaded.theme_name = ws.active_theme_name.clone();
+        }
+        loaded
     }
 
     /// Ctrl+Q: with no transfer running the app quits at once; otherwise the newest
