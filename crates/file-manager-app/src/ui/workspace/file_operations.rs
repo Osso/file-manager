@@ -372,11 +372,7 @@ impl Workspace {
             return;
         }
         self.active_modal = self.active_modal.take().and_then(ActiveModal::dismiss_quit);
-        if let Some(ActiveModal::TextPrompt { input, .. }) = &self.active_modal {
-            input.update(cx, |state, cx| state.focus(window, cx));
-        } else if self.active_modal.is_none() {
-            self.resume_address_edit(window, cx);
-        }
+        self.resume_interrupted_input(window, cx);
         cx.notify();
     }
 

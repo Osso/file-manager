@@ -107,7 +107,7 @@ Other workspace shortcuts:
 | `Alt+V` (password prompt) | Show or hide the password |
 | `Tab` / `Shift+Tab` (a dialog without a text field) | Move through its buttons and stay inside it; its keys and `Escape` keep working |
 
-If `Ctrl+Q` or closing a window opens **Transfers Running**, select **Keep Running**, press `Escape`, or click outside the question. Transfers continue, and the previous dialog returns with its text intact (for example, a typed New Folder name). If you were editing the address bar, you can resume typing without losing the address, just as after answering a transfer conflict prompt.
+If `Ctrl+Q` or closing a window opens **Transfers Running**, choose **Keep Running**, press `Escape`, or click outside the question to continue the transfers. If this question or a file conflict interrupted typing, you can resume in the address bar or dialog (such as **New Folder** or **Rename**) after the last question closes.
 
 ## Search
 

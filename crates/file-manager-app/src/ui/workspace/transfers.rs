@@ -310,21 +310,25 @@ impl Workspace {
             // The next job's prompt appears now: keys meant for this one do not answer it.
             if !self.conflict_queue.is_empty() {
                 self.conflict_shown_at = Instant::now();
-            } else if !self.shows_quit_transfers_prompt() {
-                self.resume_address_edit(window, cx);
+            } else {
+                self.resume_interrupted_input(window, cx);
             }
             cx.notify();
         }
     }
 
-    /// An address the prompt interrupted (see `subscribe_address_input`) takes the keys back,
-    /// as typed (user-approved 2026-12-11).
-    pub(super) fn resume_address_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(tab) = self.active_tab()
-            && tab.ui.editing_address
-        {
-            let input = tab.ui.address_input.clone();
-            input.update(cx, |s, cx| s.focus(window, cx));
+    /// Return the keys to the interrupted field without resetting its text or selection.
+    pub(super) fn resume_interrupted_input(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = match &self.active_modal {
+            Some(ActiveModal::TextPrompt { input, .. }) => Some(input),
+            None => self
+                .active_tab()
+                .filter(|tab| tab.ui.editing_address)
+                .map(|tab| &tab.ui.address_input),
+            Some(_) => None,
+        };
+        if let Some(input) = input {
+            input.update(cx, |state, cx| state.focus(window, cx));
         }
     }
 
