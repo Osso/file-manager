@@ -449,6 +449,28 @@ fn two_phase_rename_failure_restores_every_source() {
 }
 
 #[test]
+fn two_phase_rename_failure_after_swap_restores_every_source() {
+    let dir = scratch_dir("rollback-swap");
+    std::fs::write(dir.join("a"), "alpha-a").unwrap();
+    std::fs::write(dir.join("b"), "beta-b").unwrap();
+    std::fs::write(dir.join("c"), "gamma-c").unwrap();
+    // The swap completes; the third placement cannot (its target folder is missing).
+    let pairs = [
+        (dir.join("a"), dir.join("b")),
+        (dir.join("b"), dir.join("a")),
+        (dir.join("c"), dir.join("missing").join("y")),
+    ];
+    let err = rename_pairs_two_phase(&pairs).unwrap_err();
+    assert!(err.starts_with("Failed to rename to"), "{err}");
+    assert!(!err.contains("could not restore"), "{err}");
+    assert_eq!(names_in(&dir), ["a", "b", "c"]);
+    assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "alpha-a");
+    assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "beta-b");
+    assert_eq!(std::fs::read_to_string(dir.join("c")).unwrap(), "gamma-c");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn undo_and_redo_rename_and_move_round_trip() {
     let root = std::env::temp_dir().join(format!("file_manager_undo_test_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
