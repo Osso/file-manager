@@ -47,7 +47,7 @@ pub fn extract_archive_entries(
     let format = archive_file_format(archive_path)?;
     let mut extraction = Extraction {
         dest_dir,
-        filters: inner_paths,
+        selection: ArchiveSelection::new(inner_paths),
         cancel,
         resolve,
         summary: ExtractSummary::default(),
@@ -67,7 +67,7 @@ pub fn extract_archive_entries(
     }
 }
 
-/// Writes the entries of `archive_path` that `filters` select through `extraction`.
+/// Writes the selected entries of `archive_path` through `extraction`.
 fn extract_entries(
     format: ArchiveFormat,
     archive_path: &Path,
@@ -110,7 +110,7 @@ fn check_zip_password(
             continue;
         }
         let member = zip_raw_entry(&entry, path)?;
-        if match_extract_relative(&member, extraction.filters).is_some() {
+        if extraction.selection.relative_path(&member).is_some() {
             open_zip_entry(zip, i, path, password)?;
             break;
         }
@@ -135,7 +135,7 @@ fn extract_zip_entries(
             .by_index_data(i)
             .map_err(|e| format_zip_error(archive_path, e))?;
         let member = zip_raw_entry(&raw, archive_path)?;
-        let Some(rel_out) = match_extract_relative(&member, extraction.filters) else {
+        let Some(rel_out) = extraction.selection.relative_path(&member) else {
             continue;
         };
         let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
@@ -160,7 +160,7 @@ fn extract_sevenz_entries(
                 return Ok(true);
             }
             let raw = sevenz_raw_entry(entry);
-            if let Some(rel_out) = match_extract_relative(&raw, extraction.filters) {
+            if let Some(rel_out) = extraction.selection.relative_path(&raw) {
                 extraction
                     .write(&raw, rel_out, r)
                     .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
@@ -195,7 +195,7 @@ fn extract_tar_stream<R: Read>(
         check_cancelled(extraction.cancel)?;
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
-        if let Some(rel_out) = match_extract_relative(&raw, extraction.filters) {
+        if let Some(rel_out) = extraction.selection.relative_path(&raw) {
             extraction.write(&raw, rel_out, &mut entry)?;
         }
     }
@@ -206,8 +206,7 @@ fn extract_tar_stream<R: Read>(
 struct Extraction<'a, 'r> {
     dest_dir: &'a Path,
     cancel: &'a Arc<AtomicBool>,
-    /// The selected archive paths (empty: everything).
-    filters: &'a [ArchivePath],
+    selection: ArchiveSelection<'a>,
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
     /// The summary preserves entry order, but descendants report a blocking file only once.
@@ -531,25 +530,50 @@ fn read_link_body(reader: &mut dyn Read, rel_out: &Path) -> Result<PathBuf, Stri
     Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
 
-/// File selections identify a stored member. A selected folder includes all its
-/// children, including files that share the same normalized output name.
-fn match_extract_relative<'a>(
-    entry: &'a ArchiveRawEntry,
-    filters: &[ArchivePath],
-) -> Option<&'a Path> {
-    let path = entry.inner_path.as_path();
-    if path.as_os_str().is_empty() {
-        return None;
+/// The first matching selection determines which parent to strip. File keys
+/// distinguish members that have the same normalized path; folders cover both.
+#[derive(Default)]
+struct ArchiveSelection<'a> {
+    files: HashMap<(&'a Path, &'a [u8]), usize>,
+    folders: Vec<(usize, &'a Path)>,
+}
+
+impl<'a> ArchiveSelection<'a> {
+    fn new(filters: &'a [ArchivePath]) -> Self {
+        let mut selection = Self::default();
+        for (position, filter) in filters.iter().enumerate() {
+            let path = filter.as_path();
+            if let Some(key) = filter.file_key() {
+                selection.files.entry((path, key)).or_insert(position);
+            } else {
+                selection.folders.push((position, path));
+            }
+        }
+        selection
     }
-    if filters.is_empty() {
-        return Some(path);
+
+    fn relative_path<'e>(&self, entry: &'e ArchiveRawEntry) -> Option<&'e Path> {
+        let path = entry.inner_path.as_path();
+        if path.as_os_str().is_empty() {
+            return None;
+        }
+        if self.files.is_empty() && self.folders.is_empty() {
+            return Some(path);
+        }
+        let key = (path, entry.stored_name.as_slice());
+        let file = self.files.get(&key).map(|&position| (position, path));
+        let folder = self
+            .folders
+            .iter()
+            .copied()
+            .find(|(_, dir)| path.starts_with(dir));
+        let (_, selected) = file
+            .into_iter()
+            .chain(folder)
+            .min_by_key(|(position, _)| *position)?;
+        path.strip_prefix(selected.parent().unwrap_or(Path::new("")))
+            .ok()
     }
-    let selected = filters.iter().find(|filter| match filter.file_key() {
-        Some(key) => key == entry.stored_name && path == filter.as_path(),
-        None => path.starts_with(filter.as_path()),
-    })?;
-    let parent = selected.as_path().parent().unwrap_or(Path::new(""));
-    path.strip_prefix(parent).ok()
 }
 
 /// Joins `rel` onto `dest_dir`, rejecting any `..` or root traversal (Zip-Slip guard).

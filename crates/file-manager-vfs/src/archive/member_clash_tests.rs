@@ -28,6 +28,35 @@ fn blocked_children_share_one_report_but_direct_clashes_keep_their_order() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn the_first_matching_file_or_folder_determines_the_output_path() {
+    let root = std::env::temp_dir().join(format!("fm_tar_select_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("select.tar");
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "dir/a", b"slash");
+    add_tar_member(&mut builder, r"dir\a", b"backslash");
+    add_tar_member(&mut builder, "other/b", b"extra");
+    std::fs::write(&path, builder.into_inner().unwrap()).unwrap();
+    let file = ArchivePath::file("dir/a", br"dir\a");
+    let folder = ArchivePath::folder("dir");
+    let out = root.join("file-first");
+    let selected = [file.clone(), folder.clone(), file.clone()];
+    let result =
+        extract_archive_entries(&path, &selected, &out, &mut no_clash, &no_cancel()).unwrap();
+    assert_eq!(result.written, 2);
+    assert_eq!(std::fs::read(out.join("dir/a")).unwrap(), b"slash");
+    assert_eq!(std::fs::read(out.join("a")).unwrap(), b"backslash");
+    let out = root.join("folder-first");
+    let mut skip = |_: &ExtractClash<'_>| Ok(None);
+    let result =
+        extract_archive_entries(&path, &[folder, file], &out, &mut skip, &no_cancel()).unwrap();
+    assert_eq!(result.written, 1);
+    assert_eq!(std::fs::read(out.join("dir/a")).unwrap(), b"slash");
+    assert!(!out.join("a").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn add_tar_hard_link(builder: &mut tar::Builder<Vec<u8>>, name: &str, to: &str) {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Link);
