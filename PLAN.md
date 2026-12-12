@@ -128,7 +128,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] A conflict prompt raised while typing in the address bar keeps the typed address; it is back when the prompt is answered (user-approved 2026-12-11)
 - [x] Settings Accent / Theme pills show the value config.toml [colors] or theme_file overrides with (user-approved 2026-12-11). Done 2026-12-11 (branch override-pills): the Theme row names a theme_file mode override ("forces dark/light mode"), the Accent row names the winning `[colors]` or theme_file accent with its hex; pills stay clickable
 - [x] Disk analyzer palette items (sort, treemap, filters) are listed only when the analyzer is the active pane (user-approved 2026-12-11)
-- [x] A move leaves unrelated and inaccessible items marked as cut. See [Clipboard](docs/specs/clipboard.md).
+- [x] Move completion leaves existing Cut indicators for unrelated and inaccessible paths in place. See [Clipboard](docs/specs/clipboard.md).
 - [x] Copy Path refuses a path that is not UTF-8 or holds a line break: nothing copied, an error toast names the item (user decision 2026-12-11)
 - [x] New File/Folder hidden by the view (dotfile with hidden off, or the quick filter): a toast says it was created but is not shown (user-approved 2026-12-11)
 - [x] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)

@@ -5,7 +5,7 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 ## What it must do
 
 - [ ] Copy and cut the selected local paths with `Ctrl+C` and `Ctrl+X`; `Ctrl+V` adds a copy or move to the transfer queue.
-- [x] An unrelated move must not clear Cut indicators. After a folder merge, keep indicators for skipped or inaccessible items. Test: `moving_one_folder_keeps_unrelated_inaccessible_and_skipped_cut_items`.
+- [x] When a move finishes, clear remaining Cut indicators only for paths reported missing at or within the move sources. Keep indicators for unrelated paths, skipped items that still exist, and paths that report a different error. Cut/Paste clears the indicators before it queues the move. Cleanup test: `moving_one_folder_keeps_unrelated_inaccessible_and_skipped_cut_items`.
 - [ ] Pasting cut files empties the system clipboard, so a second `Ctrl+V` finds no files (as in Nautilus). Checked by hand with `scripts/smoke.sh`.
 - [x] Offer `x-special/gnome-copied-files`, `text/uri-list`, `application/x-kde-cutselection`, `text/plain;charset=utf-8`, and `text/plain` on the system clipboard. Test: `private_wayland_round_trip` (round-trip mode).
 - [x] Offer the two plain-text formats only when every path is UTF-8 without a line break; other names would be written as different paths. Test: `encodes_interoperable_formats`.
