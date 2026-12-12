@@ -1,7 +1,8 @@
-//! Ungrouped Grid row movement.
+//! Grid row movement (ungrouped, and grouped by type).
 
 use super::filter_tests::pane_listing;
 use super::*;
+use crate::entry::FileKind;
 
 fn grid_pane(names: &[&str]) -> PaneModel {
     let mut pane = pane_listing(names, false);
@@ -62,4 +63,58 @@ fn empty_and_fully_filtered_listings_have_no_target() {
     filtered.set_quick_filter("zzz".into());
     assert_eq!(filtered.grid_rows_from_cursor(1, 3), None);
     assert_eq!(filtered.grid_rows_from_cursor(-1, 3), None);
+}
+
+fn grouped_grid() -> PaneModel {
+    // Folders (2) / Images (4) / Files (5) at 3 columns:
+    //   [dir-a dir-b] [img-a img-b img-c] [img-d] [file-a file-b file-c] [file-d file-e]
+    let mut pane = grid_pane(&[
+        "dir-a", "dir-b", "file-a", "file-b", "file-c", "file-d", "file-e", "img-a", "img-b",
+        "img-c", "img-d",
+    ]);
+    for entry in &mut pane.entries {
+        entry.kind = if entry.name.starts_with("dir-") {
+            FileKind::Folder
+        } else if entry.name.starts_with("img-") {
+            FileKind::Image
+        } else {
+            FileKind::Other
+        };
+    }
+    pane.set_group_by(GroupBy::Type);
+
+    pane
+}
+
+#[test]
+fn grouped_grid_moves_across_short_rows_and_headers() {
+    let mut pane = grouped_grid();
+    for (cursor, step, expected) in [
+        (1, 1, "img-b"),
+        (1, 2, "img-d"),
+        (8, 15, "file-e"),
+        (8, -1, "img-d"),
+        (8, -2, "img-c"),
+        (6, -15, "dir-a"),
+    ] {
+        pane.selection.select_only(cursor);
+        let target = pane.grid_rows_from_cursor(step, 3);
+        assert_eq!(name_at(&pane, target), Some(expected), "{cursor} by {step}");
+    }
+}
+
+#[test]
+fn scroll_targets_count_headers_and_partial_rows() {
+    let pane = grouped_grid();
+
+    // List rows count each header: header, folders, header, images x2, header, files x2.
+    assert_eq!(pane.list_row_of(ViewMode::Grid, 0, 3), 1);
+    assert_eq!(pane.list_row_of(ViewMode::Grid, 2, 3), 3);
+    assert_eq!(pane.list_row_of(ViewMode::Grid, 5, 3), 4);
+    assert_eq!(pane.list_row_of(ViewMode::Grid, 10, 3), 7);
+    // Details and Compact give every entry its own row, headers included.
+    for mode in [ViewMode::Details, ViewMode::Compact] {
+        assert_eq!(pane.list_row_of(mode, 5, 3), 7);
+        assert_eq!(pane.list_row_of(mode, 10, 3), 13);
+    }
 }

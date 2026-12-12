@@ -67,6 +67,12 @@ struct SavedSelection {
     drop_vanished: bool,
 }
 
+/// Visible item indices and their row numbers, excluding the headers themselves.
+struct RowGroup {
+    items: std::ops::Range<usize>,
+    rows: std::ops::Range<usize>,
+}
+
 /// Pure navigation and listing model for a single explorer pane.
 #[derive(Debug, Clone)]
 pub struct PaneModel {
@@ -512,18 +518,20 @@ impl PaneModel {
     /// Index of the list row that shows visible entry `vis_idx` in `view_mode`, with
     /// `grid_cols` tiles per Grid row. Group headers count as rows.
     pub fn list_row_of(&self, view_mode: ViewMode, vis_idx: usize, grid_cols: usize) -> usize {
-        let row = match view_mode {
-            ViewMode::Grid if self.group_by == GroupBy::None => Some(vis_idx / grid_cols.max(1)),
-            ViewMode::Grid => self.build_grid_display_rows(grid_cols).iter().position(
-                |row| matches!(row, GridDisplayRow::Entries(ix) if ix.contains(&vis_idx)),
-            ),
-            ViewMode::Details | ViewMode::Compact => self
-                .details_rows
-                .iter()
-                .position(|row| *row == DetailsDisplayRow::Entry(vis_idx)),
-            ViewMode::Columns => Some(vis_idx),
+        let cols = match view_mode {
+            ViewMode::Columns => return vis_idx,
+            ViewMode::Grid => grid_cols.max(1),
+            ViewMode::Details | ViewMode::Compact => 1,
         };
-        row.unwrap_or(vis_idx)
+        if !self.has_group_headers() {
+            return vis_idx / cols;
+        }
+        for (index, group) in self.row_groups(cols).enumerate() {
+            if group.items.contains(&vis_idx) {
+                return index + 1 + group.rows.start + (vis_idx - group.items.start) / cols;
+            }
+        }
+        vis_idx
     }
 
     /// The visible index `rows` grid rows above (negative) or below the cursor, in the same
@@ -539,25 +547,48 @@ impl PaneModel {
             return None;
         }
         let cols = cols.max(1);
-        if self.group_by == GroupBy::None {
+        if !self.has_group_headers() {
             let row = (cursor / cols).saturating_add_signed(rows).min(last / cols);
             return Some((row * cols + cursor % cols).min(last));
         }
-        let grid: Vec<Vec<usize>> = self
-            .build_grid_display_rows(cols)
-            .into_iter()
-            .filter_map(|row| match row {
-                GridDisplayRow::Entries(items) => Some(items),
-                GridDisplayRow::GroupHeader { .. } => None,
-            })
-            .collect();
-        let last_row = grid.len().checked_sub(1)?;
-        let (row, col) = grid
-            .iter()
-            .enumerate()
-            .find_map(|(r, items)| items.iter().position(|&i| i == cursor).map(|c| (r, c)))?;
-        let target = &grid[row.saturating_add_signed(rows).min(last_row)];
-        target.get(col).or(target.last()).copied()
+        let current = self
+            .row_groups(cols)
+            .find(|group| group.items.contains(&cursor))?;
+        let offset = cursor - current.items.start;
+        let row = current.rows.start + offset / cols;
+        let target = row.saturating_add_signed(rows);
+        let group = self
+            .row_groups(cols)
+            .take_while(|group| group.rows.start <= target)
+            .last()?;
+        let target_row = target.min(group.rows.end - 1);
+        let start = group.items.start + (target_row - group.rows.start) * cols;
+        Some((start + offset % cols).min(group.items.end - 1))
+    }
+
+    fn has_group_headers(&self) -> bool {
+        matches!(
+            self.details_rows.first(),
+            Some(DetailsDisplayRow::GroupHeader { .. })
+        )
+    }
+
+    /// Each header precedes exactly `count` consecutive items. Skip those entries
+    /// when locating a cursor, rather than constructing every row in the grid.
+    fn row_groups(&self, cols: usize) -> impl Iterator<Item = RowGroup> + '_ {
+        let mut remaining = self.details_rows.as_slice();
+        let (mut item, mut row) = (0, 0);
+        std::iter::from_fn(move || {
+            let &DetailsDisplayRow::GroupHeader { count, .. } = remaining.first()? else {
+                return None;
+            };
+            let items = item..item + count;
+            let rows = row..row + count.div_ceil(cols);
+            remaining = &remaining[count + 1..];
+            item = items.end;
+            row = rows.end;
+            Some(RowGroup { items, rows })
+        })
     }
 
     /// Interleaves group headers and rows of up to `cols` items.
