@@ -96,12 +96,19 @@ fn shortened(stem: &[u8], max: usize) -> &[u8] {
     if stem.len() <= max {
         return stem;
     }
-    let is_continuation = |b: u8| b & 0b1100_0000 == 0b1000_0000;
-    let mut end = max;
-    while end > 0 && is_continuation(stem[end]) {
-        end -= 1;
+    // A standalone continuation byte is part of the filename, not a character boundary.
+    let mut offset = 0;
+    for chunk in stem.utf8_chunks() {
+        let valid = chunk.valid();
+        if offset + valid.len() >= max {
+            return &stem[..offset + valid.floor_char_boundary(max - offset)];
+        }
+        offset += valid.len() + chunk.invalid().len();
+        if offset >= max {
+            break;
+        }
     }
-    &stem[..end]
+    &stem[..max]
 }
 
 /// `dest` when nothing is there (not even a dangling link), otherwise the first free sibling
@@ -219,6 +226,17 @@ mod tests {
         std::fs::write(&free, b"copy").unwrap();
         let expected = [&name[..247], b" (2).txt"].concat();
         std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(free.file_name().unwrap().as_bytes(), expected);
+    }
+
+    #[test]
+    fn keep_both_does_not_split_a_character_after_an_invalid_byte() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let prefix = [b"\xff".as_slice(), &[b'a'; 245]].concat();
+        let name = [prefix.as_slice(), "éab.txt".as_bytes()].concat();
+        let base = dir.join(OsStr::from_bytes(&name));
+        let free = unique_keep_both_path_excluding(&base, |path| path == base);
+        let expected = [prefix.as_slice(), b" (2).txt"].concat();
         assert_eq!(free.file_name().unwrap().as_bytes(), expected);
     }
 
