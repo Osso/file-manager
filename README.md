@@ -78,7 +78,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | Command palette `Unmount Drive: …` / `Eject Drive: …` | Unmount a drive (panes on it go Home first); Eject also powers it off. Also in the sidebar drive menu. Needs udisks2 |
 | Command palette `Disk Analyzer: …` | Sort by a column (again: reverse), show / hide the treemap, folders not read only, clear filters |
 | Disk analyzer: `↑` `↓` `Home` `End` / `→` `←` / `Enter` / `Ctrl+PageUp` `Ctrl+PageDown` / `/` | Move (the treemap outlines the selected item and its header names it) / Tree: expand or collapse a folder, Top Files and Extensions: switch tab / open (Extensions: filter) / switch tab / filter |
-| Disk Analyzer Trash or permanent-delete prompt: `Enter` / `Escape` | Confirm / cancel the inline prompt. These keys work on the prompt only when its analyzer tab is active and no overlay is open. Closing Disk Analyzer discards the unconfirmed request. |
+| Disk Analyzer Trash or permanent-delete prompt: `Enter` / `Escape` | Confirm / cancel the inline prompt. These keys work on the prompt only when its analyzer tab is active and no overlay is open. Closing Disk Analyzer discards the unconfirmed request. Selecting a different file or folder, including by right-click, also cancels the unconfirmed request. |
 
 Other workspace shortcuts:
 
