@@ -30,10 +30,12 @@ fn a_batch_delete_names_every_item_it_could_not_delete() {
         |p| deleted.push(p.to_path_buf()),
     );
     let a_left = root.join("a.txt").exists();
-    for (locked, mode) in [(&locked1, 0o755), (&locked2, 0o755), (&hidden, 0o755)] {
-        std::fs::set_permissions(locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    for locked in [&locked1, &locked2, &hidden] {
+        std::fs::set_permissions(locked, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
+    let preserved = std::fs::read(hidden.join("in.txt")).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(preserved, b"x");
 
     let err = result.unwrap_err();
     assert!(
@@ -73,17 +75,21 @@ fn a_permanent_delete_goes_on_past_an_item_it_cannot_delete() {
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
         }
     };
-    // A symlink to a file is removed as a link, and the target stays.
-    std::os::unix::fs::symlink("a.txt", tree.join("link.txt")).unwrap();
+    let outside = root.join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("keep"), b"not followed").unwrap();
+    std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
     set_mode(0o500);
-    let mut deleted = Vec::new();
-    let result = delete_permanently_batch(std::slice::from_ref(&tree), |p| {
-        deleted.push(p.to_path_buf())
+    let mut reported = Vec::new();
+    let result = delete_permanently_batch(std::slice::from_ref(&tree), |path| {
+        reported.push(path.strip_prefix(&tree).unwrap().to_owned());
     });
     set_mode(0o755);
-    let mut left: Vec<String> = walk_names(&tree);
+    let mut left = walk_names(&tree);
     left.sort();
+    let kept = std::fs::read(outside.join("keep")).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(kept, b"not followed");
 
     let err = result.unwrap_err();
     assert!(
@@ -92,29 +98,17 @@ fn a_permanent_delete_goes_on_past_an_item_it_cannot_delete() {
     );
     assert!(!err.contains("Directory not empty"), "{err}");
     assert_eq!(left, ["m_ro", "m_ro/stuck.txt", "n_ro", "n_ro/stuck.txt"]);
-    // Every removal was reported, including the subfolder's file, the symlink, and
-    // those deleted before the read-only contents stopped the walk. The tree, its
-    // read-only folders, and the stuck files were not reported.
-    let mut reported: Vec<String> = deleted
-        .iter()
-        .map(|p| p.strip_prefix(&tree).unwrap_or(p).display().to_string())
-        .collect();
     reported.sort();
-    assert_eq!(
-        reported,
-        [
-            "a.txt",
-            "b.txt",
-            "link.txt",
-            "sub",
-            "sub/in.txt",
-            "y.txt",
-            "z.txt"
-        ]
-    );
-    assert!(!deleted.contains(&tree));
-    assert!(!deleted.contains(&tree.join("m_ro")));
-    assert!(!deleted.contains(&tree.join("n_ro")));
+    let removed = [
+        "a.txt",
+        "b.txt",
+        "link",
+        "sub",
+        "sub/in.txt",
+        "y.txt",
+        "z.txt",
+    ];
+    assert_eq!(reported, removed.map(PathBuf::from));
 }
 
 /// Every path under `dir`, relative to it.
