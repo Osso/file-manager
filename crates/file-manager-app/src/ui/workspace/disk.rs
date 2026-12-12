@@ -140,11 +140,15 @@ impl Workspace {
         switch_to_files: bool,
         cx: &mut Context<Self>,
     ) {
-        self.disk_analyzer.ext_filter = ext;
         if switch_to_files {
             self.disk_analyzer.active_tab = DiskAnalyzerTab::TopFiles;
         }
-        self.rebuild_disk_views(DiskViewChange::ExtensionFilter);
+        if self.disk_analyzer.ext_filter != ext {
+            self.disk_analyzer.ext_filter = ext;
+            self.rebuild_disk_views(DiskViewChange::ExtensionFilter);
+        } else {
+            self.disk_analyzer.drop_hidden_selection();
+        }
         cx.notify();
     }
 
@@ -153,11 +157,25 @@ impl Workspace {
             .rebuild_views(change, self.settings.show_hidden_files);
     }
 
-    pub fn clear_disk_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.disk_analyzer.filter_query.clear();
-        let input = self.disk_analyzer.filter_input.clone();
-        input.update(cx, |s, cx| s.set_value("", window, cx));
-        self.rebuild_disk_views(DiskViewChange::Filter);
+    /// Only the palette clears all filters. Escape and the clear button reset the name.
+    pub fn clear_disk_filter(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let da = &mut self.disk_analyzer;
+        let lists_changed = !da.filter_query.trim().is_empty() || (all && da.denied_only);
+        let extension_changed = all && da.ext_filter.is_some();
+        if all {
+            da.denied_only = false;
+            da.ext_filter = None;
+        }
+        da.filter_query.clear();
+        da.filter_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        if lists_changed {
+            self.rebuild_disk_views(DiskViewChange::Filter);
+        } else if extension_changed {
+            self.rebuild_disk_views(DiskViewChange::ExtensionFilter);
+        } else {
+            da.drop_hidden_selection();
+        }
         cx.notify();
     }
 

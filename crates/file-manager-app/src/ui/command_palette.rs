@@ -357,11 +357,7 @@ fn execute_disk_command(
         DiskCommand::Sort(column) => ws.set_disk_sort_column(column, cx),
         DiskCommand::ToggleTreemap => ws.toggle_disk_treemap(cx),
         DiskCommand::ToggleDeniedOnly => ws.toggle_disk_denied_only(cx),
-        DiskCommand::ClearFilters => {
-            ws.disk_analyzer.denied_only = false;
-            ws.disk_analyzer.ext_filter = None;
-            ws.clear_disk_filter(window, cx);
-        }
+        DiskCommand::ClearFilters => ws.clear_disk_filter(true, window, cx),
     }
 }
 

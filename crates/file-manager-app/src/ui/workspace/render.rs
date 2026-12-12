@@ -626,7 +626,7 @@ impl Workspace {
                     .is_focused(window))
         {
             // An empty filter too gives the keys back to the list.
-            self.clear_disk_filter(window, cx);
+            self.clear_disk_filter(false, window, cx);
             self.focus_handle.focus(window, cx);
         } else if let Some(tab) = self.active_tab() {
             let tab_id = tab.model.id;

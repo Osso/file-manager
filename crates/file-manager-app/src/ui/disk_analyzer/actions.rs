@@ -191,7 +191,7 @@ fn render_filter_clear_button(p: Palette, cx: &mut Context<Workspace>) -> impl I
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                this.clear_disk_filter(window, cx);
+                this.clear_disk_filter(false, window, cx);
             }),
         )
         .child(Icon::new(LucideIcon::X).xsmall())
