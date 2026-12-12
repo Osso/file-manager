@@ -88,8 +88,6 @@ fn size_and_mtime(path: &Path) -> (u64, i64) {
 
 /// The longest file name Linux filesystems take, in bytes.
 const NAME_MAX: usize = 255;
-/// The longest suffix [`unique_keep_both_path`] adds: `-` and a UUID.
-const LONGEST_SUFFIX: usize = 37;
 
 /// The first `max` bytes of `stem`, without cutting a UTF-8 character in two.
 fn shortened(stem: &[u8], max: usize) -> &[u8] {
@@ -109,6 +107,18 @@ fn shortened(stem: &[u8], max: usize) -> &[u8] {
         }
     }
     &stem[..max]
+}
+
+/// Keep the extension when it fits alongside at least one stem character.
+fn split_keep_both_name(name: &[u8], dot: Option<usize>, room: usize) -> (&[u8], &[u8]) {
+    if let Some(dot) = dot {
+        let (stem, ext) = name.split_at(dot);
+        let prefix = shortened(stem, room.saturating_sub(ext.len()));
+        if !prefix.is_empty() {
+            return (prefix, ext);
+        }
+    }
+    (shortened(name, room), &[])
 }
 
 /// `dest` when nothing is there (not even a dangling link), otherwise the first free sibling
@@ -133,15 +143,10 @@ pub fn unique_keep_both_path_excluding(dest: &Path, reserved: impl Fn(&Path) -> 
         .iter()
         .rposition(|&b| b == b'.')
         .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !dest.is_dir());
-    let (stem, ext) = match split {
-        // An "extension" too long to keep beside a suffix is part of the name.
-        Some(dot) if file_name.len() - dot + LONGEST_SUFFIX < NAME_MAX => file_name.split_at(dot),
-        _ => (file_name, &b""[..]),
-    };
     let with_suffix = |suffix: &str| {
-        // A name near the 255-byte limit gives up the end of its stem to the suffix.
-        let room = NAME_MAX.saturating_sub(suffix.len() + ext.len());
-        let name = [shortened(stem, room), suffix.as_bytes(), ext].concat();
+        let room = NAME_MAX - suffix.len();
+        let (stem, ext) = split_keep_both_name(file_name, split, room);
+        let name = [stem, suffix.as_bytes(), ext].concat();
         parent.join(OsStr::from_bytes(&name))
     };
 
@@ -251,6 +256,14 @@ mod tests {
         std::fs::write(&copy, b"copy").unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(copy, dir.join(format!("a (2).{ext}")));
+    }
+
+    #[test]
+    fn keep_both_preserves_a_multibyte_stem_when_the_extension_would_crowd_it_out() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let base = dir.join(format!("é.{}", "x".repeat(249)));
+        let copy = unique_keep_both_path_excluding(&base, |path| path == base);
+        assert_eq!(copy, dir.join(format!("é.{} (2)", "x".repeat(248))));
     }
 
     #[test]
