@@ -110,10 +110,13 @@ These rules apply to file copies and moves, not archive extraction.
   `ignores_dropping_items_back_into_same_directory_or_self`,
   `a_trash_drop_trashes_every_named_source_and_nothing_else`.
 
-## Known gaps (current cycle)
+### Private display checks
 
-- [ ] Sidebar places and tabs as drop targets are wired and compile-checked, not yet
-  exercised by a headless drag (the harness drag helper reaches pane rows first).
+- In Details, select `b.txt` and `c.txt` from three files. Drag `b.txt` onto another
+  local folder tab. Repeat with a pinned folder. Only `a.txt` remains at the source;
+  the target contains both selected files with their original bytes.
+- Drag a single file onto Home and a GTK bookmark in separate runs. Each receives
+  the file. A missing pin rejects the drop and leaves the source intact.
 
 ## Out of scope
 
