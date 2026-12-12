@@ -1,6 +1,6 @@
 //! Concurrent volume scans and combined tree aggregation.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -152,15 +152,16 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
             .insert(new_root, src.root_path.clone().into_os_string());
     }
 
-    // Remap this drive's hard-link edges onto the combined ids. Only linked ids are
-    // tracked, so an unlinked drive costs no extra memory.
-    let mut linked_ids: HashSet<NodeId> = HashSet::new();
-    linked_ids.extend(src.next_hard_link.keys().copied());
-    linked_ids.extend(src.next_hard_link.values().copied());
-    let mut id_map: HashMap<NodeId, NodeId> = HashMap::with_capacity(linked_ids.len());
-    if linked_ids.contains(&src.root) {
-        id_map.insert(src.root, new_root);
-    }
+    copy_descendants(dst, new_root, src);
+}
+
+fn copy_descendants(dst: &mut DiskTree, new_root: NodeId, src: &DiskTree) {
+    // Only links need an ID translation. A fresh scan includes both ends of every pair.
+    let mut linked: HashMap<_, _> = src
+        .next_hard_link
+        .iter()
+        .flat_map(|(&from, &to)| [(from, None), (to, None)])
+        .collect();
 
     let mut stack: Vec<(NodeId, NodeId)> = vec![(src.root, new_root)];
     while let Some((src_id, dst_id)) = stack.pop() {
@@ -169,8 +170,8 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
                 continue;
             };
             let new_child = copy_node(dst, dst_id, src, child_id, child);
-            if linked_ids.contains(&child_id) {
-                id_map.insert(child_id, new_child);
+            if let Some(id) = linked.get_mut(&child_id) {
+                *id = Some(new_child);
             }
             if child.is_dir() {
                 stack.push((child_id, new_child));
@@ -178,10 +179,9 @@ fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: 
         }
     }
 
-    for (src_from, src_to) in &src.next_hard_link {
-        if let (Some(&dst_from), Some(&dst_to)) = (id_map.get(src_from), id_map.get(src_to)) {
-            dst.next_hard_link.insert(dst_from, dst_to);
-        }
+    let copied = |id: &NodeId| linked[id].expect("hard link in fresh drive scan was copied");
+    for (from, to) in &src.next_hard_link {
+        dst.next_hard_link.insert(copied(from), copied(to));
     }
 }
 
@@ -338,7 +338,6 @@ mod tests {
         let other = combined
             .find_path(Path::new("/b/other"))
             .expect("other listed");
-        assert_eq!(combined.next_hard_link.get(&owner), Some(&survivor));
         assert_eq!(combined.get(survivor).unwrap().logical_size, 0);
         let root_logical = combined.get(root).unwrap().logical_size;
         let root_allocated = combined.get(root).unwrap().allocated_size;

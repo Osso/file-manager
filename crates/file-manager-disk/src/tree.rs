@@ -605,23 +605,27 @@ impl DiskTree {
         (denied, owners)
     }
 
+    /// Skip links removed earlier or in this same subtree.
+    fn take_next_link(&mut self, mut id: NodeId) -> Option<NodeId> {
+        while let Some(next) = self.next_hard_link.remove(&id) {
+            if !self.nodes[next as usize].removed {
+                return Some(next);
+            }
+            id = next;
+        }
+        None
+    }
+
     /// A link already counted as a file. Only its bytes and its parents' bytes change.
     fn transfer_link_sizes(&mut self, owner: NodeId) {
-        let mut current = owner;
-        while let Some(next) = self.next_hard_link.remove(&current) {
-            if !self.nodes[next as usize].removed {
-                let old = &self.nodes[owner as usize];
-                let (logical, allocated) = (old.logical_size, old.allocated_size);
-                let mut cursor = Some(next);
-                while let Some(id) = cursor {
-                    let node = &mut self.nodes[id as usize];
-                    node.logical_size = node.logical_size.saturating_add(logical);
-                    node.allocated_size = node.allocated_size.saturating_add(allocated);
-                    cursor = node.parent;
-                }
-                return;
-            }
-            current = next;
+        let mut cursor = self.take_next_link(owner);
+        let old = &self.nodes[owner as usize];
+        let (logical, allocated) = (old.logical_size, old.allocated_size);
+        while let Some(id) = cursor {
+            let node = &mut self.nodes[id as usize];
+            node.logical_size = node.logical_size.saturating_add(logical);
+            node.allocated_size = node.allocated_size.saturating_add(allocated);
+            cursor = node.parent;
         }
     }
 
