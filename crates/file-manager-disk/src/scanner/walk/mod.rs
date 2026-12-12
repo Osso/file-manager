@@ -270,17 +270,16 @@ fn append_node(
         } => (logical, allocated),
         TempContents::Folder(_) => (0, 0),
     };
-    let id = tree.add_node(
+    let name = Arc::from(temp.name.to_string_lossy());
+    let raw = temp.name.to_str().is_none().then_some(temp.name);
+    let id = tree.add_scanned_node(
         parent,
-        temp.name.to_string_lossy(),
+        (name, raw),
         logical,
         allocated,
         temp.modified_ts,
         temp.flags,
     );
-    if temp.name.to_str().is_none() {
-        tree.raw_names.insert(id, temp.name);
-    }
     match temp.contents {
         TempContents::Folder(children) if !children.is_empty() => stack.push((id, children)),
         TempContents::File {

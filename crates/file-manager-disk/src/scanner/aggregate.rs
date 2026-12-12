@@ -132,7 +132,12 @@ fn unreadable_drive(root: &Path, label: &str, err: &str) -> DiskTree {
 }
 
 /// Copies the tree `src` into `dst` as a folder `root_name` under `dst_parent`.
-fn attach_subtree(dst: &mut DiskTree, dst_parent: NodeId, root_name: &str, src: &DiskTree) {
+pub(super) fn attach_subtree(
+    dst: &mut DiskTree,
+    dst_parent: NodeId,
+    root_name: &str,
+    src: &DiskTree,
+) {
     let Some(src_root) = src.get(src.root) else {
         return;
     };
@@ -200,18 +205,15 @@ fn copy_node(
         (node.logical_size, node.allocated_size)
     };
     let name = Arc::clone(&node.name);
-    let new_id = dst.add_node(
+    let raw = src.raw_names.get(&id).cloned();
+    dst.add_scanned_node(
         dst_parent,
-        name,
+        (name, raw),
         logical,
         allocated,
         node.modified_ts,
         node.flags,
-    );
-    if let Some(raw) = src.raw_names.get(&id) {
-        dst.raw_names.insert(new_id, raw.clone());
-    }
-    new_id
+    )
 }
 
 #[cfg(test)]

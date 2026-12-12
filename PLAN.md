@@ -34,7 +34,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 
 - [x] #11(a) Disk Analyzer keeps distinct extensions separate beyond 65,534 types. The Extensions table and the Top Files filter use the same groups.
 - [x] Reuse the extension lookup buffer in a scan. After initial insertion, 500,000 repeated lookups needed no allocations. Mixed-case totals and Top Files filters matched the previous build.
-- [ ] #11(b) distinct non-UTF-8 extensions merge after lossy conversion
+- [ ] #11(b) Keep non-UTF-8 extension groups and Top Files filters separate by suffix bytes. Show invalid bytes as `\xff` without changing file names or paths.
 - [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
 
 ## Approved changes (user decisions, 2026-12-09)

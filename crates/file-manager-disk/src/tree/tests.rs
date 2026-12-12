@@ -276,10 +276,13 @@ fn extension_totals_and_top_files_ignore_only_ascii_case() {
         .collect();
     assert_eq!(groups, [(".txt", 60, 2), (".ÉtÉ", 20, 1), (".été", 5, 1)]);
     assert_eq!(
-        tree.top_files(10, true, "", Some(".TXT"), false),
+        tree.top_files(10, true, "", Some(OsStr::new(".TXT")), false),
         [first, second]
     );
-    assert_eq!(tree.top_files(10, true, "", Some("ÉtÉ"), false), [other]);
+    assert_eq!(
+        tree.top_files(10, true, "", Some(OsStr::new("ÉtÉ")), false),
+        [other]
+    );
 }
 
 #[test]
@@ -296,7 +299,7 @@ fn many_distinct_extensions_stay_separate_past_the_u16_limit() {
     assert_eq!(stats.len(), 65_539);
     let plain = stats.iter().find(|s| s.ext == "(no extension)").unwrap();
     assert_eq!((plain.file_count, plain.logical_size), (1, 999));
-    let top = tree.top_files(1, true, "", Some("e65537"), false);
+    let top = tree.top_files(1, true, "", Some(OsStr::new("e65537")), false);
     assert_eq!(top.len(), 1);
     assert_eq!(tree.get(top[0]).unwrap().name.to_string(), "f.e65537");
 }

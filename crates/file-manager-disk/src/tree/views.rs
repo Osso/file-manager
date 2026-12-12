@@ -31,11 +31,22 @@ impl NameFilter {
     }
 }
 
+fn normalize_extension(ext: &OsStr) -> OsString {
+    match ext.to_str() {
+        Some(text) => text
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .into(),
+        None => ext.to_ascii_lowercase(),
+    }
+}
+
 /// The filters of [`DiskTree::top_files`].
 struct TopFilesFilter {
     name_filter: NameFilter,
     /// Lower-case extension without the dot.
-    ext: Option<String>,
+    ext: Option<OsString>,
     /// Only items that could not be read: denied folders and denied files.
     denied_only: bool,
 }
@@ -53,7 +64,7 @@ impl TopFilesFilter {
             return false;
         }
         if let Some(ext) = &self.ext
-            && tree.extensions.resolve(node.ext_id) != ext.as_str()
+            && tree.extensions.suffix(node.ext_id).as_ref() != ext
         {
             return false;
         }
@@ -149,13 +160,13 @@ impl DiskTree {
         limit: usize,
         show_hidden: bool,
         filter_query: &str,
-        ext_filter: Option<&str>,
+        ext_filter: Option<&OsStr>,
         denied_only: bool,
     ) -> Vec<NodeId> {
         let mut filter = TopFilesFilter {
             name_filter: NameFilter::new(filter_query),
             ext: ext_filter
-                .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+                .map(normalize_extension)
                 .filter(|e| !e.is_empty()),
             denied_only,
         };
@@ -231,11 +242,11 @@ impl DiskTree {
         (logical_size, allocated_size, file_count): (u64, u64, u64),
         total_bytes: u64,
     ) -> ExtensionStat {
-        let raw = self.extensions.resolve(ext_id);
-        let ext = if raw.is_empty() {
+        let label = self.extensions.resolve(ext_id);
+        let ext = if label.is_empty() {
             "(no extension)".to_string()
         } else {
-            format!(".{raw}")
+            format!(".{label}")
         };
         let percent_of_total = if total_bytes == 0 {
             0.0
@@ -244,6 +255,7 @@ impl DiskTree {
         };
         ExtensionStat {
             ext,
+            suffix: Arc::clone(self.extensions.suffix(ext_id)),
             logical_size,
             allocated_size,
             file_count,

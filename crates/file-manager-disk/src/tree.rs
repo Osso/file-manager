@@ -106,60 +106,8 @@ pub struct VisibleRow {
     pub percent_of_parent: f32,
 }
 
-/// Aggregated statistics for a single file extension across the scanned tree.
-#[derive(Debug, Clone)]
-pub struct ExtensionStat {
-    pub ext: String,
-    pub logical_size: u64,
-    pub allocated_size: u64,
-    pub file_count: u64,
-    pub percent_of_total: f32,
-}
-
-/// Extension IDs have the same capacity as node IDs: every file can have a distinct suffix.
-#[derive(Debug, Clone)]
-pub struct ExtInterner {
-    to_id: HashMap<Arc<str>, u32>,
-    strings: Vec<Arc<str>>,
-    /// Reuse one lookup key across files, even for mixed-case suffixes.
-    lookup: String,
-}
-
-impl Default for ExtInterner {
-    fn default() -> Self {
-        Self {
-            to_id: HashMap::new(),
-            strings: vec![Arc::from("")],
-            lookup: String::new(),
-        }
-    }
-}
-
-impl ExtInterner {
-    pub fn intern(&mut self, ext: &str) -> u32 {
-        if ext.is_empty() {
-            return 0;
-        }
-        ext.clone_into(&mut self.lookup);
-        self.lookup.make_ascii_lowercase();
-        if let Some(&id) = self.to_id.get(self.lookup.as_str()) {
-            return id;
-        }
-        let id = u32::try_from(self.strings.len()).expect("more extensions than disk nodes");
-        let suffix = Arc::from(self.lookup.as_str());
-        self.strings.push(Arc::clone(&suffix));
-        self.to_id.insert(suffix, id);
-        id
-    }
-
-    #[inline]
-    pub fn resolve(&self, id: u32) -> &str {
-        self.strings
-            .get(id as usize)
-            .map(AsRef::as_ref)
-            .unwrap_or("")
-    }
-}
+mod extensions;
+pub use extensions::{ExtInterner, ExtensionStat, extension_label};
 
 /// Modification time in Unix seconds; 0 when it cannot be read or is before 1970.
 pub fn modified_secs(meta: &std::fs::Metadata) -> i64 {
@@ -303,16 +251,36 @@ impl DiskTree {
         modified_ts: i64,
         flags: NodeFlags,
     ) -> NodeId {
-        let name_arc: Arc<str> = name.into();
+        self.add_scanned_node(
+            parent_id,
+            (name.into(), None),
+            logical_size,
+            allocated_size,
+            modified_ts,
+            flags,
+        )
+    }
+
+    /// Keep the original name for paths and suffixes when the display name is lossy.
+    pub(crate) fn add_scanned_node(
+        &mut self,
+        parent_id: NodeId,
+        (name, raw): (Arc<str>, Option<OsString>),
+        logical_size: u64,
+        allocated_size: u64,
+        modified_ts: i64,
+        flags: NodeFlags,
+    ) -> NodeId {
+        let id = self.nodes.len() as NodeId;
         let ext_id = if flags.contains(NodeFlags::DIR) {
             0
         } else {
-            extract_extension(&name_arc)
-                .map(|e| self.extensions.intern(e))
-                .unwrap_or(0)
+            let original = raw.as_deref().unwrap_or_else(|| OsStr::new(&*name));
+            self.extensions.intern_name(original)
         };
-
-        let id = self.nodes.len() as NodeId;
+        if let Some(raw) = raw {
+            self.raw_names.insert(id, raw);
+        }
         let prev_first = self.nodes[parent_id as usize].first_child;
         self.nodes[parent_id as usize].first_child = Some(id);
 
@@ -320,7 +288,7 @@ impl DiskTree {
             parent: Some(parent_id),
             first_child: None,
             next_sibling: prev_first,
-            name: name_arc,
+            name,
             ext_id,
             logical_size,
             allocated_size,
@@ -696,18 +664,6 @@ impl Iterator for ChildIter<'_> {
         }
         None
     }
-}
-
-fn extract_extension(name: &str) -> Option<&str> {
-    let dot = name.rfind('.')?;
-    if dot == 0 || dot + 1 >= name.len() {
-        return None;
-    }
-    let ext = &name[dot + 1..];
-    if ext.len() > 24 || ext.contains([' ', '\\', '/']) {
-        return None;
-    }
-    Some(ext)
 }
 
 mod views;
