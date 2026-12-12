@@ -57,6 +57,18 @@ fn a_selection_the_filter_hides_is_dropped_not_replaced() {
     assert_eq!(names, ["apricot"]);
 }
 
+#[test]
+fn filtering_keeps_a_separately_focused_file_even_when_its_row_changes() {
+    let mut pane = pane_listing(&["a.txt", "b.keep", "c.keep", "d.keep"], false);
+    pane.view_mode = ViewMode::Columns;
+    pane.selection.select_only(0);
+    pane.selection.move_focus(2, 4);
+    pane.set_quick_filter("keep".into());
+    assert!(pane.selected_entries().is_empty());
+    pane.selection.toggle_at_cursor();
+    assert_eq!(pane.primary_selected_entry().unwrap().name, "c.keep");
+}
+
 /// In Columns view a filter that hides the selection must not auto-select a match:
 /// Enter after typing `ap` would otherwise open the first match, not the file picked.
 #[test]
