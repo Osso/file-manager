@@ -200,7 +200,7 @@ fn tab_title(title: SharedString, color_hex: u32) -> impl IntoElement {
         .text_xs()
         .font_medium()
         .text_color(solid(color_hex))
-        .child(title)
+        .child(crate::ui::single_line_name(title))
 }
 
 /// The × of a tab; a click closes that tab only.
