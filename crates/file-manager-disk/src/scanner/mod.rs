@@ -175,6 +175,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn a_long_file_path_does_not_mark_its_readable_parent_denied() {
+        use std::os::fd::AsRawFd;
+        let root = std::env::temp_dir().join(format!("fm-long-scan-{}", std::process::id()));
+        let mut parent = root.clone();
+        while parent.as_os_str().len() < 3860 {
+            parent.push("d".repeat(100));
+        }
+        std::fs::create_dir_all(&parent).unwrap();
+        let name = "f".repeat(250);
+        let dir = std::fs::File::open(&parent).unwrap();
+        std::fs::write(format!("/proc/self/fd/{}/{name}", dir.as_raw_fd()), b"data").unwrap();
+        let tree = scan_folder(&root, false);
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!((tree.total_files, tree.total_denied), (1, 0));
+        let file = tree.find_path(&parent.join(name)).unwrap();
+        assert_eq!(tree.get(file).unwrap().logical_size, 4);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, 4);
+    }
+
     fn scan_folder(path: &Path, one_filesystem: bool) -> DiskTree {
         let cancel = Arc::new(AtomicBool::new(false));
         walk::scan_directory_parallel(
