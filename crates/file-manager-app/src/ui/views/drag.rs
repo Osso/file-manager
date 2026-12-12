@@ -161,16 +161,7 @@ pub(crate) fn folder_drop_target<E: InteractiveElement>(
     .on_drop(
         cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
             cx.stop_propagation();
-            // Extraction can create a new folder. A drop must not recreate a vanished target.
-            if let Err(err) = file_manager_ops::queue::check_transfer_destination(&archive_dest) {
-                return this.show_error_toast(err, cx);
-            }
-            this.extract_archive_entries_into(
-                drag.archive_path.clone(),
-                drag.inner_paths.to_vec(),
-                archive_dest.clone(),
-                cx,
-            );
+            this.extract_dropped_entries(drag, &archive_dest, cx);
         }),
     )
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {

@@ -291,6 +291,24 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Unlike Extract Here, a drop must not create a missing destination.
+    pub(crate) fn extract_dropped_entries(
+        &mut self,
+        drag: &DraggedArchiveEntries,
+        dest: &Path,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(err) = file_manager_ops::queue::check_transfer_destination(dest) {
+            return self.show_error_toast(err, cx);
+        }
+        self.extract_archive_entries_into(
+            drag.archive_path.clone(),
+            drag.inner_paths.to_vec(),
+            dest.to_owned(),
+            cx,
+        );
+    }
+
     pub fn extract_archive_entries_into(
         &mut self,
         archive_path: PathBuf,
@@ -298,10 +316,7 @@ impl Workspace {
         dest_dir: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let dest_label = dest_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| dest_dir.display().to_string());
+        let dest_label = dest_dir_name(&dest_dir);
         let (job_id, cancel) = self.begin_extraction_job(&archive_path, &dest_dir, cx);
 
         let tx = self.bg_tx.clone();
