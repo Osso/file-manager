@@ -79,6 +79,8 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     let locked = work.join("locked");
     std::fs::create_dir(&locked).unwrap();
     let c = locked.join("c.txt");
+    let files = root.join("data/Trash/files");
+    let before = names_in(&files);
     std::fs::write(&c, "c").unwrap();
     let (undo, result) = trash_with_undo(&[a.clone(), c.clone()]);
     result.unwrap();
@@ -95,7 +97,8 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
         assert!(err.contains("Moved 1 of 2"), "{err}");
         assert_eq!(undo_after.unwrap(), "Undid Move \"a.txt\" to Trash");
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
-        assert!(c.exists());
+        assert_eq!(std::fs::read_to_string(&c).unwrap(), "c");
+        assert_eq!(names_in(&files), before, "failed redo left a placeholder");
     }
 }
 

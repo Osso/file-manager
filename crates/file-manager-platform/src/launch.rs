@@ -435,6 +435,32 @@ pub fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
     move_to_trash_recorded(paths).1
 }
 
+/// trash 5.4 leaves a placeholder when rename fails. Reject a read-only parent
+/// before it reserves a name. This cannot detect a permission change mid-move;
+/// remove the check when the dependency cleans up its own failed reservations.
+fn check_trash_parent(item: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let parent = item
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let path = std::ffi::CString::new(parent.as_os_str().as_bytes())?;
+    // SAFETY: `path` remains a valid NUL-terminated string throughout the call.
+    let result = unsafe {
+        libc::faccessat(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            libc::W_OK | libc::X_OK,
+            libc::AT_EACCESS,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 /// Moves `paths` to the Trash one at a time, going on past failures. Returns the paths that
 /// moved, as the Trash records them (the folder with links resolved), and an error naming
 /// every item that did not.
@@ -442,6 +468,10 @@ pub fn move_to_trash_recorded(paths: &[PathBuf]) -> (Vec<PathBuf>, Result<(), St
     let mut moved = Vec::new();
     let mut failures = Vec::new();
     for path in paths {
+        if let Err(err) = check_trash_parent(path) {
+            failures.push(format!("\"{}\" (parent folder: {err})", path.display()));
+            continue;
+        }
         // The Trash records the canonical folder; a restore must name the item the same way.
         let recorded = path
             .parent()

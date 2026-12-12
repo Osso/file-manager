@@ -282,6 +282,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A failed redo of an overwriting Move or Copy has already trashed the replaced files it restored on undo; the entry is dropped (ctxmenu hunt #2). Done 2026-12-11: redo checks first; it also refreshes the replaced files' Trash ids
 - [x] Check for missing Trash records and data before undoing an overwrite or redoing a copy (ctxmenu hunt #6). See [overwrite behavior](README.md).
 - [x] Restore identified files moved to the Trash by a failed overwrite redo or copy undo, including when a later destination cannot be trashed (ctxmenu hunt #6).
+- [x] Check access to the source folder before trashing an item. A denied rename in a read-only folder left an unlisted empty file in the Trash (permissions hunt #6).
 - [ ] A multi-item restore can still fail after some items are back in place (ctxmenu hunt #6; the drop-on-failure rule is approved)
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast
 - [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
