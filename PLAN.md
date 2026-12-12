@@ -33,7 +33,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 ## Disk analyzer hunt (2026-12-10) — deferred
 
 - [x] #11(a) Disk Analyzer keeps distinct extensions separate beyond 65,534 types. The Extensions table and the Top Files filter use the same groups.
-- [ ] Avoid allocating another string for each repeated extension in a scan. Verify mixed-case totals and Top Files filters.
+- [x] Reuse the extension lookup buffer in a scan. After initial insertion, 500,000 repeated lookups needed no allocations. Mixed-case totals and Top Files filters matched the previous build.
 - [ ] #11(b) distinct non-UTF-8 extensions merge after lossy conversion
 - [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
 
