@@ -58,7 +58,7 @@ mod tests {
         let mut marks = expected.clone();
         marks.insert(moved.clone());
         fs::rename(&moved, dir.join("moved")).unwrap();
-        fs::set_permissions(&locked, fs::Permissions::from_mode(0)).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
         let denied = hidden.symlink_metadata();
         clear_moved_marks(&mut marks, &[source]);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
