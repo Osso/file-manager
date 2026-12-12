@@ -19,7 +19,7 @@ pub fn list_location(location: &Location) -> Result<Vec<FileEntry>, String> {
         Location::Archive {
             archive_path,
             inner_path,
-        } => archive::list_archive_dir(archive_path, inner_path),
+        } => archive::list_archive_dir(archive_path, inner_path.as_path()),
         Location::Search { query, scope } => {
             let cancel = AtomicBool::new(false);
             search::execute_search(query, scope, 1_000, &cancel).map(|res| res.entries)

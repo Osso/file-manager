@@ -38,7 +38,7 @@ pub type ResolveClash<'r> = dyn FnMut(&ExtractClash<'_>) -> Result<Option<PathBu
 /// is [`EXTRACT_CANCELLED`]; entries already finished stay.
 pub fn extract_archive_entries(
     archive_path: &Path,
-    inner_paths: &[PathBuf],
+    inner_paths: &[ArchivePath],
     dest_dir: &Path,
     resolve: &mut ResolveClash<'_>,
     cancel: &Arc<AtomicBool>,
@@ -47,14 +47,9 @@ pub fn extract_archive_entries(
     std::fs::create_dir_all(dest_dir)
         .map_err(|e| format!("Failed creating destination folder: {e}"))?;
 
-    let filters: Vec<PathBuf> = inner_paths
-        .iter()
-        .map(normalize_archive_inner)
-        .filter(|s| !s.as_os_str().is_empty())
-        .collect();
     let mut extraction = Extraction {
         dest_dir,
-        filters: &filters,
+        filters: inner_paths,
         cancel,
         resolve,
         summary: ExtractSummary::default(),
@@ -109,14 +104,13 @@ fn extract_zip_entries(
         let raw = zip
             .by_index_raw(i)
             .map_err(|e| format_zip_error(archive_path, e))?;
-        let norm = zip_entry_name(&raw, archive_path)?;
+        let member = zip_raw_entry(&raw, archive_path)?;
         drop(raw);
-        let Some(rel_out) = match_extract_relative(&norm, extraction.filters) else {
+        let Some(rel_out) = match_extract_relative(&member, extraction.filters) else {
             continue;
         };
         let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
-        let raw = zip_raw_entry(&entry, archive_path)?;
-        extraction.write(&raw, entry.name_raw().to_vec(), rel_out, &mut entry)?;
+        extraction.write(&member, rel_out, &mut entry)?;
     }
     Ok(())
 }
@@ -137,9 +131,9 @@ fn extract_sevenz_entries(
                 return Ok(true);
             }
             let raw = sevenz_raw_entry(entry);
-            if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
+            if let Some(rel_out) = match_extract_relative(&raw, extraction.filters) {
                 extraction
-                    .write(&raw, entry.name().as_bytes().to_vec(), rel_out, r)
+                    .write(&raw, rel_out, r)
                     .map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
             }
             Ok(true)
@@ -151,15 +145,6 @@ fn extract_sevenz_entries(
                 format_sevenz_error(archive_path, e)
             }
         })
-}
-
-/// TAR hard links can spell `docs/a` as `./docs/a`. Only `/` separates TAR path
-/// components for identity, even though both slash styles map to output folders.
-fn tar_member_key(path: &[u8]) -> Vec<u8> {
-    path.split(|&b| b == b'/')
-        .filter(|part| !part.is_empty() && *part != b".")
-        .collect::<Vec<_>>()
-        .join(&b'/')
 }
 
 fn extract_tar_stream<R: Read>(
@@ -174,9 +159,8 @@ fn extract_tar_stream<R: Read>(
         check_cancelled(extraction.cancel)?;
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
         let raw = tar_raw_entry(&entry)?;
-        if let Some(rel_out) = match_extract_relative(&raw.inner_path, extraction.filters) {
-            let stored_name = tar_member_key(&entry.path_bytes());
-            extraction.write(&raw, stored_name, rel_out, &mut entry)?;
+        if let Some(rel_out) = match_extract_relative(&raw, extraction.filters) {
+            extraction.write(&raw, rel_out, &mut entry)?;
         }
     }
     Ok(())
@@ -187,7 +171,7 @@ struct Extraction<'a, 'r> {
     dest_dir: &'a Path,
     cancel: &'a Arc<AtomicBool>,
     /// The selected archive paths (empty: everything).
-    filters: &'a [PathBuf],
+    filters: &'a [ArchivePath],
     resolve: &'a mut ResolveClash<'r>,
     summary: ExtractSummary,
     /// Stored member name → actual output, including Keep Both. A repeated TAR member
@@ -224,7 +208,6 @@ impl Extraction<'_, '_> {
     fn write(
         &mut self,
         entry: &ArchiveRawEntry,
-        stored_name: Vec<u8>,
         rel_out: &Path,
         reader: &mut dyn Read,
     ) -> Result<(), String> {
@@ -249,14 +232,12 @@ impl Extraction<'_, '_> {
         else {
             return Ok(());
         };
-        let Some(chosen) =
-            self.choose_target(&target, entry, &stored_name, existing_is_dir.is_some())?
-        else {
+        let Some(chosen) = self.choose_target(&target, entry, existing_is_dir.is_some())? else {
             return Ok(());
         };
         self.place_content(content, reader, &chosen, rel_out)?;
         self.summary.written += 1;
-        self.written_here.insert(stored_name, chosen);
+        self.written_here.insert(entry.stored_name.clone(), chosen);
         Ok(())
     }
 
@@ -318,10 +299,9 @@ impl Extraction<'_, '_> {
         &mut self,
         planned: &Path,
         entry: &ArchiveRawEntry,
-        stored_name: &[u8],
         exists: bool,
     ) -> Result<Option<PathBuf>, String> {
-        if let Some(earlier) = self.written_here.get(stored_name) {
+        if let Some(earlier) = self.written_here.get(&entry.stored_name) {
             return Ok(Some(earlier.clone()));
         }
         if !exists {
@@ -518,18 +498,25 @@ fn partial_sibling(target: &Path) -> PathBuf {
     ))
 }
 
-/// Determines whether `norm_entry` matches `filters` (empty = extract everything) and returns
-/// the clean relative output path under `dest_dir`.
-fn match_extract_relative<'a>(entry: &'a Path, filters: &[PathBuf]) -> Option<&'a Path> {
-    if entry.as_os_str().is_empty() {
+/// File selections identify a stored member. A selected folder includes all its
+/// children, including files that share the same normalized output name.
+fn match_extract_relative<'a>(
+    entry: &'a ArchiveRawEntry,
+    filters: &[ArchivePath],
+) -> Option<&'a Path> {
+    let path = entry.inner_path.as_path();
+    if path.as_os_str().is_empty() {
         return None;
     }
     if filters.is_empty() {
-        return Some(entry);
+        return Some(path);
     }
-    // Keep the selected folder itself and any children below it, not its ancestors.
-    let selected = filters.iter().find(|path| entry.starts_with(path))?;
-    entry.strip_prefix(selected.parent()?).ok()
+    let selected = filters.iter().find(|filter| match filter.file_key() {
+        Some(key) => key == entry.stored_name && path == filter.as_path(),
+        None => path.starts_with(filter.as_path()),
+    })?;
+    let parent = selected.as_path().parent().unwrap_or(Path::new(""));
+    path.strip_prefix(parent).ok()
 }
 
 /// Joins `rel` onto `dest_dir`, rejecting any `..` or root traversal (Zip-Slip guard).

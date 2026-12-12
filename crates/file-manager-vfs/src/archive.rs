@@ -18,7 +18,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use file_manager_core::{
-    EntryFlags, FileEntry, Location, classify_extension, location::normalize_archive_inner,
+    ArchivePath, EntryFlags, FileEntry, Location, classify_extension,
+    location::normalize_archive_inner,
 };
 use flate2::read::MultiGzDecoder;
 use zip::write::SimpleFileOptions;
@@ -42,6 +43,7 @@ pub enum ArchiveFormat {
 #[derive(Debug, Clone)]
 struct ArchiveRawEntry {
     inner_path: PathBuf,
+    stored_name: Vec<u8>,
     kind: EntryKind,
     size: u64,
     modified_secs: i64,
@@ -279,7 +281,10 @@ fn archive_file_entry(archive_path: &Path, name: &OsStr, raw: &ArchiveRawEntry) 
     FileEntry {
         name,
         extension: ext,
-        location: Location::archive(archive_path, &raw.inner_path),
+        location: Location::Archive {
+            archive_path: archive_path.to_owned(),
+            inner_path: ArchivePath::file(&raw.inner_path, &raw.stored_name),
+        },
         size: Some(raw.size),
         modified_secs: raw.modified_secs,
         created_secs: raw.modified_secs,
@@ -292,36 +297,35 @@ fn archive_file_entry(archive_path: &Path, name: &OsStr, raw: &ArchiveRawEntry) 
 /// Reads up to `max_bytes` from a single file inside an archive for instant Columns/QuickLook previews.
 pub fn read_archive_entry_bytes(
     archive_path: &Path,
-    inner_path: impl AsRef<Path>,
+    target: &ArchivePath,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let format = archive_file_format(archive_path)?;
-    let target = normalize_archive_inner(inner_path);
-    if target.as_os_str().is_empty() {
+    if target.file_key().is_none() {
         return Err("Archive path refers to a directory.".to_string());
     }
 
     match format {
-        ArchiveFormat::Zip => read_zip_entry_bytes(archive_path, &target, max_bytes),
+        ArchiveFormat::Zip => read_zip_entry_bytes(archive_path, target, max_bytes),
         ArchiveFormat::Tar => {
             let file =
                 File::open(archive_path).map_err(|e| format!("Failed opening TAR archive: {e}"))?;
-            read_tar_entry_bytes(file, &target, max_bytes)
+            read_tar_entry_bytes(file, target, max_bytes)
         }
         ArchiveFormat::TarGz => {
             let file = File::open(archive_path)
                 .map_err(|e| format!("Failed opening TAR.GZ archive: {e}"))?;
             let gz = MultiGzDecoder::new(file);
-            read_tar_entry_bytes(gz, &target, max_bytes)
+            read_tar_entry_bytes(gz, target, max_bytes)
         }
-        ArchiveFormat::SevenZ => read_sevenz_entry_bytes(archive_path, &target, max_bytes),
+        ArchiveFormat::SevenZ => read_sevenz_entry_bytes(archive_path, target, max_bytes),
     }
 }
 
 /// Reads up to `max_bytes` of the ZIP file entry named `target`.
 fn read_zip_entry_bytes(
     archive_path: &Path,
-    target: &Path,
+    target: &ArchivePath,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let file = File::open(archive_path).map_err(|e| format!("Failed opening archive: {e}"))?;
@@ -333,7 +337,7 @@ fn read_zip_entry_bytes(
         let raw = zip
             .by_index_raw(i)
             .map_err(|e| format_zip_error(archive_path, e))?;
-        if zip_entry_name(&raw, archive_path)? == target {
+        if Some(raw.name_raw()) == target.file_key() {
             if raw.is_dir() {
                 return Err("Selected archive entry is a directory.".to_string());
             }
@@ -341,8 +345,12 @@ fn read_zip_entry_bytes(
             break;
         }
     }
-    let i =
-        found.ok_or_else(|| format!("Entry \"{}\" not found in ZIP archive.", target.display()))?;
+    let i = found.ok_or_else(|| {
+        format!(
+            "Entry \"{}\" not found in ZIP archive.",
+            target.as_path().display()
+        )
+    })?;
     let mut entry = open_zip_entry(&mut zip, i, archive_path, pw.as_deref())?;
     read_bounded(&mut entry, max_bytes)
 }
@@ -350,7 +358,7 @@ fn read_zip_entry_bytes(
 /// Reads up to `max_bytes` of the 7z file entry named `target`.
 fn read_sevenz_entry_bytes(
     archive_path: &Path,
-    target: &Path,
+    target: &ArchivePath,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let mut reader = open_sevenz(archive_path)?;
@@ -359,7 +367,7 @@ fn read_sevenz_entry_bytes(
         .for_each_entries(|entry, r| {
             if !entry.is_directory()
                 && !entry.is_anti_item()
-                && normalize_archive_inner(entry.name()) == target
+                && Some(entry.name().as_bytes()) == target.file_key()
             {
                 let (bytes, trunc) =
                     read_bounded(r, max_bytes).map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
@@ -369,7 +377,12 @@ fn read_sevenz_entry_bytes(
             Ok(true)
         })
         .map_err(|e| format_sevenz_error(archive_path, e))?;
-    found.ok_or_else(|| format!("Entry \"{}\" not found in 7z archive.", target.display()))
+    found.ok_or_else(|| {
+        format!(
+            "Entry \"{}\" not found in 7z archive.",
+            target.as_path().display()
+        )
+    })
 }
 
 pub fn invalidate_archive_cache(archive_path: &Path) {
@@ -472,6 +485,7 @@ fn zip_raw_entry<R: Read>(
 ) -> Result<ArchiveRawEntry, String> {
     Ok(ArchiveRawEntry {
         inner_path: zip_entry_name(entry, archive_path)?,
+        stored_name: entry.name_raw().to_vec(),
         kind: if entry.is_dir() {
             EntryKind::Dir
         } else if entry.is_symlink() {
@@ -533,6 +547,15 @@ fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> 
     Ok(out)
 }
 
+/// TAR hard links can spell `docs/a` as `./docs/a`. Only `/` separates TAR path
+/// components for identity, even though both slash styles map to output folders.
+fn tar_member_key(path: &[u8]) -> Vec<u8> {
+    path.split(|&b| b == b'/')
+        .filter(|part| !part.is_empty() && *part != b".")
+        .collect::<Vec<_>>()
+        .join(&b'/')
+}
+
 fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, String> {
     let raw_path = entry
         .path()
@@ -559,6 +582,7 @@ fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, 
     };
     Ok(ArchiveRawEntry {
         inner_path: normalize_archive_inner(raw_path),
+        stored_name: tar_member_key(&entry.path_bytes()),
         kind,
         size: header.size().unwrap_or(0),
         modified_secs: header.mtime().unwrap_or(0) as i64,
@@ -603,6 +627,7 @@ fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
     };
     ArchiveRawEntry {
         inner_path: normalize_archive_inner(entry.name()),
+        stored_name: entry.name().as_bytes().to_vec(),
         kind,
         size: entry.size(),
         modified_secs,
@@ -612,7 +637,7 @@ fn sevenz_raw_entry(entry: &sevenz_rust2::ArchiveEntry) -> ArchiveRawEntry {
 
 fn read_tar_entry_bytes<R: Read>(
     reader: R,
-    target: &Path,
+    target: &ArchivePath,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
     let mut tar = tar::Archive::new(reader);
@@ -621,10 +646,7 @@ fn read_tar_entry_bytes<R: Read>(
         .map_err(|e| format!("Failed reading TAR archive: {e}"))?;
     for item in entries {
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
-        let raw_path = entry
-            .path()
-            .map_err(|e| format!("Invalid TAR entry path: {e}"))?;
-        if normalize_archive_inner(raw_path) == target {
+        if Some(tar_member_key(&entry.path_bytes()).as_slice()) == target.file_key() {
             if entry.header().entry_type().is_dir() {
                 return Err("Selected archive entry is a directory.".to_string());
             }
@@ -633,7 +655,7 @@ fn read_tar_entry_bytes<R: Read>(
     }
     Err(format!(
         "Entry \"{}\" not found in TAR archive.",
-        target.display()
+        target.as_path().display()
     ))
 }
 
