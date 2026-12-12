@@ -73,6 +73,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Command palette: Group By: None / Type / Date Modified
 - [x] Archive drag into a folder: show the copy conflict prompt on a name clash (Overwrite / Skip / Keep both / Cancel, Apply to all)
 - [x] Extract selected archive members onto local folder tabs and sidebar folders using the [folder drop rules](docs/specs/drag-drop.md).
+- [x] Stop extraction and report an error if Overwrite or Overwrite All would replace the source archive.
 
 - [x] PDF zoom in QuickLook: + / − / 0 (Fit)
 - [x] One terminal resolver (Settings, $TERMINAL, xdg-terminal-exec; error when none) for Open Terminal, terminal scripts, Open With

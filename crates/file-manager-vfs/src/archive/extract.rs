@@ -34,7 +34,8 @@ pub type ResolveClash<'r> = dyn FnMut(&ExtractClash<'_>) -> Result<Option<PathBu
 
 /// Extracts either all entries (when `inner_paths` is empty) or only matching files/subfolders
 /// from `archive_path` into `dest_dir`, Zip-Slip safe. `resolve` decides about each file whose
-/// target already exists. When `cancel` is set, the extraction stops between entries and
+/// target already exists. Choosing to overwrite the source archive stops extraction with
+/// an error. When `cancel` is set, the extraction stops between entries and
 /// inside a file's copy (within one chunk), the file being written is removed, and the error
 /// is [`EXTRACT_CANCELLED`]; entries already finished stay.
 pub fn extract_archive_entries(
@@ -46,6 +47,7 @@ pub fn extract_archive_entries(
 ) -> Result<ExtractSummary, String> {
     let format = archive_file_format(archive_path)?;
     let mut extraction = Extraction {
+        archive_path,
         dest_dir,
         selection: ArchiveSelection::new(inner_paths),
         cancel,
@@ -204,6 +206,7 @@ fn extract_tar_stream<R: Read>(
 
 /// Writes archive entries below `dest_dir`, counting the files and links written.
 struct Extraction<'a, 'r> {
+    archive_path: &'a Path,
     dest_dir: &'a Path,
     cancel: &'a Arc<AtomicBool>,
     selection: ArchiveSelection<'a>,
@@ -356,7 +359,11 @@ impl Extraction<'_, '_> {
             size: entry.size,
             modified_secs: entry.modified_secs,
         };
-        (self.resolve)(&clash)
+        let chosen = (self.resolve)(&clash)?;
+        if let Some(path) = &chosen {
+            refuse_source_overwrite(self.archive_path, path)?;
+        }
+        Ok(chosen)
     }
 
     /// Writes `content` beside `target` and renames it over `target` once complete; a failed
@@ -450,6 +457,59 @@ impl Extraction<'_, '_> {
             None => Ok(()),
         }
     }
+}
+
+/// Rename replaces a link itself, not its referent. Protect both the entry used to
+/// open the archive and its backing file, including through aliased parent folders.
+fn refuse_source_overwrite(archive: &Path, target: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let dest = match target.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(format!("Cannot inspect {}: {err}", target.display())),
+    };
+    let source = if dest.is_symlink() {
+        archive.symlink_metadata()
+    } else {
+        archive.metadata()
+    }
+    .map_err(|err| format!("Cannot inspect source archive {}: {err}", archive.display()))?;
+    if (source.dev(), source.ino()) != (dest.dev(), dest.ino()) {
+        return Ok(());
+    }
+    // Replacing a separate hard link leaves the archive name and bytes intact.
+    if source.nlink() > 1 && !same_archive_entry(archive, target, dest.is_symlink())? {
+        return Ok(());
+    }
+    Err(format!(
+        "Cannot overwrite the source archive \"{}\". Choose Keep Both or Skip.",
+        archive.display()
+    ))
+}
+
+fn same_archive_entry(archive: &Path, target: &Path, link: bool) -> Result<bool, String> {
+    use std::os::unix::fs::MetadataExt;
+    let resolved;
+    let source = if link {
+        archive
+    } else {
+        resolved = archive
+            .canonicalize()
+            .map_err(|err| format!("Cannot resolve source archive {}: {err}", archive.display()))?;
+        &resolved
+    };
+    let parent_id = |path: &Path| {
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        dir.metadata()
+            .map(|m| (m.dev(), m.ino()))
+            .map_err(|err| format!("Cannot inspect {}: {err}", dir.display()))
+    };
+    Ok(parent_id(source)? == parent_id(target)?
+        && (source.file_name() == target.file_name()
+            || file_manager_core::is_case_alias(source, target)))
 }
 
 /// What an extracted file, link or hard link is made from.

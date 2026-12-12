@@ -228,6 +228,24 @@ fn overwriting_own_source_archive_via_aliases_errors_and_preserves_it() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn overwrite_replaces_a_separate_hard_link_but_not_the_source_archive() {
+    let root = self_named_root("tar_self_links");
+    let src = write_self_named_tar(&root);
+    let original = std::fs::read(&src).unwrap();
+    let out = root.join("out");
+    std::fs::create_dir(&out).unwrap();
+    let other = out.join("payload.tar");
+    std::fs::hard_link(&src, &other).unwrap();
+    let mut overwrite = |clash: &ExtractClash<'_>| Ok(Some(clash.target.to_path_buf()));
+    let err = extract_archive_entries(&src, &[], &root, &mut overwrite, &no_cancel()).unwrap_err();
+    assert!(err.contains("source archive"), "{err}");
+    extract_archive_entries(&src, &[], &out, &mut overwrite, &no_cancel()).unwrap();
+    assert_eq!(std::fs::read(&other).unwrap(), b"REPLACEMENT");
+    assert_eq!(std::fs::read(&src).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Skip and Keep Both (a different sibling) for a member named like its own
 /// source archive still work and leave the archive bytes intact.
 #[test]

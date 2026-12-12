@@ -51,6 +51,8 @@ Files dropped from other apps always copy. The implementation is in
   the selected members into that folder, with or without Ctrl. Keep the archive intact
   and use the normal extraction conflict prompt. Missing folders, Trash and tabs that
   do not show a local folder are not extraction targets.
+- [ ] If Overwrite or Overwrite All would replace the source archive, stop extraction
+  with an error. Keep earlier extracted files. Skip, Keep Both and Cancel remain available.
 
 ### Late destination conflicts
 
