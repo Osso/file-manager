@@ -410,37 +410,62 @@ impl PaneModel {
     fn restore_selection(&mut self, saved: SavedSelection) {
         let total = self.filtered_indices.len();
         let had_selection = !saved.selected.is_empty();
-        self.selection.clear();
-        let mut after_selected = None;
         if had_selection || saved.cursor.is_some() {
-            let position: HashMap<&Location, usize> = self
-                .filtered_indices
-                .iter()
-                .enumerate()
-                .map(|(vis_idx, &entry_idx)| (&self.entries[entry_idx].location, vis_idx))
-                .collect();
-            let find = |location: &Option<Location>| {
-                location.as_ref().and_then(|l| position.get(l).copied())
-            };
-            self.selection.selected = saved
-                .selected
-                .iter()
-                .filter_map(|l| position.get(l).copied())
-                .collect();
-            let old = saved.cursor_index.unwrap_or(usize::MAX);
-            self.selection.cursor =
-                find(&saved.cursor).or_else(|| nearest_selected(&self.selection.selected, old));
-            self.selection.anchor = find(&saved.anchor).or(self.selection.cursor);
-            after_selected = find(&saved.after_selected);
+            self.selection = self.remap_selection(&saved);
+        } else {
+            self.selection.clear();
         }
         let Some(index) = saved.cursor_index.filter(|_| total > 0) else {
             return;
         };
         let index = index.min(total - 1);
         if had_selection && self.selection.is_empty() && !saved.drop_vanished {
-            self.selection.select_only(after_selected.unwrap_or(index));
+            let next = saved
+                .after_selected
+                .as_ref()
+                .and_then(|loc| self.last_visible_position(loc));
+            self.selection.select_only(next.unwrap_or(index));
         } else if self.selection.cursor.is_none() {
             self.selection.cursor = Some(index);
+        }
+    }
+
+    /// Duplicated locations resolve to the last row, as in the multi-selection index.
+    fn last_visible_position(&self, location: &Location) -> Option<usize> {
+        self.filtered_indices
+            .iter()
+            .rposition(|&idx| self.entries[idx].location == *location)
+    }
+
+    fn remap_selection(&self, saved: &SavedSelection) -> SelectionSet {
+        let positions = (saved.selected.len() > 1).then(|| {
+            self.filtered_indices
+                .iter()
+                .enumerate()
+                .map(|(row, &idx)| (&self.entries[idx].location, row))
+                .collect::<HashMap<_, _>>()
+        });
+        let find = |loc: &Location| match &positions {
+            Some(index) => index.get(loc).copied(),
+            None => self.last_visible_position(loc),
+        };
+        let cursor = saved.cursor.as_ref().and_then(find);
+        // A single click usually puts the selection, cursor and anchor on the same file.
+        let locate = |loc: &Location| {
+            if Some(loc) == saved.cursor.as_ref() {
+                cursor
+            } else {
+                find(loc)
+            }
+        };
+        let selected = saved.selected.iter().filter_map(locate).collect();
+        let old = saved.cursor_index.unwrap_or(usize::MAX);
+        let cursor = cursor.or_else(|| nearest_selected(&selected, old));
+        let anchor = saved.anchor.as_ref().and_then(locate).or(cursor);
+        SelectionSet {
+            selected,
+            cursor,
+            anchor,
         }
     }
 

@@ -205,3 +205,15 @@ fn repeated_rows_for_one_selected_location_refresh_to_the_last_occurrence() {
     assert_eq!(pane.selection.cursor, Some(2));
     assert_eq!(pane.selected_bytes, 1);
 }
+
+#[test]
+fn one_selected_item_remaps_divergent_anchor_and_cursor() {
+    let mut pane = pane_listing(&["a.txt", "a.txt", "b.txt", "b.txt", "c.txt"], false);
+    pane.selection.select_only(2);
+    pane.selection.anchor = Some(0);
+    pane.set_presorted_entries(pane.entries.clone());
+    assert_eq!(pane.selection.selected, BTreeSet::from([3]));
+    assert_eq!(pane.selection.cursor, Some(3));
+    assert_eq!(pane.selection.anchor, Some(1));
+    assert_eq!(pane.selected_bytes, 1);
+}
