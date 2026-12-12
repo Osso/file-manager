@@ -370,3 +370,151 @@ fn a_fifo_named_like_an_archive_is_refused_not_waited_on() {
     }
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// TAR names that differ only in non-UTF-8 bytes display alike but stay three entries:
+/// row paths and preview reads are byte-exact, and extracting one writes only that one.
+#[test]
+fn not_utf8_tar_names_display_alike_but_list_read_and_extract_exactly() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("file_manager_tar_bytes_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let names: [&[u8]; 3] = [
+        b"note-\x80.txt",
+        b"note-\x81.txt",
+        "note-\u{fffd}.txt".as_bytes(),
+    ];
+    let bodies: [&[u8]; 3] = [b"ALPHA", b"BETA", b"GAMMA"];
+    let mut builder = tar::Builder::new(Vec::new());
+    for (name, body) in names.iter().zip(bodies) {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, OsStr::from_bytes(name), body)
+            .unwrap();
+    }
+    let archive = root.join("notes.tar");
+    std::fs::write(&archive, builder.into_inner().unwrap()).unwrap();
+
+    let listed: Vec<&OsStr> = [
+        b"note-\x80.txt".as_slice(),
+        b"note-\x81.txt".as_slice(),
+        "note-\u{fffd}.txt".as_bytes(),
+    ]
+    .iter()
+    .map(|name| OsStr::from_bytes(name))
+    .collect();
+    let rows = list_archive_dir(&archive, "").unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|row| row.name == "note-\u{fffd}.txt"));
+    let paths: Vec<&OsString> = rows
+        .iter()
+        .map(|row| {
+            let Location::Archive { inner_path, .. } = &row.location else {
+                panic!("archive row without an archive location");
+            };
+            inner_path.as_os_str()
+        })
+        .collect();
+    assert_eq!(paths, listed);
+    for (row, body) in rows.iter().zip(bodies) {
+        let Location::Archive { inner_path, .. } = &row.location else {
+            panic!("archive row without an archive location");
+        };
+        let (bytes, truncated) = read_archive_entry_bytes(&archive, inner_path, 64).unwrap();
+        assert!(!truncated);
+        assert_eq!(bytes, body);
+    }
+
+    let second = rows[1].location.clone();
+    let Location::Archive { inner_path, .. } = &second else {
+        panic!("archive row without an archive location");
+    };
+    let out = root.join("out");
+    let summary = extract_archive_entries(
+        &archive,
+        std::slice::from_ref(inner_path),
+        &out,
+        &mut no_clash,
+        &no_cancel(),
+    )
+    .unwrap();
+    assert_eq!(summary.written, 1);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read(out.join(OsStr::from_bytes(b"note-\x81.txt"))).unwrap(),
+        b"BETA"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// Synthesized folders `dir-\x80` and `dir-\x81` display alike but list and extract
+/// separately: each folder row lists only its own file, and extracting one writes only it.
+#[test]
+fn synthesized_not_utf8_tar_folders_list_and_extract_separately() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let root = std::env::temp_dir().join(format!("file_manager_tar_dirs_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    for (name, body) in [
+        (&b"dir-\x80/inside.txt"[..], &b"eighty"[..]),
+        (&b"dir-\x81/inside.txt"[..], &b"eighty-one"[..]),
+    ] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, OsStr::from_bytes(name), body)
+            .unwrap();
+    }
+    let archive = root.join("dirs.tar");
+    std::fs::write(&archive, builder.into_inner().unwrap()).unwrap();
+
+    let top = list_archive_dir(&archive, "").unwrap();
+    assert_eq!(top.len(), 2);
+    assert!(
+        top.iter()
+            .all(|row| row.name == "dir-\u{fffd}" && row.is_dir())
+    );
+    let folder_inner = |row: &FileEntry| {
+        let Location::Archive { inner_path, .. } = &row.location else {
+            panic!("archive row without an archive location");
+        };
+        inner_path.clone()
+    };
+    let inners: Vec<Vec<u8>> = top
+        .iter()
+        .map(|row| folder_inner(row).as_os_str().as_bytes().to_vec())
+        .collect();
+    assert_eq!(inners, [b"dir-\x80".to_vec(), b"dir-\x81".to_vec()]);
+
+    for (row, body) in top.iter().zip([&b"eighty"[..], &b"eighty-one"[..]]) {
+        let inside = list_archive_dir(&archive, folder_inner(row)).unwrap();
+        assert_eq!(inside.len(), 1);
+        assert_eq!(inside[0].name, "inside.txt");
+        let (bytes, _) =
+            read_archive_entry_bytes(&archive, folder_inner(row).join("inside.txt"), 64).unwrap();
+        assert_eq!(bytes, body);
+    }
+
+    let out = root.join("out");
+    let summary = extract_archive_entries(
+        &archive,
+        std::slice::from_ref(&folder_inner(&top[1])),
+        &out,
+        &mut no_clash,
+        &no_cancel(),
+    )
+    .unwrap();
+    assert_eq!(summary.written, 1);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read(out.join(OsStr::from_bytes(b"dir-\x81")).join("inside.txt")).unwrap(),
+        b"eighty-one"
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}

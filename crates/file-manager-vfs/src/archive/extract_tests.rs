@@ -329,7 +329,7 @@ fn two_selected_entries_with_one_name_ask_before_the_second_is_written() {
         asked.push(clash.target.to_path_buf());
         Ok(Some(clash.target.with_file_name("x (2).txt")))
     };
-    let selection = ["a/x.txt".to_string(), "b/x.txt".to_string()];
+    let selection = [PathBuf::from("a/x.txt"), PathBuf::from("b/x.txt")];
     extract_archive_entries(&zip_path, &selection, &out, &mut keep_both, &no_cancel()).unwrap();
     let texts = (
         std::fs::read_to_string(out.join("x.txt")).unwrap(),
@@ -433,7 +433,7 @@ fn tar_and_zip_links_are_extracted_as_links() {
     let sub = root.join("sub");
     extract_archive_entries(
         &tar_path,
-        &["pkg".to_string()],
+        &[PathBuf::from("pkg")],
         &sub,
         &mut no_clash,
         &no_cancel(),
@@ -679,7 +679,7 @@ fn extracts_all_or_filtered_entries_from_tar_gz() {
     let some = root.join("some");
     let extracted = extract_archive_entries(
         &archive,
-        &["docs".to_string()],
+        &[PathBuf::from("docs")],
         &some,
         &mut no_clash,
         &no_cancel(),

@@ -215,7 +215,7 @@ fn compresses_browses_reads_and_extracts_zip_archive() {
     let extract_dir = root.join("extracted");
     let extracted = extract_archive_entries(
         &zip_path,
-        &["src_data/nested".to_string()],
+        &[PathBuf::from("src_data/nested")],
         &extract_dir,
         &mut no_clash,
         &no_cancel(),
