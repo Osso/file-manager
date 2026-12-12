@@ -188,7 +188,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] GTK bookmarks are read at startup and at a config reload only, not when `~/.config/gtk-3.0/bookmarks` changes (multiwindow hunt #7)
 - [ ] A TAR with two names that differ only in non-UTF-8 bytes previews the first for both rows (archive hunt #4); extraction is right
 - [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
-- [x] A Columns preview recovered after `chmod` on the selected folder. The parent pane watcher triggered a reload, then the preview showed new files without a selection change (watch hunt #6).
+- [x] [Columns](docs/specs/columns-view.md) reloads an unreadable folder preview when access returns, even through a link whose target is outside the current pane (watch hunt #6).
 - [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
 - [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder

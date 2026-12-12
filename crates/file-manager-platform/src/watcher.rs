@@ -233,6 +233,9 @@ impl Drop for DirectoryWatcher {
 }
 
 #[cfg(test)]
+mod permission_tests;
+
+#[cfg(test)]
 mod tests {
     use std::sync::mpsc;
     use std::time::Duration;

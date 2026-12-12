@@ -6,6 +6,7 @@ Columns view is the default local view. It shows a directory and its context in 
 
 - [ ] Show the parent directory at 20% width, the current directory at 30%, and the preview in the remaining space. The current directory is the interactive column.
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.
+- [x] If a folder preview starts without read permission and the target's parent can be watched, reload it when access returns. This includes links to folders outside the current directory. Keep the same selection and show later changes inside the folder.
 - [ ] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.
 - [ ] Use Left to go to the parent directory and restore the selection to the directory just left. Backspace never goes up (user decision 2026-12-11).
 - [ ] Typing in the list appends to the filter without moving focus or selecting a match. Backspace removes the last filter character. Only matching names remain visible. Arrows and Enter retain their list actions. Enter has no filter action. There is no type-ahead jump (user decision 2026-12-11). The filter matches Unicode letters without case sensitivity and without accents (`e` finds `Éclair`), as the name sort does (test: `the_filter_ignores_case_and_accents`). `/` opens the filter without typing into it; the picker focuses it with Ctrl+F.
