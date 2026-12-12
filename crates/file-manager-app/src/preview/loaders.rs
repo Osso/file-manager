@@ -198,7 +198,7 @@ fn load_shell_thumbnail(
 /// without extracting anything to disk.
 pub fn load_archive_entry_preview_blocking(
     archive_path: PathBuf,
-    inner_path: file_manager_core::ArchivePath,
+    inner_path: ArchivePath,
     kind: FileKind,
     palette: Palette,
 ) -> PreviewPayload {
@@ -266,7 +266,7 @@ fn load_archive_folder_summary(archive_path: &Path, inner_path: &Path) -> Previe
 /// over `ARCHIVE_DOCUMENT_MAX_BYTES` is the preview's reason.
 fn read_archive_document(
     archive_path: &Path,
-    inner_path: &file_manager_core::ArchivePath,
+    inner_path: &ArchivePath,
 ) -> Result<Vec<u8>, PreviewPayload> {
     match file_manager_vfs::archive::read_archive_entry_bytes(
         archive_path,
@@ -313,7 +313,7 @@ fn decode_archive_image(bytes: &[u8], ext: &str) -> PreviewPayload {
 
 fn load_archive_text(
     archive_path: &Path,
-    inner_path: &file_manager_core::ArchivePath,
+    inner_path: &ArchivePath,
     ext: &str,
     palette: Palette,
 ) -> Option<PreviewPayload> {
@@ -552,7 +552,6 @@ fn language_label(ext: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use file_manager_core::ArchivePath;
 
     #[test]
     fn a_folder_with_inaccessible_children_is_not_reported_as_empty() {

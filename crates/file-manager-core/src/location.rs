@@ -2,10 +2,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// A path inside an archive: the normalized displayed path plus, for a file, the exact
-/// stored-name bytes that identify it. Two entries may share one displayed path (a ZIP can
-/// hold `sub\\note.txt` twice) yet be different files; the byte key keeps them apart.
-/// Only folder locations (no byte key) are saved to a session; see `session`.
+/// Archive folders use normalized paths. File rows also keep a member key because
+/// `sub/note.txt` and `sub\note.txt` can have different contents. Sessions save folders.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ArchivePath {
@@ -23,7 +21,7 @@ impl ArchivePath {
         }
     }
 
-    /// An archive file: the normalized path with the exact stored-name bytes as its key.
+    /// A file row with the key supplied by its archive reader.
     pub fn file(path: impl AsRef<Path>, key: &[u8]) -> Self {
         Self {
             path: normalize_archive_inner(path),
@@ -36,7 +34,7 @@ impl ArchivePath {
         &self.path
     }
 
-    /// The exact stored-name bytes of a file, or `None` for a folder.
+    /// The archive reader's file key, or `None` for a folder.
     pub fn file_key(&self) -> Option<&[u8]> {
         self.file_key.as_deref()
     }
@@ -535,9 +533,6 @@ mod tests {
         assert_eq!(parse("sub", None), None);
     }
 
-    /// Two ZIP rows can share one displayed path (`sub\\note.txt` stored twice): selecting
-    /// the second must still select the second after a reload lists them in the other
-    /// order, so preview and extraction act on that file only.
     #[test]
     fn an_archive_selection_survives_a_reordered_reload_when_displayed_paths_match() {
         use crate::entry::{EntryFlags, FileEntry, FileKind, ViewMode};
@@ -558,24 +553,17 @@ mod tests {
             type_label: "File".into(),
         };
         let (first, second) = (entry(b"sub\\note.txt"), entry(b"sub/note.txt"));
-        let (first_loc, second_loc) = (first.location.clone(), second.location.clone());
-        let shown = |loc: &Location| match loc {
-            Location::Archive { inner_path, .. } => inner_path.as_path().to_path_buf(),
-            other => panic!("unexpected location: {other:?}"),
-        };
-        assert_eq!(shown(&first_loc), shown(&second_loc));
-        assert_ne!(first_loc, second_loc);
+        assert_eq!(
+            first.location.display_path(),
+            second.location.display_path()
+        );
 
         let parent = Location::archive("/tmp/pack.zip", "sub");
         let mut pane = PaneModel::new(parent, ViewMode::Details, false);
-        pane.set_presorted_entries(vec![first, second]);
+        pane.set_presorted_entries(vec![first.clone(), second.clone()]);
         pane.selection.select_only(1);
-        pane.set_presorted_entries(vec![entry(b"sub/note.txt"), entry(b"sub\\note.txt")]);
-        let selected = pane.selected_entries();
-        assert_eq!(selected.len(), 1);
-        assert_eq!(selected[0].name, "note.txt");
-        assert_eq!(selected[0].location, second_loc);
-        assert_ne!(selected[0].location, first_loc);
-        assert_eq!(pane.primary_selected_entry().unwrap().location, second_loc);
+        pane.set_presorted_entries(vec![second.clone(), first]);
+        assert_eq!(pane.selected_entries(), [&second]);
+        assert_eq!(pane.selection.cursor, Some(0));
     }
 }
