@@ -261,6 +261,28 @@ fn name_sort_is_natural_and_puts_accented_names_with_their_base_letter() {
 }
 
 #[test]
+fn extension_totals_and_top_files_ignore_only_ascii_case() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let first = tree.add_node(tree.root, "one.TxT", 50, 4096, 0, NodeFlags::empty());
+    let other = tree.add_node(tree.root, "two.ÉTÉ", 20, 4096, 0, NodeFlags::empty());
+    let second = tree.add_node(tree.root, "three.txt", 10, 4096, 0, NodeFlags::empty());
+    tree.add_node(tree.root, "four.été", 5, 4096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+
+    let stats = tree.extension_stats(true);
+    let groups: Vec<_> = stats
+        .iter()
+        .map(|s| (s.ext.as_str(), s.logical_size, s.file_count))
+        .collect();
+    assert_eq!(groups, [(".txt", 60, 2), (".ÉtÉ", 20, 1), (".été", 5, 1)]);
+    assert_eq!(
+        tree.top_files(10, true, "", Some(".TXT"), false),
+        [first, second]
+    );
+    assert_eq!(tree.top_files(10, true, "", Some("ÉtÉ"), false), [other]);
+}
+
+#[test]
 fn many_distinct_extensions_stay_separate_past_the_u16_limit() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
     for i in 0..65_538u32 {

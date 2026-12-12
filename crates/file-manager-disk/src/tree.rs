@@ -119,15 +119,18 @@ pub struct ExtensionStat {
 /// Extension IDs have the same capacity as node IDs: every file can have a distinct suffix.
 #[derive(Debug, Clone)]
 pub struct ExtInterner {
-    to_id: HashMap<String, u32>,
-    strings: Vec<String>,
+    to_id: HashMap<Arc<str>, u32>,
+    strings: Vec<Arc<str>>,
+    /// Reuse one lookup key across files, even for mixed-case suffixes.
+    lookup: String,
 }
 
 impl Default for ExtInterner {
     fn default() -> Self {
         Self {
             to_id: HashMap::new(),
-            strings: vec![String::new()],
+            strings: vec![Arc::from("")],
+            lookup: String::new(),
         }
     }
 }
@@ -137,13 +140,15 @@ impl ExtInterner {
         if ext.is_empty() {
             return 0;
         }
-        let lower = ext.to_ascii_lowercase();
-        if let Some(&id) = self.to_id.get(&lower) {
+        ext.clone_into(&mut self.lookup);
+        self.lookup.make_ascii_lowercase();
+        if let Some(&id) = self.to_id.get(self.lookup.as_str()) {
             return id;
         }
         let id = u32::try_from(self.strings.len()).expect("more extensions than disk nodes");
-        self.strings.push(lower.clone());
-        self.to_id.insert(lower, id);
+        let suffix = Arc::from(self.lookup.as_str());
+        self.strings.push(Arc::clone(&suffix));
+        self.to_id.insert(suffix, id);
         id
     }
 
@@ -151,7 +156,7 @@ impl ExtInterner {
     pub fn resolve(&self, id: u32) -> &str {
         self.strings
             .get(id as usize)
-            .map(String::as_str)
+            .map(AsRef::as_ref)
             .unwrap_or("")
     }
 }
