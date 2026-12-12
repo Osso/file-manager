@@ -257,7 +257,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Rebuild only the Disk Analyzer lists affected by expansion, sorting, or filtering. All three tabs matched the previous build in 42 pane comparisons.
 - [x] Reuse a buffer for ASCII names in Disk Analyzer filters. On 500,000 files, a no-match query took 3,031 allocations across Tree and Top Files instead of 1,001,527. Unicode lowercasing and accent handling are unchanged.
 - [x] Skip ASCII names when the lowercased query contains non-ASCII text or exceeds the name length. Ordered results matched for 12 queries and 30 UI comparisons. In alternating matcher-only trials on 300,000 files, `报告` fell from 8.0 to 2.0 ms; short ASCII queries ranged from unchanged to 1.5% slower.
-- [ ] Avoid rebuilding unchanged Disk Analyzer lists after whitespace edits, empty Escape, selecting the same suffix, or Clear Filters. Check keyboard focus, selected rows, internal spaces, suffix-only and access filters.
+- [x] Avoid rebuilding unchanged Disk Analyzer lists after outer whitespace edits, empty Escape, selecting the same suffix, or Clear Filters. All 41 pane comparisons matched. The clear button kept the suffix; the palette cleared combined filters.
 - [x] Navigate the Disk Analyzer tree and Top Files without copying all node IDs on each key.
 - [ ] Disk analyzer: All Drives skips btrfs subvolumes and internal mounts (analyzer hunt #3)
 - [ ] Disk analyzer: the tree does not follow changes made outside the analyzer until Rescan (analyzer hunt #7)
