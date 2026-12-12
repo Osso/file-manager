@@ -1,29 +1,38 @@
 use super::*;
 
-/// Runs in a child process whose `XDG_DATA_HOME` is a scratch folder, so the test Trash is
-/// not the user's.
+/// Only the child process uses the private Trash. A misspelled test name runs zero tests
+/// with exit status 0, so check the test count as well.
+fn private_trash(test: &str) -> Option<PathBuf> {
+    if let Some(root) = std::env::var_os("FM_TRASH_UNDO_ROOT") {
+        let root = PathBuf::from(root);
+        assert_eq!(
+            std::env::var_os("XDG_DATA_HOME").unwrap(),
+            root.join("data")
+        );
+        return Some(root);
+    }
+    let root = scratch_dir(test);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("undo::tests::{test}"), "--nocapture"])
+        .env("FM_TRASH_UNDO_ROOT", &root)
+        .env("XDG_DATA_HOME", root.join("data"))
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let log = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && log.contains("test result: ok. 1 passed"),
+        "{log}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    None
+}
+
 #[test]
 fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
-    let Some(root) = std::env::var_os("FM_TRASH_UNDO_ROOT").map(PathBuf::from) else {
-        let root = scratch_dir("trash-undo");
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "undo::tests::undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again",
-                "--nocapture",
-            ])
-            .env("FM_TRASH_UNDO_ROOT", &root)
-            .env("XDG_DATA_HOME", root.join("data"))
-            .output()
-            .unwrap();
-        let _ = std::fs::remove_dir_all(&root);
-        let log = String::from_utf8_lossy(&out.stdout);
-        // A wrong test name runs nothing and still exits 0.
-        assert!(
-            out.status.success() && log.contains("test result: ok. 1 passed"),
-            "{log}{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+    let Some(root) =
+        private_trash("undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again")
+    else {
         return;
     };
     let work = root.join("work");
@@ -32,7 +41,6 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     // An older a.txt in the Trash, from a delete before this one: undo leaves it there.
     std::fs::write(&a, "old").unwrap();
     move_to_trash(std::slice::from_ref(&a)).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1100));
 
     std::fs::write(&a, "new").unwrap();
     std::fs::write(&b, "b").unwrap();
@@ -89,10 +97,12 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
     // Root can move out of a read-only folder; the case does not exist then.
     let blocked = std::fs::write(locked.join("probe"), "").is_err();
-    let redo = history.redo();
+    let (changed, redo) = history.redo_with_action();
+    let changed = changed.map(UndoAction::label);
     let undo_after = history.undo();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
     if blocked {
+        assert_eq!(changed.as_deref(), Some("Move \"a.txt\" to Trash"));
         let err = redo.unwrap_err();
         assert!(err.contains("Moved 1 of 2"), "{err}");
         assert_eq!(undo_after.unwrap(), "Undid Move \"a.txt\" to Trash");
@@ -102,208 +112,107 @@ fn undo_restores_what_delete_moved_to_trash_and_redo_trashes_it_again() {
     }
 }
 
-/// Runs `test_name` again in a child process whose `XDG_DATA_HOME` is a scratch folder, so
-/// the test Trash is not the user's. `root_var` carries the scratch root into the child.
-fn spawn_in_isolated_trash(test_name: &str, root_var: &str, root: &Path) {
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test_name, "--nocapture"])
-        .env(root_var, root)
-        .env("XDG_DATA_HOME", root.join("data"))
-        .output()
-        .unwrap();
-    let _ = std::fs::remove_dir_all(root);
-    let log = String::from_utf8_lossy(&out.stdout);
-    // A wrong test name runs nothing and still exits 0.
-    assert!(
-        out.status.success() && log.contains("test result: ok. 1 passed"),
-        "{log}{}",
-        String::from_utf8_lossy(&out.stderr)
+fn delete_pair(root: &Path) -> (UndoHistory, PathBuf, PathBuf) {
+    let (a, b) = (root.join("a.txt"), root.join("b.txt"));
+    std::fs::write(&a, b"original").unwrap();
+    std::fs::write(&b, b"survivor").unwrap();
+    let (undo, result) = trash_with_undo(&[a.clone(), b.clone()]);
+    result.unwrap();
+    let mut history = UndoHistory::default();
+    history.push(undo.unwrap());
+    (history, a, b)
+}
+
+/// A later date makes the old newest-by-path rule fail regardless of directory order.
+fn add_later_version(root: &Path, path: &Path) -> PathBuf {
+    let trash = root.join("data/Trash");
+    let data = trash.join("files/later.txt");
+    std::fs::write(&data, b"later").unwrap();
+    let info = format!(
+        "[Trash Info]\nPath={}\nDeletionDate=2099-01-01T01:02:03\n",
+        path.display()
     );
+    std::fs::write(trash.join("info/later.txt.trashinfo"), info).unwrap();
+    data
 }
 
-/// The Trash id recorded in `action` for the item trashed from `path`.
-fn trash_id_for(path: &Path, action: &UndoAction) -> std::ffi::OsString {
-    match action {
-        UndoAction::Trash { items } => items
-            .iter()
-            .find(|item| item.path.file_name() == path.file_name())
-            .unwrap()
-            .trash_id
-            .clone(),
-        other => panic!("expected a Trash undo action, got {other:?}"),
-    }
-}
-
-fn trash_entry_by_id(id: &std::ffi::OsString) -> Option<file_manager_platform::TrashEntry> {
-    file_manager_platform::list_trash_items()
-        .unwrap()
+fn only_entry_for(path: &Path) -> std::ffi::OsString {
+    let items = file_manager_platform::list_trash_items().unwrap();
+    let mut matches = items
         .into_iter()
-        .find(|entry| &entry.id == id)
-}
-
-fn bytes_of_trash_entry(id: &std::ffi::OsString) -> Vec<u8> {
-    let info = Path::new(id);
-    let data = info
-        .parent()
-        .and_then(Path::parent)
-        .unwrap()
-        .join("files")
-        .join(info.file_stem().unwrap());
-    std::fs::read(data).unwrap()
+        .filter(|entry| entry.original_path == path);
+    let id = matches.next().unwrap().id;
+    assert!(matches.next().is_none());
+    id
 }
 
 #[test]
-fn undo_restores_the_deleted_version_not_a_later_same_path_trash_entry() {
-    let Some(root) = std::env::var_os("FM_TRASH_UNDO_LATER_ROOT").map(PathBuf::from) else {
-        let root = scratch_dir("trash-undo-later");
-        spawn_in_isolated_trash(
-            "undo::tests::undo_restores_the_deleted_version_not_a_later_same_path_trash_entry",
-            "FM_TRASH_UNDO_LATER_ROOT",
-            &root,
-        );
+fn undo_ignores_a_later_version_of_the_same_path() {
+    let Some(root) = private_trash("undo_ignores_a_later_version_of_the_same_path") else {
         return;
     };
-    let work = root.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let (a, b) = (work.join("a.txt"), work.join("b.txt"));
-    std::fs::write(&a, "deleted-version").unwrap();
-    std::fs::write(&b, "b-version").unwrap();
-    let (undo, result) = trash_with_undo(&[a.clone(), b.clone()]);
-    result.unwrap();
-    let undo = undo.unwrap();
-    let deleted_id = trash_id_for(&a, &undo);
-    assert_eq!(
-        bytes_of_trash_entry(&deleted_id),
-        b"deleted-version".to_vec()
-    );
-
-    // A later Delete of the same path. Its entry can share the deletion second (no sleep
-    // needed), but it is not the entry this undo recorded.
-    std::fs::write(&a, "later-version").unwrap();
-    let (later, result) = trash_with_undo(std::slice::from_ref(&a));
-    result.unwrap();
-    let later_id = trash_id_for(&a, &later.unwrap());
-    assert_ne!(later_id, deleted_id);
-    assert_eq!(bytes_of_trash_entry(&later_id), b"later-version".to_vec());
-
-    let mut history = UndoHistory::default();
-    history.push(undo);
-    assert_eq!(history.undo().unwrap(), "Undid Move 2 items to Trash");
-    assert_eq!(std::fs::read_to_string(&a).unwrap(), "deleted-version");
-    assert_eq!(std::fs::read_to_string(&b).unwrap(), "b-version");
-    assert!(
-        trash_entry_by_id(&later_id).is_some(),
-        "the later a.txt stays in the Trash"
-    );
-    assert_eq!(bytes_of_trash_entry(&later_id), b"later-version".to_vec());
-    assert!(trash_entry_by_id(&deleted_id).is_none());
-
-    // Redo trashes the restored files; the later entry is still untouched.
+    let (mut history, a, b) = delete_pair(&root);
+    let other = add_later_version(&root, &a);
+    history.undo().unwrap();
+    assert_eq!(std::fs::read(&a).unwrap(), b"original");
+    assert_eq!(std::fs::read(&b).unwrap(), b"survivor");
+    assert_eq!(std::fs::read(&other).unwrap(), b"later");
     history.redo().unwrap();
     assert!(!a.exists() && !b.exists());
-    assert_eq!(bytes_of_trash_entry(&later_id), b"later-version".to_vec());
+    history.undo().unwrap();
+    assert_eq!(std::fs::read(&a).unwrap(), b"original");
+    assert_eq!(std::fs::read(other).unwrap(), b"later");
 }
 
 #[test]
 fn undo_reports_a_purged_delete_and_restores_the_other_items() {
-    let Some(root) = std::env::var_os("FM_TRASH_UNDO_PURGED_ROOT").map(PathBuf::from) else {
-        let root = scratch_dir("trash-undo-purged");
-        spawn_in_isolated_trash(
-            "undo::tests::undo_reports_a_purged_delete_and_restores_the_other_items",
-            "FM_TRASH_UNDO_PURGED_ROOT",
-            &root,
-        );
+    let Some(root) = private_trash("undo_reports_a_purged_delete_and_restores_the_other_items")
+    else {
         return;
     };
-    let work = root.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let (a, b) = (work.join("a.txt"), work.join("b.txt"));
-    std::fs::write(&a, "purged-version").unwrap();
-    std::fs::write(&b, "survivor-version").unwrap();
-    let (undo, result) = trash_with_undo(&[a.clone(), b.clone()]);
-    result.unwrap();
-    let undo = undo.unwrap();
-    let deleted_id = trash_id_for(&a, &undo);
-
-    // An unrelated later a.txt in the Trash, then the recorded a.txt entry is purged.
-    std::fs::write(&a, "later-version").unwrap();
-    let (later, result) = trash_with_undo(std::slice::from_ref(&a));
-    result.unwrap();
-    let later_id = trash_id_for(&a, &later.unwrap());
-    assert_ne!(later_id, deleted_id);
-    file_manager_platform::purge_trash_items(std::slice::from_ref(&deleted_id)).unwrap();
-    assert!(trash_entry_by_id(&deleted_id).is_none());
-
-    let mut history = UndoHistory::default();
-    history.push(undo);
+    let (mut history, a, b) = delete_pair(&root);
+    let original = only_entry_for(&a);
+    let other = add_later_version(&root, &a);
+    file_manager_platform::purge_trash_items(&[original]).unwrap();
     let err = history.undo().unwrap_err();
-    assert!(err.contains("Restored 1 of 2 items."), "{err}");
-    assert!(err.contains("No longer in the Trash:"), "{err}");
-    assert!(err.contains("a.txt"), "{err}");
     assert!(
-        err.contains("Removed from the undo list: Move 2 items to Trash."),
+        err.contains("Restored 1 of 2 items. No longer in the Trash:"),
         "{err}"
     );
-    // The missing entry is reported without touching the later a.txt; b still came back.
+    assert!(err.contains("a.txt"), "{err}");
+    assert!(
+        err.ends_with("Removed from the undo list: Move 2 items to Trash."),
+        "{err}"
+    );
     assert!(!a.exists());
-    assert_eq!(std::fs::read_to_string(&b).unwrap(), "survivor-version");
-    assert_eq!(bytes_of_trash_entry(&later_id), b"later-version".to_vec());
+    assert_eq!(std::fs::read(b).unwrap(), b"survivor");
+    assert_eq!(std::fs::read(other).unwrap(), b"later");
     assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
 }
 
 #[test]
-fn undo_does_not_restore_a_delete_reusing_a_purged_trashinfo_id() {
-    let Some(root) = std::env::var_os("FM_TRASH_UNDO_REUSED_ROOT").map(PathBuf::from) else {
-        let root = scratch_dir("trash-undo-reused");
-        spawn_in_isolated_trash(
-            "undo::tests::undo_does_not_restore_a_delete_reusing_a_purged_trashinfo_id",
-            "FM_TRASH_UNDO_REUSED_ROOT",
-            &root,
-        );
+fn undo_skips_an_entry_that_reused_the_purged_id() {
+    let Some(root) = private_trash("undo_skips_an_entry_that_reused_the_purged_id") else {
         return;
     };
-    let work = root.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let a = work.join("a.txt");
-    std::fs::write(&a, "purged-version").unwrap();
-    let (undo, result) = trash_with_undo(std::slice::from_ref(&a));
-    result.unwrap();
-    let undo = undo.unwrap();
-    let deleted_id = trash_id_for(&a, &undo);
-    file_manager_platform::purge_trash_items(std::slice::from_ref(&deleted_id)).unwrap();
-    assert!(
-        file_manager_platform::list_trash_items()
-            .unwrap()
-            .is_empty()
-    );
-
-    // The next Delete of the same path reuses the freed .trashinfo name, with new bytes.
-    std::fs::write(&a, "replacement-version").unwrap();
-    let (replacement, result) = trash_with_undo(std::slice::from_ref(&a));
-    result.unwrap();
-    let replacement_id = trash_id_for(&a, &replacement.unwrap());
-    assert_eq!(replacement_id, deleted_id);
-    assert_eq!(
-        bytes_of_trash_entry(&replacement_id),
-        b"replacement-version".to_vec()
-    );
-
-    let mut history = UndoHistory::default();
-    history.push(undo);
+    let (mut history, a, b) = delete_pair(&root);
+    let original = only_entry_for(&a);
+    file_manager_platform::purge_trash_items(std::slice::from_ref(&original)).unwrap();
+    std::fs::write(&a, b"replacement").unwrap();
+    move_to_trash(std::slice::from_ref(&a)).unwrap();
+    assert_eq!(only_entry_for(&a), original);
     let err = history.undo().unwrap_err();
-    assert!(err.contains("No longer in the Trash:"), "{err}");
-    assert!(err.contains("a.txt"), "{err}");
     assert!(
-        err.contains("Removed from the undo list: Move \"a.txt\" to Trash."),
+        err.contains("No longer in the Trash:") && err.contains("a.txt"),
         "{err}"
     );
-    // The replacement stays in the Trash; it is not restored in place of the purged file.
     assert!(!a.exists());
-    assert!(trash_entry_by_id(&replacement_id).is_some());
-    assert_eq!(
-        bytes_of_trash_entry(&replacement_id),
-        b"replacement-version".to_vec()
-    );
+    assert_eq!(std::fs::read(b).unwrap(), b"survivor");
+    assert_eq!(only_entry_for(&a), original);
+    let data = root
+        .join("data/Trash/files")
+        .join(Path::new(&original).file_stem().unwrap());
+    assert_eq!(std::fs::read(data).unwrap(), b"replacement");
 }
 
 fn scratch_dir(name: &str) -> PathBuf {
