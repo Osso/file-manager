@@ -266,7 +266,7 @@ fn folder_scope_chip(
         .on_click(cx.listener(move |this, _, _, cx| {
             this.set_global_search_scope(SearchScope::Folder(dir.clone()), cx);
         }))
-        .child(label)
+        .child(super::single_line_name(label))
 }
 
 fn scope_chip(id: &'static str, active: bool, p: Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -555,7 +555,7 @@ fn render_name_and_folder(entry: &FileEntry, p: Palette) -> impl IntoElement {
                 .truncate()
                 .text_size(px(12.))
                 .text_color(solid(p.text_muted))
-                .child(parent_dir),
+                .child(super::single_line_name(parent_dir)),
         )
 }
 
