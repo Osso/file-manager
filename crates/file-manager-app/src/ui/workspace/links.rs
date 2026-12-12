@@ -42,7 +42,7 @@ impl Workspace {
             tab.model.pane.pending_select_names = created
                 .iter()
                 .filter_map(|link| link.file_name())
-                .map(|name| name.to_string_lossy().into_owned())
+                .map(ToOwned::to_owned)
                 .collect();
         }
         self.undo_history.push(UndoAction::CreateLinks { created });

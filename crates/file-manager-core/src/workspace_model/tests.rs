@@ -475,6 +475,28 @@ fn go_up_selects_the_exact_case_child_in_every_view() {
     }
 }
 
+#[test]
+fn up_and_back_select_only_the_folder_left_when_labels_are_identical() {
+    use std::os::unix::ffi::OsStrExt;
+    let parent = Location::local("/data");
+    let mut entries = folders(&parent, &["dir-�", "dir-�"]);
+    for (entry, raw) in entries
+        .iter_mut()
+        .zip([b"/data/dir-\x80", b"/data/dir-\x81"])
+    {
+        entry.location = Location::local(std::ffi::OsStr::from_bytes(raw));
+    }
+    let child = entries[1].location.clone();
+    let mut pane = PaneModel::new(parent.clone(), ViewMode::Columns, false);
+    for navigate in [PaneModel::go_up, PaneModel::go_back] {
+        assert!(pane.navigate_to(child.clone()));
+        assert_eq!(navigate(&mut pane), Some(parent.clone()));
+        pane.set_presorted_entries(entries.clone());
+        assert_eq!(pane.selected_entries(), [&entries[1]]);
+        assert_eq!(pane.primary_selected_entry(), Some(&entries[1]));
+    }
+}
+
 fn folders(parent: &Location, names: &[&str]) -> Vec<FileEntry> {
     names
         .iter()

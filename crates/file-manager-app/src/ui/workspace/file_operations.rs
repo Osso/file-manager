@@ -222,14 +222,12 @@ impl Workspace {
             _ => {}
         }
         self.undo_history.push(undo_action);
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let basename = path.file_name().unwrap_or_default();
+        let name = basename.to_string_lossy();
         // An item the view leaves out cannot be selected: say why it is not there.
         let unlisted = self.active_tab_mut().and_then(|tab| {
             let pane = &mut tab.model.pane;
-            pane.pending_select_names = vec![name.clone()];
+            pane.pending_select_names = vec![basename.to_owned()];
             pane.unlisted_reason(&name)
         });
         self.refresh_pane(cx);
