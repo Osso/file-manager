@@ -2,6 +2,7 @@ use super::*;
 use futures_channel::mpsc::unbounded;
 
 mod copy_identity;
+mod late_files;
 mod late_keep_both;
 mod moves;
 mod overwrites;

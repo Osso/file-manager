@@ -92,7 +92,8 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Search: `kb`/`mb`/`gb`/`tb` (and `k`/`m`/`g`/`t`) are powers of 1000, `kib`/`mib`/`gib`/`tib` powers of 1024 (user-approved 2026-12-10)
 - [x] Ctrl+Space toggles the item under the cursor, in the picker and the normal window; Ctrl+arrows move the cursor without changing the selection, and the cursor shows on an unselected item (user-approved 2026-12-10)
 - [x] Transfers: an item that fails (for example an unreadable folder) does not stop the job; the other items go on and the end toast names every failed item (user-approved 2026-12-10)
-- Transfers: two transfers into one folder keep running at the same time; the one that ends last wins a name clash (user decision 2026-12-10: keep as is)
+- Transfers: overlapping Copy and Move jobs in one process keep running. If they both found a name free, the last to finish wins the clash (user decision 2026-12-10).
+- [x] A file that appears at a previously free destination triggers normal conflict handling unless another overlapping job in the same process put that file there. This includes files created by a separate `--standalone` process.
 - [x] Copy and Move with Keep Both claim a free sibling without replacing another file. If the name is taken before the transfer finishes, use the next free name. Undo follows the name actually used.
 - [x] Extract: an entry that would land outside the destination (`../`) is skipped, the rest is extracted, the skipped names are in the result; browsing does not show a `..` folder (user-approved 2026-12-10)
 - [x] Modals: Tab stays inside the open modal; Escape and arrows keep working after Tab (user-approved 2026-12-10). Settings, Favorites, Open With and the confirmations take the focus when they open; the text prompt keeps it in its field

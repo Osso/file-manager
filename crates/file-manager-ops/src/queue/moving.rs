@@ -10,7 +10,7 @@ use super::*;
 pub(super) fn move_entry(
     state: &mut WorkerState,
     src: &Path,
-    target: Target,
+    mut target: Target,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
     let dest = &target.path;
@@ -23,61 +23,22 @@ pub(super) fn move_entry(
         })?;
         return remove_emptied_source(src);
     }
-    if let Some(placed) = rename_for_move(state, src, &target)? {
-        state.current_item = src
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        state.count_done(&placed);
-        written.push((src.to_path_buf(), placed));
-        return Ok(());
+    match target.publish(state, src, src)? {
+        Placement::Written(placed) => {
+            state.current_item = src
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            state.count_done(&placed.path);
+            written.push((src.to_path_buf(), placed.path));
+        }
+        Placement::Skipped => state.count_done(src),
+        Placement::CrossDevice if src_is_folder => {
+            return move_folder_across_devices(state, src, &target.path, written);
+        }
+        Placement::CrossDevice => return move_file_across_devices(state, src, target, written),
     }
-    if src_is_folder {
-        move_folder_across_devices(state, src, dest, written)
-    } else {
-        move_file_across_devices(state, src, target, written)
-    }
-}
-
-/// Return the path used for undo, or `None` if the move needs a cross-device copy.
-/// On failure put back only this rename's destination. The copy path handles its own
-/// overwrite once it has finished writing the temporary file.
-fn rename_for_move(
-    state: &mut WorkerState,
-    src: &Path,
-    target: &Target,
-) -> Result<Option<PathBuf>, WorkerStop> {
-    if target.keep_both {
-        return match target.rename_to_free_sibling(src) {
-            Ok(path) => Ok(Some(path)),
-            Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => Ok(None),
-            Err(e) => Err(WorkerStop::Failed(format!(
-                "Failed moving \"{}\": {e}",
-                src.display()
-            ))),
-        };
-    }
-    let prior = state.replaced.len();
-    let dest = trash_overwritten(state, &target.path)?;
-    let Err(error) = fs::rename(src, &dest) else {
-        return Ok(Some(dest));
-    };
-    let failure = format!("Failed moving \"{}\": {error}", src.display());
-    if let Some(item) = state.replaced.get(prior) {
-        file_manager_platform::restore_deleted_items(std::slice::from_ref(item)).map_err(
-            |restore| {
-                WorkerStop::Failed(format!(
-                    "{failure}. Could not restore \"{}\" from Trash: {restore}",
-                    dest.display()
-                ))
-            },
-        )?;
-        state.replaced.pop();
-    }
-    match error.kind() {
-        std::io::ErrorKind::CrossesDevices => Ok(None),
-        _ => Err(WorkerStop::Failed(failure)),
-    }
+    Ok(())
 }
 
 /// Moves non-folder `src` to `dest` on another filesystem: a copy, then the source is deleted.
@@ -88,8 +49,7 @@ fn move_file_across_devices(
     mut target: Target,
     written: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
-    copy_entry(state, src, &mut target, None)?;
-    if fs::symlink_metadata(src).is_ok_and(|m| m.is_file() || m.is_symlink()) {
+    if copy_entry(state, src, &mut target, None)? {
         fs::remove_file(src).map_err(|e| {
             WorkerStop::Failed(format!(
                 "Copied \"{}\" to the destination, but removing the original failed: {e}",

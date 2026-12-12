@@ -6,13 +6,14 @@ use super::*;
 /// new folder or during a cross-device move. A merged folder is not recorded, only
 /// what was written into it, so undo never removes files that were there before. A link is
 /// copied as a link, like `cp -r`. A socket, FIFO or device is left out (reading a FIFO would
-/// wait forever) and named when the job ends.
+/// wait forever) and named when the job ends. Returns false for a skipped entry:
+/// a cross-device move must leave that source in place.
 pub(super) fn copy_entry(
     state: &mut WorkerState,
     src: &Path,
     target: &mut Target,
     mut written: Option<&mut Vec<CopiedItem>>,
-) -> Result<(), WorkerStop> {
+) -> Result<bool, WorkerStop> {
     state.check_pause_or_cancel()?;
     let meta = fs::symlink_metadata(src)
         .map_err(|e| WorkerStop::Failed(format!("Failed inspecting \"{}\": {e}", src.display())))?;
@@ -25,8 +26,9 @@ pub(super) fn copy_entry(
             items.push(CopiedItem::record(dst).map_err(WorkerStop::Failed)?);
         }
         transfer_dir_contents(state, src, dst, |state, from, mut to| {
-            copy_entry(state, from, &mut to, written.as_deref_mut())
-        })
+            copy_entry(state, from, &mut to, written.as_deref_mut()).map(|_| ())
+        })?;
+        Ok(true)
     } else if meta.is_symlink() {
         copy_link(state, src, target, written)
     } else if meta.is_file() {
@@ -34,7 +36,7 @@ pub(super) fn copy_entry(
     } else {
         state.left_out.special.push(src.to_path_buf());
         state.count_done(src);
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -65,7 +67,7 @@ fn copy_link(
     src: &Path,
     target: &mut Target,
     written: Option<&mut Vec<CopiedItem>>,
-) -> Result<(), WorkerStop> {
+) -> Result<bool, WorkerStop> {
     let dst = &target.path;
     let link_text = fs::read_link(src).map_err(|e| {
         WorkerStop::Failed(format!("Failed reading link \"{}\": {e}", src.display()))
@@ -74,14 +76,8 @@ fn copy_link(
     let linked = std::os::unix::fs::symlink(&link_text, &part).map_err(|e| {
         WorkerStop::Failed(format!("Failed creating link \"{}\": {e}", dst.display()))
     });
-    let placed = linked.and_then(|()| place_copy(state, &part, target, written));
-    if placed.is_err() {
-        remove_part(&part);
-    }
-    placed?;
-    state.files_done = state.files_done.saturating_add(1);
-    state.emit_progress(TransferStatus::Running, false);
-    Ok(())
+    linked?;
+    place_copy(state, src, &part, target, written)
 }
 
 /// Copies or moves the entries of folder `src` into the existing folder `dst`, asking about
@@ -134,17 +130,7 @@ fn child_target(
     planned: PathBuf,
 ) -> Result<Option<Target>, WorkerStop> {
     let is_folder = fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
-    if fs::symlink_metadata(&planned).is_err() {
-        return Ok(Some(Target::exact(planned)));
-    }
-    if is_folder != planned.is_dir() {
-        state.leave_type_clash(src, &planned);
-        return Ok(None);
-    }
-    if is_folder {
-        return merge_target(state.kind, src, planned).map(Some);
-    }
-    resolve_file_clash(state, src, planned)
+    resolve_destination(state, src, planned, is_folder)
 }
 
 /// Copies one file; on failure or cancel the partial target is removed.
@@ -153,7 +139,7 @@ fn copy_file_chunked(
     src: &Path,
     target: &mut Target,
     written: Option<&mut Vec<CopiedItem>>,
-) -> Result<(), WorkerStop> {
+) -> Result<bool, WorkerStop> {
     let dst = &target.path;
     state.current_item = src
         .file_name()
@@ -169,44 +155,45 @@ fn copy_file_chunked(
     let mut writer = File::create(&part)
         .map_err(|e| WorkerStop::Failed(format!("Failed creating \"{}\": {e}", dst.display())))?;
     let copied = stream_file(state, src, dst, &mut reader, &mut writer)
-        .and_then(|()| keep_permissions(state, &reader, &writer, dst))
-        .and_then(|()| place_copy(state, &part, target, written));
-    if copied.is_err() {
-        drop(writer);
+        .and_then(|()| keep_permissions(state, &reader, &writer, dst));
+    drop(writer);
+    if let Err(error) = copied {
         remove_part(&part);
+        return Err(error);
     }
-    copied?;
-    state.files_done = state.files_done.saturating_add(1);
-    state.emit_progress(TransferStatus::Running, false);
-    Ok(())
+    place_copy(state, src, &part, target, written)
 }
 
 /// Record the staged item before publishing it. The destination may be replaced
 /// while another item in this job is still waiting for a conflict decision.
 fn place_copy(
     state: &mut WorkerState,
+    src: &Path,
     part: &Path,
     target: &mut Target,
     written: Option<&mut Vec<CopiedItem>>,
-) -> Result<(), WorkerStop> {
-    let copy = written
-        .as_ref()
-        .map(|_| CopiedItem::record(part))
-        .transpose()
-        .map_err(WorkerStop::Failed)?;
-    let dst = &target.path;
-    let failed = |e| WorkerStop::Failed(format!("Failed writing \"{}\": {e}", dst.display()));
-    if target.keep_both {
-        target.path = target.rename_to_free_sibling(part).map_err(failed)?;
-    } else {
-        trash_overwritten(state, dst)?;
-        fs::rename(part, dst).map_err(failed)?;
+) -> Result<bool, WorkerStop> {
+    let result = target.publish(state, src, part);
+    if !matches!(result, Ok(Placement::Written(_))) {
+        remove_part(part);
     }
-    if let (Some(items), Some(mut copy)) = (written, copy) {
-        copy.path = target.path.clone();
+    let placed = match result? {
+        Placement::Written(copy) => Some(copy),
+        Placement::Skipped => None,
+        Placement::CrossDevice => {
+            return Err(WorkerStop::Failed(format!(
+                "Cannot rename staged copy across filesystems: {}",
+                part.display()
+            )));
+        }
+    };
+    let published = placed.is_some();
+    if let (Some(items), Some(copy)) = (written, placed) {
         items.push(copy);
     }
-    Ok(())
+    state.files_done = state.files_done.saturating_add(1);
+    state.emit_progress(TransferStatus::Running, false);
+    Ok(published)
 }
 
 /// Removes the partial item at `part` after a failed copy or link; a missing one is fine.

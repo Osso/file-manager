@@ -15,9 +15,10 @@ use crate::undo::{CopiedItem, DeletedItem, UndoAction};
 mod copy;
 mod keep_both;
 mod moving;
+mod slot;
 mod target;
 
-use target::Target;
+use target::{Placement, Target};
 
 use copy::{copy_entry, transfer_dir_contents};
 use moving::move_entry;
@@ -203,13 +204,24 @@ pub fn spawn_transfer_job(
     dest_dir: PathBuf,
     event_tx: UnboundedSender<TransferEvent>,
 ) -> (TransferSnapshot, Arc<TransferControl>) {
-    let job_id = Uuid::new_v4();
     let control = Arc::new(TransferControl::new());
     let control_bg = control.clone();
-    let initial = TransferSnapshot {
-        job_id,
+    let initial = queued_transfer(kind, &sources, dest_dir);
+    let job_id = initial.job_id;
+    let queued = initial.clone();
+    std::thread::Builder::new()
+        .name(format!("file-manager-xfer-{}", &job_id.to_string()[..8]))
+        .spawn(move || run_transfer_worker(queued, sources, control_bg, event_tx))
+        .expect("failed to spawn transfer worker thread");
+
+    (initial, control)
+}
+
+fn queued_transfer(kind: TransferKind, sources: &[PathBuf], dest_dir: PathBuf) -> TransferSnapshot {
+    TransferSnapshot {
+        job_id: Uuid::new_v4(),
         kind,
-        title: transfer_title(kind, &sources),
+        title: transfer_title(kind, sources),
         target_dir: dest_dir,
         status: TransferStatus::Queued,
         files_done: 0,
@@ -219,14 +231,7 @@ pub fn spawn_transfer_job(
         speed_bytes_per_sec: 0.0,
         current_item: String::new(),
         permissions_not_kept: Vec::new(),
-    };
-    let queued = initial.clone();
-    std::thread::Builder::new()
-        .name(format!("file-manager-xfer-{}", &job_id.to_string()[..8]))
-        .spawn(move || run_transfer_worker(queued, sources, control_bg, event_tx))
-        .expect("failed to spawn transfer worker thread");
-
-    (initial, control)
+    }
 }
 
 /// "Copying \"a.txt\"" for one source, "Moving 3 items" for more.
@@ -550,12 +555,23 @@ fn transfer_source(
     done: &mut Completed,
 ) -> Result<(), WorkerStop> {
     let kind = state.kind;
-    let Some(mut target) = resolve_transfer_target(state, kind, src, dest_dir)? else {
+    let Some(target) = resolve_transfer_target(state, kind, src, dest_dir)? else {
         return Ok(());
     };
-    match kind {
+    transfer_to(state, src, target, done)
+}
+
+fn transfer_to(
+    state: &mut WorkerState,
+    src: &Path,
+    mut target: Target,
+    done: &mut Completed,
+) -> Result<(), WorkerStop> {
+    match state.kind {
         TransferKind::Move => move_entry(state, src, target, &mut done.moves),
-        TransferKind::Copy => copy_entry(state, src, &mut target, Some(&mut done.copies)),
+        TransferKind::Copy => {
+            copy_entry(state, src, &mut target, Some(&mut done.copies)).map(|_| ())
+        }
         TransferKind::Extract | TransferKind::Compress => Err(WorkerStop::Failed(
             "Archive jobs run outside the transfer worker.".to_string(),
         )),
@@ -582,17 +598,6 @@ fn undo_for_transfer(
         },
         TransferKind::Extract | TransferKind::Compress => return None,
     })
-}
-
-/// Trashes the file at `dst` that an overwrite is about to replace, recording it in the
-/// worker state for undo; a destination with nothing there is left alone. Returns the
-/// path the Trash recorded, to use as the destination from here on. When the Trash
-/// refuses, the item fails and nothing is replaced.
-fn trash_overwritten(state: &mut WorkerState, dst: &Path) -> Result<PathBuf, WorkerStop> {
-    if fs::symlink_metadata(dst).is_err() {
-        return Ok(dst.to_path_buf());
-    }
-    crate::undo::trash_replaced(dst, &mut state.replaced).map_err(WorkerStop::Failed)
 }
 
 /// Where `src` goes in `dest_dir`, or `None` when it is left out (gone, a type clash, skipped,
@@ -628,19 +633,31 @@ fn resolve_transfer_target(
         return Ok((kind == TransferKind::Copy).then(|| Target::keep_both(target_dest)));
     }
 
-    // A link at the target is taken even when it dangles; a link to a folder counts as a folder.
-    if fs::symlink_metadata(&target_dest).is_err() {
-        return Ok(Some(Target::exact(target_dest)));
-    }
-    if is_dir != target_dest.is_dir() {
-        state.leave_type_clash(src, &target_dest);
+    resolve_destination(state, src, target_dest, is_dir)
+}
+
+/// Top-level items and children of merged folders use the same conflict rules.
+fn resolve_destination(
+    state: &mut WorkerState,
+    src: &Path,
+    path: PathBuf,
+    is_dir: bool,
+) -> Result<Option<Target>, WorkerStop> {
+    let mut target = Target::new(path);
+    let Some(current) = target.occupant()? else {
+        return Ok(Some(target));
+    };
+    if is_dir != target.path.is_dir() {
+        state.leave_type_clash(src, &target.path);
         return Ok(None);
     }
     if is_dir {
-        merge_target(kind, src, target_dest).map(Some)
-    } else {
-        resolve_file_clash(state, src, target_dest)
+        check_merge(state.kind, src, &target.path)?;
+    } else if !target.resolve(state, src, current)? {
+        state.count_done(src);
+        return Ok(None);
     }
+    Ok(Some(target))
 }
 
 /// The metadata of `src`; `None` (counted as skipped and named as missing) when it is gone.
@@ -661,8 +678,8 @@ fn inspect_source(state: &mut WorkerState, src: &Path) -> Result<Option<fs::Meta
 
 /// Folder `src` onto the existing folder `target`: merged, with conflicts resolved per file
 /// inside, unless `target` is a link that leads back into `src` (a merge into itself).
-fn merge_target(kind: TransferKind, src: &Path, target: PathBuf) -> Result<Target, WorkerStop> {
-    if real_path(&target)?.starts_with(real_path(src)?) {
+fn check_merge(kind: TransferKind, src: &Path, target: &Path) -> Result<(), WorkerStop> {
+    if real_path(target)?.starts_with(real_path(src)?) {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself: \"{}\" leads back to it.",
             kind.verb(),
@@ -670,25 +687,7 @@ fn merge_target(kind: TransferKind, src: &Path, target: PathBuf) -> Result<Targe
             target.display()
         )));
     }
-    Ok(Target::exact(target))
-}
-
-/// File `src` onto the existing file or link `target`: asks how to resolve the clash.
-fn resolve_file_clash(
-    state: &mut WorkerState,
-    src: &Path,
-    target: PathBuf,
-) -> Result<Option<Target>, WorkerStop> {
-    match state.resolve_conflict(src, &target, false)? {
-        // A file or link replaces a file or link in one rename once it is complete.
-        ConflictResolution::Overwrite => Ok(Some(Target::exact(target))),
-        ConflictResolution::Skip => {
-            state.count_done(src);
-            Ok(None)
-        }
-        ConflictResolution::KeepBoth => Ok(Some(Target::keep_both(target))),
-        ConflictResolution::Cancel => Err(WorkerStop::Cancelled),
-    }
+    Ok(())
 }
 
 /// `path` with every link resolved.

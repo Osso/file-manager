@@ -30,7 +30,7 @@ impl CopiedItem {
         Ok(Self::from_metadata(path, &meta))
     }
 
-    fn from_metadata(path: &Path, meta: &std::fs::Metadata) -> Self {
+    pub(crate) fn from_metadata(path: &Path, meta: &std::fs::Metadata) -> Self {
         use std::os::unix::fs::MetadataExt;
         Self {
             path: path.to_owned(),
@@ -38,6 +38,10 @@ impl CopiedItem {
             inode: meta.ino(),
             created: meta.created().ok(),
         }
+    }
+
+    pub(crate) fn same_file(&self, other: &Self) -> bool {
+        self.device == other.device && self.inode == other.inode && self.created == other.created
     }
 
     /// Missing copies need no removal. A different item or a failed lookup
