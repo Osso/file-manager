@@ -47,7 +47,10 @@ Files dropped from other apps always copy. The implementation is in
   `a_trash_drop_trashes_every_named_source_and_nothing_else`.
 - [x] Tabs accept drops into the tab's current folder with the same rule, only when the tab
   shows a local folder that exists.
-- [ ] Archive members dragged out of a browsed archive extract into the drop folder.
+- [ ] Dragging archive members onto a local folder tab or a sidebar folder extracts
+  the selected members into that folder, with or without Ctrl. Keep the archive intact
+  and use the normal extraction conflict prompt. Missing folders, Trash and tabs that
+  do not show a local folder are not extraction targets.
 
 ### Late destination conflicts
 
@@ -88,12 +91,12 @@ These rules apply to file copies and moves, not archive extraction.
 - `crates/file-manager-app/src/ui/workspace/file_operations.rs` — `trash_paths` (the shared
   undoable trash action behind Delete/Move to Trash and a Trash-row drop).
 - `crates/file-manager-app/src/ui/views/drag.rs` — drag sources and badge,
-  `folder_drop_target` (entry rows and the pane background), `place_drop_target`
-  (sidebar places and tabs), `trash_drop_target` (the sidebar Trash row).
+  `folder_drop_target` (entry rows, pane background, sidebar places and tabs),
+  `trash_drop_target` (the sidebar Trash row).
 - `crates/file-manager-app/src/ui/workspace/selection.rs` — keeps Ctrl state in step while
   dragging.
 - `crates/file-manager-app/src/ui/sidebar.rs` — places pass their folder to
-  `place_drop_target`; Home passes the home folder the same way; Trash passes no folder.
+  `folder_drop_target`; Home passes the home folder the same way; Trash passes no folder.
 - `crates/file-manager-app/src/ui/header.rs` — tabs pass their current folder.
 
 ## Tests asserting this spec

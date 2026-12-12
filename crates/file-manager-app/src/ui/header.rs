@@ -11,7 +11,7 @@ use gpui_kit::{
 
 use crate::theme::{Palette, path_tooltip, soft_tint, solid};
 use crate::ui::pane::{chrome_icon, icon_button};
-use crate::ui::views::place_drop_target;
+use crate::ui::views::folder_drop_target;
 use crate::ui::workspace::{TabUiState, Workspace};
 
 /// Renders the integrated frameless title bar: sidebar toggle, scrollable tabs,
@@ -136,7 +136,7 @@ fn render_tab(
         .tooltip(move |window, cx| path_tooltip(tab_full_path.clone(), window, cx));
     let el = match dest {
         Some(dest) if dest.is_dir() => {
-            place_drop_target(el, dest, move |style| style.bg(soft_tint(accent, 0.22)), cx)
+            folder_drop_target(el, dest, move |style| style.bg(soft_tint(accent, 0.22)), cx)
         }
         _ => el,
     };

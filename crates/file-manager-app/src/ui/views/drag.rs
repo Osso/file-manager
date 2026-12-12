@@ -135,7 +135,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
 
 /// Makes `el` accept dropped entries, archive members and external files into `dest`, styled by
 /// `highlight` while an acceptable drag hovers it.
-pub(super) fn folder_drop_target<E: InteractiveElement>(
+pub(crate) fn folder_drop_target<E: InteractiveElement>(
     el: E,
     dest: PathBuf,
     highlight: impl Fn(StyleRefinement) -> StyleRefinement + Copy + 'static,
@@ -161,6 +161,10 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     .on_drop(
         cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
             cx.stop_propagation();
+            // Extraction can create a new folder. A drop must not recreate a vanished target.
+            if let Err(err) = file_manager_ops::queue::check_transfer_destination(&archive_dest) {
+                return this.show_error_toast(err, cx);
+            }
             this.extract_archive_entries_into(
                 drag.archive_path.clone(),
                 drag.inner_paths.to_vec(),
@@ -172,36 +176,6 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
         // Files from other apps always copy: they have no original here to move from.
-        this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), TransferKind::Copy, cx);
-    }))
-}
-
-/// Makes `el` accept internal and external file drops into the local folder `dest` (a
-/// sidebar place or a tab), styled by `highlight` (the sidebar tint, say) while an
-/// acceptable drag hovers it. The move/copy rule is the one `folder_drop_target` uses.
-pub(crate) fn place_drop_target<E: InteractiveElement>(
-    el: E,
-    dest: PathBuf,
-    highlight: impl Fn(StyleRefinement) -> StyleRefinement + Copy + 'static,
-    cx: &Context<Workspace>,
-) -> E {
-    let hover_dest = dest.clone();
-    let entries_dest = dest.clone();
-    el.drag_over::<DraggedEntries>(move |style, drag, window, _| {
-        if is_valid_internal_drop_target(&drag.paths, &hover_dest, window.modifiers().control) {
-            highlight(style)
-        } else {
-            style
-        }
-    })
-    .drag_over::<ExternalPaths>(move |style, _, _, _| highlight(style))
-    .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
-        cx.stop_propagation();
-        let kind = drop_kind(window.modifiers().control);
-        this.handle_dropped_paths(drag.paths.to_vec(), entries_dest.clone(), kind, cx);
-    }))
-    .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
-        cx.stop_propagation();
         this.handle_dropped_paths(ext.paths().to_vec(), dest.clone(), TransferKind::Copy, cx);
     }))
 }

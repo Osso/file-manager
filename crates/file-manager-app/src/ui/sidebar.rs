@@ -16,7 +16,7 @@ use crate::theme::{
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::{ICON_SIZE, chrome_icon};
-use crate::ui::views::{place_drop_target, trash_drop_target};
+use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 
@@ -129,7 +129,7 @@ fn render_sidebar_rows(
     let p = ws.palette();
     // Home takes drops like a pinned folder; a drop on Trash trashes, undoably.
     let home_row = sidebar_shortcut(ws, home, current_loc, cx).when_some(home_path, |row, path| {
-        place_drop_target(row, path, sidebar_drop_highlight(p), cx)
+        folder_drop_target(row, path, sidebar_drop_highlight(p), cx)
     });
     let trash_row = sidebar_shortcut(ws, trash, current_loc, cx)
         .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx));
@@ -582,7 +582,7 @@ fn sidebar_nav_row(
             }),
         )
         .when_some(destination, |row, path| {
-            place_drop_target(row, path, sidebar_drop_highlight(p), cx)
+            folder_drop_target(row, path, sidebar_drop_highlight(p), cx)
         })
 }
 
