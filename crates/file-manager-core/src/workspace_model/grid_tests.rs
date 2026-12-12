@@ -120,6 +120,41 @@ fn scroll_targets_count_headers_and_partial_rows() {
 }
 
 #[test]
+fn grid_tiles_start_each_group_on_a_new_row() {
+    use GridDisplayRow::{Entries, GroupHeader};
+    let pane = grouped_grid();
+    let rows = pane.build_grid_display_rows(3);
+    let folders = GroupHeader {
+        label: "Folders",
+        count: 2,
+    };
+    let images = GroupHeader {
+        label: "Images",
+        count: 4,
+    };
+    let files = GroupHeader {
+        label: "Files",
+        count: 5,
+    };
+    assert_eq!(rows[..2], [folders, Entries(vec![0, 1])]);
+    assert_eq!(
+        rows[2..5],
+        [images, Entries(vec![2, 3, 4]), Entries(vec![5])]
+    );
+    assert_eq!(
+        rows[5..],
+        [files, Entries(vec![6, 7, 8]), Entries(vec![9, 10])]
+    );
+
+    let flat = grid_pane(&["a", "b", "c"]);
+    assert_eq!(
+        flat.build_grid_display_rows(2),
+        [Entries(vec![0, 1]), Entries(vec![2])]
+    );
+    assert_eq!(flat.build_grid_display_rows(0).len(), 3);
+}
+
+#[test]
 fn grouped_grid_match_tracks_layout_not_names_or_selection() {
     let mut pane = grouped_grid();
     let rows_at_3 = pane.build_grid_display_rows(3);

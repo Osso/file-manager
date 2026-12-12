@@ -623,33 +623,23 @@ impl PaneModel {
     /// Interleaves group headers and rows of up to `cols` items.
     pub fn build_grid_display_rows(&self, cols: usize) -> Vec<GridDisplayRow> {
         let cols = cols.max(1);
-        if self.group_by == GroupBy::None {
-            return (0..self.filtered_indices.len())
-                .collect::<Vec<_>>()
-                .chunks(cols)
-                .map(|chunk| GridDisplayRow::Entries(chunk.to_vec()))
-                .collect();
+        let tiles = |items: std::ops::Range<usize>| {
+            let end = items.end;
+            items.step_by(cols).map(move |start| {
+                let row_end = start.saturating_add(cols).min(end);
+                GridDisplayRow::Entries((start..row_end).collect())
+            })
+        };
+        if !self.has_group_headers() {
+            return tiles(0..self.filtered_indices.len()).collect();
         }
         let mut out = Vec::new();
-        let mut current: Vec<usize> = Vec::with_capacity(cols);
-        for row in &self.details_rows {
-            match *row {
-                DetailsDisplayRow::GroupHeader { label, count } => {
-                    if !current.is_empty() {
-                        out.push(GridDisplayRow::Entries(std::mem::take(&mut current)));
-                    }
-                    out.push(GridDisplayRow::GroupHeader { label, count });
-                }
-                DetailsDisplayRow::Entry(vis_idx) => {
-                    current.push(vis_idx);
-                    if current.len() >= cols {
-                        out.push(GridDisplayRow::Entries(std::mem::take(&mut current)));
-                    }
-                }
-            }
-        }
-        if !current.is_empty() {
-            out.push(GridDisplayRow::Entries(current));
+        for group in self.row_groups(cols) {
+            out.push(GridDisplayRow::GroupHeader {
+                label: group.label,
+                count: group.items.len(),
+            });
+            out.extend(tiles(group.items));
         }
         out
     }

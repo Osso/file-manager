@@ -19,7 +19,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Slice 10 (2026-12-11, b469781 d9e2b2c ec12056 d8a5b01 9d8fc0f): LENGTH + COMPLEXITY `single_instance::apply_flag`, workspace marquee/archives/background, app_startup run/key bindings, theme `apply_theme`, palette `resolve_palette` (consts)
 - [x] Ungrouped Grid calculates the destination of vertical cursor moves directly, without building every display row.
 - [x] Grouped Grid uses group header counts for cursor and scroll target lookups instead of building tile rows, with no change to navigation. Details and Compact use the same lookup for scroll targets.
-- [x] Grouped Grid reuses tile rows when group headers, counts, and row breaks match. The entries remain live.
+- [x] Grouped Grid builds tile rows from group counts and reuses them when headers, counts, and row breaks match. The entries remain live.
 - [x] Group listings classify each visible entry once during a rebuild. The order within each group is unchanged.
 - [x] Quick filtering uses one reusable name buffer per pass. Case and accent handling are unchanged.
 - [x] Skip icon file probes in directories that cannot improve the current size/format match in the same theme root. Icon choices are unchanged.
