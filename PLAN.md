@@ -22,6 +22,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Grouped Grid builds tile rows from group counts and reuses them when headers, counts, and row breaks match. The entries remain live.
 - [x] Group listings classify each visible entry once during a rebuild. The order within each group is unchanged.
 - [x] Quick filtering uses one reusable name buffer per pass. Case and accent handling are unchanged.
+- [x] Inline address suggestions keep the first alphabetical match without sorting the directory. Tab still lists all matches in order.
 - [x] Skip icon file probes in directories that cannot improve the current size/format match in the same theme root. Icon choices are unchanged.
 - [x] Save selected locations directly in a vector. Restoration still uses the full location to find each selected row.
 - [x] COMPLEXITY `execute_palette_command`: split by command group in slice 5 (aeb2695)

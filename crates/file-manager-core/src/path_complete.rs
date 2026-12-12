@@ -34,7 +34,7 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
     let Some(parent) = resolve_parent(parent_text, home) else {
         return unchanged();
     };
-    let mut names = matching_directories(&parent, partial);
+    let mut names: Vec<_> = matching_directories(&parent, partial).collect();
     match names.len() {
         0 => unchanged(),
         1 => PathCompletion {
@@ -42,8 +42,9 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
             candidates: Vec::new(),
         },
         _ => {
-            names.sort();
-            let common = longest_common_prefix(&names);
+            names.sort_unstable();
+            // Every name between the sorted endpoints shares their common prefix.
+            let common = common_prefix(&names[0], &names[names.len() - 1]);
             PathCompletion {
                 text: format!("{parent_text}{common}"),
                 candidates: names,
@@ -74,12 +75,11 @@ fn suggest_from_directory(typed: &str, home: Option<&Path>) -> Option<String> {
     if partial.is_empty() {
         return None;
     }
-    let mut names = matching_directories(&resolve_parent(parent_text, home)?, partial);
-    names.retain(|name| name.len() > partial.len());
-    names.sort();
-    names
-        .first()
-        .map(|name| format!("{}/", &name[partial.len()..]))
+    let parent = resolve_parent(parent_text, home)?;
+    let name = matching_directories(&parent, partial)
+        .filter(|name| name.len() > partial.len())
+        .min()?;
+    Some(format!("{}/", &name[partial.len()..]))
 }
 
 fn expand_home(typed: &str, home: Option<&Path>) -> Option<String> {
@@ -106,32 +106,26 @@ fn resolve_parent(parent_text: &str, home: Option<&Path>) -> Option<PathBuf> {
     Some(home?.join(home_suffix(parent_text)?))
 }
 
-fn matching_directories(parent: &Path, partial: &str) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return Vec::new();
-    };
+fn matching_directories(parent: &Path, partial: &str) -> impl Iterator<Item = String> {
     let show_hidden = partial.starts_with('.');
-    entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let visible = show_hidden || !name.starts_with('.');
-            // `Path::is_dir` follows symlinks, so linked directories complete too.
-            (visible && name.starts_with(partial) && entry.path().is_dir()).then_some(name)
-        })
-        .collect()
+    // Unreadable or incomplete paths have no completions.
+    let entries = std::fs::read_dir(parent).into_iter().flatten();
+    entries.filter_map(move |entry| {
+        let entry = entry.ok()?;
+        let name = entry.file_name().into_string().ok()?;
+        let visible = show_hidden || !name.starts_with('.');
+        // `Path::is_dir` follows symlinks, so linked directories complete too.
+        (visible && name.starts_with(partial) && entry.path().is_dir()).then_some(name)
+    })
 }
 
-fn longest_common_prefix(names: &[String]) -> &str {
-    let first = names[0].as_str();
-    let len = names[1..].iter().fold(first.len(), |len, name| {
-        first
-            .char_indices()
-            .zip(name.chars())
-            .take_while(|((i, a), b)| *i < len && a == b)
-            .last()
-            .map_or(0, |((i, a), _)| i + a.len_utf8())
-    });
+fn common_prefix<'a>(first: &'a str, last: &str) -> &'a str {
+    let len = first
+        .char_indices()
+        .zip(last.chars())
+        .take_while(|((_, a), b)| a == b)
+        .last()
+        .map_or(0, |((i, a), _)| i + a.len_utf8());
     &first[..len]
 }
 
@@ -218,6 +212,21 @@ mod tests {
         assert_eq!(
             complete(&format!("{root}/.c"), dir.path()).text,
             format!("{root}/.config/")
+        );
+    }
+
+    #[test]
+    fn unicode_tab_matches_and_inline_suggestions_agree_on_name_order() {
+        let dir = fixture();
+        for name in ["caféβ", "caféα", "café", "caféδ"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        let result = complete("~/ca", dir.path());
+        assert_eq!(result.text, "~/café");
+        assert_eq!(result.candidates, ["café", "caféα", "caféβ", "caféδ"]);
+        assert_eq!(
+            suggest_path("~/café", &[], Some(dir.path())).as_deref(),
+            Some("α/")
         );
     }
 
