@@ -340,6 +340,39 @@ mod tests {
     }
 
     #[test]
+    fn refresh_retries_missing_thumbnails_without_evicting_images_or_repeating_requests() {
+        let key = |name: &str| ThumbnailKey {
+            path: PathBuf::from(name),
+            modified_secs: 123,
+            file_size: 12,
+            size_px: 128,
+        };
+        let mut cache = ThumbnailCache::new(2);
+        let missing = key("report.pdf");
+        let ready = key("photo.png");
+        let pending = key("video.mp4");
+        let image = Arc::new(RenderImage::new(smallvec![Frame::new(RgbaImage::new(
+            2, 2
+        ))]));
+        cache.insert(missing.clone(), None);
+        cache.insert(ready.clone(), Some(image.clone()));
+        assert!(!cache.try_mark_in_flight(missing.clone()));
+        assert!(cache.try_mark_in_flight(pending.clone()));
+
+        cache.forget_misses();
+        assert!(cache.try_mark_in_flight(missing.clone()));
+        assert!(!cache.try_mark_in_flight(pending.clone()));
+        assert!(Arc::ptr_eq(
+            cache.get(&ready).unwrap().as_ref().unwrap(),
+            &image
+        ));
+        cache.insert(missing.clone(), Some(image));
+        cache.insert(pending, None);
+        assert!(cache.get(&ready).is_none());
+        assert!(cache.get(&missing).unwrap().is_some());
+    }
+
+    #[test]
     fn icon_cache_invalidation_clears_system_icons() {
         let make_img = || {
             let buf = RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255]));

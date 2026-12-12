@@ -190,7 +190,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
 - [ ] A Columns preview folder unreadable when selected gets no watcher until the selection changes (watch hunt #6)
 - [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
-- [ ] A failed thumbnail lookup is cached until the file changes, so a thumbnail another program makes later is not picked up (preview hunt #5); this app only reads the freedesktop cache
+- [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
 - [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
 - [ ] A failed settings save is not rolled back: 28 of the 30 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert

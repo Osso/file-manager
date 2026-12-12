@@ -125,7 +125,7 @@ impl SystemIconCache {
     }
 }
 
-/// Bounded in-memory LRU-ish thumbnail store preventing duplicate COM Shell lookups.
+/// Bounded cache of file thumbnails and completed lookups that found no image.
 pub struct ThumbnailCache {
     max_entries: usize,
     entries: HashMap<ThumbnailKey, Option<Arc<RenderImage>>>,
@@ -162,6 +162,13 @@ impl ThumbnailCache {
         }
         self.in_flight.insert(key);
         true
+    }
+
+    /// Another app can supply a thumbnail without changing the source file.
+    /// Retry completed misses on refresh, keeping decoded images and active requests.
+    pub fn forget_misses(&mut self) {
+        self.entries.retain(|_, image| image.is_some());
+        self.order.retain(|key| self.entries.contains_key(key));
     }
 
     /// Stores a completed lookup result, evicting the oldest entries when full. Returns the

@@ -134,6 +134,7 @@ impl Workspace {
         };
         let loc = self.active_tab().map(|t| t.model.pane.location.clone());
         self.invalidate_system_icons(cx);
+        self.thumbnails.forget_misses();
         match loc {
             Some(Location::DiskAnalyzer) => self.rescan_disk_analyzer(cx),
             Some(Location::Trash) => self.refresh_trash_items(cx),
