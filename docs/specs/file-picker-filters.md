@@ -38,8 +38,9 @@ folder picker ignores file-type filters. The quick name filter still applies.
 
 ## How it works
 
-- The database (`globs2`, `subclasses`, `aliases`) is loaded once per process
-  (`mime_db()`), shared with `mime_type_for_path`.
+- When the picker constructs a new MIME matcher, it checks `globs2`, `subclasses`, and
+  `aliases` for changes and refreshes the shared MIME database if needed. An existing
+  matcher keeps the database snapshot it was built with.
 - The listing predicate is installed on the pane (`entry_filter`); core owns only the
   folders-always rule.
 
@@ -47,6 +48,7 @@ folder picker ignores file-type filters. The quick name filter still applies.
 
 - `crates/file-manager-core/src/picker_filter.rs` — filter types, parsing, resolution, stepping.
 - `crates/file-manager-platform/src/linux_desktop/mime.rs` — `MimeDb`, `FilterMatcher`.
+- `crates/file-manager-platform/src/linux_desktop/mime_cache.rs` — shared MIME database snapshots and change checks.
 - `crates/file-manager-platform/src/single_instance.rs` — `--filters` / `--current-filter`.
 - `crates/file-manager-app/src/ui/workspace/file_picker.rs` — install/switch the active filter.
 
@@ -54,3 +56,6 @@ folder picker ignores file-type filters. The quick name filter still applies.
 
 - `crates/file-manager-core/src/picker_filter.rs`, `crates/file-manager-platform`
   (`single_instance`, `linux_desktop::mime`), `crates/file-manager-app` (`ui::workspace::file_picker`).
+- `crates/file-manager-platform/src/linux_desktop/mime_cache.rs` covers cache refresh after
+  a glob is added or a MIME data directory is created. `process_mime_cache_learns_a_new_glob`
+  checks both the original and the new matcher.

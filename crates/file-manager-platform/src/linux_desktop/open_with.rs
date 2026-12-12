@@ -538,6 +538,7 @@ fn offered_apps(
     mime: &str,
     lists: &[MimeappsList],
 ) -> Vec<DesktopAppEntry> {
+    let db = mime_db();
     let mut ranked: Vec<_> = apps
         .into_iter()
         .filter_map(|(level, app)| {
@@ -545,7 +546,7 @@ fn offered_apps(
             let lists_family = app
                 .mime_types
                 .iter()
-                .any(|m| lists_family_type(mime_db(), mime, m));
+                .any(|m| lists_family_type(db, mime, m));
             if app.no_display && !lists_type && !lists_family {
                 return None;
             }

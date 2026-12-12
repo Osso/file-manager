@@ -119,7 +119,8 @@ pub fn refresh_mime_db_if_changed() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::linux_desktop::mime::MimeDb;
+    use crate::linux_desktop::mime::{FilterMatcher, MimeDb};
+    use file_manager_core::{FilterRule, PickerFilter};
 
     /// A shared-mime-info database in a temp XDG data dir, and the dir to remove afterwards.
     fn fixture_dir(label: &str) -> PathBuf {
@@ -195,5 +196,45 @@ mod tests {
             "one refresh check took {per_check_us} µs for 1 data dir"
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn check_matcher_snapshots(dir: &Path) {
+        assert_eq!(dir.parent(), Some(std::env::temp_dir().as_path()));
+        assert_eq!(dirs::data_dir().as_deref(), Some(dir));
+        let globs2 = dir.join("mime/globs2");
+        let filter = PickerFilter {
+            name: "zzq".to_string(),
+            rules: vec![FilterRule::Mime("image/x-zzq".to_string())],
+        };
+        let old = FilterMatcher::new(mime_db(), &filter);
+        assert!(!old.matches("photo.zzq"));
+        std::fs::write(globs2, "50:image/png:*.png\n50:image/x-zzq:*.zzq\n").unwrap();
+        refresh_mime_db_if_changed();
+        assert!(FilterMatcher::new(mime_db(), &filter).matches("photo.zzq"));
+        assert!(!old.matches("photo.zzq"));
+    }
+
+    /// Give the process-wide cache private XDG folders without changing other tests.
+    #[test]
+    fn process_mime_cache_learns_a_new_glob() {
+        const CHILD: &str = "FM_MIME_CACHE_CHILD";
+        const PATH: &str = "linux_desktop::mime_cache::tests::process_mime_cache_learns_a_new_glob";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            return check_matcher_snapshots(Path::new(&dir));
+        }
+        let dir = fixture_dir("process-cache");
+        let empty = dir.join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", PATH, "--nocapture"])
+            .env(CHILD, &dir)
+            .env("XDG_DATA_HOME", &dir)
+            .env("XDG_DATA_DIRS", &empty)
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        let ok = out.status.success() && log.contains("test result: ok. 1 passed");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(ok, "{log}{}", String::from_utf8_lossy(&out.stderr));
     }
 }
