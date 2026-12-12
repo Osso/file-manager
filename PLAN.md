@@ -47,7 +47,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)
 - [x] Disk Analyzer: Enter in a folder opens the folder instead of confirming a hidden Trash or permanent-delete prompt after switching or closing tabs. Escape closes Settings before the visible prompt. Headless regression: `python3 scripts/test-analyzer-confirmation.py target/release/file-manager`.
-- [ ] Disk Analyzer regression: in Top Files, press Shift+Delete on A, right-click B, press Escape, then Enter. Reveal B without deleting A. Right-clicking A instead keeps its confirmation. With a slow confirmed delete, moving to B or Extensions must keep the progress bar until the result arrives.
+- [x] Disk Analyzer regression: in Top Files, press Shift+Delete on A, right-click B, press Escape, then Enter. B is revealed without deleting A. Right-clicking A instead keeps its confirmation. With a five-second delete, moving to B or Extensions kept the status bar until the result arrived.
 - [x] Permanent delete: use confirmed removals to update [Favorites](docs/specs/favorites.md), including subfolders removed during a partial failure. An inspection error must not unpin a folder.
 - [x] Trash rows use icons for Restore and Delete permanently, with tooltips. The header keeps its text buttons.
 - [x] Open picker: preserve the filename bytes from a file argument or `--initial-name` so the picker selects only that file.
