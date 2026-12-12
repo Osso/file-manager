@@ -1,5 +1,7 @@
 use super::*;
 
+pub(crate) const TOP_FILE_LIMIT: usize = 2_500;
+
 /// All inputs to the lists on a fresh scan. Only the root starts expanded.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct ViewInputs {
@@ -29,7 +31,7 @@ impl ViewInputs {
 
     pub(crate) fn files(&self, tree: &DiskTree) -> Vec<NodeId> {
         tree.top_files(
-            2_500,
+            TOP_FILE_LIMIT,
             self.show_hidden,
             &self.filter_query,
             self.ext_filter.as_deref(),
@@ -37,10 +39,30 @@ impl ViewInputs {
         )
     }
 
+    pub(crate) fn lists(
+        &self,
+        tree: &DiskTree,
+        expanded: &HashSet<NodeId>,
+    ) -> (Vec<VisibleRow>, Vec<NodeId>) {
+        if self.denied_only || !self.filter_query.trim().is_empty() {
+            tree.filtered_lists(
+                self.sort,
+                self.show_hidden,
+                &self.filter_query,
+                self.ext_filter.as_deref(),
+                self.denied_only,
+                TOP_FILE_LIMIT,
+            )
+        } else {
+            (self.rows(tree, expanded), self.files(tree))
+        }
+    }
+
     pub(crate) fn prepare(&self, tree: &DiskTree) -> ScanViews {
+        let (visible_rows, top_files) = self.lists(tree, &HashSet::from([tree.root]));
         ScanViews {
-            visible_rows: self.rows(tree, &HashSet::from([tree.root])),
-            top_files: self.files(tree),
+            visible_rows,
+            top_files,
             ext_stats: tree.extension_stats(self.show_hidden),
         }
     }

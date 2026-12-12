@@ -255,11 +255,18 @@ impl DiskAnalyzerState {
             return;
         };
         let inputs = self.view_inputs(show_hidden);
-        if change != DiskViewChange::ExtensionFilter {
-            self.visible_rows = inputs.rows(tree, &self.expanded);
-        }
-        if change != DiskViewChange::TreeLayout {
-            self.top_files = inputs.files(tree);
+        match change {
+            DiskViewChange::TreeLayout => {
+                self.visible_rows = inputs.rows(tree, &self.expanded);
+            }
+            DiskViewChange::ExtensionFilter => {
+                self.top_files = inputs.files(tree);
+            }
+            DiskViewChange::Contents | DiskViewChange::Filter => {
+                let (rows, files) = inputs.lists(tree, &self.expanded);
+                self.visible_rows = rows;
+                self.top_files = files;
+            }
         }
         if change == DiskViewChange::Contents {
             self.ext_stats = tree.extension_stats(show_hidden);
