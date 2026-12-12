@@ -10,20 +10,23 @@ The interface size scales the whole interface, and the navigation toolbar uses t
 - [x] One navigation toolbar (back, forward, up, path bar, filter, view buttons) is drawn across the full window width, between the title bar and the sidebar.
 - [x] In an 828 px window at Normal, the path bar shows `/home/osso/.local/state/remote-agent/sessions/pi-desktop` completely when editing.
 - [x] The Open/Save picker keeps its keys and results.
-- [ ] Grid fits its columns to the space beside the sidebar, with or without groups. At Normal with 116 px items, a 1280 px window shows seven columns with the default sidebar and six with a 377 px sidebar. Down moves to the tile below, and mouse selection follows the new layout.
+- [x] Grid fits its columns to the space beside the sidebar, with or without groups. At Normal with 116 px items, a full window on a 1280 px display shows seven columns with the default sidebar and six with a 377 px sidebar. Down moves to the tile below, and mouse selection follows the new layout.
 
 ## Implementation inventory
 
 - `crates/file-manager-core/src/settings/presets.rs` — `InterfaceSize` and its multipliers.
 - `crates/file-manager-core/src/config_toml/{parse,render,starter}.rs` — `interface_size` in `config.toml`.
-- `crates/file-manager-app/src/ui/workspace/layout.rs` — `ui_scale_factor` and `ui_px` for fixed control sizes.
+- `crates/file-manager-app/src/ui/workspace/layout.rs` — `ui_scale_factor` and `ui_px` for fixed controls, `grid_columns` and `measured_pane_width` for Grid.
 - `crates/file-manager-app/src/ui/pane.rs` — `render_pane_toolbar`.
+- `crates/file-manager-app/src/ui/views/grid.rs` — `render_grid_view` requests a new frame when a resize changes the column count.
 - `crates/file-manager-app/src/ui/modals/appearance.rs` — the Interface Size choice.
 
 ## Tests asserting this spec
 
 - `crates/file-manager-core/src/config_toml/parse.rs` — `interface_size = "big"` parses.
 - `crates/file-manager-core/src/config_toml/render.rs` — a saved `interface_size` reparses unchanged and keeps user comments.
+- `crates/file-manager-app/src/ui/workspace/marquee/tests.rs` — Down and marquee selection reach the first tile in the second row on either side of the seven-column boundary.
+- Private-display Grid check: with 26 numbered files, widen the sidebar from 256 to 377 px. Down from item 1 selects item 7. Clicking the next tile previews item 8. Restoring the sidebar makes Down from item 1 select item 8. Test both ungrouped and grouped by type.
 - Private-display smoke runs (`scripts/smoke.sh`, `SMOKE_WIDTH=828`) at Normal and Biggest: toolbar, sidebar, rows, settings, filter and address completion.
 
 ## Known gaps
