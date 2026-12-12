@@ -525,6 +525,28 @@ fn tar_with_paths(root: &Path, entries: &[(&[u8], &[u8])]) -> PathBuf {
     archive
 }
 
+#[test]
+fn tar_preview_finds_a_shorter_name_with_repeated_separators_and_dots() {
+    let path = std::env::temp_dir().join(format!("fm_tar_dots_{}.tar", std::process::id()));
+    let mut builder = tar::Builder::new(File::create_new(&path).unwrap());
+    // Write the stored spellings directly: set_path would normalize them first.
+    for (name, data) in [("dir/longer.txt", b"old"), ("./dir//./a.txt", b"new")] {
+        let mut header = tar::Header::new_gnu();
+        header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+        header.set_size(data.len() as u64);
+        header.set_cksum();
+        builder.append(&header, &data[..]).unwrap();
+    }
+    builder.finish().unwrap();
+    let rows = list_archive_dir(&path, "dir").unwrap();
+    let target = rows.iter().find(|row| row.name == "a.txt").unwrap();
+    assert_eq!(member_path(target), &member("dir/a.txt"));
+    let (bytes, truncated) = read_archive_entry_bytes(&path, member_path(target), 8).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(bytes, b"new");
+    assert!(!truncated);
+}
+
 pub(super) fn member(name: &str) -> ArchivePath {
     ArchivePath::file(name, name.as_bytes())
 }

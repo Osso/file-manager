@@ -561,10 +561,22 @@ fn index_tar_stream<R: Read>(reader: R) -> Result<Vec<ArchiveRawEntry>, String> 
 /// TAR hard links can spell `docs/a` as `./docs/a`. Only `/` separates TAR path
 /// components for identity, even though both slash styles map to output folders.
 fn tar_member_key(path: &[u8]) -> Vec<u8> {
-    path.split(|&b| b == b'/')
-        .filter(|part| !part.is_empty() && *part != b".")
-        .collect::<Vec<_>>()
-        .join(&b'/')
+    let mut key = Vec::with_capacity(path.len());
+    write_tar_member_key(path, &mut key);
+    key
+}
+
+fn write_tar_member_key(path: &[u8], key: &mut Vec<u8>) {
+    key.clear();
+    for part in path.split(|&b| b == b'/') {
+        if part.is_empty() || part == b"." {
+            continue;
+        }
+        if !key.is_empty() {
+            key.push(b'/');
+        }
+        key.extend_from_slice(part);
+    }
 }
 
 fn tar_raw_entry<R: Read>(entry: &tar::Entry<'_, R>) -> Result<ArchiveRawEntry, String> {
@@ -655,9 +667,11 @@ fn read_tar_entry_bytes<R: Read>(
     let entries = tar
         .entries()
         .map_err(|e| format!("Failed reading TAR archive: {e}"))?;
+    let mut key = Vec::new();
     for item in entries {
         let mut entry = item.map_err(|e| format!("Failed reading TAR entry: {e}"))?;
-        if Some(tar_member_key(&entry.path_bytes()).as_slice()) == target.file_key() {
+        write_tar_member_key(&entry.path_bytes(), &mut key);
+        if Some(key.as_slice()) == target.file_key() {
             if entry.header().entry_type().is_dir() {
                 return Err("Selected archive entry is a directory.".to_string());
             }
