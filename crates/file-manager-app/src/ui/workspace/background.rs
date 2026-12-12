@@ -202,7 +202,7 @@ impl Workspace {
             return;
         }
         let mut uncached_folders = Vec::new();
-        let mut archive_password_needed: Option<PathBuf> = None;
+        let mut archive_password_needed = None;
         match result {
             Ok((mut entries, note)) => {
                 let pane = &mut tab.model.pane;

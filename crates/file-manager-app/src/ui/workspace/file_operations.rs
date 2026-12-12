@@ -155,7 +155,7 @@ impl Workspace {
     }
 
     pub fn submit_text_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ActiveModal::TextPrompt { kind, input, .. }) = self.active_modal.clone() else {
+        let Some(ActiveModal::TextPrompt { kind, input, .. }) = &self.active_modal else {
             return;
         };
         let value = input.read(cx).value().to_string();
@@ -164,9 +164,7 @@ impl Workspace {
                 archive_path,
                 retry,
                 ..
-            } => {
-                return self.submit_archive_password(archive_path, retry, value, window, cx);
-            }
+            } => return self.submit_archive_password(archive_path, retry, value, window, cx),
             TextPromptKind::LuksUnlock { device, label } => {
                 return self.submit_luks_unlock(device, label, value, window, cx);
             }
@@ -180,16 +178,7 @@ impl Workspace {
             TextPromptKind::NewFile { parent } => file_manager_vfs::create_file(&parent, &value)
                 .map(|p| Some((p.clone(), UndoAction::CreateFile { path: p }, None))),
             // An unchanged name renames nothing.
-            TextPromptKind::Rename { target } => file_manager_vfs::rename_item(&target, &value)
-                .map(|new_p| {
-                    (new_p != target).then(|| {
-                        let undo = UndoAction::Rename {
-                            from: target,
-                            to: new_p.clone(),
-                        };
-                        (new_p, undo, None)
-                    })
-                }),
+            TextPromptKind::Rename { target } => rename_outcome(target, &value),
         };
         if outcome.is_err() && kind.subject_is_gone() {
             // Another name cannot help: the prompt closes and the error says what failed.
@@ -584,6 +573,17 @@ fn trash_done_message(verb: &str, items: &[(OsString, String)]) -> String {
 /// What a text prompt did: the item it made or renamed, its undo, and an optional success
 /// toast. `None`: nothing changed.
 type PromptDone = Option<(PathBuf, UndoAction, Option<String>)>;
+
+fn rename_outcome(target: PathBuf, value: &str) -> Result<PromptDone, String> {
+    let path = file_manager_vfs::rename_item(&target, value)?;
+    Ok((path != target).then(|| {
+        let undo = UndoAction::Rename {
+            from: target,
+            to: path.clone(),
+        };
+        (path, undo, None)
+    }))
+}
 
 /// Groups `sources` into a new folder `name` in `parent`.
 fn group_into_new_folder_outcome(
