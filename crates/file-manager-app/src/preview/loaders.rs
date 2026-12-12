@@ -207,9 +207,9 @@ pub fn load_archive_entry_preview_blocking(
     }
 
     let ext = inner_path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
+        .to_string_lossy()
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
 
     if is_raster_extension(&ext) {
