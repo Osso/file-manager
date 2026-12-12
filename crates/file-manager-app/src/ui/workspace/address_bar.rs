@@ -175,7 +175,7 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
 /// an archive file opens as a folder, another file opens its folder with the file selected,
 /// and a path below an archive file opens that folder inside it (as the address bar shows
 /// one). Empty or unchanged text just ends the edit.
-pub(super) fn address_target(
+fn address_target(
     raw: &str,
     initial: &str,
     shown: &Location,
@@ -219,6 +219,49 @@ mod tests {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
+
+    /// User decision 2026-12-11: a file's path typed in the address bar opened it as a folder and
+    /// showed a listing error; now its folder opens with the file selected.
+    #[test]
+    fn a_typed_file_path_opens_its_folder_with_the_file_selected() {
+        let dir = std::env::temp_dir().join(format!("fm-address-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        let shown = Location::local(&dir);
+        let typed = |raw: &str| address_target(raw, &shown.display_path(), &shown);
+        let file = typed("notes.txt");
+        let folder = typed("sub");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let note = Location::local(dir.join("notes.txt"));
+        assert_eq!(file, Ok(Some((Location::local(&dir), Some(note)))));
+        assert_eq!(folder, Ok(Some((Location::local(dir.join("sub")), None))));
+    }
+
+    /// The address bar shows a folder inside an archive as `/d/a.zip/inner`; Ctrl+L then Enter on
+    /// it said "Path not found". It opens that folder in the archive; a missing path that runs
+    /// through a plain file or folder is still not found.
+    #[test]
+    fn a_typed_path_below_an_archive_opens_inside_it() {
+        let dir = std::env::temp_dir().join(format!("fm-address-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.zip"), "not read here").unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        let shown = Location::local(&dir);
+        let typed = |raw: &str| address_target(raw, &shown.display_path(), &shown);
+        let inside = typed("a.zip/inner/deeper");
+        let below_text = typed("notes.txt/inner");
+        let missing = typed("gone/inner");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let zip = dir.join("a.zip");
+        assert_eq!(
+            inside,
+            Ok(Some((Location::archive(&zip, "inner/deeper"), None)))
+        );
+        assert!(below_text.is_err_and(|e| e.starts_with("Path not found")));
+        assert!(missing.is_err_and(|e| e.starts_with("Path not found")));
+    }
 
     #[test]
     fn suggestions_skip_lossy_paths_but_keep_literal_replacement_characters() {
