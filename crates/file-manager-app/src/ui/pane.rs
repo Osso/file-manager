@@ -700,7 +700,7 @@ fn render_crumb_label(
                 }
             }),
         )
-        .child(crate::ui::single_line_name(SharedString::from(seg.label)))
+        .child(crate::ui::single_line_name(seg.label.into()))
 }
 
 /// Typed text and inline suggestion, when the cursor sits at the end of the address.

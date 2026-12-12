@@ -11,9 +11,7 @@ pub(super) fn render_target_toolbar(
     let is_all_drives = matches!(da.target, Some(DiskScanTarget::AllFixedDrives));
     let is_custom_folder = matches!(da.target, Some(DiskScanTarget::Folder(_)));
     let custom_folder_label: Option<SharedString> = match &da.target {
-        Some(DiskScanTarget::Folder(path)) => Some(crate::ui::single_line_name(
-            path.to_string_lossy().into_owned().into(),
-        )),
+        Some(DiskScanTarget::Folder(path)) => Some(path.to_string_lossy().into_owned().into()),
         _ => None,
     };
     let has_target = da.target.is_some();
@@ -91,7 +89,7 @@ pub(super) fn render_target_toolbar(
                             .px_1p5()
                             .text_xs()
                             .text_color(solid(p.text_muted))
-                            .child(folder_text),
+                            .child(crate::ui::single_line_name(folder_text)),
                     )
                 }),
         )
@@ -207,11 +205,10 @@ pub(super) fn render_scan_progress_bar(
     } else {
         "Preparing scan...".into()
     };
-    let current_path: SharedString = crate::ui::single_line_name(
-        prog.map(|pr| pr.current_path.clone())
-            .unwrap_or_default()
-            .into(),
-    );
+    let current_path: SharedString = prog
+        .map(|pr| pr.current_path.clone())
+        .unwrap_or_default()
+        .into();
 
     h_flex()
         .w_full()
@@ -240,6 +237,6 @@ pub(super) fn render_scan_progress_bar(
                 .truncate()
                 .text_xs()
                 .text_color(solid(p.text_secondary))
-                .child(current_path),
+                .child(crate::ui::single_line_name(current_path)),
         )
 }
