@@ -109,60 +109,61 @@ impl Workspace {
         let Some(tab) = self.active_tab() else {
             return Point::default();
         };
-        let viewport = tab.ui.scroll_handle.0.borrow().base_handle.bounds();
+        let pane = &tab.model.pane;
+        let mode = pane.view_mode.for_location(&pane.location);
+        let grouped = mode == ViewMode::Grid && pane.group_by != GroupBy::None;
+        let viewport = if grouped {
+            tab.ui.grouped_grid.viewport_bounds()
+        } else {
+            tab.ui.scroll_handle.0.borrow().base_handle.bounds()
+        };
         let corner = viewport.origin + point(px(24.), px(8.));
         let Some(idx) = idx else {
             return corner;
         };
-        let pane = &tab.model.pane;
-        let view_mode = pane.view_mode.for_location(&pane.location);
-        let cols = self.grid_view_columns().max(1);
-        let row = pane.list_row_of(view_mode, idx, cols);
-        let (row_h, x) = match view_mode {
-            ViewMode::Details => (self.details_row_height(), Some(24.)),
-            ViewMode::Compact | ViewMode::Columns => (self.compact_row_height(), Some(24.)),
-            ViewMode::Grid => {
-                let cell = f32::from(self.settings.grid_item_size.clamp(80, 180)) + 26.0;
-                let col = grid_column_of(pane, idx, cols);
-                (
-                    self.grid_row_height(),
-                    col.map(|col| 36. + col as f32 * cell),
-                )
-            }
-        };
-        let row_top = if view_mode == ViewMode::Grid && pane.group_by != GroupBy::None {
-            tab.ui.grouped_grid.bounds_for_item(row).map(|b| b.origin.y)
+        let cols = self.grid_view_columns();
+        let cell = if grouped {
+            grouped_grid_cell(&tab.ui, idx)
         } else {
+            let row = pane.list_row_of(mode, idx, cols);
+            let height = match mode {
+                ViewMode::Details => self.details_row_height(),
+                ViewMode::Compact | ViewMode::Columns => self.compact_row_height(),
+                ViewMode::Grid => self.grid_row_height(),
+            };
             let offset = tab.ui.scroll_handle.0.borrow().base_handle.offset().y;
-            Some(viewport.origin.y + offset + px(row as f32 * row_h))
+            let bottom = viewport.top() + offset + px((row + 1) as f32 * height);
+            Some((idx % cols, bottom))
         };
-        let below_row = row_top.map(|top| top + px(row_h));
-        match (
-            x,
-            below_row.filter(|&y| y > viewport.origin.y && y <= viewport.bottom()),
-        ) {
-            (Some(x), Some(y)) => point(viewport.origin.x + px(x), y),
-            _ => corner,
+        let Some((column, bottom)) = cell else {
+            return corner;
+        };
+        if bottom <= viewport.top() || bottom > viewport.bottom() {
+            return corner;
         }
+        let x = if mode == ViewMode::Grid {
+            viewport.left() + viewport.size.width * ((column as f32 + 0.25) / cols as f32)
+        } else {
+            corner.x
+        };
+        point(x, bottom)
     }
 }
 
-/// The Grid column of visible entry `idx`: groups start their own rows.
-fn grid_column_of(pane: &PaneModel, idx: usize, cols: usize) -> Option<usize> {
-    if pane.group_by == GroupBy::None {
-        return Some(idx % cols);
-    }
-    pane.build_grid_display_rows(cols)
-        .iter()
-        .find_map(|row| match row {
-            GridDisplayRow::Entries(items) => items.iter().position(|&i| i == idx),
-            GridDisplayRow::GroupHeader { .. } => None,
-        })
+/// The column and measured row bottom of an entry in the last grouped Grid layout.
+fn grouped_grid_cell(ui: &PaneUiState, idx: usize) -> Option<(usize, Pixels)> {
+    let rows = ui.grouped_grid_rows.borrow();
+    rows.iter().enumerate().find_map(|(row, entries)| {
+        let GridDisplayRow::Entries(items) = entries else {
+            return None;
+        };
+        let column = items.iter().position(|&i| i == idx)?;
+        let bounds = ui.grouped_grid.bounds_for_item(row)?;
+        Some((column, bounds.bottom()))
+    })
 }
 
 impl TabUiState {
-    /// Scrolls the list row holding visible entry `idx` into view; `grid_cols` is the current
-    /// Grid column count ([`Workspace::grid_view_columns`]).
     /// Scrolls the cursor item into view after the list was rebuilt (sort, filter, hidden
     /// files, grouping, view switch).
     pub(super) fn reveal_cursor(&self, grid_cols: usize) {
@@ -171,6 +172,7 @@ impl TabUiState {
         }
     }
 
+    /// Scrolls the row holding visible entry `idx` into view.
     pub(super) fn scroll_selection_to_item(
         &self,
         idx: usize,
