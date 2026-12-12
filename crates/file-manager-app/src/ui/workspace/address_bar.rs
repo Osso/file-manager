@@ -122,26 +122,30 @@ impl Workspace {
 
     /// Suggests from the pane's visited folders (newest first), then favorites, then the disk.
     fn refresh_address_suggestion(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
-        let pinned: Vec<PathBuf> = self.settings.pinned_folders.clone();
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        let recent: Vec<String> = tab
-            .model
-            .pane
-            .history_back
-            .iter()
-            .rev()
-            .filter_map(|loc| loc.as_local_path().map(Path::to_path_buf))
-            .chain(pinned)
-            .map(|path| path.display().to_string())
-            .collect();
         let ui = &mut tab.ui;
-        let typed = ui.address_input.read(cx).value().to_string();
-        ui.address_suggestion =
-            file_manager_core::suggest_path(&typed, &recent, dirs::home_dir().as_deref());
+        let typed = ui.address_input.read(cx).value();
+        ui.address_suggestion = suggest_address(
+            &typed,
+            &tab.model.pane.history_back,
+            &self.settings.pinned_folders,
+        );
         cx.notify();
     }
+}
+
+/// Only suggest paths that the text field can reproduce. Replacing a byte with `�` can
+/// name a different folder, even when that folder exists.
+fn suggest_address(typed: &str, history: &[Location], pinned: &[PathBuf]) -> Option<String> {
+    let visited = history.iter().rev().filter_map(Location::as_local_path);
+    let recent = visited
+        .chain(pinned.iter().map(PathBuf::as_path))
+        .filter_map(Path::to_str)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    file_manager_core::suggest_path(typed, &recent, dirs::home_dir().as_deref())
 }
 
 /// `set_value` scrolls a long value back to its start, and a select-all does not follow the
@@ -200,8 +204,24 @@ fn archive_folder(path: &Path) -> Option<Location> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn suggestions_skip_lossy_paths_but_keep_literal_replacement_characters() {
+        let raw = Path::new(OsStr::from_bytes(b"/data/dir-\x80"));
+        let history = [Location::local("/data/dir-valid"), Location::local(raw)];
+        let pinned = [raw.to_owned(), PathBuf::from("/data/dir-�-literal")];
+        assert_eq!(
+            suggest_address("/data/dir-", &history, &pinned).as_deref(),
+            Some("valid")
+        );
+        assert_eq!(
+            suggest_address("/data/dir-", &history[1..], &pinned).as_deref(),
+            Some("�-literal")
+        );
+    }
 
     #[test]
     fn unchanged_display_text_does_not_open_a_lossy_path() {
