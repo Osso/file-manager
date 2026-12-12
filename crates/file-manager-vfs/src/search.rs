@@ -263,21 +263,6 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Whether `path` passes the query's path filters and exclusions (true when it has none).
-    fn path_matches(&self, path: &Path) -> bool {
-        let query = self.query;
-        if query.path_filters.is_empty()
-            && query.exclude_terms.is_empty()
-            && query.exclude_paths.is_empty()
-        {
-            return true;
-        }
-        let full_lower = path.to_string_lossy().to_lowercase();
-        let below = path.strip_prefix(self.root).unwrap_or(path);
-        let below_lower = below.to_string_lossy().to_lowercase();
-        query.matches_full_path(&full_lower, &below_lower)
-    }
-
     /// Counts `path` if it matches the query and keeps it while under `collect_cap`.
     fn record(&self, path: &Path, meta: &std::fs::Metadata) {
         let query = self.query;
@@ -299,7 +284,7 @@ impl<'a> Walker<'a> {
             return;
         }
 
-        if !self.path_matches(path) {
+        if !query.matches_path(path, self.root) {
             return;
         }
 
@@ -614,8 +599,7 @@ mod tests {
 
     #[test]
     fn negated_filters_keep_everything_else() {
-        let root =
-            std::env::temp_dir().join(format!("file_manager_search_not_{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("fm_not_{}", std::process::id()));
         std::fs::create_dir_all(root.join("tmp")).unwrap();
         std::fs::write(root.join("big.bin"), vec![0u8; 4096]).unwrap();
         std::fs::write(root.join("small.bin"), b"x").unwrap();
@@ -638,6 +622,10 @@ mod tests {
         assert_eq!(names("ext:bin !/^(big|cache)/"), ["small.bin"]);
         // The searched folder lives under /tmp, yet `!tmp` drops only the tmp/ below it.
         assert_eq!(names("ext:bin !tmp"), ["big.bin", "small.bin"]);
+        assert_eq!(
+            names("ext:bin path:fm_not !in:fm_not !tmp"),
+            ["big.bin", "small.bin"]
+        );
         let missing = SearchScope::Folder(root.join("gone"));
         let err = execute_search("x", &missing, 10, &cancel).unwrap_err();
         assert!(err.starts_with("Cannot search "), "{err}");

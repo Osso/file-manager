@@ -10,6 +10,7 @@
 //! - Case-insensitive regular expressions: `/^cargo.*\.toml$/`
 
 use regex::{Regex, RegexBuilder};
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeOp {
@@ -140,12 +141,21 @@ impl ParsedQuery {
     /// Evaluates path-level predicates: `path:` / `in:` against the full path; `!term`,
     /// `!path:` and `!in:` against the path below the searched folder, so the folder's own
     /// location (say `/tmp/…` with `!tmp`) never excludes everything.
-    pub fn matches_full_path(&self, full_path_lower: &str, below_root_lower: &str) -> bool {
-        for pf in &self.path_filters {
-            if !full_path_lower.contains(pf.as_str()) {
+    pub fn matches_path(&self, path: &Path, root: &Path) -> bool {
+        if !self.path_filters.is_empty() {
+            let full = path.to_string_lossy().to_lowercase();
+            if !self.path_filters.iter().all(|term| full.contains(term)) {
                 return false;
             }
         }
+        if self.exclude_terms.is_empty() && self.exclude_paths.is_empty() {
+            return true;
+        }
+        let below_root_lower = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .to_lowercase();
         !self
             .exclude_terms
             .iter()
@@ -508,13 +518,14 @@ mod tests {
     #[test]
     fn path_filter_matches_slash_separated_fragments() {
         let q = parse_query("mod path:src/ui").unwrap();
-        assert!(q.matches_full_path("/repo/src/ui/mod.rs", "/repo/src/ui/mod.rs"));
-        assert!(!q.matches_full_path("/repo/src/core/mod.rs", "/repo/src/core/mod.rs"));
+        let root = Path::new("/repo");
+        assert!(q.matches_path(Path::new("/repo/SRC/UI/mod.rs"), root));
+        assert!(!q.matches_path(Path::new("/repo/src/core/mod.rs"), root));
         let by_name = parse_query("in:dat").unwrap();
-        assert!(by_name.matches_full_path("/repo/x.dat", "x.dat"));
+        assert!(by_name.matches_path(Path::new("/repo/x.dat"), root));
         let exclude = parse_query("!in:dat").unwrap();
-        assert!(!exclude.matches_full_path("/repo/x.dat", "x.dat"));
-        assert!(exclude.matches_full_path("/data/x.txt", "x.txt"));
+        assert!(!exclude.matches_path(Path::new("/repo/x.DAT"), root));
+        assert!(exclude.matches_path(Path::new("/data/x.txt"), Path::new("/data")));
     }
 
     #[test]
@@ -545,18 +556,10 @@ mod tests {
             is_dir: false,
             size: 512,
         }));
-        assert!(q.matches_full_path(
-            "/docs/finance/invoice_2026.pdf",
-            "/docs/finance/invoice_2026.pdf"
-        ));
-        assert!(!q.matches_full_path(
-            "/docs/personal/invoice_2026.pdf",
-            "/docs/personal/invoice_2026.pdf"
-        ));
-        assert!(!q.matches_full_path(
-            "/docs/finance/draft/invoice_2026.pdf",
-            "/docs/finance/draft/invoice_2026.pdf"
-        ));
+        let root = Path::new("/docs");
+        assert!(q.matches_path(Path::new("/docs/finance/invoice_2026.pdf"), root));
+        assert!(!q.matches_path(Path::new("/docs/personal/invoice_2026.pdf"), root));
+        assert!(!q.matches_path(Path::new("/docs/finance/draft/invoice_2026.pdf"), root));
     }
 
     #[test]
