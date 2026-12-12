@@ -25,7 +25,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 
 - [x] #11(a) Disk Analyzer keeps distinct extensions separate beyond 65,534 types. The Extensions table and the Top Files filter use the same groups.
 - [ ] #11(b) distinct non-UTF-8 extensions merge after lossy conversion
-- [ ] #12 Copy Path copies a non-UTF-8 path with U+FFFD (clipboard text is UTF-8)
+- [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
 
 ## Approved changes (user decisions, 2026-12-09)
 
@@ -340,7 +340,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A new item hidden by the view is created silently (create hunt #7)
 - [x] No mid-extraction cancel (create hunt #1; Cancel added 2026-12-11, no size limit)
 - [x] Folder sizes cross into mounted drives (properties hunt #1)
-- [x] Copy Path copies lossy text for non-UTF-8 names (properties hunt #5)
+- [x] Copy Path refuses non-UTF-8 names instead of copying lossy text (properties hunt #5).
 - [x] Drive free space is measured only at startup and on mount changes (properties hunt #4)
 
 ## Blocked
