@@ -152,7 +152,9 @@ impl Location {
                 SearchScope::Global => Some(Self::home()),
                 SearchScope::Folder(dir) => Some(Self::local(dir)),
             },
-            Self::DiskAnalyzer | Self::Trash => Some(Self::home()),
+            Self::Trash => Some(Self::home()),
+            // The analyzer is a tab of its own (user decision 2026-12-11): Up never leaves it.
+            Self::DiskAnalyzer => None,
         }
     }
 
@@ -356,6 +358,7 @@ mod tests {
         assert_eq!(loc.parent(), Some(Location::local("/home/demo/Projects")));
         assert_eq!(Location::local("/").parent(), None);
         assert_eq!(Location::Trash.parent(), Some(Location::home()));
+        assert_eq!(Location::DiskAnalyzer.parent(), None);
     }
 
     #[test]
