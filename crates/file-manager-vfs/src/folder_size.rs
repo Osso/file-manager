@@ -49,19 +49,16 @@ fn compute_with_mounts(
     cancel: &AtomicBool,
     mounts: &HashSet<PathBuf>,
 ) -> Option<FolderSize> {
-    if is_linux_virtual_pseudo_dir(root) {
+    // Match the kernel's mount paths even when the pane reached this folder
+    // through a symlink. Descendant links are counted, never followed.
+    let root = root.canonicalize().ok()?;
+    if is_linux_virtual_pseudo_dir(&root) {
         return None;
     }
-    std::fs::read_dir(root).ok()?;
-    let mut tally = SizeTally {
-        mounts: mounts.clone(),
-        root: root.to_path_buf(),
-        ..SizeTally::default()
-    };
-    if let Ok(meta) = std::fs::metadata(root) {
-        tally.first_visit(&meta);
-    }
-    tally.walk(root, cancel)?;
+    std::fs::read_dir(&root).ok()?;
+    let mut tally = SizeTally::default();
+    tally.first_visit(&std::fs::metadata(&root).ok()?);
+    tally.walk(root, mounts, cancel)?;
     Some(FolderSize {
         bytes: tally.bytes,
         partial: tally.partial,
@@ -91,19 +88,9 @@ struct SizeTally {
     /// `(device, inode)` of each folder walked: a bind mount shows a folder again under
     /// another path (or inside itself), and it counts once, as with `du`.
     seen_dirs: HashSet<(u64, u64)>,
-    /// Mount points not walked into, as `du -x` leaves other drives out.
-    mounts: HashSet<PathBuf>,
-    /// The folder being sized: its own mount point is walked.
-    root: PathBuf,
 }
 
 impl SizeTally {
-    /// Whether `path` is a mount point other than the folder being sized. A mounted drive
-    /// inside the folder is simply not part of it, so it does not make the size partial.
-    fn is_other_mount(&self, path: &Path) -> bool {
-        path != self.root && self.mounts.contains(path)
-    }
-
     /// Whether the folder `meta` describes is walked for the first time (see `seen_dirs`).
     fn first_visit(&mut self, meta: &std::fs::Metadata) -> bool {
         use std::os::unix::fs::MetadataExt as _;
@@ -112,8 +99,13 @@ impl SizeTally {
 
     /// Adds every entry under `root`, at most 64 folders deep (deeper makes the size
     /// partial); `None` when `cancel` is set.
-    fn walk(&mut self, root: &Path, cancel: &AtomicBool) -> Option<()> {
-        let mut stack: Vec<(PathBuf, u16)> = vec![(root.to_path_buf(), 0)];
+    fn walk(
+        &mut self,
+        root: PathBuf,
+        mounts: &HashSet<PathBuf>,
+        cancel: &AtomicBool,
+    ) -> Option<()> {
+        let mut stack: Vec<(PathBuf, u16)> = vec![(root, 0)];
         while let Some((dir, depth)) = stack.pop() {
             if cancel.load(Ordering::Relaxed) {
                 return None;
@@ -129,7 +121,7 @@ impl SizeTally {
                 if cancel.load(Ordering::Relaxed) {
                     return None;
                 }
-                if let Some(folder) = self.add(item) {
+                if let Some(folder) = self.add(item, mounts) {
                     stack.push((folder, depth + 1));
                 }
             }
@@ -152,7 +144,11 @@ impl SizeTally {
     /// Counts one folder entry; returns it when it is a folder to walk. A link counts its own
     /// length, as listed; what it leads to is not walked. An entry removed since it was listed
     /// is left out without making the size partial.
-    fn add(&mut self, item: std::io::Result<std::fs::DirEntry>) -> Option<PathBuf> {
+    fn add(
+        &mut self,
+        item: std::io::Result<std::fs::DirEntry>,
+        mounts: &HashSet<PathBuf>,
+    ) -> Option<PathBuf> {
         use std::os::unix::fs::MetadataExt as _;
         let Ok(path) = item.map(|item| item.path()) else {
             self.partial = true;
@@ -167,7 +163,7 @@ impl SizeTally {
         };
         if meta.is_dir() {
             return (!is_linux_virtual_pseudo_dir(&path)
-                && !self.is_other_mount(&path)
+                && !mounts.contains(&path)
                 && self.first_visit(&meta))
             .then_some(path);
         }
@@ -297,9 +293,10 @@ mod tests {
     #[test]
     fn a_walk_of_the_root_skips_the_kernel_trees() {
         let mut tally = SizeTally::default();
+        let mounts = HashSet::new();
         let walked: Vec<String> = std::fs::read_dir("/")
             .unwrap()
-            .filter_map(|item| tally.add(item))
+            .filter_map(|item| tally.add(item, &mounts))
             .map(|path| path.display().to_string())
             .collect();
         for tree in ["/proc", "/sys", "/dev", "/run"] {
@@ -354,33 +351,44 @@ mod tests {
         );
     }
 
-    /// In a private namespace (`unshare -rm`), with a tmpfs mounted inside a temp folder,
-    /// its bytes are excluded.
+    fn check_mount_through_alias() {
+        let root = mount_test_tree("realmount");
+        let alias = root.with_extension("alias");
+        std::os::unix::fs::symlink(root.parent().unwrap(), &alias).unwrap();
+        let shown = alias.join(root.file_name().unwrap());
+        let mounted = std::process::Command::new("mount")
+            .args(["-t", "tmpfs", "none"])
+            .arg(root.join("mounted"))
+            .status()
+            .unwrap();
+        assert!(mounted.success());
+        std::fs::write(root.join("mounted/inner.bin"), vec![0u8; 900]).unwrap();
+        let mount = shown.join("mounted");
+        let folders = [root.clone(), shown.clone(), mount.clone()];
+        let sizes = resolve_folder_sizes(&folders, &AtomicBool::new(false));
+        let unmounted = std::process::Command::new("umount")
+            .arg(root.join("mounted"))
+            .status()
+            .unwrap();
+        assert!(unmounted.success());
+        std::fs::remove_file(alias).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let full = |bytes| FolderSize {
+            bytes,
+            partial: false,
+        };
+        assert_eq!(
+            sizes,
+            [(root, full(500)), (shown, full(500)), (mount, full(900))]
+        );
+    }
+
+    /// The batch must exclude a private tmpfs under both spellings, returning
+    /// the paths the pane uses as its cache keys.
     #[test]
     fn a_real_mount_inside_the_folder_is_not_counted() {
         if std::env::var_os("FM_FSIZE_MOUNT_CHILD").is_some() {
-            let root = mount_test_tree("realmount");
-            let mounted = std::process::Command::new("mount")
-                .args(["-t", "tmpfs", "none"])
-                .arg(root.join("mounted"))
-                .status()
-                .unwrap();
-            std::fs::write(root.join("mounted/inner.bin"), vec![0u8; 900]).unwrap();
-            let size = compute_folder_size_blocking(&root, &AtomicBool::new(false));
-            let unmounted = std::process::Command::new("umount")
-                .arg(root.join("mounted"))
-                .status()
-                .unwrap();
-            let _ = std::fs::remove_dir_all(&root);
-            assert!(mounted.success() && unmounted.success());
-            assert_eq!(
-                size,
-                Some(FolderSize {
-                    bytes: 500,
-                    partial: false
-                })
-            );
-            return;
+            return check_mount_through_alias();
         }
         let out = std::process::Command::new("unshare")
             .args(["-rm"])
