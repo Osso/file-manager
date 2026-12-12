@@ -6,7 +6,8 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 
 ## Features
 
-- Browse local files with Columns, Details, Grid, or Compact views. Use tabs. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
+- Browse local files with Columns, Details, Grid, or Compact views. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
+- If File Manager detects that a tab’s local folder was deleted, the tab moves to the nearest parent that still exists. This also applies when you first select a restored tab. Back skips the deleted folder.
 - Open more windows (`file-manager --new-window`). All windows share settings and pinned folders: a change you save in one window appears in the others at once. At the next start every window that was open comes back with its tabs; a window closed while others stay open does not.
 - One toolbar with the path bar spans the full window width above the sidebar.
 - Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
