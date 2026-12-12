@@ -238,3 +238,38 @@ fn ffmpeg_children_die_with_the_playback_thread() {
     assert_eq!(status.signal(), Some(libc::SIGKILL));
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+/// A player stopped while it probes the file (Quick Look moved on to the next file) ends
+/// without decoding the poster frame and without reporting it is ready.
+#[test]
+fn a_player_stopped_during_its_probes_decodes_nothing() {
+    let dir = std::env::temp_dir().join(format!("fm-video-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mkv");
+    let status = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=size=32x32:d=1",
+        ])
+        .arg(&clip)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success());
+
+    let (tx, rx) = mpsc::channel();
+    let handle = spawn_video_player(clip, VideoStartOptions::default(), move |notify| {
+        let _ = tx.send(notify);
+    })
+    .unwrap();
+    // Far sooner than the two ffprobe runs end.
+    drop(handle);
+
+    let notices: Vec<VideoNotify> = rx.iter().collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+}

@@ -670,6 +670,11 @@ fn run_video_loop(
     on_notify: &impl Fn(VideoNotify),
 ) -> Result<(), String> {
     let mut pb = Playback::open(path, &options)?;
+    // Stopped while the probes ran (the selection moved on): no poster decode for a video
+    // nobody shows, so holding Down over many videos does not pile up ffmpeg runs.
+    if stopped.load(Ordering::Acquire) {
+        return Ok(());
+    }
     let frame_bytes = (pb.out_w as usize) * (pb.out_h as usize) * 4;
 
     // Single-slot mailbox: signal the UI only when it has consumed the previous frame.

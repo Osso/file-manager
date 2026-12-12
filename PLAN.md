@@ -250,7 +250,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Ctrl+A moves the cursor: the preview and Quick Look follow it (quicklook hunt #1)
 - [x] Quick Look: a held K or M acts once (quicklook hunt #5)
 - [x] Create Link keeps a non-UTF-8 target name (quicklook hunt #6)
-- [ ] Quick Look video: a start (two ffprobe runs, the poster decode) cannot be stopped, so holding Down over many videos piles up ffprobe/ffmpeg processes; on a hung mount they stay (quicklook hunt #3)
+- [ ] Quick Look video: the two ffprobe runs of a start cannot be stopped (a stopped start now skips the poster decode); on a hung mount they stay (quicklook hunt #3)
 - [x] The sound ffmpeg of a playing video outlives a crash or SIGKILL of the app (quicklook hunt #4; fixed with PR_SET_PDEATHSIG)
 - [x] A click on the old folder's rows while a new folder loads no longer selects the new folder's item at that row (selection hunt #4)
 - [ ] Grouped Grid view has no rubber-band selection and a click on empty space does not clear the selection; the grid marquee math ignores group headers (selection hunt #1)
