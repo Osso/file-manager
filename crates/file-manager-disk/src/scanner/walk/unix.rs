@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::{DiskScanEvent, TempNode, WalkCounters};
+use super::{DiskScanEvent, HardLinks, TempContents, TempNode, WalkCounters};
 use crate::tree::{NodeFlags, modified_secs};
 use rayon::prelude::*;
 
@@ -22,9 +22,8 @@ pub(super) struct WalkContext<'a, F> {
     pub(super) counters: &'a Arc<WalkCounters>,
     pub(super) started: Instant,
     pub(super) on_event: &'a Arc<F>,
-    /// `(dev, ino)` of every multiply-linked file already counted, so a hard link adds its
-    /// size once (on the first path the walk reaches), like `du`.
-    pub(super) counted_hard_links: Mutex<HashSet<(u64, u64)>>,
+    /// Only the first path to a multiply-linked file adds its size, like `du`.
+    pub(super) hard_links: Mutex<HardLinks>,
     /// `(dev, ino)` of each folder walked: a bind mount shows a folder again under another
     /// path, which then lists as an empty folder instead of counting it twice.
     pub(super) seen_dirs: Mutex<HashSet<(u64, u64)>>,
@@ -102,23 +101,23 @@ fn file_node<F>(
     flags: NodeFlags,
     context: &WalkContext<'_, F>,
 ) -> TempNode {
-    let (logical_size, allocated_size) = if is_counted_hard_link(meta, context) {
+    let (link, counted) = record_hard_link(meta, context);
+    let (logical, allocated) = if counted {
         (0, 0)
     } else {
         (meta.len(), allocated_file_size(meta, flags))
     };
     context.counters.files.fetch_add(1, Ordering::Relaxed);
-    context
-        .counters
-        .bytes
-        .fetch_add(logical_size, Ordering::Relaxed);
+    context.counters.bytes.fetch_add(logical, Ordering::Relaxed);
     TempNode {
         name,
-        logical_size,
-        allocated_size,
         modified_ts,
         flags,
-        children: Vec::new(),
+        contents: TempContents::File {
+            logical,
+            allocated,
+            link,
+        },
     }
 }
 
@@ -228,17 +227,21 @@ fn is_first_walk<F>(dir: (u64, u64), context: &WalkContext<'_, F>) -> bool {
         .insert(dir)
 }
 
-/// True for a further path to a hard-linked file whose size an earlier path already counted.
-fn is_counted_hard_link<F>(meta: &std::fs::Metadata, context: &WalkContext<'_, F>) -> bool {
+/// The scan slot for this link, and whether another path already counted its bytes.
+fn record_hard_link<F>(
+    meta: &std::fs::Metadata,
+    context: &WalkContext<'_, F>,
+) -> (Option<usize>, bool) {
     use std::os::unix::fs::MetadataExt;
     if meta.nlink() < 2 {
-        return false;
+        return (None, false);
     }
-    let mut counted = context
-        .counted_hard_links
+    let mut links = context
+        .hard_links
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    !counted.insert((meta.dev(), meta.ino()))
+    let (slot, counted) = links.record((meta.dev(), meta.ino()));
+    (Some(slot), counted)
 }
 
 fn entry_flags(name: &OsStr, metadata: &std::fs::Metadata) -> NodeFlags {

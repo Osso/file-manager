@@ -221,6 +221,8 @@ pub struct DiskTree {
     /// The real names of nodes whose names are not UTF-8; their `name` shows the bytes it
     /// cannot as U+FFFD, and paths to act on are built from these.
     pub raw_names: HashMap<NodeId, OsString>,
+    /// From each hard link to the next path the scan saw for that file.
+    pub(crate) next_hard_link: HashMap<NodeId, NodeId>,
     pub total_files: u64,
     pub total_dirs: u64,
     pub total_denied: u64,
@@ -272,6 +274,7 @@ impl DiskTree {
             root_path,
             is_virtual_multi_root,
             raw_names: HashMap::new(),
+            next_hard_link: HashMap::new(),
             total_files: 0,
             total_dirs: 0,
             total_denied: 0,
@@ -572,10 +575,11 @@ impl DiskTree {
         sums
     }
 
-    /// Marks `id` and everything below it removed; returns how many of them were
-    /// access-denied folders.
-    fn mark_subtree_removed(&mut self, id: NodeId) -> u64 {
+    /// Return the denied count and the files whose bytes may still belong to
+    /// another link. Mark the whole subtree before looking for surviving paths.
+    fn mark_subtree_removed(&mut self, id: NodeId) -> (u64, Vec<NodeId>) {
         let mut stack = vec![id];
+        let mut owners = Vec::new();
         let mut denied = 0u64;
         while let Some(cur) = stack.pop() {
             let n = &mut self.nodes[cur as usize];
@@ -583,6 +587,11 @@ impl DiskTree {
                 continue;
             }
             n.removed = true;
+            if (n.logical_size != 0 || n.allocated_size != 0)
+                && self.next_hard_link.contains_key(&cur)
+            {
+                owners.push(cur);
+            }
             if n.flags.contains(NodeFlags::ACCESS_DENIED) {
                 denied += 1;
             }
@@ -593,11 +602,30 @@ impl DiskTree {
                 child = next;
             }
         }
-        denied
+        (denied, owners)
     }
 
-    /// Marks `id` and all its descendants as removed and subtracts their byte/item totals
-    /// from every ancestor immediately in O(subtree + depth) without re-scanning disk.
+    /// A link already counted as a file. Only its bytes and its parents' bytes change.
+    fn transfer_link_sizes(&mut self, owner: NodeId) {
+        let mut current = owner;
+        while let Some(next) = self.next_hard_link.remove(&current) {
+            if !self.nodes[next as usize].removed {
+                let old = &self.nodes[owner as usize];
+                let (logical, allocated) = (old.logical_size, old.allocated_size);
+                let mut cursor = Some(next);
+                while let Some(id) = cursor {
+                    let node = &mut self.nodes[id as usize];
+                    node.logical_size = node.logical_size.saturating_add(logical);
+                    node.allocated_size = node.allocated_size.saturating_add(allocated);
+                    cursor = node.parent;
+                }
+                return;
+            }
+            current = next;
+        }
+    }
+
+    /// Remove the subtree and update affected ancestors and hard links without a rescan.
     pub fn remove_subtree_soft(&mut self, id: NodeId) -> bool {
         if id == self.root {
             return false;
@@ -620,7 +648,7 @@ impl DiskTree {
         };
         let parent_start = node.parent;
 
-        let denied_delta = self.mark_subtree_removed(id);
+        let (denied_delta, owners) = self.mark_subtree_removed(id);
         let mut cursor = parent_start;
         while let Some(pid) = cursor {
             let p = &mut self.nodes[pid as usize];
@@ -631,6 +659,9 @@ impl DiskTree {
             cursor = p.parent;
         }
 
+        for owner in owners {
+            self.transfer_link_sizes(owner);
+        }
         self.total_files = self.total_files.saturating_sub(u64::from(files_delta));
         self.total_dirs = self.total_dirs.saturating_sub(u64::from(dirs_delta));
         self.total_denied = self.total_denied.saturating_sub(denied_delta);

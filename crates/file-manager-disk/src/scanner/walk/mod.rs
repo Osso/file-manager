@@ -1,5 +1,6 @@
 //! Shared parallel directory traversal, counters, and tree construction.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -87,13 +88,37 @@ impl WalkCounters {
     }
 }
 
+/// The parallel walk sees links in a different order from the final node arena.
+/// Give only multiply-linked files a slot, in the order the scanner counted them.
+#[derive(Default)]
+struct HardLinks {
+    last: HashMap<(u64, u64), usize>,
+    previous: Vec<Option<usize>>,
+}
+
+impl HardLinks {
+    fn record(&mut self, inode: (u64, u64)) -> (usize, bool) {
+        let slot = self.previous.len();
+        let previous = self.last.insert(inode, slot);
+        self.previous.push(previous);
+        (slot, previous.is_some())
+    }
+}
+
 struct TempNode {
     name: OsString,
-    logical_size: u64,
-    allocated_size: u64,
     modified_ts: i64,
     flags: NodeFlags,
-    children: Vec<TempNode>,
+    contents: TempContents,
+}
+
+enum TempContents {
+    Folder(Vec<TempNode>),
+    File {
+        logical: u64,
+        allocated: u64,
+        link: Option<usize>,
+    },
 }
 
 impl TempNode {
@@ -101,11 +126,9 @@ impl TempNode {
     fn folder(name: OsString, modified_ts: i64, flags: NodeFlags, children: Vec<TempNode>) -> Self {
         TempNode {
             name,
-            logical_size: 0,
-            allocated_size: 0,
             modified_ts,
             flags,
-            children,
+            contents: TempContents::Folder(children),
         }
     }
 }
@@ -152,19 +175,24 @@ where
     // folder opened through a link still covers the real paths the Trash restores to.
     let real_root = std::fs::canonicalize(root_path)
         .map_err(|err| format!("Cannot resolve {}: {err}", root_path.display()))?;
-    let ((root_children, root_incomplete), excluded_mounts) = scan_io_pool().install(|| {
-        let context = WalkContext {
-            other_mounts,
-            cancel,
-            counters: &counters,
-            started,
-            on_event,
-            counted_hard_links: Default::default(),
-            seen_dirs: Mutex::default(),
-        };
-        let entries = walk_dir_recursive(root_path, root_dir, &context, 0);
-        (entries, context.other_mounts)
-    });
+    let ((root_children, root_incomplete), excluded_mounts, previous) =
+        scan_io_pool().install(|| {
+            let context = WalkContext {
+                other_mounts,
+                cancel,
+                counters: &counters,
+                started,
+                on_event,
+                hard_links: Mutex::default(),
+                seen_dirs: Mutex::default(),
+            };
+            let entries = walk_dir_recursive(root_path, root_dir, &context, 0);
+            let links = context
+                .hard_links
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner);
+            (entries, context.other_mounts, links.previous)
+        });
 
     if cancel.load(Ordering::Relaxed) {
         return Err("Scan cancelled.".to_string());
@@ -177,7 +205,13 @@ where
         None,
     );
 
-    let mut tree = build_walk_tree(root_path, root_children, root_incomplete, &counters);
+    let mut tree = build_walk_tree(
+        root_path,
+        root_children,
+        root_incomplete,
+        &counters,
+        previous,
+    );
     // The root shows its own time too, as every other folder does.
     tree.raise_modified(tree.root, root_modified);
     tree.change_scopes = vec![ScanScope::new(
@@ -195,6 +229,7 @@ fn build_walk_tree(
     root_children: Vec<TempNode>,
     root_incomplete: bool,
     counters: &WalkCounters,
+    previous: Vec<Option<usize>>,
 ) -> DiskTree {
     let root_name = folder_display_name(root_path);
     let mut tree = DiskTree::new_root(root_name, root_path.to_path_buf(), false);
@@ -205,33 +240,52 @@ fn build_walk_tree(
         (counters.files.load(Ordering::Relaxed) + counters.dirs.load(Ordering::Relaxed)) as usize;
     tree.reserve_nodes(est_total.min(2_000_000));
 
-    let mut stack: Vec<(NodeId, Vec<TempNode>)> = vec![(tree.root, root_children)];
-    while let Some((parent_id, children)) = stack.pop() {
+    let mut link_ids = vec![0; previous.len()];
+    let mut stack = vec![(tree.root, root_children)];
+    while let Some((parent, children)) = stack.pop() {
         for temp in children {
-            // A folder's sizes are summed from its files by `finalize_rollups`.
-            let (logical, allocated) = if temp.flags.contains(NodeFlags::DIR) {
-                (0, 0)
-            } else {
-                (temp.logical_size, temp.allocated_size)
-            };
-            let name = temp.name.to_string_lossy();
-            let nid = tree.add_node(
-                parent_id,
-                name,
-                logical,
-                allocated,
-                temp.modified_ts,
-                temp.flags,
-            );
-            if temp.name.to_str().is_none() {
-                tree.raw_names.insert(nid, temp.name);
-            }
-            if !temp.children.is_empty() {
-                stack.push((nid, temp.children));
-            }
+            append_node(&mut tree, parent, temp, &mut link_ids, &mut stack);
+        }
+    }
+    for (slot, prior) in previous.into_iter().enumerate() {
+        if let Some(prior) = prior {
+            tree.next_hard_link.insert(link_ids[prior], link_ids[slot]);
         }
     }
 
     tree.finalize_rollups();
     tree
+}
+
+fn append_node(
+    tree: &mut DiskTree,
+    parent: NodeId,
+    temp: TempNode,
+    link_ids: &mut [NodeId],
+    stack: &mut Vec<(NodeId, Vec<TempNode>)>,
+) {
+    let (logical, allocated) = match temp.contents {
+        TempContents::File {
+            logical, allocated, ..
+        } => (logical, allocated),
+        TempContents::Folder(_) => (0, 0),
+    };
+    let id = tree.add_node(
+        parent,
+        temp.name.to_string_lossy(),
+        logical,
+        allocated,
+        temp.modified_ts,
+        temp.flags,
+    );
+    if temp.name.to_str().is_none() {
+        tree.raw_names.insert(id, temp.name);
+    }
+    match temp.contents {
+        TempContents::Folder(children) if !children.is_empty() => stack.push((id, children)),
+        TempContents::File {
+            link: Some(slot), ..
+        } => link_ids[slot] = id,
+        _ => {}
+    }
 }

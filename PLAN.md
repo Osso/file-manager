@@ -244,7 +244,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Disk analyzer: a rescan of another target showed the new target's capacity on the old tree (analyzer hunt #5, 2026-12-11)
 - [x] Disk analyzer is a tab of its own; folders opened from it open in other tabs (analyzer hunt #6; user decision 2026-12-11)
 - [x] Analyze Folder keeps walking into drives mounted inside the folder (analyzer hunt #4; user decision 2026-12-11: keep, no change)
-- [ ] Disk analyzer: trashing the path that carries a hard-linked file's size leaves the totals wrong until Rescan (analyzer hunt #2)
+- [x] Disk Analyzer: after deleting or trashing the counted hard link, count its bytes on the next surviving path in scan order without a rescan (analyzer hunt #2).
 - [ ] Disk analyzer: rebuild_views (`ui/disk_analyzer/state.rs`) runs on the UI thread and freezes it on scans of millions of files (analyzer hunt #1; performance)
 - [x] Navigate the Disk Analyzer tree and Top Files without copying all node IDs on each key.
 - [ ] Disk analyzer: All Drives skips btrfs subvolumes and internal mounts (analyzer hunt #3)
