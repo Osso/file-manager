@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 impl Workspace {
     /// An internal or external drag has started; preserve the multi-selection instead of
     /// collapsing to the clicked row on mouse-up. The move also keeps the drag badge's
@@ -44,28 +47,26 @@ impl Workspace {
         self.marquee = None;
         self.context_menu = None;
         let open_target = self.double_clicked_entry(vis_idx, ev);
-        let next_pending_collapse = {
-            let Some(tab) = self.active_tab_mut() else {
-                return;
-            };
-            let tab_id = tab.model.id;
-            let pane = &mut tab.model.pane;
-            if open_target.is_some() {
-                pane.selection.select_only(vis_idx);
-                pane.recompute_selection_bytes();
-                None
-            } else {
-                let defer_collapse = apply_entry_left_mouse_down_selection(
-                    &mut pane.selection,
-                    vis_idx,
-                    ev.modifiers.shift,
-                    ev.modifiers.control,
-                );
-                pane.recompute_selection_bytes();
-                defer_collapse.then_some((tab_id, vis_idx))
-            }
+        let Some(tab) = self.active_tab_mut() else {
+            return;
         };
-        self.pending_collapse_selection = next_pending_collapse;
+        let pane = &mut tab.model.pane;
+        let defer = if open_target.is_some() {
+            pane.selection.select_only(vis_idx);
+            false
+        } else {
+            apply_entry_left_mouse_down_selection(
+                &mut pane.selection,
+                vis_idx,
+                ev.modifiers.shift,
+                ev.modifiers.control,
+            )
+        };
+        pane.recompute_selection_bytes();
+        self.pending_collapse_selection = pane
+            .visible_entry(vis_idx)
+            .filter(|_| defer)
+            .map(|entry| (tab.model.id, entry.location.clone()));
 
         self.focus_handle.focus(window, cx);
         if let Some((loc, is_dir)) = open_target {
@@ -221,19 +222,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Selects only row `index` of the active tab when that is still tab `tab_id` and the row
-    /// is still shown; `true` when it did.
-    fn collapse_selection_to(&mut self, tab_id: Uuid, index: usize) -> bool {
-        let Some(tab) = self.active_tab_mut() else {
-            return false;
+    fn finish_entry_click(&mut self, cx: &mut Context<Self>) {
+        self.entry_claimed_mouse_down = false;
+        let Some((tab_id, pressed)) = self.pending_collapse_selection.take() else {
+            return;
         };
-        let pane = &mut tab.model.pane;
-        if tab.model.id != tab_id || pane.visible_entry(index).is_none() {
-            return false;
+        let Some(tab) = self.active_tab_mut().filter(|tab| tab.model.id == tab_id) else {
+            return;
+        };
+        if !cx.has_active_drag() && collapse_to_pressed_item(&mut tab.model.pane, &pressed) {
+            self.sync_preview_for_selection(cx);
+            cx.notify();
         }
-        pane.selection.select_only(index);
-        pane.recompute_selection_bytes();
-        true
     }
 
     pub(super) fn handle_mouse_up(
@@ -242,14 +242,7 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.entry_claimed_mouse_down = false;
-        if let Some((col_tab_id, col_idx)) = self.pending_collapse_selection.take()
-            && !cx.has_active_drag()
-            && self.collapse_selection_to(col_tab_id, col_idx)
-        {
-            self.sync_preview_for_selection(cx);
-            cx.notify();
-        }
+        self.finish_entry_click(cx);
         let mut save_video_prefs = false;
         if let Some(video) = self.video_playback.as_mut() {
             if video.scrubbing {
@@ -391,10 +384,22 @@ pub(super) fn compute_column_resize_drag(
     )
 }
 
+/// A reload or size sort can move the pressed item before the button is released.
+fn collapse_to_pressed_item(pane: &mut PaneModel, pressed: &Location) -> bool {
+    let row = pane.selection.selected.iter().copied().find(|&index| {
+        pane.visible_entry(index)
+            .is_some_and(|entry| &entry.location == pressed)
+    });
+    let Some(row) = row else { return false };
+    pane.selection.select_only(row);
+    pane.recompute_selection_bytes();
+    true
+}
+
 /// Updates a pane's `SelectionSet` on primary mouse-down over `vis_idx`.
 ///
 /// Returns `true` when `vis_idx` was already part of a multi-selection (`len() > 1`) with no
-/// modifier keys held, meaning the collapse to `select_only(vis_idx)` must be deferred until
+/// modifier keys held, meaning the collapse to the pressed item must be deferred until
 /// mouse-up so dragging any selected item carries the entire selection instead of collapsing it.
 pub(super) fn apply_entry_left_mouse_down_selection(
     selection: &mut file_manager_core::SelectionSet,

@@ -568,7 +568,7 @@ pub struct Workspace {
     pub marquee: Option<MarqueeSelection>,
     pub column_resize: Option<ColumnResizeState>,
     entry_claimed_mouse_down: bool,
-    pending_collapse_selection: Option<(Uuid, usize)>,
+    pending_collapse_selection: Option<(Uuid, Location)>,
     /// Ctrl while an internal file drag is over the window: the drag badge shows Copy and a
     /// drop copies. Kept in step by drag-move and modifiers-changed events.
     drag_copy_held: bool,

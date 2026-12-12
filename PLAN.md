@@ -283,7 +283,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Changing folders clears the old rows immediately. Ctrl+Shift+R during a load cannot offer the previous folder’s files for Bulk Rename (selection hunt #4).
 - [ ] Grouped Grid view has no rubber-band selection and a click on empty space does not clear the selection; the grid marquee math ignores group headers (selection hunt #1)
 - [x] Ctrl+arrow focus on an unselected item: deleting the selected item selects the item at the cursor's old row, not the focused item (selection hunt #3): a deleted selection now selects the item just below it (user decision 2026-12-11)
-- [ ] Marquee and press-to-collapse keep list positions: a reload or Size re-sort during the drag points them at other files (selection hunt #6; a race)
+- [x] Press without modifiers on an item in a multi-selection: if a watcher reload or sort occurs before release, release selects only the item originally pressed. If that item is gone, release does not collapse the selection (selection hunt #6).
+- [ ] Marquee still keeps list positions: a reload or Size re-sort during the drag can point it at other files (selection hunt #6; a race)
 - [ ] After a marquee the keyboard anchor is the lowest hit, not where the drag started; an empty non-Ctrl drag drops the cursor (selection hunt #7; behaviour choice, low)
 - [ ] Search shows and matches non-UTF-8 names in their lossy form; two names that differ only in such bytes look the same (palette hunt #8)
 - [ ] A copy to a drive that rejects chmod clones the growing `permissions_not_kept` list into every progress snapshot (up to 20 a second): quadratic for many files (verifier batch 85; inferred)
