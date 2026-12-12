@@ -268,7 +268,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] When a folder opens without read permission, watch its entry in the readable parent. Reload and watch the folder directly when access returns (watch hunt #6).
 - [ ] Preview: the wait for a shell-worker thumbnail has no bound (`loaders.rs` `rx.recv()`), so a preview queued behind many grid thumbnails or a hung mount stays on Loading (preview-fav hunt #4; inferred)
 - [x] QuickLook and Grid detect equal-size edits within one second when the filesystem reports a different subsecond modification time (preview-fav hunt #5).
-- [ ] A change inside a previewed folder that leaves the folder's own modification time unchanged does not refresh its summary (preview-fav hunt #5).
+- [x] Reopening Quick Look or pressing F5 recalculates a local folder summary even if an edit inside the folder did not change its timestamp (preview-fav hunt #5).
 - [ ] PDF preview: pdfinfo/pdftoppm run with no timeout or kill; a PDF that hangs them leaves the process running (preview-fav hunt #6; inferred)
 - [ ] TAR / TAR.GZ entry previews read the archive from its start for each entry; fast Up/Down queues full reads that cannot be cancelled (preview-fav hunt #7)
 - [x] Palette: Quick Look, Pause/Resume/Cancel All and Clear Finished are listed only when they have something to act on (palette hunt #7; user decision 2026-12-11)

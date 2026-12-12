@@ -3,16 +3,17 @@
 use super::*;
 
 impl Workspace {
+    fn preview_selection(&self) -> Option<&FileEntry> {
+        self.active_tab()
+            .and_then(|tab| tab.model.pane.primary_selected_entry())
+    }
+
     /// Triggers an asynchronous preview load while QuickLook is open
     /// (supporting both local filesystem items and virtual archive entries).
     pub(super) fn sync_preview_for_selection(&mut self, cx: &mut Context<Self>) {
         // Quick Look shows the selected item and opens only on one: with nothing selected (a
         // folder left, the item deleted) it closes, instead of taking the keys unseen.
-        if self
-            .active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
-            .is_none()
-        {
+        if self.preview_selection().is_none() {
             self.close_quicklook(cx);
         }
         self.sync_video_playback_for_quicklook(cx);
@@ -21,8 +22,7 @@ impl Workspace {
             return;
         }
         let target = self
-            .active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
+            .preview_selection()
             .filter(|e| matches!(e.location, Location::Local(_) | Location::Archive { .. }))
             .map(|e| (e.location.clone(), e.kind, e.preview_stamp));
 
@@ -116,8 +116,7 @@ impl Workspace {
             return;
         }
         let target_video = self
-            .active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
+            .preview_selection()
             .filter(|e| e.kind == FileKind::Video)
             .and_then(|e| Some((e.location.as_local_path()?.to_path_buf(), e.preview_stamp)));
 
@@ -426,20 +425,24 @@ impl Workspace {
         self.pdf_set_zoom(self.pdf_zoom + delta, cx);
     }
 
+    /// Editing a child can change the byte count without changing its folder's timestamp.
+    pub(super) fn invalidate_folder_summary(&mut self) {
+        if self
+            .preview_selection()
+            .is_some_and(|entry| entry.is_dir() && entry.location.as_local_path().is_some())
+        {
+            self.preview_location = None;
+        }
+    }
+
     pub fn toggle_quicklook(&mut self, cx: &mut Context<Self>) {
         if self.quicklook_open {
-            self.quicklook_open = false;
-            self.stop_video_playback();
-            cx.notify();
-            return;
+            return self.close_quicklook(cx);
         }
-        let has_selection = self
-            .active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
-            .is_some();
-        if has_selection {
+        if self.preview_selection().is_some() {
             self.quicklook_open = true;
             self.context_menu = None;
+            self.invalidate_folder_summary();
             self.sync_preview_for_selection(cx);
             cx.notify();
         }
