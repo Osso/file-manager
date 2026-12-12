@@ -35,8 +35,9 @@ pub use single_instance::{
 pub use svg::{render_svg, render_svg_file};
 pub use theme_detect::system_prefers_dark_mode;
 pub use trash_bin::{
-    EmptyTrashProgress, TrashEntry, empty_trash, home_trash_info_dir, list_trash_items,
-    purge_trash_items, restore_all_trash_items, restore_trash_items, restore_trashed_since,
+    DeletedItem, EmptyTrashProgress, TrashEntry, empty_trash, home_trash_info_dir,
+    list_trash_items, purge_trash_items, restore_all_trash_items, restore_deleted_items,
+    restore_trash_items,
 };
 pub use video_player::{
     VideoFrameSnapshot, VideoNotify, VideoPlaybackStatus, VideoPlayerHandle, VideoStartOptions,

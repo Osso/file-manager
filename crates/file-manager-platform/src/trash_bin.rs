@@ -18,6 +18,26 @@ pub struct TrashEntry {
     pub deleted_secs: i64,
 }
 
+/// Identity of the `.trashinfo` file an item was recorded from: its inode and ctime
+/// as shown by `symlink_metadata`. A purged info file's name can be reused by a later
+/// delete of the same path, usually with a different inode or ctime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InfoFingerprint {
+    inode: u64,
+    ctime_secs: i64,
+    ctime_nanos: u32,
+}
+
+fn info_fingerprint(info: &Path) -> Result<InfoFingerprint, String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(info).map_err(|err| fs_error(info, err))?;
+    Ok(InfoFingerprint {
+        inode: meta.ino(),
+        ctime_secs: meta.ctime(),
+        ctime_nanos: meta.ctime_nsec() as u32,
+    })
+}
+
 impl TrashEntry {
     /// Restore moves the data and removes its info file. Check both folders
     /// before undo or redo moves anything out of the way. Do not follow links.
@@ -40,6 +60,36 @@ impl TrashEntry {
 /// whenever an item is trashed, restored or deleted.
 pub fn home_trash_info_dir() -> Option<PathBuf> {
     Some(dirs::data_dir()?.join("Trash").join("info"))
+}
+
+/// One item a Delete (or an overwrite) moved to the Trash, named by its original path and
+/// the Trash info file recorded for it, so it can be restored by that exact entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedItem {
+    pub path: PathBuf,
+    pub trash_id: OsString,
+    fingerprint: InfoFingerprint,
+}
+
+impl DeletedItem {
+    /// Records the Trash item just made for `path` at info file `trash_id`, taking a
+    /// fingerprint of the info file (not following links) so a later item that reuses
+    /// the same info name is not mistaken for this one.
+    pub fn record(path: PathBuf, trash_id: OsString) -> Result<Self, String> {
+        let fingerprint = info_fingerprint(Path::new(&trash_id))?;
+        Ok(Self {
+            path,
+            trash_id,
+            fingerprint,
+        })
+    }
+
+    /// Whether the info file still is the one recorded by [`record`](Self::record):
+    /// same inode and ctime, links not followed. A missing or replaced info file,
+    /// even one with the same path and id for another original path, is not current.
+    pub fn is_current(&self) -> bool {
+        info_fingerprint(Path::new(&self.trash_id)).is_ok_and(|now| now == self.fingerprint)
+    }
 }
 
 /// Lists all items currently in the Trash, newest first.
@@ -190,24 +240,28 @@ fn trash_items_with_ids(ids: &[OsString], verb: &str) -> Result<Vec<trash::Trash
     Ok(found)
 }
 
-/// Restores each of `paths` that was moved to the Trash at or after `since_secs` (Unix
-/// seconds): the newest such Trash item whose original path is that path, so an older item
-/// trashed from the same place stays. A path with no such item (restored or deleted from the
-/// Trash since) is named in the error; the others are still restored.
-pub fn restore_trashed_since(paths: &[PathBuf], since_secs: i64) -> Result<usize, String> {
-    let mut items =
-        trash::os_limited::list().map_err(|e| format!("Failed reading Trash for undo: {e}"))?;
-    items.sort_by_key(|item| std::cmp::Reverse(item.time_deleted));
+/// Restores the recorded Trash entries `items`: each matches only the Trash item whose
+/// id is `trash_id` and whose original path is `path`, fingerprinted when the item was
+/// recorded, so an older item trashed from the same place stays and an info name reused
+/// by a later delete of the same path is not restored by mistake. An entry no longer
+/// current (restored, purged, or replaced since) is named in the error; the others are
+/// still restored, as in `restore_each`.
+pub fn restore_deleted_items(items: &[DeletedItem]) -> Result<usize, String> {
+    let mut by_id: std::collections::HashMap<OsString, trash::TrashItem> =
+        trash::os_limited::list()
+            .map_err(|e| format!("Failed reading Trash for undo: {e}"))?
+            .into_iter()
+            .map(|item| (item.id.clone(), item))
+            .collect();
     let mut chosen = Vec::new();
     let mut gone = Vec::new();
-    for path in paths {
-        let found = items
-            .iter()
-            .position(|item| item.time_deleted >= since_secs && item.original_path() == *path);
-        match found {
-            // Removed, so a path listed twice takes the next older item, not the same one.
-            Some(index) => chosen.push(items.remove(index)),
-            None => gone.push(format!("\"{}\"", path.display())),
+    for item in items {
+        let current = by_id
+            .remove(&item.trash_id)
+            .filter(|found| found.original_path() == item.path && item.is_current());
+        match current {
+            Some(found) => chosen.push(found),
+            None => gone.push(format!("\"{}\"", item.path.display())),
         }
     }
     let restored = restore_each(chosen);
@@ -218,7 +272,7 @@ pub fn restore_trashed_since(paths: &[PathBuf], since_secs: i64) -> Result<usize
     Err(match restored {
         Ok(count) => format!(
             "Restored {count} of {}. {gone}",
-            count_noun(paths.len(), "item")
+            count_noun(items.len(), "item")
         ),
         Err(err) => format!("{err}. {gone}"),
     })
