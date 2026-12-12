@@ -43,8 +43,7 @@ impl Workspace {
     }
 
     pub fn compress_selected_to_zip(&mut self, cx: &mut Context<Self>) {
-        let sources = self.selected_local_paths();
-        let Some(dest_dir) = sources.first().and_then(|p| p.parent()).map(Path::to_owned) else {
+        let Some((sources, dest_dir, name)) = zip_selection(self.iter_selected_entries()) else {
             return self.show_toast(
                 "Select local files or folders to compress.",
                 ToastKind::Info,
@@ -53,7 +52,7 @@ impl Workspace {
         };
         let job_id = Uuid::new_v4();
         let names = cx.default_global::<ZipNames>();
-        let output_zip = match names.reserve(job_id, &dest_dir, zip_name_for(&sources)) {
+        let output_zip = match names.reserve(job_id, &dest_dir, name) {
             Ok(path) => path,
             Err(err) => return self.show_toast(err, ToastKind::Error, cx),
         };
@@ -442,18 +441,26 @@ fn extraction_message(summary: &ExtractSummary, dest_label: &str) -> String {
     message
 }
 
-/// "photo.zip" for one source photo.jpg (a folder keeps its whole name), "Archive.zip" for
-/// several.
-fn zip_name_for(sources: &[PathBuf]) -> std::ffi::OsString {
-    let [one] = sources else {
-        return "Archive.zip".into();
+/// Compress beside the first local selection. Only a real folder keeps its full name:
+/// a link to a folder goes into the ZIP as a link, not as the folder it points to.
+fn zip_selection<'a>(
+    entries: impl Iterator<Item = &'a FileEntry>,
+) -> Option<(Vec<PathBuf>, PathBuf, OsString)> {
+    let mut local = entries.filter_map(|entry| Some((entry.location.as_local_path()?, entry)));
+    let (first, entry) = local.next()?;
+    let parent = first.parent()?.to_owned();
+    let mut sources = vec![first.to_owned()];
+    sources.extend(local.map(|(path, _)| path.to_owned()));
+    let base = if sources.len() > 1 {
+        None
+    } else if entry.is_dir() && !entry.is_symlink() {
+        first.file_name()
+    } else {
+        first.file_stem()
     };
-    let mut name = one
-        .file_stem()
-        .or_else(|| one.file_name())
-        .map_or_else(|| "Archive".into(), std::ffi::OsStr::to_os_string);
+    let mut name = base.map_or_else(|| OsString::from("Archive"), OsString::from);
     name.push(".zip");
-    name
+    Some((sources, parent, name))
 }
 
 /// "Created \"a.zip\" (3 files)", followed by what the zip left out.
@@ -503,15 +510,30 @@ mod tests {
     }
 
     #[test]
-    fn zip_names_and_the_created_message_say_what_was_left_out() {
-        let name = |paths: &[&str]| {
-            let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-            zip_name_for(&paths)
-        };
-        assert_eq!(name(&["/d/photo.jpg"]), "photo.zip");
-        assert_eq!(name(&["/d/notes"]), "notes.zip");
-        assert_eq!(name(&["/d/a", "/d/b"]), "Archive.zip");
+    fn zip_selection_keeps_dotted_folder_names_but_strips_file_and_link_extensions() {
+        let dir = std::env::temp_dir().join(format!("fm-zip-selection-{}", Uuid::new_v4()));
+        let folder = dir.join("release.1.2");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink(&folder, dir.join("alias.2")).unwrap();
+        std::fs::write(dir.join("photo.jpg"), b"image").unwrap();
+        std::fs::write(dir.join("notes"), b"text").unwrap();
+        let entries = file_manager_vfs::local::list_local_dir(&dir).unwrap();
+        let entry = |name: &str| entries.iter().find(|e| e.name == name).unwrap();
+        let name = |source: &str| zip_selection(std::iter::once(entry(source))).unwrap().2;
+        assert_eq!(name("release.1.2"), "release.1.2.zip");
+        assert_eq!(name("alias.2"), "alias.zip");
+        assert_eq!(name("photo.jpg"), "photo.zip");
+        assert_eq!(name("notes"), "notes.zip");
+        let multiple = [entry("release.1.2"), entry("notes")];
+        let (sources, parent, name) = zip_selection(multiple.into_iter()).unwrap();
+        assert_eq!(name, "Archive.zip");
+        assert_eq!(parent, dir);
+        assert_eq!(sources, [folder, dir.join("notes")]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
+    #[test]
+    fn zip_created_message_says_what_was_left_out() {
         let mut summary = ZipSummary {
             stored: 3,
             special_left_out: 0,
