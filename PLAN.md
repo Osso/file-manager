@@ -138,7 +138,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Copy with Overwrite trashes the old file first; Ctrl+Z restores it (user-approved 2026-12-11, paste hunt #1)
 - [ ] Icon theme lookup picks the closest size per theme, not an exact size anywhere in the inherited chain first (verifier batch 84, minor)
 - [x] Folder sizes exclude nested mounts even through a symlinked ancestor. Sizing a mount itself still counts its contents (verifier batch 84).
-- [ ] effective_icon_theme: a Refresh during the gsettings call can be overwritten by the older result (verifier batch 83, minor race)
+- [x] Refresh reads the current system icon theme, indexes and icon paths again. A previous lookup that finishes after Refresh cannot restore stale results (verifier batch 83).
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] A copy whose permissions the target drive rejects (vfat, exfat, FUSE) ends with a warning in the finished job (user-approved 2026-12-11)
 - [x] The MIME database reloads when its files change (user decision 2026-12-11)

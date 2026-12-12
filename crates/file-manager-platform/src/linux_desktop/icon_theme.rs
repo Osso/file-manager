@@ -1,11 +1,10 @@
 //! Freedesktop icon theme lookup: parse `index.theme`, follow `Inherits`, pick the
 //! closest-sized PNG or SVG icon file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use super::icons::collect_theme_chain;
 use super::key_file_entries;
 
 /// How an icon directory's `Size` relates to the requested size, from its `Type`.
@@ -35,20 +34,11 @@ pub(super) struct ParsedIconTheme {
     pub(super) dirs: Vec<IconThemeDir>,
 }
 
-type IconThemeCache = HashMap<String, Arc<ParsedIconTheme>>;
-
-static ICON_THEME_CACHE: OnceLock<Mutex<IconThemeCache>> = OnceLock::new();
-
-fn icon_theme_cache() -> MutexGuard<'static, IconThemeCache> {
-    ICON_THEME_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Forgets every parsed `index.theme` (the theme changed).
-pub(super) fn clear_icon_theme_cache() {
-    icon_theme_cache().clear();
+/// Parsed `index.theme` files for one active-theme snapshot; replacing the snapshot
+/// drops them.
+#[derive(Default)]
+pub(super) struct ThemeIndex {
+    cache: Mutex<HashMap<String, Arc<ParsedIconTheme>>>,
 }
 
 fn icon_theme_cache_key(theme: &str, roots: &[PathBuf]) -> String {
@@ -58,17 +48,6 @@ fn icon_theme_cache_key(theme: &str, roots: &[PathBuf]) -> String {
         key.push_str(&root.display().to_string());
     }
     key
-}
-
-/// The parsed `index.theme` for `theme` under the first root that has one, cached per roots.
-pub(super) fn parsed_icon_theme(theme: &str, roots: &[PathBuf]) -> Arc<ParsedIconTheme> {
-    let key = icon_theme_cache_key(theme, roots);
-    if let Some(hit) = icon_theme_cache().get(&key).cloned() {
-        return hit;
-    }
-    let parsed = Arc::new(read_icon_theme(theme, roots));
-    icon_theme_cache().insert(key, parsed.clone());
-    parsed
 }
 
 /// `theme`'s `index.theme` from the first root having it; an unreadable one is reported and
@@ -243,25 +222,67 @@ fn has_svg_extension(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
-/// The icon file for `icon_name` at `size_px` in `theme`, then the themes it inherits and
-/// `hicolor`, each tried under every root in turn.
-pub(super) fn find_themed_icon(
-    theme: &str,
-    icon_name: &str,
-    size_px: i32,
-    roots: &[PathBuf],
-) -> Option<PathBuf> {
-    for theme_name in collect_theme_chain(theme, roots) {
-        let parsed = parsed_icon_theme(&theme_name, roots);
-        if parsed.dirs.is_empty() {
-            continue;
+impl ThemeIndex {
+    /// The parsed `index.theme` for `theme` under the first root that has one, cached per roots.
+    fn parsed_icon_theme(&self, theme: &str, roots: &[PathBuf]) -> Arc<ParsedIconTheme> {
+        let key = icon_theme_cache_key(theme, roots);
+        let cache = || self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = cache().get(&key).cloned() {
+            return hit;
         }
-        for root in roots {
-            let theme_dir = root.join(&theme_name);
-            if let Some(found) = find_icon_in_theme_dir(&theme_dir, &parsed, icon_name, size_px) {
-                return Some(found);
+        let parsed = Arc::new(read_icon_theme(theme, roots));
+        cache().insert(key, parsed.clone());
+        parsed
+    }
+
+    /// `start_theme`, the themes it inherits (breadth-first, each once), then `hicolor`.
+    fn collect_theme_chain(&self, start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
+        let mut chain = Vec::new();
+        let mut queue = std::collections::VecDeque::new();
+        let mut visited = HashSet::new();
+        queue.push_back(start_theme.to_string());
+
+        while let Some(theme) = queue.pop_front() {
+            if !visited.insert(theme.clone()) {
+                continue;
+            }
+            chain.push(theme.clone());
+            let parents = self.parsed_icon_theme(&theme, roots).inherits.clone();
+            queue.extend(
+                parents
+                    .into_iter()
+                    .filter(|parent| !visited.contains(parent)),
+            );
+        }
+
+        if visited.insert("hicolor".to_string()) {
+            chain.push("hicolor".to_string());
+        }
+        chain
+    }
+
+    /// The icon file for `icon_name` at `size_px` in `theme`, then the themes it inherits and
+    /// `hicolor`, each tried under every root in turn.
+    pub(super) fn find_themed_icon(
+        &self,
+        theme: &str,
+        icon_name: &str,
+        size_px: i32,
+        roots: &[PathBuf],
+    ) -> Option<PathBuf> {
+        for theme_name in self.collect_theme_chain(theme, roots) {
+            let parsed = self.parsed_icon_theme(&theme_name, roots);
+            if parsed.dirs.is_empty() {
+                continue;
+            }
+            for root in roots {
+                let theme_dir = root.join(&theme_name);
+                if let Some(found) = find_icon_in_theme_dir(&theme_dir, &parsed, icon_name, size_px)
+                {
+                    return Some(found);
+                }
             }
         }
+        None
     }
-    None
 }

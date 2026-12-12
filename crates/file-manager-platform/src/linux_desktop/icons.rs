@@ -1,50 +1,91 @@
 //! Freedesktop icon themes (`index.theme` + `Inherits`, GTK and KDE settings) and file
 //! thumbnails (direct image decode, the thumbnail cache, or the themed icon).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 
-use super::icon_theme::{clear_icon_theme_cache, find_themed_icon, parsed_icon_theme};
+use super::icon_theme::ThemeIndex;
 use super::{file_uri, key_file_entries};
 
-type ThemePathCache = HashMap<(String, String, i32), Option<PathBuf>>;
+/// Each lookup keeps its own snapshot. Refresh can replace it without waiting
+/// for gsettings or letting a pending lookup repopulate the new caches.
+struct IconTheme {
+    configured: String,
+    detected: OnceLock<String>,
+    index: ThemeIndex,
+    paths: Mutex<HashMap<(String, i32), Option<PathBuf>>>,
+}
 
-static ACTIVE_ICON_THEME: OnceLock<Mutex<String>> = OnceLock::new();
-static THEME_PATH_CACHE: OnceLock<Mutex<ThemePathCache>> = OnceLock::new();
+impl IconTheme {
+    fn new(configured: &str) -> Self {
+        Self {
+            configured: configured.to_owned(),
+            detected: OnceLock::new(),
+            index: ThemeIndex::default(),
+            paths: Mutex::default(),
+        }
+    }
 
-// Both stay whole if a holder panicked (each update is one assignment, insert or clear), so a
-// poisoned lock is used as it is.
-fn active_theme() -> MutexGuard<'static, String> {
+    fn name(&self, detect: impl FnOnce() -> String) -> &str {
+        if self.configured.eq_ignore_ascii_case("auto") {
+            self.detected.get_or_init(detect)
+        } else {
+            &self.configured
+        }
+    }
+
+    fn resolve(&self, icon_name: &str, size_px: i32) -> Option<PathBuf> {
+        let key = (icon_name.to_owned(), size_px);
+        let paths = || self.paths.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = paths().get(&key).cloned() {
+            return hit;
+        }
+        let name = self.name(detect_system_icon_theme);
+        let roots = linux_icon_search_roots();
+        let found = self
+            .index
+            .find_themed_icon(name, icon_name, size_px, &roots)
+            .or_else(|| {
+                let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.png"));
+                pixmap.is_file().then_some(pixmap)
+            });
+        let mut cache = paths();
+        if cache.len() > 1024 {
+            cache.clear();
+        }
+        cache.insert(key, found.clone());
+        found
+    }
+}
+
+static ACTIVE_ICON_THEME: LazyLock<Mutex<Arc<IconTheme>>> =
+    LazyLock::new(|| Mutex::new(Arc::new(IconTheme::new("auto"))));
+
+fn active_theme() -> MutexGuard<'static, Arc<IconTheme>> {
     ACTIVE_ICON_THEME
-        .get_or_init(|| Mutex::new("auto".to_string()))
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-fn path_cache() -> MutexGuard<'static, ThemePathCache> {
-    THEME_PATH_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Updates the active Linux Freedesktop icon theme (`"auto"` or an explicit theme name like
-/// `"Papirus-Dark"`, `"Tela"`, `"Adwaita"`) and clears the resolved icon-path cache.
+/// Selects the system theme (auto) or an explicit Freedesktop theme.
 pub fn set_linux_icon_theme(theme_name: &str) {
-    let normalized = if theme_name.trim().is_empty() {
-        "auto".to_string()
-    } else {
-        theme_name.trim().to_string()
+    let name = match theme_name.trim() {
+        "" => "auto",
+        name => name,
     };
     let mut theme = active_theme();
-    if *theme != normalized {
-        *theme = normalized;
-        path_cache().clear();
-        clear_icon_theme_cache();
+    if theme.configured != name {
+        *theme = Arc::new(IconTheme::new(name));
     }
+}
+
+/// Re-read the desktop choice, theme indexes and icon paths on the next lookup.
+pub fn redetect_system_icon_theme() {
+    let mut theme = active_theme();
+    *theme = Arc::new(IconTheme::new(&theme.configured));
 }
 
 /// Parses `Inherits=...` from an `index.theme` file body.
@@ -246,86 +287,6 @@ fn linux_icon_search_roots() -> Vec<PathBuf> {
     roots
 }
 
-pub(super) fn collect_theme_chain(start_theme: &str, roots: &[PathBuf]) -> Vec<String> {
-    let mut chain = Vec::new();
-    let mut queue = std::collections::VecDeque::new();
-    let mut visited = HashSet::new();
-    queue.push_back(start_theme.to_string());
-
-    while let Some(theme) = queue.pop_front() {
-        if !visited.insert(theme.clone()) {
-            continue;
-        }
-        chain.push(theme.clone());
-        let parents = parsed_icon_theme(&theme, roots).inherits.clone();
-        queue.extend(
-            parents
-                .into_iter()
-                .filter(|parent| !visited.contains(parent)),
-        );
-    }
-
-    if visited.insert("hicolor".to_string()) {
-        chain.push("hicolor".to_string());
-    }
-    chain
-}
-
-/// The system icon theme read from the desktop settings, kept until
-/// [`redetect_system_icon_theme`]: reading it can start `gsettings`, too slow for every icon.
-static DETECTED_ICON_THEME: Mutex<Option<String>> = Mutex::new(None);
-
-fn detected_theme() -> MutexGuard<'static, Option<String>> {
-    DETECTED_ICON_THEME
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Forgets the detected system icon theme, so the next lookup reads the desktop settings
-/// again (a Refresh picks up a theme changed there).
-pub fn redetect_system_icon_theme() {
-    *detected_theme() = None;
-    clear_icon_theme_cache();
-}
-
-/// The configured icon theme, or for `auto` the system one (detected once, outside the lock
-/// so a caller forgetting it never waits for `gsettings`).
-fn effective_icon_theme() -> String {
-    let configured = active_theme().clone();
-    if !configured.eq_ignore_ascii_case("auto") {
-        return configured;
-    }
-    if let Some(theme) = detected_theme().clone() {
-        return theme;
-    }
-    let theme = detect_system_icon_theme();
-    *detected_theme() = Some(theme.clone());
-    theme
-}
-
-fn resolve_linux_icon_file(icon_name: &str, size_px: i32) -> Option<PathBuf> {
-    let effective_theme = effective_icon_theme();
-
-    let cache_key = (effective_theme.clone(), icon_name.to_string(), size_px);
-    let cached = path_cache().get(&cache_key).cloned();
-    if let Some(hit) = cached {
-        return hit;
-    }
-
-    let roots = linux_icon_search_roots();
-    let found = find_themed_icon(&effective_theme, icon_name, size_px, &roots).or_else(|| {
-        let pixmap = PathBuf::from("/usr/share/pixmaps").join(format!("{icon_name}.png"));
-        pixmap.is_file().then_some(pixmap)
-    });
-
-    let mut cache = path_cache();
-    if cache.len() > 1024 {
-        cache.clear();
-    }
-    cache.insert(cache_key, found.clone());
-    found
-}
-
 /// Whether `path` names an SVG file.
 fn has_svg_extension(path: &Path) -> bool {
     path.extension()
@@ -346,8 +307,9 @@ fn decode_icon_file(path: &Path, max_px: u32) -> Option<RawBgraImage> {
 /// requested size).
 pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Option<RawBgraImage> {
     let max_px = size_px.clamp(16, 128) as u32;
+    let theme = active_theme().clone();
     for candidate in freedesktop_icon_candidates(target) {
-        if let Some(icon_path) = resolve_linux_icon_file(candidate, size_px)
+        if let Some(icon_path) = theme.resolve(candidate, size_px)
             && let Some(img) = decode_icon_file(&icon_path, max_px)
         {
             return Some(img);
@@ -481,6 +443,21 @@ mod tests {
     }
 
     #[test]
+    fn a_refresh_during_detection_keeps_the_new_system_theme() {
+        redetect_system_icon_theme();
+        let pending = active_theme().clone();
+        let old = pending.name(|| {
+            redetect_system_icon_theme();
+            "Before".to_owned()
+        });
+        assert_eq!(old, "Before");
+        let refreshed = active_theme().clone();
+        assert_eq!(refreshed.name(|| "After".to_owned()), "After");
+        assert_eq!(refreshed.name(|| "Another".to_owned()), "After");
+        redetect_system_icon_theme();
+    }
+
+    #[test]
     fn reads_a_png_text_chunk_by_name() {
         fn chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
             let mut out = (data.len() as u32).to_be_bytes().to_vec();
@@ -601,7 +578,8 @@ mod tests {
     fn finds_the_exact_and_closest_directory_per_the_spec() {
         let root = icon_theme_fixture_root("spec-lookup");
         let roots = vec![root.clone()];
-        let found = |icon, size| find_themed_icon("Child", icon, size, &roots);
+        let index = ThemeIndex::default();
+        let found = |icon, size| index.find_themed_icon("Child", icon, size, &roots);
         let show = |icon, size| {
             found(icon, size)
                 .map(|p| p.display().to_string())
@@ -646,8 +624,9 @@ mod tests {
         let hicolor_only = roots[0].join("hicolor/48x48/places/hiconly.png");
         std::fs::create_dir_all(hicolor_only.parent().unwrap()).unwrap();
         std::fs::write(&hicolor_only, b"icon").unwrap();
-        let found_parent = find_themed_icon("Child", "parentonly", 48, &roots);
-        let found_hicolor = find_themed_icon("Child", "hiconly", 48, &roots);
+        let index = ThemeIndex::default();
+        let found_parent = index.find_themed_icon("Child", "parentonly", 48, &roots);
+        let found_hicolor = index.find_themed_icon("Child", "hiconly", 48, &roots);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(found_parent, Some(parent_only));
         assert_eq!(found_hicolor, Some(hicolor_only));
