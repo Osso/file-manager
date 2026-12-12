@@ -428,9 +428,7 @@ fn show_pane_location(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    ui.editing_address = false;
-    ui.address_candidates.clear();
-    ui.address_suggestion = None;
+    ui.reset_address_edit(false);
     ui.address_input
         .update(cx, |s, cx| s.set_value(display, window, cx));
     if new_folder {

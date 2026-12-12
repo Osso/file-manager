@@ -2,6 +2,15 @@
 
 use super::*;
 
+impl PaneUiState {
+    /// Starting a fresh edit replaces the text even when the field already has focus.
+    pub(super) fn reset_address_edit(&mut self, editing: bool) {
+        self.editing_address = editing;
+        self.address_candidates.clear();
+        self.address_suggestion = None;
+    }
+}
+
 impl Workspace {
     pub fn begin_edit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.active_tab_mut() else {
@@ -9,7 +18,7 @@ impl Workspace {
         };
         let display = tab.model.pane.location.display_path();
         let ui = &mut tab.ui;
-        ui.editing_address = true;
+        ui.reset_address_edit(true);
         let input = ui.address_input.clone();
         input.update(cx, |s, cx| {
             s.set_value(display, window, cx);
@@ -30,9 +39,7 @@ impl Workspace {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        tab.ui.editing_address = false;
-        tab.ui.address_candidates.clear();
-        tab.ui.address_suggestion = None;
+        tab.ui.reset_address_edit(false);
         // The field is no longer drawn: keys left on it would reach no workspace binding.
         self.focus_handle.focus(window, cx);
         match address_target(raw, &tab.model.pane.location) {
@@ -55,9 +62,7 @@ impl Workspace {
             let display = tab.model.pane.location.display_path();
             let ui = &mut tab.ui;
             if ui.editing_address {
-                ui.editing_address = false;
-                ui.address_candidates.clear();
-                ui.address_suggestion = None;
+                ui.reset_address_edit(false);
                 ui.address_input
                     .update(cx, |s, cx| s.set_value(display, window, cx));
                 cx.notify();
