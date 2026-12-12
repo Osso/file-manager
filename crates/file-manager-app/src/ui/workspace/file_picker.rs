@@ -9,42 +9,21 @@ impl Workspace {
     /// Ctrl+Enter (or Enter on an item that ends the dialog): returns the save path, the chosen
     /// folders or the chosen files.
     pub fn confirm_file_picker(&mut self, cx: &mut Context<Self>) {
-        let Some(opts) = self.file_picker.as_ref().map(|p| p.options.clone()) else {
+        let Some(picker) = &self.file_picker else {
             return;
         };
-        let active_dir = self.active_tab().and_then(|t| {
-            t.model
-                .pane
-                .location
-                .as_local_path()
-                .map(|p| p.to_path_buf())
-        });
+        let opts = &picker.options;
+        let pane = self.active_tab().map(|tab| &tab.model.pane);
         if opts.save {
-            self.confirm_save_picker(active_dir, cx);
-            return;
+            let dir = pane
+                .and_then(|p| p.location.as_local_path())
+                .map(Path::to_owned);
+            return self.confirm_save_picker(dir, cx);
         }
-        let selection = self.picker_selection(opts.multiple);
-        match picker_choice(selection, opts.directory, opts.multiple, active_dir) {
+        match picker_choice(pane, opts.directory, opts.multiple) {
             Ok(chosen) => self.emit_file_picker_result(chosen, cx),
             Err(reason) => self.show_toast(reason, ToastKind::Error, cx),
         }
-    }
-
-    /// The selected local items, with whether each is a folder (a link to a folder counts).
-    /// In single mode the item under the cursor comes first, as with Enter.
-    fn picker_selection(&self, multiple: bool) -> Vec<(PathBuf, bool)> {
-        let Some(tab) = self.active_tab() else {
-            return Vec::new();
-        };
-        let pane = &tab.model.pane;
-        let mut entries = pane.selected_entries();
-        if !multiple && let Some(primary) = pane.primary_selected_entry() {
-            entries.sort_by_key(|e| e.location != primary.location);
-        }
-        entries
-            .into_iter()
-            .filter_map(|e| Some((e.location.as_local_path()?.to_path_buf(), e.is_dir())))
-            .collect()
     }
 
     /// Save: returns the typed name in `dir`; an existing file asks before it is replaced,
@@ -111,8 +90,8 @@ impl Workspace {
         let out_file = self
             .file_picker
             .as_ref()
-            .and_then(|p| p.options.output_file.clone());
-        let written = match &out_file {
+            .and_then(|p| p.options.output_file.as_deref());
+        let written = match out_file {
             Some(out_file) => std::fs::write(out_file, &output),
             None => std::io::Write::write_all(&mut std::io::stdout(), &output),
         };
@@ -205,25 +184,30 @@ impl Workspace {
     }
 }
 
-/// What an Open picker returns for `selection` (path, is a folder; the cursor item first):
-/// the selected folders (else the folder shown, `active_dir`) when choosing folders, else the
-/// selected files; only the first unless `multiple`. `Err` is why nothing can be returned.
+/// Single selection prefers the selected cursor item. Otherwise use the first
+/// eligible local item in visible order, or all eligible items in multiple mode.
 fn picker_choice(
-    selection: Vec<(PathBuf, bool)>,
+    pane: Option<&PaneModel>,
     directory: bool,
     multiple: bool,
-    active_dir: Option<PathBuf>,
 ) -> Result<Vec<PathBuf>, &'static str> {
-    let wanted = selection
-        .into_iter()
-        .filter(|&(_, is_dir)| is_dir == directory)
-        .map(|(path, _)| path)
-        .take(if multiple { usize::MAX } else { 1 });
-    let chosen: Vec<PathBuf> = wanted.collect();
+    let primary = pane
+        .filter(|_| !multiple)
+        .and_then(PaneModel::primary_selected_entry);
+    let selected = pane.into_iter().flat_map(PaneModel::selected_entries);
+    let candidates = primary.into_iter().chain(selected);
+    let eligible = candidates
+        .filter(|entry| entry.is_dir() == directory)
+        .filter_map(|entry| entry.location.as_local_path());
+    let chosen: Vec<_> = eligible
+        .take(if multiple { usize::MAX } else { 1 })
+        .map(Path::to_owned)
+        .collect();
     match (chosen.is_empty(), directory) {
         (false, _) => Ok(chosen),
-        (true, true) => active_dir
-            .map(|dir| vec![dir])
+        (true, true) => pane
+            .and_then(|p| p.location.as_local_path())
+            .map(|dir| vec![dir.to_owned()])
             .ok_or("Select a local folder."),
         (true, false) => Err("Select one or more files."),
     }
@@ -625,41 +609,47 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn an_open_picker_returns_the_selected_items_of_the_wanted_kind() {
-        let selection = || {
-            vec![
-                (PathBuf::from("/d/b.txt"), false),
-                (PathBuf::from("/d/sub"), true),
-                (PathBuf::from("/d/a.txt"), false),
-            ]
-        };
-        let shown = || Some(PathBuf::from("/d"));
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_presorted_entries(sample_entries());
+        pane.selection.select_all(3);
         let paths = |v: &[&str]| v.iter().map(PathBuf::from).collect::<Vec<_>>();
         assert_eq!(
-            picker_choice(selection(), false, true, shown()),
-            Ok(paths(&["/d/b.txt", "/d/a.txt"]))
+            picker_choice(Some(&pane), false, true),
+            Ok(paths(&["/data/a.txt", "/data/b.png"]))
         );
         assert_eq!(
-            picker_choice(selection(), false, false, shown()),
-            Ok(paths(&["/d/b.txt"]))
+            picker_choice(Some(&pane), false, false),
+            Ok(paths(&["/data/b.png"]))
         );
         assert_eq!(
-            picker_choice(selection(), true, false, shown()),
-            Ok(paths(&["/d/sub"]))
+            picker_choice(Some(&pane), true, false),
+            Ok(paths(&["/data/sub"]))
         );
-        // Choosing folders with none selected returns the folder shown.
+        pane.selection.focus(1);
         assert_eq!(
-            picker_choice(Vec::new(), true, true, shown()),
-            Ok(paths(&["/d"]))
+            picker_choice(Some(&pane), false, false),
+            Ok(paths(&["/data/a.txt"]))
+        );
+    }
+
+    #[test]
+    fn only_folder_pickers_return_the_current_directory_without_a_matching_selection() {
+        let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+        pane.set_presorted_entries(sample_entries());
+        assert_eq!(
+            picker_choice(Some(&pane), true, true),
+            Ok(vec![PathBuf::from("/data")])
         );
         assert_eq!(
-            picker_choice(Vec::new(), true, true, None),
+            picker_choice(None, true, true),
             Err("Select a local folder.")
         );
-        let only_folder = vec![(PathBuf::from("/d/sub"), true)];
+        pane.selection.select_only(1);
         assert_eq!(
-            picker_choice(only_folder, false, true, shown()),
+            picker_choice(Some(&pane), false, true),
             Err("Select one or more files.")
         );
     }
