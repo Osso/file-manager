@@ -504,7 +504,7 @@ fn folders(parent: &Location, names: &[&str]) -> Vec<FileEntry> {
                 Location::Archive {
                     archive_path,
                     inner_path,
-                } => Location::archive(archive_path.clone(), inner_path.join(name)),
+                } => Location::archive(archive_path.clone(), inner_path.as_path().join(name)),
                 _ => panic!("unexpected parent: {parent:?}"),
             },
             size: None,
@@ -520,7 +520,7 @@ fn folders(parent: &Location, names: &[&str]) -> Vec<FileEntry> {
 fn go_up_inside_an_archive_selects_where_it_came_from() {
     let archive = |inner: &str| Location::Archive {
         archive_path: "/data/pack.zip".into(),
-        inner_path: inner.into(),
+        inner_path: crate::ArchivePath::folder(inner),
     };
     let mut pane = PaneModel::new(archive("docs/img"), ViewMode::Details, false);
     assert_eq!(pane.go_up(), Some(archive("docs")));

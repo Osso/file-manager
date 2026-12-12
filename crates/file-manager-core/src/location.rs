@@ -2,6 +2,46 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// A path inside an archive: the normalized displayed path plus, for a file, the exact
+/// stored-name bytes that identify it. Two entries may share one displayed path (a ZIP can
+/// hold `sub\\note.txt` twice) yet be different files; the byte key keeps them apart.
+/// Only folder locations (no byte key) are saved to a session; see `session`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ArchivePath {
+    path: PathBuf,
+    #[serde(skip)]
+    file_key: Option<Box<[u8]>>,
+}
+
+impl ArchivePath {
+    /// An archive folder: the normalized path with no byte key.
+    pub fn folder(path: impl AsRef<Path>) -> Self {
+        Self {
+            path: normalize_archive_inner(path),
+            file_key: None,
+        }
+    }
+
+    /// An archive file: the normalized path with the exact stored-name bytes as its key.
+    pub fn file(path: impl AsRef<Path>, key: &[u8]) -> Self {
+        Self {
+            path: normalize_archive_inner(path),
+            file_key: Some(key.into()),
+        }
+    }
+
+    /// The normalized path.
+    pub fn as_path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The exact stored-name bytes of a file, or `None` for a folder.
+    pub fn file_key(&self) -> Option<&[u8]> {
+        self.file_key.as_deref()
+    }
+}
+
 /// Scope for virtual search queries.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SearchScope {
@@ -20,8 +60,9 @@ pub enum Location {
     /// Virtual path inside an archive file (`.zip`, `.7z`, `.tar`).
     Archive {
         archive_path: PathBuf,
-        /// Normalized inner path without leading slash.
-        inner_path: PathBuf,
+        /// Normalized inner path without leading slash, plus the exact stored-name
+        /// bytes when this location is a file inside the archive.
+        inner_path: ArchivePath,
     },
     /// Virtual search results view.
     Search { query: String, scope: SearchScope },
@@ -55,7 +96,7 @@ impl Location {
     pub fn archive(archive_path: impl Into<PathBuf>, inner_path: impl AsRef<Path>) -> Self {
         Self::Archive {
             archive_path: normalize_local_path(&archive_path.into()),
-            inner_path: normalize_archive_inner(inner_path),
+            inner_path: ArchivePath::folder(inner_path),
         }
     }
 
@@ -75,10 +116,14 @@ impl Location {
                 archive_path,
                 inner_path,
             } => {
-                if inner_path.as_os_str().is_empty() {
+                if inner_path.as_path().as_os_str().is_empty() {
                     archive_path.to_string_lossy().into_owned()
                 } else {
-                    format!("{}/{}", archive_path.display(), inner_path.display())
+                    format!(
+                        "{}/{}",
+                        archive_path.display(),
+                        inner_path.as_path().display()
+                    )
                 }
             }
             Self::Search { query, scope } => match scope {
@@ -106,7 +151,7 @@ impl Location {
                 archive_path,
                 inner_path,
             } => {
-                if let Some(last) = inner_path.iter().next_back() {
+                if let Some(last) = inner_path.as_path().iter().next_back() {
                     return last.to_string_lossy().into_owned();
                 }
                 archive_path
@@ -133,7 +178,7 @@ impl Location {
             Self::Archive {
                 archive_path,
                 inner_path,
-            } if inner_path.as_os_str().is_empty() => Some(Self::local(archive_path)),
+            } if inner_path.as_path().as_os_str().is_empty() => Some(Self::local(archive_path)),
             Self::Local(_) | Self::Archive { .. } => Some(self.clone()),
             _ => None,
         }
@@ -149,7 +194,7 @@ impl Location {
             Self::Archive {
                 archive_path,
                 inner_path,
-            } => match inner_path.parent() {
+            } => match inner_path.as_path().parent() {
                 Some(parent) => Some(Self::archive(archive_path, parent)),
                 None => archive_path.parent().map(Self::local),
             },
@@ -182,7 +227,7 @@ impl Location {
                     last.target = Self::archive(archive_path.clone(), "");
                 }
                 let mut acc = PathBuf::new();
-                for part in inner_path.iter() {
+                for part in inner_path.as_path().iter() {
                     acc.push(part);
                     out.push(BreadcrumbSegment {
                         label: part.to_string_lossy().into_owned(),
@@ -488,5 +533,49 @@ mod tests {
         assert_eq!(parse("/c/../d", shown), Some(Location::local("/d")));
         assert_eq!(parse("/../..", shown), Some(Location::local("/")));
         assert_eq!(parse("sub", None), None);
+    }
+
+    /// Two ZIP rows can share one displayed path (`sub\\note.txt` stored twice): selecting
+    /// the second must still select the second after a reload lists them in the other
+    /// order, so preview and extraction act on that file only.
+    #[test]
+    fn an_archive_selection_survives_a_reordered_reload_when_displayed_paths_match() {
+        use crate::entry::{EntryFlags, FileEntry, FileKind, ViewMode};
+        use crate::workspace_model::PaneModel;
+
+        let entry = |key: &[u8]| FileEntry {
+            name: "note.txt".into(),
+            extension: String::new(),
+            location: Location::Archive {
+                archive_path: "/tmp/pack.zip".into(),
+                inner_path: ArchivePath::file(r"sub\note.txt", key),
+            },
+            size: Some(1),
+            modified_secs: 0,
+            created_secs: 0,
+            flags: EntryFlags::empty(),
+            kind: FileKind::Other,
+            type_label: "File".into(),
+        };
+        let (first, second) = (entry(b"sub\\note.txt"), entry(b"sub/note.txt"));
+        let (first_loc, second_loc) = (first.location.clone(), second.location.clone());
+        let shown = |loc: &Location| match loc {
+            Location::Archive { inner_path, .. } => inner_path.as_path().to_path_buf(),
+            other => panic!("unexpected location: {other:?}"),
+        };
+        assert_eq!(shown(&first_loc), shown(&second_loc));
+        assert_ne!(first_loc, second_loc);
+
+        let parent = Location::archive("/tmp/pack.zip", "sub");
+        let mut pane = PaneModel::new(parent, ViewMode::Details, false);
+        pane.set_presorted_entries(vec![first, second]);
+        pane.selection.select_only(1);
+        pane.set_presorted_entries(vec![entry(b"sub/note.txt"), entry(b"sub\\note.txt")]);
+        let selected = pane.selected_entries();
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].name, "note.txt");
+        assert_eq!(selected[0].location, second_loc);
+        assert_ne!(selected[0].location, first_loc);
+        assert_eq!(pane.primary_selected_entry().unwrap().location, second_loc);
     }
 }

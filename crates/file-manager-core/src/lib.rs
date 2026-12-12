@@ -21,7 +21,7 @@ pub use entry::{
     ViewMode, VolumeInfo, classify_extension, cmp_names, is_case_alias, rename_entry,
     rename_no_replace, sort_entries, validate_entry_name,
 };
-pub use location::{BreadcrumbSegment, Location, SearchScope};
+pub use location::{ArchivePath, BreadcrumbSegment, Location, SearchScope};
 pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};
 pub use picker_filter::{FilterRule, PickerFilter, parse_filters, resolve_filters, stepped_filter};
 pub use session::{

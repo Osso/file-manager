@@ -291,11 +291,13 @@ impl AppSession {
     /// The session as JSON. JSON holds only UTF-8, so a tab whose path is not valid UTF-8 is
     /// saved at its deepest UTF-8 ancestor folder — for an archive tab, the deepest UTF-8
     /// ancestor of the inner folder, or the archive root when none is valid (a search there
-    /// restores to Home, as every search does).
+    /// restores to Home, as every search does). A tab on a file inside an archive is saved at
+    /// its folder: the exact stored-name key does not survive JSON, and only folder locations
+    /// are saved.
     fn to_json(&self) -> Result<String, String> {
         let mut session = self.clone();
         for tab in session.windows.iter_mut().flat_map(|w| &mut w.tabs) {
-            tab.location = utf8_location(std::mem::replace(&mut tab.location, Location::Trash));
+            tab.location = saved_location(std::mem::replace(&mut tab.location, Location::Trash));
         }
         serde_json::to_string_pretty(&session)
             .map_err(|e| format!("Failed serializing session: {e}"))
@@ -323,6 +325,21 @@ impl AppSession {
     }
 }
 
+/// The location that goes to disk: a file inside an archive becomes its folder (the exact
+/// stored-name key does not survive JSON), the rest keeps its UTF-8 form.
+fn saved_location(loc: Location) -> Location {
+    match &loc {
+        Location::Archive {
+            archive_path,
+            inner_path,
+        } if inner_path.file_key().is_some() => Location::archive(
+            archive_path,
+            inner_path.as_path().parent().unwrap_or(Path::new("")),
+        ),
+        _ => utf8_location(loc),
+    }
+}
+
 fn utf8_location(loc: Location) -> Location {
     match &loc {
         Location::Local(path)
@@ -332,8 +349,8 @@ fn utf8_location(loc: Location) -> Location {
         Location::Archive {
             archive_path,
             inner_path,
-        } if inner_path.to_str().is_none() => {
-            Location::archive(archive_path, deepest_utf8_ancestor(inner_path))
+        } if inner_path.as_path().to_str().is_none() => {
+            Location::archive(archive_path, deepest_utf8_ancestor(inner_path.as_path()))
         }
         Location::Search {
             scope: SearchScope::Folder(path),
@@ -455,6 +472,46 @@ mod tests {
                 Location::archive(archive_file, "docs/img"),
             ]
         );
+    }
+
+    #[test]
+    fn a_tab_on_an_archive_file_is_saved_at_its_folder() {
+        let file = Location::Archive {
+            archive_path: "/tmp/pack.zip".into(),
+            inner_path: crate::location::ArchivePath::file(r"sub\note.txt", b"sub\\note.txt"),
+        };
+        let tab = |location| SavedPaneState {
+            location,
+            view_mode: ViewMode::Details,
+            sort: SortSpec::default(),
+            show_hidden: false,
+            group_by: GroupBy::None,
+        };
+        let session = AppSession {
+            windows: vec![SavedWindow {
+                tabs: vec![
+                    tab(file),
+                    tab(Location::archive("/tmp/pack.zip", "docs/img")),
+                ],
+                ..SavedWindow::default()
+            }],
+            ..AppSession::default()
+        };
+        let json = session.to_json().unwrap();
+        let restored: AppSession = serde_json::from_str(&json).unwrap();
+        let locations: Vec<Location> = restored.windows[0]
+            .tabs
+            .iter()
+            .map(|t| t.location.clone())
+            .collect();
+        assert_eq!(
+            locations,
+            [
+                Location::archive("/tmp/pack.zip", "sub"),
+                Location::archive("/tmp/pack.zip", "docs/img"),
+            ]
+        );
+        assert!(!json.contains("note.txt"), "{json}");
     }
 
     /// User decision 2026-12-11: at most 8 tabs per window are restored (was 32); an active tab
