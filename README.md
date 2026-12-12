@@ -14,7 +14,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 - Copy and move files with a local transfer queue and conflict resolution. As with `cp -r`, links are copied as links, sockets, FIFOs and devices are left out, and a folder never replaces a file of the same name (or the other way round); a toast names what was left. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo rename, move, copy, new folder/file and Delete.
   - `Ctrl+Z` after Delete restores only the Trash entries created by that Delete. The app reports missing entries and still tries to restore the others. It does not substitute another version from the same path.
   - If a move with Overwrite fails to rename the source, the app restores only that move's destination from the Trash. Earlier moves stay in place. If the restore fails, the app reports that error.
-  - If another item replaces a copy, `Ctrl+Z` stops before moving any item in that Copy operation and names the affected path. A missing copy with no replacement does not block Undo.
+  - Before `Ctrl+Z` moves anything for a Copy operation, it checks the identity of the recorded copies. If a check finds a replacement, Undo stops for the whole operation and names the path. A missing copy without a replacement does not block Undo. A newly copied folder is checked as one item: Undo can move the whole folder to the Trash, including later changes inside it. For a merge, Undo checks the recorded items copied into the existing folder, not the existing folder itself. Edits that do not replace a recorded item do not block Undo; Redo restores what Undo moved to the Trash.
   - Before undoing an overwrite or redoing a copy, the app checks the required Trash entries. If a file is missing or its Trash folder is read-only, it leaves the current files in place and removes the failed action from the history. For example, if you move a copy elsewhere before Undo, Redo keeps the restored original in place.
   - For overwrites and their undo and redo actions, the app identifies new Trash entries by ID, not by deletion time. If an overwrite redo or copy undo fails, the app tries to put back the files it moved to the Trash. It reports files it cannot identify or restore and leaves occupied paths alone.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
@@ -140,6 +140,14 @@ Keys are case-sensitive and must be one character.
 ## Configuration
 
 On Linux, settings are stored in `~/.config/file-manager/config.toml`, or under `$XDG_CONFIG_HOME` when set. External themes are stored in the `themes` directory under the configuration directory. Settings reload when the file changes.
+
+If the app reports `config.toml: unknown keys`, correct or remove the listed settings. The app does not save over an invalid file. After you save the correction, press `Escape` to dismiss the old error.
+
+Older configurations can contain these obsolete keys. Remove the assignments, not the sections:
+
+- `[appearance]`: `window_backdrop`, `backdrop_opacity`.
+- `[behavior]`: `use_mft_service`, `replace_default_explorer`, `intercept_win_e`, `win_e_new_window`, `keep_running_in_background`, `start_minimized_with_windows`, `native_context_menu_default`.
+- `[layout]`: `show_tabs`. Tabs are always visible.
 
 ```toml
 [appearance]
