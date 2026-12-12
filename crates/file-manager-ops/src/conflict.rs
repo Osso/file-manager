@@ -1,4 +1,4 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -107,6 +107,15 @@ fn shortened(stem: &[u8], max: usize) -> &[u8] {
         }
     }
     &stem[..max]
+}
+
+/// Reserve space for the ZIP extension before checking for sibling conflicts.
+pub fn zip_output_name(base: &OsStr) -> OsString {
+    let suffix = ".zip";
+    let stem = shortened(base.as_bytes(), NAME_MAX - suffix.len());
+    let mut name = OsString::from(OsStr::from_bytes(stem));
+    name.push(suffix);
+    name
 }
 
 /// Keep the extension when it fits alongside at least one stem character.

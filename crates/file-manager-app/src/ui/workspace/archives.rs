@@ -2,7 +2,7 @@
 
 use super::*;
 use file_manager_core::count_noun;
-use file_manager_ops::conflict::unique_keep_both_path_excluding;
+use file_manager_ops::conflict::{unique_keep_both_path_excluding, zip_output_name};
 use std::os::unix::fs::MetadataExt;
 
 /// A running compression has a name but no visible ZIP yet. Match the parent
@@ -458,8 +458,7 @@ fn zip_selection<'a>(
     } else {
         first.file_stem()
     };
-    let mut name = base.map_or_else(|| OsString::from("Archive"), OsString::from);
-    name.push(".zip");
+    let name = zip_output_name(base.unwrap_or_else(|| std::ffi::OsStr::new("Archive")));
     Some((sources, parent, name))
 }
 
@@ -507,6 +506,24 @@ mod tests {
         let freed = names.reserve(Uuid::new_v4(), &dir, name()).unwrap();
         assert_eq!(freed, dir.join("photo.zip"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn long_zip_names_fit_before_reservation_without_shortening_sources() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let source = dir.join("é".repeat(127));
+        std::fs::create_dir_all(&source).unwrap();
+        let entries = file_manager_vfs::local::list_local_dir(&dir).unwrap();
+        let (sources, parent, name) = zip_selection(entries.iter()).unwrap();
+        assert_eq!(sources, [source]);
+        let mut names = ZipNames::default();
+        let first = names
+            .reserve(Uuid::new_v4(), &parent, name.clone())
+            .unwrap();
+        let second = names.reserve(Uuid::new_v4(), &parent, name).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(first, dir.join(format!("{}.zip", "é".repeat(125))));
+        assert_eq!(second, dir.join(format!("{} (2).zip", "é".repeat(123))));
     }
 
     #[test]
