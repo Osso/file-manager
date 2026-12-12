@@ -69,7 +69,7 @@ impl Render for DragBadgeView {
                     .text_xs()
                     .font_medium()
                     .text_color(solid(p.text_primary))
-                    .child(label),
+                    .child(crate::ui::single_line_name(label)),
             )
     }
 }

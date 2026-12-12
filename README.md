@@ -7,6 +7,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 ## Features
 
 - Browse local files with Columns, Details, Grid, or Compact views. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
+- File labels show carriage returns as `␍` and line feeds as `␊` so each name fits on one line. The file name itself does not change.
 - Group by Date Modified puts files without a known date in the last group, **Unknown date**. Known date groups follow the Modified sort direction. Dates before 1970 are valid, and future dates stay in **Today**.
 - If File Manager detects that a tab’s local folder was deleted, the tab moves to the nearest parent that still exists. This also applies when you first select a restored tab. Back skips the deleted folder.
 - Open more windows (`file-manager --new-window`). All windows share settings and pinned folders: a change you save in one window appears in the others at once. At the next start every window that was open comes back with its tabs; a window closed while others stay open does not.

@@ -166,7 +166,7 @@ fn render_quicklook_title(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-    let name: SharedString = entry.name.clone().into();
+    let name = crate::ui::single_line_name(entry.name.clone().into());
     h_flex()
         .flex_1()
         .min_w_0()

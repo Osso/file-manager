@@ -39,6 +39,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 ## Approved changes (user decisions, 2026-12-09)
 
 - [x] Copy Path copies plain paths, one per line (d486c3e)
+- [x] Keep file labels on one line with [visible CR and LF markers](docs/specs/columns-view.md), without changing the names used in file operations.
 - [x] Drag onto a folder: copy when the target is on another filesystem (st_dev), move otherwise — superseded 2026-12-11 by "always moves; Ctrl at drop copies" (branch drag-move-copy)
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)

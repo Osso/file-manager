@@ -4,6 +4,7 @@ Columns view is the default local view. It shows a directory and its context in 
 
 ## What it must do
 
+- [x] File labels show `␍` for carriage return and `␊` for line feed on a single line. Displaying these markers does not change the name used for file operations. Test: `file_labels_show_each_line_break_without_changing_the_name`.
 - [ ] Show the parent directory at 20% width, the current directory at 30%, and the preview in the remaining space. The current directory handles keyboard selection.
 - [x] One click on a file in the parent column shows the parent in the middle column, selects only that file and previews it, even if two names display the same text. One click on a sibling folder enters it directly. The right column stays a preview.
 - [ ] Preview a selected directory as a listing and a selected file as an inline preview. Apply the pane's sort and hidden-file settings to directory listings.

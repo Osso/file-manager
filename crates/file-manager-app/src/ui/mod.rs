@@ -21,14 +21,23 @@ use gpui_kit::{
     div,
 };
 
+/// Show line breaks without allowing a file name to occupy another row.
+fn single_line_name(name: SharedString) -> SharedString {
+    if !name.contains(['\r', '\n']) {
+        return name;
+    }
+    name.replace('\r', "␍").replace('\n', "␊").into()
+}
+
 /// A file name on one line, cut in the middle when it does not fit (Finder style), so its
 /// start, its last letters and its extension stay visible. Hovering a cut name shows it whole.
 pub(crate) fn file_name_label(name: impl Into<SharedString>) -> Stateful<Div> {
-    let name = name.into();
+    let original = name.into();
+    let name = single_line_name(original.clone());
     let text = StyledText::new(name.clone());
     let shown = text.layout().clone();
     div()
-        .id(ElementId::Name(name.clone()))
+        .id(ElementId::Name(original))
         .truncate()
         .text_ellipsis_middle()
         .child(text)
@@ -87,6 +96,17 @@ pub fn stepped_row(current: Option<usize>, len: usize, key: &str) -> Option<usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_labels_show_each_line_break_without_changing_the_name() {
+        let name = SharedString::from("one\ntwo\rthree\r\n.txt");
+        assert_eq!(
+            single_line_name(name.clone()).as_ref(),
+            "one␊two␍three␍␊.txt"
+        );
+        assert_eq!(name.as_ref(), "one\ntwo\rthree\r\n.txt");
+        assert_eq!(single_line_name("café ␊.txt".into()).as_ref(), "café ␊.txt");
+    }
 
     #[test]
     fn stepped_row_moves_within_bounds() {
