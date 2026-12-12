@@ -6,7 +6,7 @@ use crate::entry::FileKind;
 use crate::location::SearchScope;
 
 /// A pane at /data listing `names`, each a folder or (with `folders` false) a 1-byte file.
-fn pane_listing(names: &[&str], folders: bool) -> PaneModel {
+pub(super) fn pane_listing(names: &[&str], folders: bool) -> PaneModel {
     let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
     let (flags, kind, size) = if folders {
         (EntryFlags::IS_DIR, FileKind::Folder, None)

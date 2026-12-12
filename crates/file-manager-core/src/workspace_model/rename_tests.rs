@@ -1,122 +1,45 @@
-//! Selection across a completed rename: `follow_renames` carries it before the reload.
+//! Keep selection on the same files through rename history.
 
+use super::filter_tests::pane_listing;
 use super::*;
-use std::path::Path as FsPath;
 
-/// A 1-byte file in /data with the given name; its location is that path.
-fn file(name: &str) -> FileEntry {
-    FileEntry {
-        name: name.into(),
-        extension: String::new(),
-        location: Location::local(format!("/data/{name}")),
-        size: Some(1),
-        modified_secs: 0,
-        created_secs: 0,
-        flags: crate::entry::EntryFlags::empty(),
-        kind: crate::entry::FileKind::Other,
-        type_label: "File".into(),
-    }
-}
-
-/// A pane at /data listing `names`.
-fn pane_listing(names: &[&str]) -> PaneModel {
-    let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
-    pane.set_entries(names.iter().map(|name| file(name)).collect());
-    pane
-}
-
-fn selected_locations(pane: &PaneModel) -> Vec<Location> {
-    pane.selected_entries()
-        .iter()
-        .map(|entry| entry.location.clone())
-        .collect()
-}
-
-fn renames(pairs: &[(&str, &str)]) -> HashMap<&FsPath, &FsPath> {
-    pairs
-        .iter()
-        .map(|(old, new)| (FsPath::new(old) as &FsPath, FsPath::new(new) as &FsPath))
-        .collect()
-}
-
-/// A bulk swap exchanges the two names: the selected file keeps its contents, so it stays
-/// selected at the other name while the unselected file does not become selected.
 #[test]
-fn a_bulk_swap_keeps_the_selection_on_the_same_contents() {
-    let mut pane = pane_listing(&["a.txt", "b.txt", "keep.txt"]);
-    pane.selection.select_only(0); // a.txt
-    pane.follow_renames(&renames(&[
-        ("/data/a.txt", "/data/b.txt"),
-        ("/data/b.txt", "/data/a.txt"),
-    ]));
-    pane.set_entries(
-        ["a.txt", "b.txt", "keep.txt"]
-            .iter()
-            .map(|name| file(name))
-            .collect(),
+fn a_bulk_swap_changes_only_the_selected_name_in_the_swap() {
+    let (a, b) = (Path::new("/data/a.txt"), Path::new("/data/b.txt"));
+    let swap = HashMap::from([(a, b), (b, a)]);
+    let mut pane = pane_listing(&["a.txt", "b.txt", "keep.txt"], false);
+    pane.selection.select_only(0);
+    pane.selection.toggle(2);
+    pane.follow_renames(&swap);
+    pane.set_entries(pane.entries.clone());
+    assert_eq!(
+        pane.selected_entries(),
+        [&pane.entries[1], &pane.entries[2]]
     );
     assert_eq!(
-        selected_locations(&pane),
-        [Location::local("/data/b.txt")],
-        "the file that held a.txt now holds b.txt"
+        pane.primary_selected_entry().unwrap().location,
+        Location::local(b)
     );
-    assert_eq!(pane.selection.cursor, Some(1));
 
-    // Selecting both swapped files keeps both selected.
     pane.selection.toggle(0);
-    pane.follow_renames(&renames(&[
-        ("/data/b.txt", "/data/a.txt"),
-        ("/data/a.txt", "/data/b.txt"),
-    ]));
-    pane.set_entries(
-        ["a.txt", "b.txt", "keep.txt"]
-            .iter()
-            .map(|name| file(name))
-            .collect(),
-    );
-    assert_eq!(
-        selected_locations(&pane),
-        [
-            Location::local("/data/a.txt"),
-            Location::local("/data/b.txt")
-        ],
-        "both files keep their selection"
-    );
+    pane.follow_renames(&swap);
+    pane.set_entries(pane.entries.clone());
+    assert_eq!(pane.selected_entries().len(), 3);
 }
 
-/// An undo then a redo before any reload maps the outstanding selection each time, so the
-/// selection never ends up on the stale rows underneath.
 #[test]
-fn undo_then_redo_before_a_reload_maps_the_pending_selection() {
-    let mut pane = pane_listing(&["x.txt", "y.txt"]);
-    pane.selection.select_only(0); // x.txt, shown in the stale rows
-    pane.pending_selection = HashSet::from([Location::local("/data/z.txt")]);
+fn a_deferred_tab_follows_undo_and_redo_before_its_listing_arrives() {
+    let old = Path::new("/data/old.txt");
+    let new = Path::new("/data/new.txt");
+    let mut pane = pane_listing(&["a.txt", "new.txt"], false);
+    pane.selection.select_only(0);
+    pane.pending_selection = [Location::local(new)].into();
+    pane.follow_renames(&HashMap::from([(new, old)]));
+    let mut after_undo = pane.clone();
+    after_undo.set_entries(pane_listing(&["a.txt", "old.txt"], false).entries);
+    assert_eq!(after_undo.selected_entries(), [&after_undo.entries[1]]);
 
-    pane.follow_renames(&renames(&[("/data/z.txt", "/data/w.txt")])); // undo
-    assert_eq!(
-        pane.pending_selection,
-        HashSet::from([Location::local("/data/w.txt")]),
-        "undo maps the pending selection"
-    );
-
-    pane.follow_renames(&renames(&[("/data/w.txt", "/data/z.txt")])); // redo
-    assert_eq!(
-        pane.pending_selection,
-        HashSet::from([Location::local("/data/z.txt")]),
-        "redo maps the pending selection again"
-    );
-
-    pane.set_entries(
-        ["x.txt", "y.txt", "z.txt"]
-            .iter()
-            .map(|name| file(name))
-            .collect(),
-    );
-    assert_eq!(
-        selected_locations(&pane),
-        [Location::local("/data/z.txt")],
-        "the pending file is selected, not the stale row"
-    );
-    assert_eq!(pane.selection.cursor, Some(2));
-    assert!(pane.pending_selection.is_empty(), "consumed by the listing");
+    pane.follow_renames(&HashMap::from([(old, new)]));
+    pane.set_entries(pane.entries.clone());
+    assert_eq!(pane.selected_entries(), [&pane.entries[1]]);
 }
