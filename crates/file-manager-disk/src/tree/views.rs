@@ -34,11 +34,8 @@ impl NameFilter {
 fn normalize_extension(ext: Option<&OsStr>) -> Option<OsString> {
     let ext = ext?;
     let lower = match ext.to_str() {
-        Some(text) => text
-            .trim()
-            .trim_start_matches('.')
-            .to_ascii_lowercase()
-            .into(),
+        // A suffix selected from Extensions can itself be whitespace.
+        Some(text) => text.trim_start_matches('.').to_ascii_lowercase().into(),
         None => ext.to_ascii_lowercase(),
     };
     (!lower.is_empty()).then_some(lower)

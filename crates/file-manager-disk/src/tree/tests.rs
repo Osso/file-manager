@@ -286,6 +286,30 @@ fn extension_totals_and_top_files_ignore_only_ascii_case() {
 }
 
 #[test]
+fn selected_extension_preserves_whitespace_in_both_top_file_views() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let files = [
+        ("a.\u{a0}TXT", 40),
+        ("b.\t", 30),
+        ("c.txt\r\n", 20),
+        ("d.txt", 10),
+    ];
+    let ids =
+        files.map(|(name, size)| tree.add_node(tree.root, name, size, 4096, 0, NodeFlags::empty()));
+    tree.finalize_rollups();
+
+    let stats = tree.extension_stats(true);
+    assert_eq!(stats.len(), ids.len());
+    for (group, id) in stats.iter().zip(ids) {
+        let key = group.filter_key().unwrap();
+        assert_eq!(tree.top_files(10, true, "", Some(&key), false), [id]);
+        let (_, files) =
+            tree.filtered_lists(DiskSortSpec::default(), true, ".", Some(&key), false, 10);
+        assert_eq!(files, [id]);
+    }
+}
+
+#[test]
 fn many_distinct_extensions_stay_separate_past_the_u16_limit() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
     for i in 0..65_538u32 {
