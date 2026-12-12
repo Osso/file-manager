@@ -470,6 +470,8 @@ pub struct FilePickerState {
     /// Index of the active filter in `filters`; `None` when there are none.
     pub active_filter: Option<usize>,
     pub save_input: Option<Entity<InputState>>,
+    /// Original bytes from the caller or a chosen file, until the first edit.
+    save_original: Option<OsString>,
     _subs: Vec<Subscription>,
 }
 

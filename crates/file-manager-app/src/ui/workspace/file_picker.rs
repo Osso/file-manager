@@ -3,6 +3,7 @@
 use super::*;
 use gpui_kit::Div;
 use gpui_kit::component::ActiveTheme as _;
+use std::ffi::OsStr;
 
 impl Workspace {
     /// Ctrl+Enter (or Enter on an item that ends the dialog): returns the save path, the chosen
@@ -53,17 +54,18 @@ impl Workspace {
             self.show_toast("Navigate to a local folder to save.", ToastKind::Error, cx);
             return;
         };
-        let raw_name = self
-            .file_picker
+        let Some(picker) = self.file_picker.as_ref() else {
+            return;
+        };
+        let typed = picker
+            .save_input
             .as_ref()
-            .and_then(|picker| picker.save_input.as_ref())
-            .map(|inp| inp.read(cx).value().to_string())
+            .map(|inp| inp.read(cx).value())
             .unwrap_or_default();
-        let trimmed = match save_file_name(&raw_name) {
-            Ok(name) => name,
+        let path = match save_file_name(&typed, picker.save_original.as_deref()) {
+            Ok(name) => dir.join(name),
             Err(message) => return self.show_toast(message, ToastKind::Error, cx),
         };
-        let path = dir.join(trimmed);
         // Recheck on confirmation: the file may have become a folder or lost access.
         let exists = match check_save_target(&path) {
             Ok(exists) => exists,
@@ -258,14 +260,16 @@ fn check_save_target(path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The name typed in the save picker, trimmed. It is a name, not a path: the file goes in the
-/// folder shown.
-fn save_file_name(raw: &str) -> Result<&str, &'static str> {
-    let name = raw.trim();
+/// Only typed names are trimmed. Never reconstruct a picked name from the field's text.
+fn save_file_name<'a>(
+    typed: &'a str,
+    original: Option<&'a OsStr>,
+) -> Result<&'a OsStr, &'static str> {
+    let name = original.unwrap_or_else(|| OsStr::new(typed.trim()));
     if name.is_empty() {
         return Err("Enter a file name to save.");
     }
-    if name.contains('/') || name == "." || name == ".." {
+    if name.as_encoded_bytes().contains(&b'/') || name == "." || name == ".." {
         return Err("A file name cannot contain / or be . or ..");
     }
     Ok(name)
@@ -394,7 +398,7 @@ fn render_picker_buttons(
 
 #[cfg(test)]
 mod tests {
-    use super::{check_save_target, picker_choice, save_file_name};
+    use super::{OsStr, check_save_target, picker_choice, save_file_name};
     use crate::ui::workspace::{FileEntry, FileKind, Location, PaneModel};
     use file_manager_core::{
         EntryFlags, FilterRule, PickerEntryFilter, PickerFilter, ViewMode, stepped_filter,
@@ -594,13 +598,31 @@ mod tests {
     }
 
     #[test]
-    fn a_save_name_is_trimmed_and_must_be_a_plain_name() {
-        assert_eq!(save_file_name("  notes.txt "), Ok("notes.txt"));
-        assert_eq!(save_file_name(".hidden"), Ok(".hidden"));
-        assert_eq!(save_file_name("   "), Err("Enter a file name to save."));
+    fn an_unedited_save_name_keeps_its_bytes_but_cannot_escape_the_folder() {
+        use std::os::unix::ffi::OsStrExt;
+        let picked = OsStr::from_bytes(b" note-\x80.txt ");
+        let label = picked.to_string_lossy();
+        assert_eq!(save_file_name(&label, Some(picked)), Ok(picked));
+        assert_eq!(save_file_name(&label, None), Ok(OsStr::new("note-�.txt")));
+        for invalid in ["", ".", "..", "../outside", "/absolute"] {
+            assert!(save_file_name(invalid, Some(OsStr::new(invalid))).is_err());
+        }
+    }
+
+    #[test]
+    fn a_typed_save_name_is_trimmed_and_must_be_a_plain_name() {
+        assert_eq!(
+            save_file_name("  notes.txt ", None),
+            Ok(OsStr::new("notes.txt"))
+        );
+        assert_eq!(save_file_name(".hidden", None), Ok(OsStr::new(".hidden")));
+        assert_eq!(
+            save_file_name("   ", None),
+            Err("Enter a file name to save.")
+        );
         for bad in ["a/b.txt", "/etc/passwd", ".", " .. "] {
             assert_eq!(
-                save_file_name(bad),
+                save_file_name(bad, None),
                 Err("A file name cannot contain / or be . or .."),
                 "{bad}"
             );

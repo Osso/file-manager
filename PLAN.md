@@ -234,7 +234,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A file with no or pre-1970 mtime groups under "Earlier"; date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #7/#8)
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)
 - [ ] Picker killed by SIGTERM/SIGHUP exits 143/129, which the portal script reports as a failure, not a cancel (picker hunt #3; inferred, backend source not on disk)
-- [ ] Save picker: a double-clicked existing name with a trailing space is trimmed, and a non-UTF-8 name goes through `to_string_lossy`, so another file is saved (picker hunt #4)
+- [x] Save picker: keep the exact name chosen from the list or supplied at launch until the first edit. Trim and validate typed names as before (picker hunt #4).
 - [x] Save picker: report a failed target lookup instead of skipping the Replace prompt on permission errors (picker hunt #5).
 - [ ] Save picker: no check that the folder is writable (picker hunt #5).
 - [ ] Picker CLI: `--standalone` is stripped even in value position; no `--opt=value`; picker-only flags without a picker flag are ignored silently; contradictory flags accepted (picker hunt #6)

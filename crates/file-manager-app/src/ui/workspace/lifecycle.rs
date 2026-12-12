@@ -207,15 +207,16 @@ impl Workspace {
             active_filter: None,
             options,
             save_input: None,
+            save_original: None,
             _subs: Vec::new(),
         };
         let (filters, active) = resolve_picker_filters(&picker.options);
         picker.filters = filters;
         picker.active_filter = active;
         if picker.options.save {
+            picker.save_original = picker.options.initial_name.take();
             let initial_name = picker
-                .options
-                .initial_name
+                .save_original
                 .as_deref()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "untitled".to_string());
@@ -238,6 +239,13 @@ impl Workspace {
             st
         });
         let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
+            // set_value for a picked file does not emit Change. Typing does, even if the
+            // user later edits back to the same displayed text.
+            if matches!(ev, InputEvent::Change)
+                && let Some(picker) = &mut this.file_picker
+            {
+                picker.save_original = None;
+            }
             if matches!(ev, InputEvent::PressEnter { .. }) {
                 this.confirm_file_picker(cx);
                 // The replace question takes the keys: the name cannot change under it.

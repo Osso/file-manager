@@ -267,7 +267,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(ref picker) = self.file_picker else {
+        let Some(picker) = &mut self.file_picker else {
             return false;
         };
         if !picker.options.directory && !picker.options.save {
@@ -283,8 +283,9 @@ impl Workspace {
         }
         if picker.options.save
             && let Some(input) = picker.save_input.clone()
-            && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+            && let Some(name) = path.file_name()
         {
+            picker.save_original = Some(name.to_owned());
             let shown = self
                 .active_tab()
                 .and_then(|t| t.model.pane.location.as_local_path());
@@ -293,7 +294,9 @@ impl Workspace {
             {
                 self.navigate_pane(Location::local(parent), window, cx);
             }
-            input.update(cx, |s, cx| s.set_value(name, window, cx));
+            input.update(cx, |s, cx| {
+                s.set_value(name.to_string_lossy().into_owned(), window, cx)
+            });
             cx.notify();
             return true;
         }
