@@ -153,10 +153,7 @@ fn extract_sevenz_entries(
 ) -> Result<(), String> {
     use sevenz_rust2::EntryDecision::{Continue, Stop};
     check_cancelled(extraction.cancel)?;
-    let mut reader = open_sevenz(archive_path)?;
-    // Keep write errors and conflict decisions separate from decoder errors.
-    let mut written = Ok(());
-    let decoded = reader.for_each_entries_with_decision(|entry, r| {
+    let result = sevenz::visit_entries(archive_path, |entry, r| {
         if extraction.cancelled() {
             return Ok(Stop);
         }
@@ -166,13 +163,12 @@ fn extract_sevenz_entries(
         }
         let raw = sevenz_raw_entry(entry);
         if let Some(rel_out) = extraction.selection.relative_path(&raw) {
-            written = extraction.write(&raw, rel_out, r);
+            extraction.write(&raw, rel_out, r)?;
         }
-        Ok(if written.is_ok() { Continue } else { Stop })
+        Ok(Continue)
     });
     check_cancelled(extraction.cancel)?;
-    written?;
-    decoded.map_err(|e| format_sevenz_error(archive_path, e))?;
+    result?;
     // The 7z reader can ask for a password when it opens the first data block.
     // Writes create their parents. An empty archive still gets a destination.
     if extraction.summary.written == 0 {

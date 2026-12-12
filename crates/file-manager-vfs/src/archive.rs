@@ -23,6 +23,7 @@ use flate2::read::MultiGzDecoder;
 use zip::write::SimpleFileOptions;
 
 mod extract;
+mod sevenz;
 mod zip_write;
 
 pub use extract::{
@@ -127,19 +128,18 @@ fn format_zip_error(archive_path: &Path, err: zip::result::ZipError) -> String {
 }
 
 fn format_sevenz_error(archive_path: &Path, err: sevenz_rust2::Error) -> String {
-    if matches!(
-        err,
-        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_)
-    ) {
-        format!(
+    match err {
+        sevenz_rust2::Error::PasswordRequired => format!(
             "{ARCHIVE_PASSWORD_REQUIRED_PREFIX}Password required or incorrect for \"{}\".",
             archive_path
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
-        )
-    } else {
-        format!("Failed reading 7z archive: {err}")
+        ),
+        sevenz_rust2::Error::MaybeBadPassword(reason) => {
+            sevenz::retry_message(archive_path, &reason.to_string())
+        }
+        _ => format!("Failed reading 7z archive: {err}"),
     }
 }
 
@@ -368,22 +368,18 @@ fn read_sevenz_entry_bytes(
     target: &ArchivePath,
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), String> {
-    let mut reader = open_sevenz(archive_path)?;
-    let mut found: Option<(Vec<u8>, bool)> = None;
-    reader
-        .for_each_entries(|entry, r| {
-            if !entry.is_directory()
-                && !entry.is_anti_item()
-                && Some(entry.name().as_bytes()) == target.file_key()
-            {
-                let (bytes, trunc) =
-                    read_bounded(r, max_bytes).map_err(|e| sevenz_rust2::Error::Other(e.into()))?;
-                found = Some((bytes, trunc));
-                return Ok(false);
-            }
-            Ok(true)
-        })
-        .map_err(|e| format_sevenz_error(archive_path, e))?;
+    use sevenz_rust2::EntryDecision::{Continue, SkipBlock};
+    let mut found = None;
+    sevenz::visit_entries(archive_path, |entry, r| {
+        if !entry.is_directory()
+            && !entry.is_anti_item()
+            && Some(entry.name().as_bytes()) == target.file_key()
+        {
+            found = Some(read_bounded(r, max_bytes)?);
+            return Ok(SkipBlock);
+        }
+        Ok(Continue)
+    })?;
     found.ok_or_else(|| {
         format!(
             "Entry \"{}\" not found in 7z archive.",
