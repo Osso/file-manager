@@ -15,6 +15,9 @@ In an Open file dialog, an existing file as `initial_path` opens its parent fold
 selects that file if it is listed. `--initial-name` sets the name to select and overrides
 the name from the path. Selection uses the original filename bytes, not the displayed text.
 
+A folder dialog ignores `--initial-name`. Until you select a folder, `Ctrl+Enter` returns
+the folder shown.
+
 In a Save dialog, a name from `--initial-name`, an existing file argument, or a file you
 choose in the list keeps its original bytes, including spaces, until you edit the field.
 After an edit, the picker uses the text in the field and trims surrounding whitespace.

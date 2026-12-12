@@ -3,7 +3,7 @@
 use super::*;
 
 fn initial_file(options: &FilePickerOptions, start: &Location) -> Option<Location> {
-    if options.save {
+    if options.save || options.directory {
         return None;
     }
     let name = options.initial_name.as_ref()?;
@@ -519,4 +519,27 @@ fn relist_after_mount_change(
     *points = now;
     tx.unbounded_send(BgEvent::Drive(DriveEvent::MountsChanged(changed)))
         .map_err(|_| None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_open_file_picker_preselects_the_initial_name() {
+        let start = Location::local("/data");
+        let mut opts = FilePickerOptions {
+            initial_name: Some("sub".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            initial_file(&opts, &start),
+            Some(Location::local("/data/sub"))
+        );
+        opts.directory = true;
+        assert_eq!(initial_file(&opts, &start), None);
+        opts.directory = false;
+        opts.save = true;
+        assert_eq!(initial_file(&opts, &start), None);
+    }
 }
