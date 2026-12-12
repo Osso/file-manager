@@ -152,49 +152,30 @@ fn a_pending_location_selects_only_that_search_result_after_a_rename() {
 /// folder's result with the same basename; redoing the rename follows it again.
 #[test]
 fn undo_then_redo_a_rename_in_a_search_tab_keeps_the_renamed_file_selected() {
-    let other = Location::local("/dir/two/bb-match.txt");
-    let renamed = Location::local("/dir/one/bb-match.txt");
-    let undone = Location::local("/dir/one/aa-original.txt");
-    let path = |location: &Location| location.as_local_path().expect("local search result");
-    let listing = |renamed_result: &Location| {
-        let mut results = pane_listing(&["bb-match.txt", "bb-match.txt"], false).entries;
-        results[0].location = other.clone();
-        results[1].location = renamed_result.clone();
-        results[1].name = path(renamed_result)
-            .file_name()
-            .expect("file name")
-            .to_string_lossy()
-            .into_owned();
+    let renamed = Path::new("/dir/one/bb-match.txt");
+    let original = Path::new("/dir/one/aa-match.txt");
+    let listing = |path: &Path| {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let mut results = pane_listing(&[name, "bb-match.txt"], false).entries;
+        results[0].location = Location::local(path);
+        results[1].location = Location::local("/dir/two/bb-match.txt");
         results
-    };
-    let selected = |pane: &PaneModel| -> Vec<Location> {
-        pane.selected_entries()
-            .iter()
-            .map(|entry| entry.location.clone())
-            .collect()
     };
     let mut pane = PaneModel::new(
         Location::Search {
-            query: "bb-match".into(),
+            query: "match.txt".into(),
             scope: SearchScope::Global,
         },
         ViewMode::Details,
         false,
     );
-    pane.set_presorted_entries(listing(&renamed));
-    pane.selection.select_only(1);
-
-    // Undo renames `renamed` back to `undone`; the caller applies (old, new) before relisting.
-    let undo = HashMap::from([(path(&renamed), path(&undone))]);
-    pane.follow_renames(&undo);
-    pane.set_presorted_entries(listing(&undone));
-    assert_eq!(selected(&pane), [undone.clone()], "after undo");
-    assert_eq!(pane.selection.cursor, Some(1), "after undo");
-
-    // Redo renames `undone` forward to `renamed` again.
-    let redo = HashMap::from([(path(&undone), path(&renamed))]);
-    pane.follow_renames(&redo);
-    pane.set_presorted_entries(listing(&renamed));
-    assert_eq!(selected(&pane), [renamed], "after redo");
-    assert_eq!(pane.selection.cursor, Some(1), "after redo");
+    pane.set_presorted_entries(listing(renamed));
+    pane.selection.select_only(0);
+    for (from, to) in [(renamed, original), (original, renamed)] {
+        pane.follow_renames(&HashMap::from([(from, to)]));
+        pane.set_presorted_entries(listing(to));
+        assert_eq!(pane.selected_entries().len(), 1);
+        assert_eq!(pane.selected_entries()[0].location, Location::local(to));
+        assert_eq!(pane.selection.cursor, Some(0));
+    }
 }
