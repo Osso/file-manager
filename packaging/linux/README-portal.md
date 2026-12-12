@@ -3,9 +3,13 @@
 file-manager has flags for open, folder and save dialogs:
 
 ```bash
-file-manager --file-picker [--multiple] [--directory] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_dir]
+file-manager --file-picker [--multiple] [--directory] [--initial-name NAME] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_path]
 file-manager --save-picker [--initial-name report.pdf] [--filters F] [--current-filter F] [--title T] [--output-file /tmp/out] [initial_dir]
 ```
+
+In an Open file dialog, an existing file as `initial_path` opens its parent folder and
+selects that file if it is listed. `--initial-name` sets the name to select and overrides
+the name from the path. Selection uses the original filename bytes, not the displayed text.
 
 `--filters` is one filter per line (`<name>\t<rule>...`, a rule being `glob:<pattern>` or
 `mime:<type>`); `--current-filter` is one such line. The picker then shows only files matching
