@@ -42,8 +42,8 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Keyboard: disk analyzer sort / treemap / denied-only / clear filters (palette)
 - [x] Keyboard: disk analyzer scan targets (palette: Analyze Space: All Drives / each drive / Choose Folder...)
 - [x] Unmount / Eject drives (sidebar drive menu, palette "Unmount Drive: …" / "Eject Drive: …") via udisksctl: panes on the drive go Home first, an unlocked LUKS drive is locked again, Eject powers the drive off; errors (busy, no udisks2) are toasts
-- [x] A failed undo or redo is removed from its list. The error names the action and the list. If redoing Delete moves only some items to the Trash, Ctrl+Z can restore those items. A partial restore or redo refreshes search tabs and updates [pins](docs/specs/favorites.md).
-- [x] Ctrl+Z after Delete restores the exact Trash entries from that Delete; Ctrl+Y records fresh entries for the next undo (transfer hunt #5, user decision 2026-12-11). See [Delete undo](README.md).
+- [x] A failed undo or redo is removed from its list. The error names the action and the list. If redoing Delete moves only some items to the Trash, Ctrl+Z can restore those items. After a partial Delete undo or redo, the app refreshes the active search tab, or refreshes it when you next open it if it is inactive. Undo does not restore pins. Redo removes only [pins](docs/specs/favorites.md) for paths moved to the Trash.
+- [x] Ctrl+Z after Delete tries to restore only the exact Trash entries from that Delete; Ctrl+Y records fresh entries for the items it moves to the Trash (transfer hunt #5, user decision 2026-12-11). See [Delete undo](README.md).
 - [x] QuickLook video: audio playback via ffmpeg -f pulse (mute button, volume slider, M key); process lifecycle smoke-tested, sound not heard (agent-server has no audio server)
 
 - [x] The quick filter ignores accents as the name sort does (`e` finds `Éclair`).
