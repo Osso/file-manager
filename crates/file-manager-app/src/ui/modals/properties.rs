@@ -64,13 +64,7 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
         Err(err) => return vec![("Path", path_text), metadata_error_row(err)],
     };
     let kind = property_type(path, &meta);
-    let size: SharedString = match ws.cached_folder_size(path) {
-        Some(size) => {
-            crate::theme::format_known_size(size.bytes, size.partial, ws.settings.size_unit)
-        }
-        None => "—".to_string(),
-    }
-    .into();
+    let size = property_size(&meta, ws.cached_folder_size(path), ws.settings.size_unit);
     vec![
         ("Path", path_text),
         ("Type", kind),
@@ -83,6 +77,43 @@ fn property_rows(ws: &Workspace, path: &std::path::Path) -> Vec<(&'static str, S
             format!("{:04o}", meta.mode() & 0o7777).into(),
         ),
     ]
+}
+
+fn property_size(
+    meta: &std::fs::Metadata,
+    cached: Option<file_manager_vfs::folder_size::FolderSize>,
+    unit: SizeUnit,
+) -> SharedString {
+    if meta.is_file() {
+        return crate::theme::format_size(meta.len(), unit).into();
+    }
+    if meta.is_dir()
+        && let Some(size) = cached
+    {
+        return crate::theme::format_known_size(size.bytes, size.partial, unit).into();
+    }
+    "—".into()
+}
+
+#[test]
+fn only_directories_display_cached_folder_totals() {
+    use file_manager_vfs::folder_size::FolderSize;
+    let root = std::env::temp_dir().join(format!("fm-replaced-pin-{}", std::process::id()));
+    let pin = root.join("pin");
+    std::fs::create_dir_all(&pin).unwrap();
+    let cached = Some(FolderSize {
+        bytes: 43008,
+        partial: false,
+    });
+    let size = || property_size(&pin.symlink_metadata().unwrap(), cached, SizeUnit::Binary);
+    assert_eq!(size().as_ref(), "42.0 KiB");
+    std::fs::remove_dir(&pin).unwrap();
+    std::fs::write(&pin, [0; 123]).unwrap();
+    assert_eq!(size().as_ref(), "123 B");
+    std::fs::rename(&pin, root.join("data")).unwrap();
+    std::os::unix::fs::symlink("data", &pin).unwrap();
+    assert_eq!(size().as_ref(), "—");
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Only the type describes the target. Times and permissions belong to the link.
