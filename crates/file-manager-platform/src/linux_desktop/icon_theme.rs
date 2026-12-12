@@ -144,11 +144,13 @@ fn icon_theme_dir(name: &str, entries: &[(String, String, String)]) -> Option<Ic
     })
 }
 
+const EXCLUDED_DISTANCE: i32 = 1_000_000;
+
 /// How far `dir`'s size is from `size_px`, per the icon theme spec's DirectorySizeDistance;
 /// a directory at another scale is never the closest for an unscaled request.
 fn directory_size_distance(dir: &IconThemeDir, size_px: i32) -> i32 {
     if dir.scale != 1 {
-        return 1_000_000;
+        return EXCLUDED_DISTANCE;
     }
     match dir.kind {
         IconDirType::Fixed => (dir.size - size_px).abs(),
@@ -175,51 +177,33 @@ fn directory_size_distance(dir: &IconThemeDir, size_px: i32) -> i32 {
     }
 }
 
-/// The `icon_name` file in `theme_dir`/`dir`, PNG preferred over SVG when both exist.
-fn icon_file_in_dir(theme_dir: &Path, dir: &str, icon_name: &str) -> Option<PathBuf> {
-    for extension in ["png", "svg"] {
-        let path = theme_dir.join(dir).join(format!("{icon_name}.{extension}"));
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    None
-}
-
-/// Whether `(distance, is_svg)` beats `best`.
-fn icon_choice_is_better(distance: i32, is_svg: bool, best: &Option<(i32, bool, PathBuf)>) -> bool {
-    best.as_ref()
-        .is_none_or(|(d, svg, _)| (distance, is_svg) < (*d, *svg))
-}
-
-/// The `icon_name` file closest to `size_px` in `theme_dir`.
+/// The closest size in `theme_dir`, preferring PNG to SVG at equal distance.
 fn find_icon_in_theme_dir(
     theme_dir: &Path,
     theme: &ParsedIconTheme,
     icon_name: &str,
     size_px: i32,
 ) -> Option<PathBuf> {
-    let mut best: Option<(i32, bool, PathBuf)> = None;
+    let mut best = None;
+    let mut best_rank = (EXCLUDED_DISTANCE, false);
     for dir in &theme.dirs {
         let distance = directory_size_distance(dir, size_px);
-        if distance >= 1_000_000 {
-            continue;
-        }
-        if let Some(path) = icon_file_in_dir(theme_dir, &dir.relative, icon_name) {
-            let is_svg = has_svg_extension(&path);
-            if icon_choice_is_better(distance, is_svg, &best) {
-                best = Some((distance, is_svg, path));
+        for extension in ["png", "svg"] {
+            let rank = (distance, extension == "svg");
+            if rank >= best_rank {
+                break;
+            }
+            let path = theme_dir
+                .join(&dir.relative)
+                .join(format!("{icon_name}.{extension}"));
+            if path.is_file() {
+                best_rank = rank;
+                best = Some(path);
+                break;
             }
         }
     }
-    best.map(|(_, _, path)| path)
-}
-
-/// Whether `path` names an SVG file.
-fn has_svg_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+    best
 }
 
 impl ThemeIndex {

@@ -628,6 +628,23 @@ mod tests {
         assert_eq!(found, Some(child));
     }
 
+    /// At equal distance a later PNG beats an earlier SVG; a closer SVG still wins.
+    #[test]
+    fn a_later_png_at_equal_distance_beats_an_earlier_svg() {
+        let root = icon_theme_fixture_root("svg-png-tie");
+        let svg = root.join("Child/16x16/places/tiebreak.svg");
+        let png = root.join("Child/32x32/places/tiebreak.png");
+        std::fs::write(&svg, b"svg").unwrap();
+        std::fs::write(&png, b"png").unwrap();
+        let index = ThemeIndex::default();
+        let roots = std::slice::from_ref(&root);
+        let found_tie = index.find_themed_icon("Child", "tiebreak", 22, roots);
+        let found_closer = index.find_themed_icon("Child", "tiebreak", 17, roots);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found_tie, Some(png));
+        assert_eq!(found_closer, Some(svg));
+    }
+
     /// An icon only the parent theme has is found through Inherits, and through hicolor last.
     #[test]
     fn inherits_reaches_parent_and_then_hicolor() {
