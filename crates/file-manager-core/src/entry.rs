@@ -33,6 +33,15 @@ pub enum FileKind {
     Other,
 }
 
+/// Stamp identifying the previewed content: modification time and length of
+/// the file shown in a preview (the target file for a symlink).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PreviewStamp {
+    pub modified_secs: i64,
+    pub modified_nanos: i64,
+    pub bytes: u64,
+}
+
 /// Single row or grid tile representing an item in a directory, archive, or search result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
@@ -46,6 +55,9 @@ pub struct FileEntry {
     pub flags: EntryFlags,
     pub kind: FileKind,
     pub type_label: String,
+    /// Stamp of the previewed content (the link target for a symlink), not
+    /// the displayed metadata; folder-size updates do not change it.
+    pub preview_stamp: PreviewStamp,
 }
 
 impl FileEntry {
@@ -569,6 +581,7 @@ mod tests {
             },
             kind,
             type_label,
+            preview_stamp: Default::default(),
         }
     }
 

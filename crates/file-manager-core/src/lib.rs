@@ -17,9 +17,9 @@ pub use config_toml::{
 };
 pub use count::{count_noun, format_count};
 pub use entry::{
-    DriveKind, EntryFlags, FileEntry, FileKind, KnownFolder, KnownFolderKind, SortColumn, SortSpec,
-    ViewMode, VolumeInfo, classify_extension, cmp_names, is_case_alias, rename_entry,
-    rename_no_replace, sort_entries, validate_entry_name,
+    DriveKind, EntryFlags, FileEntry, FileKind, KnownFolder, KnownFolderKind, PreviewStamp,
+    SortColumn, SortSpec, ViewMode, VolumeInfo, classify_extension, cmp_names, is_case_alias,
+    rename_entry, rename_no_replace, sort_entries, validate_entry_name,
 };
 pub use location::{ArchivePath, BreadcrumbSegment, Location, SearchScope};
 pub use path_complete::{PathCompletion, complete_directory_path, suggest_path};

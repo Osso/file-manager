@@ -12,6 +12,7 @@ fn modified_entry_at(name: &str, modified_secs: i64) -> FileEntry {
         created_secs: 0,
         type_label: "File".into(),
         flags: crate::entry::EntryFlags::empty(),
+        preview_stamp: Default::default(),
     }
 }
 

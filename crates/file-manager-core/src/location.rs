@@ -551,6 +551,7 @@ mod tests {
             flags: EntryFlags::empty(),
             kind: FileKind::Other,
             type_label: "File".into(),
+            preview_stamp: Default::default(),
         };
         let (first, second) = (entry(b"sub\\note.txt"), entry(b"sub/note.txt"));
         assert_eq!(

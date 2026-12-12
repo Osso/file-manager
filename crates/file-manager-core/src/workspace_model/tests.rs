@@ -42,6 +42,7 @@ fn file(name: &str) -> FileEntry {
         created_secs: 0,
         type_label: "File".into(),
         flags: crate::entry::EntryFlags::empty(),
+        preview_stamp: Default::default(),
     }
 }
 
@@ -292,15 +293,9 @@ fn grid_rows_keep_the_column_and_skip_group_headers() {
 #[test]
 fn date_groups_follow_local_calendar_days() {
     let modified = |secs: i64| FileEntry {
-        name: "f".into(),
-        extension: String::new(),
-        location: Location::local("/tmp/f"),
-        kind: FileKind::Other,
-        size: Some(1),
         modified_secs: secs,
-        created_secs: 0,
-        type_label: "File".into(),
-        flags: crate::entry::EntryFlags::empty(),
+        location: Location::local("/tmp/f"),
+        ..file("f")
     };
     let now = jiff::civil::date(2026, 12, 9)
         .at(12, 0, 0, 0)
@@ -397,15 +392,12 @@ fn columns_navigation_restores_child_and_moves_cursor() {
     let mut pane = PaneModel::new(Location::local(&child), ViewMode::Columns, false);
     assert_eq!(pane.go_up(), Some(Location::local(&parent)));
     let entries = ["alpha", "beta", "gamma"].map(|name| FileEntry {
-        name: name.into(),
-        extension: String::new(),
         location: Location::local(parent.join(name)),
         size: None,
-        modified_secs: 0,
-        created_secs: 0,
         flags: EntryFlags::IS_DIR,
         kind: FileKind::Folder,
         type_label: "Folder".into(),
+        ..file(name)
     });
     pane.set_entries(entries.to_vec());
     assert_eq!(
@@ -441,6 +433,7 @@ fn clear_listing_drops_details_rows_and_selection() {
         flags: crate::entry::EntryFlags::empty(),
         kind: FileKind::Document,
         type_label: "Text".into(),
+        preview_stamp: Default::default(),
     }]);
     pane.selection.select_only(0);
     pane.recompute_selection_bytes();
@@ -589,6 +582,7 @@ fn handles_100k_entries_sort_filter_and_select_all_fast() {
             flags: EntryFlags::empty(),
             kind: FileKind::Image,
             type_label: "PNG Image".to_string(),
+            preview_stamp: Default::default(),
         })
         .collect();
 
@@ -634,6 +628,7 @@ fn groups_entries_by_type_and_date_modified_preserving_order() {
             created_secs: 0,
             type_label: "Rust Source".into(),
             flags: crate::entry::EntryFlags::empty(),
+            preview_stamp: Default::default(),
         },
         FileEntry {
             name: "photo.png".into(),
@@ -645,6 +640,7 @@ fn groups_entries_by_type_and_date_modified_preserving_order() {
             created_secs: 0,
             type_label: "PNG Image".into(),
             flags: crate::entry::EntryFlags::empty(),
+            preview_stamp: Default::default(),
         },
         FileEntry {
             name: "docs".into(),
@@ -656,6 +652,7 @@ fn groups_entries_by_type_and_date_modified_preserving_order() {
             created_secs: 0,
             type_label: "File Folder".into(),
             flags: crate::entry::EntryFlags::IS_DIR,
+            preview_stamp: Default::default(),
         },
     ]);
 
@@ -722,15 +719,12 @@ fn a_click_during_a_folder_load_does_not_select_in_the_new_folder() {
         names
             .iter()
             .map(|name| FileEntry {
-                name: (*name).into(),
-                extension: String::new(),
                 location: Location::local(format!("{dir}/{name}")),
                 size: None,
-                modified_secs: 0,
-                created_secs: 0,
                 flags: crate::entry::EntryFlags::IS_DIR,
                 kind: FileKind::Folder,
                 type_label: "Folder".into(),
+                ..file(name)
             })
             .collect()
     };

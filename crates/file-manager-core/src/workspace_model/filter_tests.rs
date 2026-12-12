@@ -26,6 +26,7 @@ pub(super) fn pane_listing(names: &[&str], folders: bool) -> PaneModel {
                 flags,
                 kind,
                 type_label: if folders { "Folder" } else { "File" }.into(),
+                preview_stamp: Default::default(),
             })
             .collect(),
     );
