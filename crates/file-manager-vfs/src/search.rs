@@ -81,7 +81,9 @@ fn parallel_search(
         walker.first_visit(&meta);
     }
     let seed_dirs = walker.seed_folders()?;
-    seed_dirs.into_par_iter().for_each(|seed| walker.walk(seed));
+    if !walker.should_stop() {
+        seed_dirs.into_par_iter().for_each(|seed| walker.walk(seed));
+    }
     Ok(walker.into_outcome(limit, started))
 }
 
@@ -166,7 +168,7 @@ impl<'a> Walker<'a> {
         let mut seed_dirs = Vec::new();
         let mut unreadable_item = false;
         for item in items {
-            if self.cancel.load(Ordering::Relaxed) {
+            if self.should_stop() {
                 break;
             }
             seed_dirs.extend(self.visit(item, &mut unreadable_item));
