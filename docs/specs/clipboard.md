@@ -5,6 +5,7 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 ## What it must do
 
 - [ ] Copy and cut the selected local paths with `Ctrl+C` and `Ctrl+X`; `Ctrl+V` adds a copy or move to the transfer queue.
+- [x] An unrelated move must not clear Cut indicators. After a folder merge, keep indicators for skipped or inaccessible items. Test: `moving_one_folder_keeps_unrelated_inaccessible_and_skipped_cut_items`.
 - [ ] Pasting cut files empties the system clipboard, so a second `Ctrl+V` finds no files (as in Nautilus). Checked by hand with `scripts/smoke.sh`.
 - [x] Offer `x-special/gnome-copied-files`, `text/uri-list`, `application/x-kde-cutselection`, `text/plain;charset=utf-8`, and `text/plain` on the system clipboard. Test: `private_wayland_round_trip` (round-trip mode).
 - [x] Offer the two plain-text formats only when every path is UTF-8 without a line break; other names would be written as different paths. Test: `encodes_interoperable_formats`.
@@ -28,11 +29,13 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 - `crates/file-manager-platform/src/linux_desktop.rs` — File URI conversion.
 - `crates/file-manager-app/src/app_startup.rs` — keyboard bindings.
 - `crates/file-manager-app/src/ui/workspace/transfers.rs` — clipboard actions and transfer queue.
+- `crates/file-manager-app/src/ui/workspace/transfers/cut_marks.rs` — shared Cut indicators and move cleanup.
 - `crates/file-manager-app/src/ui/workspace/selection.rs` — selected local paths.
 - `crates/file-manager-app/src/ui/workspace/render.rs` — workspace action handlers.
 
 ## Tests asserting this spec
 
+- `crates/file-manager-app/src/ui/workspace/transfers/cut_marks.rs` — a partial move, an inaccessible item and an unrelated path.
 - `crates/file-manager-platform/src/clipboard.rs` — format encoding and parsing unit tests; ignored private Wayland integration test.
 - Run the ignored Wayland test only in the private smoke session, for example:
   `scripts/smoke.sh target/release/file-manager /tmp /tmp/claude/cb "rt:@env FILE_MANAGER_CLIPBOARD_SMOKE=round-trip <platform test binary> --ignored --exact clipboard::linux::tests::private_wayland_round_trip"`.

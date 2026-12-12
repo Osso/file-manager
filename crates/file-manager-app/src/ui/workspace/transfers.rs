@@ -3,23 +3,9 @@
 use super::*;
 use file_manager_core::count_noun;
 
-/// The items cut to the clipboard, drawn dimmed. One set for every window: a paste or a new
-/// copy in any window ends the marks in all of them.
-#[derive(Default)]
-struct CutMarks(HashSet<PathBuf>);
-
-impl Global for CutMarks {}
-
-pub(crate) fn is_path_cut(path: &Path, cx: &App) -> bool {
-    cx.try_global::<CutMarks>()
-        .is_some_and(|marks| marks.0.contains(path))
-}
-
-/// Changes the cut marks and redraws every window, since each draws them.
-fn update_cut_marks(cx: &mut App, change: impl FnOnce(&mut HashSet<PathBuf>)) {
-    change(&mut cx.default_global::<CutMarks>().0);
-    cx.refresh_windows();
-}
+mod cut_marks;
+pub(crate) use cut_marks::is_path_cut;
+use cut_marks::{clear_moved_marks, update_cut_marks};
 
 impl Workspace {
     pub fn copy_or_cut_selected(&mut self, is_cut: bool, cx: &mut Context<Self>) {
@@ -569,11 +555,7 @@ impl Workspace {
             self.record_transfer_undo(undo, selection_at_start, &target_dir, cx);
         }
         if kind == TransferKind::Move {
-            // Only what actually moved stops being drawn as cut (the system clipboard was emptied
-            // at paste); an unrelated drag-and-drop move leaves the cut marks alone.
-            update_cut_marks(cx, |marks| {
-                marks.retain(|path| path.symlink_metadata().is_ok())
-            });
+            update_cut_marks(cx, |marks| clear_moved_marks(marks, &job_sources));
         }
         for dir in &dirs_touched_by_transfer(&target_dir, &job_sources) {
             self.refresh_panes_showing(dir, cx);
