@@ -285,6 +285,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] A quick click on a parent breadcrumb or a middle-click closing the first tab discards the pending path tooltip. With the pointer still, neither old path appeared. Hovering again showed the parent or remaining tab’s path. Two tabs on the same folder stayed independently selectable.
 - [x] Opening, selecting, closing or restoring tabs reveals the active tab with minimal scrolling, including when the window manager assigns a narrower width at startup. Ordinary redraws preserve manual scrolling (tabs hunt #3).
 - [x] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5): the tab bar can no longer be hidden
+- [ ] Check that recursive sizes include a file with an absolute path longer than 4096 bytes when its parent can be opened.
 - [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
 - [x] Group by Date Modified keeps "Unknown date" last in both sort directions (sort hunt #7; decision in `03d5e41`).
 - [x] Archive folders show the latest known date from the folder and its contents, including dates before 1970. Missing or out-of-range dates do not replace a known date.

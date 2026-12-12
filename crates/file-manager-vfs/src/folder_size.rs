@@ -30,7 +30,8 @@ pub fn resolve_folder_sizes(
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            Some((dir.clone(), compute_with_mounts(dir, cancel, &mounts)?))
+            let size = compute_with_mounts(dir, cancel, &mounts)?;
+            Some((dir.clone(), size))
         })
         .collect()
 }
@@ -55,7 +56,6 @@ fn compute_with_mounts(
     if is_linux_virtual_pseudo_dir(&root) {
         return None;
     }
-    std::fs::read_dir(&root).ok()?;
     let mut tally = SizeTally::default();
     tally.first_visit(&std::fs::metadata(&root).ok()?);
     tally.walk(root, mounts, cancel)?;
@@ -98,7 +98,7 @@ impl SizeTally {
     }
 
     /// Adds every entry under `root`, at most 64 folders deep (deeper makes the size
-    /// partial); `None` when `cancel` is set.
+    /// partial); `None` on cancellation or when the root cannot be read.
     fn walk(
         &mut self,
         root: PathBuf,
@@ -114,8 +114,13 @@ impl SizeTally {
                 self.partial = true;
                 continue;
             }
-            let Some(rd) = self.open(&dir) else {
-                continue;
+            let rd = match std::fs::read_dir(dir) {
+                Ok(rd) => rd,
+                Err(_) if depth == 0 => return None,
+                Err(err) => {
+                    self.partial |= err.kind() != std::io::ErrorKind::NotFound;
+                    continue;
+                }
             };
             for item in rd {
                 if cancel.load(Ordering::Relaxed) {
@@ -129,18 +134,6 @@ impl SizeTally {
         Some(())
     }
 
-    /// The entries of `dir`, or `None` when it cannot be read; that makes the size partial,
-    /// unless the folder was removed since it was listed (nothing was left out).
-    fn open(&mut self, dir: &Path) -> Option<std::fs::ReadDir> {
-        match std::fs::read_dir(dir) {
-            Ok(rd) => Some(rd),
-            Err(err) => {
-                self.partial |= err.kind() != std::io::ErrorKind::NotFound;
-                None
-            }
-        }
-    }
-
     /// Counts one folder entry; returns it when it is a folder to walk. A link counts its own
     /// length, as listed; what it leads to is not walked. An entry removed since it was listed
     /// is left out without making the size partial.
@@ -150,11 +143,12 @@ impl SizeTally {
         mounts: &HashSet<PathBuf>,
     ) -> Option<PathBuf> {
         use std::os::unix::fs::MetadataExt as _;
-        let Ok(path) = item.map(|item| item.path()) else {
+        let Ok(entry) = item else {
             self.partial = true;
             return None;
         };
-        let meta = match std::fs::symlink_metadata(&path) {
+        // Query relative to the open directory: the full file path may exceed PATH_MAX.
+        let meta = match entry.metadata() {
             Ok(meta) => meta,
             Err(err) => {
                 self.partial |= err.kind() != std::io::ErrorKind::NotFound;
@@ -162,6 +156,7 @@ impl SizeTally {
             }
         };
         if meta.is_dir() {
+            let path = entry.path();
             return (!is_linux_virtual_pseudo_dir(&path)
                 && !mounts.contains(&path)
                 && self.first_visit(&meta))
