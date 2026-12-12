@@ -157,3 +157,38 @@ fn date_groups_reverse_only_for_an_ascending_modified_sort() {
         );
     }
 }
+
+/// Time zero sorts between the two real dates, but its group always comes last.
+#[test]
+fn unknown_date_is_last_in_both_modified_orders() {
+    let entries = vec![
+        modified_entry_at("undated", 0),
+        modified_entry_at("before-1970", -14_256_000),
+        modified_entry_at("recent", 1_796_835_600),
+    ];
+    let groups = |order: &[usize], descending| {
+        grouped_labels(&entries, order, sort_spec(SortColumn::Modified, descending))
+    };
+    assert_eq!(
+        groups(&[1, 0, 2], false),
+        [
+            "Earlier",
+            "before-1970",
+            "Today",
+            "recent",
+            "Unknown date",
+            "undated"
+        ]
+    );
+    assert_eq!(
+        groups(&[2, 0, 1], true),
+        [
+            "Today",
+            "recent",
+            "Earlier",
+            "before-1970",
+            "Unknown date",
+            "undated"
+        ]
+    );
+}

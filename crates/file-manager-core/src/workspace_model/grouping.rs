@@ -7,6 +7,8 @@ use super::DetailsDisplayRow;
 use crate::config_toml::GroupBy;
 use crate::entry::{FileEntry, FileKind, SortColumn, SortSpec};
 
+const UNKNOWN_DATE: u8 = 6;
+
 /// Sorts `filtered` (positions in `entries`) into `group_by` groups, keeping the order within a
 /// group, and returns the rows: each group's header, then its entries. Date groups run oldest
 /// first when the Modified sort is ascending; see `date_groups_reversed`.
@@ -19,7 +21,10 @@ pub(super) fn grouped_rows(
 ) -> Vec<DetailsDisplayRow> {
     let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, now);
     if date_groups_reversed(group_by, sort) {
-        filtered.sort_by_key(|&idx| std::cmp::Reverse(bucket(idx).0));
+        filtered.sort_by_key(|&idx| {
+            let group = bucket(idx).0;
+            (group == UNKNOWN_DATE, std::cmp::Reverse(group))
+        });
     } else {
         filtered.sort_by_key(|&idx| bucket(idx).0);
     }
@@ -55,7 +60,7 @@ pub fn entry_group_bucket(
         GroupBy::Type => type_group(entry.kind),
         GroupBy::DateModified => match calendar_days_before(now, entry.modified_secs) {
             Some(days) if entry.modified_secs != 0 => date_group(days),
-            _ => (6, "Unknown date"),
+            _ => (UNKNOWN_DATE, "Unknown date"),
         },
     }
 }

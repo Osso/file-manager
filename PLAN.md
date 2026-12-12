@@ -238,7 +238,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] The tab strip never scrolls the active tab into view when tabs overflow (tabs hunt #3)
 - [x] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5): the tab bar can no longer be hidden
 - [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
-- [ ] A file with no or pre-1970 mtime groups under "Earlier"; date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #7/#8)
+- [x] Group by Date Modified keeps "Unknown date" last in both sort directions (sort hunt #7; decision in `03d5e41`).
+- [ ] Date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #8)
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)
 - [ ] Picker killed by SIGTERM/SIGHUP exits 143/129, which the portal script reports as a failure, not a cancel (picker hunt #3; inferred, backend source not on disk)
 - [x] Save picker: keep the exact name chosen from the list or supplied at launch until the first edit. Trim and validate typed names as before (picker hunt #4).
