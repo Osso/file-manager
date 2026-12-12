@@ -245,7 +245,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] Extracted folders get umask modes, not their stored mode (a 0700 folder becomes 0755); setting it needs to wait until the folder is filled (create hunt #3)
 - [ ] Compress writes straight to the final .zip name: a kill mid-way leaves a corrupt zip under that name (create hunt #5)
 - [x] Extract asks how to handle a file clash when `a/b` and `a\b` map to the same output file in ZIP, 7z and TAR archives. A repeated TAR member still updates its own copy (create hunt #2).
-- [x] When two archive members share a displayed path, QuickLook and single-file extraction use the selected member. Selecting the folder still includes both.
+- [x] When different separators make two archive files share a displayed path, QuickLook and single-file extraction use the selected member. Selecting the folder for extraction still includes both.
 - [ ] No ~/Templates for New File (create hunt #8, feature)
 - [ ] The status bar selection total drops the "≥" of a partial or pending folder size, and counts a hard link once per selected item (properties hunt #6)
 - [ ] The folder preview summary counts a link to a folder as a file and counts hidden items the pane hides (properties hunt #7)
