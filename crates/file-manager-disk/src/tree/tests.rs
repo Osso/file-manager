@@ -402,3 +402,26 @@ fn filtered_lists_separate_row_top_denied_and_hidden_rules() {
     assert_eq!(ids(&rows), [hidden, big, small, txt, denied]);
     assert_eq!(top, [hidden]);
 }
+
+/// K is three bytes but lowercases to one-byte `k`; İ is two bytes but lowercases to the
+/// three bytes of `i` + U+0307, so byte length alone must not reject either name.
+#[test]
+fn name_filter_handles_kelvin_sign_and_dotted_capital_i_boundaries() {
+    let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
+    let ascii_k = tree.add_node(tree.root, "k", 10, 4_096, 0, NodeFlags::empty());
+    let dotted_i = tree.add_node(tree.root, "İ", 20, 4_096, 0, NodeFlags::empty());
+    tree.finalize_rollups();
+
+    for (query, expected) in [
+        ("\u{212A}", Some(ascii_k)),
+        ("i\u{307}", Some(dotted_i)),
+        ("kettle", None),
+        ("i\u{307}x", None),
+    ] {
+        let (rows, top) =
+            tree.filtered_lists(DiskSortSpec::default(), true, query, None, false, 10);
+        let row_ids: Vec<_> = rows.iter().map(|row| row.id).collect();
+        assert_eq!(row_ids.as_slice(), expected.as_slice(), "Rows: {query}");
+        assert_eq!(top.as_slice(), expected.as_slice(), "Top Files: {query}");
+    }
+}
