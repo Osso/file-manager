@@ -22,6 +22,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Group listings classify each visible entry once during a rebuild. The order within each group is unchanged.
 - [x] Quick filtering uses one reusable name buffer per pass. Case and accent handling are unchanged.
 - [x] Skip icon file probes in directories that cannot improve the current size/format match in the same theme root. Icon choices are unchanged.
+- [x] Save selected locations directly in a vector. Restoration still uses the full location to find each selected row.
 - [x] COMPLEXITY `execute_palette_command`: split by command group in slice 5 (aeb2695)
 - [x] COMPLEXITY dispatch matches split by area with nested enums: `handle_bg_event` (e07148b, BgEvent), `execute_action` (581f25d, MenuAction)
 - Kept (audit 2026-12-11 after 581f25d: LENGTH 9, COMPLEXITY 2, STATE 4): data tables `language_label`, `icon_names_for_extension`, `is_text_or_code_extension`, syntax `for_extension`/`is_keyword`, `all_palette_items`, `ColorOverrides::named`; struct literals `Workspace::new`, `DiskAnalyzerState::new`, `AppSettings::default`; STATE: 4 small `contains`+`push` lists; CLARITY: hex colours in palette/preset/treemap data tables

@@ -193,3 +193,15 @@ fn undo_then_redo_a_rename_in_a_search_tab_keeps_the_renamed_file_selected() {
         assert_eq!(pane.selection.cursor, Some(0));
     }
 }
+
+#[test]
+fn repeated_rows_for_one_selected_location_refresh_to_the_last_occurrence() {
+    let mut pane = pane_listing(&["a.txt", "b.txt", "b.txt", "c.txt"], false);
+    pane.selection.select_only(1);
+    pane.selection.select_range(2, false);
+    pane.set_presorted_entries(pane.entries.clone());
+    assert_eq!(pane.selection.selected, BTreeSet::from([2]));
+    assert_eq!(pane.selection.anchor, Some(2));
+    assert_eq!(pane.selection.cursor, Some(2));
+    assert_eq!(pane.selected_bytes, 1);
+}

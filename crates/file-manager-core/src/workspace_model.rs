@@ -56,7 +56,7 @@ impl std::fmt::Debug for PickerEntryFilter {
 /// sort, hidden toggle) so it can be put back on the same files at their new positions.
 #[derive(Default)]
 struct SavedSelection {
-    selected: HashSet<Location>,
+    selected: Vec<Location>,
     anchor: Option<Location>,
     cursor: Option<Location>,
     cursor_index: Option<usize>,
@@ -284,8 +284,7 @@ impl PaneModel {
         let selected = if pending {
             std::mem::take(&mut self.pending_selection)
         } else {
-            self.selected_entries()
-                .into_iter()
+            self.iter_selected_entries()
                 .map(|entry| entry.location.clone())
                 .collect()
         };
@@ -391,8 +390,7 @@ impl PaneModel {
         };
         SavedSelection {
             selected: self
-                .selected_entries()
-                .into_iter()
+                .iter_selected_entries()
                 .map(|entry| entry.location.clone())
                 .collect(),
             anchor: location_at(self.selection.anchor),
@@ -633,11 +631,14 @@ impl PaneModel {
 
     /// Returns all currently selected entries in visible order.
     pub fn selected_entries(&self) -> Vec<&FileEntry> {
+        self.iter_selected_entries().collect()
+    }
+
+    fn iter_selected_entries(&self) -> impl Iterator<Item = &FileEntry> {
         self.selection
             .selected
             .iter()
             .filter_map(|&vis_idx| self.visible_entry(vis_idx))
-            .collect()
     }
 
     /// Returns the primary focused entry (cursor first, otherwise first selected).
