@@ -233,26 +233,21 @@ fn render_details_rows(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
-    let unit = ws.settings.size_unit;
     let style = DetailsRowStyle {
         p,
-        unit,
+        unit: ws.settings.size_unit,
         layout: details_layout(ws),
-        details_row_h: ws.details_row_height(),
-        details_icon_px: (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0),
+        height: ws.details_row_height(),
+        icon_px: (16.0 * ws.ui_scale_factor()).round().clamp(13.0, 24.0),
     };
 
     range
         .filter_map(|display_idx| {
             let model = &ws.active_tab()?.model.pane;
             match *model.details_rows.get(display_idx)? {
-                DetailsDisplayRow::GroupHeader { label, count } => Some(render_group_header(
-                    ws,
-                    label,
-                    count,
-                    style.details_row_h,
-                    p,
-                )),
+                DetailsDisplayRow::GroupHeader { label, count } => {
+                    Some(render_group_header(ws, label, count, style.height, p))
+                }
                 DetailsDisplayRow::Entry(vis_idx) => {
                     let item = DetailsEntryRow {
                         vis_idx,
@@ -393,8 +388,8 @@ struct DetailsRowStyle {
     p: Palette,
     unit: file_manager_core::SizeUnit,
     layout: DetailsColumnLayout,
-    details_row_h: f32,
-    details_icon_px: f32,
+    height: f32,
+    icon_px: f32,
 }
 
 fn render_details_entry_row(
@@ -412,7 +407,7 @@ fn render_details_entry_row(
         &item.entry,
         sys_icon,
         layout.name_w,
-        style.details_icon_px,
+        style.icon_px,
         is_cut,
         p,
     );
@@ -423,7 +418,7 @@ fn render_details_entry_row(
 
     h_flex()
         .w_full()
-        .h(px(style.details_row_h))
+        .h(px(style.height))
         .pl(px(6.))
         .bg(p.row_outer_bg())
         .child(row)
