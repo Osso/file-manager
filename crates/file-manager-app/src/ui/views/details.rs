@@ -63,7 +63,7 @@ fn render_details_body(
             }),
         )
         .child(render_details_list(
-            row_count,
+            model,
             ws.measured_pane_width(),
             pane_ui,
             cx,
@@ -76,11 +76,13 @@ fn render_details_body(
 
 /// The virtualized rows.
 fn render_details_list(
-    row_count: usize,
+    model: &PaneModel,
     pane_w: f32,
     pane_ui: &PaneUiState,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let row_count = model.details_rows.len();
+    let drag_selection = drag::DragSelection::new(model);
     uniform_list(
         "details-list",
         row_count,
@@ -92,7 +94,7 @@ fn render_details_list(
             if this.measured_pane_width() != pane_w {
                 window.request_animation_frame();
             }
-            render_details_rows(this, range, cx)
+            render_details_rows(this, range, &drag_selection, cx)
         }),
     )
     .track_scroll(&pane_ui.scroll_handle)
@@ -222,6 +224,7 @@ fn render_header_cell(
 fn render_details_rows(
     ws: &mut Workspace,
     range: Range<usize>,
+    drag_selection: &drag::DragSelection,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
     let p = ws.palette();
@@ -249,7 +252,13 @@ fn render_details_rows(
                         is_cursor: model.selection.cursor == Some(vis_idx),
                     };
                     let sys_icon = ws.get_or_request_entry_icon(&item.entry, 32);
-                    Some(render_details_entry_row(ws, item, sys_icon, style, cx))
+                    Some(render_details_entry_row(
+                        drag_selection,
+                        item,
+                        sys_icon,
+                        style,
+                        cx,
+                    ))
                 }
             }
         })
@@ -380,7 +389,7 @@ struct DetailsRowStyle {
 }
 
 fn render_details_entry_row(
-    ws: &Workspace,
+    drag_selection: &drag::DragSelection,
     item: DetailsEntryRow,
     sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     style: DetailsRowStyle,
@@ -398,7 +407,7 @@ fn render_details_entry_row(
         is_cut,
         p,
     );
-    let row = details_row_box(ws, &item, p, layout.total_cols_w, cx)
+    let row = details_row_box(drag_selection, &item, p, layout.total_cols_w, cx)
         .map(|el| entry_click_handlers(el, item.vis_idx, cx))
         .child(name_cell)
         .children(data_cells(&item.entry, style));
@@ -415,7 +424,7 @@ fn render_details_entry_row(
 /// The row's box: zebra or selection background, the keyboard cursor's underline, the
 /// entry as a drag source and, for a folder, as a drop target.
 fn details_row_box(
-    ws: &Workspace,
+    drag_selection: &drag::DragSelection,
     item: &DetailsEntryRow,
     p: Palette,
     cols_w: f32,
@@ -442,7 +451,7 @@ fn details_row_box(
         .border_b_1()
         .border_color(cursor_line)
         .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
-        .map(|el| entry_drag_source(el, ws, &item.entry, p))
+        .map(|el| entry_drag_source(el, drag_selection, &item.entry, selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
                 el,

@@ -21,20 +21,39 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
     } else if model.group_by != GroupBy::None {
         render_grouped_grid(ws, &tab.ui, model, cx).into_any_element()
     } else {
-        render_flat_grid(ws, &tab.ui, model.filtered_indices.len(), cx).into_any_element()
+        render_flat_grid(ws, &tab.ui, model, cx).into_any_element()
     };
     pane_canvas(model, p, cx).child(content).into_any_element()
 }
 
-/// Ungrouped Grid: `total` entries in rows of tiles, with marquee selection.
+/// Layout and drag selection shared by every row in this render.
+struct GridRows {
+    cols: usize,
+    height: f32,
+    dimensions: GridTileDimensions,
+    selection: drag::DragSelection,
+}
+
+impl GridRows {
+    fn new(ws: &Workspace, model: &file_manager_core::PaneModel) -> Self {
+        Self {
+            cols: ws.grid_view_columns(),
+            height: ws.grid_row_height(),
+            dimensions: grid_tile_dimensions(ws),
+            selection: drag::DragSelection::new(model),
+        }
+    }
+}
+
+/// Ungrouped Grid: rows of tiles with marquee selection.
 fn render_flat_grid(
     ws: &Workspace,
     pane_ui: &PaneUiState,
-    total: usize,
+    model: &file_manager_core::PaneModel,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    let cols = ws.grid_view_columns();
+    let grid = GridRows::new(ws, model);
     div()
         .relative()
         .flex_1()
@@ -49,9 +68,9 @@ fn render_flat_grid(
         .child(
             uniform_list(
                 "grid-list",
-                total.div_ceil(cols),
+                model.filtered_indices.len().div_ceil(grid.cols),
                 cx.processor(move |this, range: Range<usize>, _window, cx| {
-                    render_grid_rows(this, cols, range, cx)
+                    render_grid_rows(this, &grid, range, cx)
                 }),
             )
             .track_scroll(&pane_ui.scroll_handle)
@@ -69,14 +88,14 @@ fn render_grouped_grid(
     model: &file_manager_core::PaneModel,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let cols = ws.grid_view_columns();
-    let row_h = ws.grid_row_height();
+    let grid = GridRows::new(ws, model);
+    let cols = grid.cols;
     let state = pane_ui.grouped_grid.clone();
     if !model.grouped_grid_matches(&pane_ui.grouped_grid_rows.borrow(), cols) {
         let rows = model.build_grid_display_rows(cols);
         // New rows need measuring; keep the scroll position, as the uniform lists do.
         let top = state.logical_scroll_top();
-        state.reset_with_uniform_height(rows.len(), px(row_h));
+        state.reset_with_uniform_height(rows.len(), px(grid.height));
         state.scroll_to(ListOffset {
             item_ix: top.item_ix.min(rows.len().saturating_sub(1)),
             offset_in_item: top.offset_in_item,
@@ -84,11 +103,10 @@ fn render_grouped_grid(
         *pane_ui.grouped_grid_rows.borrow_mut() = Rc::new(rows);
     }
     let rows = pane_ui.grouped_grid_rows.borrow().clone();
-    let dimensions = grid_tile_dimensions(ws);
     list(
         state,
         cx.processor(move |this, ix: usize, _window, cx| {
-            render_grouped_grid_row(this, &rows[ix], ix, cols, row_h, dimensions, cx)
+            render_grouped_grid_row(this, &rows[ix], ix, &grid, cx)
         }),
     )
     .size_full()
@@ -99,9 +117,7 @@ fn render_grouped_grid_row(
     ws: &mut Workspace,
     row: &GridDisplayRow,
     ix: usize,
-    cols: usize,
-    row_h: f32,
-    dimensions: GridTileDimensions,
+    grid: &GridRows,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
     let p = ws.palette();
@@ -127,14 +143,14 @@ fn render_grouped_grid_row(
                 .into_any_element()
         }
         GridDisplayRow::Entries(vis_indices) => {
-            render_tile_row(ws, vis_indices.iter().copied(), cols, row_h, dimensions, cx)
+            render_tile_row(ws, vis_indices.iter().copied(), grid, cx)
         }
     }
 }
 
 fn render_grid_rows(
     ws: &mut Workspace,
-    cols: usize,
+    grid: &GridRows,
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
@@ -142,13 +158,12 @@ fn render_grid_rows(
         .active_tab()
         .map(|t| t.model.pane.filtered_indices.len())
         .unwrap_or(0);
-    let row_h = ws.grid_row_height();
-    let dimensions = grid_tile_dimensions(ws);
+    let cols = grid.cols;
     range
         .map(|row_idx| {
             let start = row_idx * cols;
             let end = (start + cols).min(total);
-            render_tile_row(ws, start..end, cols, row_h, dimensions, cx)
+            render_tile_row(ws, start..end, grid, cx)
         })
         .collect()
 }
@@ -158,17 +173,15 @@ fn render_grid_rows(
 fn render_tile_row(
     ws: &mut Workspace,
     vis_indices: impl Iterator<Item = usize>,
-    cols: usize,
-    row_h: f32,
-    dimensions: GridTileDimensions,
+    grid: &GridRows,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
     let items = tile_row_items(ws, vis_indices);
-    let pad_count = cols.saturating_sub(items.len());
+    let pad_count = grid.cols.saturating_sub(items.len());
     let tiles: Vec<_> = items
         .into_iter()
         .map(|(vis_idx, entry, selected, is_cursor)| {
-            let thumb = grid_tile_thumbnail(ws, &entry, dimensions.thumb_request_px);
+            let thumb = grid_tile_thumbnail(ws, &entry, grid.dimensions.thumb_request_px);
             let tile = GridTile {
                 vis_idx,
                 entry: &entry,
@@ -176,12 +189,12 @@ fn render_tile_row(
                 is_cursor,
                 thumb,
             };
-            render_grid_tile(ws, tile, dimensions, cx)
+            render_grid_tile(ws, tile, grid, cx)
         })
         .collect();
     h_flex()
         .w_full()
-        .h(px(row_h))
+        .h(px(grid.height))
         .px_3()
         .py_1p5()
         .gap_2()
@@ -318,10 +331,11 @@ struct GridTile<'a> {
 fn render_grid_tile(
     ws: &Workspace,
     tile: GridTile<'_>,
-    dimensions: GridTileDimensions,
+    grid: &GridRows,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
+    let dimensions = grid.dimensions;
     let (entry, vis_idx) = (tile.entry, tile.vis_idx);
     let local_path = entry.location.as_local_path();
     let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
@@ -340,7 +354,7 @@ fn render_grid_tile(
     };
 
     grid_tile_frame(vis_idx, tile.selected, tile.is_cursor, p, cx)
-        .map(|el| entry_drag_source(el, ws, entry, p))
+        .map(|el| entry_drag_source(el, &grid.selection, entry, tile.selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
                 el,

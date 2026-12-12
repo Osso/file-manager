@@ -16,19 +16,21 @@ pub fn render_compact_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl 
         let filtered = !model.quick_filter.trim().is_empty();
         render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
     } else {
-        render_compact_list(ws, &tab.ui.scroll_handle, row_count, cx).into_any_element()
+        render_compact_list(ws, &tab.ui.scroll_handle, model, cx).into_any_element()
     };
     pane_canvas(model, p, cx).child(content).into_any_element()
 }
 
-/// `row_count` rows in a virtual list, with marquee selection.
+/// The model's rows in a virtual list, with marquee selection.
 fn render_compact_list(
     ws: &Workspace,
     scroll_handle: &gpui_kit::UniformListScrollHandle,
-    row_count: usize,
+    model: &file_manager_core::PaneModel,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
+    let drag_selection = drag::DragSelection::new(model);
+    let row_count = model.details_rows.len();
     div()
         .relative()
         .flex_1()
@@ -45,7 +47,7 @@ fn render_compact_list(
                 "compact-list",
                 row_count,
                 cx.processor(move |this, range: Range<usize>, _window, cx| {
-                    render_compact_rows(this, range, cx)
+                    render_compact_rows(this, range, &drag_selection, cx)
                 }),
             )
             .track_scroll(scroll_handle)
@@ -59,6 +61,7 @@ fn render_compact_list(
 fn render_compact_rows(
     ws: &mut Workspace,
     range: Range<usize>,
+    drag_selection: &drag::DragSelection,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
     let compact_row_h = ws.compact_row_height();
@@ -75,7 +78,7 @@ fn render_compact_rows(
                     Some(render_group_header(ws, label, count, compact_row_h))
                 }
                 DetailsDisplayRow::Entry(vis_idx) => {
-                    render_compact_entry_row(ws, vis_idx, narrow, compact_row_h, cx)
+                    render_compact_entry_row(ws, drag_selection, vis_idx, narrow, compact_row_h, cx)
                 }
             }
         })
@@ -85,6 +88,7 @@ fn render_compact_rows(
 /// The row of visible entry `vis_idx`; in the Columns view (`narrow`) it has no size.
 fn render_compact_entry_row(
     ws: &mut Workspace,
+    drag_selection: &drag::DragSelection,
     vis_idx: usize,
     narrow: bool,
     compact_row_h: f32,
@@ -103,7 +107,7 @@ fn render_compact_entry_row(
         .map(|path| path.to_path_buf());
 
     let row = compact_row_frame(vis_idx, selected, is_cursor, p, cx)
-        .map(|el| entry_drag_source(el, ws, &entry, p))
+        .map(|el| entry_drag_source(el, drag_selection, &entry, selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
                 el,

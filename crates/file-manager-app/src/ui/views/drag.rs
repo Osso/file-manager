@@ -1,5 +1,8 @@
 //! File and archive drag payloads and drag badges.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use super::*;
 use file_manager_ops::TransferKind;
 use gpui_kit::component::ActiveTheme as _;
@@ -10,7 +13,7 @@ use crate::ui::workspace::{drop_kind, is_valid_trash_drop_target, trash_drop_sou
 /// Drag payload for internal file/folder drag & drop (into folders).
 #[derive(Clone)]
 pub struct DraggedEntries {
-    pub paths: Vec<PathBuf>,
+    pub paths: Rc<Vec<PathBuf>>,
     pub label: SharedString,
 }
 
@@ -19,7 +22,7 @@ pub struct DraggedEntries {
 #[derive(Clone)]
 pub struct DraggedArchiveEntries {
     pub archive_path: PathBuf,
-    pub inner_paths: Vec<ArchivePath>,
+    pub inner_paths: Rc<Vec<ArchivePath>>,
     pub label: SharedString,
 }
 
@@ -99,8 +102,9 @@ pub(super) fn entry_click_handlers<E: InteractiveElement>(
 /// entries drop into folders and other apps, archive members extract into local folders.
 pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
     el: E,
-    ws: &Workspace,
+    selection: &DragSelection,
     entry: &file_manager_core::FileEntry,
+    selected: bool,
     palette: Palette,
 ) -> E {
     let badge = move |label: &SharedString, follows_ctrl, cursor_offset, cx: &mut App| {
@@ -112,8 +116,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
             follows_ctrl,
         })
     };
-    let local_path = entry.location.as_local_path().map(PathBuf::from);
-    let el = match build_drag_payload(ws, local_path.as_ref(), &entry.name) {
+    let el = match build_drag_payload(selection, entry, selected) {
         Some(payload) => {
             el.on_drag(payload, move |drag, offset, _, cx| {
                 badge(&drag.label, true, offset, cx)
@@ -122,7 +125,7 @@ pub(super) fn entry_drag_source<E: StatefulInteractiveElement>(
         }
         None => el,
     };
-    match build_archive_drag_payload(ws, entry) {
+    match build_archive_drag_payload(selection, entry, selected) {
         Some(payload) => el.on_drag(payload, move |drag, offset, _, cx| {
             badge(&drag.label, false, offset, cx)
         }),
@@ -153,14 +156,14 @@ pub(super) fn folder_drop_target<E: InteractiveElement>(
     .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
         cx.stop_propagation();
         let kind = drop_kind(window.modifiers().control);
-        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), kind, cx);
+        this.handle_dropped_paths(drag.paths.to_vec(), entries_dest.clone(), kind, cx);
     }))
     .on_drop(
         cx.listener(move |this, drag: &DraggedArchiveEntries, _, cx| {
             cx.stop_propagation();
             this.extract_archive_entries_into(
                 drag.archive_path.clone(),
-                drag.inner_paths.clone(),
+                drag.inner_paths.to_vec(),
                 archive_dest.clone(),
                 cx,
             );
@@ -195,7 +198,7 @@ pub(crate) fn place_drop_target<E: InteractiveElement>(
     .on_drop(cx.listener(move |this, drag: &DraggedEntries, window, cx| {
         cx.stop_propagation();
         let kind = drop_kind(window.modifiers().control);
-        this.handle_dropped_paths(drag.paths.clone(), entries_dest.clone(), kind, cx);
+        this.handle_dropped_paths(drag.paths.to_vec(), entries_dest.clone(), kind, cx);
     }))
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
@@ -244,20 +247,65 @@ fn build_external_drag_payload(drag: &DraggedEntries) -> Option<ExternalDragPayl
     Some(ExternalDragPayload::Files(FileDragPaths::new(entries)))
 }
 
+/// Share the selection across the rendered rows. A drag keeps this snapshot even
+/// when the next render uses a different selection.
+#[derive(Default)]
+pub(super) struct DragSelection {
+    local: Rc<Vec<PathBuf>>,
+    archives: HashMap<PathBuf, Rc<Vec<ArchivePath>>>,
+}
+
+impl DragSelection {
+    pub(super) fn new(pane: &file_manager_core::PaneModel) -> Self {
+        Self::from_locations(
+            pane.selected_entries()
+                .into_iter()
+                .map(|entry| &entry.location),
+        )
+    }
+
+    fn from_locations<'a>(locations: impl Iterator<Item = &'a Location>) -> Self {
+        let mut selection = Self::default();
+        for location in locations {
+            match location {
+                Location::Local(path) => Rc::make_mut(&mut selection.local).push(path.clone()),
+                Location::Archive {
+                    archive_path,
+                    inner_path,
+                } => {
+                    let members = selection.archives.entry(archive_path.clone()).or_default();
+                    Rc::make_mut(members).push(inner_path.clone());
+                }
+                _ => {}
+            }
+        }
+        selection
+    }
+}
+
+/// An unselected row can still name the same file as a selected one.
+fn drag_paths<T: Clone + PartialEq>(
+    selection: Option<&Rc<Vec<T>>>,
+    path: &T,
+    selected: bool,
+) -> Rc<Vec<T>> {
+    match selection {
+        Some(paths) if selected || paths.contains(path) => Rc::clone(paths),
+        _ => Rc::new(vec![path.clone()]),
+    }
+}
+
 fn build_drag_payload(
-    ws: &Workspace,
-    entry_path: Option<&PathBuf>,
-    entry_name: &str,
+    selection: &DragSelection,
+    entry: &file_manager_core::FileEntry,
+    selected: bool,
 ) -> Option<DraggedEntries> {
-    let path = entry_path?;
-    let selected = ws.selected_local_paths();
-    let paths = if selected.iter().any(|p| p == path) {
-        selected
-    } else {
-        vec![path.clone()]
+    let Location::Local(path) = &entry.location else {
+        return None;
     };
+    let paths = drag_paths(Some(&selection.local), path, selected);
     let label: SharedString = if paths.len() == 1 {
-        entry_name.to_string().into()
+        entry.name.clone().into()
     } else {
         format!("{} items", paths.len()).into()
     };
@@ -265,8 +313,9 @@ fn build_drag_payload(
 }
 
 fn build_archive_drag_payload(
-    ws: &Workspace,
+    selection: &DragSelection,
     entry: &file_manager_core::FileEntry,
+    selected: bool,
 ) -> Option<DraggedArchiveEntries> {
     let Location::Archive {
         archive_path,
@@ -275,12 +324,7 @@ fn build_archive_drag_payload(
     else {
         return None;
     };
-    let selected = ws.selected_archive_inner_paths(archive_path);
-    let inner_paths = if selected.iter().any(|p| p == inner_path) {
-        selected
-    } else {
-        vec![inner_path.clone()]
-    };
+    let inner_paths = drag_paths(selection.archives.get(archive_path), inner_path, selected);
     let label: SharedString = if inner_paths.len() == 1 {
         format!("Extract {}", entry.name).into()
     } else {
@@ -292,3 +336,6 @@ fn build_archive_drag_payload(
         label,
     })
 }
+
+#[cfg(test)]
+mod tests;

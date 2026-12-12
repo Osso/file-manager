@@ -16,6 +16,7 @@ Files dropped from other apps always copy. The implementation is in
   decision, `drop_kind(control_held)`, feeds the drop, the hover highlight and the badge.
   Test: `ignores_dropping_items_back_into_same_directory_or_self`.
 - [x] The drag badge shows "Move: …" or "Copy: …" and follows Ctrl while dragging.
+- [x] Dragging a selected file carries the selected paths in visible order, including duplicates. Dragging a path outside the selection carries that path alone. Archive drags include only members of the same archive and distinguish stored names that display alike.
 - [x] Files dropped from other apps (external drops) stay a copy.
 - [x] Dropping into the source folder itself, onto the folder itself, or into a descendant
   of a dragged folder does nothing; with Ctrl held, a same-folder drop copies (the
