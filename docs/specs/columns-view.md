@@ -12,9 +12,9 @@ Columns view is the default local view. It shows a directory and its context in 
 - [x] Use Up and Down to move the selection, Home and End to select the first and last item, and Page Up and Page Down to move 15 items. Right and Enter open the selected item.
 - [x] Use Left to go to the parent directory and restore the selection to the directory just left. Backspace never goes up (user decision 2026-12-11).
 - [x] When the location changes, including Back and Forward, clear the middle column immediately. Commands such as Bulk Rename must not act on the previous folder’s entries. Refreshing the same folder keeps the listing usable. Test: `a_pane_loads_only_until_its_location_is_listed`.
-- [ ] Typing in the list appends to the filter without moving focus or selecting a match. Backspace removes the last filter character. Only matching names remain visible. Arrows and Enter retain their list actions. Enter has no filter action. There is no type-ahead jump (user decision 2026-12-11). The filter matches Unicode letters without case sensitivity and without accents (`e` finds `Éclair`), as the name sort does (test: `the_filter_ignores_case_and_accents`). `/` opens the filter without typing into it; the picker focuses it with Ctrl+F.
+- [x] Typing in the list appends to the filter without moving focus or selecting a match. Backspace removes the last filter character. Only matching names remain visible. Arrows and Enter retain their list actions. Enter has no filter action. There is no type-ahead jump (user decision 2026-12-11). The filter matches Unicode letters without case sensitivity and without accents (`e` finds `Éclair`), as the name sort does (test: `the_filter_ignores_case_and_accents`). `/` opens the filter without typing into it; the picker focuses it with Ctrl+F.
 - [x] Use Columns as the default view, and read another default from `config.toml`. Test: `columns_config_round_trip`, `parses_sectioned_config_toml_with_colors_and_scripts`.
-- [ ] Allow the user to select another default view in Settings.
+- [x] Settings → Appearance lets the user choose the default view for new tabs. Changing the default leaves the current tab in its existing view.
 
 ## How it works
 
@@ -41,7 +41,6 @@ Columns view is the default local view. It shows a directory and its context in 
 - `crates/file-manager-app/src/ui/columns.rs` — `directory_preview_follows_the_pane_sort_and_hidden_setting` checks the selected folder’s preview in name order, then by descending size with hidden files off and on.
 - `crates/file-manager-core/src/config_toml/render.rs` — Columns default and configuration test.
 - `crates/file-manager-core/src/config_toml/parse.rs` — alternative default view setting test.
-
 - `parent_click_enters_a_folder_but_selects_a_file_for_preview` checks the navigation target and the file selected for preview.
 
 ## Private-display checks
@@ -49,10 +48,8 @@ Columns view is the default local view. It shows a directory and its context in 
 - At 1014 px of pane width, the parent, current and preview columns measured 202, 304 and 508 px. Keyboard selection moved in the middle column.
 - With folders `Éclair` and `item-01` through `item-34`, Home then Down selected `item-01`. Page Down selected `item-16`; Page Up returned to `item-01`. Right entered it and showed its file inline. Left restored `item-01`. Ctrl+H showed and hid its hidden file in the preview.
 - End selected `plain.txt`; Up selected `example.md`. Typing `ecl` from `plain.txt` left only `Éclair`, unselected. Backspace left `ec`, Down selected the folder and Enter opened it. Left restored the folder. Backspace with no filter stayed in the same directory.
-
-## Known gaps (current cycle)
-
-- [ ] Configuration tests cover the default view setting, but no test asserts the settings dialog or that new tabs use the changed default.
+- `/` opened an empty filter. In a portal OpenFile request, Ctrl+F then `plin`, Left twice and `a` produced `plain`. Ctrl+A then Ctrl+C copied `plain`, and only `plain.txt` remained visible. Escape, End and Ctrl+Enter returned that file’s URI.
+- In Settings → Appearance, change Default View Mode from Columns to Grid and back. After each change, check `layout.default_view_mode` in the private `config.toml`, close Settings and press Ctrl+T. The saved values were `grid` then `columns`. Only the new tabs used the new view. The Columns tab previewed `chosen.txt` inline.
 
 ## Out of scope
 
