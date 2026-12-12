@@ -19,6 +19,8 @@ The Linux file clipboard exchanges local file paths and copy or cut intent with 
 - [ ] Limit a clipboard read or write to two seconds.
 - [ ] Reject a new read or write while a previous one of the same kind is still in progress.
 
+File copies and moves from Paste follow the shared [late destination conflict rules](drag-drop.md#late-destination-conflicts).
+
 ## How it works
 
 - [Clipboard architecture](../wiki/systems/clipboard.md) (not yet written).

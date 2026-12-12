@@ -37,6 +37,19 @@ Files dropped from other apps always copy. The implementation is in
   shows a local folder that exists.
 - [ ] Archive members dragged out of a browsed archive extract into the drop folder.
 
+### Late destination conflicts
+
+These rules apply to file copies and moves, not archive extraction.
+
+- [x] If overlapping transfers in the same File Manager process both find the same
+  destination path free, the last to place its file wins without a prompt, as long as
+  the file from the first transfer has not been replaced.
+- [x] Any other file that appears at a previously free destination, including a file
+  placed by a separate File Manager process, goes through normal conflict handling.
+  Apply to all, Overwrite, and type mismatch behavior do not change.
+- [x] If a Keep Both suffix is taken before placement, use the next free suffix without
+  moving the competing file to Trash. Undo follows the name used for the copy or move.
+
 ## How it works
 
 - [Drag and drop architecture](../wiki/systems/drag-drop.md) (not yet written).
@@ -60,6 +73,10 @@ Files dropped from other apps always copy. The implementation is in
 
 ## Tests asserting this spec
 
+- `crates/file-manager-ops/src/queue/tests/late_files.rs` — late outside files, overlapping
+  transfers, and replacement of the first transfer's file.
+- `crates/file-manager-ops/src/queue/tests/late_keep_both.rs` — a late suffix conflict
+  and undo for copy and move.
 - `crates/file-manager-ops/src/queue/tests.rs` —
   `failed_transfers_distinguish_locked_missing_and_nonfolder_destinations`.
 - `crates/file-manager-app/src/ui/workspace/tests.rs` —
