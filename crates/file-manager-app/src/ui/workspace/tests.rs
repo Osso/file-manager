@@ -160,12 +160,7 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
     ));
     // Copy (Ctrl+C -> Ctrl+V) inside the same folder still duplicates.
     assert_eq!(
-        filter_effective_transfer_sources(
-            TransferKind::Copy,
-            std::slice::from_ref(&file),
-            &desktop,
-            false,
-        ),
+        filter_effective_transfer_sources(TransferKind::Copy, vec![file.clone()], &desktop, false,),
         vec![file.clone()]
     );
     // The drop kind never depends on the filesystem: every internal drop moves, and only
@@ -184,6 +179,28 @@ fn ignores_dropping_items_back_into_same_directory_or_self() {
         false
     ));
     std::fs::remove_dir_all(&desktop).unwrap();
+}
+
+#[test]
+fn a_mixed_drop_keeps_eligible_sources_in_order() {
+    let dest = Path::new("/work/sub");
+    let paths = ["/", "/work", "/work/sub/./here", "/other/z", "/other/a"];
+    let sources = paths.map(PathBuf::from).to_vec();
+    assert!(!is_valid_internal_drop_target(&sources[..3], dest, false));
+    assert!(is_valid_internal_drop_target(&sources, dest, false));
+    assert!(is_valid_trash_drop_target(&sources));
+    assert_eq!(
+        filter_effective_transfer_sources(TransferKind::Move, sources.clone(), dest, true),
+        sources[3..]
+    );
+    assert_eq!(
+        filter_effective_transfer_sources(TransferKind::Copy, sources.clone(), dest, true),
+        sources[2..]
+    );
+    assert_eq!(
+        filter_effective_transfer_sources(TransferKind::Copy, sources.clone(), dest, false),
+        sources[1..]
+    );
 }
 
 #[test]

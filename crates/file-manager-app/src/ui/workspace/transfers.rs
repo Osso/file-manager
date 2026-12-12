@@ -15,14 +15,15 @@ impl Workspace {
         }
         match set_clipboard_files(&paths, is_cut) {
             Ok(()) => {
+                let count = paths.len();
                 update_cut_marks(cx, |marks| {
                     marks.clear();
                     if is_cut {
-                        marks.extend(paths.iter().cloned());
+                        marks.extend(paths);
                     }
                 });
                 let verb = if is_cut { "Cut" } else { "Copied" };
-                let msg = format!("{verb} {} to clipboard", count_noun(paths.len(), "item"));
+                let msg = format!("{verb} {} to clipboard", count_noun(count, "item"));
                 self.show_toast(msg, ToastKind::Success, cx);
             }
             Err(err) => self.show_toast(err, ToastKind::Error, cx),
@@ -38,7 +39,7 @@ impl Workspace {
                     TransferKind::Copy
                 };
                 let effective =
-                    filter_effective_transfer_sources(kind, &clip.paths, &dest_dir, false);
+                    filter_effective_transfer_sources(kind, clip.paths, &dest_dir, false);
                 if effective.is_empty() {
                     // Cut files pasted where they already are: nothing moves, and they stay cut.
                     // Copied paths are only left out when they have no name: the root folder.
@@ -81,7 +82,7 @@ impl Workspace {
         if let Err(message) = file_manager_ops::queue::check_transfer_destination(&dest_dir) {
             return self.show_toast(message, ToastKind::Error, cx);
         }
-        let effective = filter_effective_transfer_sources(kind, &sources, &dest_dir, true);
+        let effective = filter_effective_transfer_sources(kind, sources, &dest_dir, true);
         if !effective.is_empty() {
             self.enqueue_transfer(kind, effective, dest_dir, cx);
         }
@@ -94,10 +95,6 @@ impl Workspace {
         dest_dir: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let sources = filter_effective_transfer_sources(kind, &sources, &dest_dir, false);
-        if sources.is_empty() {
-            return;
-        }
         let (xfer_tx, mut xfer_rx) = unbounded::<TransferEvent>();
         let selection_at_start = self
             .active_tab()
@@ -420,26 +417,23 @@ pub fn drop_kind(control_held: bool) -> TransferKind {
 
 pub(super) fn filter_effective_transfer_sources(
     kind: TransferKind,
-    sources: &[PathBuf],
+    mut sources: Vec<PathBuf>,
     dest_dir: &Path,
     ignore_self_nesting: bool,
 ) -> Vec<PathBuf> {
+    sources.retain(|src| is_effective_source(kind, src, dest_dir, ignore_self_nesting));
     sources
-        .iter()
-        .filter(|src| {
-            let Some(name) = src.file_name() else {
-                return false;
-            };
-            if kind == TransferKind::Move && **src == dest_dir.join(name) {
-                return false;
-            }
-            if ignore_self_nesting && dest_dir.starts_with(src) {
-                return false;
-            }
-            true
-        })
-        .cloned()
-        .collect()
+}
+
+fn is_effective_source(
+    kind: TransferKind,
+    src: &Path,
+    dest_dir: &Path,
+    ignore_self_nesting: bool,
+) -> bool {
+    src.file_name().is_some()
+        && (kind != TransferKind::Move || src.parent() != Some(dest_dir))
+        && (!ignore_self_nesting || !dest_dir.starts_with(src))
 }
 
 /// Returns `true` when dropping `sources` into `dest_dir` via internal drag-and-drop,
@@ -449,7 +443,10 @@ pub fn is_valid_internal_drop_target(
     dest_dir: &Path,
     control_held: bool,
 ) -> bool {
-    !filter_effective_transfer_sources(drop_kind(control_held), sources, dest_dir, true).is_empty()
+    let kind = drop_kind(control_held);
+    sources
+        .iter()
+        .any(|src| is_effective_source(kind, src, dest_dir, true))
 }
 
 /// The items a drop on the sidebar Trash row actually trashes: the ones with a name.
@@ -466,7 +463,7 @@ pub fn trash_drop_sources(sources: &[PathBuf]) -> Vec<PathBuf> {
 
 /// Returns `true` when a drop on the sidebar Trash row would trash at least one item.
 pub fn is_valid_trash_drop_target(sources: &[PathBuf]) -> bool {
-    !trash_drop_sources(sources).is_empty()
+    sources.iter().any(|src| src.file_name().is_some())
 }
 
 /// The names selected in `pane`. A transfer only applies to the same local folder, so
@@ -608,7 +605,10 @@ impl Workspace {
             return (Vec::new(), None);
         };
         job.snapshot = snapshot;
-        (job.sources.clone(), job.selection_at_start.take())
+        (
+            std::mem::take(&mut job.sources),
+            job.selection_at_start.take(),
+        )
     }
 
     /// Selects `made` in tab `tab_id` once it reloads, if it still shows `dir` with the names
