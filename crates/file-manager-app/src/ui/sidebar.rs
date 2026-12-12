@@ -124,11 +124,7 @@ fn render_sidebar_rows(
         })
         .collect();
     let home = ("sb-home", LucideIcon::House, "Home", Location::home());
-    let home_path = home
-        .3
-        .as_local_path()
-        .filter(|path| path.is_dir())
-        .map(Path::to_path_buf);
+    let home_path = home.3.as_local_path().and_then(drop_destination);
     let trash = ("sb-trash", LucideIcon::Trash, "Trash", Location::Trash);
     let p = ws.palette();
     // Home takes drops like a pinned folder; a drop on Trash trashes, undoably.
@@ -531,6 +527,24 @@ fn open_menu_on_right_click(
     )
 }
 
+fn drop_destination(path: &Path) -> Option<PathBuf> {
+    path.is_dir().then(|| path.to_owned())
+}
+
+#[test]
+fn sidebar_drop_destination_follows_folder_availability() {
+    let root = std::env::temp_dir().join(format!("fm-place-{}", uuid::Uuid::new_v4()));
+    let place = root.join("pinned");
+    std::fs::create_dir(&root).unwrap();
+    assert_eq!(drop_destination(&place), None);
+    std::fs::create_dir(&place).unwrap();
+    assert_eq!(drop_destination(&place).as_deref(), Some(place.as_path()));
+    std::fs::remove_dir(&place).unwrap();
+    std::fs::write(&place, "not a folder").unwrap();
+    assert_eq!(drop_destination(&place), None);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A sidebar row for a folder: highlighted when `active`; left click opens `path` in the active
 /// pane, middle click opens it in a new tab. Missing folders are dimmed and reject drops.
 fn sidebar_nav_row(
@@ -542,7 +556,7 @@ fn sidebar_nav_row(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let path_mid = path.clone();
-    let destination = path.is_dir().then(|| path.clone());
+    let destination = drop_destination(&path);
     h_flex()
         .id(id)
         .when(destination.is_none(), |row| row.opacity(0.45))
@@ -553,11 +567,7 @@ fn sidebar_nav_row(
         .items_center()
         .rounded(ws.radius())
         .cursor_pointer()
-        .bg(if active {
-            solid(p.bg_elevated)
-        } else {
-            gpui_kit::transparent_black()
-        })
+        .when(active, |row| row.bg(solid(p.bg_elevated)))
         .hover(move |s| s.bg(p.hover_bg()))
         .on_mouse_down(
             MouseButton::Left,
