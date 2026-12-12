@@ -134,7 +134,7 @@ impl Workspace {
 
     pub fn set_disk_ext_filter(
         &mut self,
-        ext: Option<String>,
+        ext: Option<std::sync::Arc<std::ffi::OsStr>>,
         switch_to_files: bool,
         cx: &mut Context<Self>,
     ) {

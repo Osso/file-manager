@@ -78,7 +78,7 @@ pub struct DiskAnalyzerState {
     pub ext_stats: Vec<ExtensionStat>,
     pub filter_input: Entity<InputState>,
     pub filter_query: String,
-    pub ext_filter: Option<String>,
+    pub ext_filter: Option<Arc<std::ffi::OsStr>>,
     pub denied_only: bool,
     pub selected_node: Option<NodeId>,
     pub treemap_root: Option<NodeId>,

@@ -67,7 +67,12 @@ fn toolbar_divider(p: Palette) -> impl IntoElement {
 }
 
 /// Active extension filter; clicking it clears the filter.
-fn render_ext_filter_chip(ext: &str, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
+fn render_ext_filter_chip(
+    ext: &std::ffi::OsStr,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let ext = file_manager_disk::extension_label(ext);
     h_flex()
         .id("da-ext-filter-chip")
         .h(px(24.))

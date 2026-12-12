@@ -93,8 +93,7 @@ impl Workspace {
             .disk_analyzer
             .ext_stats
             .get(self.disk_analyzer.ext_cursor)
-            .filter(|stat| stat.ext != "(no extension)")
-            .map(|stat| stat.ext.trim_start_matches('.').to_string());
+            .and_then(|stat| stat.filter_key());
         if ext.is_some() {
             self.set_disk_ext_filter(ext, true, cx);
         }

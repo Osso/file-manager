@@ -117,12 +117,15 @@ fn render_extension_row(
 
 /// The swatch colour of `stat`, and the extension a click filters to: grey and none for
 /// "(no extension)".
-fn extension_color_and_filter(stat: &file_manager_disk::ExtensionStat) -> (u32, Option<String>) {
-    let raw_ext = stat.ext.trim_start_matches('.').to_string();
-    if stat.ext == "(no extension)" {
-        (0x52525b, None)
-    } else {
-        (color_for_extension(&raw_ext), Some(raw_ext))
+fn extension_color_and_filter(
+    stat: &file_manager_disk::ExtensionStat,
+) -> (u32, Option<std::sync::Arc<std::ffi::OsStr>>) {
+    match stat.filter_key() {
+        Some(key) => (
+            color_for_extension(stat.ext.trim_start_matches('.')),
+            Some(key),
+        ),
+        None => (0x52525b, None),
     }
 }
 
