@@ -429,4 +429,313 @@ mod tests {
         sorted.sort();
         assert_eq!(sorted, vec![0, 10_000]);
     }
+
+    /// Deleting the path that carries a hard link's size used to leave every surviving
+    /// link at 0 B: the size moves to a survivor instead, and leaves the tree only
+    /// with the last link.
+    #[test]
+    fn a_removed_charged_hard_link_passes_its_size_to_a_survivor() {
+        const LINK_SIZE: u64 = 32_768;
+        let root =
+            std::env::temp_dir().join(format!("fm_disk_hardlink_promote_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["a", "b", "c"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("charged.bin"), vec![7u8; LINK_SIZE as usize]).unwrap();
+        std::fs::hard_link(root.join("charged.bin"), root.join("a/first.txt")).unwrap();
+        std::fs::hard_link(root.join("charged.bin"), root.join("b/second.log")).unwrap();
+        std::fs::hard_link(root.join("charged.bin"), root.join("c/third.md")).unwrap();
+        std::fs::write(root.join("own.dat"), vec![3u8; 100]).unwrap();
+
+        let mut tree = scan_folder(&root, false);
+        let remove_gone = |tree: &mut DiskTree| {
+            let id = tree.root;
+            tree.remove_missing(id, &|p: &Path| crate::tree::disk_modified(p))
+        };
+        let ext_tuples = |tree: &DiskTree| {
+            tree.extension_stats(true)
+                .iter()
+                .map(|s| {
+                    (
+                        s.ext.clone(),
+                        s.logical_size,
+                        s.allocated_size,
+                        s.file_count,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let ext_sizes = |tree: &DiskTree| {
+            let mut sizes: Vec<(u64, u64, u64)> = tree
+                .extension_stats(true)
+                .iter()
+                .map(|s| (s.logical_size, s.allocated_size, s.file_count))
+                .collect();
+            sizes.sort_unstable();
+            sizes
+        };
+
+        let charged = tree.find_path(&root.join("charged.bin")).unwrap();
+        let first = tree.find_path(&root.join("a/first.txt")).unwrap();
+        let second = tree.find_path(&root.join("b/second.log")).unwrap();
+        let third = tree.find_path(&root.join("c/third.md")).unwrap();
+        let own = tree.find_path(&root.join("own.dat")).unwrap();
+        // The link at the root is the one the scan charges.
+        assert_eq!(tree.get(charged).unwrap().logical_size, LINK_SIZE);
+        let charged_alloc = tree.get(charged).unwrap().allocated_size;
+        let own_alloc = tree.get(own).unwrap().allocated_size;
+        for survivor in [first, second, third] {
+            assert_eq!(tree.get(survivor).unwrap().logical_size, 0);
+            assert_eq!(tree.get(survivor).unwrap().allocated_size, 0);
+        }
+        let initial_alloc = tree.get(tree.root).unwrap().allocated_size;
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.get(tree.root).unwrap().file_count, 5);
+        assert_eq!(tree.total_files, 5);
+        assert_eq!(tree.total_dirs, 3);
+
+        // Removing an uncharged link first changes no sizes, only its folder's count.
+        std::fs::remove_file(root.join("a/first.txt")).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(first).unwrap().removed);
+        assert_eq!(tree.get(charged).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, initial_alloc);
+        assert_eq!(tree.get(tree.root).unwrap().file_count, 4);
+        assert_eq!(tree.total_files, 4);
+        let dir_a = tree.find_path(&root.join("a")).unwrap();
+        assert_eq!(tree.get(dir_a).unwrap().logical_size, 0);
+        assert_eq!(tree.get(dir_a).unwrap().file_count, 0);
+        let fresh = scan_folder(&root, false);
+        assert_eq!(ext_tuples(&tree), ext_tuples(&fresh));
+
+        // Removing the charged link passes its size to exactly one survivor; which one
+        // a parallel scan charges next is not fixed, only that exactly one carries it.
+        std::fs::remove_file(root.join("charged.bin")).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(charged).unwrap().removed);
+        let promoted = [second, third]
+            .into_iter()
+            .find(|&id| tree.get(id).unwrap().logical_size == LINK_SIZE)
+            .expect("a survivor carries the size");
+        let other = if promoted == second { third } else { second };
+        assert_eq!(tree.get(other).unwrap().logical_size, 0);
+        assert_eq!(tree.get(other).unwrap().allocated_size, 0);
+        assert_eq!(tree.get(promoted).unwrap().allocated_size, charged_alloc);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, initial_alloc);
+        assert_eq!(tree.get(tree.root).unwrap().file_count, 3);
+        assert_eq!(tree.total_files, 3);
+        let promoted_dir = tree.get(promoted).unwrap().parent.unwrap();
+        let other_dir = tree.get(other).unwrap().parent.unwrap();
+        assert_eq!(tree.get(promoted_dir).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(promoted_dir).unwrap().file_count, 1);
+        assert_eq!(tree.get(other_dir).unwrap().logical_size, 0);
+        let top = tree.top_files(10, true, "", None, false);
+        assert_eq!(top.first(), Some(&promoted));
+        assert!(!top.contains(&charged));
+        assert!(!top.contains(&first));
+        let promoted_ext = format!(".{}", tree.ext_str(promoted));
+        let other_ext = format!(".{}", tree.ext_str(other));
+        let stats = tree.extension_stats(true);
+        let promoted_stat = stats.iter().find(|s| s.ext == promoted_ext).unwrap();
+        assert_eq!(
+            (
+                promoted_stat.logical_size,
+                promoted_stat.allocated_size,
+                promoted_stat.file_count
+            ),
+            (LINK_SIZE, charged_alloc, 1)
+        );
+        let other_stat = stats.iter().find(|s| s.ext == other_ext).unwrap();
+        assert_eq!(
+            (
+                other_stat.logical_size,
+                other_stat.allocated_size,
+                other_stat.file_count
+            ),
+            (0, 0, 1)
+        );
+        assert!(stats.iter().all(|s| s.ext != ".bin" && s.ext != ".txt"));
+        let fresh = scan_folder(&root, false);
+        assert_eq!(
+            tree.get(tree.root).unwrap().logical_size,
+            fresh.get(fresh.root).unwrap().logical_size
+        );
+        assert_eq!(
+            tree.get(tree.root).unwrap().allocated_size,
+            fresh.get(fresh.root).unwrap().allocated_size
+        );
+        assert_eq!(ext_sizes(&tree), ext_sizes(&fresh));
+
+        // Removing the promoted link passes the size on to the last survivor.
+        let promoted_path = tree.full_path(promoted).unwrap();
+        std::fs::remove_file(&promoted_path).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(promoted).unwrap().removed);
+        assert_eq!(tree.get(other).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(other).unwrap().allocated_size, charged_alloc);
+        assert_eq!(tree.get(other_dir).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(promoted_dir).unwrap().logical_size, 0);
+        assert_eq!(tree.get(promoted_dir).unwrap().file_count, 0);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, initial_alloc);
+        assert_eq!(tree.total_files, 2);
+        let top = tree.top_files(10, true, "", None, false);
+        assert_eq!(top.first(), Some(&other));
+        let fresh = scan_folder(&root, false);
+        assert_eq!(ext_tuples(&tree), ext_tuples(&fresh));
+
+        // Removing the last link finally takes the size out of the tree.
+        let last_path = tree.full_path(other).unwrap();
+        std::fs::remove_file(&last_path).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(other).unwrap().removed);
+        assert_eq!(tree.get(other_dir).unwrap().logical_size, 0);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, own_alloc);
+        assert_eq!(tree.get(tree.root).unwrap().file_count, 1);
+        assert_eq!(tree.total_files, 1);
+        assert_eq!(tree.total_dirs, 3);
+        assert_eq!(tree.top_files(10, true, "", None, false), vec![own]);
+        let fresh = scan_folder(&root, false);
+        assert_eq!(ext_tuples(&tree), ext_tuples(&fresh));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Removing the whole folder that carries a hard link's size passes that size to a
+    /// survivor outside the folder, as removing the link itself does.
+    #[test]
+    fn removing_a_folder_with_the_charged_hard_link_passes_its_size_to_a_survivor() {
+        const LINK_SIZE: u64 = 32_768;
+        let root =
+            std::env::temp_dir().join(format!("fm_disk_hardlink_subtree_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["a", "b", "c"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("a/alpha.txt"), vec![9u8; LINK_SIZE as usize]).unwrap();
+        std::fs::hard_link(root.join("a/alpha.txt"), root.join("b/bravo.log")).unwrap();
+        std::fs::hard_link(root.join("a/alpha.txt"), root.join("c/charlie.md")).unwrap();
+        std::fs::write(root.join("own.dat"), vec![4u8; 100]).unwrap();
+
+        let mut tree = scan_folder(&root, false);
+        let remove_gone = |tree: &mut DiskTree| {
+            let id = tree.root;
+            tree.remove_missing(id, &|p: &Path| crate::tree::disk_modified(p))
+        };
+        let ext_tuples = |tree: &DiskTree| {
+            tree.extension_stats(true)
+                .iter()
+                .map(|s| {
+                    (
+                        s.ext.clone(),
+                        s.logical_size,
+                        s.allocated_size,
+                        s.file_count,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let own = tree.find_path(&root.join("own.dat")).unwrap();
+        let own_alloc = tree.get(own).unwrap().allocated_size;
+        let links: Vec<_> = ["a/alpha.txt", "b/bravo.log", "c/charlie.md"]
+            .iter()
+            .map(|p| tree.find_path(&root.join(*p)).unwrap())
+            .collect();
+        let mut sizes: Vec<u64> = links
+            .iter()
+            .map(|&id| tree.get(id).unwrap().logical_size)
+            .collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, vec![0, 0, LINK_SIZE]);
+        let charged = links
+            .iter()
+            .copied()
+            .find(|&id| tree.get(id).unwrap().logical_size == LINK_SIZE)
+            .unwrap();
+        let charged_alloc = tree.get(charged).unwrap().allocated_size;
+        let charged_ext = format!(".{}", tree.ext_str(charged));
+        let initial_alloc = tree.get(tree.root).unwrap().allocated_size;
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.total_files, 4);
+        assert_eq!(tree.total_dirs, 3);
+
+        // Removing a folder holding only an uncharged link changes no sizes.
+        let uncharged = links.iter().copied().find(|&id| id != charged).unwrap();
+        let uncharged_dir = tree.get(uncharged).unwrap().parent.unwrap();
+        let uncharged_dir_path = tree.full_path(uncharged_dir).unwrap();
+        let uncharged_ext = format!(".{}", tree.ext_str(uncharged));
+        std::fs::remove_dir_all(&uncharged_dir_path).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(uncharged_dir).unwrap().removed);
+        assert!(tree.get(uncharged).unwrap().removed);
+        assert_eq!(tree.get(charged).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, initial_alloc);
+        assert_eq!(tree.total_files, 3);
+        assert_eq!(tree.total_dirs, 2);
+        let stats = tree.extension_stats(true);
+        let charged_stat = stats.iter().find(|s| s.ext == charged_ext).unwrap();
+        assert_eq!(
+            (
+                charged_stat.logical_size,
+                charged_stat.allocated_size,
+                charged_stat.file_count
+            ),
+            (LINK_SIZE, charged_alloc, 1)
+        );
+        assert!(stats.iter().all(|s| s.ext != uncharged_ext));
+
+        let survivor = links
+            .iter()
+            .copied()
+            .find(|&id| id != charged && id != uncharged)
+            .unwrap();
+        assert_eq!(tree.get(survivor).unwrap().logical_size, 0);
+        let survivor_dir = tree.get(survivor).unwrap().parent.unwrap();
+
+        // Removing the folder carrying the size passes it to the surviving folder.
+        let charged_dir = tree.get(charged).unwrap().parent.unwrap();
+        let charged_dir_path = tree.full_path(charged_dir).unwrap();
+        std::fs::remove_dir_all(&charged_dir_path).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(charged_dir).unwrap().removed);
+        assert!(tree.get(charged).unwrap().removed);
+        assert_eq!(tree.get(survivor).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(survivor).unwrap().allocated_size, charged_alloc);
+        assert_eq!(tree.get(survivor_dir).unwrap().logical_size, LINK_SIZE);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, LINK_SIZE + 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, initial_alloc);
+        assert_eq!(tree.total_files, 2);
+        assert_eq!(tree.total_dirs, 1);
+        assert_eq!(
+            tree.top_files(10, true, "", None, false).first(),
+            Some(&survivor)
+        );
+        let fresh = scan_folder(&root, false);
+        assert_eq!(ext_tuples(&tree), ext_tuples(&fresh));
+        assert_eq!(
+            tree.get(tree.root).unwrap().allocated_size,
+            fresh.get(fresh.root).unwrap().allocated_size
+        );
+
+        // Removing the last surviving folder takes the size out of the tree.
+        let survivor_dir_path = tree.full_path(survivor_dir).unwrap();
+        std::fs::remove_dir_all(&survivor_dir_path).unwrap();
+        assert!(remove_gone(&mut tree));
+        assert!(tree.get(survivor).unwrap().removed);
+        assert_eq!(tree.get(tree.root).unwrap().logical_size, 100);
+        assert_eq!(tree.get(tree.root).unwrap().allocated_size, own_alloc);
+        assert_eq!(tree.total_files, 1);
+        assert_eq!(tree.total_dirs, 0);
+        assert_eq!(tree.top_files(10, true, "", None, false), vec![own]);
+        let fresh = scan_folder(&root, false);
+        assert_eq!(ext_tuples(&tree), ext_tuples(&fresh));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
