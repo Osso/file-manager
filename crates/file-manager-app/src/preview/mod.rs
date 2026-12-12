@@ -95,6 +95,10 @@ pub enum PreviewPayload {
         folders: usize,
         immediate_bytes: u64,
     },
+    /// Access can change without changing the item's modification time or size.
+    ReadError {
+        reason: String,
+    },
     Unsupported {
         reason: String,
     },

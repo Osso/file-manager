@@ -36,9 +36,11 @@ impl Workspace {
             return;
         };
 
-        // The same item, unchanged, is loaded or loading already. A file edited in place
-        // (new time or size) loads again.
-        if self.preview_location.as_ref() == Some(&location) && self.preview_stamp == stamp {
+        // A read error can clear after chmod, even with the same time and size.
+        if self.preview_location.as_ref() == Some(&location)
+            && self.preview_stamp == stamp
+            && !matches!(self.preview_payload, PreviewPayload::ReadError { .. })
+        {
             return;
         }
         self.preview_stamp = stamp;

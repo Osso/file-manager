@@ -24,8 +24,17 @@ pub fn load_preview_blocking(
         return load_folder_summary(&path);
     }
     let head = match read_file_head(&path) {
-        Ok(head) => head,
-        Err(reason) => return PreviewPayload::Unsupported { reason },
+        Ok(Some(head)) => head,
+        Ok(None) => {
+            return PreviewPayload::Unsupported {
+                reason: "Pipes, sockets and devices have no preview.".to_string(),
+            };
+        }
+        Err(err) => {
+            return PreviewPayload::ReadError {
+                reason: format!("Cannot read file: {err}"),
+            };
+        }
     };
 
     let ext = path
@@ -155,12 +164,11 @@ fn plain_text_payload(
 
 /// The first bytes of `path` for the text previews. Opening a FIFO waits for a writer, and a
 /// device can be endless: only regular files are read.
-fn read_file_head(path: &Path) -> Result<Vec<u8>, String> {
-    let meta = std::fs::metadata(path).map_err(|err| format!("Cannot read file: {err}"))?;
-    if !meta.is_file() {
-        return Err("Pipes, sockets and devices have no preview.".to_string());
+fn read_file_head(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Ok(None);
     }
-    read_head(path, TEXT_PREVIEW_MAX_BYTES).map_err(|err| format!("Cannot read file: {err}"))
+    read_head(path, TEXT_PREVIEW_MAX_BYTES).map(Some)
 }
 
 fn load_shell_thumbnail(
@@ -366,7 +374,7 @@ fn is_raster_extension(ext: &str) -> bool {
 }
 
 fn load_folder_summary(path: &Path) -> PreviewPayload {
-    read_folder_summary(path).unwrap_or_else(|e| PreviewPayload::Unsupported {
+    read_folder_summary(path).unwrap_or_else(|e| PreviewPayload::ReadError {
         reason: format!("Cannot read folder \"{}\": {e}", path.display()),
     })
 }
@@ -554,7 +562,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
-        let PreviewPayload::Unsupported { reason } = preview else {
+        let PreviewPayload::ReadError { reason } = preview else {
             panic!("expected a folder read error, not a count");
         };
         assert!(reason.contains(&error.to_string()), "{reason}");
@@ -686,8 +694,11 @@ mod tests {
         let path = std::env::temp_dir().join(format!("fm-unreadable-{}.txt", std::process::id()));
         std::fs::write(&path, "secret").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let err = read_head(&path, 100).unwrap_err();
+        let err = read_file_head(&path).unwrap_err();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let bytes = read_file_head(&path).unwrap().unwrap();
         std::fs::remove_file(&path).unwrap();
         assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(bytes, b"secret");
     }
 }
