@@ -311,7 +311,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] config.toml deleted while running resets every window to defaults and writes a starter file (settings hunt #2)
 - [x] Disk Analyzer palette items change hidden state outside the analyzer (settings hunt #4)
 - [x] ~~The scripts/ folder is not watched: new scripts show after a config save, Reload or restart (settings hunt #7)~~ (scripts removed 2026-12-11)
-- [ ] Trash: Delete / row Delete / Empty Trash have no confirmation, and the next row is selected after a delete (trash hunt #1)
+- [ ] Trash: the Delete key, the row’s Delete permanently icon, and Empty Trash have no confirmation, and the next row is selected after a delete (trash hunt #1)
 - [x] Trash rows ignore mouse clicks (trash hunt #7)
 - [x] Open With hides NoDisplay=true apps that handle the type (open-with hunt #5)
 - [x] Open With / editor / terminal launches that exit non-zero report nothing but stderr (open-with hunt #2). Done 2026-12-11 (branch launch-errors): a toast with the exit code and the last stderr line
