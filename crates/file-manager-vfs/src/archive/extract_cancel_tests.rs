@@ -138,6 +138,40 @@ fn cancel_stops_a_tar_gz_between_entries() {
 }
 
 #[test]
+fn cancelling_a_7z_before_writing_or_at_a_conflict_reports_cancellation() {
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+    let root = std::env::temp_dir().join(format!("fm_7z_stop_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("bundle.7z");
+    let mut writer = ArchiveWriter::new(File::create(&path).unwrap()).unwrap();
+    for name in ["one", "two"] {
+        writer
+            .push_archive_entry(ArchiveEntry::new_file(name), Some(&b"new"[..]))
+            .unwrap();
+    }
+    writer.finish().unwrap();
+    let out = root.join("out");
+    let stopped = Arc::new(AtomicBool::new(true));
+    let before = extract_archive_entries(&path, &[], &out, &mut no_clash, &stopped);
+    let created = out.exists();
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("one"), b"old").unwrap();
+    let mut cancel = |_: &ExtractClash<'_>| Err(EXTRACT_CANCELLED.to_owned());
+    let conflict = extract_archive_entries(&path, &[], &out, &mut cancel, &no_cancel());
+    assert_eq!(std::fs::read(out.join("one")).unwrap(), b"old");
+    assert!(!out.join("two").exists());
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+        (before, created, conflict),
+        (
+            Err(EXTRACT_CANCELLED.to_owned()),
+            false,
+            Err(EXTRACT_CANCELLED.to_owned())
+        )
+    );
+}
+
+#[test]
 fn cancel_inside_a_7z_file_removes_the_partial_file() {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
     let root = std::env::temp_dir().join(format!("file_manager_cancel_7z_{}", std::process::id()));
