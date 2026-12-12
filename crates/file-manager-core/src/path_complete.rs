@@ -86,19 +86,24 @@ fn expand_home(typed: &str, home: Option<&Path>) -> Option<String> {
     if typed.starts_with('/') {
         return Some(typed.to_string());
     }
-    // `~name` is another user's home, which is not looked up.
-    let rest = typed
-        .strip_prefix('~')
-        .filter(|rest| rest.is_empty() || rest.starts_with('/'))?;
-    Some(format!("{}{rest}", home?.display()))
+    let home = home?.to_string_lossy();
+    let home = home.trim_end_matches('/');
+    if typed == "~" {
+        return Some(home.to_string());
+    }
+    Some(format!("{home}/{}", home_suffix(typed)?))
+}
+
+/// Repeated separators after `~` must not turn the suffix into an absolute path.
+fn home_suffix(typed: &str) -> Option<&str> {
+    Some(typed.strip_prefix("~/")?.trim_start_matches('/'))
 }
 
 fn resolve_parent(parent_text: &str, home: Option<&Path>) -> Option<PathBuf> {
     if parent_text.starts_with('/') {
         return Some(PathBuf::from(parent_text));
     }
-    let rest = parent_text.strip_prefix("~/")?;
-    home.map(|h| h.join(rest))
+    Some(home?.join(home_suffix(parent_text)?))
 }
 
 fn matching_directories(parent: &Path, partial: &str) -> Vec<String> {
@@ -221,6 +226,37 @@ mod tests {
         let dir = fixture();
         assert_eq!(complete("~", dir.path()).text, "~/");
         assert_eq!(complete("~/Mu", dir.path()).text, "~/Music/");
+    }
+
+    #[test]
+    fn repeated_separators_keep_completion_inside_home() {
+        let dir = fixture();
+        let home = dir.path();
+        assert_eq!(complete("~//Dow", home).text, "~//Downloads/");
+        assert_eq!(
+            suggest_path("~///Dow", &[], Some(home)).as_deref(),
+            Some("nloads/")
+        );
+        let recent = [format!("{}/Music/albums", home.display())];
+        assert_eq!(
+            suggest_path("~//Mu", &recent, Some(home)).as_deref(),
+            Some("sic/albums")
+        );
+    }
+
+    #[test]
+    fn home_with_trailing_separator_keeps_recent_suggestions() {
+        for home in [Path::new("/"), Path::new("/home/user/")] {
+            let recent = [home.join("Music/albums").display().to_string()];
+            assert_eq!(
+                suggest_path("~", &recent, Some(home)).as_deref(),
+                Some("/Music/albums")
+            );
+            assert_eq!(
+                suggest_path("~/Mu", &recent, Some(home)).as_deref(),
+                Some("sic/albums")
+            );
+        }
     }
 
     #[test]
