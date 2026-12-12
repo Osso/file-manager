@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use file_manager_core::count_noun;
+use file_manager_core::{count_noun, rename_no_replace};
 use file_manager_platform::{move_to_trash, move_to_trash_recorded, restore_deleted_items};
 use uuid::Uuid;
 
@@ -469,23 +469,16 @@ pub fn rename_pairs_two_phase(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String
     for (src, _) in pairs {
         let parent = src.parent().unwrap_or_else(|| Path::new(""));
         let tmp = parent.join(format!(".file_manager_ren_{}", Uuid::new_v4().simple()));
-        if let Err(err) = std::fs::rename(src, &tmp) {
-            let unstage = staged.iter().zip(pairs).rev();
-            let restore = unstage.map(|(tmp, (src, _))| (tmp.as_path(), src.as_path()));
+        if let Err(err) = rename_no_replace(src, &tmp) {
             let error = format!("Failed to stage \"{}\": {err}", src.display());
-            return Err(with_rollback(error, restore));
+            return Err(rollback_renames(error, pairs, &staged, 0));
         }
         staged.push(tmp);
     }
     for (i, (tmp, (_, dst))) in staged.iter().zip(pairs).enumerate() {
-        if let Err(err) = std::fs::rename(tmp, dst) {
-            let finished = pairs[..i].iter().rev();
-            let pending = staged[i..].iter().zip(&pairs[i..]);
-            let restore = finished
-                .map(|(src, dst)| (dst.as_path(), src.as_path()))
-                .chain(pending.map(|(tmp, (src, _))| (tmp.as_path(), src.as_path())));
+        if let Err(err) = rename_no_replace(tmp, dst) {
             let error = format!("Failed to rename to \"{}\": {err}", dst.display());
-            return Err(with_rollback(error, restore));
+            return Err(rollback_renames(error, pairs, &staged, i));
         }
     }
     Ok(())
@@ -517,18 +510,38 @@ fn check_rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     Ok(())
 }
 
-/// Performs the `(from, to)` restoring renames and appends any that failed to `error`.
-fn with_rollback<'a>(error: String, restore: impl Iterator<Item = (&'a Path, &'a Path)>) -> String {
-    let failed: Vec<String> = restore
-        .filter_map(|(from, to)| {
-            let err = std::fs::rename(from, to).err()?;
-            Some(format!(
+/// Vacate every completed destination before restoring any source: in a swap, each
+/// destination is another file's original name. Never restore from a slot we failed to claim.
+fn rollback_renames(
+    error: String,
+    pairs: &[(PathBuf, PathBuf)],
+    staged: &[PathBuf],
+    placed: usize,
+) -> String {
+    let mut restore = Vec::with_capacity(staged.len());
+    let mut failed = Vec::new();
+    for (i, ((src, dst), tmp)) in pairs.iter().zip(staged).enumerate() {
+        if i < placed
+            && let Err(err) = rename_no_replace(dst, tmp)
+        {
+            failed.push(format!(
                 "\"{}\" is left at \"{}\" ({err})",
-                to.display(),
-                from.display()
-            ))
-        })
-        .collect();
+                src.display(),
+                dst.display()
+            ));
+        } else {
+            restore.push((tmp, src));
+        }
+    }
+    for (tmp, src) in restore {
+        if let Err(err) = rename_no_replace(tmp, src) {
+            failed.push(format!(
+                "\"{}\" is left at \"{}\" ({err})",
+                src.display(),
+                tmp.display()
+            ));
+        }
+    }
     if failed.is_empty() {
         error
     } else {

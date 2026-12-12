@@ -471,6 +471,24 @@ fn two_phase_rename_failure_after_swap_restores_every_source() {
 }
 
 #[test]
+fn a_second_spelling_of_a_bulk_target_cannot_overwrite_the_first_file() {
+    let dir = scratch_dir("same-target");
+    let alias = dir.join("alias");
+    std::os::unix::fs::symlink(&dir, &alias).unwrap();
+    std::fs::write(dir.join("a"), b"first").unwrap();
+    std::fs::write(dir.join("b"), b"second").unwrap();
+    let pairs = [
+        (dir.join("a"), dir.join("new")),
+        (dir.join("b"), alias.join("new")),
+    ];
+    assert!(rename_pairs_two_phase(&pairs).is_err());
+    assert_eq!(std::fs::read(dir.join("a")).unwrap(), b"first");
+    assert_eq!(std::fs::read(dir.join("b")).unwrap(), b"second");
+    assert_eq!(names_in(&dir), ["a", "alias", "b"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn undo_and_redo_rename_and_move_round_trip() {
     let root = std::env::temp_dir().join(format!("file_manager_undo_test_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

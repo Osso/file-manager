@@ -94,7 +94,7 @@ Other workspace shortcuts:
 | `Ctrl+A` | Select all items |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut selected files to the system clipboard / paste into the transfer queue (pasting cut files empties the clipboard) |
 | `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` | Undo / redo. When you undo or redo a rename, selected items stay selected under their new names if they are still listed. |
-| `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item. Rename, Undo and Redo refuse to overwrite another item, even if it appears during the rename. A filesystem that does not support atomic no-replace renames returns an error. |
+| `Ctrl+Shift+N` / `F2` | Create a folder / rename the selected item. Single and bulk renames, including their Undo and Redo actions, refuse to overwrite another item, even if it appears during the rename. A filesystem that does not support atomic no-replace renames returns an error. |
 | `Shift+F10` / `Menu` | Open the context menu of the selected item (of the folder when nothing is selected); `↑` `↓` `Home` `End` move, `Enter` runs, `Escape` closes |
 | `Alt+Enter` | Open With: choose an app for the selected file (also in the disk analyzer); `↑` `↓` `Home` `End` move, `Enter` launches, `Escape` closes |
 | `Delete` / `Shift+Delete` | Move to Trash / delete permanently |
