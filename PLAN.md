@@ -226,7 +226,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] The sidebar checks each row's folder with `is_dir()` while drawing, and a pane's watcher setup lists its folder on the UI thread: a hung network or USB mount freezes the window (volumes hunt #5); needs the state cached off the UI thread
 - [x] [Columns](docs/specs/columns-view.md) reloads an unreadable folder preview when access returns, even through a link whose target is outside the current pane (watch hunt #6).
 - [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
-- [ ] Check duplicate drag identities only for the dragged row. Keep the original selection order and copy only eligible drop sources.
+- [x] Check duplicate drag identities only for the dragged row. Keep the original selection order and copy only eligible drop sources.
 - [x] Borrow listed entries while drawing Grid, Compact, Columns, Details and search results. Preserve thumbnail refresh, theme icons, previews and row actions.
 - [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
 - [x] On reload, Quick Look and Grid use the local link target's preview stamp. The list still shows the link's own date and size. Press F5 for target changes outside the watched folder (preview hunt #4).

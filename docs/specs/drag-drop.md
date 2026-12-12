@@ -1,8 +1,8 @@
 # Drag and drop
 
-Dragging files inside the app moves them into the drop target folder. Holding Ctrl at the
-drop copies instead; the drag badge names the operation and follows Ctrl while dragging.
-Files dropped from other apps always copy. The implementation is in
+Dragging local files inside the app moves them into the target folder. Holding Ctrl at the
+drop copies instead. Dropping archive members into a folder extracts them. Files from
+other apps copy into folders. The sidebar Trash row moves files to Trash instead. The implementation is in
 `crates/file-manager-app/src/ui/workspace/transfers.rs` (the move/copy decision) and
 `crates/file-manager-app/src/ui/views/drag.rs` (drag sources, the badge and drop targets).
 
@@ -15,12 +15,12 @@ Files dropped from other apps always copy. The implementation is in
 - [x] Ctrl held at the moment of the drop copies; without Ctrl the drop moves. One pure
   decision, `drop_kind(control_held)`, feeds the drop, the hover highlight and the badge.
   Test: `ignores_dropping_items_back_into_same_directory_or_self`.
-- [x] The drag badge shows "Move: …" or "Copy: …" and follows Ctrl while dragging.
+- [x] The local file drag badge shows "Move: …" or "Copy: …" and follows Ctrl. The archive badge shows "Extract …" with or without Ctrl.
 - [x] Dragging a selected path carries the selected paths in visible order, including
   duplicates. This also applies to an unselected row for the same path. A path outside
   the selection travels alone. Archive drags use only members of that archive and
   distinguish stored names that display alike.
-- [x] Files dropped from other apps (external drops) stay a copy.
+- [x] Files dropped from other apps into a folder always copy.
 - [x] Dropping into the source folder itself, onto the folder itself, or into a descendant
   of a dragged folder does nothing; with Ctrl held, a same-folder drop copies (the
   self-nesting guard still applies). Test:
@@ -48,7 +48,7 @@ Files dropped from other apps always copy. The implementation is in
 - [x] Tabs accept drops into the tab's current folder with the same rule, only when the tab
   shows a local folder that exists.
 - [x] Dragging archive members onto a local folder tab or a sidebar folder extracts
-  the selected members into that folder, with or without Ctrl. Keep the archive intact
+  the dragged member or its selection into that folder, with or without Ctrl. Keep the archive intact
   and use the normal extraction conflict prompt. Missing folders, Trash and tabs that
   do not show a local folder are not extraction targets.
 - [x] If Overwrite or Overwrite All would replace the source archive, stop extraction
@@ -151,6 +151,7 @@ These rules apply to file copies and moves, not archive extraction.
   the selected files appear. Ctrl keeps the **Extract** badge for archive items and
   shows **Copy** for local items. A missing pin, the archive tab and Trash accept no
   archive members.
+- In Compact, select `alpha.txt` and `beta.txt`. Drag `alpha.txt` onto Home. Both files arrive. Repeat from the same initial selection but drag `gamma.txt`. Only `gamma.txt` arrives. Check local moves with Undo and ZIP extraction with unchanged archive bytes.
 - Drop a ZIP member named `archive.zip` beside its own `archive.zip`. Overwrite and
   Overwrite All report an error without changing the ZIP bytes. An earlier file written
   with Overwrite All stays. Keep Both writes `archive (2).zip`; Skip continues with the
@@ -161,5 +162,4 @@ These rules apply to file copies and moves, not archive extraction.
 - Shift-held drops (force move) and asking per drop: the user rule is Move, or Copy with
   Ctrl.
 - Dropping onto Search, Disk Analyzer or archive tabs: no folder to receive files.
-  Dropping archive members and external files onto Trash is covered above; dropping
-  archive members onto the sidebar Trash row does nothing (they have no path on disk).
+  The sidebar Trash row is a separate target, as described above.
