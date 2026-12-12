@@ -1,6 +1,6 @@
 //! Destination files an overwrite replaced: trashed first, restored by undo/redo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -158,22 +158,8 @@ pub(super) fn check_replaced_files(replaced: &[ReplacedItem]) -> Result<(), Stri
 pub(super) fn undo_overwritten_copy(
     created: &[PathBuf],
     replaced: &[ReplacedItem],
-    created_trash_ids: &[OsString],
 ) -> Result<Option<UndoAction>, String> {
     check_replaced_files(replaced)?;
-    let trash_ids = undo_copies_replacing(created, replaced, created_trash_ids)?;
-    Ok(Some(UndoAction::Copy {
-        created: created.to_vec(),
-        replaced: replaced.to_vec(),
-        created_trash_ids: trash_ids,
-    }))
-}
-
-pub(super) fn undo_copies_replacing(
-    created: &[PathBuf],
-    replaced: &[ReplacedItem],
-    previous_ids: &[OsString],
-) -> Result<Vec<OsString>, String> {
     let existing: Vec<PathBuf> = created
         .iter()
         .filter(|p| p.symlink_metadata().is_ok())
@@ -183,13 +169,13 @@ pub(super) fn undo_copies_replacing(
     let (moved, result) = move_to_trash_recorded(&existing);
     result?;
     let exclude: Vec<OsString> = replaced.iter().map(|item| item.trash_id.clone()).collect();
-    let ids = if moved.is_empty() {
-        previous_ids.to_vec()
-    } else {
-        trash_ids_recorded(&moved, since_secs, &exclude)?
-    };
+    let created_trash_ids = trash_ids_recorded(&moved, since_secs, &exclude)?;
     restore_replaced(replaced)?;
-    Ok(ids)
+    Ok(Some(UndoAction::Copy {
+        created: created.to_vec(),
+        replaced: replaced.to_vec(),
+        created_trash_ids,
+    }))
 }
 
 /// Redoes an overwriting copy: trashes the files undo restored, then restores the copies
@@ -201,13 +187,24 @@ pub(super) fn redo_overwritten_copy(
     created_trash_ids: &[OsString],
 ) -> Result<UndoAction, String> {
     let trash = list_trash_by_id()?;
-    let mut destinations = Vec::with_capacity(created_trash_ids.len());
+    let mut destinations = HashSet::with_capacity(created_trash_ids.len());
     for id in created_trash_ids {
         let item = trash
             .get(id)
             .ok_or("Cannot redo: a copy undo moved to the Trash is gone.")?;
         item.check_data()?;
-        destinations.push(item.original_path.as_path());
+        destinations.insert(item.original_path.as_path());
+    }
+    // A copy moved away before undo never went to the Trash. Do not discard
+    // the original that undo restored unless its replacement can go back.
+    if let Some(old) = replaced
+        .iter()
+        .find(|old| !destinations.contains(old.path.as_path()))
+    {
+        return Err(format!(
+            "Cannot redo: the copy for \"{}\" is missing from the Trash.",
+            old.path.display()
+        ));
     }
     check_redo_destinations(destinations.into_iter(), replaced)?;
     let replaced = trash_restored(replaced)?;
@@ -215,7 +212,7 @@ pub(super) fn redo_overwritten_copy(
     Ok(UndoAction::Copy {
         created: created.to_vec(),
         replaced,
-        created_trash_ids: created_trash_ids.to_vec(),
+        created_trash_ids: Vec::new(),
     })
 }
 

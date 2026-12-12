@@ -112,10 +112,8 @@ impl UndoAction {
                 remove_group_folder(folder);
             }
             Self::Copy {
-                created,
-                replaced,
-                created_trash_ids,
-            } => return undo_overwritten_copy(created, replaced, created_trash_ids),
+                created, replaced, ..
+            } => return undo_overwritten_copy(created, replaced),
             Self::CreateLinks { created } => {
                 trash_existing_copies(created)?;
                 // Undo moves links to Trash and is not directly redoable.

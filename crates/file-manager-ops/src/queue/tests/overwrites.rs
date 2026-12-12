@@ -536,6 +536,29 @@ fn a_move_undo_that_cannot_restore_the_replaced_file_names_the_item() {
 }
 
 #[test]
+fn redo_keeps_the_original_when_the_copy_moved_away_before_undo() {
+    let root = trash_scenario_root("copy_moved_away");
+    assert!(run_isolated_trash(
+        "redo_keeps_the_original_when_the_copy_moved_away_before_undo",
+        &root,
+        |root| {
+            let (_, target, mut history) = overwrite_for_history(root, TransferKind::Copy);
+            let moved = root.join("moved.txt");
+            fs::rename(&target, &moved).unwrap();
+            history.undo().unwrap();
+            assert_eq!(fs::read(&target).unwrap(), b"old");
+            let err = history.redo().unwrap_err();
+            assert!(err.contains("a.txt"), "{err}");
+            assert_eq!(fs::read(target).unwrap(), b"old");
+            assert_eq!(fs::read(moved).unwrap(), b"new");
+            assert_eq!(history.redo().unwrap_err(), "Nothing to redo.");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
+}
+
+#[test]
 fn a_copy_redo_without_its_trash_payload_names_the_item() {
     let root = trash_scenario_root("copy_redo_payload_gone");
     assert!(run_isolated_trash(
