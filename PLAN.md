@@ -45,7 +45,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Drag onto a folder: copy when the target is on another filesystem (st_dev), move otherwise — superseded 2026-12-11 by "always moves; Ctrl at drop copies" (branch drag-move-copy)
 - [x] Remove "Reveal in File Manager" (file and disk-analyzer context menus)
 - [x] Enter confirms the permanent-delete dialog and the disk-analyzer trash/delete confirmation (disk path smoke-tested with the analyzer keys)
-- [ ] Limit Disk Analyzer delete confirmations to the visible tab. Verify Enter after switching tabs and closing the analyzer, Escape under Settings, and confirmation in the active analyzer.
+- [x] Disk Analyzer: Enter in a folder opens the folder instead of confirming a hidden Trash or permanent-delete prompt after switching or closing tabs. Escape closes Settings before the visible prompt. Headless regression: `python3 scripts/test-analyzer-confirmation.py target/release/file-manager`.
 - [x] Permanent delete: use confirmed removals to update [Favorites](docs/specs/favorites.md), including subfolders removed during a partial failure. An inspection error must not unpin a folder.
 - [x] Trash rows use icons for Restore and Delete permanently, with tooltips. The header keeps its text buttons.
 - [x] Open picker: preserve the filename bytes from a file argument or `--initial-name` so the picker selects only that file.
