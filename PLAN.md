@@ -34,7 +34,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 ## Disk analyzer hunt (2026-12-10) — deferred
 
 - [x] #11(a) Disk Analyzer keeps distinct extensions separate beyond 65,534 types. The Extensions table and the Top Files filter use the same groups.
-- [ ] Verify that selecting a suffix with whitespace shows exactly its group in Top Files, including after typing a name and rescanning.
+- [x] Selecting a suffix preserves whitespace. Keyboard and mouse showed the 16 KiB nonbreaking-space prefix, 8 KiB space-only, 4 KiB line-feed and 1 KiB plain groups separately. Name filtering and F5 kept the chosen group. Extension labels and delete prompts show line breaks as `␍` and `␊`.
 - [x] Reuse the extension lookup buffer in a scan. After initial insertion, 500,000 repeated lookups needed no allocations. Mixed-case totals and Top Files filters matched the previous build.
 - [x] #11(b) Extensions and Top Files distinguish `\xff`, `\xfe` and valid `�` suffixes. Keyboard and mouse filters agree. File names and paths are unchanged.
 - [x] #12 Disk Analyzer’s Copy Full Path and Copy Path follow the [clipboard rules](docs/specs/clipboard.md). A non-UTF-8 path leaves the clipboard unchanged.
