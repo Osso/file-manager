@@ -129,6 +129,16 @@ These rules apply to file copies and moves, not archive extraction.
     replacement of a separate hard link but refuses replacement of the source entry.
   - `skip_and_keep_both_leave_own_source_archive_intact` — Skip writes nothing;
     Keep Both writes to a sibling path. Neither changes the archive bytes.
+  - `a_password_marker_in_a_filename_does_not_request_a_password` and
+    `a_sevenz_source_conflict_in_a_password_folder_is_not_a_password_request` —
+    a password-like ZIP filename or 7z parent folder does not turn a source archive
+    conflict into a password request.
+- `crates/file-manager-vfs/src/archive/extract_cancel_tests.rs` — 7z cancellation:
+  - `cancelling_a_7z_before_writing_or_at_a_conflict_reports_cancellation` — early
+    cancellation creates no output folder; cancellation at a conflict preserves the
+    existing file and does not extract the next entry.
+  - `cancel_inside_a_7z_file_removes_the_partial_file` — cancellation leaves no
+    partial output and preserves the existing file.
 
 ### Private display checks
 
