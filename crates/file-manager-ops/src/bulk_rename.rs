@@ -163,9 +163,13 @@ fn preview_row(
         Ok(name) => (name.to_string(), None),
         Err(err) => (raw_name, Some(err)),
     };
-    let parent = src.parent().unwrap_or_else(|| Path::new(""));
-    let destination = parent.join(&new_name);
     let changed = new_name != old_name;
+    // Unchanged rows keep their original bytes, not the preview's replacement characters.
+    let destination = if changed {
+        src.with_file_name(&new_name)
+    } else {
+        src.to_path_buf()
+    };
     let conflict = invalid.or_else(|| rename_conflict(src, &destination, changed, source_set));
     BulkRenamePreviewRow {
         source: src.to_path_buf(),
@@ -450,6 +454,37 @@ mod tests {
             rows[1].conflict.as_deref(),
             Some("Name is not valid UTF-8; rename it on its own")
         );
+    }
+
+    #[test]
+    fn unchanged_names_with_identical_labels_do_not_conflict_with_a_rename() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("fm-bulk-raw-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let paths = [
+            root.join("old.txt"),
+            root.join(std::ffi::OsStr::from_bytes(b"b-\x80.txt")),
+            root.join(std::ffi::OsStr::from_bytes(b"b-\x81.txt")),
+        ];
+        for (index, path) in paths.iter().enumerate() {
+            std::fs::write(path, index.to_string()).unwrap();
+        }
+        let spec = BulkRenameSpec {
+            find: "old".into(),
+            replace: "new".into(),
+            ..Default::default()
+        };
+        let rows = preview_bulk_rename(&paths, &spec).unwrap();
+        execute_bulk_rename(&rows).unwrap();
+        assert_eq!(std::fs::read(root.join("new.txt")).unwrap(), b"0");
+        for index in [1, 2] {
+            assert_eq!(rows[index].destination, paths[index]);
+            assert_eq!(
+                std::fs::read_to_string(&paths[index]).unwrap(),
+                index.to_string()
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

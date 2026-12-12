@@ -214,7 +214,8 @@ impl Workspace {
         if let Some(tab) = self.active_tab_mut() {
             tab.model.pane.pending_select_names = rows
                 .iter()
-                .map(|row| OsString::from(&row.new_name))
+                .filter_map(|row| row.destination.file_name())
+                .map(ToOwned::to_owned)
                 .collect();
         }
         self.refresh_pane(cx);
