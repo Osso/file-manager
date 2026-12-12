@@ -24,21 +24,23 @@ pub(super) fn stepped_highlight(
     current: Option<usize>,
     down: bool,
 ) -> Option<usize> {
-    let items: Vec<usize> = (0..rows.len()).filter(|&i| is_item(&rows[i])).collect();
-    let (first, last) = (*items.first()?, *items.last()?);
+    let first = first_item_row(rows)?;
+    let last = rows.iter().rposition(is_item)?;
     Some(match (current, down) {
         (None, true) => first,
         (None, false) => last,
-        (Some(current), true) => items
+        (Some(current), true) => rows
             .iter()
-            .copied()
-            .find(|&i| i > current)
+            .enumerate()
+            .find(|&(i, row)| i > current && is_item(row))
+            .map(|(i, _)| i)
             .unwrap_or(first),
-        (Some(current), false) => items
+        (Some(current), false) => rows
             .iter()
+            .enumerate()
             .rev()
-            .copied()
-            .find(|&i| i < current)
+            .find(|&(i, row)| i < current && is_item(row))
+            .map(|(i, _)| i)
             .unwrap_or(last),
     })
 }
@@ -53,6 +55,9 @@ impl Workspace {
     /// Highlights `row_idx` when it is an item; hover and arrow keys share this state,
     /// so the two never show two highlighted rows.
     pub(crate) fn set_menu_highlight(&mut self, row_idx: usize, cx: &mut Context<Self>) {
+        if matches!(self.context_menu.as_ref(), Some(m) if m.highlighted_row == Some(row_idx)) {
+            return;
+        }
         let is_item_row = self
             .open_menu_rows()
             .and_then(|rows| rows.get(row_idx).map(is_item))
@@ -60,9 +65,7 @@ impl Workspace {
         if !is_item_row {
             return;
         }
-        if let Some(menu) = &mut self.context_menu
-            && menu.highlighted_row != Some(row_idx)
-        {
+        if let Some(menu) = &mut self.context_menu {
             menu.highlighted_row = Some(row_idx);
             cx.notify();
         }
@@ -78,17 +81,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let key = ev.keystroke.key.as_str();
+        if ev.keystroke.modifiers.modified()
+            || !["down", "up", "home", "end", "enter"].contains(&key)
+        {
+            return;
+        }
         let Some(rows) = self.open_menu_rows() else {
             return;
         };
-        if ev.keystroke.modifiers.modified() {
-            return;
-        }
         let current = self
             .context_menu
             .as_ref()
             .and_then(|menu| menu.highlighted_row);
-        let next = match ev.keystroke.key.as_str() {
+        let next = match key {
             "down" => stepped_highlight(&rows, current, true),
             "up" => stepped_highlight(&rows, current, false),
             "home" => first_item_row(&rows),
@@ -174,5 +180,22 @@ mod tests {
         let separators = [MenuRow::Separator, MenuRow::Separator];
         assert_eq!(first_item_row(&separators), None);
         assert_eq!(stepped_highlight(&separators, None, true), None);
+    }
+
+    #[test]
+    fn the_highlight_handles_a_single_item_empty_rows_and_stale_up_steps() {
+        let single = [item("only")];
+        assert_eq!(stepped_highlight(&single, None, true), Some(0));
+        assert_eq!(stepped_highlight(&single, None, false), Some(0));
+        assert_eq!(stepped_highlight(&single, Some(0), true), Some(0));
+        assert_eq!(stepped_highlight(&single, Some(0), false), Some(0));
+        assert_eq!(stepped_highlight(&single, Some(99), false), Some(0));
+        let empty: [MenuRow; 0] = [];
+        assert_eq!(stepped_highlight(&empty, None, true), None);
+        assert_eq!(stepped_highlight(&empty, Some(0), false), None);
+        let rows = fixture();
+        assert_eq!(stepped_highlight(&rows, Some(2), false), Some(1));
+        assert_eq!(stepped_highlight(&rows, Some(0), true), Some(1));
+        assert_eq!(stepped_highlight(&rows, Some(0), false), Some(4));
     }
 }
