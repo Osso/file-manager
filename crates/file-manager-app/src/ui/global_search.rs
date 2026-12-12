@@ -444,35 +444,27 @@ fn render_no_matches(p: Palette) -> impl IntoElement {
 }
 
 fn render_search_result_rows(
-    ws: &mut Workspace,
+    ws: &Workspace,
     range: Range<usize>,
     cx: &mut Context<Workspace>,
 ) -> Vec<gpui_kit::AnyElement> {
     let p = ws.palette();
     let unit = ws.settings.size_unit;
-    let mut visible_items = Vec::with_capacity(range.len());
-    if let Some(state) = ws.global_search.as_ref() {
-        let selected_idx = state.selected_idx;
-        for idx in range {
-            if let Some(entry) = state.results.get(idx) {
-                visible_items.push((idx, entry.clone(), idx == selected_idx));
-            }
+    let mut rows = Vec::with_capacity(range.len());
+    let Some(state) = ws.global_search.as_ref() else {
+        return rows;
+    };
+    let selected_idx = state.selected_idx;
+    for idx in range {
+        if let Some(entry) = state.results.get(idx) {
+            let sys_icon = ws.get_or_request_entry_icon(entry, 32);
+            rows.push(
+                render_search_result_row(idx, entry, idx == selected_idx, sys_icon, unit, p, cx)
+                    .into_any_element(),
+            );
         }
     }
-
-    let mut sys_icons = Vec::with_capacity(visible_items.len());
-    for (_, entry, _) in &visible_items {
-        sys_icons.push(ws.get_or_request_entry_icon(entry, 32));
-    }
-
-    visible_items
-        .into_iter()
-        .zip(sys_icons)
-        .map(|((idx, entry, selected), sys_icon)| {
-            render_search_result_row(idx, &entry, selected, sys_icon, unit, p, cx)
-                .into_any_element()
-        })
-        .collect()
+    rows
 }
 
 /// One hit: icon, name over parent folder, size over date, and a reveal-in-pane button.

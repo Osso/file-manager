@@ -477,7 +477,7 @@ fn render_file_preview(
 }
 
 fn render_listing_rows(
-    ws: &mut Workspace,
+    ws: &Workspace,
     column: ColumnSide,
     range: Range<usize>,
     p: Palette,
@@ -490,29 +490,28 @@ fn render_listing_rows(
         return Vec::new();
     };
     let parent = matches!(column, ColumnSide::Parent);
-    let items: Vec<_> = range
-        .filter_map(|index| {
-            let entry = entries.get(index)?;
-            let selected = parent && tab.model.pane.location == entry.location;
-            Some((index, entry.clone(), selected))
-        })
-        .collect();
-    items
-        .into_iter()
-        .map(|(index, entry, selected)| {
-            let row = render_listing_row(ws, &entry, selected, p, cx);
-            if !parent || selected {
-                return row.into_any_element();
-            }
-            let (target, select) = parent_row_target(&entry);
+    let mut rows = Vec::with_capacity(range.len());
+    for index in range {
+        let Some(entry) = entries.get(index) else {
+            continue;
+        };
+        let selected = parent && tab.model.pane.location == entry.location;
+        let row = render_listing_row(ws, entry, selected, p, cx);
+        if !parent || selected {
+            rows.push(row.into_any_element());
+            continue;
+        }
+        let (target, select) = parent_row_target(entry);
+        rows.push(
             row.id(("parent-entry", index))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.navigate_pane_selecting(target.clone(), select.clone(), window, cx);
                 }))
-                .into_any_element()
-        })
-        .collect()
+                .into_any_element(),
+        );
+    }
+    rows
 }
 
 /// Enter a sibling folder directly. For a file, show it selected in its own folder.
@@ -526,7 +525,7 @@ fn parent_row_target(entry: &FileEntry) -> (Location, Option<Location>) {
 }
 
 fn render_listing_row(
-    ws: &mut Workspace,
+    ws: &Workspace,
     entry: &FileEntry,
     selected: bool,
     p: Palette,
