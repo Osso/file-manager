@@ -406,6 +406,10 @@ fn join_words(s: &str, sep: char) -> String {
     if !cur.is_empty() {
         words.push(cur);
     }
+    // Removing a punctuation-only stem would turn `---.txt` into a hidden `.txt`.
+    if words.is_empty() {
+        return s.to_owned();
+    }
     words.join(&sep.to_string())
 }
 
@@ -597,6 +601,29 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(left, ["f.txt"]);
+    }
+
+    #[test]
+    fn word_casing_preserves_stems_without_words_and_applies_other_rules() {
+        let paths = ["---.txt", "🎵.txt", "Two Words.txt"].map(PathBuf::from);
+        for (casing, expected) in [
+            (RenameCasing::SnakeCase, "two_words.txt"),
+            (RenameCasing::KebabCase, "two-words.txt"),
+        ] {
+            let mut spec = BulkRenameSpec {
+                casing,
+                ..Default::default()
+            };
+            let rows = preview_bulk_rename(&paths, &spec).unwrap();
+            assert!(rows.iter().all(|r| r.conflict.is_none()));
+            assert!(!rows[0].changed && !rows[1].changed);
+            assert_eq!(rows[2].new_name, expected);
+            spec.find = "---".into();
+            spec.replace = "!!!".into();
+            spec.extension_override = "md".into();
+            let rows = preview_bulk_rename(&paths, &spec).unwrap();
+            assert_eq!(rows[0].new_name, "!!!.md");
+        }
     }
 
     /// Title case starts a word after a space or a dash, not after an apostrophe in a word.
