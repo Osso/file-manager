@@ -43,7 +43,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Keyboard: disk analyzer scan targets (palette: Analyze Space: All Drives / each drive / Choose Folder...)
 - [x] Unmount / Eject drives (sidebar drive menu, palette "Unmount Drive: …" / "Eject Drive: …") via udisksctl: panes on the drive go Home first, an unlocked LUKS drive is locked again, Eject powers the drive off; errors (busy, no udisks2) are toasts
 - [x] A failed undo or redo is removed from its list. The error names the action and the list. If redoing Delete moves only some items to the Trash, Ctrl+Z can restore those items.
-- [x] Ctrl+Z after Delete restores the trashed items (the newest Trash item from each path, trashed at or after the delete); Ctrl+Y moves them to the Trash again
+- [x] Ctrl+Z after Delete restores the exact Trash entries from that Delete; Ctrl+Y records fresh entries for the next undo (transfer hunt #5, user decision 2026-12-11). See [Delete undo](README.md).
 - [x] QuickLook video: audio playback via ffmpeg -f pulse (mute button, volume slider, M key); process lifecycle smoke-tested, sound not heard (agent-server has no audio server)
 
 - [x] The quick filter ignores accents as the name sort does (`e` finds `Éclair`).
@@ -196,10 +196,9 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A failed settings save is not rolled back: 28 of the 30 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
-- [ ] Search: a folder below the 64-level depth limit is reported as "could not be read" (search hunt #5)
+- [x] Search: the combined count for read errors and the 64-level limit says “folders not fully searched” (search hunt #5).
 - [ ] Path completion hides folder names that are not UTF-8, and the visited-folder suggestion turns their bytes into U+FFFD (search hunt #6); the address bar holds a `String`, so a fix needs a display decision
 - [ ] The quick filter can select the row at the old cursor index, not the cursor row, after Ctrl+arrow moved the cursor away from the selection (search hunt #8); the fallback is intended when no cursor row survives
-- [ ] Undo of Delete restores the newest Trash item with the same original path, not necessarily the deleted item (transfer hunt #5; reproduced with a second `gone.txt` dated 2099 in a private Trash). Decision requested: track the entry from that Delete.
 - [ ] Undo of a Copy trashes whatever is at the copied path now, also a file made there after the copy (transfer hunt #1b)
 - [ ] After Ctrl+Z restores an item the disk analyzer trashed, the analyzer tree shows the old scan until Rescan
 - [x] Disk analyzer: a rescan of another target showed the new target's capacity on the old tree (analyzer hunt #5, 2026-12-11)
@@ -285,7 +284,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Check access to the source folder before trashing an item. A denied rename in a read-only folder left an unlisted empty file in the Trash (permissions hunt #6).
 - [ ] A multi-item restore can still fail after some items are back in place (ctxmenu hunt #6; the drop-on-failure rule is approved)
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast
-- [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
+- [x] Empty `in:` / `path:` filters ask for part of a path, not a folder name (palette hunt #5). See [Search](README.md#search).
 
 ## Waiting for user decisions (asked 2026-12-11)
 

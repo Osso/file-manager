@@ -11,7 +11,8 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 - One toolbar with the path bar spans the full window width above the sidebar.
 - Set the Interface Size (Smallest, Small, Normal, Big, Biggest) in Settings → Appearance. It scales text, the toolbar, buttons, rows and icons.
 - Preview files with QuickLook. If QuickLook cannot count a folder's items, it shows a read error instead of an item count. Refresh the active pane or reopen QuickLook to retry a local file or folder read after an error. PDFs need poppler (`pdfinfo`, `pdftoppm`). Videos play with sound (`ffmpeg` and `ffprobe` required; sound goes to PulseAudio / PipeWire). Browse ZIP, 7z, TAR, and TAR.GZ archives.
-- Copy and move files with a local transfer queue and conflict resolution. As with `cp -r`, links are copied as links, sockets, FIFOs and devices are left out, and a folder never replaces a file of the same name (or the other way round); a toast names what was left. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo rename, move, copy, new folder/file and Delete (Undo restores the items from the Trash).
+- Copy and move files with a local transfer queue and conflict resolution. As with `cp -r`, links are copied as links, sockets, FIFOs and devices are left out, and a folder never replaces a file of the same name (or the other way round); a toast names what was left. The Linux Wayland file clipboard works with Nautilus, Dolphin, and terminals. Undo and redo rename, move, copy, new folder/file and Delete.
+  - `Ctrl+Z` after Delete restores only the Trash entries created by that Delete. If one is gone, the app reports it and restores the others. It does not substitute another version from the same path.
   - If a move with Overwrite fails to rename the source, the app restores only that move's destination from the Trash. Earlier moves stay in place. If the restore fails, the app reports that error.
   - Before undoing an overwrite or redoing a copy, the app checks the required Trash entries. If a file is missing or its Trash folder is read-only, it leaves the current files in place and removes the failed action from the history. For example, if you move a copy elsewhere before Undo, Redo keeps the restored original in place.
   - For overwrites and their undo and redo actions, the app identifies new Trash entries by ID, not by deletion time. If an overwrite redo or copy undo fails, the app tries to put back the files it moved to the Trash. It reports files it cannot identify or restore and leaves occupied paths alone.
@@ -112,11 +113,11 @@ Other workspace shortcuts:
 | `"two words"` | One term with a space. Quoted text is always a name, never a filter: `"ext:rs"` finds a file named `ext:rs` |
 | `ext:pdf;docx` / `!ext:pdf` | Files with one of these extensions / everything else, folders included |
 | `size:>10mb` | Size compared with `>`, `>=`, `<`, `<=` or `=`; units `b`, `kb`, `mb`, `gb`, `tb` (powers of 1000; `k`, `m`, `g`, `t` alike) and `kib`, `mib`, `gib`, `tib` (powers of 1024). Files only; with `dir:` it is an error |
-| `path:src/ui` / `in:downloads` | Items whose full path contains the text |
+| `path:src/ui` / `in:downloads` | Items whose full path contains the text, including the item's own name |
 | `dir:` / `file:` (`!dir:`, `!file:`) | Only folders / only files |
 | `/regex/` | Names that match the regular expression |
 
-`!` negates any term: `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else; `!size:>1mb` keeps files of 1 MB or less. A malformed filter (for example `size:big` or `/foo(/`), or filters that exclude each other (`dir: file:`), show an error instead of an empty result. Folders deeper than 64 levels, and items that cannot be read, are counted in the "could not be read" note.
+`!` negates any term: `!in:node_modules` (checked below the searched folder) and `!/regex/` keep everything else; `!size:>1mb` keeps files of 1 MB or less. A malformed filter (for example `size:big` or `/foo(/`), or filters that exclude each other (`dir: file:`), show an error instead of an empty result. The “folders not fully searched” count includes folders skipped beyond 64 levels and folders with read errors. A folder counts once even if several of its items cannot be read.
 
 In the results, `↑`/`↓` move, `Enter` opens the hit, `Alt+Enter` shows it in its folder, and `Shift+Enter` (or `Ctrl+Enter`) opens the search as a tab.
 
