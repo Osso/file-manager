@@ -192,3 +192,31 @@ fn unknown_date_is_last_in_both_modified_orders() {
         ]
     );
 }
+
+#[test]
+fn grouping_preserves_the_filtered_order_within_each_day() {
+    use DetailsDisplayRow::Entry;
+    let header = |label| DetailsDisplayRow::GroupHeader { label, count: 2 };
+    let entries = vec![
+        modified_entry_at("today-a", 1_796_797_800),
+        modified_entry_at("earlier-a", 1_750_006_800),
+        modified_entry_at("yesterday-a", 1_796_794_200),
+        modified_entry_at("today-excluded", 1_796_835_600),
+        modified_entry_at("today-b", 1_796_835_600),
+        modified_entry_at("earlier-excluded", 1_750_006_800),
+        modified_entry_at("yesterday-b", 1_796_794_200),
+        modified_entry_at("earlier-b", 1_750_006_800),
+    ];
+    let mut filtered = vec![6, 1, 4, 2, 7, 0];
+    let rows = grouped_rows(
+        &entries,
+        &mut filtered,
+        GroupBy::DateModified,
+        sort_spec(SortColumn::Name, false),
+        &fixed_group_now(),
+    );
+    assert_eq!(filtered, [4, 0, 6, 2, 1, 7]);
+    assert_eq!(rows[..3], [header("Today"), Entry(0), Entry(1)]);
+    assert_eq!(rows[3..6], [header("Yesterday"), Entry(2), Entry(3)]);
+    assert_eq!(rows[6..], [header("Earlier"), Entry(4), Entry(5)]);
+}

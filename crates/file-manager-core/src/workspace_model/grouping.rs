@@ -1,6 +1,8 @@
 //! Grouped listings: the Group by Type and Group by Date Modified buckets and the rows they
 //! give.
 
+use std::collections::BTreeMap;
+
 use jiff::ZonedDateTime;
 
 use super::DetailsDisplayRow;
@@ -19,24 +21,26 @@ pub(super) fn grouped_rows(
     sort: SortSpec,
     now: &ZonedDateTime,
 ) -> Vec<DetailsDisplayRow> {
-    let bucket = |idx: usize| entry_group_bucket(&entries[idx], group_by, now);
-    if date_groups_reversed(group_by, sort) {
-        filtered.sort_by_key(|&idx| {
-            let group = bucket(idx).0;
-            (group == UNKNOWN_DATE, std::cmp::Reverse(group))
-        });
-    } else {
-        filtered.sort_by_key(|&idx| bucket(idx).0);
+    // Convert each timestamp to its local date once, not on every sort comparison.
+    let oldest_first = date_groups_reversed(group_by, sort);
+    let mut groups = BTreeMap::new();
+    for &idx in filtered.iter() {
+        let (mut order, label) = entry_group_bucket(&entries[idx], group_by, now);
+        if oldest_first && order != UNKNOWN_DATE {
+            order = UNKNOWN_DATE - 1 - order;
+        }
+        let (_, group) = groups.entry(order).or_insert_with(|| (label, Vec::new()));
+        group.push(idx);
     }
-    let mut rows = Vec::with_capacity(filtered.len() + 10);
+    let mut rows = Vec::with_capacity(filtered.len() + groups.len());
     let mut start = 0;
-    for group in filtered.chunk_by(|&a, &b| bucket(a).0 == bucket(b).0) {
-        rows.push(DetailsDisplayRow::GroupHeader {
-            label: bucket(group[0]).1,
-            count: group.len(),
-        });
-        rows.extend((start..start + group.len()).map(DetailsDisplayRow::Entry));
-        start += group.len();
+    for (label, group) in groups.into_values() {
+        let count = group.len();
+        let end = start + count;
+        filtered[start..end].copy_from_slice(&group);
+        rows.push(DetailsDisplayRow::GroupHeader { label, count });
+        rows.extend((start..end).map(DetailsDisplayRow::Entry));
+        start = end;
     }
     rows
 }
