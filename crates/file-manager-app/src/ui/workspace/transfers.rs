@@ -310,7 +310,7 @@ impl Workspace {
             // The next job's prompt appears now: keys meant for this one do not answer it.
             if !self.conflict_queue.is_empty() {
                 self.conflict_shown_at = Instant::now();
-            } else {
+            } else if !self.shows_quit_transfers_prompt() {
                 self.resume_address_edit(window, cx);
             }
             cx.notify();
@@ -319,7 +319,7 @@ impl Workspace {
 
     /// An address the prompt interrupted (see `subscribe_address_input`) takes the keys back,
     /// as typed (user-approved 2026-12-11).
-    fn resume_address_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn resume_address_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.active_tab()
             && tab.ui.editing_address
         {

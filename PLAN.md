@@ -319,7 +319,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] ~~.sh/.py scripts ignore their shebang (scripts hunt #4a)~~ (scripts removed 2026-12-11)
 - [x] ~~A script's working dir and {dir} depend on which selected item was right-clicked (scripts hunt #5)~~ (scripts removed 2026-12-11)
 - [x] Trash view: no PageUp/PageDown, Ctrl+Shift+arrows do not extend, Ctrl+Home/End replace the selection (keys hunt #5)
-- [x] A transfer conflict prompt discards a half-typed address (keys hunt #4)
+- [x] Transfer conflict and Transfers Running quit prompts keep the typed address when they take focus. Dismiss the prompt to resume typing (keys hunt #4).
 - [x] A copy to a drive that rejects chmod (vfat, exfat, some FUSE) warns in the finished Transfers row instead of only stderr; job still Completed (transfer hunt #8)
 - [x] Drag: Ctrl copy at drop, always move otherwise (views hunt #1; Shift not bound); drop on sidebar places and tabs (views hunt #2)
 - [x] An Accent/Theme pill is saved but a [colors] or theme_file override wins, silently (settings hunt #1). Done 2026-12-11 (branch override-pills): the rows now say which override wins and what it forces
