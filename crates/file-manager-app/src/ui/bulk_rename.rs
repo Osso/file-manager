@@ -333,7 +333,7 @@ fn rename_status(
     changed_count: usize,
     p: Palette,
 ) -> (SharedString, u32, bool) {
-    let total = state.preview_rows.len();
+    let items = count_noun(state.preview_rows.len(), "item");
     let conflict_count = state
         .preview_rows
         .iter()
@@ -342,26 +342,16 @@ fn rename_status(
     if let Some(err) = &state.regex_error {
         (err.clone().into(), p.status_error, false)
     } else if conflict_count > 0 {
-        (
-            format!("{conflict_count} conflict(s) detected — resolve before applying").into(),
-            p.status_error,
-            false,
-        )
+        let conflicts = count_noun(conflict_count, "conflict");
+        let text = format!("{conflicts} detected — resolve before applying");
+        (text.into(), p.status_error, false)
     } else if changed_count == 0 {
-        (
-            format!("{total} item(s) selected — enter a rule above to preview new names").into(),
-            p.text_muted,
-            false,
-        )
+        let text = format!("{items} selected — enter a rule above to preview new names");
+        (text.into(), p.text_muted, false)
     } else {
-        (
-            format!(
-                "Ready: {changed_count} of {total} item(s) will be renamed (undoable with Ctrl+Z)"
-            )
-            .into(),
-            p.status_success,
-            true,
-        )
+        let text =
+            format!("Ready: {changed_count} of {items} will be renamed (undoable with Ctrl+Z)");
+        (text.into(), p.status_success, true)
     }
 }
 

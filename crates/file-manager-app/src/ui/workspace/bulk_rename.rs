@@ -1,6 +1,7 @@
 //! Bulk rename dialog controls.
 
 use super::*;
+use crate::theme::count_noun;
 use file_manager_ops::BulkRenamePreviewRow;
 
 impl Workspace {
@@ -216,7 +217,10 @@ impl Workspace {
         }
         self.refresh_pane(cx);
         self.show_toast(
-            format!("Renamed {renamed_count} item(s) (Ctrl+Z to undo)"),
+            format!(
+                "Renamed {} (Ctrl+Z to undo)",
+                count_noun(renamed_count, "item")
+            ),
             ToastKind::Success,
             cx,
         );

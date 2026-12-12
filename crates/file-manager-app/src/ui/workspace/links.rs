@@ -77,8 +77,10 @@ impl Workspace {
                 self.show_toast(msg, ToastKind::Info, cx);
             }
             Some(first) => {
-                let msg =
-                    format!("Created {created_count} of {total} {label}s. First error: {first}");
+                let msg = format!(
+                    "Created {created_count} of {}. First error: {first}",
+                    count_noun(total, label)
+                );
                 self.show_toast(msg, ToastKind::Error, cx);
             }
         }

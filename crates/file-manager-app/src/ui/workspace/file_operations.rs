@@ -1,6 +1,7 @@
 //! File prompts, deletion, trash, and modal controls.
 
 use super::*;
+use crate::theme::count_noun;
 
 impl Workspace {
     pub fn open_luks_unlock_prompt(
@@ -362,7 +363,8 @@ impl Workspace {
                 .filter(|p| p.symlink_metadata().is_err())
                 .cloned()
                 .collect();
-            let result = result.map(|()| format!("Permanently deleted {total} item(s)"));
+            let result =
+                result.map(|()| format!("Permanently deleted {}", count_noun(total, "item")));
             let _ = tx.unbounded_send(BgEvent::PermanentDeleteFinished { result, deleted });
         });
     }
@@ -428,7 +430,8 @@ impl Workspace {
 
     pub fn restore_all_trash_action(&self) {
         self.spawn_trash_action("restore-all", || {
-            restore_all_trash_items().map(|n| format!("Restored {n} item(s) from Trash"))
+            restore_all_trash_items()
+                .map(|n| format!("Restored {} from Trash", count_noun(n, "item")))
         });
     }
 
@@ -497,7 +500,7 @@ impl Workspace {
                             tx.unbounded_send(BgEvent::Trash(TrashEvent::EmptyProgress(progress)));
                     }
                 })
-                .map(|n| format!("Emptied Trash ({n} item(s) deleted)"));
+                .map(|n| format!("Emptied Trash ({} deleted)", count_noun(n, "item")));
                 let _ = tx.unbounded_send(BgEvent::Trash(TrashEvent::EmptyDone { result }));
             })
             .expect("failed to spawn file-manager-trash-empty thread");
@@ -579,7 +582,10 @@ fn group_into_new_folder_outcome(
     Ok(Some((
         folder.clone(),
         UndoAction::GroupIntoFolder { folder, pairs },
-        Some(format!("Moved {count} item(s) into \"{folder_name}\"")),
+        Some(format!(
+            "Moved {} into \"{folder_name}\"",
+            count_noun(count, "item")
+        )),
     )))
 }
 
