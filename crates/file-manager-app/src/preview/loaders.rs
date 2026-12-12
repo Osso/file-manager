@@ -366,35 +366,32 @@ fn is_raster_extension(ext: &str) -> bool {
 }
 
 fn load_folder_summary(path: &Path) -> PreviewPayload {
-    let rd = match std::fs::read_dir(path) {
-        Ok(rd) => rd,
-        Err(e) => {
-            return PreviewPayload::Unsupported {
-                reason: format!("Cannot read folder: {e}"),
-            };
-        }
-    };
+    read_folder_summary(path).unwrap_or_else(|e| PreviewPayload::Unsupported {
+        reason: format!("Cannot read folder \"{}\": {e}", path.display()),
+    })
+}
+
+fn read_folder_summary(path: &Path) -> std::io::Result<PreviewPayload> {
+    let mut entries = std::fs::read_dir(path)?;
     let mut files = 0usize;
     let mut folders = 0usize;
     let mut immediate_bytes = 0u64;
-    let mut entries = rd.flatten();
     for entry in entries.by_ref().take(FOLDER_SUMMARY_MAX_ENTRIES) {
-        if let Ok(meta) = entry.metadata() {
-            if meta.is_dir() {
-                folders += 1;
-            } else {
-                files += 1;
-                immediate_bytes = immediate_bytes.saturating_add(meta.len());
-            }
+        let meta = entry?.metadata()?;
+        if meta.is_dir() {
+            folders += 1;
+        } else {
+            files += 1;
+            immediate_bytes = immediate_bytes.saturating_add(meta.len());
         }
     }
-    PreviewPayload::FolderSummary {
+    Ok(PreviewPayload::FolderSummary {
         total_items: files + folders,
-        more: entries.next().is_some(),
+        more: entries.next().transpose()?.is_some(),
         files,
         folders,
         immediate_bytes,
-    }
+    })
 }
 
 /// The first `max_bytes + 1` bytes of `path` (one extra byte shows whether the file is longer).
@@ -542,6 +539,26 @@ fn language_label(ext: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_with_inaccessible_children_is_not_reported_as_empty() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("fm-no-search-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let child = dir.join("one.txt");
+        std::fs::write(&child, "one").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let error = child.metadata().unwrap_err();
+        let preview = load_folder_summary(&dir);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        let PreviewPayload::Unsupported { reason } = preview else {
+            panic!("expected a folder read error, not a count");
+        };
+        assert!(reason.contains(&error.to_string()), "{reason}");
+    }
 
     /// A folder over the counting limit was summarised with exact-looking counts.
     #[test]
