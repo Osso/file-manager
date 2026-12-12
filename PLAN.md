@@ -235,7 +235,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] `photo (2).jpg` sorts before `photo.jpg`: names compare with the extension (sort hunt, cosmetic)
 - [ ] Picker killed by SIGTERM/SIGHUP exits 143/129, which the portal script reports as a failure, not a cancel (picker hunt #3; inferred, backend source not on disk)
 - [ ] Save picker: a double-clicked existing name with a trailing space is trimmed, and a non-UTF-8 name goes through `to_string_lossy`, so another file is saved (picker hunt #4)
-- [ ] Save picker: no check that the folder is writable; an EACCES `symlink_metadata` counts as "does not exist", so no Replace prompt (picker hunt #5)
+- [x] Save picker: report a failed target lookup instead of skipping the Replace prompt on permission errors (picker hunt #5).
+- [ ] Save picker: no check that the folder is writable (picker hunt #5).
 - [ ] Picker CLI: `--standalone` is stripped even in value position; no `--opt=value`; picker-only flags without a picker flag are ignored silently; contradictory flags accepted (picker hunt #6)
 - [ ] A malformed `--filters` (an empty line) exits 2 even for a folder picker that ignores filters (picker hunt #7)
 - [ ] A save start path that is a file name, not a folder, shows Home (picker hunt #8; depends on what the backend passes)

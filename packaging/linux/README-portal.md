@@ -17,7 +17,7 @@ the active filter (folders stay visible for navigation), the footer names the fi
 `Ctrl+T` / `Ctrl+Shift+T` step to the next / previous one (wrapping). A current filter that is
 not listed is appended. With no filters, or in a folder dialog, everything is shown.
 
-The picker writes the chosen paths, one per line, to `--output-file` (or stdout) and exits 0. Paths are written as raw bytes, so names that are not UTF-8 come back unchanged; a name with a line break cannot be returned and shows an error. Cancel, closing the window and Ctrl+Q exit 1. A save name must be a plain name (no `/`, not `.` or `..`).
+The picker writes the chosen paths, one per line, to `--output-file` (or stdout) and exits 0. Paths are written as raw bytes, so names that are not UTF-8 come back unchanged; a name with a line break cannot be returned and shows an error. Cancel, closing the window and Ctrl+Q exit 1. A save name must be a plain name (no `/`, not `.` or `..`). Save asks before replacing an existing file or dangling link. If the picker cannot check the target because of a permission error, it stays open and reports the error.
 
 ## Keys
 

@@ -64,17 +64,17 @@ impl Workspace {
             Err(message) => return self.show_toast(message, ToastKind::Error, cx),
         };
         let path = dir.join(trimmed);
-        // Checked again on the answer: the name can have become a folder meanwhile.
-        if path.is_dir() {
-            self.show_toast(format!("\"{trimmed}\" is a folder."), ToastKind::Error, cx);
-            return;
-        }
+        // Recheck on confirmation: the file may have become a folder or lost access.
+        let exists = match check_save_target(&path) {
+            Ok(exists) => exists,
+            Err(message) => return self.show_toast(message, ToastKind::Error, cx),
+        };
         // Saving again on the name the replace question is about confirms it.
         let confirmed = matches!(
             &self.active_modal,
             Some(ActiveModal::ConfirmReplace { path: asked }) if *asked == path
         );
-        if !confirmed && path.symlink_metadata().is_ok() {
+        if exists && !confirmed {
             self.active_modal = Some(ActiveModal::ConfirmReplace { path });
             cx.notify();
             return;
@@ -234,6 +234,30 @@ fn picker_choice(
     }
 }
 
+/// Whether Save must ask before replacing this entry. A dangling link still exists.
+fn check_save_target(path: &Path) -> Result<bool, String> {
+    let failed = |err| format!("Cannot check \"{}\": {err}", path.display());
+    let entry = match path.symlink_metadata() {
+        Ok(entry) => entry,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(failed(err)),
+    };
+    let is_folder = if entry.is_symlink() {
+        match path.metadata() {
+            Ok(target) => target.is_dir(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => return Err(failed(err)),
+        }
+    } else {
+        entry.is_dir()
+    };
+    if is_folder {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return Err(format!("\"{name}\" is a folder."));
+    }
+    Ok(true)
+}
+
 /// The name typed in the save picker, trimmed. It is a name, not a path: the file goes in the
 /// folder shown.
 fn save_file_name(raw: &str) -> Result<&str, &'static str> {
@@ -370,7 +394,7 @@ fn render_picker_buttons(
 
 #[cfg(test)]
 mod tests {
-    use super::{picker_choice, save_file_name};
+    use super::{check_save_target, picker_choice, save_file_name};
     use crate::ui::workspace::{FileEntry, FileKind, Location, PaneModel};
     use file_manager_core::{
         EntryFlags, FilterRule, PickerEntryFilter, PickerFilter, ViewMode, stepped_filter,
@@ -536,6 +560,37 @@ mod tests {
         let (filters, active) = resolve_picker_filters(&opts);
         assert_eq!(filters.len(), 2);
         assert_eq!(active, Some(1));
+    }
+
+    #[test]
+    fn a_save_target_check_distinguishes_missing_entries_from_access_errors() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let root = std::env::temp_dir().join(format!("fm-save-{}", std::process::id()));
+        let dir = root.join("dir");
+        let file = dir.join("existing");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, b"original").unwrap();
+        symlink(&dir, root.join("folder-link")).unwrap();
+        symlink(&file, root.join("file-link")).unwrap();
+        symlink("missing", root.join("broken")).unwrap();
+        assert_eq!(check_save_target(&dir.join("new")), Ok(false));
+        assert_eq!(check_save_target(&file), Ok(true));
+        assert_eq!(check_save_target(&root.join("broken")), Ok(true));
+        assert_eq!(check_save_target(&root.join("file-link")), Ok(true));
+        assert_eq!(
+            check_save_target(&root.join("folder-link")),
+            Err("\"folder-link\" is a folder.".into())
+        );
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o400)).unwrap();
+        let direct = check_save_target(&file);
+        let linked = check_save_target(&root.join("file-link"));
+        let error = file.symlink_metadata().unwrap_err();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        for result in [direct, linked] {
+            assert!(result.unwrap_err().contains(&error.to_string()));
+        }
     }
 
     #[test]
