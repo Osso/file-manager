@@ -13,6 +13,7 @@ use crate::conflict::{ConflictDecision, ConflictPrompt, ConflictResolution};
 use crate::undo::{CopiedItem, DeletedItem, UndoAction};
 
 mod copy;
+mod folder_guard;
 mod keep_both;
 mod moving;
 mod slot;
@@ -264,6 +265,7 @@ struct WorkerState {
     last_bytes: u64,
     current_item: String,
     sticky_conflict: Option<ConflictResolution>,
+    folders: folder_guard::FolderGuard,
     left_out: LeftOut,
     /// Destination files overwrites replaced (now in the Trash), for the undo entry.
     replaced: Vec<DeletedItem>,
@@ -296,6 +298,7 @@ impl WorkerState {
             last_bytes: 0,
             current_item: String::new(),
             sticky_conflict: None,
+            folders: folder_guard::FolderGuard::default(),
             left_out: LeftOut::default(),
             replaced: Vec::new(),
             permissions_not_kept: Vec::new(),
@@ -618,8 +621,7 @@ fn resolve_transfer_target(
     };
     let is_dir = src_meta.is_dir();
 
-    // Guard against copying or moving a directory inside itself, also through a linked folder.
-    if is_dir && real_path(dest_dir)?.starts_with(real_path(src)?) {
+    if is_dir && state.folders.contains(src, dest_dir)? {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself.",
             kind.verb(),
@@ -652,7 +654,7 @@ fn resolve_destination(
         return Ok(None);
     }
     if is_dir {
-        check_merge(state.kind, src, &target.path)?;
+        check_merge(state, src, &target.path)?;
     } else if !target.resolve(state, src, current)? {
         state.count_done(src);
         return Ok(None);
@@ -676,24 +678,17 @@ fn inspect_source(state: &mut WorkerState, src: &Path) -> Result<Option<fs::Meta
     }
 }
 
-/// Folder `src` onto the existing folder `target`: merged, with conflicts resolved per file
-/// inside, unless `target` is a link that leads back into `src` (a merge into itself).
-fn check_merge(kind: TransferKind, src: &Path, target: &Path) -> Result<(), WorkerStop> {
-    if real_path(target)?.starts_with(real_path(src)?) {
+/// A merge can lead back into the source through a link or bind mount.
+fn check_merge(state: &WorkerState, src: &Path, target: &Path) -> Result<(), WorkerStop> {
+    if state.folders.contains(src, target)? {
         return Err(WorkerStop::Failed(format!(
             "Cannot {} \"{}\" into itself: \"{}\" leads back to it.",
-            kind.verb(),
+            state.kind.verb(),
             src.display(),
             target.display()
         )));
     }
     Ok(())
-}
-
-/// `path` with every link resolved.
-fn real_path(path: &Path) -> Result<PathBuf, WorkerStop> {
-    fs::canonicalize(path)
-        .map_err(|e| WorkerStop::Failed(format!("Cannot resolve \"{}\": {e}", path.display())))
 }
 
 fn estimate_totals(paths: &[PathBuf]) -> (u64, u64) {

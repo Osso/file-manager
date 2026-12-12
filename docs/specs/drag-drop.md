@@ -21,6 +21,9 @@ Files dropped from other apps always copy. The implementation is in
   of a dragged folder does nothing; with Ctrl held, a same-folder drop copies (the
   self-nesting guard still applies). Test:
   `ignores_dropping_items_back_into_same_directory_or_self`.
+- [x] Copy and Move refuse to place or merge a folder into itself or a descendant
+  through a bind mount before asking about file conflicts there.
+  Test: `bind_mounted_self_targets_are_refused`.
 - [x] Sidebar places (pinned folders, Quick Access entries, drives, GTK bookmarks) accept
   drops into their folder with the same move/copy rule and the sidebar hover tint; a place
   whose folder is missing accepts nothing.
