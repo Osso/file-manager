@@ -73,54 +73,17 @@ fn an_overwriting_copy_trashes_the_old_file_and_undo_restores_it() {
         "an_overwriting_copy_trashes_the_old_file_and_undo_restores_it",
         &root,
         |root| {
-            let (src, dst) = (root.join("src"), root.join("dst"));
-            fs::create_dir_all(&src).unwrap();
-            fs::create_dir_all(&dst).unwrap();
-            fs::write(src.join("a.txt"), b"new").unwrap();
-            fs::write(dst.join("a.txt"), b"old").unwrap();
-            let (status, undo, _) = run_answering(
-                TransferKind::Copy,
-                vec![src.join("a.txt")],
-                dst.clone(),
-                ConflictResolution::Overwrite,
-            );
-            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
-            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"new");
-            assert_eq!(
-                trashed_content(&dst.join("a.txt")).unwrap(),
-                b"old",
-                "old file in the Trash"
-            );
-            assert_eq!(
-                undo.as_ref().map(|u| u.label()),
-                Some("Copy 1 item".to_string())
-            );
-            let mut history = crate::UndoHistory::default();
-            history.push(undo.unwrap());
+            let (_, target, mut history) = overwrite_for_history(root, TransferKind::Copy);
+            assert_eq!(trashed_content(&target).unwrap(), b"old");
+            assert_eq!(history.peek_undo().unwrap().label(), "Copy 1 item");
             history.undo().unwrap();
-            assert_eq!(
-                fs::read(dst.join("a.txt")).unwrap(),
-                b"old",
-                "undo restores the old file"
-            );
-            assert_eq!(
-                trashed_content(&dst.join("a.txt")).unwrap(),
-                b"new",
-                "new file in the Trash after undo"
-            );
+            assert_eq!(fs::read(&target).unwrap(), b"old");
+            assert_eq!(trashed_content(&target).unwrap(), b"new");
             history.redo().unwrap();
-            assert_eq!(
-                fs::read(dst.join("a.txt")).unwrap(),
-                b"new",
-                "redo puts the new file back"
-            );
-            assert_eq!(
-                trashed_content(&dst.join("a.txt")).unwrap(),
-                b"old",
-                "old file in the Trash after redo"
-            );
+            assert_eq!(fs::read(&target).unwrap(), b"new");
+            assert_eq!(trashed_content(&target).unwrap(), b"old");
             history.undo().unwrap();
-            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"old");
+            assert_eq!(fs::read(target).unwrap(), b"old");
             let _ = fs::remove_dir_all(root);
             true
         },
@@ -137,50 +100,16 @@ fn an_overwriting_move_trashes_the_old_file_and_undo_restores_it() {
         "an_overwriting_move_trashes_the_old_file_and_undo_restores_it",
         &root,
         |root| {
-            let (src, dst) = (root.join("src"), root.join("dst"));
-            fs::create_dir_all(&src).unwrap();
-            fs::create_dir_all(&dst).unwrap();
-            fs::write(src.join("a.txt"), b"new").unwrap();
-            fs::write(dst.join("a.txt"), b"old").unwrap();
-            let (status, undo, _) = run_answering(
-                TransferKind::Move,
-                vec![src.join("a.txt")],
-                dst.clone(),
-                ConflictResolution::Overwrite,
-            );
-            assert!(matches!(status, TransferStatus::Completed), "{status:?}");
-            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"new");
-            assert!(!src.join("a.txt").exists());
-            assert_eq!(
-                trashed_content(&dst.join("a.txt")).unwrap(),
-                b"old",
-                "old file in the Trash"
-            );
-            let mut history = crate::UndoHistory::default();
-            history.push(undo.unwrap());
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
+            assert!(!source.exists());
+            assert_eq!(trashed_content(&target).unwrap(), b"old");
             history.undo().unwrap();
-            assert_eq!(
-                fs::read(src.join("a.txt")).unwrap(),
-                b"new",
-                "undo moves the new file back"
-            );
-            assert_eq!(
-                fs::read(dst.join("a.txt")).unwrap(),
-                b"old",
-                "undo restores the old file"
-            );
+            assert_eq!(fs::read(&source).unwrap(), b"new");
+            assert_eq!(fs::read(&target).unwrap(), b"old");
             history.redo().unwrap();
-            assert_eq!(
-                fs::read(dst.join("a.txt")).unwrap(),
-                b"new",
-                "redo moves the new file back"
-            );
-            assert!(!src.join("a.txt").exists());
-            assert_eq!(
-                trashed_content(&dst.join("a.txt")).unwrap(),
-                b"old",
-                "old file in the Trash after redo"
-            );
+            assert_eq!(fs::read(&target).unwrap(), b"new");
+            assert!(!source.exists());
+            assert_eq!(trashed_content(&target).unwrap(), b"old");
             let _ = fs::remove_dir_all(root);
             true
         },
@@ -457,7 +386,7 @@ fn an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it() {
     assert!(ok);
 }
 
-/// A completed overwrite for tests that make undo or redo fail.
+/// A completed overwrite and the history entry it produced.
 fn overwrite_for_history(
     root: &Path,
     kind: TransferKind,
