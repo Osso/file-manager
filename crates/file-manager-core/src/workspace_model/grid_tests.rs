@@ -118,3 +118,51 @@ fn scroll_targets_count_headers_and_partial_rows() {
         assert_eq!(pane.list_row_of(mode, 10, 3), 13);
     }
 }
+
+#[test]
+fn grouped_grid_match_tracks_layout_not_names_or_selection() {
+    let mut pane = grouped_grid();
+    let rows_at_3 = pane.build_grid_display_rows(3);
+    for entry in &mut pane.entries {
+        entry.name.insert_str(0, "renamed-");
+    }
+    pane.selection.select_only(4);
+    pane.rebuild_filter();
+    assert!(pane.grouped_grid_matches(&rows_at_3, 3));
+    // Files still take 2 rows at 4 columns, but split 4+1 instead of 3+2.
+    pane.set_quick_filter("file-".into());
+    let files = pane.build_grid_display_rows(3);
+    assert!(!pane.grouped_grid_matches(&files, 4));
+    // At 8 columns every group fits in one row, as it does at 9.
+    let rows_at_8 = pane.build_grid_display_rows(8);
+    assert!(pane.grouped_grid_matches(&rows_at_8, 9));
+}
+
+#[test]
+fn grouped_grid_match_invalidates_on_removed_group_and_changed_header_counts() {
+    let mut pane = grouped_grid();
+    let rows = pane.build_grid_display_rows(3);
+
+    pane.set_quick_filter("img-".into());
+    assert!(!pane.grouped_grid_matches(&rows, 3));
+
+    let images = pane.build_grid_display_rows(3);
+    for entry in &mut pane.entries {
+        if entry.kind == FileKind::Image {
+            entry.kind = FileKind::Video;
+        }
+    }
+    pane.rebuild_filter();
+    assert!(
+        !pane.grouped_grid_matches(&images, 3),
+        "same count, new label"
+    );
+
+    let videos = pane.build_grid_display_rows(3);
+    pane.entries.retain(|entry| entry.name != "img-d");
+    pane.rebuild_filter();
+    assert!(
+        !pane.grouped_grid_matches(&videos, 3),
+        "same label, new count"
+    );
+}

@@ -69,6 +69,7 @@ struct SavedSelection {
 
 /// Visible item indices and their row numbers, excluding the headers themselves.
 struct RowGroup {
+    label: &'static str,
     items: std::ops::Range<usize>,
     rows: std::ops::Range<usize>,
 }
@@ -577,7 +578,7 @@ impl PaneModel {
         let mut remaining = self.details_rows.as_slice();
         let (mut item, mut row) = (0, 0);
         std::iter::from_fn(move || {
-            let &DetailsDisplayRow::GroupHeader { count, .. } = remaining.first()? else {
+            let &DetailsDisplayRow::GroupHeader { label, count } = remaining.first()? else {
                 return None;
             };
             let items = item..item + count;
@@ -585,8 +586,38 @@ impl PaneModel {
             remaining = &remaining[count + 1..];
             item = items.end;
             row = rows.end;
-            Some(RowGroup { items, rows })
+            Some(RowGroup { label, items, rows })
         })
+    }
+
+    /// Compare a previously built grouped Grid with the current layout. Tile rows store
+    /// consecutive visible positions, not files, so the first row sets each group's wrap.
+    pub fn grouped_grid_matches(&self, mut rows: &[GridDisplayRow], cols: usize) -> bool {
+        let cols = cols.max(1);
+        if !self.has_group_headers() {
+            return rows.is_empty() && self.filtered_indices.is_empty();
+        }
+        for group in self.row_groups(cols) {
+            let [
+                GridDisplayRow::GroupHeader { label, count },
+                GridDisplayRow::Entries(first),
+                ..,
+            ] = rows
+            else {
+                return false;
+            };
+            if *label != group.label
+                || *count != group.items.len()
+                || first.len() != (*count).min(cols)
+            {
+                return false;
+            }
+            let Some(rest) = rows.get(1 + group.rows.len()..) else {
+                return false;
+            };
+            rows = rest;
+        }
+        rows.is_empty()
     }
 
     /// Interleaves group headers and rows of up to `cols` items.

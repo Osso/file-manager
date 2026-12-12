@@ -19,8 +19,7 @@ pub fn render_grid_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Int
         let filtered = !model.quick_filter.trim().is_empty();
         render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
     } else if model.group_by != GroupBy::None {
-        let rows = model.build_grid_display_rows(ws.grid_view_columns());
-        render_grouped_grid(ws, &tab.ui, rows, cx).into_any_element()
+        render_grouped_grid(ws, &tab.ui, model, cx).into_any_element()
     } else {
         render_flat_grid(ws, &tab.ui, model.filtered_indices.len(), cx).into_any_element()
     };
@@ -67,13 +66,14 @@ fn render_flat_grid(
 fn render_grouped_grid(
     ws: &Workspace,
     pane_ui: &PaneUiState,
-    rows: Vec<GridDisplayRow>,
+    model: &file_manager_core::PaneModel,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    let cols = ws.grid_view_columns();
     let row_h = ws.grid_row_height();
     let state = pane_ui.grouped_grid.clone();
-    let rows = Rc::new(rows);
-    if **pane_ui.grouped_grid_rows.borrow() != *rows {
+    if !model.grouped_grid_matches(&pane_ui.grouped_grid_rows.borrow(), cols) {
+        let rows = model.build_grid_display_rows(cols);
         // New rows need measuring; keep the scroll position, as the uniform lists do.
         let top = state.logical_scroll_top();
         state.reset_with_uniform_height(rows.len(), px(row_h));
@@ -81,9 +81,9 @@ fn render_grouped_grid(
             item_ix: top.item_ix.min(rows.len().saturating_sub(1)),
             offset_in_item: top.offset_in_item,
         });
-        *pane_ui.grouped_grid_rows.borrow_mut() = rows.clone();
+        *pane_ui.grouped_grid_rows.borrow_mut() = Rc::new(rows);
     }
-    let cols = ws.grid_view_columns();
+    let rows = pane_ui.grouped_grid_rows.borrow().clone();
     let dimensions = grid_tile_dimensions(ws);
     list(
         state,
