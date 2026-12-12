@@ -502,7 +502,7 @@ impl Workspace {
             // The Open/Save picker keeps its original keys (filter on Ctrl+F): `/` does nothing.
             "/" if self.file_picker.is_none() => self.focus_filter(window, cx),
             "/" => {}
-            _ => self.filter_typed_character(ev, window, cx),
+            _ => self.edit_filter_from_list(ev, window, cx),
         }
     }
 
@@ -529,22 +529,26 @@ impl Workspace {
         }
     }
 
-    /// A printable key typed in the file list goes to the filter: the box opens with the
-    /// character added at the end of its text (user decision 2026-12-11: typing filters;
-    /// there is no type-ahead jump).
-    fn filter_typed_character(
+    /// Edit the filter without taking the arrow keys or Enter away from the list.
+    fn edit_filter_from_list(
         &mut self,
         ev: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (Some(ch), Some(tab)) = (typed_character(ev), self.active_tab()) else {
+        let Some(tab) = self.active_tab() else {
             return;
         };
         let input = tab.ui.filter_input.clone();
-        let text = format!("{}{ch}", input.read(cx).value());
+        let mut text = input.read(cx).value().to_string();
+        if ev.keystroke.key == "backspace" && !text.is_empty() {
+            text.pop();
+        } else if let Some(ch) = typed_character(ev) {
+            text.push_str(ch);
+        } else {
+            return;
+        }
         input.update(cx, |s, cx| s.replace_all(text, window, cx));
-        self.focus_filter(window, cx);
     }
 }
 

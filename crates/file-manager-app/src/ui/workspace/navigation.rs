@@ -221,27 +221,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Enter in the filter: select the first match and move focus to the list, keeping the
-    /// filter, so arrows walk the matches and Enter opens (or, in the picker, returns) one.
-    /// An empty filter only closes, leaving the selection alone.
-    fn focus_first_filter_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let grid_cols = self.grid_view_columns();
-        if let Some(tab) = self.active_tab_mut()
-            && tab.model.pane.quick_filter.trim().is_empty()
-        {
-            tab.ui.filter_open = false;
-        } else if let Some(tab) = self.active_tab_mut()
-            && !tab.model.pane.filtered_indices.is_empty()
-        {
-            tab.model.pane.selection.select_only(0);
-            tab.model.pane.recompute_selection_bytes();
-            tab.scroll_selection_to_item(0, grid_cols, ScrollStrategy::Top);
-        }
-        self.focus_handle.focus(window, cx);
-        self.sync_preview_for_selection(cx);
-        cx.notify();
-    }
-
     fn close_pane_filter(&mut self, tab_id: Uuid, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             tab.ui.filter_open = false;
@@ -461,8 +440,7 @@ fn show_pane_location(
     }
 }
 
-/// Quick filter of tab `tab_id`: typing filters, Enter moves to the first match (Ctrl+Enter in
-/// the picker confirms), leaving it empty closes it.
+/// Changes apply immediately. Only the picker's Ctrl+Enter confirms a selection.
 pub(super) fn subscribe_filter_input(
     input: &Entity<InputState>,
     tab_id: Uuid,
@@ -472,7 +450,7 @@ pub(super) fn subscribe_filter_input(
     cx.subscribe_in(
         input,
         window,
-        move |this, state, event: &InputEvent, window, cx| match event {
+        move |this, state, event: &InputEvent, _, cx| match event {
             InputEvent::Change => {
                 let val = state.read(cx).value().to_string();
                 this.update_pane_filter(tab_id, val, cx);
@@ -481,7 +459,6 @@ pub(super) fn subscribe_filter_input(
             InputEvent::PressEnter {
                 secondary: true, ..
             } if this.file_picker.is_some() => this.confirm_file_picker(cx),
-            InputEvent::PressEnter { .. } => this.focus_first_filter_match(window, cx),
             InputEvent::Blur if state.read(cx).value().is_empty() => {
                 this.close_pane_filter(tab_id, cx);
             }

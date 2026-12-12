@@ -48,8 +48,8 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Page Up` / `Page Down` | Move the selection up / down by 15 items |
 | `Right` / `Enter` | Enter the selected directory or open the selected file |
 | `Left` | Go to the parent directory and select the previous directory |
-| Type a character | Open the filter with that character: the list shows only the names that contain the filter text |
-| `/` | Show and focus the folder filter. The filter box stays hidden until then, so the path bar keeps its width; it hides again when it loses focus while empty, or on Escape. The Open/Save picker always shows it. |
+| Type in the file list | Filter names as you type. The list keeps focus: arrows move the selection, and `Enter` opens only a selected item. `Backspace` removes the last filter character. `Escape` clears the filter. |
+| `/` | Edit the filter directly. Changes apply immediately. `Enter` in the field does nothing. The Open/Save picker always shows the field and uses `Ctrl+F` to edit it. |
 | `Space` | Toggle QuickLook |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
