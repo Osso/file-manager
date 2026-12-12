@@ -83,11 +83,13 @@ pub fn rename_item(old_path: &Path, new_name: &str) -> Result<PathBuf, String> {
             );
         }
     }
-    if target.symlink_metadata().is_ok() && !file_manager_core::is_case_alias(old_path, &target) {
-        return Err(format!("An item named \"{trimmed}\" already exists."));
-    }
-    std::fs::rename(old_path, &target)
-        .map_err(|e| format!("Failed to rename to \"{trimmed}\": {e}"))?;
+    file_manager_core::rename_entry(old_path, &target).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("An item named \"{trimmed}\" already exists.")
+        } else {
+            format!("Failed to rename to \"{trimmed}\": {e}")
+        }
+    })?;
     Ok(target)
 }
 

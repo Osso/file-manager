@@ -252,19 +252,21 @@ fn undo_create_file(path: &PathBuf) -> Result<(), String> {
 /// Renames `src` back or again to `dst` for `verb` ("undo"/"redo"): `src` must still exist and
 /// `dst` must still be free, or be `src` itself (a case-only rename on vfat / exfat).
 fn rename_checked(src: &Path, dst: &Path, verb: &str) -> Result<(), String> {
-    if src.symlink_metadata().is_err() {
-        return Err(format!(
-            "Cannot {verb} rename: \"{}\" no longer exists.",
-            src.display()
-        ));
-    }
-    if dst.symlink_metadata().is_ok() && !file_manager_core::is_case_alias(src, dst) {
-        return Err(format!(
-            "Cannot {verb} rename: \"{}\" already exists.",
-            dst.display()
-        ));
-    }
-    std::fs::rename(src, dst).map_err(|e| format!("Failed to {verb} rename: {e}"))
+    file_manager_core::rename_entry(src, dst).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!(
+                "Cannot {verb} rename: \"{}\" no longer exists.",
+                src.display()
+            )
+        } else if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "Cannot {verb} rename: \"{}\" already exists.",
+                dst.display()
+            )
+        } else {
+            format!("Failed to {verb} rename: {e}")
+        }
+    })
 }
 
 /// Removes the folder a grouping created, only if it is now empty (never delete newly added
