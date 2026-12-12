@@ -162,9 +162,10 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
 }
 
 /// Where the address `raw` typed over the folder `shown` leads, and the item to select there:
-/// an archive file opens as a folder, another file opens its folder with the file selected.
-/// `None` for empty text; an error for a path that does not exist, or a relative one with no
-/// folder on disk shown.
+/// an archive file opens as a folder, another file opens its folder with the file selected,
+/// and a path below an archive file opens that folder inside it (as the address bar shows
+/// one). `None` for empty text; an error for a path that does not exist, or a relative one
+/// with no folder on disk shown.
 pub(super) fn address_target(
     raw: &str,
     shown: Option<&Path>,
@@ -178,7 +179,9 @@ pub(super) fn address_target(
         return Ok(Some((target, None)));
     };
     if !local.exists() {
-        return Err(format!("Path not found: {}", local.display()));
+        return archive_folder(local)
+            .map(|inside| Some((inside, None)))
+            .ok_or_else(|| format!("Path not found: {}", local.display()));
     }
     if local.is_dir() {
         return Ok(Some((target, None)));
@@ -187,4 +190,12 @@ pub(super) fn address_target(
         return Ok(Some((Location::archive(local, ""), None)));
     }
     Ok(Some(parent_selecting(local)))
+}
+
+/// `path` as a folder inside the archive file it runs through (`/d/a.zip/inner`); `None` when
+/// no part of it is an archive file. Whether the folder is in the archive shows when it lists.
+fn archive_folder(path: &Path) -> Option<Location> {
+    let archive = path.ancestors().skip(1).find(|part| part.is_file())?;
+    let inner = path.strip_prefix(archive).ok()?.to_str()?;
+    is_supported_archive(archive).then(|| Location::archive(archive, inner))
 }
