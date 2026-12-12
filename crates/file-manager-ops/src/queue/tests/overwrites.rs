@@ -487,7 +487,10 @@ fn an_undo_that_cannot_restore_the_replaced_file_names_the_item() {
             history.push(undo.unwrap());
             let err = history.undo().unwrap_err();
             assert!(err.contains("a.txt"), "error names the item: {err}");
-            assert!(err.contains("was removed from the undo list"), "{err}");
+            assert!(
+                err.ends_with("Removed from the undo list: Copy 1 item."),
+                "{err}"
+            );
             assert_eq!(history.undo().unwrap_err(), "Nothing to undo.");
             let _ = fs::remove_dir_all(root);
             true

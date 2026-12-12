@@ -33,10 +33,8 @@ pub(super) fn render_appearance_section(
     let config_status_note: SharedString = if let Some(ref err) = ws.config_error {
         format!("Config warning: {err}").into()
     } else if let Some(ref name) = ws.active_theme_name {
-        format!(
-            "Live-reloaded TOML · Active theme file: {name} ({custom_color_count} color overrides)"
-        )
-        .into()
+        let overrides = count_noun(custom_color_count, "color override");
+        format!("Live-reloaded TOML · Active theme file: {name} ({overrides})").into()
     } else if custom_color_count > 0 {
         let overrides = count_noun(custom_color_count, "custom [colors] override");
         format!("Live-reloaded TOML · {overrides} active").into()

@@ -556,7 +556,7 @@ impl UndoHistory {
             }
             Ok(None) => Ok(format!("Undid {label}")),
             // A failed entry is dropped, so the next Ctrl+Z reaches the action before it.
-            Err(err) => Err(format!("{err} {label} was removed from the undo list.")),
+            Err(err) => Err(format!("{err} Removed from the undo list: {label}.")),
         }
     }
 
@@ -569,7 +569,7 @@ impl UndoHistory {
         self.undo_stack.extend(undo_action);
         match result {
             Ok(()) => Ok(format!("Redid {label}")),
-            Err(err) => Err(format!("{err} {label} was removed from the redo list.")),
+            Err(err) => Err(format!("{err} Removed from the redo list: {label}.")),
         }
     }
 }

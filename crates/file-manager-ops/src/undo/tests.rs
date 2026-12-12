@@ -300,7 +300,7 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     let err = history.undo().unwrap_err();
     assert!(err.contains("no longer exists"), "{err}");
     assert!(
-        err.ends_with("Move 2 items was removed from the undo list."),
+        err.ends_with("Removed from the undo list: Move 2 items."),
         "{err}"
     );
     assert_eq!(names_in(&dir), ["a", "b", "to"]);
@@ -315,6 +315,11 @@ fn redo_of_a_move_with_an_item_gone_moves_nothing() {
     std::fs::remove_file(dir.join("a")).unwrap();
     let err = history.redo().unwrap_err();
     assert!(err.contains("no longer exists"), "{err}");
+    assert!(
+        err.ends_with("Removed from the redo list: Move 2 items."),
+        "{err}"
+    );
+    assert_eq!(history.redo().unwrap_err(), "Nothing to redo.");
     assert_eq!(names_in(&dir), ["b", "to"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
