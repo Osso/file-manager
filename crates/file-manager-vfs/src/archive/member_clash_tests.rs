@@ -196,8 +196,7 @@ fn selecting_the_second_sevenz_clash_row_previews_and_extracts_only_it() {
 
 fn self_named_root(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("fm_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir(&root).unwrap();
     root
 }
 
@@ -217,11 +216,8 @@ fn overwriting_own_source_archive_via_aliases_errors_and_preserves_it() {
     let root = self_named_root("tar_self_overwrite");
     let src = write_self_named_tar(&root);
     let original = std::fs::read(&src).unwrap();
-    let tmp = std::env::temp_dir();
-    let alias_dir = tmp.join(format!("fm_tar_self_alias_{}", std::process::id()));
-    let alias_src = tmp.join(format!("fm_tar_self_src_{}.tar", std::process::id()));
-    let _ = std::fs::remove_file(&alias_dir);
-    let _ = std::fs::remove_file(&alias_src);
+    let alias_dir = root.join("alias");
+    let alias_src = root.join("alias.tar");
     std::os::unix::fs::symlink(&root, &alias_dir).unwrap();
     std::os::unix::fs::symlink(&src, &alias_src).unwrap();
     let mut overwrite = |clash: &ExtractClash<'_>| Ok(Some(clash.target.to_path_buf()));
@@ -229,8 +225,6 @@ fn overwriting_own_source_archive_via_aliases_errors_and_preserves_it() {
         .unwrap_err();
     assert!(err.contains("source archive"), "{err}");
     assert_eq!(std::fs::read(&src).unwrap(), original);
-    let _ = std::fs::remove_file(&alias_dir);
-    let _ = std::fs::remove_file(&alias_src);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -241,21 +235,15 @@ fn skip_and_keep_both_leave_own_source_archive_intact() {
     let root = self_named_root("tar_self_choices");
     let src = write_self_named_tar(&root);
     let original = std::fs::read(&src).unwrap();
-    let alias_dir =
-        std::env::temp_dir().join(format!("fm_tar_self_choices_{}", std::process::id()));
-    let _ = std::fs::remove_file(&alias_dir);
-    std::os::unix::fs::symlink(&root, &alias_dir).unwrap();
     let mut skip = |_: &ExtractClash<'_>| Ok(None);
-    let skipped = extract_archive_entries(&src, &[], &alias_dir, &mut skip, &no_cancel()).unwrap();
+    let skipped = extract_archive_entries(&src, &[], &root, &mut skip, &no_cancel()).unwrap();
     assert_eq!(skipped.written, 0);
     assert_eq!(std::fs::read(&src).unwrap(), original);
-    let sibling = alias_dir.join("payload (1).tar");
+    let sibling = root.join("payload (1).tar");
     let mut keep_both = |_: &ExtractClash<'_>| Ok(Some(sibling.clone()));
-    let kept =
-        extract_archive_entries(&src, &[], &alias_dir, &mut keep_both, &no_cancel()).unwrap();
+    let kept = extract_archive_entries(&src, &[], &root, &mut keep_both, &no_cancel()).unwrap();
     assert_eq!(kept.written, 1);
     assert_eq!(std::fs::read(&sibling).unwrap(), b"REPLACEMENT");
     assert_eq!(std::fs::read(&src).unwrap(), original);
-    let _ = std::fs::remove_file(&alias_dir);
     std::fs::remove_dir_all(root).unwrap();
 }
