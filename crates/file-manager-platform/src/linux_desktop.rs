@@ -155,16 +155,23 @@ pub(crate) fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
         return None;
     }
     let (host, path) = match rest.strip_prefix("//") {
-        Some(authority_and_path) => authority_and_path.split_once('/')?,
-        None => ("", rest.strip_prefix('/')?),
+        Some(local) => local.split_at(local.find('/')?),
+        None if rest.starts_with('/') => ("", rest),
+        None => return None,
     };
     if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
         return None;
     }
-    if path.contains(['?', '#']) || !valid_percent_escapes(path) {
+    if path.contains(['?', '#', '\0']) {
         return None;
     }
-    let mut bytes = vec![b'/'];
+    if !path.contains('%') {
+        return Some(PathBuf::from(path));
+    }
+    if !valid_percent_escapes(path) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(path.len());
     bytes.extend(percent_encoding::percent_decode_str(path));
     if bytes.contains(&0) {
         return None;
@@ -198,6 +205,28 @@ fn xdg_dirs(home: Option<PathBuf>, var: &str, default: &str) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_uris_preserve_leading_slashes_and_reject_incomplete_paths() {
+        use std::os::unix::ffi::OsStrExt;
+        for (uri, expected) in [
+            ("FILE:/", "/"),
+            ("file://LOCALHOST/a", "/a"),
+            ("file:////a//b", "//a//b"),
+            ("file://localhost//a%23b", "//a#b"),
+        ] {
+            let path = file_uri_to_path(uri).unwrap();
+            assert_eq!(path.as_os_str().as_bytes(), expected.as_bytes(), "{uri}");
+        }
+        for uri in [
+            "file://localhost",
+            "file:relative",
+            "file:/a\0b",
+            "file:/end%2",
+        ] {
+            assert_eq!(file_uri_to_path(uri), None, "{uri:?}");
+        }
+    }
 
     #[test]
     fn parses_gtk_bookmarks_with_percent_encoding_and_labels() {
