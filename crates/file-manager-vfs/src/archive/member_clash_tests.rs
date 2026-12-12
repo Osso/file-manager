@@ -57,6 +57,31 @@ fn the_first_matching_file_or_folder_determines_the_output_path() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn nested_folder_selections_use_the_first_matching_parent() {
+    let root = std::env::temp_dir().join(format!("fm_tar_dirs_order_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let path = root.join("nested.tar");
+    let mut builder = tar::Builder::new(Vec::new());
+    add_tar_member(&mut builder, "a/b/item", b"inside");
+    add_tar_member(&mut builder, "ab/item", b"outside");
+    std::fs::write(&path, builder.into_inner().unwrap()).unwrap();
+    for (name, dirs, expected, count) in [
+        ("outer", ["a", "a/b", "a"], "a/b/item", 1),
+        ("inner", ["a/b", "a", "a/b"], "b/item", 1),
+        ("root", ["", "a/b", "a"], "a/b/item", 2),
+    ] {
+        let out = root.join(name);
+        let selected = dirs.map(ArchivePath::folder);
+        let result =
+            extract_archive_entries(&path, &selected, &out, &mut no_clash, &no_cancel()).unwrap();
+        assert_eq!(result.written, count);
+        assert_eq!(std::fs::read(out.join(expected)).unwrap(), b"inside");
+        assert_eq!(out.join("ab/item").try_exists().unwrap(), count == 2);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 fn add_tar_hard_link(builder: &mut tar::Builder<Vec<u8>>, name: &str, to: &str) {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Link);

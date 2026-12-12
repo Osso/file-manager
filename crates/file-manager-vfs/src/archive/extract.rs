@@ -535,7 +535,8 @@ fn read_link_body(reader: &mut dyn Read, rel_out: &Path) -> Result<PathBuf, Stri
 #[derive(Default)]
 struct ArchiveSelection<'a> {
     files: HashMap<(&'a Path, &'a [u8]), usize>,
-    folders: Vec<(usize, &'a Path)>,
+    folders: HashMap<&'a Path, usize>,
+    longest_folder: usize,
 }
 
 impl<'a> ArchiveSelection<'a> {
@@ -546,7 +547,8 @@ impl<'a> ArchiveSelection<'a> {
             if let Some(key) = filter.file_key() {
                 selection.files.entry((path, key)).or_insert(position);
             } else {
-                selection.folders.push((position, path));
+                selection.folders.entry(path).or_insert(position);
+                selection.longest_folder = selection.longest_folder.max(path.as_os_str().len());
             }
         }
         selection
@@ -562,17 +564,25 @@ impl<'a> ArchiveSelection<'a> {
         }
         let key = (path, entry.stored_name.as_slice());
         let file = self.files.get(&key).map(|&position| (position, path));
-        let folder = self
-            .folders
-            .iter()
-            .copied()
-            .find(|(_, dir)| path.starts_with(dir));
+        let folder = self.first_selected_folder(path);
         let (_, selected) = file
             .into_iter()
             .chain(folder)
             .min_by_key(|(position, _)| *position)?;
         path.strip_prefix(selected.parent().unwrap_or(Path::new("")))
             .ok()
+    }
+
+    fn first_selected_folder<'e>(&self, path: &'e Path) -> Option<(usize, &'e Path)> {
+        if self.folders.is_empty() {
+            return None;
+        }
+        // Include the member itself and the archive root. Avoid hashing long
+        // paths for every ancestor when only shallow folders were selected.
+        path.ancestors()
+            .skip_while(|dir| dir.as_os_str().len() > self.longest_folder)
+            .filter_map(|dir| self.folders.get(dir).map(|&position| (position, dir)))
+            .min_by_key(|(position, _)| *position)
     }
 }
 
