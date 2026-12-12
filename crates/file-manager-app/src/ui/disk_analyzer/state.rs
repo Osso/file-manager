@@ -315,7 +315,7 @@ impl DiskAnalyzerState {
         });
         if !shown {
             self.selected_node = None;
-            self.confirm_trash = None;
+            self.dismiss_trash_prompt();
         }
     }
 
