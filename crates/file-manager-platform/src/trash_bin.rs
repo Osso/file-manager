@@ -18,6 +18,22 @@ pub struct TrashEntry {
     pub deleted_secs: i64,
 }
 
+impl TrashEntry {
+    /// Preflight for undo/redo: the actual Trash payload for this entry must still exist.
+    /// A dangling symlink is a valid payload, so the link is not followed.
+    pub fn check_data(&self) -> Result<(), String> {
+        trash_data_path(Path::new(&self.id))
+            .and_then(|data| std::fs::symlink_metadata(&data).map_err(|e| fs_error(&data, e)))
+            .map(|_| ())
+            .map_err(|e| {
+                format!(
+                    "Cannot verify Trash data for \"{}\": {e}",
+                    self.original_path.display()
+                )
+            })
+    }
+}
+
 /// `$XDG_DATA_HOME/Trash/info`: one `.trashinfo` file per item in the home Trash, so it changes
 /// whenever an item is trashed, restored or deleted.
 pub fn home_trash_info_dir() -> Option<PathBuf> {
@@ -73,18 +89,23 @@ fn restore_each(mut items: Vec<trash::TrashItem>) -> Result<usize, String> {
     ))
 }
 
+/// The payload path for a Trash info file: the same-named entry under the sibling `files/`.
+fn trash_data_path(info: &Path) -> Result<PathBuf, String> {
+    let trash_dir = info
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| format!("Not a Trash info file: {}", info.display()))?;
+    Ok(trash_dir
+        .join("files")
+        .join(info.file_stem().unwrap_or_default()))
+}
+
 /// Moves one Trash item back to its original path, then removes its info file. An empty
 /// placeholder claims the path first, so whatever is already there is never replaced; a
 /// failed move removes it again.
 fn restore_item(item: &trash::TrashItem) -> Result<(), String> {
     let info = Path::new(&item.id);
-    let trash_dir = info
-        .parent()
-        .and_then(Path::parent)
-        .ok_or_else(|| format!("Not a Trash info file: {}", info.display()))?;
-    let data = trash_dir
-        .join("files")
-        .join(info.file_stem().unwrap_or_default());
+    let data = trash_data_path(info)?;
     let target = item.original_path();
     let is_dir = std::fs::symlink_metadata(&data)
         .map_err(|e| fs_error(&data, e))?
@@ -537,5 +558,43 @@ mod tests {
         let err = restored.unwrap_err();
         assert!(err.contains("Permission denied"), "{err}");
         assert!(!placeholder, "an empty f.txt was left at the original path");
+    }
+
+    /// Preflight passes for a dangling symlink payload (the link itself is the payload) and
+    /// fails, naming the original path, for an info file whose payload is gone.
+    #[test]
+    fn check_data_accepts_a_dangling_link_and_rejects_an_orphan_info_file() {
+        let root = std::env::temp_dir().join(format!("fm-trash-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (files, info, home) = (
+            root.join("Trash/files"),
+            root.join("Trash/info"),
+            root.join("home"),
+        );
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(info.join("link.trashinfo"), "[Trash Info]\n").unwrap();
+        std::os::unix::fs::symlink(home.join("no-such-target"), files.join("link")).unwrap();
+        std::fs::write(info.join("gone.txt.trashinfo"), "[Trash Info]\n").unwrap();
+        let entry = |name: &str| TrashEntry {
+            id: info.join(format!("{name}.trashinfo")).into_os_string(),
+            name: name.to_string(),
+            original_parent: home.clone(),
+            original_path: home.join(name),
+            deleted_secs: 0,
+        };
+        let link = entry("link").check_data();
+        let orphan_path = home.join("gone.txt");
+        let orphan = entry("gone.txt").check_data();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(link, Ok(()));
+        let err = orphan.unwrap_err();
+        assert!(
+            err.contains(&format!("\"{}\"", orphan_path.display())),
+            "{err}"
+        );
+        assert!(err.contains("No such file or directory"), "{err}");
     }
 }
