@@ -140,9 +140,8 @@ fn collect_directory_entries<F>(
             incomplete = true;
             continue;
         };
-        let name = entry.file_name();
         let child_path = entry.path();
-        let meta = match read_scannable_metadata(&child_path, dir_dev, context) {
+        let meta = match read_scannable_metadata(&entry, &child_path, dir_dev, context) {
             Ok(Some(meta)) => meta,
             Ok(None) => continue,
             Err(_) => {
@@ -151,7 +150,7 @@ fn collect_directory_entries<F>(
             }
         };
 
-        match classify_entry(name, child_path, &meta, context) {
+        match classify_entry(entry.file_name(), child_path, &meta, context) {
             ListedEntry::Node(node) => files.push(node),
             ListedEntry::Dir(dir) => subdirs.push(dir),
         }
@@ -198,6 +197,7 @@ fn classify_entry<F>(
 /// for one it leaves out (pseudo folders, another filesystem, an entry removed since the
 /// listing).
 fn read_scannable_metadata<F>(
+    entry: &std::fs::DirEntry,
     path: &Path,
     dir_dev: u64,
     context: &WalkContext<'_, F>,
@@ -206,7 +206,8 @@ fn read_scannable_metadata<F>(
     if is_linux_virtual_pseudo_dir(path) {
         return Ok(None);
     }
-    let metadata = match std::fs::symlink_metadata(path) {
+    // A file's full path can exceed PATH_MAX even when its parent opened successfully.
+    let metadata = match entry.metadata() {
         Ok(metadata) => metadata,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err),
