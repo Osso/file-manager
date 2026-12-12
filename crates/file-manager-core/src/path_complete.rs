@@ -59,15 +59,16 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
 /// The first one that extends `typed` wins; otherwise the alphabetically first subdirectory
 /// matching the last typed segment. `~/` input matches against the expanded home path.
 pub fn suggest_path(typed: &str, recent: &[String], home: Option<&Path>) -> Option<String> {
-    let expanded = expand_home(typed, home)?;
     // After a bare `~`, only a `/` continues the home folder: `/home/u2` does not extend `~`.
     let continues = |rest: &&str| {
         !rest.is_empty() && (typed != "~" || rest.starts_with('/')) && fits_address_bar(rest)
     };
-    let from_recent = recent
-        .iter()
-        .find_map(|path| path.strip_prefix(expanded.as_str()).filter(continues))
-        .map(recent_suffix);
+    let from_recent = expand_home(typed, home).and_then(|expanded| {
+        recent
+            .iter()
+            .find_map(|path| path.strip_prefix(expanded.as_str()).filter(continues))
+            .map(recent_suffix)
+    });
     from_recent.or_else(|| suggest_from_directory(typed, home))
 }
 
@@ -97,7 +98,7 @@ fn expand_home(typed: &str, home: Option<&Path>) -> Option<String> {
     if typed.starts_with('/') {
         return Some(typed.to_string());
     }
-    let home = home?.to_string_lossy();
+    let home = home?.to_str()?;
     let home = home.trim_end_matches('/');
     if typed == "~" {
         return Some(home.to_string());
@@ -290,6 +291,20 @@ mod tests {
             suggest_path("~//Mu", &recent, Some(home)).as_deref(),
             Some("sic/albums")
         );
+    }
+
+    #[test]
+    fn non_utf8_home_uses_its_own_directories_not_a_lossy_recent_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = fixture();
+        let home = dir.path().join(std::ffi::OsStr::from_bytes(b"bad\xff"));
+        std::fs::create_dir_all(home.join("Documents")).unwrap();
+        let recent = [format!("{}/bad�/Downloads", dir.path().display())];
+        assert_eq!(
+            suggest_path("~/Do", &recent, Some(&home)).as_deref(),
+            Some("cuments/")
+        );
+        assert_eq!(suggest_path("~", &recent, Some(&home)), None);
     }
 
     #[test]

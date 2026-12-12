@@ -260,7 +260,7 @@ impl Location {
         if trimmed.eq_ignore_ascii_case("trash") || trimmed.eq_ignore_ascii_case("trash://") {
             return Some(Self::Trash);
         }
-        let path = PathBuf::from(expand_home(trimmed));
+        let path = expand_home(trimmed);
         let absolute = if path.is_absolute() {
             path
         } else {
@@ -351,19 +351,13 @@ fn local_breadcrumbs(path: &Path, home: Option<&Path>) -> Vec<BreadcrumbSegment>
     out
 }
 
-fn expand_home(input: &str) -> String {
+fn expand_home(input: &str) -> PathBuf {
     if (input == "~" || input.starts_with("~/"))
         && let Some(home) = dirs::home_dir()
     {
-        let suffix = input.trim_start_matches('~').trim_start_matches('/');
-        return if suffix.is_empty() {
-            home.to_string_lossy().into_owned()
-        } else {
-            home.join(suffix).to_string_lossy().into_owned()
-        };
+        return home.join(input[1..].trim_start_matches('/'));
     }
-
-    input.to_string()
+    PathBuf::from(input)
 }
 
 #[cfg(test)]
