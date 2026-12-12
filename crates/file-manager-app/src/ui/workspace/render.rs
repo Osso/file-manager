@@ -561,6 +561,14 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// The analyzer confirmation is a bar inside its tab, not a window-wide dialog.
+    pub(super) fn disk_prompt_takes_keys(&self) -> bool {
+        self.disk_analyzer.confirm_trash.is_some()
+            && self.is_disk_analyzer_active()
+            && !self.is_modal_blocking()
+            && !self.quicklook_open
+    }
+
     /// Escape: close the topmost overlay, else leave address editing, else clear the filter,
     /// else cancel the file picker.
     fn cancel_or_dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -580,7 +588,7 @@ impl Workspace {
             self.dismiss_context_menu(cx);
         } else if self.transfer_cursor().is_some() {
             self.leave_transfer_cursor(cx);
-        } else if self.disk_analyzer.confirm_trash.is_some() {
+        } else if self.disk_prompt_takes_keys() {
             self.cancel_trash_disk_node(cx);
         } else if self.command_palette.is_some() {
             self.close_command_palette(window, cx);

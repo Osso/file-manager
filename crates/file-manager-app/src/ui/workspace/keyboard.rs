@@ -332,7 +332,7 @@ impl Workspace {
         } else if let Some(ActiveModal::ConfirmQuitTransfers { scope, .. }) = self.active_modal {
             self.confirm_quit_transfers(scope, window, cx);
             true
-        } else if self.disk_analyzer.confirm_trash.is_some() {
+        } else if self.disk_prompt_takes_keys() {
             self.confirm_trash_disk_node(cx);
             true
         } else {
