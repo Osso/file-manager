@@ -7,7 +7,7 @@ use jiff::ZonedDateTime;
 use uuid::Uuid;
 
 use crate::config_toml::GroupBy;
-use crate::entry::{FileEntry, SortSpec, ViewMode, match_key};
+use crate::entry::{FileEntry, SortSpec, ViewMode, match_key, write_match_key};
 use crate::location::Location;
 
 mod grouping;
@@ -450,12 +450,12 @@ impl PaneModel {
     /// filter accepts — judged on the entry's MIME type as the platform crate derives it
     /// from the name.
     fn visible_indices(&self) -> Vec<usize> {
-        let needle = match_key(self.quick_filter.trim());
+        let mut matches = quick_filter_matcher(&self.quick_filter);
         self.entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| self.show_hidden || !entry.is_hidden())
-            .filter(|(_, entry)| passes_quick_filter(&needle, &entry.name))
+            .filter(|(_, entry)| matches(&entry.name))
             .filter(|(_, entry)| self.picker_accepts(entry))
             .map(|(idx, _)| idx)
             .collect()
@@ -468,8 +468,8 @@ impl PaneModel {
         if !self.show_hidden && name.starts_with('.') {
             return Some("hidden files are off");
         }
-        let needle = match_key(self.quick_filter.trim());
-        (!passes_quick_filter(&needle, name)).then_some("the filter leaves it out")
+        let mut matches = quick_filter_matcher(&self.quick_filter);
+        (!matches(name)).then_some("the filter leaves it out")
     }
 
     /// Whether `entry` passes the picker's type filter: folders always (navigation), and
@@ -675,10 +675,17 @@ impl TabModel {
     }
 }
 
-/// Whether `name` contains the quick filter's `needle` (a [`match_key`]); an empty needle
-/// lets every name through.
-fn passes_quick_filter(needle: &str, name: &str) -> bool {
-    needle.is_empty() || match_key(name).contains(needle)
+/// Fold the filter once and reuse the name buffer for the whole listing.
+fn quick_filter_matcher(filter: &str) -> impl FnMut(&str) -> bool {
+    let needle = match_key(filter.trim());
+    let mut key = String::new();
+    move |name| {
+        if needle.is_empty() {
+            return true;
+        }
+        write_match_key(name, &mut key);
+        key.contains(&needle)
+    }
 }
 
 #[cfg(test)]

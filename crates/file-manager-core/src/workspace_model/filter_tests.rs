@@ -110,6 +110,19 @@ fn the_filter_ignores_case_and_accents() {
     assert_eq!(pane.filtered_indices.len(), 2, "no accents typed");
 }
 
+#[test]
+fn quick_filter_matches_do_not_leak_into_the_next_short_entry() {
+    let files = ["Annual-REPORT.txt", "B", "C-rép", "D", "E-ReP", "FÖ"];
+    let mut pane = pane_listing(&files, false);
+    pane.set_quick_filter("REP".into());
+    let names: Vec<_> = pane
+        .filtered_indices
+        .iter()
+        .map(|&i| pane.entries[i].name.as_str())
+        .collect();
+    assert_eq!(names, ["Annual-REPORT.txt", "C-rép", "E-ReP"]);
+}
+
 /// User-approved 2026-12-11: a new or renamed item the view leaves out says why.
 #[test]
 fn an_unlisted_name_gives_the_reason() {

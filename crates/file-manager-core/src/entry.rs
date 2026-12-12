@@ -341,26 +341,38 @@ pub fn classify_extension(ext: &str, is_dir: bool, is_symlink: bool) -> (FileKin
 /// `text` as the quick filter matches it: lowercased, with accents removed as the name
 /// sort removes them (`Été` → `ete`).
 pub fn match_key(text: &str) -> String {
+    let mut key = String::with_capacity(text.len());
+    write_match_key(text, &mut key);
+    key
+}
+
+/// Reuse the same buffer for successive names in a quick-filter pass.
+pub(crate) fn write_match_key(text: &str, key: &mut String) {
+    key.clear();
     if text.is_ascii() {
-        text.to_ascii_lowercase()
+        key.push_str(text);
+        key.make_ascii_lowercase();
     } else {
-        name_sort_key(text).into_owned()
+        key.extend(folded_chars(text));
     }
+}
+
+fn folded_chars(text: &str) -> impl Iterator<Item = char> + '_ {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    text.nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
 }
 
 /// The name as sorting sees it: accents removed and letters lowercased (`Été` → `ete`), so
 /// accented names sort with their base letter. ASCII names stay as they are, without
 /// allocating; the natural comparison already ignores ASCII case.
 fn name_sort_key(name: &str) -> std::borrow::Cow<'_, str> {
-    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
     if name.is_ascii() {
-        return std::borrow::Cow::Borrowed(name);
+        std::borrow::Cow::Borrowed(name)
+    } else {
+        std::borrow::Cow::Owned(folded_chars(name).collect())
     }
-    name.nfd()
-        .filter(|c| !is_combining_mark(*c))
-        .flat_map(char::to_lowercase)
-        .collect::<String>()
-        .into()
 }
 
 /// Name order: natural (`file2` < `file10`), case- and accent-insensitive; names equal after
