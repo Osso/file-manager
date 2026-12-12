@@ -18,7 +18,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use file_manager_core::{
-    ArchivePath, EntryFlags, FileEntry, Location, classify_extension,
+    ArchivePath, EntryFlags, FileEntry, Location, PreviewStamp, classify_extension,
     location::normalize_archive_inner,
 };
 use flate2::read::MultiGzDecoder;
@@ -262,6 +262,10 @@ fn archive_folder_entry(archive_path: &Path, prefix: &Path, name: &OsStr, mtime:
         size: None,
         modified_secs: mtime,
         created_secs: mtime,
+        preview_stamp: PreviewStamp {
+            modified_secs: mtime,
+            ..Default::default()
+        },
         flags,
         kind,
         type_label,
@@ -288,6 +292,11 @@ fn archive_file_entry(archive_path: &Path, name: &OsStr, raw: &ArchiveRawEntry) 
         size: Some(raw.size),
         modified_secs: raw.modified_secs,
         created_secs: raw.modified_secs,
+        preview_stamp: PreviewStamp {
+            modified_secs: raw.modified_secs,
+            modified_nanos: 0,
+            bytes: raw.size,
+        },
         flags,
         kind,
         type_label,

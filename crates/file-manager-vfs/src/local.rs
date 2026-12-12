@@ -1,8 +1,9 @@
 use std::fs::Metadata;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use file_manager_core::{EntryFlags, FileEntry, Location, classify_extension};
+use file_manager_core::{EntryFlags, FileEntry, Location, PreviewStamp, classify_extension};
 
 /// The entries of the local folder `dir`. A folder that can be read but not searched
 /// (`r--`: names readable, items not) is an error, not an empty listing; an item gone since
@@ -18,7 +19,10 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
         match std::fs::symlink_metadata(&path) {
-            Ok(meta) => entries.push(entry_from_metadata(&path, name, &meta)),
+            Ok(meta) => {
+                let content = preview_metadata(&path, &meta);
+                entries.push(entry_from_metadata(&path, name, &meta, content));
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
                 return Err(format!(
@@ -33,25 +37,39 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
     Ok(entries)
 }
 
-/// Whether `path`, with its `symlink_metadata` `meta`, is a folder: a link to a folder lists,
-/// sorts, filters, searches and opens as a folder ("Folder Link").
-pub(crate) fn is_folder(path: &Path, meta: &Metadata) -> bool {
-    meta.is_dir() || (meta.file_type().is_symlink() && path.is_dir())
+/// Classification and previews follow links. A missing or inaccessible target
+/// leaves a link row without readable content, not a folder.
+pub(crate) fn preview_metadata(path: &Path, meta: &Metadata) -> (bool, PreviewStamp) {
+    if !meta.is_symlink() {
+        return content_stamp(meta);
+    }
+    match path.metadata() {
+        Ok(target) => content_stamp(&target),
+        Err(_) => (false, PreviewStamp::default()),
+    }
+}
+
+fn content_stamp(content: &Metadata) -> (bool, PreviewStamp) {
+    let stamp = PreviewStamp {
+        modified_secs: content.mtime(),
+        modified_nanos: content.mtime_nsec(),
+        bytes: if content.is_dir() { 0 } else { content.len() },
+    };
+    (content.is_dir(), stamp)
 }
 
 /// The listing entry for `path` named `name`, from its `symlink_metadata`. Directory listings
 /// and search results share it so both classify and flag entries the same way.
-pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) -> FileEntry {
-    let is_symlink = meta.file_type().is_symlink();
-    let is_dir = is_folder(path, meta);
-    let mut flags = EntryFlags::empty();
-    if is_dir {
-        flags |= EntryFlags::IS_DIR;
-    }
-    if is_symlink {
-        flags |= EntryFlags::IS_SYMLINK;
-    }
-    flags |= hidden_flag(&name);
+pub(crate) fn entry_from_metadata(
+    path: &Path,
+    name: String,
+    meta: &Metadata,
+    (is_dir, preview_stamp): (bool, PreviewStamp),
+) -> FileEntry {
+    let is_symlink = meta.is_symlink();
+    let mut flags = hidden_flag(&name);
+    flags.set(EntryFlags::IS_DIR, is_dir);
+    flags.set(EntryFlags::IS_SYMLINK, is_symlink);
     let extension = if is_dir {
         String::new()
     } else {
@@ -67,6 +85,7 @@ pub(crate) fn entry_from_metadata(path: &Path, name: String, meta: &Metadata) ->
         size: if is_dir { None } else { Some(meta.len()) },
         modified_secs,
         created_secs,
+        preview_stamp,
         flags,
         kind,
         type_label,
@@ -141,6 +160,35 @@ mod tests {
         assert!(shown[2..].iter().all(|(_, is_dir, _)| !is_dir), "{shown:?}");
         let link = &entries[1];
         assert!(link.is_symlink() && link.kind == FileKind::Folder && link.size.is_none());
+    }
+
+    #[test]
+    fn equal_length_edits_in_one_second_refresh_the_file_and_its_link() {
+        use std::time::Duration;
+        let dir = std::env::temp_dir().join(format!("fm_preview_{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("source.txt");
+        std::os::unix::fs::symlink(&file, dir.join("link.txt")).unwrap();
+        let rewrite = |text: &str, millis: u64| {
+            std::fs::write(&file, text).unwrap();
+            let time = UNIX_EPOCH + Duration::from_millis(1_750_000_012_000 + millis);
+            std::fs::File::open(&file)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+            let mut rows = list_local_dir(&dir).unwrap();
+            rows.sort_by_key(FileEntry::is_symlink);
+            assert_eq!(rows[0].preview_stamp, rows[1].preview_stamp);
+            rows
+        };
+        let before = rewrite("BEFORE", 100);
+        let after = rewrite("AFTER!", 300);
+        assert_ne!(before[0].preview_stamp, after[0].preview_stamp);
+        for (old, new) in before.iter().zip(after) {
+            assert_eq!(old.modified_secs, new.modified_secs);
+            assert_eq!(old.size, new.size);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A file dated before 1970 keeps its date (negative seconds), not 0 ("no date").

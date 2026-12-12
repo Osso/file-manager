@@ -9,7 +9,7 @@ use std::time::Instant;
 use file_manager_core::{FileEntry, SearchScope};
 use rayon::prelude::*;
 
-use crate::local::entry_from_metadata;
+use crate::local::{entry_from_metadata, preview_metadata};
 use crate::query::{ParsedQuery, QueryCandidate, parse_query};
 
 /// Result batch of one search.
@@ -267,7 +267,7 @@ impl<'a> Walker<'a> {
         let name = name_os.to_string_lossy();
         let name_lower = name.to_lowercase();
         // As the result entry has it: a link to a folder is a folder to dir:, file: and ext:.
-        let is_dir = crate::local::is_folder(path, meta);
+        let (is_dir, stamp) = preview_metadata(path, meta);
         let size = if is_dir { 0 } else { meta.len() };
 
         if !query.matches_fast(QueryCandidate {
@@ -290,7 +290,7 @@ impl<'a> Walker<'a> {
         }
 
         let rank = query.relevance_rank(&name_lower, is_dir);
-        let entry = entry_from_metadata(path, name.into_owned(), meta);
+        let entry = entry_from_metadata(path, name.into_owned(), meta, (is_dir, stamp));
 
         let mut guard = self
             .matches

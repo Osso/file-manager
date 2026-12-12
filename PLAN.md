@@ -197,7 +197,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] [Columns](docs/specs/columns-view.md) reloads an unreadable folder preview when access returns, even through a link whose target is outside the current pane (watch hunt #6).
 - [ ] A request forwarded to the running instance while it quits is dropped, and the sender has exited 0 (IPC hunt #7); needs an acknowledgement
 - [x] Refresh retries failed Grid thumbnail lookups without discarding decoded pictures. A freedesktop thumbnail added later can appear without a change to its source file (preview hunt #5).
-- [ ] A link's preview and thumbnail are keyed by the link's own date and size, so they stay stale after its target changes (preview hunt #4). A fix needs a target stamp on `FileEntry` and helps only after a reload: the watcher does not see the target's folder
+- [x] QuickLook and Grid use the link target's modification time and size on reload. Use F5 for changes outside the watched folder. The list still shows the link's own date and size (preview hunt #4).
 - [ ] Archive passwords are cached by the exact path: the same archive reached by another spelling (through a symlinked folder) asks again (hunt archive #10)
 - [ ] A failed settings save is not rolled back: 28 of the 30 `save_settings` calls in `ui/workspace` ignore its result, so the window shows a setting that is not on disk (config hunt #2, 2026-12-11); needs a per-window revert
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
@@ -261,7 +261,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A write through mmap sends no inotify modify event, so the listing keeps the old date until F5 (watch hunt #5)
 - [x] When a folder opens without read permission, watch its entry in the readable parent. Reload and watch the folder directly when access returns (watch hunt #6).
 - [ ] Preview: the wait for a shell-worker thumbnail has no bound (`loaders.rs` `rx.recv()`), so a preview queued behind many grid thumbnails or a hung mount stays on Loading (preview-fav hunt #4; inferred)
-- [ ] Preview: the refresh stamp is (mtime seconds, size): a same-size rewrite in the same second, or a change inside a previewed folder, does not reload it (preview-fav hunt #5)
+- [x] QuickLook and Grid detect equal-size edits within one second when the filesystem reports a different subsecond modification time (preview-fav hunt #5).
+- [ ] A change inside a previewed folder that leaves the folder's own modification time unchanged does not refresh its summary (preview-fav hunt #5).
 - [ ] PDF preview: pdfinfo/pdftoppm run with no timeout or kill; a PDF that hangs them leaves the process running (preview-fav hunt #6; inferred)
 - [ ] TAR / TAR.GZ entry previews read the archive from its start for each entry; fast Up/Down queues full reads that cannot be cancelled (preview-fav hunt #7)
 - [x] Palette: Quick Look, Pause/Resume/Cancel All and Clear Finished are listed only when they have something to act on (palette hunt #7; user decision 2026-12-11)
