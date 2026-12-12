@@ -93,6 +93,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Folder size column: "≥" when some subfolders could not be read (Details, Compact, QuickLook)
 - [x] config.toml: unknown sidebar section names are dropped and named in the startup toast
 - [x] Favorites modal: ↑/↓/Home/End highlight, Enter opens, Delete unpins, Alt+↑/↓ reorder (user-approved 2026-12-09)
+- [x] Keep the [Favorites](docs/specs/favorites.md) highlight on its folder when pins change, including a config reload while the dialog is open.
 - [x] Windows share one state (user-approved 2026-12-09): a settings save reaches every window; session.json v2 stores every open window and the next start reopens them all; closing one of several windows drops it
 - [x] Live views: Trash view follows the home Trash; Columns parent and preview columns follow their folders; QuickLook reloads a file edited on disk (a video restarts); an open archive reloads when it is replaced. Search results stay a snapshot (F5 searches again)
 - [x] Group by is not saved per tab (user decision 2026-12-09: start ungrouped); superseded 2026-12-11: each tab saves it

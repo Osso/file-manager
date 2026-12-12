@@ -3,6 +3,31 @@
 use super::*;
 use crate::ui::stepped_row;
 
+/// A quit question can cover Favorites while the pins change in another window.
+pub(super) fn sync_favorite_cursor(
+    modal: Option<&mut ActiveModal>,
+    before: &[PathBuf],
+    after: &[PathBuf],
+) {
+    let modal = match modal {
+        Some(ActiveModal::ConfirmQuitTransfers { interrupted, .. }) => interrupted.as_deref_mut(),
+        other => other,
+    };
+    let Some(ActiveModal::Favorites { cursor, scroll }) = modal else {
+        return;
+    };
+    if before == after {
+        return;
+    }
+    let retained = before
+        .get(*cursor)
+        .and_then(|path| after.iter().position(|p| p == path));
+    *cursor = retained.unwrap_or_else(|| (*cursor).min(after.len().saturating_sub(1)));
+    if !after.is_empty() {
+        scroll.scroll_to_item(*cursor);
+    }
+}
+
 impl Workspace {
     pub(super) fn open_favorites(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_modal_blocking() {
@@ -22,27 +47,19 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A folder's key opens it. ↑ / ↓ move the highlight, Enter opens the highlighted folder,
-    /// Delete unpins it and Alt+↑ / Alt+↓ move it in the list. Unbound keys do nothing; Escape
-    /// closes through `CancelOrDismiss`.
-    /// Alt+Up / Alt+Down in Favorites: moves the highlighted favorite one place; it stays
-    /// highlighted.
+    /// The highlight follows the reordered folder only after the save succeeds.
     fn move_highlighted_favorite(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(ActiveModal::Favorites { cursor, scroll }) = &mut self.active_modal else {
+        let Some(ActiveModal::Favorites { cursor, .. }) = &self.active_modal else {
             return;
         };
-        let count = self.settings.pinned_folders.len();
+        let pins = &self.settings.pinned_folders;
         let neighbour = match key {
             "up" => cursor.checked_sub(1),
-            "down" => Some(*cursor + 1).filter(|&i| i < count),
+            "down" => cursor.checked_add(1),
             _ => None,
         };
-        let highlighted = self.settings.pinned_folders.get(*cursor).cloned();
-        if let (Some(index), Some(path)) = (neighbour, highlighted) {
-            let to = self.settings.pinned_folders[index].clone();
-            *cursor = index;
-            scroll.scroll_to_item(index);
-            self.reorder_pinned_folder(path, to, cx);
+        if let (Some(path), Some(to)) = (pins.get(*cursor), neighbour.and_then(|i| pins.get(i))) {
+            self.reorder_pinned_folder(path.clone(), to.clone(), cx);
         }
     }
 
@@ -78,7 +95,6 @@ impl Workspace {
             }
             "delete" => {
                 if let Some(path) = highlighted {
-                    *cursor = (*cursor).min(count.saturating_sub(2));
                     self.unpin_folder(&path, cx);
                 }
                 return;
@@ -125,5 +141,44 @@ impl Workspace {
             input.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn favorites(cursor: usize) -> ActiveModal {
+        ActiveModal::Favorites {
+            cursor,
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    #[test]
+    fn favorite_highlight_follows_a_reordered_folder_behind_quit() {
+        let pins = ["/one", "/two", "/three"].map(PathBuf::from);
+        let moved = ["/three", "/one", "/two"].map(PathBuf::from);
+        let mut quit = ActiveModal::quit_prompt(1, QuitScope::Window, Some(favorites(2)));
+        sync_favorite_cursor(Some(&mut quit), &pins, &moved);
+        assert!(matches!(
+            quit.dismiss_quit(),
+            Some(ActiveModal::Favorites { cursor: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn removed_favorite_keeps_its_row_or_the_last_remaining_one() {
+        let pins = ["/one", "/two", "/three", "/four"].map(PathBuf::from);
+        let remaining = ["/one", "/three", "/four"].map(PathBuf::from);
+        let mut modal = favorites(1);
+        sync_favorite_cursor(Some(&mut modal), &pins, &remaining);
+        assert!(matches!(modal, ActiveModal::Favorites { cursor: 1, .. }));
+        let mut modal = favorites(3);
+        sync_favorite_cursor(Some(&mut modal), &pins, &pins[..2]);
+        assert!(matches!(modal, ActiveModal::Favorites { cursor: 1, .. }));
+        sync_favorite_cursor(Some(&mut modal), &pins[..2], &[]);
+        sync_favorite_cursor(Some(&mut modal), &[], &pins);
+        assert!(matches!(modal, ActiveModal::Favorites { cursor: 0, .. }));
     }
 }

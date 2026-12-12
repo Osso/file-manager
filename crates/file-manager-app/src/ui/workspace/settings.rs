@@ -305,6 +305,11 @@ impl Workspace {
         let sizes_changed = settings.calculate_folder_sizes != self.settings.calculate_folder_sizes;
         let hidden_changed = settings.show_hidden_files != self.settings.show_hidden_files;
         self.system_is_dark = system_prefers_dark_mode();
+        super::favorites::sync_favorite_cursor(
+            self.active_modal.as_mut(),
+            &self.settings.pinned_folders,
+            &settings.pinned_folders,
+        );
         self.settings.clone_from(&settings);
         self.saved_settings = settings;
         // The analyzer's lists, like its treemap, follow the setting.

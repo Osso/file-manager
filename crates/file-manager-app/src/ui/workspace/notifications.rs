@@ -59,6 +59,7 @@ impl Workspace {
 
     /// Publish only a successful save. A failed edit must not leak into a later save.
     pub(super) fn save_settings(&mut self, cx: &mut Context<Self>) -> bool {
+        let previous = self.saved_settings.clone();
         let audio_changed = self.settings.quicklook_video_muted
             != self.saved_settings.quicklook_video_muted
             || self.settings.quicklook_video_volume != self.saved_settings.quicklook_video_volume;
@@ -83,6 +84,11 @@ impl Workspace {
             self.show_toast(err, ToastKind::Error, cx);
             return false;
         }
+        super::favorites::sync_favorite_cursor(
+            self.active_modal.as_mut(),
+            &previous.pinned_folders,
+            &self.settings.pinned_folders,
+        );
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
             let _ = bus
                 .tx
