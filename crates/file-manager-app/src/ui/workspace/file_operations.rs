@@ -346,20 +346,13 @@ impl Workspace {
         };
         cx.notify();
         let total = paths.len();
-        // The worker reports back which paths are gone, so only those lose their pin;
-        // a path it could not delete keeps its pin (the batch error names it).
+        let pins = self.settings.pinned_folders.clone();
         let tx = self.bg_tx.clone();
         tokio_runtime().spawn(async move {
-            let paths_for_op = paths.clone();
-            let result =
-                tokio::task::spawn_blocking(move || delete_permanently_batch(&paths_for_op))
+            let (deleted, result) =
+                tokio::task::spawn_blocking(move || delete_with_pins(&paths, &pins))
                     .await
-                    .unwrap_or_else(|e| Err(format!("Delete worker failed: {e}")));
-            let deleted: Vec<PathBuf> = paths
-                .iter()
-                .filter(|p| p.symlink_metadata().is_err())
-                .cloned()
-                .collect();
+                    .unwrap_or_else(|e| (Vec::new(), Err(format!("Delete worker failed: {e}"))));
             let result =
                 result.map(|()| format!("Permanently deleted {}", count_noun(total, "item")));
             let _ = tx.unbounded_send(BgEvent::PermanentDeleteFinished { result, deleted });
@@ -550,6 +543,21 @@ pub(super) fn group_paths_into_new_folder(
         });
     }
     Ok((folder, pairs))
+}
+
+/// Keep only removals that can affect pins. A large tree need not store every deleted path.
+pub(super) fn delete_with_pins(
+    paths: &[PathBuf],
+    pins: &[PathBuf],
+) -> (Vec<PathBuf>, Result<(), String>) {
+    let mut tracked: HashSet<&Path> = pins.iter().flat_map(|pin| pin.ancestors()).collect();
+    let mut deleted = Vec::new();
+    let result = delete_permanently_batch(paths, |path| {
+        if tracked.remove(path) {
+            deleted.push(path.to_owned());
+        }
+    });
+    (deleted, result)
 }
 
 /// "Restored \"a.txt\"" for one item, "Restored 3 items" for more.
