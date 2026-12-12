@@ -307,6 +307,55 @@ fn run_answering(
     }
 }
 
+#[test]
+fn failed_transfers_distinguish_locked_missing_and_nonfolder_destinations() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("fm_dest_{}", std::process::id()));
+    let locked = root.join("locked");
+    let folder = locked.join("folder");
+    fs::create_dir_all(&folder).unwrap();
+    let source = root.join("source");
+    let file = root.join("file");
+    fs::write(&source, b"original").unwrap();
+    fs::write(&file, b"untouched").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o400)).unwrap();
+    let cases = [
+        (&folder, "Permission denied"),
+        (&root.join("missing"), "does not exist"),
+        (&file, "not a folder"),
+    ];
+    let results = cases.map(|(path, _)| {
+        run_answering(
+            TransferKind::Move,
+            vec![source.clone()],
+            path.clone(),
+            ConflictResolution::Skip,
+        )
+    });
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(fs::read(source).unwrap(), b"original");
+    assert_eq!(fs::read(&file).unwrap(), b"untouched");
+    assert!(fs::read_dir(&folder).unwrap().next().is_none());
+    fs::remove_dir_all(root).unwrap();
+    for ((path, reason), result) in cases.into_iter().zip(results) {
+        assert_destination_error(path, reason, result);
+    }
+}
+
+fn assert_destination_error(
+    path: &Path,
+    reason: &str,
+    result: (TransferStatus, Option<UndoAction>, usize),
+) {
+    let (TransferStatus::Failed(err), None, 0) = result else {
+        panic!("{result:?}")
+    };
+    assert!(
+        err.contains(reason) && err.contains(&path.display().to_string()),
+        "{err}"
+    );
+}
+
 /// A file moved or copied into its own folder reached through a link is the same entry: no
 /// Overwrite prompt; a move does nothing, a copy keeps both.
 #[test]

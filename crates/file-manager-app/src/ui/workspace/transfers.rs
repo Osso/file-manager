@@ -92,11 +92,7 @@ impl Workspace {
         if sources.is_empty() {
             return;
         }
-        if !dest_dir.is_dir() {
-            let message = format!(
-                "Nothing was moved or copied: \"{}\" is no longer a folder.",
-                dest_dir.display()
-            );
+        if let Err(message) = file_manager_ops::queue::check_transfer_destination(&dest_dir) {
             return self.show_toast(message, ToastKind::Error, cx);
         }
         let effective = filter_effective_transfer_sources(kind, &sources, &dest_dir, true);

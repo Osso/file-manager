@@ -488,6 +488,20 @@ fn with_real_parent(path: &Path) -> PathBuf {
     }
 }
 
+/// Check at drop time and again when the job starts. A lookup error does not
+/// necessarily mean the folder is gone.
+pub fn check_transfer_destination(path: &Path) -> Result<(), String> {
+    let name = path.display();
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(_) => Err(format!("Destination \"{name}\" is not a folder.")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            Err(format!("Destination folder \"{name}\" does not exist."))
+        }
+        Err(err) => Err(format!("Cannot access destination \"{name}\": {err}")),
+    }
+}
+
 /// Copies or moves each source into `dest_dir`, recording the `(source, target)` pairs it wrote
 /// (see [`copy_entry`]). An item that fails does not stop the others; the job then fails with
 /// every item's error.
@@ -497,12 +511,7 @@ fn transfer_sources(
     dest_dir: &Path,
     done: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), WorkerStop> {
-    if !dest_dir.is_dir() {
-        return Err(WorkerStop::Failed(format!(
-            "Destination folder \"{}\" does not exist.",
-            dest_dir.display()
-        )));
-    }
+    check_transfer_destination(dest_dir).map_err(WorkerStop::Failed)?;
     if let [only] = sources {
         return transfer_source(state, only, dest_dir, done);
     }

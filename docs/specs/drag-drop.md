@@ -24,6 +24,9 @@ Files dropped from other apps always copy. The implementation is in
 - [x] Sidebar places (pinned folders, Quick Access entries, drives, GTK bookmarks) accept
   drops into their folder with the same move/copy rule and the sidebar hover tint; a place
   whose folder is missing accepts nothing.
+- [x] If the destination cannot be inspected, report the access error and the path.
+  Distinguish this from a missing folder or a file in place of the folder. Test:
+  `failed_transfers_distinguish_locked_missing_and_nonfolder_destinations`.
 - [x] The sidebar Home row accepts drops into the home folder with the same move/copy rule
   and hover tint as a pinned place.
 - [x] The sidebar Trash row accepts internal and external drops and moves the dropped
@@ -55,6 +58,9 @@ Files dropped from other apps always copy. The implementation is in
 - `crates/file-manager-app/src/ui/header.rs` — tabs pass their current folder.
 
 ## Tests asserting this spec
+
+- `crates/file-manager-ops/src/queue/tests.rs` —
+  `failed_transfers_distinguish_locked_missing_and_nonfolder_destinations`.
 
 - `crates/file-manager-app/src/ui/workspace/tests.rs` —
   `ignores_dropping_items_back_into_same_directory_or_self`,
