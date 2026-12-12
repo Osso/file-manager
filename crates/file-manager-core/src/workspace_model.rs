@@ -331,9 +331,11 @@ impl PaneModel {
     }
 
     /// Gives the columns preview a cursor when the listed folder has entries but no selection
-    /// (a new folder, a filter cleared after it matched nothing).
+    /// (a new folder, a filter cleared after it matched nothing). An active quick filter
+    /// only narrows the list: it never auto-selects a match, on a refresh either.
     pub fn select_first_column_entry(&mut self) {
         if self.preselects
+            && self.quick_filter.trim().is_empty()
             && self.view_mode.for_location(&self.location) == ViewMode::Columns
             && !self.loading
             && self.selection.is_empty()

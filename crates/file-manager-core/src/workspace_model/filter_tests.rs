@@ -57,6 +57,34 @@ fn a_selection_the_filter_hides_is_dropped_not_replaced() {
     assert_eq!(names, ["apricot"]);
 }
 
+/// In Columns view a filter that hides the selection must not auto-select a match:
+/// Enter after typing `ap` would otherwise open the first match, not the file picked.
+#[test]
+fn columns_filter_hiding_the_selection_selects_no_match() {
+    let mut pane = pane_listing(&["apple", "apricot", "banana", "cherry"], false);
+    pane.view_mode = ViewMode::Columns;
+    pane.rebuild_filter();
+    assert_eq!(
+        pane.selected_entries().len(),
+        1,
+        "initial Columns selection"
+    );
+    pane.selection.select_only(3); // cherry
+    pane.set_quick_filter("ap".into());
+    assert!(!pane.filtered_indices.is_empty(), "matches remain listed");
+    assert!(
+        pane.selected_entries().is_empty(),
+        "no match is auto-selected"
+    );
+    assert_eq!(pane.selected_bytes, 0);
+    // A refresh while still filtered must not reselect either.
+    pane.set_entries(pane.entries.clone());
+    assert!(
+        pane.selected_entries().is_empty(),
+        "refresh while filtered selects nothing"
+    );
+}
+
 #[test]
 fn the_filter_ignores_case_and_accents() {
     let mut pane = pane_listing(&["Zoo", "Étés", "été"], true);
