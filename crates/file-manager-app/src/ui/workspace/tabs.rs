@@ -33,7 +33,7 @@ impl Workspace {
             address_input,
             filter_input,
             filter_open: false,
-            editing_address: false,
+            initial_address: None,
             address_candidates: Vec::new(),
             address_suggestion: None,
             watcher: None,
@@ -216,7 +216,7 @@ fn subscribe_address_input(
         window,
         move |this, state, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } => {
-                let raw = state.read(cx).value().to_string();
+                let raw = state.read(cx).value();
                 this.commit_address_input(tab_id, &raw, window, cx);
             }
             InputEvent::Blur

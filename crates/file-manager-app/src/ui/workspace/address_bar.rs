@@ -4,8 +4,8 @@ use super::*;
 
 impl PaneUiState {
     /// Starting a fresh edit replaces the text even when the field already has focus.
-    pub(super) fn reset_address_edit(&mut self, editing: bool) {
-        self.editing_address = editing;
+    pub(super) fn reset_address_edit(&mut self, initial: Option<SharedString>) {
+        self.initial_address = initial;
         self.address_candidates.clear();
         self.address_suggestion = None;
     }
@@ -18,13 +18,14 @@ impl Workspace {
         };
         let display = tab.model.pane.location.display_path();
         let ui = &mut tab.ui;
-        ui.reset_address_edit(true);
         let input = ui.address_input.clone();
-        input.update(cx, |s, cx| {
+        let initial = input.update(cx, |s, cx| {
             s.set_value(display, window, cx);
             s.focus(window, cx);
             s.select_all(window, cx);
+            s.value()
         });
+        ui.reset_address_edit(Some(initial));
         scroll_to_path_end(input, window, cx);
         cx.notify();
     }
@@ -39,10 +40,14 @@ impl Workspace {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) else {
             return;
         };
-        tab.ui.reset_address_edit(false);
+        let Some(initial) = &tab.ui.initial_address else {
+            return;
+        };
+        let target = address_target(raw, initial, &tab.model.pane.location);
+        tab.ui.reset_address_edit(None);
         // The field is no longer drawn: keys left on it would reach no workspace binding.
         self.focus_handle.focus(window, cx);
-        match address_target(raw, &tab.model.pane.location) {
+        match target {
             Ok(Some((target, select))) => self.navigate_pane_selecting(target, select, window, cx),
             Ok(None) => cx.notify(),
             Err(message) => {
@@ -61,8 +66,8 @@ impl Workspace {
         if let Some(tab) = self.tabs.iter_mut().find(|t| t.model.id == tab_id) {
             let display = tab.model.pane.location.display_path();
             let ui = &mut tab.ui;
-            if ui.editing_address {
-                ui.reset_address_edit(false);
+            if ui.initial_address.is_some() {
+                ui.reset_address_edit(None);
                 ui.address_input
                     .update(cx, |s, cx| s.set_value(display, window, cx));
                 cx.notify();
@@ -172,10 +177,11 @@ fn scroll_to_path_end(input: Entity<InputState>, window: &mut Window, cx: &mut g
 /// one). Empty or unchanged text just ends the edit.
 pub(super) fn address_target(
     raw: &str,
+    initial: &str,
     shown: &Location,
 ) -> Result<Option<(Location, Option<Location>)>, String> {
-    // Display text can be lossy. Parsing it back can open a different folder.
-    if raw.trim().is_empty() || raw == shown.display_path() {
+    // A single-line field drops line breaks. Re-parsing its initial value can open a sibling.
+    if raw.trim().is_empty() || raw == initial {
         return Ok(None);
     }
     let target = Location::parse_user_input(raw, shown.as_local_path())
@@ -233,7 +239,15 @@ mod tests {
     fn unchanged_display_text_does_not_open_a_lossy_path() {
         let raw = std::ffi::OsStr::from_bytes(b"/tmp/bad\xffdir");
         let shown = Location::local(raw);
-        assert_eq!(address_target("/tmp/bad�dir", &shown), Ok(None));
+        let initial = shown.display_path();
+        assert_eq!(address_target("/tmp/bad�dir", &initial, &shown), Ok(None));
+    }
+
+    #[test]
+    fn unchanged_single_line_address_keeps_the_folder_with_line_breaks() {
+        let shown = Location::local("/data/ne\r\nsted");
+        let initial = "/data/nested";
+        assert_eq!(address_target(initial, initial, &shown), Ok(None));
     }
 
     #[test]
@@ -243,7 +257,8 @@ mod tests {
         let child = dir.join("report.txt");
         std::fs::write(&child, "report").unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o400)).unwrap();
-        let result = address_target("report.txt", &Location::local(&dir));
+        let shown = Location::local(&dir);
+        let result = address_target("report.txt", &shown.display_path(), &shown);
         let metadata = child.metadata();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

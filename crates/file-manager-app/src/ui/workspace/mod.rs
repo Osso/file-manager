@@ -360,7 +360,8 @@ pub struct PaneUiState {
     pub filter_input: Entity<InputState>,
     /// Direct editing by shortcut or click. A non-empty filter also shows without focus.
     pub filter_open: bool,
-    pub editing_address: bool,
+    /// The field's actual starting text while editing. It can differ from the path on disk.
+    pub initial_address: Option<SharedString>,
     /// Directory names offered by the last ambiguous Tab completion in the address bar.
     pub address_candidates: Vec<String>,
     /// Inline suggestion shown after the typed address (accepted with Right or End).

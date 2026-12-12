@@ -401,7 +401,7 @@ fn show_pane_location(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    ui.reset_address_edit(false);
+    ui.reset_address_edit(None);
     ui.address_input
         .update(cx, |s, cx| s.set_value(display, window, cx));
     if new_folder {
