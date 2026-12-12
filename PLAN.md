@@ -279,7 +279,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] A Trash restore that races Empty Trash on the same item can partly restore it
 - [ ] Terminal=true apps always get `<terminal> -e argv...`; terminals that want `--` or one string may fail (open-with hunt #3; inferred)
 - [ ] Open With ignores `TryExec`, localized `Name[xx]`, DBusActivatable-only entries and `applications/` subfolders (open-with hunt #6/#7)
-- [ ] Move to a parent breadcrumb and click before the tooltip appears. Keep the pointer still: the old child path must not appear. Repeat with a middle-click on the first of two tabs and verify fresh paths on re-hover.
+- [x] A quick click on a parent breadcrumb or a middle-click closing the first tab discards the pending path tooltip. With the pointer still, neither old path appeared. Hovering again showed the parent or remaining tab’s path. Two tabs on the same folder stayed independently selectable.
 - [x] Opening, selecting, closing or restoring tabs reveals the active tab with minimal scrolling, including when the window manager assigns a narrower width at startup. Ordinary redraws preserve manual scrolling (tabs hunt #3).
 - [x] With the tab bar hidden, extra tabs still exist and Ctrl+W/Ctrl+Tab act on them (tabs hunt #5): the tab bar can no longer be hidden
 - [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
