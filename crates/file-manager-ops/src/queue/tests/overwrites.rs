@@ -119,6 +119,8 @@ fn an_overwriting_copy_trashes_the_old_file_and_undo_restores_it() {
                 b"old",
                 "old file in the Trash after redo"
             );
+            history.undo().unwrap();
+            assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"old");
             let _ = fs::remove_dir_all(root);
             true
         },
@@ -455,7 +457,7 @@ fn an_overwrite_that_cannot_trash_the_old_file_fails_without_replacing_it() {
     assert!(ok);
 }
 
-/// A completed overwrite for tests that remove its Trash data before undo or redo.
+/// A completed overwrite for tests that make undo or redo fail.
 fn overwrite_for_history(
     root: &Path,
     kind: TransferKind,
@@ -478,6 +480,72 @@ fn overwrite_for_history(
     let mut history = crate::UndoHistory::default();
     history.push(undo.unwrap());
     (source, target, history)
+}
+
+#[test]
+fn denied_move_redo_puts_the_destination_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = trash_scenario_root("move_redo_denied");
+    assert!(run_isolated_trash(
+        "denied_move_redo_puts_the_destination_back",
+        &root,
+        |root| {
+            let (source, target, mut history) = overwrite_for_history(root, TransferKind::Move);
+            history.undo().unwrap();
+            let parent = source.parent().unwrap();
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o500)).unwrap();
+            let result = history.redo();
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).unwrap();
+            let err = result.unwrap_err();
+            assert!(err.contains("Permission denied"), "{err}");
+            assert_eq!(fs::read(source).unwrap(), b"new");
+            assert_eq!(fs::read(&target).unwrap(), b"old");
+            assert!(trash_payload_path(&target).is_none());
+            assert_eq!(history.redo().unwrap_err(), "Nothing to redo.");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
+}
+
+#[test]
+fn denied_copy_redo_puts_back_the_first_destination_when_the_second_is_locked() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = trash_scenario_root("copy_redo_locked");
+    assert!(run_isolated_trash(
+        "denied_copy_redo_puts_back_the_first_destination_when_the_second_is_locked",
+        &root,
+        |root| {
+            let (src, dst) = (root.join("src"), root.join("dst"));
+            for name in ["first", "locked"] {
+                fs::create_dir_all(src.join(name)).unwrap();
+                fs::create_dir_all(dst.join(name)).unwrap();
+                fs::write(src.join(name).join("a"), b"new").unwrap();
+                fs::write(dst.join(name).join("a"), format!("old {name}")).unwrap();
+            }
+            let (status, undo, _) = run_answering(
+                TransferKind::Copy,
+                vec![src.join("first"), src.join("locked")],
+                dst.clone(),
+                ConflictResolution::Overwrite,
+            );
+            assert_eq!(status, TransferStatus::Completed);
+            let mut history = crate::UndoHistory::default();
+            history.push(undo.unwrap());
+            history.undo().unwrap();
+            let locked = dst.join("locked");
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+            let result = history.redo();
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+            let err = result.unwrap_err();
+            assert!(err.contains("locked/a"), "{err}");
+            assert_eq!(fs::read(dst.join("first/a")).unwrap(), b"old first");
+            assert_eq!(fs::read(locked.join("a")).unwrap(), b"old locked");
+            assert_eq!(trashed_content(&dst.join("first/a")).unwrap(), b"new");
+            fs::remove_dir_all(root).unwrap();
+            true
+        },
+    ));
 }
 
 #[test]

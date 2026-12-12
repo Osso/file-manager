@@ -281,7 +281,8 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Unmount/Eject are offered for network and FUSE mounts, which unmount_volume rejects as "not a mounted drive" (unmount hunt #8). Done 2026-12-11 (Supervisor decision: hide them; another unmount backend is new scope)
 - [x] A failed redo of an overwriting Move or Copy has already trashed the replaced files it restored on undo; the entry is dropped (ctxmenu hunt #2). Done 2026-12-11: redo checks first; it also refreshes the replaced files' Trash ids
 - [x] Check for missing Trash records and data before undoing an overwrite or redoing a copy (ctxmenu hunt #6). See [overwrite behavior](README.md).
-- [ ] Failures after undo/redo starts moving files (including multi-item Trash restore) can leave part of the action applied (ctxmenu hunt #6; the drop-on-failure rule is approved)
+- [x] Restore destinations moved to the Trash by a failed overwrite redo, including when a later destination cannot be trashed (ctxmenu hunt #6).
+- [ ] A multi-item restore can still fail after some items are back in place, and an undo can fail after moving some copies to the Trash (ctxmenu hunt #6; the drop-on-failure rule is approved)
 - [x] Pin to Sidebar on a pinned folder does nothing, with no message (ctxmenu hunt #4). Done 2026-12-11: info toast
 - [ ] `in:` / `path:` match the whole path, the item's own name too, as the README says: `!in:dat` drops `x.dat` in the searched folder (palette hunt #5); the parse error calls it a folder name
 

@@ -64,7 +64,7 @@ pub(super) fn trash_ids_recorded(
 }
 
 /// Trashes a replaced file undo restored, recording its new Trash entry.
-fn trash_for_redo(path: &Path) -> Result<ReplacedItem, String> {
+fn trash_for_redo(path: &Path, exclude: &[OsString]) -> Result<ReplacedItem, String> {
     let since_secs = now_secs();
     let (_, result) = move_to_trash_recorded(&[path.to_path_buf()]);
     if let Err(err) = result {
@@ -79,7 +79,7 @@ fn trash_for_redo(path: &Path) -> Result<ReplacedItem, String> {
             path.display()
         ));
     }
-    let trash_id = newest_trash_id(path, since_secs).map_err(|err| {
+    let trash_id = newest_trash_id_excluding(path, since_secs, exclude).map_err(|err| {
         format!(
             "Cannot redo: \"{}\" could not be found in the Trash: {err}",
             path.display()
@@ -207,8 +207,11 @@ pub(super) fn redo_overwritten_copy(
         ));
     }
     check_redo_destinations(destinations.into_iter(), replaced)?;
-    let replaced = trash_restored(replaced)?;
-    restore_trash_items(created_trash_ids).map_err(|err| restore_failed(created, &err))?;
+    let replaced = redo_with_replacements(replaced, created_trash_ids, || {
+        restore_trash_items(created_trash_ids)
+            .map(|_| ())
+            .map_err(|err| restore_failed(created, &err))
+    })?;
     Ok(UndoAction::Copy {
         created: created.to_vec(),
         replaced,
@@ -243,14 +246,28 @@ pub(super) fn check_redo_destinations<'a>(
     Ok(())
 }
 
-/// Trashes the files undo restored for `replaced`, so redo puts them back in the Trash
-/// where undo found them, and returns them with their new Trash ids for the next undo.
-/// Each is named in the error when the Trash refuses it.
-pub(super) fn trash_restored(replaced: &[ReplacedItem]) -> Result<Vec<ReplacedItem>, String> {
-    replaced
-        .iter()
-        .map(|item| trash_for_redo(&item.path))
-        .collect()
+/// Put back the destinations if moving them aside or applying the redo fails.
+/// A copy and its original can share both path and deletion time, so the copy's
+/// Trash id must never be used to recover the original.
+pub(super) fn redo_with_replacements(
+    replaced: &[ReplacedItem],
+    copy_ids: &[OsString],
+    redo: impl FnOnce() -> Result<(), String>,
+) -> Result<Vec<ReplacedItem>, String> {
+    let mut trashed = Vec::with_capacity(replaced.len());
+    let prepare = replaced.iter().try_for_each(|item| {
+        trashed.push(trash_for_redo(&item.path, copy_ids)?);
+        Ok(())
+    });
+    if let Err(err) = prepare.and_then(|()| redo()) {
+        return match restore_replaced(&trashed) {
+            Ok(()) => Err(err),
+            Err(restore) => Err(format!(
+                "{err}\nCould not restore all destinations: {restore}"
+            )),
+        };
+    }
+    Ok(trashed)
 }
 
 /// Restores every replaced file by its recorded id (same-second entries for one path
