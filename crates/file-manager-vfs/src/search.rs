@@ -220,8 +220,15 @@ impl<'a> Walker<'a> {
         item: std::io::Result<std::fs::DirEntry>,
         unreadable_item: &mut bool,
     ) -> Option<PathBuf> {
-        let path = readable_item_path(item, unreadable_item)?;
-        let meta = item_metadata(&path, unreadable_item)?;
+        let Ok(item) = item else {
+            *unreadable_item = true;
+            return None;
+        };
+        let path = item.path();
+        if is_linux_virtual_pseudo_dir(&path) {
+            return None;
+        }
+        let meta = item_metadata(&item, unreadable_item)?;
         self.record(&path, &meta);
         (meta.is_dir() && !meta.file_type().is_symlink() && self.first_visit(&meta)).then_some(path)
     }
@@ -301,24 +308,12 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// The path of a listed item, or `None` for a pseudo folder (`/proc`…) or an item that could
-/// not be read (sets `unreadable_item`).
-fn readable_item_path(
-    item: std::io::Result<std::fs::DirEntry>,
+/// Read relative to the open directory without following links. A vanished item is not an error.
+fn item_metadata(
+    item: &std::fs::DirEntry,
     unreadable_item: &mut bool,
-) -> Option<PathBuf> {
-    let Ok(item) = item else {
-        *unreadable_item = true;
-        return None;
-    };
-    let path = item.path();
-    (!is_linux_virtual_pseudo_dir(&path)).then_some(path)
-}
-
-/// Metadata of `path` (not following links); `None` when it is gone, or when it cannot be
-/// read (sets `unreadable_item`).
-fn item_metadata(path: &Path, unreadable_item: &mut bool) -> Option<std::fs::Metadata> {
-    match std::fs::symlink_metadata(path) {
+) -> Option<std::fs::Metadata> {
+    match item.metadata() {
         Ok(meta) => Some(meta),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => {

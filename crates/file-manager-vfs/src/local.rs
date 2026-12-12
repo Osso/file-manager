@@ -18,7 +18,7 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
         let Ok(item) = item else { continue };
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
-        match std::fs::symlink_metadata(&path) {
+        match item.metadata() {
             Ok(meta) => {
                 let content = preview_metadata(&path, &meta);
                 entries.push(entry_from_metadata(&path, name, &meta, content));
