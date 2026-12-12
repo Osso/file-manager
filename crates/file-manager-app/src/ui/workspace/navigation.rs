@@ -277,7 +277,10 @@ impl Workspace {
             return false;
         };
         if !picker.options.directory && !picker.options.save {
-            if self.selected_local_paths().iter().any(|p| p == path) {
+            if self
+                .iter_selected_entries()
+                .any(|entry| entry.location.as_local_path() == Some(path))
+            {
                 // Confirms the whole selection, so multi-select pickers return every file.
                 self.confirm_file_picker(cx);
             } else if let Some(refusal) = self.picker_filter_refusal(path) {

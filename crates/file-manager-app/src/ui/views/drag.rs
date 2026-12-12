@@ -257,11 +257,7 @@ pub(super) struct DragSelection {
 
 impl DragSelection {
     pub(super) fn new(pane: &file_manager_core::PaneModel) -> Self {
-        Self::from_locations(
-            pane.selected_entries()
-                .into_iter()
-                .map(|entry| &entry.location),
-        )
+        Self::from_locations(pane.iter_selected_entries().map(|entry| &entry.location))
     }
 
     fn from_locations<'a>(locations: impl Iterator<Item = &'a Location>) -> Self {

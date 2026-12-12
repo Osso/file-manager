@@ -149,6 +149,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Extraction: a Cancel in its progress row stops mid-file and removes the partial file (user-approved 2026-12-11)
 - [x] Sidebar places (pinned, Quick Access, drives) and tabs are drop targets (user-approved 2026-12-11, branch drag-move-copy)
 - [x] Share the [drag selection](docs/specs/drag-drop.md) across visible rows and tiles instead of copying it for each item.
+- [x] Iterate selected entries in visible order without an intermediate list. Check whether an opened file belongs to the picker selection without copying every selected path.
 - [x] Copy with Overwrite trashes the old file first; Ctrl+Z restores it (user-approved 2026-12-11, paste hunt #1)
 - [x] Keep a matching icon in the active theme even when a parent has an exact size. This follows [Icon Theme Specification §5](https://specifications.freedesktop.org/icon-theme/latest/#icon_lookup), not a defect (verifier batch 84).
 - [x] Folder sizes exclude nested mounts even through a symlinked ancestor. Sizing a mount itself still counts its contents (verifier batch 84).

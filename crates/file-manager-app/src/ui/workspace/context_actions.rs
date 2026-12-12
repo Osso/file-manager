@@ -66,10 +66,7 @@ impl Workspace {
     /// Copies the selected items' paths, one per line (palette "Copy Path of Selection").
     pub fn copy_selected_paths(&mut self, cx: &mut Context<Self>) {
         let paths: Vec<PathBuf> = self
-            .active_tab()
-            .map(|t| t.model.pane.selected_entries())
-            .unwrap_or_default()
-            .into_iter()
+            .iter_selected_entries()
             .filter_map(|e| copied_path(&e.location))
             .collect();
         if paths.is_empty() {

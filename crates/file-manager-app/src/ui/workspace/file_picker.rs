@@ -194,7 +194,7 @@ fn picker_choice(
     let primary = pane
         .filter(|_| !multiple)
         .and_then(PaneModel::primary_selected_entry);
-    let selected = pane.into_iter().flat_map(PaneModel::selected_entries);
+    let selected = pane.into_iter().flat_map(PaneModel::iter_selected_entries);
     let candidates = primary.into_iter().chain(selected);
     let eligible = candidates
         .filter(|entry| entry.is_dir() == directory)

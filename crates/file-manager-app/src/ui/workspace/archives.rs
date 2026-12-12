@@ -31,13 +31,7 @@ impl ZipNames {
 
 impl Workspace {
     pub fn selected_archive_inner_paths(&self, archive_path: &Path) -> Vec<ArchivePath> {
-        let Some(tab) = self.active_tab() else {
-            return Vec::new();
-        };
-        tab.model
-            .pane
-            .selected_entries()
-            .into_iter()
+        self.iter_selected_entries()
             .filter_map(|e| match &e.location {
                 Location::Archive {
                     archive_path: ap,

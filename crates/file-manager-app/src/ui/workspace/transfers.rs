@@ -469,8 +469,7 @@ pub fn is_valid_trash_drop_target(sources: &[PathBuf]) -> bool {
 /// The names selected in `pane`. A transfer only applies to the same local folder, so
 /// file names are an exact before-snapshot there (selection itself is by `Location`).
 fn selected_names(pane: &PaneModel) -> BTreeSet<OsString> {
-    pane.selected_entries()
-        .into_iter()
+    pane.iter_selected_entries()
         .filter_map(|entry| entry.location.as_local_path()?.file_name())
         .map(ToOwned::to_owned)
         .collect()

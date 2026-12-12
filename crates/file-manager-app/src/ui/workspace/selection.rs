@@ -271,15 +271,16 @@ impl Workspace {
         }
     }
 
-    pub fn selected_local_paths(&self) -> Vec<PathBuf> {
-        let Some(tab) = self.active_tab() else {
-            return Vec::new();
-        };
-        tab.model
-            .pane
-            .selected_entries()
+    pub(super) fn iter_selected_entries(&self) -> impl Iterator<Item = &FileEntry> {
+        self.active_tab()
             .into_iter()
-            .filter_map(|e| e.location.as_local_path().map(|p| p.to_path_buf()))
+            .flat_map(|tab| tab.model.pane.iter_selected_entries())
+    }
+
+    pub fn selected_local_paths(&self) -> Vec<PathBuf> {
+        self.iter_selected_entries()
+            .filter_map(|entry| entry.location.as_local_path())
+            .map(Path::to_owned)
             .collect()
     }
 
