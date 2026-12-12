@@ -132,7 +132,7 @@ fn render_tab(
         .as_local_path()
         .map(|p| p.to_path_buf());
     let accent = ws.palette().accent_primary;
-    let el = tab_shell(ws, idx, is_active)
+    let el = tab_shell(ws, idx, is_active, tab_full_path.clone())
         .tooltip(move |window, cx| path_tooltip(tab_full_path.clone(), window, cx));
     let el = match dest {
         Some(dest) if dest.is_dir() => {
@@ -158,11 +158,11 @@ fn render_tab(
 }
 
 /// The rounded box of a tab, highlighted when active or hovered.
-fn tab_shell(ws: &Workspace, idx: usize, is_active: bool) -> Stateful<Div> {
+fn tab_shell(ws: &Workspace, idx: usize, is_active: bool, path: SharedString) -> Stateful<Div> {
     let p = ws.palette();
     let (bg, border, _, _) = tab_colors(is_active, p);
     h_flex()
-        .id(("tab-item", idx))
+        .id((path, idx))
         .h(ws.ui_px(30.))
         .max_w(ws.ui_px(210.))
         .min_w(ws.ui_px(104.))
