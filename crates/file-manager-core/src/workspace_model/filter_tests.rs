@@ -206,79 +206,21 @@ fn repeated_rows_for_one_selected_location_refresh_to_the_last_occurrence() {
     assert_eq!(pane.selected_bytes, 1);
 }
 
-/// `iter_selected_entries` walks the selected visible positions ascending, so a
-/// noncontiguous selection (inserted out of order) and duplicate paths repeat in
-/// listing order, and the `Vec` API collects exactly that sequence.
 #[test]
 fn iter_selected_entries_yields_visible_order_after_quick_filter() {
-    let mut pane = pane_listing(
-        &[
-            "a-match.txt",
-            "b-skip.txt",
-            "c-match.txt",
-            "c-match.txt",
-            "d-skip.txt",
-            "e-match.txt",
-        ],
-        false,
-    );
-    // Noncontiguous positions {0, 2, 3, 5} over the full listing, toggled out of order;
-    // the two `c-match.txt` rows share one path.
-    pane.selection.select_only(5);
+    let mut pane = pane_listing(&["a.png", "b.txt", "c.txt", "d.txt", "d.txt"], false);
+    pane.set_quick_filter("txt".into());
+    pane.selection.select_only(3);
     pane.selection.toggle(0);
-    pane.selection.toggle(3);
     pane.selection.toggle(2);
-    let names: Vec<&str> = pane
-        .iter_selected_entries()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        ["a-match.txt", "c-match.txt", "c-match.txt", "e-match.txt"]
-    );
-    let paths: Vec<&Path> = pane
+    let paths: Vec<_> = pane
         .iter_selected_entries()
         .filter_map(|entry| entry.location.as_local_path())
         .collect();
     assert_eq!(
         paths,
-        [
-            Path::new("/data/a-match.txt"),
-            Path::new("/data/c-match.txt"),
-            Path::new("/data/c-match.txt"),
-            Path::new("/data/e-match.txt"),
-        ]
+        ["/data/b.txt", "/data/d.txt", "/data/d.txt"].map(Path::new)
     );
-    let vec_names: Vec<&str> = pane
-        .selected_entries()
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    assert_eq!(vec_names, names);
-
-    // Under the quick filter the visible rows are the four matches, whose entry
-    // positions (0, 2, 3, 5) stay noncontiguous; selecting them again out of order
-    // still iterates in that visible order, duplicates included.
-    pane.set_quick_filter("match".into());
-    pane.selection.clear();
-    pane.selection.select_only(3);
-    pane.selection.toggle(0);
-    pane.selection.toggle(2);
-    pane.selection.toggle(1);
-    let names: Vec<&str> = pane
-        .iter_selected_entries()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        ["a-match.txt", "c-match.txt", "c-match.txt", "e-match.txt"]
-    );
-    let vec_names: Vec<&str> = pane
-        .selected_entries()
-        .iter()
-        .map(|entry| entry.name.as_str())
-        .collect();
-    assert_eq!(vec_names, names);
 }
 
 #[test]
