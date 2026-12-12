@@ -266,7 +266,7 @@ fn redo_move_with_replaced(
         ));
     }
     replaced::check_redo_destinations(pairs.iter().map(|(_, to)| to.as_path()), replaced)?;
-    let replaced = replaced::redo_with_replacements(replaced, &[], || {
+    let replaced = replaced::redo_with_replacements(replaced, || {
         relocate_all(
             pairs.iter().map(|(o, d)| (o.as_path(), d.as_path())),
             "redo move",
