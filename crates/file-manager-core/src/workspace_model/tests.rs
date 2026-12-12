@@ -480,10 +480,8 @@ fn up_and_back_select_only_the_folder_left_when_labels_are_identical() {
     use std::os::unix::ffi::OsStrExt;
     let parent = Location::local("/data");
     let mut entries = folders(&parent, &["dir-�", "dir-�"]);
-    for (entry, raw) in entries
-        .iter_mut()
-        .zip([b"/data/dir-\x80", b"/data/dir-\x81"])
-    {
+    let raw_paths = [b"/data/dir-\x80", b"/data/dir-\x81"];
+    for (entry, raw) in entries.iter_mut().zip(raw_paths) {
         entry.location = Location::local(std::ffi::OsStr::from_bytes(raw));
     }
     let child = entries[1].location.clone();
