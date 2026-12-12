@@ -241,7 +241,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Revert preference edits when saving fails. Keep completed file operations and report the error (user decision 2026-12-12, config hunt #2).
 - [ ] Two windows saving settings at nearly the same time: the later save writes its own copy and can drop the other's change (config hunt #7; inferred)
 - [ ] config.toml saves keep comments but normalize some forms: CRLF line ends, inline tables; `~` in `pinned_folders` is not expanded (the palette `theme_file` path is) (config hunt #8; low value)
-- [ ] Verify the Properties type for pins linking to a file, a missing target and a folder.
+- [x] Properties distinguished file, broken and folder links in three sidebar pins. Previously all three showed `Folder (symbolic link)`.
 - [x] Properties showed `Permission denied (os error 13)` below a mode `000` parent and `Folder` after access returned. A missing pin still showed `Does not exist`. The path displayed CR/LF as `␍␊`.
 - [x] Open With and Delete Permanently show `one␍␊two.txt` without a forced break. Escape preserved both files and the copied URI kept `%0D%0A`. The SaveFile portal replacement prompt showed the same markers in the parent path.
 - [x] A CR/LF pin stayed on one line in the sidebar, Favorites and Settings. Ctrl+F then `m` opened the original folder, confirmed by `%0D%0A` in the copied file URI. The ordinary Favorites capture matched.
