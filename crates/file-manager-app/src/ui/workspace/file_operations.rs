@@ -379,9 +379,17 @@ impl Workspace {
         }
     }
 
+    /// After a failure the old rows only serve to restore selection by ID on
+    /// recovery. Do not expose them to the view or keyboard during a retry.
+    pub(crate) fn listed_trash_items(&self) -> &[TrashEntry] {
+        if self.trash_error.is_some() {
+            return &[];
+        }
+        &self.trash_items
+    }
+
     pub fn refresh_trash_items(&mut self, cx: &mut Context<Self>) {
         self.trash_loading = true;
-        self.trash_error = None;
         self.trash_generation = self.trash_generation.wrapping_add(1);
         let generation = self.trash_generation;
         let tx = self.bg_tx.clone();
@@ -457,10 +465,11 @@ impl Workspace {
 
     /// The selected Trash items (id, name), in list order.
     pub(super) fn selected_trash_entries(&self) -> Vec<(OsString, String)> {
+        let listed = self.listed_trash_items();
         self.trash_selection
             .selected
             .iter()
-            .filter_map(|&row| self.trash_items.get(row))
+            .filter_map(|&row| listed.get(row))
             .map(|item| (item.id.clone(), item.name.clone()))
             .collect()
     }

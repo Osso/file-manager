@@ -495,7 +495,7 @@ pub struct Workspace {
     pub file_picker: Option<FilePickerState>,
     pub known_folders: Vec<KnownFolder>,
     pub gtk_bookmarks: Vec<(String, PathBuf)>,
-    pub trash_items: Vec<TrashEntry>,
+    trash_items: Vec<TrashEntry>,
     pub trash_loading: bool,
     /// Bumped by each Trash listing; an older listing that arrives late is dropped.
     trash_generation: u64,

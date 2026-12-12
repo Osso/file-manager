@@ -15,6 +15,27 @@ fn trash_item(trash: &Path, stored_as: &str, original: &Path, deleted: &str, tex
     .unwrap();
 }
 
+/// The Trash library skips an unreadable info directory. The application must
+/// distinguish that from a successful listing, even with read but no search access.
+fn check_listing_permissions(trash: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let info = trash.join("info");
+    for mode in [0o000, 0o400] {
+        std::fs::set_permissions(&info, std::fs::Permissions::from_mode(mode)).unwrap();
+        let denied = std::fs::read_dir(&info).is_err()
+            || info.join("notes.txt.trashinfo").metadata().is_err();
+        let result = file_manager_platform::list_trash_items();
+        std::fs::set_permissions(&info, std::fs::Permissions::from_mode(0o700)).unwrap();
+        if denied {
+            let err = result.unwrap_err();
+            assert!(err.contains(&info.display().to_string()), "{err}");
+            assert!(err.contains("Permission denied"), "{err}");
+        } else {
+            result.unwrap();
+        }
+    }
+}
+
 #[test]
 fn restoring_twins_brings_back_the_newest_and_the_others_and_names_what_stayed() {
     let root = std::env::temp_dir().join(format!("fm-trash-restore-{}", std::process::id()));
@@ -46,6 +67,7 @@ fn restoring_twins_brings_back_the_newest_and_the_others_and_names_what_stayed()
         "2026-01-15T10:00:00",
         "o",
     );
+    check_listing_permissions(&trash);
     let ids: Vec<std::ffi::OsString> = file_manager_platform::list_trash_items()
         .unwrap()
         .into_iter()

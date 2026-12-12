@@ -92,8 +92,27 @@ impl DeletedItem {
     }
 }
 
-/// Lists all items currently in the Trash, newest first.
+/// Fails naming the home Trash `info/` folder when it cannot be listed or searched, so an
+/// unreadable folder is never reported as an empty Trash. A missing folder (no home Trash)
+/// is fine. Opening `info/.` needs read and search permission on the folder, not write.
+fn check_home_trash_info_readable() -> Result<(), String> {
+    let Some(info) = home_trash_info_dir() else {
+        return Ok(());
+    };
+    match std::fs::read_dir(info.join(".")) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!(
+            "Cannot list or search Trash folder {}: {e}",
+            info.display()
+        )),
+    }
+}
+
+/// Lists all items currently in the Trash, newest first. An unreadable home Trash `info/`
+/// folder is an error naming that folder, never an empty list.
 pub fn list_trash_items() -> Result<Vec<TrashEntry>, String> {
+    check_home_trash_info_readable()?;
     let items =
         trash::os_limited::list().map_err(|e| format!("Failed listing Trash items: {e}"))?;
     let mut out: Vec<TrashEntry> = items
@@ -297,8 +316,10 @@ pub fn restore_deleted_items_reported(
     })
 }
 
-/// Restores all items currently in the Trash.
+/// Restores all items currently in the Trash. An unreadable home Trash `info/` folder is
+/// an error naming that folder; nothing is restored on that path.
 pub fn restore_all_trash_items() -> Result<usize, String> {
+    check_home_trash_info_readable()?;
     restore_each(
         trash::os_limited::list().map_err(|e| format!("Failed reading Trash for restore: {e}"))?,
     )

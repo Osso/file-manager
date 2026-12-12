@@ -227,7 +227,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [ ] `show_hidden_files` edited in config.toml applies to new tabs only; the reload toast does not say so (settings hunt)
 - [ ] The `FilesSystem` theme reads the OS light/dark mode only on load and save, not live (settings hunt)
 - [ ] Trashing to a per-mount Trash writes an absolute `Path=` (the spec wants it relative to the top dir), so a drive mounted elsewhere restores to the old path (trash hunt #4); written by the `trash` crate
-- [ ] After a Trash refresh fails, the stale list is hidden but Restore All / Empty Trash stay (trash hunt #8)
+- [x] A failed Trash refresh hides stale counts and bulk buttons, prevents actions on hidden rows and keeps Refresh available. An inaccessible home Trash `info` folder is a read error, not an empty Trash (trash hunt #8).
 - [ ] A Trash reload keeps the cursor row number, not the item, and resets the Shift anchor (trash hunt #5; the row rule is documented)
 - [ ] A Trash restore that races Empty Trash on the same item can partly restore it
 - [ ] Terminal=true apps always get `<terminal> -e argv...`; terminals that want `--` or one string may fail (open-with hunt #3; inferred)

@@ -89,7 +89,10 @@ impl Workspace {
         if key == "enter" && !mods.modified() {
             return self.restore_selected_trash_items();
         }
-        let total = self.trash_items.len();
+        let total = self.listed_trash_items().len();
+        if total == 0 {
+            return;
+        }
         let moved = move_trash_selection(
             &mut self.trash_selection,
             key,

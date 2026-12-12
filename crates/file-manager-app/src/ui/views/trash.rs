@@ -25,7 +25,7 @@ fn render_trash_header(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let count = ws.trash_items.len();
+    let count = ws.listed_trash_items().len();
     h_flex()
         .w_full()
         .px_4()
@@ -37,7 +37,7 @@ fn render_trash_header(
         .border_b_1()
         .border_color(p.border_cut())
         .child(render_trash_title(
-            trash_summary(ws.trash_loading, count),
+            trash_summary(ws.trash_loading, ws.trash_error.is_some(), count),
             p,
         ))
         .child(if let Some(progress) = ws.trash_emptying {
@@ -47,10 +47,13 @@ fn render_trash_header(
         })
 }
 
-/// The line under the title: loading, empty, or the item count.
-fn trash_summary(loading: bool, count: usize) -> SharedString {
+/// The line under the title: loading, failed, empty, or the item count. Loading wins
+/// over `failed`, so a retry after a failure reports loading, not the error again.
+fn trash_summary(loading: bool, failed: bool, count: usize) -> SharedString {
     if loading {
         "Loading trashed items...".into()
+    } else if failed {
+        "Could not load Trash".into()
     } else if count == 0 {
         "Trash is empty".into()
     } else {
@@ -86,9 +89,11 @@ fn render_trash_title(summary: SharedString, p: Palette) -> impl IntoElement {
         )
 }
 
-/// The error, loading or empty state, or the list of trashed items.
+/// The error, loading or empty state, or the list of trashed items. Only the listed
+/// items render: `listed_trash_items` is empty while a load has failed, so a retry
+/// after an error never shows the previous listing either.
 fn render_trash_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> AnyElement {
-    let count = ws.trash_items.len();
+    let count = ws.listed_trash_items().len();
     if let Some(err) = ws.trash_error.clone() {
         render_empty_state(false, Some(err), false, p).into_any_element()
     } else if ws.trash_loading && count == 0 {
@@ -138,7 +143,7 @@ fn render_trash_list(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) ->
             .p_2()
             .gap_1()
             .children(
-                ws.trash_items
+                ws.listed_trash_items()
                     .iter()
                     .enumerate()
                     .map(|(i, item)| render_trash_row(i, item, &ws.trash_selection, p, cx)),
@@ -150,7 +155,8 @@ fn render_trash_list(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) ->
     .w_full()
 }
 
-/// Refresh, plus Restore All / Empty Trash when the Trash has items.
+/// Refresh, plus Restore All / Empty Trash when the Trash has items. A failed load
+/// offers only Refresh: there is no current listing to restore or empty.
 fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoElement {
     h_flex()
         .items_center()
@@ -332,4 +338,23 @@ fn render_empty_progress(progress: EmptyTrashProgress, p: Palette) -> impl IntoE
                 .text_color(solid(p.text_secondary))
                 .child(label),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_reports_load_failure_instead_of_empty_trash() {
+        assert_eq!(
+            trash_summary(false, true, 0).as_str(),
+            "Could not load Trash"
+        );
+        assert_eq!(
+            trash_summary(true, true, 0).as_str(),
+            "Loading trashed items..."
+        );
+        assert_eq!(trash_summary(false, false, 0).as_str(), "Trash is empty");
+        assert_eq!(trash_summary(false, false, 3).as_str(), "3 items in Trash");
+    }
 }

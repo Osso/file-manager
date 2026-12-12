@@ -391,8 +391,11 @@ impl Workspace {
     /// Ctrl+A: selects every listed item.
     fn select_all_listed(&mut self, cx: &mut Context<Self>) {
         if self.is_trash_active() {
-            self.trash_selection.select_all(self.trash_items.len());
-            cx.notify();
+            let count = self.listed_trash_items().len();
+            if count > 0 {
+                self.trash_selection.select_all(count);
+                cx.notify();
+            }
         } else if let Some(tab) = self.active_tab_mut() {
             let pane = &mut tab.model.pane;
             let total = pane.filtered_indices.len();
