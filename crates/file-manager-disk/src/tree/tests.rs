@@ -177,7 +177,7 @@ fn the_name_filter_matches_accented_letters_in_either_case() {
 #[test]
 fn the_name_filter_is_plain_unicode_substring_matching() {
     let mut tree = DiskTree::new_root("/", PathBuf::from("/"), false);
-    let sigma_final = tree.add_node(tree.root, "ΟΣ.txt", 400, 4_096, 0, NodeFlags::empty());
+    let sigma_final = tree.add_node(tree.root, "ΟΣ", 400, 4_096, 0, NodeFlags::empty());
     let sigma_medial = tree.add_node(tree.root, "ΟΣΑ.txt", 300, 4_096, 0, NodeFlags::empty());
     let dotted_i = tree.add_node(tree.root, "İ.txt", 200, 4_096, 0, NodeFlags::empty());
     let accented = tree.add_node(tree.root, "Été.txt", 100, 4_096, 0, NodeFlags::empty());
