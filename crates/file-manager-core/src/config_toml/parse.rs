@@ -362,6 +362,7 @@ quicklook_video_volume = 200
         let raw = r##"
 show_tabs = false
 [layout]
+show_tabs = false
 show_sidbar = false
 [colors]
 acent = "#ffffff"
@@ -369,13 +370,18 @@ acent = "#ffffff"
 terminal_comand = "kitty"
 "##;
         let err = parse_config_toml(raw).unwrap_err();
+        let unknown = err.strip_prefix("unknown keys: ").unwrap();
         for key in [
             "show_tabs",
+            "layout.show_tabs",
             "layout.show_sidbar",
             "colors.acent",
             "tools.terminal_comand",
         ] {
-            assert!(err.contains(key), "{key} missing from {err}");
+            assert!(
+                unknown.split(", ").any(|name| name == key),
+                "{key} missing from {err}"
+            );
         }
     }
 
