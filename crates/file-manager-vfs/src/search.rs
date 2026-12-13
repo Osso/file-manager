@@ -20,8 +20,7 @@ pub struct SearchOutcome {
     pub total_matches: usize,
     pub elapsed_ms: u64,
     pub truncated: bool,
-    /// The walk stopped at twice the limit (speed): there may be more matches than counted, and
-    /// the ranked results are the best of those found.
+    /// Cancellation or the collection cap stopped the walk. The count is a lower bound.
     pub stopped_early: bool,
     /// Folders not fully searched because of a read error or the depth limit.
     pub unreadable_dirs: usize,
@@ -180,20 +179,20 @@ impl<'a> Walker<'a> {
     /// The best `limit` matches found, with the counts, for a search begun at `started`.
     fn into_outcome(self, limit: usize, started: Instant) -> SearchOutcome {
         let total_matches = self.total_found.load(Ordering::Relaxed);
-        let hit_cap_reached = self.hit_cap_reached.load(Ordering::Relaxed);
+        let stopped_early = self.should_stop();
         // A poisoned lock only means a walker thread panicked; the matches it holds are whole.
         let matches = self
             .matches
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let entries = rank_matches(matches, limit);
-        let truncated = total_matches > entries.len() || hit_cap_reached;
+        let truncated = total_matches > entries.len() || stopped_early;
         SearchOutcome {
             entries,
             total_matches,
             elapsed_ms: started.elapsed().as_millis() as u64,
             truncated,
-            stopped_early: hit_cap_reached,
+            stopped_early,
             unreadable_dirs: self.unreadable_dirs.load(Ordering::Relaxed),
         }
     }
@@ -215,7 +214,7 @@ impl<'a> Walker<'a> {
             let mut unreadable_item = false;
             for item in items {
                 if self.should_stop() {
-                    return;
+                    break;
                 }
                 if let Some(folder) = self.visit(item, &mut unreadable_item) {
                     stack.push((folder, depth + 1));
@@ -435,6 +434,14 @@ mod tests {
         );
         assert_eq!(found.total_matches, 8);
         assert!(found.truncated);
+    }
+
+    #[test]
+    fn a_cancelled_walk_does_not_claim_an_exact_total() {
+        let scope = SearchScope::Folder(std::env::temp_dir());
+        let outcome = execute_search("hit", &scope, 10, &AtomicBool::new(true)).unwrap();
+        assert!(outcome.stopped_early && outcome.truncated);
+        assert_eq!(outcome.total_text(), "0+");
     }
 
     /// Hits with the same name in many folders come in path order, whichever walker thread
