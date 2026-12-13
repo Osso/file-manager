@@ -347,7 +347,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Toasts stack: errors stay listed until clicked or Escape (newest first), at most 5; a toast that times out shows above them and replaces the previous one (quicklook hunt #2; user decision 2026-12-11)
 - [x] Ctrl+A moves the cursor: the preview and Quick Look follow it (quicklook hunt #1)
 - [x] Quick Look: a held K or M acts once (quicklook hunt #5)
-- [ ] Verify dotted folders keep their full names in Create Symlink Here and long symlink and hardlink names fit in 255 bytes.
+- [x] Create Symlink Here produced `release.1.2 - symlink`. For a 254-byte UTF-8 file, the 254-byte symlink and 255-byte hardlink kept `.txt` and resolved to the original file.
 - [x] Create Link keeps a non-UTF-8 target name (quicklook hunt #6)
 - [ ] Quick Look video: the two ffprobe runs of a start cannot be stopped (a stopped start now skips the poster decode); on a hung mount they stay (quicklook hunt #3)
 - [x] The sound ffmpeg of a playing video outlives a crash or SIGKILL of the app (quicklook hunt #4; fixed with PR_SET_PDEATHSIG)
