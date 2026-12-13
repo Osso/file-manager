@@ -55,24 +55,15 @@ pub fn mount_points_in(mounts: &[u8]) -> HashSet<PathBuf> {
 /// The mount IDs by mount point in mountinfo bytes. For stacked mounts on the
 /// same point, the last mount wins.
 pub fn mount_ids_in(mountinfo: &[u8]) -> HashMap<PathBuf, u64> {
-    let mut ids = HashMap::new();
-    for line in mountinfo.split(|&b| b == b'\n') {
-        let mut fields = mount_fields(line);
-        let Some(id_field) = fields.next() else {
-            continue;
-        };
-        let Some(path_field) = fields.nth(3) else {
-            continue;
-        };
-        let Ok(id_text) = std::str::from_utf8(id_field) else {
-            continue;
-        };
-        let Ok(id) = id_text.parse::<u64>() else {
-            continue;
-        };
-        ids.insert(PathBuf::from(unescape_proc_mount_field(path_field)), id);
-    }
-    ids
+    mountinfo
+        .split(|&b| b == b'\n')
+        .filter_map(|line| {
+            let mut fields = mount_fields(line);
+            let id = std::str::from_utf8(fields.next()?).ok()?.parse().ok()?;
+            let path = unescape_proc_mount_field(fields.nth(3)?);
+            Some((PathBuf::from(path), id))
+        })
+        .collect()
 }
 
 #[cfg(test)]
