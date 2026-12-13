@@ -334,7 +334,10 @@ fn serialize_location<S: serde::Serializer>(
         Location::Search {
             scope: SearchScope::Folder(path),
             ..
-        } if path.to_str().is_none() => Location::home(),
+        } if path.to_str().is_none() => {
+            // A search restores to Home. Home itself may also need a UTF-8 ancestor.
+            return serialize_location(&Location::home(), serializer);
+        }
         _ => return loc.serialize(serializer),
     };
     replacement.serialize(serializer)
@@ -439,8 +442,32 @@ mod tests {
                 Location::archive(archive_file, ""),
                 Location::archive(archive_file, "docs/img"),
                 Location::local("/tmp/ok"),
-                Location::home(),
+                if std::env::var_os("FM_SESSION_TEST_RAW_HOME").is_some() {
+                    Location::local("/tmp/saved")
+                } else {
+                    Location::home()
+                },
             ]
+        );
+    }
+
+    #[test]
+    fn a_non_utf8_home_does_not_block_saving_other_tabs() {
+        use std::os::unix::ffi::OsStrExt;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "session::tests::a_tab_in_a_non_utf8_folder_is_saved_at_its_utf8_ancestor",
+            ])
+            .env("HOME", std::ffi::OsStr::from_bytes(b"/tmp/saved/bad\xff"))
+            .env("FM_SESSION_TEST_RAW_HOME", "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{}",
+            String::from_utf8_lossy(&output.stderr)
         );
     }
 
