@@ -119,24 +119,32 @@ impl Workspace {
         }
     }
 
-    /// Reloads the panes on a drive mounted or unmounted at one of `points`, and watches their
-    /// folders again: the folder there now is another one, and the old watch has ended.
+    /// Reload changed mounts and the local listings that show their metadata or totals.
     pub(super) fn reload_panes_on_mounts(&mut self, points: &[PathBuf], cx: &mut Context<Self>) {
-        let on_mount = |path: &Path| points.iter().any(|point| path.starts_with(point));
-        let on_mounts: Vec<(Uuid, PathBuf)> = self
-            .tabs
-            .iter()
-            .filter_map(|tab| Some((tab.model.id, watched_dir(&tab.model.pane.location)?)))
-            .filter(|(_, dir)| on_mount(dir))
-            .collect();
-        for (tab_id, dir) in on_mounts {
-            // A tab not shown yet loads when it is, with these sizes gone too.
-            self.invalidate_folder_sizes_under(&dir);
-            if self.deferred_panes.contains(&tab_id) {
+        if points.is_empty() {
+            return;
+        }
+        for point in points {
+            self.invalidate_folder_sizes_under(point);
+        }
+        let sizes = self.settings.calculate_folder_sizes;
+        let mut reload = Vec::new();
+        for tab in &self.tabs {
+            if self.deferred_panes.contains(&tab.model.id) {
                 continue;
             }
+            let location = &tab.model.pane.location;
+            let rebind = watched_dir(location)
+                .is_some_and(|dir| points.iter().any(|point| dir.starts_with(point)));
+            if rebind || shows_mount_change(location, points, sizes) {
+                reload.push((tab.model.id, rebind));
+            }
+        }
+        for (tab_id, rebind) in reload {
             self.reload_pane_by_id(tab_id, cx);
-            self.rebind_watcher(tab_id, cx);
+            if rebind {
+                self.rebind_watcher(tab_id, cx);
+            }
         }
     }
 
@@ -408,6 +416,26 @@ fn watched_dir(location: &Location) -> Option<PathBuf> {
         Location::Trash => home_trash_info_dir(),
         Location::Search { .. } | Location::DiskAnalyzer => None,
     }
+}
+
+/// The parent shows the mount entry itself. Higher ancestors show recursive sizes.
+fn shows_mount_change(location: &Location, points: &[PathBuf], sizes: bool) -> bool {
+    let Location::Local(dir) = location else {
+        return false;
+    };
+    points
+        .iter()
+        .any(|point| point.parent() == Some(dir.as_path()) || (sizes && point.starts_with(dir)))
+}
+
+#[test]
+fn mount_changes_affect_parent_entries_and_recursive_totals() {
+    let points = [PathBuf::from("/data/media/drive")];
+    let shows = |dir: &str, sizes| shows_mount_change(&Location::local(dir), &points, sizes);
+    assert!(shows("/data/media", false));
+    assert!(shows("/data", true));
+    assert!(!shows("/data", false));
+    assert!(!shows("/data/media/drive2", true));
 }
 
 /// Move up only when the local folder is gone, not when access is denied.
