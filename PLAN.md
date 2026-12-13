@@ -306,7 +306,7 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 - [x] Disk Analyzer counted a file on a 4,123-byte path after F5: 42 KiB logical, 44 KiB allocated, 38 folders. The old release reported zero files and one unreadable folder.
 - [x] Listing and search return the same long-path file without an incomplete-search warning. The installed listing changed from zero items to one 42 KiB file on a 4,123-byte path, including after F5.
 - [x] Recursive sizes include files beyond the absolute path limit when their parent can be opened. A 4,128-byte path gave no selection total before the fix and 42 KiB after it, including after F5.
-- [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). The size walk started for a listing is cancelled by the next reload, so in a folder that changes every second, sizes appear only after the changes stop
+- [ ] Size sort in a busy folder: each watcher reload drops cached folder sizes, so rows jump as sizes come back; a change deep in a subfolder leaves its size stale (sort hunt #6; inferred). If a reload is already queued when a listing finishes, that listing skips the size walk. A later reload can still cancel a walk that has started, so frequent changes can delay size results.
 - [x] Group by Date Modified keeps "Unknown date" last in both sort directions (sort hunt #7; decision in `03d5e41`).
 - [x] Archive folders show the latest known date from the folder and its contents, including dates before 1970. Missing or out-of-range dates do not replace a known date.
 - [ ] Date groups are day ranges (2-6 days "This Week"), not calendar weeks/months (sort hunt #8)
