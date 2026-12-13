@@ -118,8 +118,8 @@ pub fn zip_output_name(base: &OsStr) -> OsString {
     name
 }
 
-/// A link beside a folder keeps its entire name, including any dots.
-pub fn link_name_beside(target: &Path, hardlink: bool) -> OsString {
+/// Reserve room for the link label and counter together. Only the original name is shortened.
+pub fn link_path_beside(target: &Path, hardlink: bool) -> PathBuf {
     let suffix = if hardlink {
         " - hardlink"
     } else {
@@ -130,7 +130,15 @@ pub fn link_name_beside(target: &Path, hardlink: bool) -> OsString {
         .extension()
         .filter(|_| !target.is_dir())
         .map(|ext| name.len() - ext.len() - 1);
-    suffixed_name(name, dot, suffix)
+    let candidate = |label: &str| target.with_file_name(suffixed_name(name, dot, label));
+    let first = candidate(suffix);
+    if first.symlink_metadata().is_err() {
+        return first;
+    }
+    numbered_sibling(
+        |number| candidate(&format!("{suffix}{number}")),
+        |path| path.symlink_metadata().is_ok(),
+    )
 }
 
 fn suffixed_name(name: &[u8], dot: Option<usize>, suffix: &str) -> OsString {
@@ -186,8 +194,16 @@ fn unique_sibling(
         .iter()
         .rposition(|&b| b == b'.')
         .filter(|&dot| dot > 0 && dot + 1 < file_name.len() && !is_dir());
-    let with_suffix = |suffix: &str| parent.join(suffixed_name(file_name, split, suffix));
+    numbered_sibling(
+        |suffix| parent.join(suffixed_name(file_name, split, suffix)),
+        taken,
+    )
+}
 
+fn numbered_sibling(
+    with_suffix: impl Fn(&str) -> PathBuf,
+    taken: impl Fn(&Path) -> bool,
+) -> PathBuf {
     for counter in 2u32..10_000 {
         let candidate = with_suffix(&format!(" ({counter})"));
         if !taken(&candidate) {

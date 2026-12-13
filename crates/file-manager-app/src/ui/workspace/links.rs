@@ -2,14 +2,14 @@
 
 use super::*;
 use file_manager_core::count_noun;
-use file_manager_ops::conflict::link_name_beside;
+use file_manager_ops::conflict::link_path_beside;
 
 impl Workspace {
     pub fn create_link_beside(&mut self, target: PathBuf, hardlink: bool, cx: &mut Context<Self>) {
         let Some(parent) = target.parent() else {
             return;
         };
-        let dest = unique_keep_both_path(&parent.join(link_name_beside(&target, hardlink)));
+        let dest = link_path_beside(&target, hardlink);
         match make_link(&target, &dest, hardlink) {
             Ok(()) => {
                 let kind_label = if hardlink { "Hardlink" } else { "Symlink" };
@@ -131,7 +131,7 @@ mod tests {
             (&file, false, format!("{} - symlink.txt", "é".repeat(120))),
             (&file, true, format!("{} - hardlink.txt", "é".repeat(120))),
         ] {
-            let dest = root.join(link_name_beside(target, hardlink));
+            let dest = link_path_beside(target, hardlink);
             assert_eq!(dest, root.join(expected));
             make_link(target, &dest, hardlink).unwrap();
             if hardlink {
@@ -143,16 +143,39 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn repeated_links_keep_the_label_and_counter_at_the_length_limit() {
+        let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&root).unwrap();
+        let target = root.join(format!("{}.txt", "é".repeat(125)));
+        std::fs::write(&target, b"content").unwrap();
+        for (hardlink, label) in [(false, "symlink"), (true, "hardlink")] {
+            let first = link_path_beside(&target, hardlink);
+            make_link(&target, &first, hardlink).unwrap();
+            let second = link_path_beside(&target, hardlink);
+            assert_eq!(
+                second,
+                root.join(format!("{} - {label} (2).txt", "é".repeat(118)))
+            );
+            make_link(&target, &second, hardlink).unwrap();
+            assert_eq!(std::fs::read(second).unwrap(), b"content");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// A link beside a file keeps its name and extension, also a name that is not UTF-8.
     #[test]
     fn link_names_keep_the_target_name() {
         assert_eq!(
-            link_name_beside(Path::new("/nonexistent/photo.jpg"), false),
-            "photo - symlink.jpg"
+            link_path_beside(Path::new("/nonexistent/photo.jpg"), false),
+            Path::new("/nonexistent/photo - symlink.jpg")
         );
         let latin1 = Path::new(OsStr::from_bytes(b"/nonexistent/caf\xe9.txt"));
         assert_eq!(
-            link_name_beside(latin1, true).as_bytes(),
+            link_path_beside(latin1, true)
+                .file_name()
+                .unwrap()
+                .as_bytes(),
             b"caf\xe9 - hardlink.txt"
         );
     }
