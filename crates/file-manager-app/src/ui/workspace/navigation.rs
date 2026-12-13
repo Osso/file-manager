@@ -43,7 +43,8 @@ impl Workspace {
             return;
         };
         let tab_id = tab.model.id;
-        let changed = tab.model.pane.navigate_to(target.clone());
+        let display_path = target.display_path();
+        let changed = tab.model.pane.navigate_to(target);
         if let Some(item) = select {
             let wanted = HashSet::from([item]);
             if !changed && tab.model.pane.select_locations(&wanted).is_some() {
@@ -54,7 +55,7 @@ impl Workspace {
             }
         }
         // The filter is cleared and closed with the folder; the same folder keeps it (and its box).
-        show_pane_location(&mut tab.ui, target.display_path(), changed, window, cx);
+        show_pane_location(&mut tab.ui, display_path, changed, window, cx);
         if changed {
             self.reload_pane_by_id(tab_id, cx);
             self.rebind_watcher(tab_id, cx);
