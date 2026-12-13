@@ -80,7 +80,7 @@ pub struct BreadcrumbSegment {
 impl Location {
     /// Constructs a normalized local location.
     pub fn local(path: impl Into<PathBuf>) -> Self {
-        Self::Local(normalize_local_path(&path.into()))
+        Self::Local(normalize_local_path(path))
     }
 
     /// The user's home folder; the filesystem root when the platform reports no home.
@@ -93,7 +93,7 @@ impl Location {
     /// Constructs a normalized archive location.
     pub fn archive(archive_path: impl Into<PathBuf>, inner_path: impl AsRef<Path>) -> Self {
         Self::Archive {
-            archive_path: normalize_local_path(&archive_path.into()),
+            archive_path: normalize_local_path(archive_path),
             inner_path: ArchivePath::folder(inner_path),
         }
     }
@@ -294,18 +294,13 @@ fn resolve_dots(path: &Path) -> PathBuf {
 
 /// Normalizes a filesystem path by removing redundant trailing separators (except the root).
 /// Works on the raw bytes, so names that are not valid UTF-8 keep their exact bytes.
-pub fn normalize_local_path(path: &Path) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt;
-    let raw = path.as_os_str().as_bytes();
-    let kept = raw
-        .iter()
-        .rposition(|&b| b != b'/')
-        .map_or(0, |last| last + 1);
-    if kept == 0 && raw.starts_with(b"/") {
-        PathBuf::from("/")
-    } else {
-        PathBuf::from(std::ffi::OsStr::from_bytes(&raw[..kept]))
+pub fn normalize_local_path(path: impl Into<PathBuf>) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let mut raw = path.into().into_os_string().into_vec();
+    while raw.len() > 1 && raw.last() == Some(&b'/') {
+        raw.pop();
     }
+    std::ffi::OsString::from_vec(raw).into()
 }
 
 /// Normalizes an archive inner path: splits on `/` and `\`, skips empty and `.` parts, and
@@ -389,7 +384,9 @@ mod tests {
             PathBuf::from("/home/demo/Projects")
         );
         assert_eq!(normalize_local_path(Path::new("/")), PathBuf::from("/"));
-        assert_eq!(normalize_local_path(Path::new("///")), PathBuf::from("/"));
+        assert_eq!(normalize_local_path("///").as_os_str(), "/");
+        assert_eq!(normalize_local_path("").as_os_str(), "");
+        assert_eq!(normalize_local_path("a//b///").as_os_str(), "a//b");
     }
 
     #[test]
