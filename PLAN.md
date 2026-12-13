@@ -148,7 +148,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Quit or last-window close while transfers run: ask "Cancel them and quit / Keep running"; cancelling removes the .part files (user-approved 2026-12-11, paste hunt #4)
 - [x] Finished paste/drop selects the new items in the target folder when shown and the selection was not moved since (user-approved 2026-12-11, paste hunt #7)
 - [x] Icon themes: follow index.theme directories and draw SVG icons (user-approved 2026-12-11, thumbnail hunt #7)
-- [x] Folder sizes stop at mount points (by the mount list, so btrfs subvolumes still count), like du -x (user-approved 2026-12-11)
+- [x] Recursive folder totals exclude nested file and directory mounts identified by the mount list. Btrfs subvolumes still count unless separately mounted. This exclusion does not change the sizes shown for listed files (user-approved 2026-12-11).
 - [x] Drive usage bars / free space refresh after transfers end (user-approved 2026-12-11)
 - [x] Trash keys match the file list: PageUp/PageDown, Ctrl+Shift+↑/↓ extend, Ctrl+Home/End select the first/last item as in the file list (user-approved 2026-12-11; the earlier wording "move only the cursor" did not match the file list, which selects)
 - [x] A conflict prompt raised while typing in the address bar keeps the typed address; it is back when the prompt is answered (user-approved 2026-12-11)
