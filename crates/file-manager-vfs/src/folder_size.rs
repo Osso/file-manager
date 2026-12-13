@@ -38,8 +38,8 @@ pub fn resolve_folder_sizes(
 }
 
 /// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions,
-/// the kernel trees (`/proc`, `/sys`, `/dev`, `/run`) and mount points other than `root`
-/// itself, as `du -x` does. `None` when `root` itself cannot be read or is such a tree (no
+/// the kernel trees (`/proc`, `/sys`, `/dev`, `/run`) and nested file or directory mounts.
+/// `None` when `root` itself cannot be read or is such a tree (no
 /// size is known, so none is shown).
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
     compute_with_mounts(root, cancel, &read_mount_points())
@@ -439,7 +439,7 @@ mod tests {
         );
     }
 
-    /// The batch must exclude a private tmpfs under both spellings, returning
+    /// The batch must exclude a private tmpfs and file bind under both spellings, returning
     /// the paths the pane uses as its cache keys.
     #[test]
     fn a_real_mount_inside_the_folder_is_not_counted() {
