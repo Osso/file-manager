@@ -5,17 +5,27 @@ use std::path::{Path, PathBuf};
 
 use file_manager_core::{EntryFlags, FileEntry, Location, PreviewStamp, classify_extension};
 
-/// The entries of the local folder `dir`. A folder that can be read but not searched
+/// A failed directory read discards the incomplete listing. A folder that can be read but not searched
 /// (`r--`: names readable, items not) is an error, not an empty listing; an item gone since
 /// the folder was read is left out, and one that cannot be inspected for another reason is
 /// left out and logged.
 pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
-    let read_dir = std::fs::read_dir(dir)
-        .map_err(|e| format!("Failed to read directory \"{}\": {e}", dir.display()))?;
+    let read_dir = std::fs::read_dir(dir).map_err(|e| directory_error(dir, e))?;
+    collect_entries(dir, read_dir)
+}
+
+fn directory_error(dir: &Path, error: std::io::Error) -> String {
+    format!("Failed to read directory \"{}\": {error}", dir.display())
+}
+
+fn collect_entries(
+    dir: &Path,
+    read_dir: impl Iterator<Item = std::io::Result<std::fs::DirEntry>>,
+) -> Result<Vec<FileEntry>, String> {
     let mut entries = Vec::new();
 
     for item in read_dir {
-        let Ok(item) = item else { continue };
+        let item = item.map_err(|e| directory_error(dir, e))?;
         match item.metadata() {
             Ok(meta) => {
                 let path = item.path();
@@ -127,6 +137,20 @@ mod tests {
     use super::*;
     use file_manager_core::{FileKind, SortSpec, sort_entries};
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn directory_read_failure_does_not_return_a_partial_listing() {
+        let root = std::env::temp_dir().join(format!("fm-read-error-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("visible.txt"), b"data").unwrap();
+        let failure = Err(std::io::Error::other("directory stream failed"));
+        let items = std::fs::read_dir(&root).unwrap().chain([failure]);
+        let result = collect_entries(&root, items);
+        std::fs::remove_dir_all(&root).unwrap();
+        let error = result.unwrap_err();
+        assert!(error.contains(&root.display().to_string()));
+        assert!(error.contains("directory stream failed"));
+    }
 
     #[test]
     fn lossy_display_names_keep_distinct_local_paths() {
