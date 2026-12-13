@@ -473,12 +473,15 @@ fn spawn_startup_probe(tx: UnboundedSender<BgEvent>) {
 
 /// Lists the drives, then lists them again on every mount change until the window closes.
 fn watch_volumes(tx: &UnboundedSender<BgEvent>, watcher: std::io::Result<MountWatcher>) {
+    let initial = watcher
+        .map_err(|err| format!("/proc/self/mounts: {err}"))
+        .and_then(|w| read_mount_ids().map(|ids| (w, ids)));
     if !send_volumes(tx) {
         return;
     }
-    let (watcher, mut points) = match watcher.and_then(|w| Ok((w, mount_points()?))) {
+    let (watcher, mut points) = match initial {
         Ok(opened) => opened,
-        Err(err) => return report_mount_watch_stopped(tx, format!("/proc/self/mounts: {err}")),
+        Err(err) => return report_mount_watch_stopped(tx, err),
     };
     // The timeout only notices a closed window.
     while !tx.is_closed() {
@@ -517,19 +520,39 @@ fn report_mount_watch_stopped(tx: &UnboundedSender<BgEvent>, err: String) {
     });
 }
 
-/// After a mount change: lists the drives again and sends the mount points that came or went
+fn read_mount_ids() -> Result<HashMap<PathBuf, u64>, String> {
+    std::fs::read("/proc/self/mountinfo")
+        .map(|bytes| file_manager_core::mount_table::mount_ids_in(&bytes))
+        .map_err(|err| format!("/proc/self/mountinfo: {err}"))
+}
+
+/// A new mount at an existing path needs a fresh listing and directory watch too.
+fn changed_mounts(
+    mut previous: HashMap<PathBuf, u64>,
+    current: &HashMap<PathBuf, u64>,
+) -> Vec<PathBuf> {
+    let mut changed = Vec::new();
+    for (path, id) in current {
+        if previous.remove(path) != Some(*id) {
+            changed.push(path.clone());
+        }
+    }
+    changed.extend(previous.into_keys());
+    changed
+}
+
+/// After a mount change: lists the drives again and sends the mount points that came, went or changed
 /// since `points`, which it updates. `Err(None)` when the window is gone, `Err(Some(reason))`
 /// when the mounts can no longer be read.
 fn relist_after_mount_change(
     tx: &UnboundedSender<BgEvent>,
-    points: &mut HashSet<PathBuf>,
+    points: &mut HashMap<PathBuf, u64>,
 ) -> Result<(), Option<String>> {
     if !send_volumes(tx) {
         return Err(None);
     }
-    let now = mount_points().map_err(|err| Some(format!("/proc/self/mounts: {err}")))?;
-    let changed = points.symmetric_difference(&now).cloned().collect();
-    *points = now;
+    let previous = std::mem::replace(points, read_mount_ids().map_err(Some)?);
+    let changed = changed_mounts(previous, points);
     tx.unbounded_send(BgEvent::Drive(DriveEvent::MountsChanged(changed)))
         .map_err(|_| None)
 }
@@ -537,6 +560,15 @@ fn relist_after_mount_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panes_reload_on_replaced_added_and_removed_mounts_only() {
+        let before = HashMap::from([("/".into(), 1), ("/drive".into(), 2), ("/gone".into(), 3)]);
+        let after = HashMap::from([("/".into(), 1), ("/drive".into(), 4), ("/new".into(), 5)]);
+        let mut changed = changed_mounts(before, &after);
+        changed.sort();
+        assert_eq!(changed, ["/drive", "/gone", "/new"].map(PathBuf::from));
+    }
 
     #[test]
     fn a_missing_start_folder_is_reported_only_when_the_picker_uses_home_instead() {
