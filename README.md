@@ -6,7 +6,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 
 ## Features
 
-- Browse local files with Columns, Details, Grid, or Compact views. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
+- Browse local files with Columns, Details, Grid, or Compact views. If File Manager cannot read the names in a folder, it shows an error instead of an incomplete listing. Press F5 to retry. Files that vanish individually are still skipped. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
 - Single-line file labels, folder tabs, breadcrumbs, and Disk Analyzer labels show carriage returns as `␍` and line feeds as `␊`. The underlying names and paths do not change.
 - Group by Date Modified puts files without a known date in the last group, **Unknown date**. Known date groups follow the Modified sort direction. Dates before 1970 are valid, and future dates stay in **Today**.
 - If File Manager detects that a tab’s local folder was deleted, the tab moves to the nearest parent that still exists. This also applies when you first select a restored tab. Back skips the deleted folder.
