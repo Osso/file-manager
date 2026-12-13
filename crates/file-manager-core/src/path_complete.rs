@@ -118,10 +118,19 @@ fn home_suffix(typed: &str) -> Option<&str> {
 }
 
 fn resolve_parent(parent_text: &str, home: Option<&Path>) -> Option<PathBuf> {
-    if parent_text.starts_with('/') {
-        return Some(PathBuf::from(parent_text));
+    let parent = if parent_text.starts_with('/') {
+        PathBuf::from(parent_text)
+    } else {
+        home?.join(home_suffix(parent_text)?)
+    };
+    // Enter resolves `..` before following links. Query that same directory.
+    if parent
+        .components()
+        .any(|part| part == std::path::Component::ParentDir)
+    {
+        return Some(crate::location::resolve_dots(&parent));
     }
-    Some(home?.join(home_suffix(parent_text)?))
+    Some(parent)
 }
 
 /// The single-line input drops these bytes, which can change the destination.
@@ -283,6 +292,23 @@ mod tests {
         let dir = fixture();
         assert_eq!(complete("~", dir.path()).text, "~/");
         assert_eq!(complete("~/Mu", dir.path()).text, "~/Music/");
+    }
+
+    #[test]
+    fn completion_resolves_parent_segments_before_following_links() {
+        let dir = fixture();
+        let home = dir.path();
+        std::fs::create_dir_all(home.join("target/child")).unwrap();
+        std::fs::create_dir(home.join("target/Downstream")).unwrap();
+        std::os::unix::fs::symlink(home.join("target/child"), home.join("link")).unwrap();
+        for prefix in ["~".to_owned(), home.display().to_string()] {
+            let typed = format!("{prefix}/link/../Dow");
+            assert_eq!(complete(&typed, home).text, format!("{typed}nloads/"));
+            assert_eq!(
+                suggest_path(&typed, NO_RECENT, Some(home)).as_deref(),
+                Some("nloads/")
+            );
+        }
     }
 
     #[test]

@@ -276,7 +276,7 @@ impl Location {
 }
 
 /// `path` with its `.` and `..` parts resolved in the text (`..` at the root stays at the root).
-fn resolve_dots(path: &Path) -> PathBuf {
+pub(crate) fn resolve_dots(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for part in path.components() {
         match part {
