@@ -238,12 +238,16 @@ impl AppSession {
     /// Loads the session at `path`. A file that cannot be parsed is renamed to
     /// `<name>.invalid`, so the next save does not destroy what may be recovered from it.
     fn load_from(path: &Path) -> Result<Option<Self>, String> {
-        let raw = match std::fs::read_to_string(path) {
+        let raw = match std::fs::read(path) {
             Ok(raw) => raw,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(format!("Cannot read {}: {e}", path.display())),
         };
-        let parsed: Self = match serde_json::from_str(&raw) {
+        // Validate the whole file, including strings in fields that serde ignores.
+        let decoded = std::str::from_utf8(&raw)
+            .map_err(|e| e.to_string())
+            .and_then(|text| serde_json::from_str(text).map_err(|e| e.to_string()));
+        let parsed: Self = match decoded {
             Ok(parsed) => parsed,
             Err(e) => {
                 let mut kept = path.as_os_str().to_owned();
@@ -378,14 +382,19 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("session.json");
         assert_eq!(AppSession::load_from(&path), Ok(None));
-        std::fs::write(&path, b"{\"version\": 2, \"windows\": [").unwrap();
-        let err = AppSession::load_from(&path).unwrap_err();
-        let kept = std::fs::read(dir.join("session.json.invalid"));
-        let gone = !path.exists();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(err.starts_with("Saved tabs not restored:"), "{err}");
-        assert_eq!(kept.unwrap(), b"{\"version\": 2, \"windows\": [");
-        assert!(gone);
+        for bytes in [
+            b"{\"version\": 2, \"windows\": [".as_slice(),
+            b"{\"ignored\":\"\xff\"}",
+        ] {
+            std::fs::write(&path, bytes).unwrap();
+            let err = AppSession::load_from(&path).unwrap_err();
+            assert!(err.starts_with("Saved tabs not restored:"), "{err}");
+            let kept = dir.join("session.json.invalid");
+            assert_eq!(std::fs::read(&kept).unwrap(), bytes);
+            assert!(!path.exists());
+            std::fs::remove_file(kept).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
