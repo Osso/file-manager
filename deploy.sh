@@ -4,6 +4,10 @@
 # position of ~/.local/bin in PATH does not matter for launchers.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --build-only ) ]]; then
+    echo "Usage: $0 [--build-only]" >&2
+    exit 64
+fi
 
 # Build times, one line per run: epoch start, cargo seconds, total seconds, rebuilt crates.
 time_log="${XDG_STATE_HOME:-$HOME/.local/state}/file-manager/deploy-times.log"
@@ -16,20 +20,22 @@ cargo build --release --locked -p file-manager-app --message-format json-render-
     >"$cargo_json" 2> >(tee "$cargo_out" >&2)
 cargo_end=$(date +%s.%N)
 
-bin="$HOME/.local/bin/file-manager"
-apps="$HOME/.local/share/applications"
-icons="$HOME/.local/share/icons/hicolor/scalable/apps"
+if [[ $# -eq 0 ]]; then
+    bin="$HOME/.local/bin/file-manager"
+    apps="$HOME/.local/share/applications"
+    icons="$HOME/.local/share/icons/hicolor/scalable/apps"
 
-install -Dm755 target/release/file-manager "$bin"
-# File picker bridge for xdg-desktop-portal-termfilechooser (packaging/linux/README-portal.md).
-install -Dm755 packaging/linux/file-manager-portal-filechooser.sh "$(dirname "$bin")/file-manager-portal-filechooser"
-mkdir -p "$apps"
-{ grep -v '^Exec=' packaging/linux/io.osso.file-manager.desktop; echo "Exec=$bin %F"; } \
-    >"$apps/io.osso.file-manager.desktop"
-install -Dm644 assets/file-manager.svg "$icons/file-manager.svg"
-update-desktop-database "$apps"
+    install -Dm755 target/release/file-manager "$bin"
+    # File picker bridge for xdg-desktop-portal-termfilechooser (packaging/linux/README-portal.md).
+    install -Dm755 packaging/linux/file-manager-portal-filechooser.sh "$(dirname "$bin")/file-manager-portal-filechooser"
+    mkdir -p "$apps"
+    { grep -v '^Exec=' packaging/linux/io.osso.file-manager.desktop; echo "Exec=$bin %F"; } \
+        >"$apps/io.osso.file-manager.desktop"
+    install -Dm644 assets/file-manager.svg "$icons/file-manager.svg"
+    update-desktop-database "$apps"
 
-echo "installed $(stat -c %s "$bin") bytes to $bin"
+    echo "installed $(stat -c %s "$bin") bytes to $bin"
+fi
 # Each rebuild leaves a new build-hash folder per changed crate; drop the ones this build
 # did not use.
 python3 scripts/prune-stale-build-dirs.py target "$cargo_json"
