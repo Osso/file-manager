@@ -142,22 +142,27 @@ impl Location {
     /// the path bar.
     fn tab_title_with_home(&self, home: Option<&Path>) -> String {
         match self {
-            Self::Local(path) => local_breadcrumbs(path, home)
-                .pop()
-                .map_or_else(|| path.to_string_lossy().into_owned(), |crumb| crumb.label),
+            Self::Local(path) if home == Some(path.as_path()) => "Home".to_string(),
+            Self::Local(path) => {
+                if let Some(name) = path.file_name() {
+                    return name.to_string_lossy().into_owned();
+                }
+                local_breadcrumbs(path, home)
+                    .pop()
+                    .map_or_else(|| path.to_string_lossy().into_owned(), |crumb| crumb.label)
+            }
             Self::Archive {
                 archive_path,
                 inner_path,
-            } => {
-                if let Some(last) = inner_path.as_path().iter().next_back() {
-                    return last.to_string_lossy().into_owned();
-                }
-                archive_path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("Archive")
-                    .to_string()
-            }
+            } => inner_path
+                .as_path()
+                .iter()
+                .next_back()
+                .or_else(|| archive_path.file_name())
+                .map_or_else(
+                    || "Archive".to_string(),
+                    |name| name.to_string_lossy().into_owned(),
+                ),
             Self::Search { query, .. } => {
                 if query.trim().is_empty() {
                     "Search".to_string()
@@ -479,7 +484,10 @@ mod tests {
         let normalized = normalize_archive_inner(inner(b"\\a\\b\xff//./../c\\"));
         assert_eq!(normalized.as_os_str().as_bytes(), b"a/b\xff/../c");
 
-        let archive_file = "/tmp/pack.tar";
+        let archive_file = inner(b"/tmp/pack-\xff.tar");
+        let root = Location::archive(archive_file, "");
+        assert_eq!(root.tab_title(), "pack-�.tar");
+        assert_eq!(root.item_in_parent(), Some(Location::local(archive_file)));
         // Parent and breadcrumb targets stay byte-exact; labels and the tab title are lossy.
         let child = Location::archive(archive_file, inner(b"dir-\x81/note-\x80.txt"));
         assert_eq!(
@@ -490,14 +498,14 @@ mod tests {
         let crumbs = child.breadcrumbs_with_home(Some(Path::new("/tmp")));
         assert_eq!(
             crumbs.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
-            ["Home", "pack.tar", "dir-�", "note-�.txt"]
+            ["Home", "pack-�.tar", "dir-�", "note-�.txt"]
         );
         assert_eq!(
             crumbs[2].target,
             Location::archive(archive_file, inner(b"dir-\x81"))
         );
         assert_eq!(crumbs[3].target, child);
-        assert_eq!(child.display_path(), "/tmp/pack.tar/dir-�/note-�.txt");
+        assert_eq!(child.display_path(), "/tmp/pack-�.tar/dir-�/note-�.txt");
     }
 
     #[test]
