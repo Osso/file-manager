@@ -169,7 +169,7 @@ Counts: LENGTH 124, CLARITY 171 (inline hex colours), COMPLEXITY 5, STATE 4, NES
 - [x] Cancel at the initial ZIP or 7z password prompt leaves no empty output folder, including a ZIP with folder entries before the protected file (verifier batch 84).
 - [x] Return the original extraction selection from the worker only when a password retry needs it. Keep the selection on empty input and move it back to the worker on submission without a copy.
 - [x] The transfer drawer and ZIP notification displayed CR/LF as `␍␊`. Reading the ZIP confirmed the original archive and member names and contents. The ordinary-name capture matched.
-- [ ] Verify the archive tab matches its breadcrumb for `bad\xFF.zip` and Alt+Up selects the original file.
+- [x] The tab and breadcrumb both showed `bad�.zip` instead of a generic `Archive` tab. Alt+Up and Copy returned `bad%FF.zip`. The ordinary ZIP capture matched.
 - [x] Enter listed `member.txt` in `bad\xFF.ZiP` and `bad\xFE.TAR.GZ`. Extract Here preserved the distinct stem bytes and member contents. Detection tests also cover `.7z`, `.tar` and `.tgz`.
 - [x] Extract Here created `release.2 (2)` beside a file named `release.2`, `release.3` for `release.3.TAR.GZ`, and `Extracted` for `...zip`. All member bytes matched and the existing file stayed intact.
 - [x] Compressing `photo.txt` beside a folder called `photo.zip` created `photo (2).zip` instead of `photo.zip (2)`. The ZIP member, original file and folder contents matched.
