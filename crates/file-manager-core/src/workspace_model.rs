@@ -191,15 +191,16 @@ impl PaneModel {
     /// Moves to `parent` because the shown folder is gone. Not a navigation of the user's:
     /// Back would lead to the deleted folder, so it is not kept in the history.
     pub fn leave_deleted_folder(&mut self, parent: Location) -> bool {
-        let moved = self.navigate_to(parent);
-        if moved {
-            self.history_back.pop();
-            // Opened from the parent itself: Back would stay where it is.
-            if self.history_back.last() == Some(&self.location) {
-                self.history_back.pop();
-            }
+        if self.location == parent {
+            return false;
         }
-        moved
+        if self.history_back.last() == Some(&parent) {
+            self.history_back.pop();
+        }
+        self.location = parent;
+        self.history_forward.clear();
+        self.start_location_load();
+        true
     }
 
     pub fn can_go_back(&self) -> bool {

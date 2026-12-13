@@ -363,14 +363,15 @@ fn selection_set_handles_single_toggle_range_and_arrows() {
 #[test]
 fn leaving_a_deleted_folder_does_not_add_it_to_back() {
     let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
-    pane.navigate_to(Location::local("/data/x/y"));
+    for i in 1..=128 {
+        pane.navigate_to(Location::local(format!("/data/x/{i}")));
+    }
     assert!(pane.leave_deleted_folder(Location::local("/data/x")));
     assert_eq!(pane.location, Location::local("/data/x"));
-    assert_eq!(pane.go_back(), Some(Location::local("/data")));
+    assert!((0..128).all(|_| pane.go_back().is_some()));
+    assert_eq!(pane.location, Location::local("/data"));
     assert!(!pane.can_go_back());
-
-    // Opened from its parent: Back does not lead to the parent it is already in.
-    let mut pane = PaneModel::new(Location::local("/data"), ViewMode::Details, false);
+    // Opened from its parent: Back skips the current parent.
     pane.navigate_to(Location::local("/data/x"));
     pane.navigate_to(Location::local("/data/x/y"));
     pane.leave_deleted_folder(Location::local("/data/x"));
