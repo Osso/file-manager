@@ -58,16 +58,22 @@ pub fn complete_directory_path(typed: &str, home: Option<&Path>) -> PathCompleti
 /// `recent` holds absolute directory paths, most relevant first (visited folders, favorites).
 /// The first one that extends `typed` wins; otherwise the alphabetically first subdirectory
 /// matching the last typed segment. `~/` input matches against the expanded home path.
-pub fn suggest_path(typed: &str, recent: &[String], home: Option<&Path>) -> Option<String> {
+pub fn suggest_path(
+    typed: &str,
+    recent: impl IntoIterator<Item = impl AsRef<str>>,
+    home: Option<&Path>,
+) -> Option<String> {
     // After a bare `~`, only a `/` continues the home folder: `/home/u2` does not extend `~`.
     let continues = |rest: &&str| {
         !rest.is_empty() && (typed != "~" || rest.starts_with('/')) && fits_address_bar(rest)
     };
     let from_recent = expand_home(typed, home).and_then(|expanded| {
-        recent
-            .iter()
-            .find_map(|path| path.strip_prefix(expanded.as_str()).filter(continues))
-            .map(recent_suffix)
+        recent.into_iter().find_map(|path| {
+            path.as_ref()
+                .strip_prefix(expanded.as_ref())
+                .filter(continues)
+                .map(recent_suffix)
+        })
     });
     from_recent.or_else(|| suggest_from_directory(typed, home))
 }
@@ -94,16 +100,16 @@ fn suggest_from_directory(typed: &str, home: Option<&Path>) -> Option<String> {
     Some(format!("{}/", &name[partial.len()..]))
 }
 
-fn expand_home(typed: &str, home: Option<&Path>) -> Option<String> {
+fn expand_home<'a>(typed: &'a str, home: Option<&'a Path>) -> Option<std::borrow::Cow<'a, str>> {
     if typed.starts_with('/') {
-        return Some(typed.to_string());
+        return Some(typed.into());
     }
     let home = home?.to_str()?;
     let home = home.trim_end_matches('/');
     if typed == "~" {
-        return Some(home.to_string());
+        return Some(home.into());
     }
-    Some(format!("{home}/{}", home_suffix(typed)?))
+    Some(format!("{home}/{}", home_suffix(typed)?).into())
 }
 
 /// Repeated separators after `~` must not turn the suffix into an absolute path.
@@ -150,6 +156,8 @@ fn common_prefix<'a>(first: &'a str, last: &str) -> &'a str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NO_RECENT: &[&str] = &[];
 
     /// Temporary directory removed on drop.
     struct Fixture(PathBuf);
@@ -243,7 +251,7 @@ mod tests {
         assert_eq!(result.text, "~/café");
         assert_eq!(result.candidates, ["café", "caféα", "caféβ", "caféδ"]);
         assert_eq!(
-            suggest_path("~/café", &[], Some(dir.path())).as_deref(),
+            suggest_path("~/café", NO_RECENT, Some(dir.path())).as_deref(),
             Some("α/")
         );
     }
@@ -259,7 +267,7 @@ mod tests {
             .map(|name| home.join(name).display().to_string());
         assert_eq!(complete("~/doc", home).text, "~/doc safe/");
         assert_eq!(
-            suggest_path("~/doc", &[], Some(home)).as_deref(),
+            suggest_path("~/doc", NO_RECENT, Some(home)).as_deref(),
             Some(" safe/")
         );
         assert_eq!(
@@ -267,7 +275,7 @@ mod tests {
             Some(" safe/child")
         );
         assert_eq!(complete("~/bad", home).text, "~/bad");
-        assert_eq!(suggest_path("~/bad", &[], Some(home)), None);
+        assert_eq!(suggest_path("~/bad", NO_RECENT, Some(home)), None);
     }
 
     #[test]
@@ -283,7 +291,7 @@ mod tests {
         let home = dir.path();
         assert_eq!(complete("~//Dow", home).text, "~//Downloads/");
         assert_eq!(
-            suggest_path("~///Dow", &[], Some(home)).as_deref(),
+            suggest_path("~///Dow", NO_RECENT, Some(home)).as_deref(),
             Some("nloads/")
         );
         let recent = [format!("{}/Music/albums", home.display())];
@@ -387,11 +395,11 @@ mod tests {
             None
         );
         assert_eq!(
-            suggest_path(&format!("{root}/"), &[], Some(dir.path())),
+            suggest_path(&format!("{root}/"), NO_RECENT, Some(dir.path())),
             None
         );
         assert_eq!(
-            suggest_path(&format!("{root}/zz"), &[], Some(dir.path())),
+            suggest_path(&format!("{root}/zz"), NO_RECENT, Some(dir.path())),
             None
         );
         assert_eq!(suggest_path("Home", &recent, Some(dir.path())), None);

@@ -153,10 +153,8 @@ fn suggest_address(typed: &str, history: &[Location], pinned: &[PathBuf]) -> Opt
     let visited = history.iter().rev().filter_map(Location::as_local_path);
     let recent = visited
         .chain(pinned.iter().map(PathBuf::as_path))
-        .filter_map(Path::to_str)
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    file_manager_core::suggest_path(typed, &recent, dirs::home_dir().as_deref())
+        .filter_map(Path::to_str);
+    file_manager_core::suggest_path(typed, recent, dirs::home_dir().as_deref())
 }
 
 /// `set_value` scrolls a long value back to its start, and a select-all does not follow the
