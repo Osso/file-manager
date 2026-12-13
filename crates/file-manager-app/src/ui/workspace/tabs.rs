@@ -59,7 +59,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let mut model = TabModel::new(
-            location.clone(),
+            location,
             self.settings.default_view_mode,
             self.settings.show_hidden_files,
         );
@@ -71,7 +71,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|picker| picker.options.directory);
         let tab_id = model.id;
-        let ui = self.create_pane_ui(tab_id, &location, window, cx);
+        let ui = self.create_pane_ui(tab_id, &model.pane.location, window, cx);
         self.tabs.push(TabUiState { model, ui });
         self.activate_tab(self.tabs.len() - 1);
         self.focus_after_tab_change(window, cx);
@@ -88,11 +88,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         for saved in session.tabs {
-            let mut model =
-                TabModel::new(saved.location.clone(), saved.view_mode, saved.show_hidden);
+            let mut model = TabModel::new(saved.location, saved.view_mode, saved.show_hidden);
             model.pane.sort = saved.sort;
             model.pane.group_by = saved.group_by;
-            let ui = self.create_pane_ui(model.id, &saved.location, window, cx);
+            let ui = self.create_pane_ui(model.id, &model.pane.location, window, cx);
             self.tabs.push(TabUiState { model, ui });
         }
 
