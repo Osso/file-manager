@@ -19,8 +19,8 @@ if [ -z "${SMOKE_SESSION:-}" ]; then
 fi
 bin=$1 start=$2 out=$3; shift 3
 mkdir -p "$out"
-rt=$(mktemp -d /tmp/claude/smoke-rt-XXXX); chmod 700 "$rt"
-home=$(mktemp -d /tmp/claude/smoke-home-XXXX)
+rt=$(mktemp -d /tmp/smoke-rt-XXXXXXXX); chmod 700 "$rt"
+home=$(mktemp -d /tmp/smoke-home-XXXXXXXX)
 unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY NIRI_SOCKET
 export XDG_RUNTIME_DIR=$rt WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
   WLR_LIBINPUT_NO_DEVICES=1 LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json \

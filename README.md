@@ -200,7 +200,7 @@ The Cargo workspace has six crates:
 Run the workspace tests with `cargo test --workspace`. For a private headless GUI smoke run, install the tools named in the header of `scripts/smoke.sh`, then run:
 
 ```bash
-scripts/smoke.sh target/release/file-manager "$HOME" /path/to/smoke-output 'down:-k Down'
+dbus-run-session -- scripts/smoke.sh target/release/file-manager "$HOME" /path/to/smoke-output 'down:-k Down'
 ```
 
 The harness runs cage, a nested niri compositor, and the app in a private session. It saves screenshots and logs in the output directory. See the script header for more steps and timing options.
