@@ -254,7 +254,7 @@ impl Workspace {
 
         tokio_runtime().spawn(async move {
             let sizes =
-                match tokio::task::spawn_blocking(move || resolve_folder_sizes(&folders, &cancel))
+                match tokio::task::spawn_blocking(move || resolve_folder_sizes(folders, &cancel))
                     .await
                 {
                     Ok(sizes) => sizes,

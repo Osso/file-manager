@@ -20,18 +20,18 @@ pub struct FolderSize {
 /// Resolves recursive byte sizes for a batch of folder paths, in input order. Folders that
 /// cannot be read, or are not reached before `cancel`, are left out.
 pub fn resolve_folder_sizes(
-    folders: &[PathBuf],
+    folders: Vec<PathBuf>,
     cancel: &AtomicBool,
 ) -> Vec<(PathBuf, FolderSize)> {
     let mounts = read_mount_points();
     folders
-        .par_iter()
+        .into_par_iter()
         .filter_map(|dir| {
             if cancel.load(Ordering::Relaxed) {
                 return None;
             }
-            let size = compute_with_mounts(dir, cancel, &mounts)?;
-            Some((dir.clone(), size))
+            let size = compute_with_mounts(&dir, cancel, &mounts)?;
+            Some((dir, size))
         })
         .collect()
 }
@@ -252,7 +252,7 @@ mod tests {
         std::fs::write(dir_b.join("three.bin"), vec![0u8; 400]).unwrap();
 
         let cancel = AtomicBool::new(false);
-        let sizes = resolve_folder_sizes(&[dir_a.clone(), dir_b.clone()], &cancel);
+        let sizes = resolve_folder_sizes(vec![dir_a.clone(), dir_b.clone()], &cancel);
         let complete = |bytes| FolderSize {
             bytes,
             partial: false,
@@ -274,7 +274,7 @@ mod tests {
         // Root can read any folder; the case does not exist then.
         let readable_anyway = std::fs::read_dir(&locked).is_ok();
 
-        let sizes = resolve_folder_sizes(std::slice::from_ref(&locked), &AtomicBool::new(false));
+        let sizes = resolve_folder_sizes(vec![locked.clone()], &AtomicBool::new(false));
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
         if !readable_anyway {
@@ -397,8 +397,8 @@ mod tests {
         assert!(mounted.success());
         std::fs::write(root.join("mounted/inner.bin"), vec![0u8; 900]).unwrap();
         let mount = shown.join("mounted");
-        let folders = [root.clone(), shown.clone(), mount.clone()];
-        let sizes = resolve_folder_sizes(&folders, &AtomicBool::new(false));
+        let folders = vec![root.clone(), shown.clone(), mount.clone()];
+        let sizes = resolve_folder_sizes(folders, &AtomicBool::new(false));
         let unmounted = std::process::Command::new("umount")
             .arg(root.join("mounted"))
             .status()
