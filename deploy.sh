@@ -20,6 +20,10 @@ cargo build --release --locked -p file-manager-app --message-format json-render-
     >"$cargo_json" 2> >(tee "$cargo_out" >&2)
 cargo_end=$(date +%s.%N)
 
+# Validate Cargo's output before installing: a different target directory can leave
+# an old binary at the expected path. Only prune after validation succeeds.
+python3 scripts/prune-stale-build-dirs.py target "$cargo_json"
+
 if [[ $# -eq 0 ]]; then
     bin="$HOME/.local/bin/file-manager"
     apps="$HOME/.local/share/applications"
@@ -36,9 +40,6 @@ if [[ $# -eq 0 ]]; then
 
     echo "installed $(stat -c %s "$bin") bytes to $bin"
 fi
-# Each rebuild leaves a new build-hash folder per changed crate; drop the ones this build
-# did not use.
-python3 scripts/prune-stale-build-dirs.py target "$cargo_json"
 
 end=$(date +%s.%N)
 crates=$(awk '/^ *Compiling /{printf "%s%s", sep, $2; sep=","}' "$cargo_out")
