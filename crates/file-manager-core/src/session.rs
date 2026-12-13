@@ -14,6 +14,7 @@ const MAX_SAVED_TABS: usize = 8;
 /// Persisted state of one explorer pane (location, layout mode, sort order, hidden visibility).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedPaneState {
+    #[serde(serialize_with = "serialize_location")]
     pub location: Location,
     #[serde(default)]
     pub view_mode: ViewMode,
@@ -184,7 +185,7 @@ impl SavedWindow {
         self.window = self.window.filter(|g| g.is_valid());
         self.keep_first_tabs_and_the_active_one();
         for tab in &mut self.tabs {
-            tab.location = sanitize_location(tab.location.clone());
+            sanitize_location(&mut tab.location);
         }
         self
     }
@@ -288,17 +289,8 @@ impl AppSession {
         written
     }
 
-    /// The session as JSON. JSON holds only UTF-8, so a tab whose path is not valid UTF-8 is
-    /// saved at its deepest UTF-8 ancestor folder — for an archive tab, the deepest UTF-8
-    /// ancestor of the inner folder, or the archive root when none is valid (a search there
-    /// restores to Home, as every search does).
     fn to_json(&self) -> Result<String, String> {
-        let mut session = self.clone();
-        for tab in session.windows.iter_mut().flat_map(|w| &mut w.tabs) {
-            tab.location = utf8_location(std::mem::replace(&mut tab.location, Location::Trash));
-        }
-        serde_json::to_string_pretty(&session)
-            .map_err(|e| format!("Failed serializing session: {e}"))
+        serde_json::to_string_pretty(self).map_err(|e| format!("Failed serializing session: {e}"))
     }
 
     /// Removes any saved session file (used when session restore is disabled).
@@ -323,8 +315,12 @@ impl AppSession {
     }
 }
 
-fn utf8_location(loc: Location) -> Location {
-    match &loc {
+/// JSON needs UTF-8. Only construct a replacement for an unrepresentable location.
+fn serialize_location<S: serde::Serializer>(
+    loc: &Location,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let replacement = match loc {
         Location::Local(path)
         | Location::Archive {
             archive_path: path, ..
@@ -339,8 +335,9 @@ fn utf8_location(loc: Location) -> Location {
             scope: SearchScope::Folder(path),
             ..
         } if path.to_str().is_none() => Location::home(),
-        _ => loc,
-    }
+        _ => return loc.serialize(serializer),
+    };
+    replacement.serialize(serializer)
 }
 
 fn deepest_utf8_ancestor(path: &Path) -> &Path {
@@ -349,41 +346,22 @@ fn deepest_utf8_ancestor(path: &Path) -> &Path {
         .unwrap_or(Path::new("/"))
 }
 
-fn sanitize_location(loc: Location) -> Location {
-    match loc {
-        Location::Trash => Location::Trash,
-        Location::Local(path) => {
-            if path.is_dir() {
-                return Location::Local(path);
-            }
-            let mut cur = path.as_path();
-            while let Some(parent) = cur.parent() {
-                if parent.is_dir() {
-                    return Location::local(parent);
-                }
-                cur = parent;
-            }
-            Location::home()
-        }
-        Location::Archive {
-            archive_path,
-            inner_path,
-        } => {
-            if archive_path.is_file() {
-                Location::Archive {
-                    archive_path,
-                    inner_path,
-                }
-            } else if let Some(parent) = archive_path.parent()
-                && parent.is_dir()
-            {
-                Location::local(parent)
-            } else {
-                Location::home()
-            }
-        }
+fn sanitize_location(loc: &mut Location) {
+    *loc = match loc {
+        Location::Trash => return,
+        Location::Local(path) if path.is_dir() => return,
+        Location::Local(path) => path
+            .ancestors()
+            .skip(1)
+            .find(|p| p.is_dir())
+            .map_or_else(Location::home, Location::local),
+        Location::Archive { archive_path, .. } if archive_path.is_file() => return,
+        Location::Archive { archive_path, .. } => archive_path
+            .parent()
+            .filter(|p| p.is_dir())
+            .map_or_else(Location::home, Location::local),
         Location::Search { .. } | Location::DiskAnalyzer => Location::home(),
-    }
+    };
 }
 
 #[cfg(test)]
@@ -434,12 +412,19 @@ mod tests {
                         OsStr::from_bytes(b"bad\xff/sub"),
                     )),
                     tab(Location::archive(archive_file, "docs/img")),
+                    tab(Location::archive(&bad, "docs")),
+                    tab(Location::Search {
+                        query: "notes".into(),
+                        scope: SearchScope::Folder(bad.clone()),
+                    }),
                 ],
                 ..SavedWindow::default()
             }],
             ..AppSession::default()
         };
+        let original = session.clone();
         let restored: AppSession = serde_json::from_str(&session.to_json().unwrap()).unwrap();
+        assert_eq!(session, original);
         let locations: Vec<Location> = restored.windows[0]
             .tabs
             .iter()
@@ -453,6 +438,8 @@ mod tests {
                 Location::archive(archive_file, "ok"),
                 Location::archive(archive_file, ""),
                 Location::archive(archive_file, "docs/img"),
+                Location::local("/tmp/ok"),
+                Location::home(),
             ]
         );
     }
