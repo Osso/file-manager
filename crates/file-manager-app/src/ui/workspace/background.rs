@@ -221,16 +221,15 @@ impl Workspace {
             }
         }
         self.sync_preview_for_selection(cx);
-        if !uncached_folders.is_empty() {
-            self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
-        }
         if let Some((archive_path, message)) = archive_password_needed {
             let retry = ArchivePasswordRetry::BrowsePane;
             self.open_archive_password_prompt(archive_path, message, retry, window, cx);
         }
-        // The folder changed while it was listed.
+        // A queued reload would immediately cancel this listing's size walk.
         if self.listings_in_flight.remove(&tab_id) == Some(true) {
             self.reload_pane_by_id(tab_id, cx);
+        } else if !uncached_folders.is_empty() {
+            self.spawn_folder_size_calculation(tab_id, generation, uncached_folders);
         }
         cx.notify();
     }
