@@ -317,7 +317,7 @@ impl<'a> Walker<'a> {
         }
 
         let rank = query.relevance_rank(name_lower, is_dir);
-        let entry = entry_from_metadata(path, name.into_owned(), meta, (is_dir, stamp));
+        let entry = entry_from_metadata(path.to_owned(), name.into_owned(), meta, (is_dir, stamp));
 
         self.matches
             .lock()

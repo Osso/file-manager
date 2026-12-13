@@ -1,7 +1,7 @@
 use file_manager_core::entry::unix_secs;
 use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use file_manager_core::{EntryFlags, FileEntry, Location, PreviewStamp, classify_extension};
 
@@ -16,12 +16,15 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
 
     for item in read_dir {
         let Ok(item) = item else { continue };
-        let path = item.path();
-        let name = item.file_name().to_string_lossy().into_owned();
         match item.metadata() {
             Ok(meta) => {
+                let path = item.path();
+                let name = item
+                    .file_name()
+                    .into_string()
+                    .unwrap_or_else(|raw| raw.to_string_lossy().into_owned());
                 let content = preview_metadata(&path, &meta);
-                entries.push(entry_from_metadata(&path, name, &meta, content));
+                entries.push(entry_from_metadata(path, name, &meta, content));
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -30,7 +33,10 @@ pub fn list_local_dir(dir: &Path) -> Result<Vec<FileEntry>, String> {
                     dir.display()
                 ));
             }
-            Err(e) => eprintln!("file-manager: cannot inspect {}: {e}", path.display()),
+            Err(e) => eprintln!(
+                "file-manager: cannot inspect {}: {e}",
+                item.path().display()
+            ),
         }
     }
 
@@ -63,7 +69,7 @@ pub(crate) fn content_stamp(content: &Metadata) -> PreviewStamp {
 /// The listing entry for `path` named `name`, from its `symlink_metadata`. Directory listings
 /// and search results share it so both classify and flag entries the same way.
 pub(crate) fn entry_from_metadata(
-    path: &Path,
+    path: PathBuf,
     name: String,
     meta: &Metadata,
     (is_dir, preview_stamp): (bool, PreviewStamp),
@@ -121,6 +127,31 @@ mod tests {
     use super::*;
     use file_manager_core::{FileKind, SortSpec, sort_entries};
     use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn lossy_display_names_keep_distinct_local_paths() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("fm-raw-list-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let paths = [
+            root.join("hit�.txt"),
+            root.join(std::ffi::OsStr::from_bytes(b"hit\xff.txt")),
+        ];
+        for path in &paths {
+            std::fs::write(path, b"x").unwrap();
+        }
+        let entries = list_local_dir(&root).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().all(|e| e.name == "hit�.txt"));
+        for path in paths {
+            assert!(
+                entries
+                    .iter()
+                    .any(|e| e.location.as_local_path() == Some(&path))
+            );
+        }
+    }
 
     /// A link to a folder sorts with the folders and is a "Folder Link"; a link to a file and a
     /// dangling link stay files.
