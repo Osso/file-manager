@@ -107,7 +107,7 @@ fn lowercase_key(name: &str) -> Option<String> {
 
 /// Path breaks ties because the walker threads record matches in no set order.
 fn rank_matches(mut matches: Vec<SearchHit>, limit: usize) -> Vec<FileEntry> {
-    matches.sort_by(|a, b| {
+    let compare = |a: &SearchHit, b: &SearchHit| {
         a.rank
             .cmp(&b.rank)
             .then_with(|| a.entry.name.len().cmp(&b.entry.name.len()))
@@ -118,12 +118,13 @@ fn rank_matches(mut matches: Vec<SearchHit>, limit: usize) -> Vec<FileEntry> {
                     .as_local_path()
                     .cmp(&b.entry.location.as_local_path())
             })
-    });
-    matches
-        .into_iter()
-        .take(limit)
-        .map(|hit| hit.entry)
-        .collect()
+    };
+    if matches.len() > limit {
+        matches.select_nth_unstable_by(limit, compare);
+        matches.truncate(limit);
+    }
+    matches.sort_unstable_by(compare);
+    matches.into_iter().map(|hit| hit.entry).collect()
 }
 
 /// Shared state of one parallel search walk.
@@ -456,7 +457,7 @@ mod tests {
             std::fs::write(root.join(format!("d{i:02}/quota.txt")), b"x").unwrap();
         }
         let cancel = AtomicBool::new(false);
-        let found = execute_search("quota", &SearchScope::Folder(root.clone()), 100, &cancel)
+        let found = execute_search("quota", &SearchScope::Folder(root.clone()), 20, &cancel)
             .unwrap()
             .entries;
         std::fs::remove_dir_all(&root).unwrap();
@@ -472,10 +473,10 @@ mod tests {
                     .to_string()
             })
             .collect();
-        let mut sorted = folders.clone();
-        sorted.sort();
-        assert_eq!(folders.len(), 40);
-        assert_eq!(folders, sorted);
+        let expected: Vec<_> = (0..20)
+            .map(|i| root.join(format!("d{i:02}")).display().to_string())
+            .collect();
+        assert_eq!(folders, expected);
     }
 
     #[test]
