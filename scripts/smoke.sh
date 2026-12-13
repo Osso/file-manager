@@ -19,7 +19,11 @@ if [ -z "${SMOKE_SESSION:-}" ]; then
 fi
 bin=$1 start=$2 out=$3; shift 3
 mkdir -p "$out"
-rt=$(mktemp -d /tmp/smoke-rt-XXXXXXXX); chmod 700 "$rt"
+rt=$(mktemp -d /tmp/smoke-rt-XXXXXXXX)
+# Until cage starts, only the private directories need cleanup.
+home=
+trap 'rm -rf -- "$rt" "$home"' EXIT
+chmod 700 "$rt"
 home=$(mktemp -d /tmp/smoke-home-XXXXXXXX)
 unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY NIRI_SOCKET
 export XDG_RUNTIME_DIR=$rt WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
