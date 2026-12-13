@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The space-separated fields of a mount-table line. The kernel writes names byte for byte
 /// (only space, tab, line break and `\` are escaped), so a name may not be UTF-8.
 pub fn mount_fields(line: &[u8]) -> impl Iterator<Item = &[u8]> {
-    line.split(u8::is_ascii_whitespace)
+    line.split(|&byte| byte == b' ')
         .filter(|field| !field.is_empty())
 }
 
@@ -57,6 +57,22 @@ mod tests {
     use std::os::unix::ffi::OsStrExt as _;
 
     use super::*;
+
+    #[test]
+    fn control_bytes_in_mount_names_do_not_split_fields() {
+        let points =
+            mount_points_in(b"dev /mnt/test\rend ext4 rw 0 0\ndev /mnt/test\x0cend ext4 rw 0 0\n");
+        assert_eq!(
+            points,
+            HashSet::from([
+                PathBuf::from("/mnt/test\rend"),
+                PathBuf::from("/mnt/test\x0cend")
+            ])
+        );
+        let mut fields =
+            mount_fields(b"646 395 259:2 /src\rname /mnt/test\x0cend rw - ext4 dev rw");
+        assert_eq!(fields.nth(4), Some(b"/mnt/test\x0cend".as_slice()));
+    }
 
     /// A mount point whose name is not UTF-8 is listed byte for byte.
     #[test]
