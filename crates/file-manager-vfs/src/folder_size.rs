@@ -1,7 +1,8 @@
 //! Background folder sizes: parallel `rayon` directory summation with symlink/junction loop
 //! protection and cooperative cancellation.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -44,12 +45,24 @@ pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<
     compute_with_mounts(root, cancel, &read_mount_points())
 }
 
+// Look up mounts once per directory, without building a full path for every file.
+type Mounts = HashMap<PathBuf, HashSet<OsString>>;
+
+fn group_mounts(points: impl IntoIterator<Item = PathBuf>) -> Mounts {
+    let mut mounts = Mounts::new();
+    for point in points {
+        if let (Some(parent), Some(name)) = (point.parent(), point.file_name()) {
+            mounts
+                .entry(parent.to_owned())
+                .or_default()
+                .insert(name.to_owned());
+        }
+    }
+    mounts
+}
+
 /// `compute_folder_size_blocking` against an already-read mount set.
-fn compute_with_mounts(
-    root: &Path,
-    cancel: &AtomicBool,
-    mounts: &HashSet<PathBuf>,
-) -> Option<FolderSize> {
+fn compute_with_mounts(root: &Path, cancel: &AtomicBool, mounts: &Mounts) -> Option<FolderSize> {
     // Match the kernel's mount paths even when the pane reached this folder
     // through a symlink. Descendant links are counted, never followed.
     let root = root.canonicalize().ok()?;
@@ -67,12 +80,12 @@ fn compute_with_mounts(
 
 /// The mount points in `/proc/self/mounts`, read once per size computation; an unreadable
 /// table is reported and sizes then walk mounts as before.
-fn read_mount_points() -> HashSet<PathBuf> {
+fn read_mount_points() -> Mounts {
     match file_manager_core::mount_table::mount_points() {
-        Ok(mounts) => mounts,
+        Ok(mounts) => group_mounts(mounts),
         Err(err) => {
             eprintln!("file-manager: cannot read /proc/self/mounts for folder sizes: {err}");
-            HashSet::new()
+            Mounts::new()
         }
     }
 }
@@ -99,12 +112,7 @@ impl SizeTally {
 
     /// Adds every entry under `root`, at most 64 folders deep (deeper makes the size
     /// partial); `None` on cancellation or when the root cannot be read.
-    fn walk(
-        &mut self,
-        root: PathBuf,
-        mounts: &HashSet<PathBuf>,
-        cancel: &AtomicBool,
-    ) -> Option<()> {
+    fn walk(&mut self, root: PathBuf, mounts: &Mounts, cancel: &AtomicBool) -> Option<()> {
         let mut stack: Vec<(PathBuf, u16)> = vec![(root, 0)];
         while let Some((dir, depth)) = stack.pop() {
             if cancel.load(Ordering::Relaxed) {
@@ -114,6 +122,7 @@ impl SizeTally {
                 self.partial = true;
                 continue;
             }
+            let mounted = mounts.get(&dir);
             let rd = match std::fs::read_dir(dir) {
                 Ok(rd) => rd,
                 Err(_) if depth == 0 => return None,
@@ -126,7 +135,7 @@ impl SizeTally {
                 if cancel.load(Ordering::Relaxed) {
                     return None;
                 }
-                if let Some(folder) = self.add(item, mounts) {
+                if let Some(folder) = self.add(item, mounted) {
                     stack.push((folder, depth + 1));
                 }
             }
@@ -140,13 +149,16 @@ impl SizeTally {
     fn add(
         &mut self,
         item: std::io::Result<std::fs::DirEntry>,
-        mounts: &HashSet<PathBuf>,
+        mounted: Option<&HashSet<OsString>>,
     ) -> Option<PathBuf> {
         use std::os::unix::fs::MetadataExt as _;
         let Ok(entry) = item else {
             self.partial = true;
             return None;
         };
+        if mounted.is_some_and(|names| names.contains(&entry.file_name())) {
+            return None;
+        }
         // Query relative to the open directory: the full file path may exceed PATH_MAX.
         let meta = match entry.metadata() {
             Ok(meta) => meta,
@@ -157,10 +169,8 @@ impl SizeTally {
         };
         if meta.is_dir() {
             let path = entry.path();
-            return (!is_linux_virtual_pseudo_dir(&path)
-                && !mounts.contains(&path)
-                && self.first_visit(&meta))
-            .then_some(path);
+            return (!is_linux_virtual_pseudo_dir(&path) && self.first_visit(&meta))
+                .then_some(path);
         }
         if meta.nlink() < 2 || self.linked_files.insert((meta.dev(), meta.ino())) {
             self.bytes = self.bytes.saturating_add(meta.len());
@@ -326,10 +336,9 @@ mod tests {
     #[test]
     fn a_walk_of_the_root_skips_the_kernel_trees() {
         let mut tally = SizeTally::default();
-        let mounts = HashSet::new();
         let walked: Vec<String> = std::fs::read_dir("/")
             .unwrap()
-            .filter_map(|item| tally.add(item, &mounts))
+            .filter_map(|item| tally.add(item, None))
             .map(|path| path.display().to_string())
             .collect();
         for tree in ["/proc", "/sys", "/dev", "/run"] {
@@ -356,7 +365,7 @@ mod tests {
     #[test]
     fn a_subfolder_on_the_mount_list_is_not_counted_but_its_sibling_is() {
         let root = mount_test_tree("mountstop");
-        let mounts: HashSet<PathBuf> = [root.join("mounted")].into_iter().collect();
+        let mounts = group_mounts([root.join("mounted")]);
         let size = compute_with_mounts(&root, &AtomicBool::new(false), &mounts);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(
@@ -372,7 +381,7 @@ mod tests {
     #[test]
     fn sizing_a_mount_point_itself_still_counts_it() {
         let root = mount_test_tree("mountroot");
-        let mounts: HashSet<PathBuf> = [root.join("mounted")].into_iter().collect();
+        let mounts = group_mounts([root.join("mounted")]);
         let size = compute_with_mounts(&root.join("mounted"), &AtomicBool::new(false), &mounts);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(
@@ -384,26 +393,40 @@ mod tests {
         );
     }
 
+    fn run_mount_command(command: &str, args: &[&str], path: &Path) {
+        assert!(
+            std::process::Command::new(command)
+                .args(args)
+                .arg(path)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
     fn check_mount_through_alias() {
         let root = mount_test_tree("realmount");
         let alias = root.with_extension("alias");
         std::os::unix::fs::symlink(root.parent().unwrap(), &alias).unwrap();
         let shown = alias.join(root.file_name().unwrap());
-        let mounted = std::process::Command::new("mount")
-            .args(["-t", "tmpfs", "none"])
-            .arg(root.join("mounted"))
-            .status()
-            .unwrap();
-        assert!(mounted.success());
+        let dir = root.join("mounted");
+        run_mount_command("mount", &["-t", "tmpfs", "none"], &dir);
         std::fs::write(root.join("mounted/inner.bin"), vec![0u8; 900]).unwrap();
+        let file = root.join("own.bin");
+        assert!(
+            std::process::Command::new("mount")
+                .arg("--bind")
+                .arg(root.join("sibling/inner.bin"))
+                .arg(&file)
+                .status()
+                .unwrap()
+                .success()
+        );
         let mount = shown.join("mounted");
         let folders = vec![root.clone(), shown.clone(), mount.clone()];
         let sizes = resolve_folder_sizes(folders, &AtomicBool::new(false));
-        let unmounted = std::process::Command::new("umount")
-            .arg(root.join("mounted"))
-            .status()
-            .unwrap();
-        assert!(unmounted.success());
+        run_mount_command("umount", &[], &file);
+        run_mount_command("umount", &[], &dir);
         std::fs::remove_file(alias).unwrap();
         std::fs::remove_dir_all(&root).unwrap();
         let full = |bytes| FolderSize {
@@ -412,7 +435,7 @@ mod tests {
         };
         assert_eq!(
             sizes,
-            [(root, full(500)), (shown, full(500)), (mount, full(900))]
+            [(root, full(200)), (shown, full(200)), (mount, full(900))]
         );
     }
 
