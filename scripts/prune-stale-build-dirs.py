@@ -25,6 +25,26 @@ from pathlib import Path
 MAX_IDLE_DAYS = 4
 
 
+def release_messages(cargo_json: Path, binary: Path):
+    """Require a single successful release build before considering any deletions."""
+    saw_binary = False
+    finished = False
+    with cargo_json.open() as messages:
+        for line in messages:
+            msg = json.loads(line)
+            if finished:
+                sys.exit("file-manager: output after build-finished; nothing pruned")
+            if msg["reason"] == "build-finished":
+                if msg.get("success") is not True:
+                    sys.exit("file-manager: unsuccessful build; nothing pruned")
+                finished = True
+            elif msg["reason"] == "compiler-artifact" and msg.get("executable") == str(binary):
+                saw_binary = True
+            yield msg
+    if not finished or not saw_binary:
+        sys.exit(f"file-manager: incomplete release build for {binary}; nothing pruned")
+
+
 def used_build_dirs(cargo_json: Path, build: Path) -> set[Path]:
     """The build/<crate>/<hash> folders the build in the cargo JSON messages used.
 
@@ -33,13 +53,14 @@ def used_build_dirs(cargo_json: Path, build: Path) -> set[Path]:
     """
     used = set()
     uplifted = set()
-    for line in cargo_json.read_text().splitlines():
-        msg = json.loads(line)
+    for msg in release_messages(cargo_json, build.parent / "file-manager"):
         paths = [*msg.get("filenames", []), msg.get("out_dir"), msg.get("executable")]
         inside = [build_dir(Path(p), build) for p in filter(None, paths)]
         used.update(filter(None, inside))
         if msg["reason"] == "compiler-artifact" and not any(inside):
             uplifted.add(package_name(msg["package_id"]))
+    if not used or not all(folder.is_dir() for folder in used):
+        sys.exit("file-manager: missing release build directories; nothing pruned")
     for name in uplifted:
         crate = build / name
         if not crate.is_dir():
