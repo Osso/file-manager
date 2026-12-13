@@ -19,12 +19,15 @@ pub struct FolderSize {
 }
 
 /// Resolves recursive byte sizes for a batch of folder paths, in input order. Folders that
-/// cannot be read, or are not reached before `cancel`, are left out.
+/// cannot be read, or are not reached before `cancel`, are left out. An unreadable mount
+/// table leaves all sizes unknown.
 pub fn resolve_folder_sizes(
     folders: Vec<PathBuf>,
     cancel: &AtomicBool,
 ) -> Vec<(PathBuf, FolderSize)> {
-    let mounts = read_mount_points();
+    let Some(mounts) = read_mount_points() else {
+        return Vec::new();
+    };
     folders
         .into_par_iter()
         .filter_map(|dir| {
@@ -37,12 +40,10 @@ pub fn resolve_folder_sizes(
         .collect()
 }
 
-/// Computes the recursive logical size of `root` while skipping symlinks/reparse junctions,
-/// the kernel trees (`/proc`, `/sys`, `/dev`, `/run`) and nested file or directory mounts.
-/// `None` when `root` itself cannot be read or is such a tree (no
-/// size is known, so none is shown).
+/// Counts links without following them and skips nested mounts and kernel trees.
+/// Returns `None` for a kernel tree, cancellation, or an unreadable root or mount table.
 pub fn compute_folder_size_blocking(root: &Path, cancel: &AtomicBool) -> Option<FolderSize> {
-    compute_with_mounts(root, cancel, &read_mount_points())
+    compute_with_mounts(root, cancel, &read_mount_points()?)
 }
 
 // Look up mounts once per directory, without building a full path for every file.
@@ -78,14 +79,13 @@ fn compute_with_mounts(root: &Path, cancel: &AtomicBool, mounts: &Mounts) -> Opt
     })
 }
 
-/// The mount points in `/proc/self/mounts`, read once per size computation; an unreadable
-/// table is reported and sizes then walk mounts as before.
-fn read_mount_points() -> Mounts {
+/// Without mount boundaries a walk could overcount, not even give a lower bound.
+fn read_mount_points() -> Option<Mounts> {
     match file_manager_core::mount_table::mount_points() {
-        Ok(mounts) => group_mounts(mounts),
+        Ok(mounts) => Some(group_mounts(mounts)),
         Err(err) => {
             eprintln!("file-manager: cannot read /proc/self/mounts for folder sizes: {err}");
-            Mounts::new()
+            None
         }
     }
 }
@@ -437,6 +437,43 @@ mod tests {
             sizes,
             [(root, full(200)), (shown, full(200)), (mount, full(900))]
         );
+    }
+
+    #[test]
+    fn missing_mount_table_leaves_folder_sizes_unknown() {
+        if std::env::var_os("FM_SIZE_NO_PROC").is_some() {
+            return size_without_proc();
+        }
+        let root = mount_test_tree("missing_table");
+        let out = std::process::Command::new("unshare")
+            .arg("-r")
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "folder_size::tests::missing_mount_table_leaves_folder_sizes_unknown",
+                "--nocapture",
+            ])
+            .current_dir(&root)
+            .env("FM_SIZE_NO_PROC", "1")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && log.contains("test result: ok. 1 passed"),
+            "{log}{errors}"
+        );
+        assert!(errors.contains("cannot read /proc/self/mounts"), "{errors}");
+    }
+
+    fn size_without_proc() {
+        std::os::unix::fs::chroot(".").unwrap();
+        let dir = Path::new("/sibling");
+        assert_eq!(std::fs::metadata(dir.join("inner.bin")).unwrap().len(), 200);
+        let cancel = AtomicBool::new(false);
+        assert_eq!(compute_folder_size_blocking(dir, &cancel), None);
+        assert!(resolve_folder_sizes(vec![dir.to_owned()], &cancel).is_empty());
     }
 
     /// The batch must exclude a private tmpfs and file bind under both spellings, returning
