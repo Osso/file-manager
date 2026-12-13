@@ -2,6 +2,26 @@
 
 use super::*;
 
+fn window_title(app_name: &str, title: String) -> String {
+    if title.is_empty() {
+        return app_name.to_owned();
+    }
+    let title = crate::ui::single_line_name(title.into());
+    format!("{app_name} - {title}")
+}
+
+#[test]
+fn desktop_title_shows_line_breaks_like_the_tab() {
+    assert_eq!(
+        window_title("File Manager", "line\r\nbreak".into()),
+        "File Manager - line␍␊break"
+    );
+    assert_eq!(
+        window_title("File Manager (Dev)", String::new()),
+        "File Manager (Dev)"
+    );
+}
+
 impl Workspace {
     pub(super) fn capture_window_geometry(&mut self, window: &Window, cx: Option<&Context<Self>>) {
         let (rect, maximized) = match window.window_bounds() {
@@ -35,11 +55,7 @@ impl Workspace {
             .active_tab()
             .map(|t| t.model.pane.location.tab_title())
             .unwrap_or_default();
-        let desired = if tab_title.is_empty() {
-            app_name.to_string()
-        } else {
-            format!("{app_name} - {tab_title}")
-        };
+        let desired = window_title(app_name, tab_title);
         if self.last_window_title != desired {
             window.set_window_title(&desired);
             self.last_window_title = desired;
