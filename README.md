@@ -197,7 +197,7 @@ The Cargo workspace has six crates:
 
 ## Testing
 
-Run the workspace tests with `cargo test --workspace`. For a private headless GUI smoke run, install the tools named in the header of `scripts/smoke.sh`, then run:
+Run the workspace tests with `cargo test --workspace`. Development and test builds omit debug symbols and incremental caches to keep the main `target` directory within its 30 GB budget. The 60 GB project budget includes worktrees and their build outputs. For a private headless GUI smoke run, install the tools named in the header of `scripts/smoke.sh`, then run:
 
 ```bash
 dbus-run-session -- scripts/smoke.sh target/release/file-manager "$HOME" /path/to/smoke-output 'down:-k Down'
