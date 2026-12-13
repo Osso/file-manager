@@ -96,6 +96,7 @@ impl Workspace {
         if !self.settings.restore_tabs_on_startup
             || self.tabs.is_empty()
             || self.file_picker.is_some()
+            || !owns_session_file(cx)
         {
             return false;
         }
