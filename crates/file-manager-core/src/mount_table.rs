@@ -1,6 +1,6 @@
 //! Fields of the kernel's mount tables (`/proc/self/mounts`, `/proc/self/mountinfo`).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
@@ -52,6 +52,29 @@ pub fn mount_points_in(mounts: &[u8]) -> HashSet<PathBuf> {
         .collect()
 }
 
+/// The mount IDs by mount point in mountinfo bytes. For stacked mounts on the
+/// same point, the last mount wins.
+pub fn mount_ids_in(mountinfo: &[u8]) -> HashMap<PathBuf, u64> {
+    let mut ids = HashMap::new();
+    for line in mountinfo.split(|&b| b == b'\n') {
+        let mut fields = mount_fields(line);
+        let Some(id_field) = fields.next() else {
+            continue;
+        };
+        let Some(path_field) = fields.nth(3) else {
+            continue;
+        };
+        let Ok(id_text) = std::str::from_utf8(id_field) else {
+            continue;
+        };
+        let Ok(id) = id_text.parse::<u64>() else {
+            continue;
+        };
+        ids.insert(PathBuf::from(unescape_proc_mount_field(path_field)), id);
+    }
+    ids
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::ffi::OsStrExt as _;
@@ -72,6 +95,21 @@ mod tests {
         let mut fields =
             mount_fields(b"646 395 259:2 /src\rname /mnt/test\x0cend rw - ext4 dev rw");
         assert_eq!(fields.nth(4), Some(b"/mnt/test\x0cend".as_slice()));
+    }
+
+    #[test]
+    fn mount_ids_keep_last_stacked_and_unescape_paths() {
+        let ids = mount_ids_in(
+            b"30 1 8:1 / / rw - ext4 /dev/sda1 rw\n31 30 0:5 / /mnt/raw\\040space rw shared:1 - tmpfs tmpfs rw\n32 30 0:6 / /mnt/plain rw - tmpfs tmpfs rw\n33 32 0:7 / /mnt/plain rw - tmpfs tmpfs rw\n",
+        );
+        assert_eq!(
+            ids,
+            HashMap::from([
+                (PathBuf::from("/"), 30),
+                (PathBuf::from("/mnt/raw space"), 31),
+                (PathBuf::from("/mnt/plain"), 33),
+            ])
+        );
     }
 
     /// A mount point whose name is not UTF-8 is listed byte for byte.
