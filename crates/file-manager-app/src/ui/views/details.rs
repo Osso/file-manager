@@ -256,11 +256,10 @@ fn render_details_rows(
                         selected: model.selection.contains(vis_idx),
                         is_cursor: model.selection.cursor == Some(vis_idx),
                     };
-                    let sys_icon = ws.get_or_request_entry_icon(item.entry, 32);
                     Some(render_details_entry_row(
+                        ws,
                         drag_selection,
                         &item,
-                        sys_icon,
                         style,
                         cx,
                     ))
@@ -394,16 +393,24 @@ struct DetailsRowStyle {
 }
 
 fn render_details_entry_row(
+    ws: &Workspace,
     drag_selection: &drag::DragSelection,
     item: &DetailsEntryRow<'_>,
-    sys_icon: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     style: DetailsRowStyle,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
+    let sys_icon = ws.get_or_request_entry_icon(item.entry, 32);
     let p = style.p;
     let layout = style.layout;
-    let local_path = item.entry.location.as_local_path();
-    let is_cut = local_path.is_some_and(|path| is_path_cut(path, cx));
+    let is_cut = (item.entry.location.as_local_path()).is_some_and(|path| is_path_cut(path, cx));
+    let motion = ItemMotionTarget::row(
+        item.vis_idx,
+        item.entry,
+        item.selected,
+        sys_icon.clone(),
+        p,
+        cx,
+    );
     let name_cell = render_name_cell(
         item.entry,
         sys_icon,
@@ -413,6 +420,7 @@ fn render_details_entry_row(
         p,
     );
     let row = details_row_box(drag_selection, item, p, layout.total_cols_w, cx)
+        .map(|el| item_motion(el, ws, motion, cx))
         .map(|el| entry_click_handlers(el, item.vis_idx, cx))
         .child(name_cell)
         .children(data_cells(item.entry, style));
@@ -455,7 +463,6 @@ fn details_row_box(
         .bg(row_bg)
         .border_b_1()
         .border_color(cursor_line)
-        .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
         .map(|el| entry_drag_source(el, drag_selection, item.entry, selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(

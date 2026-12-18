@@ -104,6 +104,7 @@ impl Workspace {
             volumes_listed: 0,
             quicklook_open: false,
             quicklook_motion: Default::default(),
+            pane_motion: Default::default(),
             preview_location: None,
             preview_stamp: PreviewStamp::default(),
             preview_payload: PreviewPayload::Loading,

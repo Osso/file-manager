@@ -322,7 +322,15 @@ fn render_grid_tile(
 
     let visual = grid_visual(&tile, grid, is_cut, ws.settings.reduce_motion, cx);
 
+    let motion = ItemMotionTarget {
+        vis_idx,
+        entry,
+        hover_bg: (!tile.selected).then(|| p.card_hover_bg()),
+        image: tile.thumb.clone(),
+        radius: cx.theme().radius_lg,
+    };
     grid_tile_frame(vis_idx, tile.selected, tile.is_cursor, p, cx)
+        .map(|el| item_motion(el, ws, motion, cx))
         .map(|el| entry_drag_source(el, &grid.selection, entry, tile.selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
@@ -423,7 +431,7 @@ fn grid_tile_frame(
             if selected {
                 s
             } else {
-                s.bg(p.card_hover_bg()).border_color(solid(p.border))
+                s.border_color(solid(p.border))
             }
         })
 }

@@ -87,6 +87,7 @@ pub(super) fn entry_click_handlers<E: InteractiveElement>(
     el.on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+            this.press_item(vis_idx);
             this.handle_entry_left_click(vis_idx, ev, window, cx);
         }),
     )

@@ -36,9 +36,13 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
         Location::Trash => render_trash_view(ws, cx).into_any_element(),
         _ => match model.view_mode.for_location(&model.location) {
             ViewMode::Columns => render_columns_view(ws, p, cx).into_any_element(),
-            ViewMode::Details => render_details_view(ws, p, cx).into_any_element(),
-            ViewMode::Grid => render_grid_view(ws, p, cx).into_any_element(),
-            ViewMode::Compact => render_compact_view(ws, p, cx).into_any_element(),
+            ViewMode::Details => {
+                ws.animate_pane_body(render_details_view(ws, p, cx).into_any_element())
+            }
+            ViewMode::Grid => ws.animate_pane_body(render_grid_view(ws, p, cx).into_any_element()),
+            ViewMode::Compact => {
+                ws.animate_pane_body(render_compact_view(ws, p, cx).into_any_element())
+            }
         },
     };
 

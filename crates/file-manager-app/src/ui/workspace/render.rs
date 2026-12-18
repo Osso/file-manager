@@ -10,6 +10,7 @@ impl Render for Workspace {
         self.prepare_frame(window, cx);
         let p = self.palette();
         let workspace = cx.entity();
+        self.begin_pane_motion(window, cx);
         let motion = self.quicklook_frame(window, cx);
         let body = render_body(self, cx);
         v_flex()
@@ -121,6 +122,8 @@ fn add_overlays(
     .when_some(ws.context_menu.clone(), |el, menu| {
         el.child(render_context_menu(ws, &menu, cx))
     })
+    // Items moving between views
+    .when_some(ws.render_morph(), |el, morph| el.child(morph))
     // QuickLook Spacebar modal overlay
     .when(ws.quicklook_open || motion.is_some(), |el| {
         let opacity = motion.as_ref().map_or(1., |frame| frame.opacity);

@@ -114,7 +114,9 @@ fn render_compact_entry_row(
         .filter(|_| entry.is_dir())
         .map(|path| path.to_path_buf());
 
+    let motion = ItemMotionTarget::row(vis_idx, entry, selected, sys_icon.clone(), p, cx);
     let row = compact_row_frame(vis_idx, selected, is_cursor, p, cx)
+        .map(|el| item_motion(el, ws, motion, cx))
         .map(|el| entry_drag_source(el, drag_selection, entry, selected, p))
         .when_some(drop_dir, |el, dir| {
             folder_drop_target(
@@ -188,7 +190,6 @@ fn compact_row_frame(
         .when(is_cursor && !selected, |el| {
             el.border_1().border_color(solid(p.accent_primary))
         })
-        .hover(move |s| if selected { s } else { s.bg(p.hover_bg()) })
 }
 
 pub(in crate::ui) fn render_compact_entry_name(

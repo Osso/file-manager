@@ -22,6 +22,7 @@ mod marquee;
 mod navigation;
 use navigation::{launch_target, parent_selecting};
 mod notifications;
+mod pane_motion;
 mod quicklook;
 mod quicklook_motion;
 mod render;
@@ -39,6 +40,7 @@ mod volumes;
 
 pub(crate) use context_actions::new_tab_target;
 pub use directory::TransferFolders;
+pub(crate) use pane_motion::ItemShape;
 pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,
@@ -537,6 +539,7 @@ pub struct Workspace {
     volumes_listed: u64,
     pub quicklook_open: bool,
     quicklook_motion: quicklook_motion::QuickLookMotion,
+    pane_motion: pane_motion::PaneMotion,
     pub preview_location: Option<Location>,
     /// The previewed item's `preview_stamp` when its preview was loaded.
     preview_stamp: PreviewStamp,

@@ -42,6 +42,8 @@ pub use layout::{
     compute_details_column_layout,
 };
 use shared::render_group_header;
+use shared::{
+    ItemMotionTarget, item_motion, pane_canvas, render_empty_state, render_marquee_overlay,
+};
 pub use shared::{RowIconAppearance, render_row_entry_icon};
-use shared::{pane_canvas, render_empty_state, render_marquee_overlay};
 pub use trash::render_trash_view;
