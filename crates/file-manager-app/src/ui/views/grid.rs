@@ -320,27 +320,7 @@ fn render_grid_tile(
     let is_dir = entry.is_dir();
     let drop_dir = local_path.filter(|_| is_dir).map(Path::to_path_buf);
 
-    let visual = match tile.thumb {
-        Some(render_img) => {
-            let anchor = tile.selected && !cx.reduce_motion();
-            render_grid_thumbnail(render_img.clone(), is_dir, grid.dimensions, cx)
-                .when(anchor, |el| {
-                    let workspace = cx.entity();
-                    let location = entry.location.clone();
-                    el.on_prepaint(move |bounds, _, cx| {
-                        workspace
-                            .read(cx)
-                            .record_thumbnail(&location, bounds, &render_img);
-                    })
-                })
-                .into_any_element()
-        }
-        None => {
-            let (icon, icon_hex) = file_kind_visual(entry.kind, p);
-            render_grid_fallback_icon(icon, icon_hex, grid.dimensions.icon, is_cut, p, cx)
-                .into_any_element()
-        }
-    };
+    let visual = grid_visual(&tile, grid, is_cut, ws.settings.reduce_motion, cx);
 
     grid_tile_frame(vis_idx, tile.selected, tile.is_cursor, p, cx)
         .map(|el| entry_drag_source(el, &grid.selection, entry, tile.selected, p))
@@ -361,6 +341,40 @@ fn render_grid_tile(
                 .text_color(solid(p.text_muted))
                 .child(grid_entry_subtitle(entry, ws.settings.size_unit)),
         )
+}
+
+fn grid_visual(
+    tile: &GridTile<'_>,
+    grid: &GridRows,
+    is_cut: bool,
+    reduce_motion: bool,
+    cx: &mut Context<Workspace>,
+) -> gpui_kit::AnyElement {
+    let Some(image) = &tile.thumb else {
+        let (icon, color) = file_kind_visual(tile.entry.kind, grid.palette);
+        return render_grid_fallback_icon(
+            icon,
+            color,
+            grid.dimensions.icon,
+            is_cut,
+            grid.palette,
+            cx,
+        )
+        .into_any_element();
+    };
+    let anchor = tile.selected && !reduce_motion && !cx.reduce_motion();
+    render_grid_thumbnail(image.clone(), tile.entry.is_dir(), grid.dimensions, cx)
+        .when(anchor, |el| {
+            let workspace = cx.entity();
+            let location = tile.entry.location.clone();
+            let image = image.clone();
+            el.on_prepaint(move |bounds, _, cx| {
+                workspace
+                    .read(cx)
+                    .record_thumbnail(&location, bounds, &image);
+            })
+        })
+        .into_any_element()
 }
 
 /// The tile's name, centred, muted for an item cut to the clipboard.

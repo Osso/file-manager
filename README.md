@@ -67,7 +67,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Left` | Go to the parent directory and select the previous directory |
 | Type in the file list | Filter names as you type. The list keeps focus: arrows move the selection, and `Enter` opens only a selected item. `Backspace` removes the last filter character. `Escape` clears the filter. |
 | `/` | Edit the filter directly. Changes apply immediately. `Enter` in the field does nothing. The Open/Save picker always shows the field and uses `Ctrl+F` to edit it. |
-| `Space` | Toggle Quick Look. In Grid, if the selected tile shows a thumbnail or a system icon, Quick Look opens from that image and closes back to it. Each full transition takes 240 ms. Press `Space` during the transition to reverse it. Quick Look opens and closes without this transition if there is no such image, the system requests reduced motion, or `reduce_motion = true` is set under `[appearance]` in `config.toml`. |
+| `Space` | Toggle Quick Look. In Grid, if the selected tile shows a thumbnail or a system icon, Quick Look opens from that image and closes back to it. Each full transition takes 240 ms. Press `Space` during the transition to reverse it. Quick Look opens and closes without this transition if there is no such image or `reduce_motion = true` is set under `[appearance]` in `config.toml`. |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
 | `Shift+↑` / `Shift+↓` / `Shift+Page Up` / `Shift+Page Down` | QuickLook text, code, Markdown or zoomed PDF: scroll a line / a screen |
