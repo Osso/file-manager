@@ -35,7 +35,20 @@ use pdf::render_pdf_preview_body;
 pub use video::format_media_time;
 use video::render_video_player_body;
 
-pub(crate) const CARD_SIZE: (f32, f32) = (860., 640.);
+const CARD_SIZE: (f32, f32) = (860., 640.);
+const HEADER_HEIGHT: f32 = 42.;
+const FOOTER_HEIGHT: f32 = 32.;
+
+/// The image area inside the card border, header, footer and one rem of padding.
+pub(crate) fn image_area(window: &gpui_kit::Window) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let viewport = window.viewport_size();
+    let inset = window.rem_size() + px(1.);
+    let width = px(CARD_SIZE.0) - inset * 2.;
+    let height = px(CARD_SIZE.1 - HEADER_HEIGHT - FOOTER_HEIGHT) - inset * 2.;
+    let left = (viewport.width - width) / 2.;
+    let top = (viewport.height - height + px(HEADER_HEIGHT - FOOTER_HEIGHT)) / 2.;
+    gpui_kit::Bounds::new(gpui_kit::point(left, top), gpui_kit::size(width, height))
+}
 
 /// Renders the centered flat QuickLook modal triggered by `Space`.
 pub fn render_quicklook_modal(
@@ -125,7 +138,7 @@ fn footer_hint(payload: &PreviewPayload, video_playable: bool) -> &'static str {
 fn render_quicklook_footer(hint: &'static str, p: Palette) -> impl IntoElement {
     h_flex()
         .w_full()
-        .h(px(32.))
+        .h(px(FOOTER_HEIGHT))
         .px_3p5()
         .flex_shrink_0()
         .items_center()
@@ -150,7 +163,7 @@ fn render_quicklook_header(
 ) -> impl IntoElement {
     h_flex()
         .w_full()
-        .h(px(42.))
+        .h(px(HEADER_HEIGHT))
         .px_3p5()
         .flex_shrink_0()
         .items_center()

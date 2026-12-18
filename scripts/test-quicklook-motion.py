@@ -24,7 +24,8 @@ def capture() -> None:
 
 def red_area(path: Path) -> int:
     data = path.read_bytes().split(b'\n', 3)[3]
-    return data.count(b'\xff\x00\x00')
+    # Read the red channel only. Byte substrings can span adjacent blue pixels.
+    return data[::3].count(255)
 
 
 def check_frames(home: Path, reduced: bool) -> None:
@@ -33,10 +34,10 @@ def check_frames(home: Path, reduced: bool) -> None:
         if direction == 'close':
             areas.reverse()
         print(direction, 'reduced' if reduced else 'animated', areas)
-        if not areas or areas[-1] < 100000:
+        if not areas or areas[0] >= 10000 or areas[-1] < 100000:
             raise RuntimeError('Missing full-size red preview')
-        # A Grid tile is under 10k pixels. The final preview covers over 100k.
-        intermediate = any(10000 < count < 100000 for count in areas)
+        # Allow for the headless compositor sampling only a few frames.
+        intermediate = any(10000 < count < areas[-1] * 0.85 for count in areas)
         if intermediate == reduced:
             raise RuntimeError(f'Unexpected transition frames: {areas}')
 
@@ -56,6 +57,8 @@ def check(binary: Path, home: Path, reduced: bool) -> None:
     out = home / 'out'
     smoke = Path(__file__).resolve().with_name('smoke.sh')
     env = dict(os.environ, HOME=str(home), TMPDIR=str(home), SMOKE_SESSION='',
+               XDG_CONFIG_HOME=str(home / 'config'), XDG_DATA_HOME=str(home / 'data'),
+               XDG_RUNTIME_DIR=str(home),
                SMOKE_SEED='mkdir -p "$XDG_CONFIG_HOME" && cp -r "$HOME/config/file-manager" "$XDG_CONFIG_HOME/"',
                SMOKE_STEP='0.7', SMOKE_STARTUP='8', MOTION_TEST=str(Path(__file__).resolve()))
     steps = ['scroll:-k End -k Home -k End -k Home', 'frames:@python3 "$MOTION_TEST" capture',

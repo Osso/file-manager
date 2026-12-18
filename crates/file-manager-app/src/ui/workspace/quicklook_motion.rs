@@ -102,31 +102,33 @@ impl Workspace {
             return None;
         }
         window.request_animation_frame();
-        let size = window.viewport_size();
-        let progress = flight.progress(now);
+        Some(flight.frame(window, now))
+    }
+}
+
+impl Flight {
+    fn frame(&self, window: &Window, now: Instant) -> MotionFrame {
+        let progress = self.progress(now);
         let eased = 1.0 - (1.0 - progress).powi(3);
-        let bounds = flight.source.bounds;
-        let (w, h) = crate::ui::quicklook::CARD_SIZE;
-        let width = bounds.size.width + (px(w) - bounds.size.width) * eased;
-        let height = bounds.size.height + (px(h) - bounds.size.height) * eased;
-        let center = bounds.center();
-        let left = center.x + (size.width / 2.0 - center.x) * eased - width / 2.0;
-        let top = center.y + (size.height / 2.0 - center.y) * eased - height / 2.0;
-        let opacity = ((progress - 0.6) / 0.4).clamp(0., 1.);
+        let bounds = self.source.bounds;
+        let target = crate::ui::quicklook::image_area(window);
+        let interpolate = |a: Pixels, b: Pixels| a + (b - a) * eased;
+        // Keep one layer opaque during the handoff so the image does not darken.
+        let opacity = ((progress - 0.45) / 0.25).clamp(0., 1.);
+        let thumbnail_opacity = ((1. - progress) / 0.3).min(1.);
         let visual = div()
             .absolute()
-            .left(left)
-            .top(top)
-            .w(width)
-            .h(height)
-            .bg(solid(self.palette().bg_surface))
-            .opacity(1.0 - opacity)
+            .left(interpolate(bounds.origin.x, target.origin.x))
+            .top(interpolate(bounds.origin.y, target.origin.y))
+            .w(interpolate(bounds.size.width, target.size.width))
+            .h(interpolate(bounds.size.height, target.size.height))
+            .opacity(thumbnail_opacity)
             .child(
-                img(flight.source.image.clone())
+                img(self.source.image.clone())
                     .size_full()
                     .object_fit(ObjectFit::Contain),
             );
-        Some(MotionFrame { visual, opacity })
+        MotionFrame { visual, opacity }
     }
 }
 
