@@ -1,8 +1,6 @@
 //! Common entry icons, marquee overlay and empty states.
 
 use super::*;
-use crate::ui::workspace::ItemShape;
-use gpui_kit::base::ElementExt as _;
 
 pub struct RowIconAppearance {
     pub fallback_icon: LucideIcon,
@@ -199,42 +197,29 @@ pub(super) fn pane_canvas(
 }
 
 /// What [`item_motion`] animates for one entry row or tile.
-pub(super) struct ItemMotionTarget<'a> {
+pub(super) struct ItemMotionTarget {
     pub vis_idx: usize,
-    pub entry: &'a file_manager_core::FileEntry,
     /// The hover highlight; `None` for a selected item, which keeps its tint.
     pub hover_bg: Option<gpui_kit::Hsla>,
-    /// The thumbnail or icon a view switch moves.
-    pub image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     pub radius: Pixels,
 }
 
-impl<'a> ItemMotionTarget<'a> {
+impl ItemMotionTarget {
     /// A Details or Compact row, with the row hover color.
-    pub fn row(
-        vis_idx: usize,
-        entry: &'a file_manager_core::FileEntry,
-        selected: bool,
-        image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
-        p: Palette,
-        cx: &App,
-    ) -> Self {
+    pub fn row(vis_idx: usize, selected: bool, p: Palette, cx: &App) -> Self {
         Self {
             vis_idx,
-            entry,
             hover_bg: (!selected).then(|| p.hover_bg()),
-            image,
             radius: gpui_kit::component::ActiveTheme::theme(cx).radius,
         }
     }
 }
 
-/// Fades the hover highlight of an item in and out, flashes it when pressed, and records its
-/// shape for a view switch. Call before adding content: the layers paint under it.
+/// Fades the hover highlight of an item in and out and flashes it when pressed. Call before adding content: the layers paint under it.
 pub(super) fn item_motion(
     el: gpui_kit::Stateful<gpui_kit::Div>,
     ws: &Workspace,
-    target: ItemMotionTarget<'_>,
+    target: ItemMotionTarget,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let vis_idx = target.vis_idx;
@@ -245,14 +230,6 @@ pub(super) fn item_motion(
     let press = ws.item_press_amount(vis_idx, cx);
     let press_bg = soft_tint(ws.palette().accent_primary, 0.25 * press);
     let layer = move || div().absolute().inset_0().rounded(target.radius);
-    let shape = ws.motion_enabled(cx).then(|| ItemShape {
-        location: target.entry.location.clone(),
-        bounds: gpui_kit::Bounds::default(),
-        kind: target.entry.kind,
-        name: target.entry.name.clone().into(),
-        image: target.image,
-    });
-    let workspace = cx.entity();
     el.relative()
         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
             this.set_item_hovered(vis_idx, *hovered);
@@ -260,11 +237,4 @@ pub(super) fn item_motion(
         }))
         .when_some(hover, |el, bg| el.child(layer().bg(bg)))
         .when(press > 0., |el| el.child(layer().bg(press_bg)))
-        .when_some(shape, |el, shape| {
-            el.on_prepaint(move |bounds, _, cx| {
-                workspace
-                    .read(cx)
-                    .record_item_shape(ItemShape { bounds, ..shape });
-            })
-        })
 }

@@ -114,7 +114,7 @@ fn render_compact_entry_row(
         .filter(|_| entry.is_dir())
         .map(|path| path.to_path_buf());
 
-    let motion = ItemMotionTarget::row(vis_idx, entry, selected, sys_icon.clone(), p, cx);
+    let motion = ItemMotionTarget::row(vis_idx, selected, p, cx);
     let row = compact_row_frame(vis_idx, selected, is_cursor, p, cx)
         .map(|el| item_motion(el, ws, motion, cx))
         .map(|el| entry_drag_source(el, drag_selection, entry, selected, p))

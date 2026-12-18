@@ -403,14 +403,7 @@ fn render_details_entry_row(
     let p = style.p;
     let layout = style.layout;
     let is_cut = (item.entry.location.as_local_path()).is_some_and(|path| is_path_cut(path, cx));
-    let motion = ItemMotionTarget::row(
-        item.vis_idx,
-        item.entry,
-        item.selected,
-        sys_icon.clone(),
-        p,
-        cx,
-    );
+    let motion = ItemMotionTarget::row(item.vis_idx, item.selected, p, cx);
     let name_cell = render_name_cell(
         item.entry,
         sys_icon,

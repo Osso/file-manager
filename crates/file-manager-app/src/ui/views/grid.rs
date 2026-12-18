@@ -324,9 +324,7 @@ fn render_grid_tile(
 
     let motion = ItemMotionTarget {
         vis_idx,
-        entry,
         hover_bg: (!tile.selected).then(|| p.card_hover_bg()),
-        image: tile.thumb.clone(),
         radius: cx.theme().radius_lg,
     };
     grid_tile_frame(vis_idx, tile.selected, tile.is_cursor, p, cx)

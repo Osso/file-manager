@@ -40,7 +40,6 @@ mod volumes;
 
 pub(crate) use context_actions::new_tab_target;
 pub use directory::TransferFolders;
-pub(crate) use pane_motion::ItemShape;
 pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,

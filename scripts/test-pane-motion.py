@@ -1,4 +1,4 @@
-"""Check folder entry and the Grid -> Details morph in a private headless session."""
+"""Check the folder fade and the instant Grid -> Details switch in a private headless session."""
 
 import os
 from pathlib import Path
@@ -25,16 +25,16 @@ def red_area(path: Path) -> int:
     return (sum(data[::3]) - sum(data[1::3])) // 255
 
 
-def check_frames(home: Path, name: str, reduced: bool) -> None:
+def check_frames(home: Path, name: str, animated: bool) -> None:
     areas = [red_area(p) for p in sorted(home.glob(f'{name}-*.ppm'))]
-    print(name, 'reduced' if reduced else 'animated', areas)
-    # The morph starts under the command palette, so its first frame is dimmed, not the Grid.
+    print(name, 'animated' if animated else 'instant', areas)
+    # The view switch starts under the command palette, so its first frame is dimmed, not the Grid.
     first, last = areas[0], areas[-1]
     if abs(first - last) < 5000:
         raise RuntimeError(f'{name}: endpoints do not differ: {areas}')
     near = max(abs(first), abs(last)) * 0.1
     transitional = any(abs(a - first) > near and abs(a - last) > near for a in areas)
-    if transitional == reduced:
+    if transitional != animated:
         raise RuntimeError(f'{name}: unexpected transition frames: {areas}')
 
 
@@ -61,11 +61,11 @@ def check(binary: Path, home: Path, reduced: bool) -> None:
     steps = ['warm:-k Home -k Return', 'up:-M alt -k Up -m alt',
              'enter:@python3 "$MOTION_TEST" capture enter',
              'palette:-M ctrl -M shift -k p -m shift -m ctrl Details',
-             'morph:@python3 "$MOTION_TEST" capture morph']
+             'switch:@python3 "$MOTION_TEST" capture switch']
     subprocess.run(['dbus-run-session', '--', smoke, binary, root, out, *steps],
                    check=True, timeout=90, env=env)
-    check_frames(home, 'enter', reduced)
-    check_frames(home, 'morph', reduced)
+    check_frames(home, 'enter', animated=not reduced)
+    check_frames(home, 'switch', animated=False)
 
 
 if __name__ == '__main__':
