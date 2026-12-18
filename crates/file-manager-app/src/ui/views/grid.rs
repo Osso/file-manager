@@ -237,8 +237,6 @@ fn grid_tile_dimensions(ws: &Workspace) -> GridTileDimensions {
     let tile_size = f32::from(ws.settings.grid_item_size.clamp(80, 180));
     GridTileDimensions {
         icon: grid_icon_dimensions(tile_size),
-        thumb_box_w: (tile_size * 0.72).round().clamp(48.0, 148.0),
-        thumb_box_h: (tile_size * 0.56).round().clamp(38.0, 114.0),
         folder_box: (tile_size * 0.46).round().clamp(36.0, 86.0),
         thumb_request_px: (tile_size * 1.15).round().clamp(64.0, 224.0) as i32,
     }
@@ -253,8 +251,6 @@ struct GridIconDimensions {
 #[derive(Clone, Copy)]
 struct GridTileDimensions {
     icon: GridIconDimensions,
-    thumb_box_w: f32,
-    thumb_box_h: f32,
     folder_box: f32,
     thumb_request_px: i32,
 }
@@ -408,8 +404,8 @@ fn grid_tile_frame(
         .flex_1()
         .min_w_0()
         .h_full()
-        .p_2()
-        .gap_1p5()
+        .p_1p5()
+        .gap_1()
         .items_center()
         .justify_center()
         .rounded(cx.theme().radius_lg)
@@ -434,21 +430,22 @@ fn grid_tile_frame(
         })
 }
 
-/// A thumbnail fitted in the folder box (square) or the file box.
+/// A thumbnail fitted in the square folder box, or, for a file, in all the tile space the name
+/// and subtitle leave.
 fn render_grid_thumbnail(
     render_img: std::sync::Arc<gpui_kit::RenderImage>,
     is_dir: bool,
     dimensions: GridTileDimensions,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Div {
-    let (bw, bh) = if is_dir {
-        (dimensions.folder_box, dimensions.folder_box)
+    let frame = if is_dir {
+        div()
+            .w(px(dimensions.folder_box))
+            .h(px(dimensions.folder_box))
     } else {
-        (dimensions.thumb_box_w, dimensions.thumb_box_h)
+        div().w_full().flex_1().min_h_0()
     };
-    div()
-        .w(px(bw))
-        .h(px(bh))
+    frame
         .flex()
         .items_center()
         .justify_center()
