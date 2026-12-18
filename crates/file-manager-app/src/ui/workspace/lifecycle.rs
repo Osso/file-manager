@@ -103,6 +103,7 @@ impl Workspace {
             listings_in_flight: HashMap::new(),
             volumes_listed: 0,
             quicklook_open: false,
+            quicklook_motion: Default::default(),
             preview_location: None,
             preview_stamp: PreviewStamp::default(),
             preview_payload: PreviewPayload::Loading,

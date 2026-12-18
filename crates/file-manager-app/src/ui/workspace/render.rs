@@ -3,12 +3,14 @@
 use super::file_picker::render_file_picker_bar;
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Div, Stateful};
+use gpui_kit::{Div, Stateful, base::ElementExt as _};
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prepare_frame(window, cx);
         let p = self.palette();
+        let workspace = cx.entity();
+        let motion = self.quicklook_frame(window, cx);
         let body = render_body(self, cx);
         v_flex()
             .id("file-manager-workspace")
@@ -35,7 +37,9 @@ impl Render for Workspace {
                     .overflow_hidden()
                     .child(body),
             )
-            .map(|el| add_overlays(el, self, cx))
+            .map(|el| add_overlays(el, self, motion, cx))
+            // The virtual lists have now requested all thumbnails for this frame.
+            .on_prepaint(move |_, _, cx| workspace.read(cx).thumbnails.finish_frame())
     }
 }
 
@@ -99,7 +103,12 @@ fn bind_pointer_handlers(el: Stateful<Div>, cx: &mut Context<Workspace>) -> Stat
 /// Everything drawn over the pane, bottom to top: the picker bar, the transfer drawer, the
 /// context menu, Quick Look, the search, rename and palette overlays, modals, a name clash,
 /// and the toast.
-fn add_overlays(el: Stateful<Div>, ws: &Workspace, cx: &mut Context<Workspace>) -> Stateful<Div> {
+fn add_overlays(
+    el: Stateful<Div>,
+    ws: &Workspace,
+    motion: Option<quicklook_motion::MotionFrame>,
+    cx: &mut Context<Workspace>,
+) -> Stateful<Div> {
     let p = ws.palette();
     let has_transfers = !ws.transfers.is_empty();
     // Optional XDG File Picker action bar (--file-picker / --save-picker / --directory)
@@ -113,8 +122,18 @@ fn add_overlays(el: Stateful<Div>, ws: &Workspace, cx: &mut Context<Workspace>) 
         el.child(render_context_menu(ws, &menu, cx))
     })
     // QuickLook Spacebar modal overlay
-    .when_some(ws.quicklook_entry(), |el, entry| {
-        el.child(render_quicklook_modal(ws, &entry, &ws.preview_payload, cx))
+    .when(ws.quicklook_open || motion.is_some(), |el| {
+        let opacity = motion.as_ref().map_or(1., |frame| frame.opacity);
+        el.when_some(ws.preview_selection(), |el, entry| {
+            el.child(render_quicklook_modal(
+                ws,
+                entry,
+                &ws.preview_payload,
+                opacity,
+                cx,
+            ))
+        })
+        .when_some(motion, |el, frame| el.child(frame.visual))
     })
     .map(|el| add_modal_overlays(el, ws, cx))
     // Bottom-right toast, above every overlay so errors raised inside a modal are seen
@@ -377,16 +396,6 @@ impl Workspace {
         if self.modal_takes_focus() && !self.modal_focus.contains_focused(window, cx) {
             self.modal_focus.focus(window, cx);
         }
-    }
-
-    /// The entry Quick Look shows while it is open: the primary selected one.
-    fn quicklook_entry(&self) -> Option<file_manager_core::FileEntry> {
-        if !self.quicklook_open {
-            return None;
-        }
-        self.active_tab()
-            .and_then(|t| t.model.pane.primary_selected_entry())
-            .cloned()
     }
 
     /// A dialog or a pending name clash keeps global search, the palette, bulk rename and

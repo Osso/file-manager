@@ -139,6 +139,7 @@ fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
     set_value(table, "icon_theme", settings.icon_theme.as_str());
     set_opt_str(table, "font_family", &settings.font_family);
     set_opt_str(table, "mono_font_family", &settings.mono_font_family);
+    set_value(table, "reduce_motion", settings.reduce_motion);
     set_value(table, "font_size_px", i64::from(settings.font_size_px));
     set_value(
         table,

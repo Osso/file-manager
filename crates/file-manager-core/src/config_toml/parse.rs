@@ -32,6 +32,7 @@ struct TomlAppearance {
     font_size_px: Option<u8>,
     #[serde(alias = "mono_font_size", deserialize_with = "saturating_u8")]
     mono_font_size_px: Option<u8>,
+    reduce_motion: Option<bool>,
     interface_size: Option<InterfaceSize>,
     #[serde(deserialize_with = "saturating_u16")]
     grid_item_size: Option<u16>,
@@ -166,6 +167,7 @@ fn apply_appearance(s: &mut AppSettings, a: TomlAppearance) {
     );
     set(&mut s.font_size_px, a.font_size_px);
     set(&mut s.mono_font_size_px, a.mono_font_size_px);
+    set(&mut s.reduce_motion, a.reduce_motion);
     set(&mut s.interface_size, a.interface_size);
     set(&mut s.grid_item_size, a.grid_item_size);
     set(&mut s.radius, a.radius);

@@ -25,6 +25,7 @@ pub struct AppSettings {
     pub mono_font_family: Option<String>,
     pub font_size_px: u8,
     pub mono_font_size_px: u8,
+    pub reduce_motion: bool,
     pub interface_size: InterfaceSize,
     pub grid_item_size: u16,
     pub radius: u8,
@@ -69,6 +70,7 @@ impl Default for AppSettings {
             mono_font_family: None,
             font_size_px: 15,
             mono_font_size_px: 13,
+            reduce_motion: false,
             interface_size: InterfaceSize::Normal,
             grid_item_size: 116,
             radius: 4,
@@ -161,6 +163,7 @@ mod tests {
         let mut settings = AppSettings {
             theme: ThemePreset::FilesLight,
             accent: AccentPreset::FilesBlue,
+            reduce_motion: true,
             show_hidden_files: true,
             ..Default::default()
         };

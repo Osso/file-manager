@@ -35,16 +35,20 @@ use pdf::render_pdf_preview_body;
 pub use video::format_media_time;
 use video::render_video_player_body;
 
+pub(crate) const CARD_SIZE: (f32, f32) = (860., 640.);
+
 /// Renders the centered flat QuickLook modal triggered by `Space`.
 pub fn render_quicklook_modal(
     ws: &Workspace,
     entry: &FileEntry,
     payload: &PreviewPayload,
+    opacity: f32,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
     div()
         .id("quicklook-overlay")
+        .opacity(opacity)
         .absolute()
         .inset_0()
         .flex()
@@ -72,9 +76,9 @@ fn render_quicklook_card(
     let video_playable = active_video.is_some_and(|v| v.error.is_none());
     let badge_text = preview_badge(entry, payload, active_video, ws.settings.size_unit);
     let body = render_preview_body(ws, entry, payload, active_video, p, cx);
-    modal_card("quicklook-card", 860., p, cx)
+    modal_card("quicklook-card", CARD_SIZE.0, p, cx)
         .relative()
-        .h(px(640.))
+        .h(px(CARD_SIZE.1))
         .child(render_quicklook_header(entry, badge_text, p, cx))
         .child(
             div()

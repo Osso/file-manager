@@ -322,7 +322,18 @@ fn render_grid_tile(
 
     let visual = match tile.thumb {
         Some(render_img) => {
-            render_grid_thumbnail(render_img, is_dir, grid.dimensions, cx).into_any_element()
+            let anchor = tile.selected && !cx.reduce_motion();
+            render_grid_thumbnail(render_img.clone(), is_dir, grid.dimensions, cx)
+                .when(anchor, |el| {
+                    let workspace = cx.entity();
+                    let location = entry.location.clone();
+                    el.on_prepaint(move |bounds, _, cx| {
+                        workspace
+                            .read(cx)
+                            .record_thumbnail(&location, bounds, &render_img);
+                    })
+                })
+                .into_any_element()
         }
         None => {
             let (icon, icon_hex) = file_kind_visual(entry.kind, p);
@@ -409,7 +420,7 @@ fn render_grid_thumbnail(
     is_dir: bool,
     dimensions: GridTileDimensions,
     cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+) -> gpui_kit::Div {
     let (bw, bh) = if is_dir {
         (dimensions.folder_box, dimensions.folder_box)
     } else {

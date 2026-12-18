@@ -83,12 +83,6 @@ enum ShellJob {
         path: PathBuf,
         size_px: i32,
         allow_icon_fallback: bool,
-        on_ready: ThumbCallback,
-    },
-    CancellableThumbnail {
-        path: PathBuf,
-        size_px: i32,
-        allow_icon_fallback: bool,
         request: ThumbnailRequest,
         on_ready: ThumbCallback,
     },
@@ -129,20 +123,13 @@ impl ShellWorker {
                             path,
                             size_px,
                             allow_icon_fallback,
-                            on_ready,
-                        } => on_ready(extract_thumbnail(&path, size_px, allow_icon_fallback)),
-                        ShellJob::CancellableThumbnail {
-                            path,
-                            size_px,
-                            allow_icon_fallback,
                             request,
                             on_ready,
                         } => {
-                            if request.begin() {
-                                on_ready(extract_thumbnail(&path, size_px, allow_icon_fallback));
-                            } else {
-                                on_ready(None);
-                            }
+                            let result = request
+                                .begin()
+                                .then(|| extract_thumbnail(&path, size_px, allow_icon_fallback));
+                            on_ready(result.flatten());
                         }
                         ShellJob::SystemIcon {
                             target,
@@ -166,12 +153,13 @@ impl ShellWorker {
         allow_icon_fallback: bool,
         on_ready: impl FnOnce(Option<RawBgraImage>) + Send + 'static,
     ) {
-        let _ = self.tx.send(ShellJob::Thumbnail {
+        self.request_thumbnail_cancellable(
             path,
             size_px,
             allow_icon_fallback,
-            on_ready: Box::new(on_ready),
-        });
+            ThumbnailRequest::new(),
+            on_ready,
+        );
     }
 
     /// Queues an asynchronous thumbnail lookup that can be cancelled while it waits in the
@@ -184,7 +172,7 @@ impl ShellWorker {
         request: ThumbnailRequest,
         on_ready: impl FnOnce(Option<RawBgraImage>) + Send + 'static,
     ) {
-        let _ = self.tx.send(ShellJob::CancellableThumbnail {
+        let _ = self.tx.send(ShellJob::Thumbnail {
             path,
             size_px,
             allow_icon_fallback,

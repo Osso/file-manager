@@ -16,10 +16,10 @@ impl Workspace {
             stamp: entry.preview_stamp,
             size_px,
         };
-        self.thumbnails.mark_visible(&key);
         if let Some(cached) = self.thumbnails.get(&key) {
             return cached.clone();
         }
+        self.thumbnails.mark_visible(&key);
         if self.thumbnails.try_mark_in_flight(key.clone()) {
             let request = self.thumbnails.start_request(key.clone());
             let tx = self.bg_tx.clone();
@@ -37,12 +37,6 @@ impl Workspace {
             );
         }
         None
-    }
-
-    /// Completes the rendered frame: queued grid thumbnails that were not visible in it are
-    /// cancelled before the next frame's visibility is recorded.
-    pub(super) fn finish_thumbnail_frame(&mut self) {
-        self.thumbnails.finish_frame();
     }
 
     /// Returns a cached themed icon for `entry` (respecting `settings.icon_style`)

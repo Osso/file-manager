@@ -23,6 +23,7 @@ mod navigation;
 use navigation::{launch_target, parent_selecting};
 mod notifications;
 mod quicklook;
+mod quicklook_motion;
 mod render;
 mod search;
 mod selection;
@@ -535,6 +536,7 @@ pub struct Workspace {
     /// The number of the drive listing shown (see `send_volumes`).
     volumes_listed: u64,
     pub quicklook_open: bool,
+    quicklook_motion: quicklook_motion::QuickLookMotion,
     pub preview_location: Option<Location>,
     /// The previewed item's `preview_stamp` when its preview was loaded.
     preview_stamp: PreviewStamp,

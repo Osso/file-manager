@@ -3,7 +3,7 @@
 use super::*;
 
 impl Workspace {
-    fn preview_selection(&self) -> Option<&FileEntry> {
+    pub(super) fn preview_selection(&self) -> Option<&FileEntry> {
         self.active_tab()
             .and_then(|tab| tab.model.pane.primary_selected_entry())
     }
@@ -442,6 +442,7 @@ impl Workspace {
         if self.preview_selection().is_some() {
             self.pending_open_with = None;
             self.quicklook_open = true;
+            self.start_quicklook_motion(cx);
             self.context_menu = None;
             self.invalidate_folder_summary();
             // A password may have been supplied elsewhere since the last attempt.
@@ -456,6 +457,7 @@ impl Workspace {
     pub fn close_quicklook(&mut self, cx: &mut Context<Self>) {
         if self.quicklook_open {
             self.quicklook_open = false;
+            self.start_quicklook_motion(cx);
             self.stop_video_playback();
             cx.notify();
         }

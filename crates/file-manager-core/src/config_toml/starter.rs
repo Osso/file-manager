@@ -24,6 +24,7 @@ icon_theme = "auto"
 # Optional font overrides (uncomment to customize):
 # font_family = "Inter"
 # mono_font_family = "JetBrainsMono Nerd Font"
+reduce_motion = false
 font_size_px = 15
 mono_font_size_px = 13
 # Interface size: "smallest" | "small" | "normal" | "big" | "biggest"

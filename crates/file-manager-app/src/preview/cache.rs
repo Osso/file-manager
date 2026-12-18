@@ -185,10 +185,9 @@ impl ThumbnailCache {
 
     /// Completes the current frame: queued jobs not drawn in it are cancelled before the
     /// next frame's visibility is recorded.
-    pub fn finish_frame(&mut self) {
-        let visible = self.visible.get_mut();
-        let pending = self.pending.get_mut();
-        for (key, request) in pending {
+    pub fn finish_frame(&self) {
+        let mut visible = self.visible.borrow_mut();
+        for (key, request) in self.pending.borrow().iter() {
             if !visible.contains(key) {
                 request.cancel();
             }
@@ -199,7 +198,10 @@ impl ThumbnailCache {
     /// Another app can supply a thumbnail without changing the source file.
     /// Retry completed misses on refresh, keeping decoded images and active requests.
     pub fn forget_misses(&mut self) {
-        self.images.forget_misses();
+        self.images.entries.retain(|_, image| image.is_some());
+        self.images
+            .order
+            .retain(|key| self.images.entries.contains_key(key));
     }
 }
 
@@ -232,7 +234,7 @@ mod tests {
 
     #[test]
     fn cancellable_job_stays_active_while_visible_and_is_cancelled_after_a_missing_frame() {
-        let mut cache = ThumbnailCache::new(4);
+        let cache = ThumbnailCache::new(4);
         let key = key("photo.png");
         assert!(cache.try_mark_in_flight(key.clone()));
         let request = cache.start_request(key.clone());
