@@ -1,9 +1,9 @@
-//! Background worker thread for freedesktop thumbnails and icon-theme lookups.
+//! Background worker threads for freedesktop thumbnails and icon-theme lookups.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 /// Raw top-down 32-bit BGRA bitmap ready for GPU upload as a `gpui::RenderImage`.
@@ -93,54 +93,45 @@ enum ShellJob {
     },
 }
 
-/// Handle to the background thumbnail and icon worker thread.
+/// Decoding a camera photo takes about 100 ms, so one thread fills a Grid screen in seconds.
+/// Each thread can hold one full-size decoded image.
+const WORKER_THREADS: usize = 4;
+
+/// Handle to the background thumbnail and icon worker threads.
 #[derive(Clone)]
 pub struct ShellWorker {
     tx: Sender<ShellJob>,
 }
 
 impl ShellWorker {
-    /// Spawns the worker thread.
+    /// Spawns the worker threads.
     pub fn spawn() -> Self {
         Self::spawn_with(
+            WORKER_THREADS,
             crate::linux_desktop::extract_linux_thumbnail,
             crate::linux_desktop::extract_linux_system_icon,
         )
     }
 
-    fn spawn_with<F, G>(extract_thumbnail: F, extract_icon: G) -> Self
+    fn spawn_with<F, G>(threads: usize, extract_thumbnail: F, extract_icon: G) -> Self
     where
-        F: Fn(&Path, i32, bool) -> Option<RawBgraImage> + Send + 'static,
-        G: Fn(&SystemIconRequest, i32) -> Option<RawBgraImage> + Send + 'static,
+        F: Fn(&Path, i32, bool) -> Option<RawBgraImage> + Send + Sync + 'static,
+        G: Fn(&SystemIconRequest, i32) -> Option<RawBgraImage> + Send + Sync + 'static,
     {
         let (tx, rx) = channel::<ShellJob>();
-        thread::Builder::new()
-            .name("file-manager-shell-worker".to_string())
-            .spawn(move || {
-                while let Ok(job) = rx.recv() {
-                    match job {
-                        ShellJob::Thumbnail {
-                            path,
-                            size_px,
-                            allow_icon_fallback,
-                            request,
-                            on_ready,
-                        } => {
-                            let result = request
-                                .begin()
-                                .then(|| extract_thumbnail(&path, size_px, allow_icon_fallback));
-                            on_ready(result.flatten());
-                        }
-                        ShellJob::SystemIcon {
-                            target,
-                            size_px,
-                            on_ready,
-                        } => on_ready(extract_icon(&target, size_px)),
+        let rx = Arc::new(Mutex::new(rx));
+        let extract = Arc::new((extract_thumbnail, extract_icon));
+        for _ in 0..threads {
+            let (rx, extract) = (rx.clone(), extract.clone());
+            thread::Builder::new()
+                .name("file-manager-shell-worker".to_string())
+                .spawn(move || {
+                    while let Some(job) = next_job(&rx) {
+                        run_job(job, &extract.0, &extract.1);
                     }
-                }
-            })
-            .expect("failed to spawn shell worker thread");
-
+                })
+                .expect("failed to spawn shell worker thread");
+        }
         Self { tx }
     }
 
@@ -196,6 +187,39 @@ impl ShellWorker {
     }
 }
 
+/// The next queued job; `None` once every `ShellWorker` handle is dropped.
+fn next_job(rx: &Mutex<Receiver<ShellJob>>) -> Option<ShellJob> {
+    // The lock guards only the receiver, which a panicking job never holds.
+    let rx = rx.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    rx.recv().ok()
+}
+
+fn run_job(
+    job: ShellJob,
+    extract_thumbnail: &impl Fn(&Path, i32, bool) -> Option<RawBgraImage>,
+    extract_icon: &impl Fn(&SystemIconRequest, i32) -> Option<RawBgraImage>,
+) {
+    match job {
+        ShellJob::Thumbnail {
+            path,
+            size_px,
+            allow_icon_fallback,
+            request,
+            on_ready,
+        } => {
+            let result = request
+                .begin()
+                .then(|| extract_thumbnail(&path, size_px, allow_icon_fallback));
+            on_ready(result.flatten());
+        }
+        ShellJob::SystemIcon {
+            target,
+            size_px,
+            on_ready,
+        } => on_ready(extract_icon(&target, size_px)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,7 +269,8 @@ mod tests {
             }
         };
 
-        let worker = ShellWorker::spawn_with(extractor, icon_extractor);
+        // One thread: the cancelled job must still be queued when it is cancelled.
+        let worker = ShellWorker::spawn_with(1, extractor, icon_extractor);
         let (events_tx, events_rx) = channel::<(&'static str, Option<RawBgraImage>)>();
 
         let running_request = ThumbnailRequest::new();
@@ -317,5 +342,29 @@ mod tests {
             *icons.lock().unwrap(),
             vec![SystemIconRequest::Extension("rs".to_string())]
         );
+    }
+
+    #[test]
+    fn a_slow_thumbnail_does_not_hold_back_the_next_ones() {
+        // Every extraction waits until all three run at once.
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let extractor = {
+            let barrier = barrier.clone();
+            move |_: &Path, _: i32, _: bool| {
+                barrier.wait();
+                Some(test_image())
+            }
+        };
+        let worker = ShellWorker::spawn_with(3, extractor, |_: &SystemIconRequest, _| None);
+        let (done_tx, done_rx) = channel();
+        for name in ["a.jpg", "b.jpg", "c.jpg"] {
+            let done_tx = done_tx.clone();
+            worker.request_thumbnail(PathBuf::from(name), 128, false, move |raw| {
+                let _ = done_tx.send(raw.is_some());
+            });
+        }
+        for _ in 0..3 {
+            assert!(done_rx.recv_timeout(Duration::from_secs(5)).unwrap());
+        }
     }
 }
