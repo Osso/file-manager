@@ -437,4 +437,4 @@ Declined (2026-12-09): keyboard reordering of Settings sidebar sections, Quick A
 
 ## Blocked
 
-- aso is off (user, 2026-12-11): deploy and test on agent-server only
+- Deploy to aso only (user, 2026-12-18): run `./deploy.sh` in `~/.worktrees/file-manager-master` on aso and check the installed sha there. File Manager is not installed on agent-server; test there headlessly only.
