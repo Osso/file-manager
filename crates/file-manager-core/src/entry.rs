@@ -397,7 +397,11 @@ pub fn cmp_names(a: &str, b: &str) -> Ordering {
     if a == b {
         return Ordering::Equal;
     }
-    natural_cmp_ignore_ascii_case(&name_sort_key(a), &name_sort_key(b))
+    compare_name_keys(a, b, &name_sort_key(a), &name_sort_key(b))
+}
+
+fn compare_name_keys(a: &str, b: &str, key_a: &str, key_b: &str) -> Ordering {
+    natural_cmp_ignore_ascii_case(key_a, key_b)
         .then_with(|| natural_cmp_ignore_ascii_case(a, b))
         .then_with(|| a.cmp(b))
 }
@@ -471,30 +475,46 @@ pub fn cmp_ignore_ascii_case(a: &str, b: &str) -> Ordering {
 /// When sorting by `SortColumn::Modified`, folders and files are ordered strictly chronologically
 /// together so newly created/downloaded files are never buried beneath older folders.
 pub fn sort_entries(entries: &mut [FileEntry], spec: SortSpec) {
-    entries.sort_by(|a, b| {
-        if spec.folders_first && spec.column != SortColumn::Modified {
-            match (a.is_dir(), b.is_dir()) {
-                (true, false) => return Ordering::Less,
-                (false, true) => return Ordering::Greater,
-                _ => {}
-            }
+    let keys: Vec<_> = entries.iter().map(|e| name_sort_key(&e.name)).collect();
+    let mut order: Vec<_> = (0..entries.len()).collect();
+    order.sort_by(|&i, &j| {
+        let (a, b) = (&entries[i], &entries[j]);
+        if spec.folders_first && spec.column != SortColumn::Modified && a.is_dir() != b.is_dir() {
+            return b.is_dir().cmp(&a.is_dir());
         }
-
+        let names = || compare_name_keys(&a.name, &b.name, &keys[i], &keys[j]);
         let primary = match spec.column {
-            SortColumn::Name => cmp_names(&a.name, &b.name),
+            SortColumn::Name => names(),
             SortColumn::Modified => a.modified_secs.cmp(&b.modified_secs),
             SortColumn::Type => cmp_ignore_ascii_case(&a.type_label, &b.type_label),
             SortColumn::Size => a.size.unwrap_or(0).cmp(&b.size.unwrap_or(0)),
         };
-
         let ordered = if spec.descending {
             primary.reverse()
         } else {
             primary
         };
-
-        ordered.then_with(|| cmp_names(&a.name, &b.name))
+        if spec.column == SortColumn::Name {
+            ordered
+        } else {
+            ordered.then_with(names)
+        }
     });
+    apply_order(entries, &mut order);
+}
+
+/// Follow each cycle of source indices, marking settled positions as fixed points.
+fn apply_order(entries: &mut [FileEntry], order: &mut [usize]) {
+    for start in 0..order.len() {
+        let mut dest = start;
+        while order[dest] != start {
+            let source = order[dest];
+            entries.swap(dest, source);
+            order[dest] = dest;
+            dest = source;
+        }
+        order[dest] = dest;
+    }
 }
 
 /// The longest name Linux file systems take, in bytes (`NAME_MAX`).
@@ -700,6 +720,26 @@ mod tests {
         sort_entries(&mut items, spec);
         let order: Vec<_> = items.iter().map(|item| item.size.unwrap()).collect();
         assert_eq!(order, [4, 1, 0, 3, 2, 5]);
+    }
+
+    #[test]
+    fn descending_metadata_ties_keep_ascending_natural_name_order() {
+        for column in [SortColumn::Size, SortColumn::Modified, SortColumn::Type] {
+            let mut items = ["É10", "é2", "e02", "E2", "漫画10", "漫画2"]
+                .map(|name| dummy_entry(name, false, Some(1), 0));
+            sort_entries(
+                &mut items,
+                SortSpec {
+                    column,
+                    descending: true,
+                    folders_first: false,
+                },
+            );
+            assert_eq!(
+                items.map(|e| e.name),
+                ["E2", "é2", "e02", "É10", "漫画2", "漫画10"]
+            );
+        }
     }
 
     #[test]
