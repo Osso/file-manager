@@ -18,14 +18,39 @@ fn directory_error(dir: &Path, error: std::io::Error) -> String {
     format!("Failed to read directory \"{}\": {error}", dir.display())
 }
 
+/// Items per inspection thread. Each `stat` waits on the filesystem, so a large folder
+/// lists faster on several threads; a small one stays on one.
+const ITEMS_PER_THREAD: usize = 2048;
+const MAX_THREADS: usize = 4;
+
 fn collect_entries(
     dir: &Path,
     read_dir: impl Iterator<Item = std::io::Result<std::fs::DirEntry>>,
 ) -> Result<Vec<FileEntry>, String> {
-    let mut entries = Vec::new();
+    let items = read_dir
+        .collect::<std::io::Result<Vec<_>>>()
+        .map_err(|e| directory_error(dir, e))?;
+    let chunk = ITEMS_PER_THREAD.max(items.len().div_ceil(MAX_THREADS));
+    let parts: Vec<_> = std::thread::scope(|scope| {
+        let workers: Vec<_> = items
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || inspect_items(dir, part)))
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().expect("directory inspection panicked"))
+            .collect()
+    });
+    let mut entries = Vec::with_capacity(items.len());
+    for part in parts {
+        entries.extend(part?);
+    }
+    Ok(entries)
+}
 
-    for item in read_dir {
-        let item = item.map_err(|e| directory_error(dir, e))?;
+fn inspect_items(dir: &Path, items: &[std::fs::DirEntry]) -> Result<Vec<FileEntry>, String> {
+    let mut entries = Vec::with_capacity(items.len());
+    for item in items {
         match item.metadata() {
             Ok(meta) => {
                 let path = item.path();
@@ -49,7 +74,6 @@ fn collect_entries(
             ),
         }
     }
-
     Ok(entries)
 }
 
@@ -150,6 +174,31 @@ mod tests {
         let error = result.unwrap_err();
         assert!(error.contains(&root.display().to_string()));
         assert!(error.contains("directory stream failed"));
+    }
+
+    #[test]
+    fn a_large_folder_lists_every_item_once_with_its_size() {
+        let root = std::env::temp_dir().join(format!("fm-large-list-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        // More items than one inspection thread takes.
+        let count = ITEMS_PER_THREAD * 3 + 7;
+        for i in 0..count {
+            std::fs::write(root.join(format!("{i}.txt")), vec![b'x'; i % 97]).unwrap();
+        }
+        let entries = list_local_dir(&root).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let mut sizes: Vec<_> = entries
+            .iter()
+            .map(|e| {
+                (
+                    e.name.trim_end_matches(".txt").parse::<usize>().unwrap(),
+                    e.size,
+                )
+            })
+            .collect();
+        sizes.sort_unstable();
+        let expected: Vec<_> = (0..count).map(|i| (i, Some((i % 97) as u64))).collect();
+        assert_eq!(sizes, expected);
     }
 
     #[test]
