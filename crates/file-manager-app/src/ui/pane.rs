@@ -22,6 +22,21 @@ use crate::ui::workspace::{
     AcceptAddressSuggestion, CompleteAddress, PaneUiState, Workspace, columns::render_columns_view,
 };
 
+/// The listing of `mode`: Columns, Details, Grid or Compact.
+fn render_item_view(
+    mode: ViewMode,
+    ws: &Workspace,
+    p: Palette,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    match mode {
+        ViewMode::Columns => render_columns_view(ws, p, cx).into_any_element(),
+        ViewMode::Details => render_details_view(ws, p, cx).into_any_element(),
+        ViewMode::Grid => render_grid_view(ws, p, cx).into_any_element(),
+        ViewMode::Compact => render_compact_view(ws, p, cx).into_any_element(),
+    }
+}
+
 /// Renders the explorer pane: the active view and its status footer; the navigation toolbar is
 /// drawn by [`render_pane_toolbar`].
 pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -34,16 +49,10 @@ pub fn render_pane(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElem
     let body = match model.location {
         Location::DiskAnalyzer => render_disk_analyzer(ws, cx).into_any_element(),
         Location::Trash => render_trash_view(ws, cx).into_any_element(),
-        _ => match model.view_mode.for_location(&model.location) {
-            ViewMode::Columns => render_columns_view(ws, p, cx).into_any_element(),
-            ViewMode::Details => {
-                ws.animate_pane_body(render_details_view(ws, p, cx).into_any_element())
-            }
-            ViewMode::Grid => ws.animate_pane_body(render_grid_view(ws, p, cx).into_any_element()),
-            ViewMode::Compact => {
-                ws.animate_pane_body(render_compact_view(ws, p, cx).into_any_element())
-            }
-        },
+        _ => {
+            let mode = model.view_mode.for_location(&model.location);
+            ws.animate_pane_body(mode, render_item_view(mode, ws, p, cx))
+        }
     };
 
     v_flex()

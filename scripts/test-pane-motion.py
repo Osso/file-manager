@@ -1,4 +1,5 @@
-"""Check the folder fade and the instant Grid -> Details switch in a private headless session."""
+"""Check the folder fade, the instant Grid -> Details switch and the Columns slide in a
+private headless session."""
 
 import os
 from pathlib import Path
@@ -61,11 +62,15 @@ def check(binary: Path, home: Path, reduced: bool) -> None:
     steps = ['warm:-k Home -k Return', 'up:-M alt -k Up -m alt',
              'enter:@python3 "$MOTION_TEST" capture enter',
              'palette:-M ctrl -M shift -k p -m shift -m ctrl Details',
-             'switch:@python3 "$MOTION_TEST" capture switch']
+             'switch:@python3 "$MOTION_TEST" capture switch',
+             'out:-M alt -k Up -m alt',
+             'columns:-M ctrl -M shift -k p -m shift -m ctrl Columns -k Return',
+             'slide:@python3 "$MOTION_TEST" capture slide']
     subprocess.run(['dbus-run-session', '--', smoke, binary, root, out, *steps],
                    check=True, timeout=90, env=env)
     check_frames(home, 'enter', animated=not reduced)
     check_frames(home, 'switch', animated=False)
+    check_frames(home, 'slide', animated=not reduced)
 
 
 if __name__ == '__main__':

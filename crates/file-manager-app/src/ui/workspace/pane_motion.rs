@@ -10,6 +10,8 @@ const PRESS: Duration = Duration::from_millis(110);
 const FOLDER: Duration = Duration::from_millis(190);
 /// How far a folder's contents slide while fading in: down into a subfolder, up to a parent.
 const FOLDER_SLIDE_PX: f32 = 10.;
+/// Columns slide sideways instead: in from the right into a subfolder, from the left to a parent.
+const COLUMNS_SLIDE_PX: f32 = 28.;
 
 #[derive(Default)]
 pub(super) struct PaneMotion {
@@ -139,20 +141,27 @@ impl Workspace {
         self.active_tab().is_some_and(|tab| tab.model.pane.loading)
     }
 
-    /// The pane body of an item view, fading and sliding in after a folder change. The
-    /// wrapper stays when nothing moves, so the tree is stable.
-    pub(crate) fn animate_pane_body(&self, body: AnyElement) -> AnyElement {
+    /// The pane body of an item view, fading and sliding in after a folder change: sideways
+    /// in Columns, vertically otherwise. The wrapper stays when nothing moves, so the tree is
+    /// stable.
+    pub(crate) fn animate_pane_body(&self, mode: ViewMode, body: AnyElement) -> AnyElement {
         let folder = self.pane_motion.folder.filter(|_| !self.pane_loading());
         let (opacity, slide) = if let Some((at, direction)) = folder {
             let t = ease_out(progress(at, FOLDER, Instant::now()));
-            (t, direction * FOLDER_SLIDE_PX * (1. - t))
+            (t, direction * (1. - t))
         } else {
             (1., 0.)
+        };
+        let (left, top) = if mode == ViewMode::Columns {
+            (slide * COLUMNS_SLIDE_PX, 0.)
+        } else {
+            (0., slide * FOLDER_SLIDE_PX)
         };
         div()
             .relative()
             .size_full()
-            .top(px(slide))
+            .left(px(left))
+            .top(px(top))
             .opacity(opacity)
             .child(body)
             .into_any_element()
