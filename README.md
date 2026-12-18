@@ -7,6 +7,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
 ## Features
 
 - Browse local files with Columns, Details, Grid, or Compact views. If File Manager cannot read the names in a folder, it shows an error instead of an incomplete listing. Press F5 to retry. Files that vanish individually are still skipped. If a folder opens without read permission and its parent can be watched, its listing reloads when you regain access.
+- After Grid determines which tiles to draw for a frame, File Manager cancels queued thumbnail lookups for items it no longer needs to draw. Lookups that already started finish and their results go into the cache. Cancellation does not count as a missing thumbnail, so Grid can retry when the item returns. This does not cancel Quick Look or system icon lookups.
 - Single-line file labels, folder tabs, breadcrumbs, and Disk Analyzer labels show carriage returns as `␍` and line feeds as `␊`. The underlying names and paths do not change.
 - Group by Date Modified puts files without a known date in the last group, **Unknown date**. Known date groups follow the Modified sort direction. Dates before 1970 are valid, and future dates stay in **Today**.
 - If File Manager detects that a tab’s local folder was deleted, the tab moves to the nearest parent that still exists. This also applies when you first select a restored tab. Back skips the deleted folder.
@@ -66,7 +67,7 @@ These shortcuts apply when the file list or workspace has focus. In Columns view
 | `Left` | Go to the parent directory and select the previous directory |
 | Type in the file list | Filter names as you type. The list keeps focus: arrows move the selection, and `Enter` opens only a selected item. `Backspace` removes the last filter character. `Escape` clears the filter. |
 | `/` | Edit the filter directly. Changes apply immediately. `Enter` in the field does nothing. The Open/Save picker always shows the field and uses `Ctrl+F` to edit it. |
-| `Space` | Toggle Quick Look. In Grid, the selected thumbnail expands and contracts over 240 ms. Press Space again to reverse it. Set `reduce_motion = true` under `[appearance]` in `config.toml` for instant previews. |
+| `Space` | Toggle Quick Look. In Grid, if the selected tile shows a thumbnail or a system icon, Quick Look opens from that image and closes back to it. Each full transition takes 240 ms. Press `Space` during the transition to reverse it. Quick Look opens and closes without this transition if there is no such image, the system requests reduced motion, or `reduce_motion = true` is set under `[appearance]` in `config.toml`. |
 | `+` / `-` / `0` | QuickLook PDF: zoom in / zoom out / fit |
 | `Left` / `Right` or `Page Up` / `Page Down` | QuickLook PDF: previous / next page |
 | `Shift+↑` / `Shift+↓` / `Shift+Page Up` / `Shift+Page Down` | QuickLook text, code, Markdown or zoomed PDF: scroll a line / a screen |
