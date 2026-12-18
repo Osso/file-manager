@@ -483,22 +483,14 @@ pub fn sort_entries(entries: &mut [FileEntry], spec: SortSpec) {
             return b.is_dir().cmp(&a.is_dir());
         }
         let names = || compare_name_keys(&a.name, &b.name, &keys[i], &keys[j]);
+        let direction = |cmp: Ordering| if spec.descending { cmp.reverse() } else { cmp };
         let primary = match spec.column {
-            SortColumn::Name => names(),
+            SortColumn::Name => return direction(names()),
             SortColumn::Modified => a.modified_secs.cmp(&b.modified_secs),
             SortColumn::Type => cmp_ignore_ascii_case(&a.type_label, &b.type_label),
             SortColumn::Size => a.size.unwrap_or(0).cmp(&b.size.unwrap_or(0)),
         };
-        let ordered = if spec.descending {
-            primary.reverse()
-        } else {
-            primary
-        };
-        if spec.column == SortColumn::Name {
-            ordered
-        } else {
-            ordered.then_with(names)
-        }
+        direction(primary).then_with(names)
     });
     apply_order(entries, &mut order);
 }
