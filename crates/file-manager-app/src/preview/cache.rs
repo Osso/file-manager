@@ -1,6 +1,7 @@
 //! Thumbnail and system icon cache keys and storage.
 
 use super::*;
+use file_manager_platform::shell_worker::ThumbnailRequest;
 use std::cell::RefCell;
 use std::hash::Hash;
 
@@ -51,7 +52,6 @@ pub fn resolve_system_icon_target(
 }
 
 pub type SystemIconCache = ImageCache<SystemIconKey>;
-pub type ThumbnailCache = ImageCache<ThumbnailKey>;
 
 /// Bounded FIFO of decoded images and completed misses. Pending lookups do not
 /// occupy a slot until the worker returns.
@@ -83,6 +83,11 @@ impl<K: Clone + Eq + Hash> ImageCache<K> {
     /// Marks `key` as in-flight if neither cached nor already requested.
     pub fn try_mark_in_flight(&self, key: K) -> bool {
         !self.entries.contains_key(&key) && self.in_flight.borrow_mut().insert(key)
+    }
+
+    /// Clears a pending lookup without caching a result (the worker cancelled it).
+    pub fn clear_in_flight(&mut self, key: &K) {
+        self.in_flight.get_mut().remove(key);
     }
 
     /// Return the replaced or evicted image so the window can release its GPU texture.
@@ -121,17 +126,162 @@ impl SystemIconCache {
     }
 }
 
+/// Thumbnail image cache with per-frame visibility tracking for queued work.
+pub struct ThumbnailCache {
+    images: ImageCache<ThumbnailKey>,
+    visible: RefCell<HashSet<ThumbnailKey>>,
+    pending: RefCell<HashMap<ThumbnailKey, ThumbnailRequest>>,
+}
+
+impl ThumbnailCache {
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            images: ImageCache::new(max_entries),
+            visible: RefCell::default(),
+            pending: RefCell::default(),
+        }
+    }
+
+    /// `Some(None)` is a completed miss. `None` means no result yet.
+    pub fn get(&self, key: &ThumbnailKey) -> Option<&Option<Arc<RenderImage>>> {
+        self.images.get(key)
+    }
+
+    /// Marks `key` as in-flight if neither cached nor already requested.
+    pub fn try_mark_in_flight(&self, key: ThumbnailKey) -> bool {
+        self.images.try_mark_in_flight(key)
+    }
+
+    /// Return the replaced or evicted image so the window can release its GPU texture.
+    pub fn insert(
+        &mut self,
+        key: ThumbnailKey,
+        image: Option<Arc<RenderImage>>,
+    ) -> Option<Arc<RenderImage>> {
+        if let Some(request) = self.pending.get_mut().remove(&key)
+            && request.is_cancelled()
+        {
+            self.images.clear_in_flight(&key);
+            return None;
+        }
+        self.images.insert(key, image)
+    }
+
+    /// Records that `key` was drawn in the current frame.
+    pub fn mark_visible(&self, key: &ThumbnailKey) {
+        self.visible.borrow_mut().insert(key.clone());
+    }
+
+    /// Creates the cancellation state for a newly marked in-flight request.
+    pub fn start_request(&self, key: ThumbnailKey) -> ThumbnailRequest {
+        let request = ThumbnailRequest::new();
+        let replaced = self.pending.borrow_mut().insert(key, request.clone());
+        debug_assert!(
+            replaced.is_none(),
+            "in-flight thumbnail already has a request"
+        );
+        request
+    }
+
+    /// Completes the current frame: queued jobs not drawn in it are cancelled before the
+    /// next frame's visibility is recorded.
+    pub fn finish_frame(&mut self) {
+        let visible = self.visible.get_mut();
+        let pending = self.pending.get_mut();
+        for (key, request) in pending {
+            if !visible.contains(key) {
+                request.cancel();
+            }
+        }
+        visible.clear();
+    }
+
+    /// Another app can supply a thumbnail without changing the source file.
+    /// Retry completed misses on refresh, keeping decoded images and active requests.
+    pub fn forget_misses(&mut self) {
+        self.images.forget_misses();
+    }
+}
+
 impl Default for ThumbnailCache {
     fn default() -> Self {
         Self::new(400)
     }
 }
 
-impl ThumbnailCache {
-    /// Another app can supply a thumbnail without changing the source file.
-    /// Retry completed misses on refresh, keeping decoded images and active requests.
-    pub fn forget_misses(&mut self) {
-        self.entries.retain(|_, image| image.is_some());
-        self.order.retain(|key| self.entries.contains_key(key));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::RenderImage;
+    use image::{Frame, RgbaImage};
+    use smallvec::smallvec;
+
+    fn key(name: &str) -> ThumbnailKey {
+        ThumbnailKey {
+            path: PathBuf::from(name),
+            stamp: PreviewStamp::default(),
+            size_px: 128,
+        }
+    }
+
+    fn image() -> Arc<RenderImage> {
+        Arc::new(RenderImage::new(smallvec![Frame::new(RgbaImage::new(
+            2, 2
+        ))]))
+    }
+
+    #[test]
+    fn cancellable_job_stays_active_while_visible_and_is_cancelled_after_a_missing_frame() {
+        let mut cache = ThumbnailCache::new(4);
+        let key = key("photo.png");
+        assert!(cache.try_mark_in_flight(key.clone()));
+        let request = cache.start_request(key.clone());
+
+        cache.mark_visible(&key);
+        cache.finish_frame();
+        assert!(!request.is_cancelled());
+
+        cache.mark_visible(&key);
+        cache.finish_frame();
+        assert!(!request.is_cancelled());
+
+        cache.finish_frame();
+        assert!(request.is_cancelled());
+    }
+
+    #[test]
+    fn cancelled_job_clears_in_flight_so_scroll_back_requeues_without_duplicate_requests() {
+        let mut cache = ThumbnailCache::new(4);
+        let key = key("photo.png");
+        assert!(cache.try_mark_in_flight(key.clone()));
+        let request = cache.start_request(key.clone());
+        assert!(!cache.try_mark_in_flight(key.clone()));
+
+        cache.finish_frame();
+        assert!(request.is_cancelled());
+        assert!(cache.insert(key.clone(), None).is_none());
+
+        assert!(cache.get(&key).is_none());
+        assert!(cache.try_mark_in_flight(key.clone()));
+        assert!(!cache.try_mark_in_flight(key));
+    }
+
+    #[test]
+    fn running_thumbnail_result_stays_cached_and_clears_pending_work() {
+        let mut cache = ThumbnailCache::new(4);
+        let key = key("photo.png");
+        assert!(cache.try_mark_in_flight(key.clone()));
+        let request = cache.start_request(key.clone());
+        assert!(!request.is_cancelled());
+
+        let image = image();
+        assert!(cache.insert(key.clone(), Some(image.clone())).is_none());
+        let cached = cache.get(&key).unwrap().as_ref().unwrap();
+        assert!(Arc::ptr_eq(cached, &image));
+        assert!(!cache.try_mark_in_flight(key.clone()));
+
+        cache.finish_frame();
+        assert!(cache.get(&key).unwrap().is_some());
+        assert!(!cache.try_mark_in_flight(key));
     }
 }

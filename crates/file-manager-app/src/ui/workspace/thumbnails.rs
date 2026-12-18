@@ -16,20 +16,33 @@ impl Workspace {
             stamp: entry.preview_stamp,
             size_px,
         };
+        self.thumbnails.mark_visible(&key);
         if let Some(cached) = self.thumbnails.get(&key) {
             return cached.clone();
         }
         if self.thumbnails.try_mark_in_flight(key.clone()) {
+            let request = self.thumbnails.start_request(key.clone());
             let tx = self.bg_tx.clone();
             let path_owned = path.to_path_buf();
-            self.shell_worker
-                .request_thumbnail(path_owned, size_px, false, move |raw| {
+            self.shell_worker.request_thumbnail_cancellable(
+                path_owned,
+                size_px,
+                false,
+                request,
+                move |raw| {
                     let image = raw.and_then(raw_bgra_to_render_image);
                     let _ = tx
                         .unbounded_send(BgEvent::Media(MediaEvent::ThumbnailReady { key, image }));
-                });
+                },
+            );
         }
         None
+    }
+
+    /// Completes the rendered frame: queued grid thumbnails that were not visible in it are
+    /// cancelled before the next frame's visibility is recorded.
+    pub(super) fn finish_thumbnail_frame(&mut self) {
+        self.thumbnails.finish_frame();
     }
 
     /// Returns a cached themed icon for `entry` (respecting `settings.icon_style`)
