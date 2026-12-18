@@ -13,7 +13,8 @@
 ## Follow-up measurements and proposals
 
 - [x] Measure Grid navigation headlessly (`proof/first-paint/measure.py`, sampled every 9–12 ms). The listing painted after 17–26 ms for 114 and 5,097 items and 55–67 ms for 25,228. Visible solid-PNG thumbnails finished within 112 ms; revisits painted complete in 20–60 ms. With 4000×3000 JPEGs, one worker filled the 28 visible tiles after 3.0 s; four workers took 0.88–1.03 s. Page cache was warm throughout.
-- [ ] Profile metadata reads and compare compact sort records and parallel sorting on large folders. Retain complete metadata and exact ordering.
+- [x] Profile local listing. `stat` dominated (87 of 116 ms at 100,000 items). Inspecting folders over 2,048 items on up to four threads cut `list_local_dir` from 26.6 to 11.7 ms (25,228 items) and 116 to 49 ms (100,000); warm ext4 cache (`proof/metadata`).
+- [ ] Compare compact sort records and parallel sorting on large folders. Retain exact ordering.
 - [ ] Evaluate bounded directory prefetch and adaptive refresh against the baseline. Measure extra reads and check freshness.
 - [ ] After approval, try hover (70/160 ms), press (110 ms), folder navigation (190 ms) and Details ↔ Grid transitions (340 ms). Apply the Quick Look motion checks and preserve the viewport anchor.
 - [ ] Assess which paint operations need GPUI extensions before changing the renderer. Avoid a framework fork, persistent index or recursive prefetch.
