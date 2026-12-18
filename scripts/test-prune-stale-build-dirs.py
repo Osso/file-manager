@@ -1,5 +1,6 @@
 """Exercise pruning only inside disposable Cargo target trees."""
 
+import fcntl
 import json
 from pathlib import Path
 import subprocess
@@ -55,6 +56,19 @@ class PruningTest(unittest.TestCase):
                 self.assertIn("nothing pruned", result.stderr)
                 for folder in (self.live, self.stale, self.app, self.idle):
                     self.assertTrue(folder.is_dir(), folder)
+
+    def test_busy_debug_profile_keeps_unwritten_fingerprints(self):
+        # Cargo creates the hash directory before the compiler writes its fingerprint.
+        pending = self.idle / "fingerprint"
+        pending.mkdir()
+        with (self.target / "debug/.cargo-build-lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = self.prune([self.dep, self.binary, self.done])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(pending.is_dir())
+            self.assertFalse(self.stale.exists())
+        self.assertEqual(self.prune([self.dep, self.binary, self.done]).returncode, 0)
+        self.assertFalse(self.idle.exists())
 
     def test_complete_build_keeps_used_units(self):
         result = self.prune([self.dep, self.binary, self.done])

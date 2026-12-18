@@ -16,6 +16,8 @@ never removes the old one. Usage: prune-stale-build-dirs.py <target> <cargo-json
   and cargo does not write a fresh unit. On a noatime mount every unit would look idle.
 """
 
+from contextlib import ExitStack
+import fcntl
 import json
 import shutil
 import sys
@@ -107,9 +109,24 @@ def main() -> None:
     release = (target / "release" / "build").resolve()
     used = used_build_dirs(cargo_json, release)
     stale = [h for h in release.glob("*/*") if h.is_dir() and h not in used]
-    for build in target.glob("*/build"):
-        if build.resolve() != release:
-            stale += idle_units(build)
+    with ExitStack() as locks:
+        for build in target.glob("*/build"):
+            if build.resolve() != release and lock_profile(build, locks):
+                stale += idle_units(build)
+        remove_units(stale)
+
+
+def lock_profile(build: Path, locks: ExitStack) -> bool:
+    """Hold Cargo's profile lock while deleting; a running build has unwritten fingerprints."""
+    lock = locks.enter_context((build.parent / ".cargo-build-lock").open("a"))
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def remove_units(stale: list[Path]) -> None:
     freed = 0
     for hash_dir in stale:
         freed += sum(f.stat().st_size for f in hash_dir.rglob("*") if f.is_file())

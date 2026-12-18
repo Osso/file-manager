@@ -52,7 +52,7 @@ cargo run -p file-manager-app
 
 `deploy.sh` builds the release binary and installs it at `~/.local/bin/file-manager`. It also installs the `io.osso.file-manager.desktop` entry and the application icon under `~/.local/share`. The build output is `target/release/file-manager`.
 
-Use `./deploy.sh --build-only` to build without installing. It still removes stale build directories and records build times. Before cleanup or installation, the script checks that Cargo reported a successful build, the expected release binary, and the build directories it used. If Cargo writes the binary elsewhere, the script stops without replacing the installed copy.
+Use `./deploy.sh --build-only` to build without installing. It still removes stale build directories and records build times. It skips debug and test profiles while Cargo is building them. Before cleanup or installation, the script checks that Cargo reported a successful build, the expected release binary, and the build directories it used. If Cargo writes the binary elsewhere, the script stops without replacing the installed copy.
 
 ## Keyboard shortcuts
 
