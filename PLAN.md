@@ -1,6 +1,22 @@
+# Goal
+
+- [ ] Continuously improve File Manager’s reliability, readability and responsiveness. Preserve intended behaviour. Ask before adding features or changing behaviour.
+
 # PLAN
 
-Continuous improvement goal: fix bugs, readability, refactors; behaviour changes need user approval.
+## Glint comparison — first priorities
+
+- [ ] Compute filename sort keys once per sort. Verify identical natural, case- and accent-insensitive ordering and tie-breaks. Compare time and memory on ASCII, accented and CJK listings.
+- [ ] Cancel queued thumbnail work when no visible item needs it. Test rapid scrolling, shared requests and scrolling back.
+- [ ] After approval, expand Quick Look from the selected thumbnail and collapse back to it (240 ms target). Check interruption, reduced motion and immediate keyboard input in headless tests.
+
+## Follow-up measurements and proposals
+
+- [ ] Measure navigation through first list paint separately from thumbnail readiness. Compare cold and warm runs on the same directories.
+- [ ] Profile metadata reads and compare compact sort records and parallel sorting on large folders. Retain complete metadata and exact ordering.
+- [ ] Evaluate bounded directory prefetch and adaptive refresh against the baseline. Measure extra reads and check freshness.
+- [ ] After approval, try hover (70/160 ms), press (110 ms), folder navigation (190 ms) and Details ↔ Grid transitions (340 ms). Apply the Quick Look motion checks and preserve the viewport anchor.
+- [ ] Assess which paint operations need GPUI extensions before changing the renderer. Avoid a framework fork, persistent index or recursive prefetch.
 
 ## Readability reduction (audit 2026-12-10: 305 findings on master 4193175)
 
