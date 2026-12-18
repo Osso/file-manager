@@ -144,13 +144,17 @@ impl Workspace {
                 pane.view_mode.for_location(&pane.location),
             )
         });
+        let loading = self.pane_loading();
         let enabled = self.motion_enabled(cx);
         let motion = &mut self.pane_motion;
         motion.advance_frame(now);
         if shown != motion.shown {
             motion.start_transition(shown, enabled, now);
         }
-        if motion.animating(now) {
+        // A folder fades in once its listing arrives; loading ends with a repaint of its own.
+        if loading && let Some((at, _)) = &mut motion.folder {
+            *at = now;
+        } else if motion.animating(now) {
             window.request_animation_frame();
         }
     }
@@ -194,6 +198,10 @@ impl Workspace {
         }
     }
 
+    fn pane_loading(&self) -> bool {
+        self.active_tab().is_some_and(|tab| tab.model.pane.loading)
+    }
+
     pub(crate) fn record_item_shape(&self, shape: ItemShape) {
         self.pane_motion.drawn.borrow_mut().push(shape);
     }
@@ -206,7 +214,7 @@ impl Workspace {
         let (opacity, slide) = if let Some(morph) = &motion.morph {
             let t = progress(morph.started, MORPH, now);
             (((t - 0.35) / 0.65).clamp(0., 1.), 0.)
-        } else if let Some((at, direction)) = motion.folder {
+        } else if let Some((at, direction)) = motion.folder.filter(|_| !self.pane_loading()) {
             let t = ease_out(progress(at, FOLDER, now));
             (t, direction * FOLDER_SLIDE_PX * (1. - t))
         } else {
@@ -254,9 +262,12 @@ fn lerp_bounds(a: Bounds<Pixels>, b: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
 }
 
 fn render_ghost(item: &ItemShape, bounds: Bounds<Pixels>, p: Palette) -> AnyElement {
-    let icon_px = (bounds.size.height * 0.5)
-        .min(bounds.size.width * 0.5)
-        .max(px(14.));
+    // A tile keeps its name under the image; a row puts it beside the icon.
+    let tall = bounds.size.height > px(48.);
+    let label_h = if tall { px(22.) } else { px(8.) };
+    let icon_px = (bounds.size.height - label_h)
+        .min(bounds.size.width)
+        .max(px(16.));
     div()
         .absolute()
         .left(bounds.origin.x)
@@ -264,18 +275,22 @@ fn render_ghost(item: &ItemShape, bounds: Bounds<Pixels>, p: Palette) -> AnyElem
         .w(bounds.size.width)
         .h(bounds.size.height)
         .flex()
+        .map(|el| {
+            if tall {
+                el.flex_col().justify_center()
+            } else {
+                el.pl_2()
+            }
+        })
         .items_center()
-        .justify_center()
         .gap_1()
         .overflow_hidden()
-        .rounded(px(6.))
-        .bg(p.card_bg())
-        .child(ghost_visual(item, icon_px, p))
+        .child(div().flex_shrink_0().child(ghost_visual(item, icon_px, p)))
         .child(
             div()
                 .text_xs()
                 .text_color(solid(p.text_primary))
-                .overflow_hidden()
+                .whitespace_nowrap()
                 .child(item.name.clone()),
         )
         .into_any_element()

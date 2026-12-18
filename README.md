@@ -174,6 +174,9 @@ theme = "pi_dark"
 accent = "pi_blue"
 font_family = "DM Sans"
 mono_font_family = "Liberation Mono"
+# Turn off hover fades (70/160 ms), click flashes (110 ms), the folder fade-in (190 ms),
+# the Details/Grid/Compact morph (340 ms) and the Quick Look zoom (240 ms).
+reduce_motion = false
 
 [layout]
 default_view_mode = "columns" # columns | details | grid | compact
