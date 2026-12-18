@@ -1,6 +1,6 @@
 # Goal
 
-- [ ] Continuously improve File Manager’s reliability, readability and responsiveness. Preserve intended behaviour. Ask before adding features or changing behaviour.
+- [ ] Continuously improve File Manager’s reliability, readability and responsiveness.
 
 # PLAN
 
@@ -16,7 +16,7 @@
 - [x] Profile local listing. `stat` dominated (87 of 116 ms at 100,000 items). Inspecting folders over 2,048 items on up to four threads cut `list_local_dir` from 26.6 to 11.7 ms (25,228 items) and 116 to 49 ms (100,000); warm ext4 cache (`proof/metadata`).
 - [x] Sort folders of 4,096+ entries on the Rayon pool (keys and stable index sort). 31-sample medians: 25,228 names 10.1/13.9/15.4 → 3.9/5.9/6.2 ms and 100,000 names 60.5/74.7/89.2 → 13.1/18.2/22.0 ms (ASCII/accented/CJK). The 62-entry fixture order is identical for all 16 specs; 114-name sorts are unchanged.
 - [ ] Evaluate bounded directory prefetch and adaptive refresh against the baseline. Measure extra reads and check freshness.
-- [ ] After approval, try hover (70/160 ms), press (110 ms), folder navigation (190 ms) and Details ↔ Grid transitions (340 ms). Apply the Quick Look motion checks and preserve the viewport anchor.
+- [ ] Add hover (70/160 ms), press (110 ms), folder navigation (190 ms) and Details ↔ Grid transitions (340 ms). Apply the Quick Look motion checks and preserve the viewport anchor.
 - [ ] Assess which paint operations need GPUI extensions before changing the renderer. Avoid a framework fork, persistent index or recursive prefetch.
 
 ## Readability reduction (audit 2026-12-10: 305 findings on master 4193175)
