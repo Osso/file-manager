@@ -8,7 +8,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use crate::shell_worker::{RawBgraImage, SystemIconRequest};
 
 use super::icon_theme::ThemeIndex;
-use super::{file_uri, key_file_entries};
+use super::key_file_entries;
+use super::thumbnail_cache::{read_cached_thumbnail, save_thumbnail};
 
 /// Each lookup keeps its own snapshot. Refresh can replace it without waiting
 /// for gsettings or letting a pending lookup repopulate the new caches.
@@ -219,7 +220,11 @@ pub fn decode_oriented_image(path: &Path) -> image::ImageResult<image::DynamicIm
 
 /// Decodes a local PNG/image file into a `RawBgraImage`, resizing down to `max_px` preserving aspect.
 pub fn decode_image_file_to_bgra(path: &Path, max_px: u32) -> Option<RawBgraImage> {
-    let img = decode_oriented_image(path).ok()?;
+    Some(image_to_bgra(decode_oriented_image(path).ok()?, max_px))
+}
+
+/// `img` shrunk to fit `max_px`, preserving its aspect, as BGRA.
+fn image_to_bgra(img: image::DynamicImage, max_px: u32) -> RawBgraImage {
     let resized = if img.width() > max_px || img.height() > max_px {
         img.thumbnail(max_px.max(16), max_px.max(16))
     } else {
@@ -232,11 +237,11 @@ pub fn decode_image_file_to_bgra(path: &Path, max_px: u32) -> Option<RawBgraImag
     for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
-    Some(RawBgraImage {
+    RawBgraImage {
         width,
         height,
         bgra,
-    })
+    }
 }
 
 fn detect_system_icon_theme() -> String {
@@ -318,54 +323,6 @@ pub fn extract_linux_system_icon(target: &SystemIconRequest, size_px: i32) -> Op
     None
 }
 
-/// Computes the Freedesktop Thumbnail Managing Standard cache path (`~/.cache/thumbnails/{large,normal}/<md5>.png`).
-fn freedesktop_cached_thumbnail(path: &Path, size_px: i32) -> Option<PathBuf> {
-    use md5::{Digest, Md5};
-
-    let cache_dir = dirs::cache_dir()?.join("thumbnails");
-    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let encoded = file_uri(&canonical);
-    let digest = format!("{:x}", Md5::digest(encoded.as_bytes()));
-    let buckets: &[&str] = if size_px > 128 {
-        &["large", "normal"]
-    } else {
-        &["normal", "large"]
-    };
-    // A thumbnail made before the file last changed is stale (Thumb::MTime, as the spec asks).
-    let mtime = std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs()
-        .to_string();
-    buckets
-        .iter()
-        .map(|bucket| cache_dir.join(bucket).join(format!("{digest}.png")))
-        .find(|candidate| {
-            std::fs::read(candidate)
-                .is_ok_and(|png| png_text(&png, "Thumb::MTime") == Some(mtime.as_str()))
-        })
-}
-
-/// The value of the PNG `tEXt` chunk named `key`.
-fn png_text<'a>(png: &'a [u8], key: &str) -> Option<&'a str> {
-    let mut rest = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
-    while rest.len() >= 12 {
-        let len = u32::from_be_bytes(rest[..4].try_into().ok()?) as usize;
-        let kind = &rest[4..8];
-        let data = rest.get(8..8 + len)?;
-        if kind == b"tEXt"
-            && let Some((name, value)) = data.split_at_checked(key.len())
-            && name == key.as_bytes()
-        {
-            return std::str::from_utf8(value.strip_prefix(b"\0")?).ok();
-        }
-        rest = rest.get(8 + len + 4..)?;
-    }
-    None
-}
-
 /// The SVG at `path` drawn `max_px` on its longer side; a file it cannot draw is reported.
 fn svg_thumbnail(path: &Path, max_px: u32) -> Option<RawBgraImage> {
     // Opening a FIFO named like an image would wait for a writer and stall every thumbnail.
@@ -389,7 +346,7 @@ pub fn extract_linux_thumbnail(
 ) -> Option<RawBgraImage> {
     let max_px = size_px.clamp(32, 256) as u32;
 
-    if let Some(cached) = freedesktop_cached_thumbnail(path, size_px)
+    if let Some(cached) = read_cached_thumbnail(path, size_px)
         && let Some(img) = decode_image_file_to_bgra(&cached, max_px)
     {
         return Some(img);
@@ -406,9 +363,9 @@ pub fn extract_linux_thumbnail(
     ) && std::fs::metadata(path)
         // Opening a FIFO named like an image would wait for a writer and stall every thumbnail.
         .is_ok_and(|m| m.is_file() && m.len() <= 24 * 1024 * 1024)
-        && let Some(img) = decode_image_file_to_bgra(path, max_px)
+        && let Ok(img) = decode_oriented_image(path)
     {
-        return Some(img);
+        return Some(image_to_bgra(save_thumbnail(path, size_px, img), max_px));
     }
     if matches!(ext.as_str(), "svg" | "svgz")
         && let Some(img) = svg_thumbnail(path, max_px)
@@ -455,27 +412,6 @@ mod tests {
         assert_eq!(refreshed.name(|| "After".to_owned()), "After");
         assert_eq!(refreshed.name(|| "Another".to_owned()), "After");
         redetect_system_icon_theme();
-    }
-
-    #[test]
-    fn reads_a_png_text_chunk_by_name() {
-        fn chunk(kind: &[u8], data: &[u8]) -> Vec<u8> {
-            let mut out = (data.len() as u32).to_be_bytes().to_vec();
-            out.extend_from_slice(kind);
-            out.extend_from_slice(data);
-            out.extend_from_slice(&[0; 4]);
-            out
-        }
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        png.extend(chunk(b"IHDR", &[0; 13]));
-        png.extend(chunk(b"tEXt", b"Thumb::URI\0file:///tmp/a.png"));
-        png.extend(chunk(b"IDAT", &[1, 2, 3]));
-        png.extend(chunk(b"tEXt", b"Thumb::MTime\x001733800000"));
-        png.extend(chunk(b"IEND", &[]));
-        assert_eq!(png_text(&png, "Thumb::MTime"), Some("1733800000"));
-        assert_eq!(png_text(&png, "Thumb::URI"), Some("file:///tmp/a.png"));
-        assert_eq!(png_text(&png, "Thumb::Size"), None);
-        assert_eq!(png_text(&png[..40], "Thumb::MTime"), None);
     }
 
     #[test]

@@ -1766,6 +1766,7 @@ dependencies = [
  "md-5",
  "notify 8.2.2",
  "percent-encoding",
+ "png",
  "resvg",
  "rfd",
  "serde",

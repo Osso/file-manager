@@ -6,6 +6,7 @@ mod icons;
 mod mime;
 mod mime_cache;
 mod open_with;
+mod thumbnail_cache;
 
 pub use icons::{
     decode_image_file_to_bgra, decode_oriented_image, extract_linux_system_icon,
