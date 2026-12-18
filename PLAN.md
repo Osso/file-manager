@@ -7,8 +7,8 @@
 ## Glint comparison — first priorities
 
 - [x] Precompute filename keys and sort indices. All 16 sort specifications preserved order on 62 mixed entries. On 25,228 shuffled names, median sort time over 31 samples fell from 11.9 to 9.9 ms (ASCII), 161.6 to 14.5 ms (accented), and 172.3 to 16.5 ms (CJK). Peak extra allocation fell from 5.65 MB to 1.01–1.56 MB.
-- [ ] Cancel queued thumbnail work when no visible item needs it. Test rapid scrolling, shared requests and scrolling back.
-- [ ] Expand Quick Look from the selected thumbnail and collapse back to it (240 ms target). Check interruption, reduced motion and immediate keyboard input in headless tests.
+- [x] Cancel queued Grid thumbnails after the last visible request disappears. Worker and cache tests cover shared requests, running work and retries. Headless Grid checks exercise rapid End/Home scrolling.
+- [x] Expand Quick Look from the selected Grid thumbnail and collapse back over 240 ms. `scripts/test-quicklook-motion.py` checks both directions, reduced motion and immediate keyboard selection after reversal.
 
 ## Follow-up measurements and proposals
 
