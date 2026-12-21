@@ -30,7 +30,7 @@ Build this fork from source on Linux. It supports Linux only; the upstream Windo
   - For overwrites and their undo and redo actions, the app identifies new Trash entries by ID, not by deletion time. If an overwrite redo or copy undo fails, the app tries to put back the files it moved to the Trash. It reports files it cannot identify or restore and leaves occupied paths alone.
 - Serve as the system Open / Save dialog through the XDG FileChooser portal. See [packaging/linux/README-portal.md](packaging/linux/README-portal.md).
 - Search files, analyze disk usage, and restore or delete items in Trash. Empty Trash shows a progress bar (entries deleted of the total).
-- File Manager follows Noctalia’s `mPrimary` and `mOnPrimary` live from `$XDG_CONFIG_HOME/noctalia/colors.json` (normally `~/.config/noctalia/colors.json`). An accent in `[colors]` or a theme file takes priority. Without Noctalia, the saved accent preset applies.
+- If the Noctalia config directory exists at startup, File Manager follows `mPrimary` and `mOnPrimary` live from `$XDG_CONFIG_HOME/noctalia/colors.json` (normally `~/.config/noctalia/colors.json`). An accent in `[colors]` or a theme file takes priority. Without Noctalia, the saved accent preset applies.
 - Customize themes and settings in `config.toml`. The `pi_dark` theme and `pi_blue` accent match pi-desktop; both come from the shared [pi-theme](https://github.com/Osso/pi-theme) crate, which also bundles DM Sans (SIL OFL).
 
 ## Building from source
