@@ -21,6 +21,7 @@ pub(crate) enum AppEvent {
     ExternalIntent(LaunchIntent),
     Command(AppCommand),
     ConfigFileChanged,
+    DesktopAccentChanged,
 }
 
 /// The resolved external theme file and its stamp when last loaded.
@@ -59,9 +60,22 @@ impl AppEventContext {
             .retain(|w| live_windows.contains(&w.handle));
         match event {
             AppEvent::ConfigFileChanged => self.reload_config(false, cx),
+            AppEvent::DesktopAccentChanged => self.refresh_accent(cx),
             AppEvent::ExternalIntent(intent) => self.route_external_intent(intent, cx),
             AppEvent::Command(command) => self.dispatch_command(command, cx),
         }
+    }
+
+    fn refresh_accent(&self, cx: &mut App) {
+        if !theme::refresh_desktop_accent() {
+            return;
+        }
+        if let Some(window) = self.windows.borrow().first() {
+            let ws = window.workspace.read(cx);
+            let settings = ws.settings.clone();
+            theme::apply_theme(ws.palette(), &settings, cx);
+        }
+        cx.refresh_windows();
     }
 
     fn dispatch_command(&self, command: AppCommand, cx: &mut App) {

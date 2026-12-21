@@ -81,6 +81,26 @@ fn overridden_accent_wins_over_the_saved_preset() {
 }
 
 #[test]
+fn noctalia_replaces_the_preset_but_not_explicit_colors() {
+    let accent = pi_theme::noctalia::Accent {
+        color: 0xe6b450,
+        foreground: 0x0b0e14,
+    };
+    let settings = file_manager_core::AppSettings::default();
+    let mut p = super::resolve_palette(settings.theme, settings.accent, true);
+    let mut colors = ColorOverrides::default();
+    super::palette::apply_accent_overrides(&mut p, &colors, Some(accent));
+    assert_eq!((p.accent_primary, p.accent_fg), (0xe6b450, 0x0b0e14));
+    colors.accent_fg = Some(0x123456);
+    super::palette::apply_accent_overrides(&mut p, &colors, Some(accent));
+    assert_eq!((p.accent_primary, p.accent_fg), (0xe6b450, 0x123456));
+    colors.accent = Some(0x000000);
+    colors.accent_fg = None;
+    super::palette::apply_accent_overrides(&mut p, &colors, Some(accent));
+    assert_eq!((p.accent_primary, p.accent_fg), (0, 0xffffff));
+}
+
+#[test]
 fn format_timestamp_uses_the_offset_in_effect_at_that_time() {
     let chicago = jiff::tz::TimeZone::get("America/Chicago").unwrap();
     // 2025-05-05 10:05 UTC is CDT (-5); 2026-01-01 16:00 UTC is CST (-6).

@@ -52,7 +52,7 @@ pub(crate) fn run() {
     gpui_kit::application()
         .with_assets(FileManagerAssets)
         .run(move |cx| {
-            init_app(&initial_config, system_is_dark, owns_session, cx);
+            init_app(owns_session, cx);
             start_app(
                 initial_config,
                 system_is_dark,
@@ -76,6 +76,8 @@ fn start_app(
     cx: &mut App,
 ) {
     let (events, watch_errors) = start_app_events(&initial_config, app_ev_tx);
+    theme::refresh_desktop_accent();
+    apply_initial_theme(&initial_config, system_is_dark, cx);
     install_command_bus(app_ev_tx, cx);
     open_startup_windows(
         initial_config,
@@ -94,12 +96,10 @@ fn opens_another_window(standalone: bool, launch_intent: &LaunchIntent) -> bool 
     !standalone && matches!(launch_intent, LaunchIntent::OpenDefault) && is_app_instance_running()
 }
 
-/// The app-wide setup before any window: GPUI, fonts, the startup theme, the key bindings,
-/// and whether this process owns the session file.
-fn init_app(config: &ConfigLoadResult, system_is_dark: bool, owns_session: bool, cx: &mut App) {
+/// Set up GPUI, fonts, key bindings and session ownership before opening windows.
+fn init_app(owns_session: bool, cx: &mut App) {
     gpui_kit::init(cx);
     theme::register_bundled_fonts(cx);
-    apply_initial_theme(config, system_is_dark, cx);
     register_workspace_key_bindings(cx);
     if !owns_session {
         mark_secondary_process(cx);
@@ -287,11 +287,17 @@ fn start_app_events(
     app_ev_tx: &UnboundedSender<AppEvent>,
 ) -> (AppEventContext, Vec<String>) {
     let ConfigWatchState {
-        guards,
+        mut guards,
         themes_dir_watched,
         mut errors,
     } = start_config_watchers(app_ev_tx);
     remember_config_stamp(initial_config.stamp);
+    if let Some(watcher) = watch_noctalia(app_ev_tx) {
+        match watcher {
+            Ok(watcher) => guards.push(watcher),
+            Err(error) => errors.push(format!("Noctalia edits will not reload: {error}")),
+        }
+    }
     let events = AppEventContext {
         windows: Rc::default(),
         tx: app_ev_tx.clone(),
@@ -307,6 +313,20 @@ fn start_app_events(
         .as_ref()
         .map(|p| (p.clone(), read_file_stamp(p)));
     (events, errors)
+}
+
+/// Watch the directory so atomic replacements of colors.json are visible too.
+fn watch_noctalia(tx: &UnboundedSender<AppEvent>) -> Option<Result<DirectoryWatcher, String>> {
+    let path = pi_theme::noctalia::colors_path()?;
+    let dir = path.parent()?.to_owned();
+    let tx = tx.clone();
+    dir.is_dir().then(|| {
+        DirectoryWatcher::start(dir, move |_| {
+            if let Err(error) = tx.unbounded_send(AppEvent::DesktopAccentChanged) {
+                eprintln!("file-manager: sending desktop accent change: {error}");
+            }
+        })
+    })
 }
 
 struct ConfigWatchState {

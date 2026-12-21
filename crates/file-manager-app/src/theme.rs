@@ -404,4 +404,5 @@ mod palette;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use palette::refresh_desktop_accent;
 pub use palette::{Palette, override_notes, resolve_palette, resolve_palette_with_overrides};

@@ -1,6 +1,26 @@
 //! The resolved colour palette: built-in themes and accents, then `[colors]` overrides.
 
 use super::*;
+use pi_theme::noctalia::{self, Accent};
+
+thread_local! {
+    // All windows resolve their palettes on the GPUI thread. Never read disk during render.
+    static DESKTOP_ACCENT: std::cell::Cell<Option<Accent>> = const { std::cell::Cell::new(None) };
+}
+
+/// Keep the last valid pair through an incomplete write. Deletion restores the preset.
+pub(crate) fn refresh_desktop_accent() -> bool {
+    let Some(path) = noctalia::colors_path() else {
+        return false;
+    };
+    match noctalia::read_accent(&path) {
+        Ok(accent) => DESKTOP_ACCENT.replace(accent) != accent,
+        Err(error) => {
+            eprintln!("file-manager: {error:#}");
+            false
+        }
+    }
+}
 
 /// Adjusts the brightness of a `0x00RRGGBB` color by `delta` (`-1.0..=1.0`) for auto-derived
 /// hover/active accent states when a user overrides only `[colors].accent` in `config.toml`.
@@ -341,7 +361,7 @@ pub fn resolve_palette_with_overrides(
         p.is_dark = dark;
     }
     apply_color_overrides(&mut p, colors);
-    apply_accent_overrides(&mut p, colors);
+    apply_accent_overrides(&mut p, colors, DESKTOP_ACCENT.get());
     p
 }
 
@@ -369,6 +389,11 @@ pub fn override_notes(
             format!("Overridden by theme_file \"{theme_file}\"")
         };
         format!("{source} — #{hex:06x}")
+    });
+    let accent_note = accent_note.or_else(|| {
+        DESKTOP_ACCENT
+            .get()
+            .map(|a| format!("Following Noctalia — #{:06x}", a.color))
     });
     (theme_note, accent_note)
 }
@@ -402,9 +427,14 @@ fn apply_color_overrides(p: &mut Palette, colors: &ColorOverrides) {
     p.danger_fg = colors.danger_fg.unwrap_or(p.danger_fg);
 }
 
-/// The `[colors]` accent; hover, active and text colours not given are derived from it.
-fn apply_accent_overrides(p: &mut Palette, colors: &ColorOverrides) {
-    if let Some(v) = colors.accent {
+/// An explicit accent replaces the entire desktop pair, including its text colour.
+pub(super) fn apply_accent_overrides(
+    p: &mut Palette,
+    colors: &ColorOverrides,
+    desktop: Option<Accent>,
+) {
+    let desktop = desktop.filter(|_| colors.accent.is_none());
+    if let Some(v) = colors.accent.or(desktop.map(|a| a.color)) {
         p.accent_primary = v;
         p.accent_hover = colors
             .accent_hover
@@ -412,7 +442,10 @@ fn apply_accent_overrides(p: &mut Palette, colors: &ColorOverrides) {
         p.accent_active = colors
             .accent_active
             .unwrap_or_else(|| shift_hex_luminance(v, if p.is_dark { -0.16 } else { -0.24 }));
-        p.accent_fg = colors.accent_fg.unwrap_or_else(|| contrast_fg_for_hex(v));
+        p.accent_fg = colors
+            .accent_fg
+            .or(desktop.map(|a| a.foreground))
+            .unwrap_or_else(|| contrast_fg_for_hex(v));
     } else {
         p.accent_hover = colors.accent_hover.unwrap_or(p.accent_hover);
         p.accent_active = colors.accent_active.unwrap_or(p.accent_active);
