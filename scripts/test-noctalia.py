@@ -26,7 +26,7 @@ def seed(config: Path) -> None:
     settings = config / "file-manager" / "config.toml"
     settings.parent.mkdir(parents=True)
     settings.write_text(
-        '[appearance]\ntheme = "pi_dark"\naccent = "files_blue"\nreduce_motion = true\n'
+        '[appearance]\ntheme = "pi_dark"\nreduce_motion = true\n'
     )
     replace_primary(config, FIRST)
 

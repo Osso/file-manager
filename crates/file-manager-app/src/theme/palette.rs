@@ -8,6 +8,12 @@ thread_local! {
     static DESKTOP_ACCENT: std::cell::Cell<Option<Accent>> = const { std::cell::Cell::new(None) };
 }
 
+pub(crate) fn desktop_accent(preset: AccentPreset) -> Option<Accent> {
+    DESKTOP_ACCENT
+        .get()
+        .filter(|_| preset == AccentPreset::System)
+}
+
 /// Keep the last valid pair through an incomplete write. Deletion restores the preset.
 pub(crate) fn refresh_desktop_accent() -> bool {
     let Some(path) = noctalia::colors_path() else {
@@ -361,7 +367,7 @@ pub fn resolve_palette_with_overrides(
         p.is_dark = dark;
     }
     apply_color_overrides(&mut p, colors);
-    apply_accent_overrides(&mut p, colors, DESKTOP_ACCENT.get());
+    apply_accent_overrides(&mut p, colors, desktop_accent(settings.accent));
     p
 }
 
@@ -390,12 +396,37 @@ pub fn override_notes(
         };
         format!("{source} — #{hex:06x}")
     });
-    let accent_note = accent_note.or_else(|| {
-        DESKTOP_ACCENT
-            .get()
-            .map(|a| format!("Following Noctalia — #{:06x}", a.color))
-    });
     (theme_note, accent_note)
+}
+
+#[test]
+fn only_system_follows_noctalia_on_every_theme() {
+    let desktop = Accent {
+        color: 0xe6b450,
+        foreground: 0x0b0e14,
+    };
+    let previous = DESKTOP_ACCENT.replace(Some(desktop));
+    for theme in ThemePreset::ALL {
+        for dark in [true, false] {
+            let pair = |accent| {
+                let settings = AppSettings {
+                    theme,
+                    accent,
+                    ..Default::default()
+                };
+                let p = resolve_palette_with_overrides(&settings, &settings.colors, None, dark);
+                (p.accent_primary, p.accent_fg)
+            };
+            assert_eq!(
+                pair(AccentPreset::System),
+                (desktop.color, desktop.foreground)
+            );
+            assert_eq!(pair(AccentPreset::PiBlue), (0x366ffb, 0xffffff));
+            let files_blue = AccentPreset::FilesBlue.primary_hex_for(theme.resolves_dark(dark));
+            assert_eq!(pair(AccentPreset::FilesBlue).0, files_blue);
+        }
+    }
+    DESKTOP_ACCENT.set(previous);
 }
 
 /// `[colors]` values in place of the theme's, except the accent family.

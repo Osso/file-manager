@@ -347,10 +347,8 @@ fn render_accent_palette(
     override_note: Option<String>,
 ) -> impl IntoElement + use<> {
     let subtitle: SharedString = match override_note {
-        Some(note) => {
-            format!("Files accents appear first, followed by Obsidian accents.\n{note}").into()
-        }
-        None => "Files accents appear first, followed by Obsidian accents.".into(),
+        Some(note) => note.into(),
+        None => "System follows Noctalia. Choose a color to keep it across themes.".into(),
     };
     setting_section(p)
         .child(setting_label_shared("Accent Color", subtitle, p))
@@ -370,7 +368,8 @@ fn accent_button(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let dot_hex = preset.primary_hex_for(p.is_dark);
+    let dot_hex = crate::theme::desktop_accent(preset)
+        .map_or_else(|| preset.primary_hex_for(p.is_dark), |accent| accent.color);
     palette_chip(preset.label(), active, dot_hex, p, cx)
         .px_2()
         .on_click(cx.listener(move |this, _, _, cx| {

@@ -379,15 +379,7 @@ pub fn all_palette_items(
     }
 
     for accent in AccentPreset::ALL {
-        let title = match accent {
-            AccentPreset::FilesBlue => "Accent: Files Blue",
-            AccentPreset::FilesCobalt => "Accent: Files Cobalt",
-            AccentPreset::FilesTeal => "Accent: Files Mint",
-            AccentPreset::Emerald => "Accent: Obsidian Emerald",
-            AccentPreset::Violet => "Accent: Obsidian Violet",
-            AccentPreset::Monochrome => "Accent: Obsidian Mono",
-            AccentPreset::PiBlue => "Accent: pi Blue",
-        };
+        let title = format!("Accent: {}", accent.label());
         items.push(PaletteItem {
             category: "Accent",
             title: title.into(),
