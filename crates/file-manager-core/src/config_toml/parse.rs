@@ -575,4 +575,33 @@ editor_command = "nvim"
         assert_eq!(s.font_family.as_deref(), Some("DM Sans"));
         assert!(s.theme.resolves_dark(false));
     }
+
+    #[test]
+    fn accent_keys_default_to_system_and_keep_existing_aliases() {
+        let default = parse_config_toml("[appearance]\ntheme = \"files_dark\"\n")
+            .unwrap()
+            .settings;
+        assert_eq!(default.accent, AccentPreset::System);
+
+        for (key, expected) in [
+            ("system", AccentPreset::System),
+            ("pi_blue", AccentPreset::PiBlue),
+            ("blue", AccentPreset::FilesBlue),
+            ("files_blue", AccentPreset::FilesBlue),
+            ("files_cobalt", AccentPreset::FilesCobalt),
+            ("cobalt", AccentPreset::FilesCobalt),
+            ("files_teal", AccentPreset::FilesTeal),
+            ("teal", AccentPreset::FilesTeal),
+            ("mint", AccentPreset::FilesTeal),
+            ("emerald", AccentPreset::Emerald),
+            ("violet", AccentPreset::Violet),
+            ("purple", AccentPreset::Violet),
+            ("monochrome", AccentPreset::Monochrome),
+            ("mono", AccentPreset::Monochrome),
+        ] {
+            let raw = format!("[appearance]\naccent = \"{key}\"\n");
+            let parsed = parse_config_toml(&raw).unwrap().settings;
+            assert_eq!(parsed.accent, expected, "accent key {key:?}");
+        }
+    }
 }

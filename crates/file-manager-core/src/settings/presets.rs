@@ -74,11 +74,17 @@ impl ThemePreset {
     }
 }
 
-/// Accent color presets: Files accents first, followed by Obsidian accents.
+/// Accent color presets: System and Blue first, then Files and Obsidian accents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum AccentPreset {
-    /// Files attention blue (`#50C0FF` dark / `#0070CB` light).
+    /// Follows the system accent (Noctalia), or uses Blue when unavailable.
     #[default]
+    #[serde(alias = "system")]
+    System,
+    /// pi-desktop's primary blue (`#366FFB`).
+    #[serde(alias = "pi_blue")]
+    PiBlue,
+    /// Files attention blue (`#50C0FF` dark / `#0070CB` light).
     #[serde(alias = "files_blue", alias = "blue")]
     FilesBlue,
     /// Files cobalt blue (`#0078D7`).
@@ -96,44 +102,44 @@ pub enum AccentPreset {
     /// Obsidian Monochrome (`#E4E4E7` dark / `#27272A` light).
     #[serde(alias = "monochrome", alias = "mono")]
     Monochrome,
-    /// pi-desktop's primary blue (`#366FFB`).
-    #[serde(alias = "pi_blue")]
-    PiBlue,
 }
 
 impl AccentPreset {
-    /// Ordered list for Settings UI: Files colors first, then Obsidian colors.
-    pub const ALL: [Self; 7] = [
+    /// Ordered list for Settings UI: System and Blue first, then Files and Obsidian colors.
+    pub const ALL: [Self; 8] = [
+        Self::System,
+        Self::PiBlue,
         Self::FilesBlue,
         Self::FilesCobalt,
         Self::FilesTeal,
         Self::Emerald,
         Self::Violet,
         Self::Monochrome,
-        Self::PiBlue,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::System => "System",
+            Self::PiBlue => "Blue",
             Self::FilesBlue => "Files Blue",
             Self::FilesCobalt => "Files Cobalt",
             Self::FilesTeal => "Files Mint",
             Self::Emerald => "Obsidian Emerald",
             Self::Violet => "Obsidian Violet",
             Self::Monochrome => "Obsidian Mono",
-            Self::PiBlue => "pi Blue",
         }
     }
 
     pub fn short_label(self) -> &'static str {
         match self {
+            Self::System => "System",
+            Self::PiBlue => "Blue",
             Self::FilesBlue => "Files Blue",
             Self::FilesCobalt => "Cobalt",
             Self::FilesTeal => "Mint",
             Self::Emerald => "Emerald",
             Self::Violet => "Violet",
             Self::Monochrome => "Mono",
-            Self::PiBlue => "pi Blue",
         }
     }
 
@@ -152,7 +158,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x7c3aed,
             (Self::Monochrome, true) => 0xe4e4e7,
             (Self::Monochrome, false) => 0x27272a,
-            (Self::PiBlue, _) => pi::PRIMARY,
+            (Self::System | Self::PiBlue, _) => pi::PRIMARY,
         }
     }
 
@@ -170,7 +176,7 @@ impl AccentPreset {
             (Self::Violet, false) => 0x6d28d9,
             (Self::Monochrome, true) => 0xf4f4f5,
             (Self::Monochrome, false) => 0x18181b,
-            (Self::PiBlue, _) => pi::PRIMARY_HOVER,
+            (Self::System | Self::PiBlue, _) => pi::PRIMARY_HOVER,
         }
     }
 
@@ -188,12 +194,12 @@ impl AccentPreset {
             (Self::Violet, false) => 0x5b21b6,
             (Self::Monochrome, true) => 0xd4d4d8,
             (Self::Monochrome, false) => 0x09090b,
-            (Self::PiBlue, _) => pi::PRIMARY_ACTIVE,
+            (Self::System | Self::PiBlue, _) => pi::PRIMARY_ACTIVE,
         }
     }
 
     pub fn text_on_accent_hex_for(self, is_dark: bool) -> u32 {
-        if is_dark && self != Self::PiBlue {
+        if is_dark && !matches!(self, Self::System | Self::PiBlue) {
             0x000000
         } else {
             0xffffff
@@ -202,13 +208,14 @@ impl AccentPreset {
 
     pub fn as_toml_str(self) -> &'static str {
         match self {
+            Self::System => "system",
+            Self::PiBlue => "pi_blue",
             Self::FilesBlue => "files_blue",
             Self::FilesCobalt => "files_cobalt",
             Self::FilesTeal => "files_teal",
             Self::Emerald => "emerald",
             Self::Violet => "violet",
             Self::Monochrome => "monochrome",
-            Self::PiBlue => "pi_blue",
         }
     }
 }
@@ -385,7 +392,35 @@ mod tests {
         assert_eq!(ThemePreset::ALL[2], ThemePreset::FilesLight);
         assert_eq!(ThemePreset::ALL[3], ThemePreset::ObsidianDark);
 
-        assert_eq!(AccentPreset::default(), AccentPreset::FilesBlue);
-        assert_eq!(AccentPreset::ALL[0], AccentPreset::FilesBlue);
+        assert_eq!(AccentPreset::default(), AccentPreset::System);
+        assert_eq!(AccentPreset::ALL[0], AccentPreset::System);
+        assert_eq!(AccentPreset::ALL[1], AccentPreset::PiBlue);
+        assert_eq!(AccentPreset::ALL[2], AccentPreset::FilesBlue);
+    }
+
+    #[test]
+    fn system_uses_pi_blue_colors_and_blue_labels() {
+        assert_eq!(AccentPreset::System.label(), "System");
+        assert_eq!(AccentPreset::System.short_label(), "System");
+        assert_eq!(AccentPreset::PiBlue.label(), "Blue");
+        assert_eq!(AccentPreset::PiBlue.short_label(), "Blue");
+        for is_dark in [true, false] {
+            assert_eq!(
+                AccentPreset::System.primary_hex_for(is_dark),
+                AccentPreset::PiBlue.primary_hex_for(is_dark)
+            );
+            assert_eq!(
+                AccentPreset::System.hover_hex_for(is_dark),
+                AccentPreset::PiBlue.hover_hex_for(is_dark)
+            );
+            assert_eq!(
+                AccentPreset::System.active_hex_for(is_dark),
+                AccentPreset::PiBlue.active_hex_for(is_dark)
+            );
+            assert_eq!(
+                AccentPreset::System.text_on_accent_hex_for(is_dark),
+                AccentPreset::PiBlue.text_on_accent_hex_for(is_dark)
+            );
+        }
     }
 }

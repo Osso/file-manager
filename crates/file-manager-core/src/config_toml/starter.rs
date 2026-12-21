@@ -12,8 +12,8 @@ pub(super) const STARTER_TEMPLATE: &str = r###"# ===============================
 [appearance]
 # Preset: "files_system" | "files_dark" | "files_light" | "obsidian_dark" | "pi_dark"
 theme = "files_system"
-# Accent: "files_blue" | "files_cobalt" | "files_teal" | "emerald" | "violet" | "monochrome" | "pi_blue"
-accent = "files_blue"
+# Accent: "system" | "pi_blue" | "files_blue" | "files_cobalt" | "files_teal" | "emerald" | "violet" | "monochrome"
+accent = "system"
 # Optional external TOML palette file (relative to config dir or absolute, supports ~/):
 # Ideal for Catppuccin, Gruvbox, Tokyo Night, pywal, or matugen templates!
 # theme_file = "themes/catppuccin-mocha.toml"

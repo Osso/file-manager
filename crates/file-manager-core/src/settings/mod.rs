@@ -61,7 +61,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: ThemePreset::FilesSystem,
-            accent: AccentPreset::FilesBlue,
+            accent: AccentPreset::System,
             theme_file: None,
             colors: ColorOverrides::default(),
             icon_style: IconStyle::SystemFiles,

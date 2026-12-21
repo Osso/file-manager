@@ -504,4 +504,30 @@ S = "/syncthing/Shared"
         let parsed = parse_config_toml(&toml_text).unwrap().settings;
         assert_eq!(parsed, defaults);
     }
+
+    #[test]
+    fn starter_template_defaults_to_system_accent() {
+        let defaults = AppSettings::default();
+        assert_eq!(defaults.accent, AccentPreset::System);
+        assert!(super::STARTER_TEMPLATE.contains("accent = \"system\""));
+        let parsed = parse_config_toml(super::STARTER_TEMPLATE).unwrap().settings;
+        assert_eq!(parsed, defaults);
+    }
+
+    #[test]
+    fn saved_accent_values_and_colors_survive_a_save() {
+        for accent in AccentPreset::ALL {
+            let initial = format!(
+                "[appearance]\naccent = \"{}\"\n[colors]\naccent = \"#112233\"\nbg_base = \"#1e1e2e\"\nsyntax_keyword = \"#f38ba8\"\n",
+                accent.as_toml_str()
+            );
+            let settings = parse_config_toml(&initial).unwrap().settings;
+            assert_eq!(settings.accent, accent);
+            assert_eq!(settings.colors.accent, Some(0x112233));
+            assert_eq!(settings.colors.bg_base, Some(0x1e1e2e));
+            assert_eq!(settings.colors.syntax_keyword, Some(0xf38ba8));
+            let updated = render_settings_preserving_comments(Some(&initial), &settings);
+            assert_eq!(parse_config_toml(&updated).unwrap().settings, settings);
+        }
+    }
 }
