@@ -1,6 +1,6 @@
 use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
-use crate::ui::pressable;
+use crate::ui::overlay_pressable;
 use file_manager_core::{
     AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode, VolumeInfo,
 };
@@ -512,7 +512,7 @@ fn render_palette_row(
         .cursor_pointer()
         .map(|el| {
             let title = item.title.clone();
-            pressable(
+            overlay_pressable(
                 el,
                 Role::ListBoxOption,
                 title,

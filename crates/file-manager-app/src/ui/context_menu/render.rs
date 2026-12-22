@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::theme::Palette;
-use crate::ui::pressable;
+use crate::ui::overlay_pressable;
 use gpui_kit::base::Positioner;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Anchor, AnyElement, Role};
@@ -100,7 +100,7 @@ fn render_menu_row(
             this.set_menu_highlight(row_idx, cx);
         }))
         .map(|el| {
-            pressable(
+            overlay_pressable(
                 el,
                 Role::MenuItem,
                 label.clone(),

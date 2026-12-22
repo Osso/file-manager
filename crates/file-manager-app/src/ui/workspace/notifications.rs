@@ -117,7 +117,7 @@ impl Workspace {
     }
 
     /// A dialog, menu, search, palette, bulk rename or conflict prompt is open.
-    pub(super) fn overlay_open(&self) -> bool {
+    pub(in crate::ui) fn overlay_open(&self) -> bool {
         self.active_modal.is_some()
             || self.context_menu.is_some()
             || self.global_search.is_some()

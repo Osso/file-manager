@@ -26,8 +26,31 @@ use workspace::Workspace;
 
 /// Runs `on_press` when the left mouse button goes down on `el`, and when an accessibility
 /// client (screen reader, agent) clicks it by its `role` and `label`. The latter arrives as a
-/// complete double click, so pressing an item twice opens it, as with the mouse.
+/// complete double click: a file or analyzer row is selected by the first and opened by the
+/// second. It does nothing while an overlay covers `el`, where the mouse does not reach it.
 pub(crate) fn pressable<E: StatefulInteractiveElement>(
+    el: E,
+    role: Role,
+    label: impl Into<SharedString>,
+    cx: &Context<Workspace>,
+    on_press: impl Fn(&mut Workspace, &MouseDownEvent, &mut Window, &mut Context<Workspace>) + 'static,
+) -> E {
+    pressable_when(|ws| !ws.overlay_open(), el, role, label, cx, on_press)
+}
+
+/// [`pressable`] for a row of an overlay (menu, palette, search).
+pub(crate) fn overlay_pressable<E: StatefulInteractiveElement>(
+    el: E,
+    role: Role,
+    label: impl Into<SharedString>,
+    cx: &Context<Workspace>,
+    on_press: impl Fn(&mut Workspace, &MouseDownEvent, &mut Window, &mut Context<Workspace>) + 'static,
+) -> E {
+    pressable_when(|_| true, el, role, label, cx, on_press)
+}
+
+fn pressable_when<E: StatefulInteractiveElement>(
+    reachable: fn(&Workspace) -> bool,
     el: E,
     role: Role,
     label: impl Into<SharedString>,
@@ -37,8 +60,10 @@ pub(crate) fn pressable<E: StatefulInteractiveElement>(
     let on_press = Rc::new(on_press);
     let on_accessible_press = on_press.clone();
     let accessible_click = cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-        on_accessible_press(this, ev, window, cx);
-        this.handle_mouse_up(&MouseUpEvent::default(), window, cx);
+        if reachable(this) {
+            on_accessible_press(this, ev, window, cx);
+            this.handle_mouse_up(&MouseUpEvent::default(), window, cx);
+        }
     });
     el.role(role)
         .aria_label(label)

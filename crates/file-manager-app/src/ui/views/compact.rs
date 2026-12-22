@@ -127,7 +127,7 @@ fn render_compact_entry_row(
                 cx,
             )
         })
-        .map(|el| entry_click_handlers(el, vis_idx, &entry, selected, cx))
+        .map(|el| entry_click_handlers(el, vis_idx, entry, selected, cx))
         .child(render_compact_entry_name(ws, entry, sys_icon, p, cx))
         .when(!style.narrow, |el| {
             el.child(compact_size_label(ws, entry, p))

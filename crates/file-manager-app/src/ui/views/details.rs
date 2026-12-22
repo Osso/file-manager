@@ -416,7 +416,7 @@ fn render_details_entry_row(
     );
     let row = details_row_box(drag_selection, item, p, layout.total_cols_w, cx)
         .map(|el| item_motion(el, ws, motion, cx))
-        .map(|el| entry_click_handlers(el, item.vis_idx, &item.entry, item.selected, cx))
+        .map(|el| entry_click_handlers(el, item.vis_idx, item.entry, item.selected, cx))
         .child(name_cell)
         .children(data_cells(item.entry, style));
 

@@ -1,5 +1,5 @@
 use crate::ui::modals::{modal_backdrop, modal_card};
-use crate::ui::pressable;
+use crate::ui::overlay_pressable;
 use crate::ui::views::{RowIconAppearance, render_row_entry_icon};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -426,7 +426,7 @@ fn render_search_result_row(
         .border_color(border)
         .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
         .map(|el| {
-            pressable(
+            overlay_pressable(
                 el,
                 Role::ListBoxOption,
                 entry.name.clone(),
