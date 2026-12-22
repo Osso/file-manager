@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 
 
@@ -32,12 +33,16 @@ class DeployTest(unittest.TestCase):
             self.assertFalse((root / "started").exists(), "started without a running instance")
 
             old = subprocess.Popen([installed])
+            # A process that nobody waits for would look alive to deploy.sh after it ends.
+            reaper = threading.Thread(target=old.wait)
+            reaper.start()
             picker = subprocess.Popen([installed, "--file-picker"])
             try:
                 (root / "main.rs").write_text(STAND_IN + "// changed\n#[used] static V: u8 = 2;\n")
                 second = deploy(root)
                 self.assertEqual(second.returncode, 0, second.stderr)
-                self.assertEqual(old.wait(timeout=5), -15)
+                reaper.join(timeout=5)
+                self.assertEqual(old.returncode, -15)
                 self.assertIsNone(picker.poll())
                 new = int((root / "started").read_text())
                 self.assertIn(f"restarted file-manager as {new}", second.stdout)
@@ -77,6 +82,8 @@ def prepare_project(root: Path) -> None:
         '[[bin]]\nname = "file-manager"\npath = "main.rs"\n'
     )
     (root / "main.rs").write_text(STAND_IN)
+    # Gives the build a folder in target/release/build, as every real build has.
+    (root / "build.rs").write_text("fn main() {}\n")
     for folder in ("packaging", "assets"):
         shutil.copytree(repo / folder, root / folder)
     # No user session here: systemd-run starts its last argument and notes the PID.
