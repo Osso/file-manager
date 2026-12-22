@@ -15,7 +15,7 @@ pub(super) fn render_settings_card(
         SettingsCategory::Keybindings => render_keybindings_section(ws, p, cx).into_any_element(),
     };
 
-    modal_card("settings-modal-card", 820., p, cx)
+    modal_card("settings-modal-card", 820., cx)
         .h(px(560.))
         // Header
         .child(
@@ -26,7 +26,6 @@ pub(super) fn render_settings_card(
                 .flex_shrink_0()
                 .items_center()
                 .justify_between()
-                .bg(solid(p.bg_elevated))
                 .border_b_1()
                 .border_color(solid(p.border_subtle))
                 .child(
@@ -85,7 +84,6 @@ pub(super) fn render_settings_card(
                             .overflow_y_scroll()
                             .p_4()
                             .gap_4()
-                            .bg(solid(p.bg_surface))
                             .child(active_content),
                         &ws.settings_scroll,
                     )
@@ -103,28 +101,12 @@ fn render_category_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let (bg, border) = if selected {
-        (
-            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 }),
-            soft_tint(p.accent_primary, 0.35),
-        )
-    } else {
-        (gpui_kit::transparent_black(), gpui_kit::transparent_black())
-    };
-    h_flex()
-        .id(cat.id())
+    gpui_widgets::list_row(cat.id(), &gpui_widgets::Palette::of(cx), selected)
         .w_full()
-        .h(px(36.))
+        .h(gpui_widgets::dp(36.))
         .px_2p5()
         .gap_2()
-        .items_center()
-        .justify_between()
-        .rounded(cx.theme().radius)
         .cursor_pointer()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.set_settings_category(cat, cx);
         }))

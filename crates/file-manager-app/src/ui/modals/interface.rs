@@ -9,15 +9,14 @@ pub(super) fn render_interface_section(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let wp = gpui_widgets::Palette::of(cx);
     v_flex()
         .gap_2()
         .child(section_heading("INTERFACE & SIDEBAR", p))
         .child(
             v_flex()
+                .plate(&wp)
                 .rounded(cx.theme().radius_lg)
-                .bg(solid(p.bg_base))
-                .border_1()
-                .border_color(solid(p.border_subtle))
                 .overflow_hidden()
                 .child(render_restore_session(ws, p, cx))
                 .child(render_sidebar_categories(ws, p, cx))
@@ -45,18 +44,11 @@ fn render_restore_session(
             "Automatically reopen your previous tabs and window size.",
             p,
         ))
-        .child(choice_pill(
+        .child(setting_switch(
             "set-restore-session",
-            if ws.settings.restore_tabs_on_startup {
-                "Enabled"
-            } else {
-                "Disabled"
-            },
             ws.settings.restore_tabs_on_startup,
-            p,
-            cx.listener(|this, _, window, cx| {
-                this.toggle_restore_tabs_on_startup(window, cx);
-            }),
+            "Restore Tabs & Window on Startup",
+            |this, _, window, cx| this.toggle_restore_tabs_on_startup(window, cx),
             cx,
         ))
 }
@@ -114,7 +106,7 @@ fn reset_button(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> Button {
     Button::new(id)
-        .with_size(Size::XSmall)
+        .xsmall()
         .secondary()
         .label("Reset")
         .on_click(on_click)
@@ -168,7 +160,7 @@ fn collapsed_note(p: Palette) -> Div {
         .child("(Collapsed)")
 }
 
-/// One draggable sidebar category with its Visible / Hidden pill.
+/// One draggable sidebar category with its visibility switch.
 fn render_section_row(
     ws: &Workspace,
     idx: usize,
@@ -199,14 +191,11 @@ fn render_section_row(
             )
             .when(visible && collapsed, |el| el.child(collapsed_note(p))),
     )
-    .child(choice_pill(
+    .child(setting_switch(
         ("sb-sec-vis", idx),
-        if visible { "Visible" } else { "Hidden" },
         visible,
-        p,
-        cx.listener(move |this, _, _, cx| {
-            this.toggle_sidebar_section_visible(section, cx);
-        }),
+        section.label(),
+        move |this, _, _, cx| this.toggle_sidebar_section_visible(section, cx),
         cx,
     ))
 }
@@ -243,7 +232,7 @@ fn render_quick_access_folders(
         .child(v_flex().gap_1p5().children(rows))
 }
 
-/// One draggable Quick Access folder with its Visible / Hidden pill.
+/// One draggable Quick Access folder with its visibility switch.
 fn render_quick_access_row(
     ws: &Workspace,
     idx: usize,
@@ -255,6 +244,7 @@ fn render_quick_access_row(
     let visible = ws.settings.is_quick_access_visible(kind);
     let (icon_hex, label_hex) = visibility_colors(visible, p);
     let label: SharedString = folder.name.into();
+    let accessible_label = label.clone();
     reorderable_row(
         ("qa-row", idx),
         DraggedQuickAccessItem { kind },
@@ -267,14 +257,11 @@ fn render_quick_access_row(
         grip_and_icon(known_folder_icon(kind), icon_hex, p)
             .child(truncated_row_name(label, label_hex)),
     )
-    .child(choice_pill(
+    .child(setting_switch(
         ("qa-vis", idx),
-        if visible { "Visible" } else { "Hidden" },
         visible,
-        p,
-        cx.listener(move |this, _, _, cx| {
-            this.toggle_quick_access(kind, cx);
-        }),
+        accessible_label,
+        move |this, _, _, cx| this.toggle_quick_access(kind, cx),
         cx,
     ))
 }
@@ -330,9 +317,10 @@ fn render_pinned_row(
     )
     .child(
         Button::new(("pin-set-unpin", idx))
-            .with_size(Size::XSmall)
+            .xsmall()
             .ghost()
-            .icon(LucideIcon::X)
+            .icon(Icon::new(LucideIcon::X).xsmall())
+            .accessibility_label("Unpin")
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.unpin_folder(&path_unpin, cx);
             })),

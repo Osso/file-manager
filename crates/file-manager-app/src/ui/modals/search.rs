@@ -7,15 +7,14 @@ pub(super) fn render_search_section(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
+    let wp = gpui_widgets::Palette::of(cx);
     v_flex()
         .gap_2()
         .child(section_heading("SEARCH & INDEXING", p))
         .child(
             v_flex()
+                .plate(&wp)
                 .rounded(cx.theme().radius_lg)
-                .bg(solid(p.bg_base))
-                .border_1()
-                .border_color(solid(p.border_subtle))
                 .overflow_hidden()
                 .child(
                     h_flex()
@@ -28,18 +27,12 @@ pub(super) fn render_search_section(
                             "Resolve recursive folder byte totals in Details view via multi-threaded background walk.",
                             p,
                         ))
-                        .child(choice_pill(
+                        .child(setting_switch(
                             "set-folder-sizes",
-                            if ws.settings.calculate_folder_sizes {
-                                "Enabled"
-                            } else {
-                                "Disabled"
-                            },
                             ws.settings.calculate_folder_sizes,
-                            p,
-                            cx.listener(|this, _, _, cx| {
-                                this.toggle_calculate_folder_sizes(cx);
-                            }), cx,
+                            "Calculate Folder Sizes",
+                            |this, _, _, cx| this.toggle_calculate_folder_sizes(cx),
+                            cx,
                         )),
                 ),
         )

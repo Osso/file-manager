@@ -41,6 +41,7 @@ fn render_toolbar(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let changed = !ws.settings.keybindings.is_empty();
+    let search = crate::theme::field_editor(&ws.keybindings.search, Size::Small);
     v_flex()
         .gap_1p5()
         .child(
@@ -48,10 +49,16 @@ fn render_toolbar(
                 .gap_2()
                 .items_center()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(&ws.keybindings.search).small()),
+                    div().flex_1().min_w_0().child(InputWell {
+                        state: ws.keybindings.search.clone(),
+                        frame: div()
+                            .id("keys-search-well")
+                            .w_full()
+                            .h(gpui_widgets::dp(36.))
+                            .px_2p5()
+                            .rounded(cx.theme().radius_lg)
+                            .child(search),
+                    }),
                 )
                 .when(changed, |el| {
                     el.child(
@@ -182,7 +189,7 @@ fn render_refusal(ws: &Workspace, id: &str, p: Palette) -> Option<Div> {
 
 fn render_reset(shortcut: &'static Shortcut, cx: &mut Context<Workspace>) -> Button {
     Button::new(SharedString::from(format!("keys-reset-{}", shortcut.id)))
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
         .label("Reset")
         .on_click(cx.listener(move |this, _, window, cx| {
@@ -200,7 +207,7 @@ fn render_keys_field(
     let id = shortcut.id;
     let focus = ws.keybindings.row_focus(id)?;
     let recording = ws.keybindings.is_recording(id);
-    let field = keys_field_shell(shortcut, recording, p, cx)
+    let field = keys_field_shell(shortcut, recording, cx)
         .track_focus(focus)
         .on_click(cx.listener(move |this, _, window, cx| {
             this.record_keybinding(id, window, cx);
@@ -216,19 +223,10 @@ fn render_keys_field(
 }
 
 /// The empty keys button, outlined in the accent while it waits for keys.
-fn keys_field_shell(
-    shortcut: &Shortcut,
-    recording: bool,
-    p: Palette,
-    cx: &gpui_kit::App,
-) -> gpui_kit::base::Button {
-    let ring = cx.theme().ring;
-    let border = if recording {
-        p.accent_primary
-    } else {
-        p.border_subtle
-    };
-    gpui_kit::base::Button::new(SharedString::from(format!("keys-{}", shortcut.id)))
+fn keys_field_shell(shortcut: &Shortcut, recording: bool, cx: &gpui_kit::App) -> Button {
+    Button::new(SharedString::from(format!("keys-{}", shortcut.id)))
+        .xsmall()
+        .selected(recording)
         .accessibility_label(format!("Change the shortcut for {}", shortcut.name))
         .relative()
         .flex_shrink_0()
@@ -237,14 +235,6 @@ fn keys_field_shell(
         .gap_1()
         .rounded(cx.theme().radius)
         .cursor_pointer()
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(border))
-        .text_xs()
-        .line_height(gpui_kit::phi())
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(solid(p.bg_hover)))
-        .focus_visible(move |s| s.border_color(ring))
 }
 
 fn render_key_caps(
@@ -352,7 +342,7 @@ fn render_question(
         )
         .child(
             Button::new("keys-question-cancel")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .secondary()
                 .label("Cancel")
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -361,7 +351,7 @@ fn render_question(
         )
         .child(
             Button::new("keys-question-confirm")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .primary()
                 .label(confirm)
                 .on_click(cx.listener(|this, _, window, cx| {

@@ -12,12 +12,12 @@ pub(super) fn render_text_prompt_card(
 ) -> impl IntoElement {
     let subtitle = kind.subtitle();
     let masked = kind.is_masked();
-    let mut input_el = Input::new(input).with_size(Size::Small).appearance(false);
+    let mut input_el = crate::theme::field_editor(input, Size::Small);
     if masked {
         input_el = input_el.mask_toggle();
     }
     let reveal_input = input.clone();
-    modal_card("prompt-modal-card", 420., p, cx)
+    modal_card("prompt-modal-card", 420., cx)
         // Alt+V shows or hides a password: the eye button is not in the Tab order.
         .when(masked, |card| {
             card.on_key_down(move |ev: &gpui_kit::KeyDownEvent, window, cx| {
@@ -43,24 +43,23 @@ pub(super) fn render_text_prompt_card(
                             .child(text),
                     )
                 })
-                .child(
-                    div()
+                .child(InputWell {
+                    state: input.clone(),
+                    frame: div()
+                        .id("prompt-well")
                         .w_full()
-                        .h(px(34.))
+                        .h(gpui_widgets::dp(36.))
                         .px_2p5()
                         .rounded(cx.theme().radius_lg)
-                        .bg(solid(p.bg_base))
-                        .border_1()
-                        .border_color(solid(p.border))
-                        .child(full_hit_input("prompt-text-input", input, input_el)),
-                )
+                        .child(input_el),
+                })
                 .child(
                     h_flex()
                         .justify_end()
                         .gap_2()
                         .child(
                             Button::new("prompt-cancel")
-                                .with_size(Size::Small)
+                                .small()
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.close_modal(cx);
@@ -68,7 +67,7 @@ pub(super) fn render_text_prompt_card(
                         )
                         .child(
                             Button::new("prompt-confirm")
-                                .with_size(Size::Small)
+                                .small()
                                 .primary()
                                 .label(confirm_label)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -89,7 +88,7 @@ pub(super) fn render_open_with_card(
 ) -> impl IntoElement {
     let file_name = modal_file_name(path);
 
-    modal_card("open-with-modal-card", 440., p, cx)
+    modal_card("open-with-modal-card", 440., cx)
         .max_h(px(520.))
         .child(
             modal_title_bar("Open With", p.text_primary, p)
@@ -149,7 +148,7 @@ fn render_open_with_app_row(
     let app_clone = app.clone();
     let target_path = path.to_path_buf();
     let id_str: SharedString = app.desktop_id.clone().into();
-    picker_row(("open-with-app", i), highlighted, p, cx)
+    picker_row(("open-with-app", i), highlighted, cx)
         .h(px(36.))
         .gap_2()
         .justify_between()
@@ -204,10 +203,9 @@ fn render_open_with_footer(
         .items_center()
         .border_t_1()
         .border_color(solid(p.border_subtle))
-        .bg(solid(p.bg_elevated))
         .child(
             Button::new("open-with-default")
-                .with_size(Size::Small)
+                .small()
                 .secondary()
                 .label("System Default")
                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -217,7 +215,7 @@ fn render_open_with_footer(
         )
         .child(
             Button::new("open-with-cancel")
-                .with_size(Size::Small)
+                .small()
                 .label("Cancel")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_modal(cx);
@@ -237,7 +235,7 @@ pub(super) fn render_replace_confirm_card(
         .unwrap_or_default();
     let summary: SharedString =
         format!("\"{name}\" already exists in \"{folder}\". Replace it?").into();
-    modal_card("confirm-replace-card", 440., p, cx)
+    modal_card("confirm-replace-card", 440., cx)
         .child(modal_title_bar("Replace File", p.status_warning, p))
         .child(
             v_flex()
@@ -255,7 +253,7 @@ pub(super) fn render_replace_confirm_card(
                         .gap_2()
                         .child(
                             Button::new("confirm-replace-cancel")
-                                .with_size(Size::Small)
+                                .small()
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.close_replace_prompt(window, cx);
@@ -263,7 +261,7 @@ pub(super) fn render_replace_confirm_card(
                         )
                         .child(
                             Button::new("confirm-replace-ok")
-                                .with_size(Size::Small)
+                                .small()
                                 .danger()
                                 .label("Replace")
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -308,7 +306,7 @@ pub(super) fn render_quit_transfers_card(
                         .gap_2()
                         .child(
                             Button::new("confirm-quit-keep")
-                                .with_size(Size::Small)
+                                .small()
                                 .label("Keep Running")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.dismiss_modal(window, cx)
@@ -316,7 +314,7 @@ pub(super) fn render_quit_transfers_card(
                         )
                         .child(
                             Button::new("confirm-quit-ok")
-                                .with_size(Size::Small)
+                                .small()
                                 .danger()
                                 .label("Cancel Transfers and Quit")
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -381,13 +379,13 @@ pub(super) fn render_unmount_jobs_card(
                         .gap_2()
                         .child(
                             Button::new("confirm-unmount-cancel")
-                                .with_size(Size::Small)
+                                .small()
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))),
                         )
                         .child(
                             Button::new("confirm-unmount-ok")
-                                .with_size(Size::Small)
+                                .small()
                                 .danger()
                                 .label(confirm_label)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -434,7 +432,7 @@ pub(super) fn render_delete_confirm_card(
                         .gap_2()
                         .child(
                             Button::new("confirm-del-cancel")
-                                .with_size(Size::Small)
+                                .small()
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.close_modal(cx);
@@ -442,7 +440,7 @@ pub(super) fn render_delete_confirm_card(
                         )
                         .child(
                             Button::new("confirm-del-ok")
-                                .with_size(Size::Small)
+                                .small()
                                 .danger()
                                 .label("Delete Forever")
                                 .on_click(

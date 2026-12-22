@@ -22,7 +22,7 @@ pub(super) fn render_favorites_card(
         .map(|(i, (key, path))| render_favorite_row(i, key, path, i == cursor, p, cx))
         .collect();
 
-    modal_card("favorites-modal-card", 520., p, cx)
+    modal_card("favorites-modal-card", 520., cx)
         .max_h(px(520.))
         .child(
             modal_title_bar("Favorites", p.text_primary, p).child(
@@ -68,13 +68,16 @@ fn render_favorite_row(
     let name = modal_file_name(&path);
     let full_path: SharedString = path.display().to_string().into();
     let key_label: SharedString = key.map(String::from).unwrap_or_default().into();
-    picker_row(("favorite-row", index), highlighted, p, cx)
+    picker_row(("favorite-row", index), highlighted, cx)
         .h(px(34.))
         .gap_3()
         .on_click(cx.listener(move |this, _, window, cx| {
             this.open_favorite(path.clone(), window, cx);
         }))
-        .child(favorite_key_badge(key_label, p, cx))
+        .child(gpui_widgets::kbd(
+            &gpui_widgets::Palette::of(cx),
+            &key_label,
+        ))
         .child(
             div()
                 .w(px(150.))
@@ -93,22 +96,4 @@ fn render_favorite_row(
                 .text_color(solid(p.text_muted))
                 .child(crate::ui::single_line_name(full_path)),
         )
-}
-
-/// The favorite's key in a small box.
-fn favorite_key_badge(key_label: SharedString, p: Palette, cx: &gpui_kit::App) -> impl IntoElement {
-    div()
-        .w(px(22.))
-        .h(px(22.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius)
-        .bg(solid(p.bg_elevated))
-        .border_1()
-        .border_color(solid(p.border))
-        .text_xs()
-        .font_semibold()
-        .text_color(solid(p.accent_primary))
-        .child(key_label)
 }

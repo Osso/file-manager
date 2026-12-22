@@ -24,7 +24,7 @@ pub(super) fn render_properties_card(
                 .child(
                     h_flex().justify_end().child(
                         Button::new("properties-close")
-                            .with_size(Size::Small)
+                            .small()
                             .primary()
                             .label("Close")
                             .on_click(cx.listener(|this, _, _, cx| {

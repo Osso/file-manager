@@ -9,18 +9,16 @@ use gpui_kit::{
     Context, Div, Entity, MouseDownEvent, ScrollHandle, SharedString, Stateful, Window,
     assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::{Input, InputState},
+        ActiveTheme as _, Icon, Sizable as _, Size, StyledExt as _, h_flex, input::InputState,
         v_flex,
     },
     div,
     prelude::*,
     px,
 };
+use gpui_widgets::{Button, Metal as _};
 
-use crate::theme::{Palette, full_hit_input, known_folder_icon, soft_tint, solid};
+use crate::theme::{InputWell, Palette, known_folder_icon, soft_tint, solid};
 use crate::ui::sidebar::{
     DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection, reorder_drag,
 };
@@ -50,7 +48,8 @@ use search::render_search_section;
 use settings::render_settings_card;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
 use widgets::{
-    choice_pill, drag_grip_handle, picker_row, section_heading, setting_label, setting_label_shared,
+    drag_grip_handle, picker_row, section_heading, setting_label, setting_label_shared,
+    setting_switch,
 };
 
 pub fn render_active_modal(
@@ -154,14 +153,13 @@ pub fn modal_backdrop(
         }))
 }
 
-/// Bordered, rounded surface of a modal card or floating panel, `width` pixels wide.
-pub fn modal_card(id: &'static str, width: f32, p: Palette, cx: &gpui_kit::App) -> Stateful<Div> {
+/// Bevelled, rounded surface of a modal card or floating panel, `width` pixels wide.
+pub fn modal_card(id: &'static str, width: f32, cx: &gpui_kit::App) -> Stateful<Div> {
+    let wp = gpui_widgets::Palette::of(cx);
     v_flex()
         .id(id)
         .w(px(width))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border))
+        .plate(&wp)
         .rounded(cx.theme().radius_lg)
         .overflow_hidden()
         .occlude()
@@ -175,7 +173,6 @@ fn modal_title_bar(title: &'static str, title_hex: u32, p: Palette) -> Div {
         .px_3p5()
         .items_center()
         .justify_between()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -190,8 +187,9 @@ fn modal_title_bar(title: &'static str, title_hex: u32, p: Palette) -> Div {
 /// Ghost "×" button that closes the active modal.
 fn modal_close_button(id: &'static str, cx: &mut Context<Workspace>) -> Button {
     Button::new(id)
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(LucideIcon::X)
+        .tooltip("Close")
+        .icon(Icon::new(LucideIcon::X).xsmall())
         .on_click(cx.listener(|this, _, _, cx| this.close_modal(cx)))
 }

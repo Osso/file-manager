@@ -1,4 +1,4 @@
-//! Shared settings row labels, choice pills and drag handles.
+//! Shared settings row labels, switches, picker rows and drag handles.
 
 use super::*;
 
@@ -60,76 +60,33 @@ pub(super) fn drag_grip_handle(p: Palette) -> impl IntoElement {
         .child(v_flex().gap(px(2.5)).child(dot()).child(dot()).child(dot()))
 }
 
-/// One choice of a settings row. A button, so Tab reaches it and Enter or Space picks it.
-pub(super) fn choice_pill(
+/// An on/off switch for a settings row.
+pub(super) fn setting_switch(
     id: impl Into<gpui_kit::ElementId>,
-    label: &'static str,
-    active: bool,
-    p: Palette,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-    cx: &gpui_kit::App,
+    checked: bool,
+    label: impl Into<SharedString>,
+    on_change: impl Fn(&mut Workspace, bool, &mut Window, &mut Context<Workspace>) + 'static,
+    cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let ring = cx.theme().ring;
-    gpui_kit::base::Button::new(id)
-        .px_2p5()
-        .py_1()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(if active {
-            soft_tint(p.accent_primary, 0.16)
-        } else {
-            solid(p.bg_surface)
+    let view = cx.entity();
+    gpui_widgets::Switch::new(id)
+        .checked(checked)
+        .accessibility_label(label)
+        .on_change(move |on, _, window, cx| {
+            view.update(cx, |this, cx| on_change(this, on, window, cx));
         })
-        .border_1()
-        .border_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.border_subtle)
-        })
-        .text_xs()
-        // Button sets a line height of 1; keep the text default, as the other rows have.
-        .line_height(gpui_kit::phi())
-        .font_medium()
-        .text_color(if active {
-            solid(p.accent_primary)
-        } else {
-            solid(p.text_secondary)
-        })
-        .hover(move |s| {
-            if active {
-                s
-            } else {
-                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-            }
-        })
-        .focus_visible(move |s| s.border_color(ring))
-        .on_click(on_click)
-        .child(label)
 }
 
-/// A clickable row of a picker list (Favorites, Open With): tinted when `highlighted`, tinted on
-/// hover otherwise. The caller sets the height and the gap.
+/// A clickable row of a picker list (Favorites, Open With), highlighted when selected. The
+/// caller sets the height and the gap.
 pub(super) fn picker_row(
     id: impl Into<gpui_kit::ElementId>,
     highlighted: bool,
-    p: Palette,
     cx: &gpui_kit::App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    h_flex()
-        .id(id)
+    gpui_widgets::list_row(id, &gpui_widgets::Palette::of(cx), highlighted)
         .w_full()
         .flex_shrink_0()
         .px_2p5()
-        .items_center()
-        .rounded(cx.theme().radius)
         .cursor_pointer()
-        .when(highlighted, |el| {
-            el.bg(soft_tint(
-                p.accent_primary,
-                if p.is_dark { 0.16 } else { 0.12 },
-            ))
-        })
-        .when(!highlighted, |el| {
-            el.hover(move |s| s.bg(solid(p.bg_hover)))
-        })
 }
