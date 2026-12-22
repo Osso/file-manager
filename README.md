@@ -56,6 +56,8 @@ cargo run -p file-manager-app
 
 Use `./deploy.sh --build-only` to build without installing. It still removes stale build directories and records build times. It skips debug and test profiles while Cargo is building them. Before cleanup or installation, the script checks that Cargo reported a successful build, the expected release binary, and the build directories it used. If Cargo writes the binary elsewhere, the script stops without replacing the installed copy.
 
+If File Manager is running, `deploy.sh` restarts it with the new version, and the saved tabs open again. It waits up to 10 minutes for running transfers, and it does not touch open file pickers. If File Manager is not running, the script does not start it.
+
 ## Keyboard shortcuts
 
 Change shortcuts in Settings → Keybindings. Select an action's keys and press new ones; `Escape` cancels. If another action has the key, File Manager asks before it moves the key. **Reset** restores one action and **Reset All** restores every action. A shortcut needs `Ctrl`, `Alt` or `Super`, or must be a function key, `Delete` or `Insert`, because other keys type in the file list. Tab numbers, `Escape`, list movement and dialog keys are fixed. Menus, tooltips and the command palette show the current keys. The tables below list the defaults.

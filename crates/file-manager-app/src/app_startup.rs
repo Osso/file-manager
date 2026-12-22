@@ -1,6 +1,6 @@
 //! Application startup, configuration watches, IPC and event dispatch.
 
-use crate::ui::workspace::{AppCommand, AppCommandBus, mark_secondary_process};
+use crate::ui::workspace::{AppCommand, AppCommandBus, mark_secondary_process, tokio_runtime};
 use crate::{
     app_assets::FileManagerAssets,
     app_events::{AppEvent, AppEventContext, watch_config_folder},
@@ -18,6 +18,8 @@ use futures_util::StreamExt as _;
 use gpui_kit::*;
 use std::ops::ControlFlow;
 use std::rc::Rc;
+use std::time::Duration;
+use tokio::signal::unix::{SignalKind, signal};
 
 pub(crate) fn run() {
     let (launch_intent, force_new_window, standalone) = read_command_line();
@@ -40,6 +42,9 @@ pub(crate) fn run() {
         owns_session && initial_config.settings.restore_tabs_on_startup,
         effective_new_window,
     );
+    if owns_session {
+        quit_on_sigterm(app_ev_tx.clone());
+    }
     let system_is_dark = system_prefers_dark_mode();
     gpui_kit::application()
         .with_assets(FileManagerAssets)
@@ -123,6 +128,25 @@ fn spawn_app_event_loop(
         }
     })
     .detach();
+}
+
+/// SIGTERM (deploy.sh, or the desktop session ending) saves the session and quits once no
+/// transfer is left, so it never cuts off a copy.
+fn quit_on_sigterm(app_ev_tx: UnboundedSender<AppEvent>) {
+    tokio_runtime().spawn(async move {
+        let mut sigterm = match signal(SignalKind::terminate()) {
+            Ok(sigterm) => sigterm,
+            Err(err) => {
+                eprintln!("file-manager: SIGTERM will not wait for transfers: {err}");
+                return;
+            }
+        };
+        sigterm.recv().await;
+        let quit = || AppEvent::Command(AppCommand::TryForceQuit);
+        while app_ev_tx.unbounded_send(quit()).is_ok() {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    });
 }
 
 /// A bad command line prints the usage and exits with status 2.

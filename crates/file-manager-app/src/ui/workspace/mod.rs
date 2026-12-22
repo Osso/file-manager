@@ -207,7 +207,7 @@ fn release_gpu_image(window: &mut Window, image: Arc<RenderImage>) {
     }
 }
 
-fn tokio_runtime() -> &'static tokio::runtime::Runtime {
+pub(crate) fn tokio_runtime() -> &'static tokio::runtime::Runtime {
     TOKIO_RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
