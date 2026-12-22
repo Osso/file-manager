@@ -1,6 +1,7 @@
 //! Drag-to-reorder for sidebar sections, Quick Access and pinned folders (also used by Settings).
 
 use super::*;
+use gpui_widgets::Metal as _;
 
 /// Drag payload for reordering sidebar categories (in both the sidebar and Settings).
 #[derive(Clone, PartialEq)]
@@ -20,7 +21,7 @@ pub struct DraggedPinnedFolder {
     pub path: PathBuf,
 }
 
-/// Lightweight flat ghost pill rendered under the cursor while dragging sidebar items/categories.
+/// Floating plate rendered under the cursor while dragging sidebar items/categories.
 struct SidebarDragGhost {
     pub label: SharedString,
     pub palette: Palette,
@@ -29,6 +30,7 @@ struct SidebarDragGhost {
 
 impl Render for SidebarDragGhost {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wp = gpui_widgets::Palette::of(cx);
         h_flex()
             .relative()
             .left(self.cursor_offset.x + px(12.))
@@ -38,9 +40,7 @@ impl Render for SidebarDragGhost {
             .gap_1p5()
             .items_center()
             .rounded(cx.theme().radius_lg)
-            .bg(solid(self.palette.bg_elevated))
-            .border_1()
-            .border_color(solid(self.palette.accent_primary))
+            .plate(&wp)
             .text_xs()
             .font_medium()
             .text_color(solid(self.palette.text_primary))

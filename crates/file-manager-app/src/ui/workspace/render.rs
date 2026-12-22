@@ -4,6 +4,7 @@ use super::file_picker::render_file_picker_bar;
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Div, Stateful, base::ElementExt as _};
+use gpui_widgets::Metal as _;
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -686,6 +687,7 @@ fn render_toast(toast: ToastBanner, p: Palette, cx: &mut Context<Workspace>) -> 
         ToastKind::Error => p.status_error,
     };
     let id = toast.id;
+    let wp = gpui_widgets::Palette::of(cx);
     h_flex()
         .id(("toast-banner", id))
         // A long message (an error naming paths) wraps instead of running off the window.
@@ -696,9 +698,7 @@ fn render_toast(toast: ToastBanner, p: Palette, cx: &mut Context<Workspace>) -> 
         .items_center()
         .rounded(cx.theme().radius_lg)
         .cursor_pointer()
-        .bg(solid(p.bg_elevated))
-        .border_1()
-        .border_color(solid(p.border))
+        .plate(&wp)
         .on_click(cx.listener(move |this, _, _, cx| this.clear_toast(id, cx)))
         .child(toast_dot(dot_hex))
         .child(

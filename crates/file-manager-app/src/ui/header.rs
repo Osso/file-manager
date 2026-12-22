@@ -6,7 +6,6 @@ use gpui_kit::{
     component::{IconName, StyledExt as _, h_flex},
     div,
     prelude::*,
-    px,
 };
 
 use crate::shortcuts::with_hint;
@@ -210,28 +209,16 @@ fn render_tab_close_button(
     idx: usize,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let p = ws.palette();
-    div()
-        .id(("tab-close", idx))
-        .w(ws.ui_px(16.))
-        .h(ws.ui_px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.))
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                // The tab under it would select `idx`, which after
-                // the close is a different tab.
-                cx.stop_propagation();
-                window.prevent_default();
-                this.close_tab_at(idx, window, cx);
-            }),
-        )
-        .child(chrome_icon(ws, LucideIcon::X, 12.))
+    let side = ws.ui_px(16.);
+    gpui_widgets::Button::new(("tab-close", idx))
+        .w(side)
+        .h(side)
+        .ghost()
+        .tooltip("Close tab")
+        .icon(chrome_icon(ws, LucideIcon::X, 12.))
+        // Do not select the enclosing tab on press.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| this.close_tab_at(idx, window, cx)))
 }
 
 fn tab_icon(location: &Location) -> LucideIcon {

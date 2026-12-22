@@ -2,18 +2,17 @@ mod summary;
 
 use file_manager_core::{BreadcrumbSegment, GroupBy, Location, PaneModel, ViewMode};
 use gpui_kit::{
-    AnyElement, Context, Div, ElementId, FontWeight, MouseButton, MouseDownEvent, Point,
-    ScrollEvent, SharedString, Stateful, Window,
+    AnyElement, Context, ElementId, FontWeight, MouseButton, MouseDownEvent, Point, ScrollEvent,
+    SharedString, Window,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, Sizable as _, Size, StyledExt as _, h_flex, input::Input, tooltip::Tooltip, v_flex,
-    },
+    component::{Icon, Sizable as _, Size, h_flex, v_flex},
     div,
     prelude::*,
     px,
 };
+use gpui_widgets::{Button, Metal as _};
 
-use crate::theme::{Palette, full_hit_input, path_tooltip, soft_tint, solid};
+use crate::theme::{InputWell, Palette, path_tooltip, solid};
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,
@@ -225,33 +224,38 @@ fn render_view_controls(
     let group_by = model.group_by;
     let show_hidden = model.show_hidden;
     let local = matches!(model.location, Location::Local(_));
-    let group_label = match group_by {
-        GroupBy::None => "Group",
-        GroupBy::Type => "Type",
-        GroupBy::DateModified => "Date",
-    };
-    let hidden_icon = if show_hidden {
+    let hidden_icon = hidden_files_icon(show_hidden);
+    [
+        render_view_mode_group(ws, view_mode, local, cx).into_any_element(),
+        Button::new("toolbar-106")
+            .small()
+            .h(ws.ui_px(CONTROL_HEIGHT))
+            .selected(group_by != GroupBy::None)
+            .px(ws.ui_px(8.))
+            .on_click(cx.listener(|this, _, _, cx| this.cycle_pane_group_by(cx)))
+            .label(match group_by {
+                GroupBy::None => "Group",
+                GroupBy::Type => "Type",
+                GroupBy::DateModified => "Date",
+            })
+            .into_any_element(),
+        Button::new("toolbar-107")
+            .w(ws.ui_px(CONTROL_HEIGHT))
+            .h(ws.ui_px(CONTROL_HEIGHT))
+            .selected(show_hidden)
+            .tooltip("Show hidden files")
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden_for_pane(cx)))
+            .icon(chrome_icon(ws, hidden_icon, ICON_SIZE))
+            .into_any_element(),
+    ]
+}
+
+fn hidden_files_icon(visible: bool) -> LucideIcon {
+    if visible {
         LucideIcon::Eye
     } else {
         LucideIcon::EyeOff
-    };
-    [
-        render_view_mode_group(ws, view_mode, local, cx).into_any_element(),
-        toggle_control(ws, "toolbar-106", group_by != GroupBy::None)
-            .px(ws.ui_px(8.))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.cycle_pane_group_by(cx);
-            }))
-            .child(group_label)
-            .into_any_element(),
-        toggle_control(ws, "toolbar-107", show_hidden)
-            .w(ws.ui_px(CONTROL_HEIGHT))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle_hidden_for_pane(cx);
-            }))
-            .child(chrome_icon(ws, hidden_icon, ICON_SIZE))
-            .into_any_element(),
-    ]
+    }
 }
 
 type Go = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
@@ -307,71 +311,48 @@ fn render_filter_box(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let p = ws.palette();
-    h_flex()
-        .w(ws.ui_px(186.))
-        .h(ws.ui_px(CONTROL_HEIGHT))
-        .px(ws.ui_px(8.))
-        .gap(ws.ui_px(4.))
-        .flex_shrink_0()
-        .items_center()
-        .rounded(ws.radius())
-        .bg(p.input_bg())
-        .border_1()
-        .border_color(if pane_ui.filter_open {
-            solid(p.accent_primary)
-        } else {
-            p.border_cut()
-        })
-        .child(chrome_icon(ws, LucideIcon::Search, ICON_SIZE).text_color(solid(p.text_muted)))
-        .child(
-            full_hit_input(
-                "toolbar-103",
-                &pane_ui.filter_input,
-                Input::new(&pane_ui.filter_input)
-                    .with_size(Size::XSmall)
-                    .appearance(false),
+    InputWell {
+        state: pane_ui.filter_input.clone(),
+        frame: h_flex()
+            .id("filter-well")
+            .w(ws.ui_px(186.))
+            .h(ws.ui_px(CONTROL_HEIGHT))
+            .px(ws.ui_px(8.))
+            .gap(ws.ui_px(4.))
+            .flex_shrink_0()
+            .items_center()
+            .rounded(ws.radius())
+            .child(chrome_icon(ws, LucideIcon::Search, ICON_SIZE).text_color(solid(p.text_muted)))
+            .child(
+                crate::theme::field_editor(&pane_ui.filter_input, Size::XSmall)
+                    .flex_1()
+                    .min_w_0(),
             )
-            .flex_1()
-            .min_w_0(),
-        )
-        .when(filter_non_empty, |inner| {
-            inner.child(render_filter_clear_button(ws, p, cx))
-        })
-}
-
-fn render_filter_clear_button(
-    ws: &Workspace,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    div()
-        .id("toolbar-104")
-        .size(ws.ui_px(CONTROL_HEIGHT - 16.))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(ws.radius())
-        .cursor_pointer()
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                this.clear_pane_filter(window, cx);
+            .when(filter_non_empty, |inner| {
+                inner.child(render_filter_clear_button(ws, cx))
             }),
-        )
-        .child(chrome_icon(ws, LucideIcon::X, 12.))
+    }
 }
 
-/// Outlined segmented group of the view mode buttons; Columns only for local folders.
+fn render_filter_clear_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let side = ws.ui_px(CONTROL_HEIGHT - 16.);
+    Button::new("toolbar-104")
+        .ghost()
+        .w(side)
+        .h(side)
+        .tooltip("Clear filter")
+        .icon(chrome_icon(ws, LucideIcon::X, 12.))
+        .on_click(cx.listener(|this, _, window, cx| this.clear_pane_filter(window, cx)))
+}
+
+/// Icon-only segmented group of the view mode buttons; Columns only for local folders.
 fn render_view_mode_group(
     ws: &Workspace,
     current: ViewMode,
     local: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let p = ws.palette();
+    let p = gpui_widgets::Palette::of(cx);
     let modes = [
         (ViewMode::Columns, LucideIcon::Columns2),
         (ViewMode::Details, LucideIcon::LayoutList),
@@ -385,8 +366,7 @@ fn render_view_mode_group(
         .gap(ws.ui_px(2.))
         .items_center()
         .rounded(ws.radius())
-        .border_1()
-        .border_color(p.border_cut())
+        .groove(&p, p.sunken)
         .children(
             modes
                 .into_iter()
@@ -405,31 +385,14 @@ fn view_mode_btn(
     icon: LucideIcon,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let p = ws.palette();
-    // Fills the group's height inside its inset and border; square.
-    let size = ws.ui_px(CONTROL_HEIGHT - 6.);
-
-    div()
-        .id(mode.as_toml_str())
-        .size(size)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(ws.radius())
-        .cursor_pointer()
-        .map(|el| {
-            if active {
-                el.bg(soft_tint(p.accent_primary, 0.16))
-                    .text_color(solid(p.accent_primary))
-            } else {
-                el.text_color(solid(p.text_secondary))
-                    .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
-            }
-        })
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.set_pane_view_mode(mode, cx);
-        }))
-        .child(chrome_icon(ws, icon, ICON_SIZE))
+    let side = ws.ui_px(CONTROL_HEIGHT - 6.);
+    Button::new(mode.as_toml_str())
+        .w(side)
+        .h(side)
+        .when(!active, |button| button.ghost())
+        .tooltip(mode.label())
+        .icon(chrome_icon(ws, icon, ICON_SIZE))
+        .on_click(cx.listener(move |this, _, _, cx| this.set_pane_view_mode(mode, cx)))
 }
 
 /// Height of every toolbar and title bar control; the bars add 12 px.
@@ -450,56 +413,16 @@ pub(crate) fn icon_button(
     enabled: bool,
     on_click: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
     cx: &mut Context<Workspace>,
-) -> Stateful<Div> {
-    let p = ws.palette();
-    let tooltip: SharedString = tooltip.into();
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .size(ws.ui_px(CONTROL_HEIGHT))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(ws.radius())
-        .text_color(solid(p.text_secondary))
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
-        .map(|el| {
-            if !enabled {
-                return el.opacity(0.4);
-            }
-            el.cursor_pointer()
-                .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
-                .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
-        })
-        .child(chrome_icon(ws, icon, ICON_SIZE))
-}
-
-/// Outlined toggle, accent-tinted while `active`; the caller sets width, content and click.
-fn toggle_control(ws: &Workspace, id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
-    let p = ws.palette();
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .h(ws.ui_px(CONTROL_HEIGHT))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(ws.radius())
-        .cursor_pointer()
-        .border_1()
-        .text_xs()
-        .font_medium()
-        .map(|el| {
-            if active {
-                return el
-                    .bg(soft_tint(p.accent_primary, 0.14))
-                    .border_color(solid(p.accent_primary))
-                    .text_color(solid(p.accent_primary));
-            }
-            el.border_color(p.border_cut())
-                .text_color(solid(p.text_secondary))
-                .hover(move |s| s.bg(p.hover_bg()).text_color(solid(p.text_primary)))
-        })
+) -> Button {
+    let side = ws.ui_px(CONTROL_HEIGHT);
+    Button::new(id)
+        .w(side)
+        .h(side)
+        .ghost()
+        .disabled(!enabled)
+        .tooltip(tooltip)
+        .icon(chrome_icon(ws, icon, ICON_SIZE))
+        .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
 }
 
 /// Shell-style candidate list shown after Tab when several directories match.
@@ -534,29 +457,29 @@ fn render_address_editor(
     let p = ws.palette();
     let control_h = ws.ui_px(CONTROL_HEIGHT);
     let tooltip_path = full_path;
-    h_flex()
-        .id("toolbar-100")
-        .key_context("AddressBar")
-        .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
-            this.complete_address(window, cx);
-        }))
-        .on_action(
-            cx.listener(move |this, _: &AcceptAddressSuggestion, window, cx| {
-                this.accept_address_suggestion(window, cx);
-            }),
-        )
-        .flex_1()
-        .min_w(px(140.))
-        .h(control_h)
-        .px_2p5()
-        .items_center()
-        .rounded(ws.radius())
-        .bg(p.input_bg())
-        .border_1()
-        .border_color(solid(p.accent_primary))
-        .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
-        .child(render_address_input(pane_ui, p, cx))
-        .into_any_element()
+    InputWell {
+        state: pane_ui.address_input.clone(),
+        frame: h_flex()
+            .id("toolbar-100")
+            .key_context("AddressBar")
+            .on_action(cx.listener(move |this, _: &CompleteAddress, window, cx| {
+                this.complete_address(window, cx);
+            }))
+            .on_action(
+                cx.listener(move |this, _: &AcceptAddressSuggestion, window, cx| {
+                    this.accept_address_suggestion(window, cx);
+                }),
+            )
+            .flex_1()
+            .min_w(px(140.))
+            .h(control_h)
+            .px_2p5()
+            .items_center()
+            .rounded(ws.radius())
+            .tooltip(move |window, cx| path_tooltip(tooltip_path.clone(), window, cx))
+            .child(render_address_input(pane_ui, p, cx)),
+    }
+    .into_any_element()
 }
 
 /// The path input with the inline suggestion drawn over it.
@@ -570,16 +493,10 @@ fn render_address_input(
         .flex_1()
         .min_w_0()
         .h_full()
-        .child(
-            full_hit_input(
-                "toolbar-101",
-                &pane_ui.address_input,
-                Input::new(&pane_ui.address_input)
-                    .with_size(Size::Small)
-                    .appearance(false),
-            )
-            .size_full(),
-        )
+        .child(crate::theme::field_editor(
+            &pane_ui.address_input,
+            Size::Small,
+        ))
         .when_some(address_ghost(pane_ui, cx), |el, (typed, rest)| {
             el.child(render_address_ghost(typed, rest, p))
         })
@@ -593,7 +510,6 @@ fn render_breadcrumb_bar(
     full_path: SharedString,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let p = ws.palette();
     let control_h = ws.ui_px(CONTROL_HEIGHT);
     // A pending tooltip must not follow a breadcrumb click to a different path.
     h_flex()
@@ -605,9 +521,7 @@ fn render_breadcrumb_bar(
         .items_center()
         .overflow_hidden()
         .rounded(ws.radius())
-        .bg(p.input_bg())
-        .border_1()
-        .border_color(solid(p.border))
+        .well(&gpui_widgets::Palette::of(cx), false)
         .cursor_text()
         .tooltip(move |window, cx| path_tooltip(full_path.clone(), window, cx))
         .on_mouse_down(

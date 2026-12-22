@@ -19,6 +19,7 @@ use crate::ui::pane::{ICON_SIZE, chrome_icon};
 use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_widgets::{Palette as WidgetPalette, list_row};
 
 mod drag;
 
@@ -191,25 +192,14 @@ fn sidebar_shortcut(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let p = ws.palette();
     let active = *current == target;
-    let (bg, border) = if active {
-        (p.card_hover_bg(), p.border_cut())
-    } else {
-        (gpui_kit::transparent_black(), gpui_kit::transparent_black())
-    };
-    div()
-        .id(id)
+    let wp = WidgetPalette::of(cx);
+    list_row(id, &wp, active)
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
-        .flex()
-        .items_center()
         .gap(ws.ui_px(8.))
         .rounded(ws.radius())
         .cursor_pointer()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .hover(move |s| s.bg(p.hover_bg()))
         .on_click(cx.listener(move |this, _, window, cx| {
             this.navigate_pane(target.clone(), window, cx);
         }))
@@ -265,7 +255,7 @@ fn render_quick_access_row(
     let kind = folder.kind;
     let folder_ctx = folder.clone();
     let label: SharedString = folder.name.clone().into();
-    sidebar_nav_row(ws, ("sb-known", i), folder.path.clone(), active, p, cx)
+    sidebar_nav_row(ws, ("sb-known", i), folder.path.clone(), active, cx)
         .map(|row| {
             reorder_drag(
                 row,
@@ -366,7 +356,7 @@ fn render_drive_row(
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
     let vol_ctx = vol.clone();
-    sidebar_nav_row(ws, ("sb-drive", i), vol.root_path.clone(), active, p, cx)
+    sidebar_nav_row(ws, ("sb-drive", i), vol.root_path.clone(), active, cx)
         .h(ws.ui_px(36.))
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
         .child(sidebar_row_icon(
@@ -421,6 +411,7 @@ fn render_locked_luks_row(
     let p = ws.palette();
     let title: SharedString = luks.display_title().into();
     let luks_click = luks.clone();
+    let wp = WidgetPalette::of(cx);
     h_flex()
         .id(("sb-luks", i))
         .w_full()
@@ -430,7 +421,7 @@ fn render_locked_luks_row(
         .items_center()
         .rounded(ws.radius())
         .cursor_pointer()
-        .hover(move |s| s.bg(p.hover_bg()))
+        .hover(move |s| s.bg(wp.hover))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -552,23 +543,20 @@ fn sidebar_nav_row(
     id: impl Into<gpui_kit::ElementId>,
     path: PathBuf,
     active: bool,
-    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let path_mid = path.clone();
     let destination = drop_destination(&path);
-    h_flex()
-        .id(id)
+    let p = ws.palette();
+    let wp = WidgetPalette::of(cx);
+    list_row(id, &wp, active)
         .when(destination.is_none(), |row| row.opacity(0.45))
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
-        .items_center()
         .rounded(ws.radius())
         .cursor_pointer()
-        .when(active, |row| row.bg(solid(p.bg_elevated)))
-        .hover(move |s| s.bg(p.hover_bg()))
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -601,7 +589,7 @@ fn render_pinned_row(
     let path_unpin = path.clone();
     let path_menu = path.clone();
 
-    sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, p, cx)
+    sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::PinnedFolder(path_menu), cx))
         .map(|row| {
             reorder_drag(
@@ -624,7 +612,7 @@ fn render_pinned_row(
             p,
         ))
         .child(sidebar_row_label(name, active, p))
-        .child(render_unpin_button(ws, i, path_unpin, p, cx))
+        .child(render_unpin_button(ws, i, path_unpin, cx))
 }
 
 /// The × of a pinned folder: unpins it without opening it.
@@ -632,28 +620,17 @@ fn render_unpin_button(
     ws: &Workspace,
     i: usize,
     path: PathBuf,
-    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    div()
-        .id(("sb-unpin", i))
-        .w(ws.ui_px(18.))
-        .h(ws.ui_px(18.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.))
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                // Keep the row under it from opening the folder.
-                cx.stop_propagation();
-                this.unpin_folder(&path, cx);
-            }),
-        )
-        .child(chrome_icon(ws, LucideIcon::X, 12.))
+    let side = ws.ui_px(18.);
+    gpui_widgets::Button::new(("sb-unpin", i))
+        .ghost()
+        .w(side)
+        .h(side)
+        .tooltip("Unpin folder")
+        .icon(chrome_icon(ws, LucideIcon::X, 12.))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, _, cx| this.unpin_folder(&path, cx)))
 }
 
 /// A GTK bookmark that is not also pinned, tagged "GTK".
@@ -668,7 +645,7 @@ fn render_gtk_bookmark_row(
 ) -> impl IntoElement + use<> {
     let active = *current_loc == Location::local(&path);
     let path_menu = path.clone();
-    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, p, cx)
+    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::BookmarkFolder(path_menu), cx))
         .child(sidebar_row_icon(
             ws,

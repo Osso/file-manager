@@ -15,6 +15,7 @@ use crate::preview::PreviewPayload;
 use crate::theme::{Palette, count_items, file_kind_visual, format_size, soft_tint, solid};
 use file_manager_core::{FileKind, count_noun};
 use gpui_kit::component::ActiveTheme as _;
+use gpui_widgets::Metal as _;
 
 /// Small preview of the selected entry; kinds without one show the entry's tinted icon.
 pub(super) fn render_inline_preview(
@@ -73,7 +74,7 @@ pub(super) fn render_inline_preview(
             .into_any_element(),
         PreviewPayload::Code {
             lines, not_utf8, ..
-        } => render_text_panel(148., p, cx)
+        } => render_text_panel(148., cx)
             .font_family(cx.theme().mono_font_family.clone())
             .children(lines.iter().take(9).map(|line| {
                 div()
@@ -87,7 +88,7 @@ pub(super) fn render_inline_preview(
             .into_any_element(),
         PreviewPayload::Markdown {
             source, not_utf8, ..
-        } => render_text_panel(140., p, cx)
+        } => render_text_panel(140., cx)
             .children(source.lines().take(8).map(|l| {
                 div()
                     .w_full()
@@ -186,17 +187,16 @@ fn not_utf8_note(p: Palette) -> impl IntoElement {
         .child("Not UTF-8: some characters cannot be shown")
 }
 
-/// The bordered surface box that holds the first lines of a text file.
-fn render_text_panel(height: f32, p: Palette, cx: &gpui_kit::App) -> gpui_kit::Div {
+/// The bevelled surface box that holds the first lines of a text file.
+fn render_text_panel(height: f32, cx: &gpui_kit::App) -> gpui_kit::Div {
+    let wp = gpui_widgets::Palette::of(cx);
     v_flex()
         .w_full()
         .h(px(height))
         .p_2()
         .overflow_hidden()
         .rounded(cx.theme().radius)
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border_subtle))
+        .plate(&wp)
 }
 
 fn render_icon_box(icon: LucideIcon, icon_hex: u32, cx: &gpui_kit::App) -> impl IntoElement {
