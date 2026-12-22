@@ -54,6 +54,7 @@ pub(super) fn render_summary_footer(
     )
     .into();
     let denied = tree.total_denied;
+    let denied_only = da.denied_only;
 
     h_flex()
         .w_full()
@@ -75,23 +76,15 @@ pub(super) fn render_summary_footer(
         )
         .when(denied > 0, |el| {
             el.child(
-                h_flex()
-                    .id("da-footer-denied")
-                    .px_1p5()
-                    .py_0p5()
-                    .gap_1()
-                    .flex_shrink_0()
-                    .items_center()
-                    .rounded(px(3.))
-                    .cursor_pointer()
-                    .bg(soft_tint(p.status_error, 0.12))
-                    .text_size(px(11.5))
-                    .text_color(solid(p.status_error))
+                Button::new("da-footer-denied")
+                    .xsmall()
+                    .ghost()
+                    .selected(denied_only)
+                    .icon(Icon::new(LucideIcon::Lock).xsmall())
+                    .label(format!("{denied} not read"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_disk_denied_only(cx);
-                    }))
-                    .child(Icon::new(LucideIcon::Lock).xsmall())
-                    .child(format!("{denied} not read")),
+                    })),
             )
         })
         .into_any_element()

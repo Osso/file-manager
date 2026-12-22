@@ -95,7 +95,7 @@ pub(super) fn render_trash_confirm_bar(
                 .items_center()
                 .child(
                     Button::new("da-trash-cancel")
-                        .with_size(Size::XSmall)
+                        .xsmall()
                         .ghost()
                         .disabled(trashing)
                         .label("Cancel")
@@ -105,10 +105,10 @@ pub(super) fn render_trash_confirm_bar(
                 )
                 .child(
                     Button::new("da-trash-confirm")
-                        .with_size(Size::XSmall)
+                        .xsmall()
                         .danger()
                         .disabled(trashing)
-                        .icon(IconName::Delete)
+                        .icon(Icon::new(IconName::Delete).xsmall())
                         .label(confirm_label)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.confirm_trash_disk_node(cx);

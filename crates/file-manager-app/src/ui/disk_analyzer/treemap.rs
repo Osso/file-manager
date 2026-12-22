@@ -230,9 +230,9 @@ fn render_treemap_details(
         })
         .child(
             Button::new("da-tm-hide-btn")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .ghost()
-                .icon(IconName::Close)
+                .icon(Icon::new(IconName::Close).xsmall())
                 .tooltip("Hide Treemap")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.toggle_disk_treemap(cx);
@@ -260,9 +260,9 @@ fn render_treemap_crumbs(
         .when(can_go_up, |row| {
             row.child(
                 Button::new("da-tm-up-btn")
-                    .with_size(Size::XSmall)
+                    .xsmall()
                     .ghost()
-                    .icon(LucideIcon::ArrowUp)
+                    .icon(Icon::new(LucideIcon::ArrowUp).xsmall())
                     .tooltip("Zoom Out One Level")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.disk_treemap_zoom_up(cx);

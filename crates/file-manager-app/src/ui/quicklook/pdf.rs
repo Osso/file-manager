@@ -233,9 +233,9 @@ fn pdf_page_label(pdf: &PdfViewData) -> SharedString {
 fn pdf_page_button(id: &'static str, icon: LucideIcon, tooltip: &'static str) -> Button {
     Button::new(id)
         .tab_stop(false)
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(icon)
+        .icon(Icon::new(icon).xsmall())
         .tooltip(tooltip)
 }
 
@@ -293,7 +293,7 @@ fn zoom_label(zoom: f32) -> SharedString {
 fn pdf_zoom_button(id: &'static str, label: &'static str) -> Button {
     Button::new(id)
         .tab_stop(false)
-        .with_size(Size::XSmall)
+        .xsmall()
         .secondary()
         .label(label)
 }

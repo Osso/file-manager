@@ -8,6 +8,7 @@ use super::*;
 use file_manager_ops::TransferKind;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, StyleRefinement};
+use gpui_widgets::Metal as _;
 
 use crate::ui::workspace::{drop_kind, is_valid_trash_drop_target, trash_drop_sources};
 
@@ -60,9 +61,7 @@ impl Render for DragBadgeView {
             .gap_1p5()
             .items_center()
             .rounded(cx.theme().radius)
-            .bg(solid(p.bg_elevated))
-            .border_1()
-            .border_color(solid(p.accent_primary))
+            .plate(&gpui_widgets::Palette::of(cx))
             .child(
                 Icon::new(LucideIcon::FolderOpen)
                     .xsmall()

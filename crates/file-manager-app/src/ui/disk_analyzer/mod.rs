@@ -20,10 +20,8 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     canvas,
     component::{
-        Disableable, Icon, IconName, Sizable, Size, StyledExt,
-        button::{Button, ButtonVariants},
-        h_flex,
-        input::{Input, InputEvent, InputState},
+        Icon, IconName, Sizable, Size, StyledExt, h_flex,
+        input::{InputEvent, InputState},
         resizable::{resizable_panel, v_resizable},
         v_flex,
     },
@@ -33,12 +31,13 @@ use gpui_kit::{
 };
 
 use crate::theme::{
-    Palette, crisp_resize_handle_appearance, format_size, format_timestamp, full_hit_input,
-    soft_tint, solid, usage_bar_color,
+    InputWell, Palette, crisp_resize_handle_appearance, format_size, format_timestamp, soft_tint,
+    solid, usage_bar_color,
 };
 use crate::ui::workspace::Workspace;
 use file_manager_core::{count_noun, format_count};
 use gpui_kit::component::ActiveTheme as _;
+use gpui_widgets::Button;
 
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -176,7 +175,7 @@ fn render_scan_failed(err: &str, p: Palette, cx: &mut Context<Workspace>) -> imp
         )
         .child(
             Button::new("da-retry-err")
-                .with_size(Size::Small)
+                .small()
                 .primary()
                 .label("Retry Scan")
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -269,9 +268,9 @@ fn render_scan_choices(cx: &mut Context<Workspace>) -> impl IntoElement {
         .items_center()
         .child(
             Button::new("da-empty-all")
-                .with_size(Size::Small)
+                .small()
                 .primary()
-                .icon(LucideIcon::Monitor)
+                .icon(Icon::new(LucideIcon::Monitor).xsmall())
                 .label("Scan All Drives")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.start_disk_scan(DiskScanTarget::AllFixedDrives, cx);
@@ -279,9 +278,8 @@ fn render_scan_choices(cx: &mut Context<Workspace>) -> impl IntoElement {
         )
         .child(
             Button::new("da-empty-folder")
-                .with_size(Size::Small)
-                .outline()
-                .icon(LucideIcon::FolderOpen)
+                .small()
+                .icon(Icon::new(LucideIcon::FolderOpen).xsmall())
                 .label("Pick Folder...")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pick_disk_analyzer_folder(cx);

@@ -118,9 +118,9 @@ fn render_play_toggle(playing: bool, cx: &mut Context<Workspace>) -> impl IntoEl
     };
     Button::new("ql-video-play-toggle")
         .tab_stop(false)
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(icon)
+        .icon(Icon::new(icon).xsmall())
         .tooltip(tooltip)
         .on_click(cx.listener(|this, _, _, cx| {
             this.video_toggle_play(cx);
@@ -239,9 +239,9 @@ fn render_mute_toggle(effective_vol: u8, cx: &mut Context<Workspace>) -> impl In
     };
     Button::new("ql-video-mute-toggle")
         .tab_stop(false)
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(icon)
+        .icon(Icon::new(icon).xsmall())
         .tooltip(tooltip)
         .on_click(cx.listener(|this, _, _, cx| {
             this.video_toggle_mute(cx);

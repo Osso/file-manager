@@ -41,11 +41,9 @@ pub(super) fn render_target_toolbar(
                     "All Drives",
                     LucideIcon::Monitor,
                     is_all_drives,
-                    p,
                     cx.listener(|this, _, _, cx| {
                         this.start_disk_scan(DiskScanTarget::AllFixedDrives, cx);
                     }),
-                    cx,
                 ))
                 .children(ws.volumes.iter().enumerate().map(|(idx, vol)| {
                     let selected = da
@@ -63,11 +61,9 @@ pub(super) fn render_target_toolbar(
                         label,
                         LucideIcon::HardDrive,
                         selected,
-                        p,
                         cx.listener(move |this, _, _, cx| {
                             this.start_disk_scan(DiskScanTarget::Volume(vol_clone.clone()), cx);
                         }),
-                        cx,
                     )
                 }))
                 .child(target_chip(
@@ -75,11 +71,9 @@ pub(super) fn render_target_toolbar(
                     "Folder...",
                     LucideIcon::FolderOpen,
                     is_custom_folder,
-                    p,
                     cx.listener(|this, _, _, cx| {
                         this.pick_disk_analyzer_folder(cx);
                     }),
-                    cx,
                 ))
                 .when_some(custom_folder_label, |el, folder_text| {
                     el.child(
@@ -108,9 +102,9 @@ pub(super) fn render_target_toolbar(
                 })
                 .child(if scanning {
                     Button::new("da-cancel-scan")
-                        .with_size(Size::XSmall)
+                        .xsmall()
                         .danger()
-                        .icon(LucideIcon::X)
+                        .icon(Icon::new(LucideIcon::X).xsmall())
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.cancel_disk_scan(cx);
@@ -118,10 +112,10 @@ pub(super) fn render_target_toolbar(
                         .into_any_element()
                 } else {
                     Button::new("da-rescan-btn")
-                        .with_size(Size::XSmall)
+                        .xsmall()
                         .primary()
                         .disabled(!has_target)
-                        .icon(LucideIcon::RefreshCw)
+                        .icon(Icon::new(LucideIcon::RefreshCw).xsmall())
                         .label("Rescan")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.rescan_disk_analyzer(cx);
@@ -136,55 +130,16 @@ fn target_chip(
     label: impl Into<SharedString>,
     icon: LucideIcon,
     active: bool,
-    p: Palette,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
-    cx: &gpui_kit::App,
 ) -> impl IntoElement {
-    let (bg, border, text) = target_chip_colors(active, p);
-    h_flex()
-        .id(id)
+    Button::new(id)
+        .xsmall()
         .h(px(26.))
-        .px_2()
-        .gap_1p5()
-        .flex_shrink_0()
-        .items_center()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
-        .font_medium()
-        .text_color(text)
-        .hover(move |s| {
-            if active {
-                s
-            } else {
-                s.bg(solid(p.bg_hover))
-                    .border_color(solid(p.border))
-                    .text_color(solid(p.text_primary))
-            }
-        })
+        .when(!active, |button| button.ghost())
+        .selected(active)
+        .icon(Icon::new(icon).xsmall())
+        .label(label)
         .on_click(on_click)
-        .child(Icon::new(icon).xsmall())
-        .child(label.into())
-}
-
-/// Background, border and text colour of a chip: accent when `active`.
-fn target_chip_colors(
-    active: bool,
-    p: Palette,
-) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
-    if active {
-        let accent = solid(p.accent_primary);
-        (soft_tint(p.accent_primary, 0.16), accent, accent)
-    } else {
-        (
-            solid(p.bg_base),
-            solid(p.border_subtle),
-            solid(p.text_secondary),
-        )
-    }
 }
 
 pub(super) fn render_scan_progress_bar(

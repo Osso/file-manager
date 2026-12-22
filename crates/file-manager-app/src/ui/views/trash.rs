@@ -5,8 +5,8 @@ use file_manager_platform::{EmptyTrashProgress, TrashEntry};
 
 use super::*;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::{AnyElement, Div, Hsla, Stateful};
+use gpui_widgets::Button;
 
 /// Renders the Trash view with item restore and permanent purge controls.
 pub fn render_trash_view(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -163,7 +163,7 @@ fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoE
         .gap_1p5()
         .child(
             Button::new("trash-refresh")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .secondary()
                 .label("Refresh")
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -173,7 +173,7 @@ fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoE
         .when(count > 0, |el| {
             el.child(
                 Button::new("trash-restore-all")
-                    .with_size(Size::XSmall)
+                    .xsmall()
                     .primary()
                     .label("Restore All")
                     .on_click(cx.listener(|this, _, _, _| {
@@ -182,7 +182,7 @@ fn render_trash_actions(count: usize, cx: &mut Context<Workspace>) -> impl IntoE
             )
             .child(
                 Button::new("trash-empty-all")
-                    .with_size(Size::XSmall)
+                    .xsmall()
                     .danger()
                     .label("Empty Trash")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -286,9 +286,9 @@ fn render_trash_row_buttons(
         .gap_1()
         .child(
             Button::new(("trash-restore", i))
-                .with_size(Size::Small)
+                .small()
                 .secondary()
-                .icon(LucideIcon::Undo2)
+                .icon(Icon::new(LucideIcon::Undo2).xsmall())
                 .tooltip("Restore")
                 .on_click(cx.listener(move |this, _, _, _| {
                     this.restore_trash_entries(vec![restore.clone()]);
@@ -296,9 +296,9 @@ fn render_trash_row_buttons(
         )
         .child(
             Button::new(("trash-purge", i))
-                .with_size(Size::Small)
+                .small()
                 .danger()
-                .icon(LucideIcon::Trash)
+                .icon(Icon::new(LucideIcon::Trash).xsmall())
                 .tooltip("Delete permanently")
                 .on_click(cx.listener(move |this, _, _, _| {
                     this.purge_trash_entries(vec![purge.clone()]);

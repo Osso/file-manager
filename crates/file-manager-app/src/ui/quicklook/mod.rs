@@ -8,15 +8,12 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     base::TextView,
     canvas,
-    component::{
-        Disableable, Icon, Sizable, Size, StyledExt,
-        button::{Button, ButtonVariants},
-        h_flex, v_flex,
-    },
+    component::{Icon, Sizable, StyledExt, h_flex, v_flex},
     div, img,
     prelude::*,
     px, relative,
 };
+use gpui_widgets::Button;
 
 use crate::preview::PreviewPayload;
 use crate::theme::{
@@ -89,7 +86,7 @@ fn render_quicklook_card(
     let video_playable = active_video.is_some_and(|v| v.error.is_none());
     let badge_text = preview_badge(entry, payload, active_video, ws.settings.size_unit);
     let body = render_preview_body(ws, entry, payload, active_video, p, cx);
-    modal_card("quicklook-card", CARD_SIZE.0, p, cx)
+    modal_card("quicklook-card", CARD_SIZE.0, cx)
         .relative()
         .h(px(CARD_SIZE.1))
         .child(render_quicklook_header(entry, badge_text, p, cx))
@@ -143,7 +140,6 @@ fn render_quicklook_footer(hint: &'static str, p: Palette) -> impl IntoElement {
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .bg(solid(p.bg_elevated))
         .border_t_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -169,7 +165,6 @@ fn render_quicklook_header(
         .items_center()
         .justify_between()
         .gap_3()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(render_quicklook_title(entry, badge_text, p, cx))
@@ -227,7 +222,7 @@ fn render_quicklook_buttons(entry: &FileEntry, cx: &mut Context<Workspace>) -> i
             el.child(
                 Button::new("ql-open")
                     .tab_stop(false)
-                    .with_size(Size::XSmall)
+                    .xsmall()
                     .primary()
                     .label("Open")
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -239,9 +234,10 @@ fn render_quicklook_buttons(entry: &FileEntry, cx: &mut Context<Workspace>) -> i
         .child(
             Button::new("ql-close")
                 .tab_stop(false)
-                .with_size(Size::XSmall)
+                .xsmall()
                 .ghost()
-                .icon(LucideIcon::X)
+                .tooltip("Close")
+                .icon(Icon::new(LucideIcon::X).xsmall())
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_quicklook(cx);
                 })),

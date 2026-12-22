@@ -587,32 +587,17 @@ fn tree_node_icon(
 fn render_tree_expander(
     ix: usize,
     row: VisibleRow,
-    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
     if !row.has_children {
         return div().w(px(16.)).flex_shrink_0().into_any_element();
     }
     let node_id = row.id;
-    div()
-        .id(("da-exp", ix))
+    Button::new(("da-exp", ix))
         .w(px(16.))
         .h(px(16.))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.))
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                cx.stop_propagation();
-                this.toggle_disk_node_expand(node_id, cx);
-            }),
-        )
-        .child(
+        .ghost()
+        .icon(
             Icon::new(if row.is_expanded {
                 LucideIcon::ChevronDown
             } else {
@@ -620,6 +605,10 @@ fn render_tree_expander(
             })
             .xsmall(),
         )
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.toggle_disk_node_expand(node_id, cx);
+        }))
         .into_any_element()
 }
 
@@ -646,7 +635,7 @@ fn render_tree_name_cell(
         .items_center()
         .overflow_hidden()
         .child(div().w(px(indent_px)).flex_shrink_0())
-        .child(render_tree_expander(ix, row, p, cx))
+        .child(render_tree_expander(ix, row, cx))
         .child(
             div()
                 .flex_shrink_0()

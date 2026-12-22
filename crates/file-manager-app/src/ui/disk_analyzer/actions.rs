@@ -9,7 +9,7 @@ pub(super) fn render_subtab_action_bar(
 ) -> impl IntoElement {
     h_flex()
         .w_full()
-        .h(px(36.))
+        .h(gpui_widgets::dp(36.))
         .px_2p5()
         .gap_2()
         .flex_shrink_0()
@@ -22,10 +22,10 @@ pub(super) fn render_subtab_action_bar(
         .child(render_selected_item_actions(ws, p, cx))
 }
 
-const SUBTABS: [(&str, &str, DiskAnalyzerTab); 3] = [
-    ("da-tab-tree", "Tree", DiskAnalyzerTab::Tree),
-    ("da-tab-files", "Top Files", DiskAnalyzerTab::TopFiles),
-    ("da-tab-exts", "Extensions", DiskAnalyzerTab::Extensions),
+const SUBTABS: [(DiskAnalyzerTab, &str); 3] = [
+    (DiskAnalyzerTab::Tree, "Tree"),
+    (DiskAnalyzerTab::TopFiles, "Top Files"),
+    (DiskAnalyzerTab::Extensions, "Extensions"),
 ];
 
 fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -35,6 +35,17 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
     let denied_only = da.denied_only;
     let denied_count = da.tree.as_ref().map(|t| t.total_denied).unwrap_or(0);
 
+    let workspace = cx.entity();
+    let tabs = gpui_widgets::segmented(
+        "da-tabs",
+        &gpui_widgets::Palette::of(cx),
+        SUBTABS.map(|(tab, label)| (tab, SharedString::from(label))),
+        active_tab,
+        move |tab, _, cx| {
+            workspace.update(cx, |this, cx| this.set_disk_analyzer_tab(tab, cx));
+        },
+    );
+
     // Clipped, so a window too narrow for both groups cuts the filter box instead of drawing
     // it under the item actions.
     h_flex()
@@ -43,17 +54,14 @@ fn render_tab_filters(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -
         .overflow_hidden()
         .items_center()
         .gap_1p5()
-        .children(SUBTABS.map(|(id, label, tab)| {
-            let select = cx.listener(move |this, _, _, cx| this.set_disk_analyzer_tab(tab, cx));
-            subtab_btn(id, label, active_tab == tab, p, select, cx)
-        }))
+        .child(tabs.flex_shrink_0())
         .child(toolbar_divider(p))
         .child(render_filter_input(da, filter_non_empty, p, cx))
         .when_some(da.ext_filter.clone(), |el, ext| {
-            el.child(render_ext_filter_chip(&ext, p, cx))
+            el.child(render_ext_filter_chip(&ext, cx))
         })
         .when(denied_count > 0 || denied_only, |el| {
-            el.child(render_denied_toggle(denied_only, denied_count, p, cx))
+            el.child(render_denied_toggle(denied_only, denied_count, cx))
         })
 }
 
@@ -67,73 +75,36 @@ fn toolbar_divider(p: Palette) -> impl IntoElement {
 }
 
 /// Active extension filter; clicking it clears the filter.
-fn render_ext_filter_chip(
-    ext: &std::ffi::OsStr,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+fn render_ext_filter_chip(ext: &std::ffi::OsStr, cx: &mut Context<Workspace>) -> impl IntoElement {
     let ext = file_manager_disk::extension_label(ext);
-    h_flex()
-        .id("da-ext-filter-chip")
-        .h(px(24.))
-        .px_2()
-        .gap_1()
-        .flex_shrink_0()
-        .items_center()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(soft_tint(p.accent_primary, 0.16))
-        .border_1()
-        .border_color(soft_tint(p.accent_primary, 0.35))
-        .text_xs()
-        .font_medium()
-        .text_color(solid(p.accent_primary))
+    Button::new("da-ext-filter-chip")
+        .xsmall()
+        .h(gpui_widgets::dp(24.))
+        .selected(true)
+        .icon(Icon::new(LucideIcon::X).xsmall())
+        .label(crate::ui::single_line_name(format!("ext: .{ext}").into()))
         .on_click(cx.listener(|this, _, _, cx| {
             this.set_disk_ext_filter(None, false, cx);
         }))
-        .child(crate::ui::single_line_name(format!("ext: .{ext}").into()))
-        .child(Icon::new(LucideIcon::X).xsmall())
 }
 
 /// "Not read (N)" toggle that shows only entries the scan could not read.
 fn render_denied_toggle(
     denied_only: bool,
     denied_count: u64,
-    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let (bg, border, text) = if denied_only {
-        (
-            soft_tint(p.status_error, 0.16),
-            solid(p.status_error),
-            solid(p.status_error),
-        )
-    } else {
-        (
-            solid(p.bg_surface),
-            solid(p.border_subtle),
-            solid(p.text_secondary),
-        )
-    };
-    h_flex()
-        .id("da-denied-toggle")
-        .h(px(24.))
-        .px_2()
-        .gap_1()
-        .flex_shrink_0()
-        .items_center()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
-        .text_color(text)
+    Button::new("da-denied-toggle")
+        .xsmall()
+        .h(gpui_widgets::dp(24.))
+        .when(!denied_only, |button| button.ghost())
+        .when(denied_only, |button| button.danger())
+        .selected(denied_only)
+        .icon(Icon::new(LucideIcon::Lock).xsmall())
+        .label(format!("Not read ({denied_count})"))
         .on_click(cx.listener(|this, _, _, cx| {
             this.toggle_disk_denied_only(cx);
         }))
-        .child(Icon::new(LucideIcon::Lock).xsmall())
-        .child(format!("Not read ({denied_count})"))
 }
 
 fn render_filter_input(
@@ -142,59 +113,39 @@ fn render_filter_input(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let border = if filter_non_empty {
-        p.accent_primary
-    } else {
-        p.border_subtle
-    };
-    let input = Input::new(&da.filter_input)
-        .with_size(Size::XSmall)
-        .appearance(false);
-    h_flex()
-        .w(px(196.))
-        .min_w(px(96.))
-        .h(px(26.))
-        .px_2()
-        .gap_1()
-        .items_center()
-        .rounded(cx.theme().radius)
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(border))
-        .child(
-            Icon::new(LucideIcon::Search)
-                .xsmall()
-                .text_color(solid(p.text_muted)),
-        )
-        .child(
-            full_hit_input("da-filter-input", &da.filter_input, input)
-                .flex_1()
-                .min_w_0(),
-        )
-        .when(filter_non_empty, |inner| {
-            inner.child(render_filter_clear_button(p, cx))
-        })
+    let input = crate::theme::field_editor(&da.filter_input, Size::XSmall);
+    InputWell {
+        state: da.filter_input.clone(),
+        frame: h_flex()
+            .id("da-filter-well")
+            .w(px(196.))
+            .min_w(px(96.))
+            .h(gpui_widgets::dp(26.))
+            .px_2()
+            .gap_1()
+            .items_center()
+            .rounded(cx.theme().radius)
+            .child(
+                Icon::new(LucideIcon::Search)
+                    .xsmall()
+                    .text_color(solid(p.text_muted)),
+            )
+            .child(input.flex_1().min_w_0())
+            .when(filter_non_empty, |inner| {
+                inner.child(render_filter_clear_button(cx))
+            }),
+    }
 }
 
-fn render_filter_clear_button(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
-    div()
-        .id("da-filter-clear")
-        .w(px(16.))
-        .h(px(16.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.))
-        .cursor_pointer()
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| {
-                this.clear_disk_filter(false, window, cx);
-            }),
-        )
-        .child(Icon::new(LucideIcon::X).xsmall())
+fn render_filter_clear_button(cx: &mut Context<Workspace>) -> impl IntoElement {
+    Button::new("da-filter-clear")
+        .tooltip("Clear filter")
+        .xsmall()
+        .ghost()
+        .icon(Icon::new(LucideIcon::X).xsmall())
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.clear_disk_filter(false, window, cx);
+        }))
 }
 
 fn render_selected_item_actions(
@@ -225,11 +176,11 @@ fn render_selected_item_actions(
                         cx.listener(move |this, _, _, cx| this.prompt_trash_disk_node(nid, cx)),
                     ),
             )
-            .child(render_permanent_delete_button(nid, p, cx))
+            .child(render_permanent_delete_button(nid, cx))
         })
         .when(da.active_tab == DiskAnalyzerTab::Tree, |el| {
             el.child(toolbar_divider(p))
-                .child(render_treemap_toggle(da.show_treemap, p, cx))
+                .child(render_treemap_toggle(da.show_treemap, cx))
         })
 }
 
@@ -237,9 +188,9 @@ fn render_selected_item_actions(
 fn item_buttons(nid: NodeId, cx: &mut Context<Workspace>) -> [Button; 3] {
     [
         Button::new("da-act-reveal")
-            .with_size(Size::XSmall)
+            .xsmall()
             .ghost()
-            .icon(LucideIcon::FolderOpen)
+            .icon(Icon::new(LucideIcon::FolderOpen).xsmall())
             .label("Open in File Manager")
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.show_disk_node_in_pane(nid, window, cx);
@@ -260,119 +211,37 @@ fn item_buttons(nid: NodeId, cx: &mut Context<Workspace>) -> [Button; 3] {
 /// An extra-small ghost icon button with `tooltip`.
 fn small_ghost_button(id: &'static str, icon: impl Into<Icon>, tooltip: &'static str) -> Button {
     Button::new(id)
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(icon)
+        .icon(Icon::new(icon).xsmall())
         .tooltip(tooltip)
 }
 
-fn render_permanent_delete_button(
-    nid: NodeId,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    div()
-        .id("da-act-perm-delete")
-        .h(px(26.))
-        .px_2()
-        .flex()
-        .items_center()
-        .gap_1()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(soft_tint(p.status_error, 0.12))
-        .border_1()
-        .border_color(soft_tint(p.status_error, 0.28))
-        .text_xs()
-        .font_medium()
-        .text_color(solid(p.status_error))
-        .hover(move |s| {
-            s.bg(soft_tint(p.status_error, 0.22))
-                .border_color(soft_tint(p.status_error, 0.45))
-        })
-        .tooltip(|window, cx| {
-            let tip = crate::shortcuts::with_hint(
-                "Delete Permanently without Trash",
-                "delete_permanently",
-            );
-            crate::theme::path_tooltip(tip, window, cx)
-        })
+fn render_permanent_delete_button(nid: NodeId, cx: &mut Context<Workspace>) -> impl IntoElement {
+    Button::new("da-act-perm-delete")
+        .xsmall()
+        .h(gpui_widgets::dp(26.))
+        .danger()
+        .icon(Icon::new(LucideIcon::TriangleAlert).xsmall())
+        .label("Delete Permanently")
+        .tooltip(crate::shortcuts::with_hint(
+            "Delete Permanently without Trash",
+            "delete_permanently",
+        ))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.prompt_permanent_delete_disk_node(nid, cx);
         }))
-        .child(Icon::new(LucideIcon::TriangleAlert).xsmall())
-        .child("Delete Permanently")
 }
 
-fn render_treemap_toggle(
-    show_treemap: bool,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let (bg, text) = if show_treemap {
-        (soft_tint(p.accent_primary, 0.16), solid(p.accent_primary))
-    } else {
-        (gpui_kit::transparent_black(), solid(p.text_muted))
-    };
-    h_flex()
-        .id("da-toggle-treemap")
-        .h(px(26.))
-        .px_2()
-        .gap_1()
-        .items_center()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(bg)
-        .text_xs()
-        .font_medium()
-        .text_color(text)
-        .hover(move |s| {
-            if show_treemap {
-                s
-            } else {
-                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-            }
-        })
+fn render_treemap_toggle(show_treemap: bool, cx: &mut Context<Workspace>) -> impl IntoElement {
+    Button::new("da-toggle-treemap")
+        .xsmall()
+        .h(gpui_widgets::dp(26.))
+        .when(!show_treemap, |button| button.ghost())
+        .selected(show_treemap)
+        .icon(Icon::new(LucideIcon::LayoutGrid).xsmall())
+        .label("Treemap")
         .on_click(cx.listener(|this, _, _, cx| {
             this.toggle_disk_treemap(cx);
         }))
-        .child(Icon::new(LucideIcon::LayoutGrid).xsmall())
-        .child("Treemap")
-}
-
-fn subtab_btn(
-    id: &'static str,
-    label: &'static str,
-    active: bool,
-    p: Palette,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .px_2p5()
-        .py_1()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .text_xs()
-        .font_medium()
-        .bg(if active {
-            solid(p.bg_hover)
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .text_color(if active {
-            solid(p.text_primary)
-        } else {
-            solid(p.text_muted)
-        })
-        .hover(move |s| {
-            if active {
-                s
-            } else {
-                s.bg(solid(p.bg_elevated)).text_color(solid(p.text_primary))
-            }
-        })
-        .on_click(on_click)
-        .child(label)
 }
