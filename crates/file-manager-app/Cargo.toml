@@ -17,6 +17,7 @@ dirs.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 gpui-kit.workspace = true
+gpui-widgets.workspace = true
 pi-theme = { workspace = true, features = ["gpui"] }
 image.workspace = true
 smallvec.workspace = true
@@ -28,3 +29,7 @@ file-manager-vfs = { path = "../file-manager-vfs" }
 tokio.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+# Real offscreen windows and WGPU frame capture.
+gpui-kit = { workspace = true, features = ["test-support"] }
+gpui_renderer_wgpu = "0.3.0"
