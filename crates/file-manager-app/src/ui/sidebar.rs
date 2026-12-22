@@ -115,6 +115,8 @@ fn render_settings_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Into
     let wp = WidgetPalette::of(cx);
     let button = BaseButton::new("sb-settings")
         .accessibility_label("Settings")
+        // The button's own line height, 1, cuts the bottom of the "g".
+        .line_height(relative(1.25))
         .flex()
         .items_center()
         .justify_start()

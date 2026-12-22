@@ -62,7 +62,7 @@ If File Manager is running, `deploy.sh` restarts it with the new version, and th
 
 ## Keyboard shortcuts
 
-Change shortcuts in Settings → Keybindings. Select an action's keys and press new ones; `Escape` cancels. If another action has the key, File Manager asks before it moves the key. **Reset** restores one action and **Reset All** restores every action. A shortcut needs `Ctrl`, `Alt` or `Super`, or must be a function key, `Delete` or `Insert`, because other keys type in the file list. Tab numbers, `Escape`, list movement and dialog keys are fixed. Menus, tooltips and the command palette show the current keys. The tables below list the defaults.
+Change shortcuts in Settings → Keybindings. Select an action's keys and press new ones; `Escape` cancels. If another action has the key, File Manager asks before it moves the key. **Reset** restores one action and **Reset all** restores every action. A shortcut needs `Ctrl`, `Alt` or `Super`, or must be a function key, `Delete` or `Insert`, because other keys type in the file list. Tab numbers, `Escape`, list movement and dialog keys are fixed. Menus, tooltips and the command palette show the current keys. The tables below list the defaults.
 
 Changes are saved in `config.toml` as lists of keys. An empty list removes the shortcut. File Manager names and ignores entries it cannot use:
 

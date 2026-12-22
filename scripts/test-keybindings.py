@@ -14,13 +14,15 @@ SEED = (
 )
 CTRL_B = "-M ctrl -k b -m ctrl"
 SETTINGS = "-M ctrl -k comma -m ctrl"
+# Past Close and the four pages.
+TO_SEARCH = " ".join(["-k Tab"] * 6)
 
 # Each `read` step prints config.toml. Toggle Sidebar is saved there, so it shows which
 # key ran the action.
 STEPS = [
     f"open:{SETTINGS}",
     "category:-k Up",
-    "search:-k Tab -k Tab sidebar",
+    f"search:{TO_SEARCH} sidebar",
     "refused:-k Tab -k Return -k a",
     "record:-k Return -k F7",
     f"read-recorded:@cat {CONFIG}",
@@ -30,10 +32,10 @@ STEPS = [
     f"old-key:{CTRL_B}",
     f"read-old-key:@cat {CONFIG}",
     f"reopen:{SETTINGS}",
-    "ask-reset:-k Tab -k Tab -k Tab -k Return",
+    f"ask-reset:{TO_SEARCH} -k Tab -k Return",
     "keep:-k Escape",
     f"read-kept:@cat {CONFIG}",
-    "reset:-k Return -k Tab -k Tab -k Return",
+    "reset:-k Tab -k Return -k Tab -k Tab -k Return",
     f"read-reset:@cat {CONFIG}",
     "close-again:-k Escape",
     f"default-key:{CTRL_B}",
