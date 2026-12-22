@@ -11,7 +11,7 @@ pub(super) fn render_properties_card(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
     let rows = property_rows(ws, path);
-    modal_card("properties-modal-card", 440., p, cx)
+    modal_card("properties-modal-card", 440., cx)
         .child(modal_title_bar("Properties", p.text_primary, p))
         .child(
             v_flex()

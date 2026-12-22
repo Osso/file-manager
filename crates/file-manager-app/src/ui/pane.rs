@@ -225,6 +225,7 @@ fn render_view_controls(
     let show_hidden = model.show_hidden;
     let local = matches!(model.location, Location::Local(_));
     let hidden_icon = hidden_files_icon(show_hidden);
+    let hint = crate::shortcuts::with_hint("Show hidden files", "toggle_hidden");
     [
         render_view_mode_group(ws, view_mode, local, cx).into_any_element(),
         Button::new("toolbar-106")
@@ -243,10 +244,7 @@ fn render_view_controls(
             .w(ws.ui_px(CONTROL_HEIGHT))
             .h(ws.ui_px(CONTROL_HEIGHT))
             .selected(show_hidden)
-            .tooltip(crate::shortcuts::with_hint(
-                "Show hidden files",
-                "toggle_hidden",
-            ))
+            .tooltip(hint)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden_for_pane(cx)))
             .icon(chrome_icon(ws, hidden_icon, ICON_SIZE))
             .into_any_element(),

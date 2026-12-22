@@ -288,7 +288,7 @@ pub(super) fn render_quit_transfers_card(
     )
     .into();
 
-    modal_card("confirm-quit-card", 440., p, cx)
+    modal_card("confirm-quit-card", 440., cx)
         .child(modal_title_bar("Transfers Running", p.status_warning, p))
         .child(
             v_flex()
@@ -353,7 +353,7 @@ pub(super) fn render_unmount_jobs_card(
         "Cancel Jobs and Unmount".to_string()
     };
 
-    modal_card("confirm-unmount-card", 440., p, cx)
+    modal_card("confirm-unmount-card", 440., cx)
         .child(modal_title_bar(
             if eject {
                 "Eject Drive"
@@ -414,7 +414,7 @@ pub(super) fn render_delete_confirm_card(
     }
     .into();
 
-    modal_card("confirm-del-card", 440., p, cx)
+    modal_card("confirm-del-card", 440., cx)
         .child(modal_title_bar("Delete Permanently", p.status_error, p))
         .child(
             v_flex()
