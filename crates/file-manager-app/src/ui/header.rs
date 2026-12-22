@@ -7,6 +7,7 @@ use gpui_kit::{
     div,
     prelude::*,
 };
+use gpui_widgets::OwnPress as _;
 
 use crate::shortcuts::with_hint;
 use crate::theme::{Palette, path_tooltip, soft_tint, solid};
@@ -214,10 +215,10 @@ fn render_tab_close_button(
         .w(side)
         .h(side)
         .ghost()
-        .tooltip("Close tab")
+        .tooltip(with_hint("Close tab", "close_tab"))
         .icon(chrome_icon(ws, LucideIcon::X, 12.))
         // Do not select the enclosing tab on press.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .own_press()
         .on_click(cx.listener(move |this, _, window, cx| this.close_tab_at(idx, window, cx)))
 }
 

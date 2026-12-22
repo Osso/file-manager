@@ -91,9 +91,10 @@ pub fn crisp_resize_handle_appearance(palette: Palette) -> ResizeHandleRenderer 
     })
 }
 
-/// Applies the active flat theme palette together with custom typography and corner-radius
+/// Applies the active theme palette together with custom typography and corner-radius
 /// settings from `config.toml` (`font_family`, `mono_font_family`, `font_size_px`, `radius`, etc.).
 pub fn apply_theme(p: Palette, settings: &AppSettings, cx: &mut App) {
+    gpui_widgets::set_reduced_motion(settings.reduce_motion);
     Theme::change(
         if p.is_dark {
             ThemeMode::Dark
@@ -106,7 +107,7 @@ pub fn apply_theme(p: Palette, settings: &AppSettings, cx: &mut App) {
     Theme::update(cx, |theme| style_theme(theme, p, settings));
 }
 
-/// The flat theme of `p` and the shape and font settings, onto `theme`.
+/// The theme of `p` and the shape and font settings, onto `theme`.
 fn style_theme(theme: &mut Theme, p: Palette, settings: &AppSettings) {
     apply_shape_and_fonts(theme, settings);
     let c = &mut theme.colors;

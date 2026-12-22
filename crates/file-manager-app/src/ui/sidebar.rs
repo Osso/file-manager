@@ -10,6 +10,7 @@ use gpui_kit::{
     prelude::*,
     px, relative,
 };
+use gpui_widgets::OwnPress as _;
 
 use crate::theme::{
     Palette, drive_kind_icon, known_folder_icon, soft_tint, solid, usage_bar_color,
@@ -629,7 +630,7 @@ fn render_unpin_button(
         .h(side)
         .tooltip("Unpin folder")
         .icon(chrome_icon(ws, LucideIcon::X, 12.))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .own_press()
         .on_click(cx.listener(move |this, _, _, cx| this.unpin_folder(&path, cx)))
 }
 

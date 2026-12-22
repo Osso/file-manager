@@ -16,6 +16,7 @@ use gpui_kit::{
     px, uniform_list,
 };
 use gpui_widgets::Button;
+use gpui_widgets::OwnPress as _;
 
 use crate::theme::{
     Palette, file_kind_visual, format_size, format_timestamp, query_field, soft_tint, solid,
@@ -517,7 +518,7 @@ fn render_reveal_button(idx: usize, cx: &mut Context<Workspace>) -> impl IntoEle
         .ghost()
         .tooltip("Reveal in folder")
         .icon(Icon::new(LucideIcon::FolderOpen).xsmall())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .own_press()
         .on_click(cx.listener(move |this, _, window, cx| {
             if let Some(gs) = this.global_search.as_mut() {
                 gs.selected_idx = idx;

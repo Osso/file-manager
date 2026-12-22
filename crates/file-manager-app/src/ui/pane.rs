@@ -243,7 +243,10 @@ fn render_view_controls(
             .w(ws.ui_px(CONTROL_HEIGHT))
             .h(ws.ui_px(CONTROL_HEIGHT))
             .selected(show_hidden)
-            .tooltip("Show hidden files")
+            .tooltip(crate::shortcuts::with_hint(
+                "Show hidden files",
+                "toggle_hidden",
+            ))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_hidden_for_pane(cx)))
             .icon(chrome_icon(ws, hidden_icon, ICON_SIZE))
             .into_any_element(),
