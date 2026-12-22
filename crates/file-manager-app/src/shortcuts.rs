@@ -148,7 +148,7 @@ pub fn check_key(key: &str) -> Result<String, String> {
     }
     if types_text(&stroke) {
         return Err(format!(
-            "{} needs Ctrl, Alt or Super: without it, it types or moves in the list",
+            "{} types or moves in the list. Add Ctrl, Alt or Super",
             display(&key)
         ));
     }

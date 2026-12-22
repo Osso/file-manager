@@ -12,22 +12,22 @@ SEED = (
     'mkdir -p "$XDG_CONFIG_HOME/file-manager"; '
     f"printf '[appearance]\\ntheme = \"pi_dark\"\\nreduce_motion = true\\n' > {CONFIG}"
 )
-CTRL_H = "-M ctrl -k h -m ctrl"
+CTRL_B = "-M ctrl -k b -m ctrl"
 SETTINGS = "-M ctrl -k comma -m ctrl"
 
-# Each `read` step prints config.toml. Toggle Hidden Files is saved there, so it shows which
+# Each `read` step prints config.toml. Toggle Sidebar is saved there, so it shows which
 # key ran the action.
 STEPS = [
     f"open:{SETTINGS}",
     "category:-k Up",
-    "search:-k Tab -k Tab hidden",
+    "search:-k Tab -k Tab sidebar",
     "refused:-k Tab -k Return -k a",
     "record:-k Return -k F7",
     f"read-recorded:@cat {CONFIG}",
     "close:-k Escape",
     "new-key:-k F7",
     f"read-new-key:@cat {CONFIG}",
-    f"old-key:{CTRL_H}",
+    f"old-key:{CTRL_B}",
     f"read-old-key:@cat {CONFIG}",
     f"reopen:{SETTINGS}",
     "ask-reset:-k Tab -k Tab -k Tab -k Return",
@@ -36,22 +36,22 @@ STEPS = [
     "reset:-k Return -k Tab -k Tab -k Return",
     f"read-reset:@cat {CONFIG}",
     "close-again:-k Escape",
-    f"default-key:{CTRL_H}",
+    f"default-key:{CTRL_B}",
     f"read-default-key:@cat {CONFIG}",
-    f"edit:@printf '\\ntoggle_hidden = [\"f8\"]\\n' >> {CONFIG}",
+    f"edit:@printf '\\ntoggle_sidebar = [\"f8\"]\\n' >> {CONFIG}",
     "edited-key:-k F8",
     f"read-edited-key:@cat {CONFIG}",
 ]
 
-# Step: the saved keys of Toggle Hidden Files (None: its defaults), and whether hidden files show.
+# Step: the saved keys of Toggle Sidebar (None: its defaults), and whether the sidebar shows.
 EXPECTED = {
-    "read-recorded": (["f7"], False),
-    "read-new-key": (["f7"], True),
-    "read-old-key": (["f7"], True),
-    "read-kept": (["f7"], True),
-    "read-reset": (None, True),
-    "read-default-key": (None, False),
-    "read-edited-key": (["f8"], True),
+    "read-recorded": (["f7"], True),
+    "read-new-key": (["f7"], False),
+    "read-old-key": (["f7"], False),
+    "read-kept": (["f7"], False),
+    "read-reset": (None, False),
+    "read-default-key": (None, True),
+    "read-edited-key": (["f8"], False),
 }
 
 
@@ -76,11 +76,11 @@ def check(binary: Path, home: Path) -> None:
     names = [step.split(":", 1)[0] for step in STEPS]
     for name, expected in EXPECTED.items():
         saved = tomllib.loads((out / f"{names.index(name) + 1:02}-{name}.txt").read_text())
-        keys = saved.get("keybindings", {}).get("toggle_hidden")
-        shown = saved.get("layout", {}).get("show_hidden_files", False)
+        keys = saved.get("keybindings", {}).get("toggle_sidebar")
+        shown = saved.get("layout", {}).get("show_sidebar", True)
         if (keys, shown) != expected:
             raise RuntimeError(f"{name}: expected {expected}, got {(keys, shown)}")
-        print(f"{name}: {keys}, hidden files shown: {shown}")
+        print(f"{name}: {keys}, sidebar shown: {shown}")
 
 
 if __name__ == "__main__":

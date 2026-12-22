@@ -141,19 +141,6 @@ fn render_shortcut(
 ) -> impl IntoElement + use<> {
     let id = shortcut.id;
     let changed = ws.settings.keybindings.contains_key(id);
-    let refusal = ws
-        .keybindings
-        .refusal
-        .as_ref()
-        .filter(|(refused, _)| *refused == id)
-        .map(|(_, why)| {
-            div()
-                .px_3()
-                .pb_2()
-                .text_size(px(13.))
-                .text_color(solid(p.status_error))
-                .child(why.clone())
-        });
     v_flex()
         .when(divided, |el| {
             el.border_t_1().border_color(solid(p.border_subtle))
@@ -177,7 +164,20 @@ fn render_shortcut(
                 .children(render_keys_field(ws, shortcut, p, cx)),
         )
         .children(render_take_question(ws, id, p, cx))
-        .children(refusal)
+        .children(render_refusal(ws, id, p))
+}
+
+/// Why the key typed for `id` cannot be used.
+fn render_refusal(ws: &Workspace, id: &str, p: Palette) -> Option<Div> {
+    let (refused, why) = ws.keybindings.refusal.as_ref()?;
+    (*refused == id).then(|| {
+        div()
+            .px_3()
+            .pb_2()
+            .text_size(px(13.))
+            .text_color(solid(p.status_error))
+            .child(why.clone())
+    })
 }
 
 fn render_reset(shortcut: &'static Shortcut, cx: &mut Context<Workspace>) -> Button {
@@ -200,14 +200,35 @@ fn render_keys_field(
     let id = shortcut.id;
     let focus = ws.keybindings.row_focus(id)?;
     let recording = ws.keybindings.is_recording(id);
+    let field = keys_field_shell(shortcut, recording, p, cx)
+        .track_focus(focus)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.record_keybinding(id, window, cx);
+        }))
+        .when(recording, |el| {
+            el.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.stop_recording_keybinding(cx);
+            }))
+        })
+        .children(render_key_caps(ws, shortcut, recording, p))
+        .child(reveal_on_focus(ws, focus.clone()));
+    Some(field)
+}
+
+/// The empty keys button, outlined in the accent while it waits for keys.
+fn keys_field_shell(
+    shortcut: &Shortcut,
+    recording: bool,
+    p: Palette,
+    cx: &gpui_kit::App,
+) -> gpui_kit::base::Button {
     let ring = cx.theme().ring;
     let border = if recording {
         p.accent_primary
     } else {
         p.border_subtle
     };
-    let field = gpui_kit::base::Button::new(SharedString::from(format!("keys-{id}")))
-        .track_focus(focus)
+    gpui_kit::base::Button::new(SharedString::from(format!("keys-{}", shortcut.id)))
         .accessibility_label(format!("Change the shortcut for {}", shortcut.name))
         .relative()
         .flex_shrink_0()
@@ -224,17 +245,6 @@ fn render_keys_field(
         .text_color(solid(p.text_muted))
         .hover(move |s| s.bg(solid(p.bg_hover)))
         .focus_visible(move |s| s.border_color(ring))
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.record_keybinding(id, window, cx);
-        }))
-        .when(recording, |el| {
-            el.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.stop_recording_keybinding(cx);
-            }))
-        })
-        .children(render_key_caps(ws, shortcut, recording, p))
-        .child(reveal_on_focus(ws, focus.clone()));
-    Some(field)
 }
 
 fn render_key_caps(
