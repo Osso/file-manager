@@ -41,6 +41,7 @@ icon_assets!(
         House,
         Image,
         Key,
+        Keyboard,
         Laptop,
         LayoutGrid,
         LayoutList,
