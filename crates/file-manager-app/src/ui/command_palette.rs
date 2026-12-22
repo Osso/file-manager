@@ -147,7 +147,7 @@ pub enum TransferCommand {
 pub struct PaletteItem {
     pub category: &'static str,
     pub title: SharedString,
-    pub shortcut: Option<SharedString>,
+    pub shortcut: Option<crate::shortcuts::KeyHint>,
     pub icon: LucideIcon,
     pub cmd: PaletteCommand,
 }
@@ -497,7 +497,7 @@ fn render_palette_row(
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let cmd = item.cmd.clone();
-    let shortcut = item.shortcut.clone();
+    let shortcut = item.shortcut.and_then(|key| key.text(cx));
 
     let palette = gpui_widgets::Palette::of(cx);
     gpui_widgets::list_row(("cp-row", idx), &palette, selected)

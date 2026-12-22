@@ -44,34 +44,29 @@ pub(super) fn render_appearance_section(
 
     let wp = gpui_widgets::Palette::of(cx);
     v_flex()
-        .gap_2()
-        .child(section_heading("APPEARANCE", p))
-        .child(
-            v_flex()
-                .plate(&wp)
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .child(render_interface_size(ws, p, cx))
-                // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
-                .child(render_theme_palette(ws, p, cx, theme_subtitle))
-                // Accent selector (Files colors first, then Obsidian colors)
-                .child(render_accent_palette(ws, p, cx, accent_override_note))
-                .child(render_grid_tile_size(ws, p, cx))
-                // File & Folder Icon Style selector (Freedesktop icon themes)
-                .child(render_icon_style(ws, p, cx))
-                // Size unit
-                .child(render_size_units(ws, p, cx))
-                // Default view mode
-                .child(render_default_view(ws, p, cx))
-                // Live-reloaded config.toml bar (custom colors, theme_file, fonts)
-                .child(render_config_controls(
-                    ws,
-                    p,
-                    cx,
-                    config_status_note,
-                    custom_color_count,
-                )),
-        )
+        .plate(&wp)
+        .rounded(cx.theme().radius_lg)
+        .overflow_hidden()
+        .child(render_interface_size(ws, p, cx))
+        // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
+        .child(render_theme_palette(ws, p, cx, theme_subtitle))
+        // Accent selector (Files colors first, then Obsidian colors)
+        .child(render_accent_palette(ws, p, cx, accent_override_note))
+        .child(render_grid_tile_size(ws, p, cx))
+        // File & Folder Icon Style selector (Freedesktop icon themes)
+        .child(render_icon_style(ws, p, cx))
+        // Size unit
+        .child(render_size_units(ws, p, cx))
+        // Default view mode
+        .child(render_default_view(ws, p, cx))
+        // Live-reloaded config.toml bar (custom colors, theme_file, fonts)
+        .child(render_config_controls(
+            ws,
+            p,
+            cx,
+            config_status_note,
+            custom_color_count,
+        ))
 }
 
 /// A settings row with a rule under it.

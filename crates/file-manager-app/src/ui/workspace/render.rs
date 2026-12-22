@@ -54,6 +54,7 @@ impl Workspace {
         if self.pending_open_with.is_some() && self.is_modal_blocking() {
             self.pending_open_with = None;
         }
+        self.sync_shortcuts_page(cx);
         self.settle_focus(window, cx);
         self.capture_window_geometry(window, Some(cx));
         self.sync_window_title(window);

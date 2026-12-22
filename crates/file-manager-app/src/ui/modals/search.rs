@@ -9,10 +9,6 @@ pub(super) fn render_search_section(
 ) -> impl IntoElement + use<> {
     let wp = gpui_widgets::Palette::of(cx);
     v_flex()
-        .gap_2()
-        .child(section_heading("SEARCH & INDEXING", p))
-        .child(
-            v_flex()
                 .plate(&wp)
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
@@ -34,6 +30,5 @@ pub(super) fn render_search_section(
                             |this, _, _, cx| this.toggle_calculate_folder_sizes(cx),
                             cx,
                         )),
-                ),
-        )
+                )
 }

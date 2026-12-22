@@ -227,6 +227,7 @@ fn render_permanent_delete_button(nid: NodeId, cx: &mut Context<Workspace>) -> i
         .tooltip(crate::shortcuts::with_hint(
             "Delete Permanently without Trash",
             "delete_permanently",
+            cx,
         ))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.prompt_permanent_delete_disk_node(nid, cx);

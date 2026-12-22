@@ -129,7 +129,7 @@ fn render_settings_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Into
         .hover(move |style| style.bg(wp.hover))
         .focus_visible(move |style| style.border_color(wp.accent))
         .on_click(cx.listener(|this, _, _, cx| this.open_settings_modal(cx)))
-        .children(settings_row_content(ws, &wp));
+        .children(settings_row_content(ws, &wp, cx));
     div()
         .flex_shrink_0()
         .p(ws.ui_px(8.))
@@ -139,13 +139,13 @@ fn render_settings_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Into
 }
 
 /// Icon, name and key.
-fn settings_row_content(ws: &Workspace, wp: &WidgetPalette) -> Vec<AnyElement> {
+fn settings_row_content(ws: &Workspace, wp: &WidgetPalette, cx: &gpui_kit::App) -> Vec<AnyElement> {
     let p = ws.palette();
     let icon = sidebar_row_icon(ws, LucideIcon::Settings, false, p.text_secondary, p);
     let label = sidebar_row_label("Settings".into(), false, p)
         .font_semibold()
         .text_color(solid(p.text_primary));
-    let key = crate::shortcuts::hint("settings").map(|key| gpui_widgets::kbd(wp, &key));
+    let key = crate::shortcuts::hint("settings", cx).map(|key| gpui_widgets::kbd(wp, &key));
     let mut content = vec![icon.into_any_element(), label.into_any_element()];
     content.extend(key.map(IntoElement::into_any_element));
     content

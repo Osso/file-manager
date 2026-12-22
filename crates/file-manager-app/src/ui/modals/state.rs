@@ -25,15 +25,6 @@ impl SettingsCategory {
         crate::ui::step_wrapping(Self::ALL, self, delta)
     }
 
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Appearance => "set-cat-appearance",
-            Self::Interface => "set-cat-interface",
-            Self::Search => "set-cat-search",
-            Self::Keybindings => "set-cat-keybindings",
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Appearance => "Appearance",

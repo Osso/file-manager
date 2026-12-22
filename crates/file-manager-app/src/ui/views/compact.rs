@@ -16,7 +16,7 @@ pub fn render_compact_view(
     let model = &tab.model.pane;
     let content = if model.details_rows.is_empty() {
         let filtered = !model.quick_filter.trim().is_empty();
-        render_empty_state(model.loading, model.error.clone(), filtered, p).into_any_element()
+        render_empty_state(model.loading, model.error.clone(), filtered, p, cx).into_any_element()
     } else {
         render_compact_list(ws, &tab.ui.scroll_handle, model, p, cx).into_any_element()
     };

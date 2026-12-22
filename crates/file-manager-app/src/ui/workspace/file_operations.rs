@@ -305,18 +305,18 @@ impl Workspace {
 
     pub fn trash_selected(&mut self, cx: &mut Context<Self>) {
         let paths = self.selected_local_paths_for("Move to Trash", cx);
-        self.trash_paths(paths);
+        self.trash_paths(paths, cx);
     }
 
     /// Moves `paths` to the Trash, undoable like Delete/Move to Trash, with the same
     /// toast and errors whatever handed them over (the selection, or a sidebar drop).
-    pub fn trash_paths(&mut self, paths: Vec<PathBuf>) {
+    pub fn trash_paths(&mut self, paths: Vec<PathBuf>, cx: &App) {
         if paths.is_empty() {
             return;
         }
         let count = paths.len();
         let tx = self.bg_tx.clone();
-        let undo_key = crate::shortcuts::hint("undo");
+        let undo_key = crate::shortcuts::hint("undo", cx);
         tokio_runtime().spawn(async move {
             let (undo, result) = tokio::task::spawn_blocking(move || {
                 let (undo, result) = file_manager_ops::trash_with_undo(&paths);

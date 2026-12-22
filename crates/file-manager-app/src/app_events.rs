@@ -120,7 +120,7 @@ impl AppEventContext {
             return;
         }
 
-        let loaded = crate::shortcuts::load_settings();
+        let loaded = crate::shortcuts::load_settings(cx);
         remember_config_stamp(loaded.stamp);
         *self.last_theme_stamp.borrow_mut() = loaded
             .resolved_theme_path
@@ -241,8 +241,8 @@ impl AppEventContext {
     /// The settings a new window starts with: `config.toml` as on disk, or, when it does not
     /// parse, the settings the open windows kept at its reload (with the error, which the new
     /// window shows). Defaults would show a window without the pins and theme of the others.
-    fn new_window_config(&self, cx: &App) -> ConfigLoadResult {
-        let mut loaded = crate::shortcuts::load_settings();
+    fn new_window_config(&self, cx: &mut App) -> ConfigLoadResult {
+        let mut loaded = crate::shortcuts::load_settings(cx);
         if loaded.config_file_error().is_some()
             && let Some(open) = self.windows.borrow().last()
         {

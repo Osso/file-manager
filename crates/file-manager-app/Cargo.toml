@@ -12,6 +12,7 @@ name = "file-manager"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
 jiff.workspace = true
 dirs.workspace = true
 futures-channel.workspace = true

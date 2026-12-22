@@ -23,7 +23,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 pub(crate) fn run() {
     let (launch_intent, force_new_window, standalone) = read_command_line();
-    let initial_config = shortcuts::load_settings();
+    let initial_config = AppSettings::load_with_diagnostics();
     let effective_new_window = force_new_window || opens_another_window(standalone, &launch_intent);
     if forwarded_to_running_instance(standalone, &launch_intent, effective_new_window) {
         return;
@@ -64,7 +64,7 @@ pub(crate) fn run() {
 
 /// The app-wide event loop and the startup windows, once GPUI is running.
 fn start_app(
-    initial_config: ConfigLoadResult,
+    mut initial_config: ConfigLoadResult,
     system_is_dark: bool,
     launch_intent: LaunchIntent,
     plan: StartupWindows,
@@ -75,7 +75,7 @@ fn start_app(
     let (events, watch_errors) = start_app_events(&initial_config, app_ev_tx);
     theme::refresh_desktop_accent();
     apply_initial_theme(&initial_config, system_is_dark, cx);
-    shortcuts::apply(&initial_config.settings.keybindings, cx);
+    shortcuts::install(&mut initial_config, events.windows.clone(), cx);
     install_command_bus(app_ev_tx, cx);
     open_startup_windows(
         initial_config,
@@ -98,7 +98,7 @@ fn opens_another_window(standalone: bool, launch_intent: &LaunchIntent) -> bool 
 fn init_app(owns_session: bool, cx: &mut App) {
     gpui_kit::init(cx);
     theme::register_bundled_fonts(cx);
-    shortcuts::init(cx);
+    gpui_widgets::input::bind_keys(cx);
     if !owns_session {
         mark_secondary_process(cx);
     }

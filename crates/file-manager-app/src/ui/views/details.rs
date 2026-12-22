@@ -51,7 +51,7 @@ fn render_details_body(
     let row_count = model.details_rows.len();
     if row_count == 0 {
         let filtered = !model.quick_filter.trim().is_empty();
-        return render_empty_state(model.loading, model.error.clone(), filtered, p)
+        return render_empty_state(model.loading, model.error.clone(), filtered, p, cx)
             .into_any_element();
     }
     div()

@@ -27,7 +27,6 @@ use crate::ui::workspace::Workspace;
 mod appearance;
 mod favorites;
 mod interface;
-mod keybindings;
 mod prompts;
 mod properties;
 mod search;
@@ -38,7 +37,6 @@ mod widgets;
 use appearance::render_appearance_section;
 use favorites::render_favorites_card;
 use interface::render_interface_section;
-use keybindings::render_keybindings_section;
 use prompts::{
     render_delete_confirm_card, render_open_with_card, render_quit_transfers_card,
     render_replace_confirm_card, render_text_prompt_card, render_unmount_jobs_card,
@@ -47,10 +45,7 @@ use properties::render_properties_card;
 use search::render_search_section;
 use settings::render_settings_card;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
-use widgets::{
-    drag_grip_handle, picker_row, section_heading, setting_label, setting_label_shared,
-    setting_switch,
-};
+use widgets::{drag_grip_handle, picker_row, setting_label, setting_label_shared, setting_switch};
 
 pub fn render_active_modal(
     ws: &Workspace,

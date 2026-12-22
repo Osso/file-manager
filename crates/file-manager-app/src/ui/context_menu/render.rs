@@ -106,7 +106,7 @@ fn render_menu_row(
             }),
         )
         .child(menu_item_label(icon, label, danger, p))
-        .when_some(shortcut, |el, sc| {
+        .when_some(shortcut.and_then(|key| key.text(cx)), |el, sc| {
             el.child(gpui_widgets::kbd(&gpui_widgets::Palette::of(cx), &sc))
         })
         .into_any_element()

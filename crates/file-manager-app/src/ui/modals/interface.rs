@@ -11,20 +11,15 @@ pub(super) fn render_interface_section(
 ) -> impl IntoElement + use<> {
     let wp = gpui_widgets::Palette::of(cx);
     v_flex()
-        .gap_2()
-        .child(section_heading("INTERFACE & SIDEBAR", p))
-        .child(
-            v_flex()
-                .plate(&wp)
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .child(render_restore_session(ws, p, cx))
-                .child(render_sidebar_categories(ws, p, cx))
-                .child(render_quick_access_folders(ws, p, cx))
-                .when(!ws.settings.pinned_folders.is_empty(), |el| {
-                    el.child(render_pinned_folders(ws, p, cx))
-                }),
-        )
+        .plate(&wp)
+        .rounded(cx.theme().radius_lg)
+        .overflow_hidden()
+        .child(render_restore_session(ws, p, cx))
+        .child(render_sidebar_categories(ws, p, cx))
+        .child(render_quick_access_folders(ws, p, cx))
+        .when(!ws.settings.pinned_folders.is_empty(), |el| {
+            el.child(render_pinned_folders(ws, p, cx))
+        })
 }
 
 fn render_restore_session(

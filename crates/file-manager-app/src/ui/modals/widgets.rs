@@ -2,14 +2,6 @@
 
 use super::*;
 
-pub(super) fn section_heading(text: &'static str, p: Palette) -> impl IntoElement {
-    div()
-        .text_size(px(13.))
-        .font_semibold()
-        .text_color(solid(p.text_muted))
-        .child(text)
-}
-
 pub(super) fn setting_label(
     title: &'static str,
     subtitle: &'static str,

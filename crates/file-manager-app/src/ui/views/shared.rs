@@ -93,7 +93,8 @@ pub(super) fn render_empty_state(
     error: Option<String>,
     filtered: bool,
     p: Palette,
-) -> impl IntoElement {
+    cx: &gpui_kit::App,
+) -> impl IntoElement + use<> {
     let (headline, helper): (SharedString, SharedString) = if loading {
         (
             "Loading folder".into(),
@@ -109,7 +110,7 @@ pub(super) fn render_empty_state(
     } else {
         (
             "This folder is empty".into(),
-            match crate::shortcuts::hint("new_folder") {
+            match crate::shortcuts::hint("new_folder", cx) {
                 Some(key) => format!("Create a new folder with {key} or drop items here.").into(),
                 None => "Create a new folder or drop items here.".into(),
             },

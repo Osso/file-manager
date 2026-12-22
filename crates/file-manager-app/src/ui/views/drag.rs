@@ -201,11 +201,11 @@ pub(crate) fn trash_drop_target<E: InteractiveElement>(
     })
     .on_drop(cx.listener(move |this, drag: &DraggedEntries, _, cx| {
         cx.stop_propagation();
-        this.trash_paths(trash_drop_sources(drag.paths.resolve()));
+        this.trash_paths(trash_drop_sources(drag.paths.resolve()), cx);
     }))
     .on_drop(cx.listener(move |this, ext: &ExternalPaths, _, cx| {
         cx.stop_propagation();
-        this.trash_paths(trash_drop_sources(ext.paths()));
+        this.trash_paths(trash_drop_sources(ext.paths()), cx);
     }))
 }
 

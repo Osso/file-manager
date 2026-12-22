@@ -32,7 +32,7 @@ struct Scene {
 impl Scene {
     fn open() -> Self {
         let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-        let config = fixture_config(&directory);
+        let mut config = fixture_config(&directory);
         let mut app = HeadlessAppContext::with_platform(
             Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("DM Sans")),
             Arc::new(FileManagerAssets),
@@ -40,8 +40,8 @@ impl Scene {
         );
         app.update(|cx| {
             gpui_kit::init(cx);
-            crate::shortcuts::init(cx);
-            crate::shortcuts::apply(&config.settings.keybindings, cx);
+            gpui_widgets::input::bind_keys(cx);
+            crate::shortcuts::install(&mut config, Default::default(), cx);
             mark_secondary_process(cx);
             theme::register_bundled_fonts(cx);
             theme::apply_theme(
@@ -199,7 +199,7 @@ fn settings_open_from_the_sidebar_and_by_key_without_it() {
     scene.update(|ws, window, cx| {
         window.press("ctrl-,", cx);
         assert!(settings_open(ws, cx));
-        ws.read(cx).settings_scroll.scroll_to_bottom();
+        ws.read(cx).settings_scroll().scroll_to_bottom();
     });
     scene.capture("settings-end");
 }
@@ -260,11 +260,11 @@ fn dialog_focus_menu_and_interface_size() {
     });
     scene.capture("keybindings");
     scene.update(|ws, window, cx| {
-        ws.read(cx)
-            .keybindings
-            .search
-            .focus_handle(cx)
-            .focus(window, cx);
+        // Close, the four pages, then the search.
+        for _ in 0..6 {
+            window.press("tab", cx);
+        }
+        assert!(ws.read(cx).shortcuts_page.is_some());
     });
     scene.capture("keybindings-focus");
 }

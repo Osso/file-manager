@@ -1,139 +1,55 @@
-//! Settings card shell and category navigation.
+//! Settings: a title bar over the shared panel of pages.
+
+use gpui_widgets::{SettingsPage, SettingsPanel};
 
 use super::*;
+
+const WIDTH: f32 = 820.;
 
 pub(super) fn render_settings_card(
     ws: &Workspace,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let active_category = ws.settings_category;
-    let active_content = match active_category {
+    let content = match ws.settings_category {
         SettingsCategory::Appearance => render_appearance_section(ws, p, cx).into_any_element(),
         SettingsCategory::Interface => render_interface_section(ws, p, cx).into_any_element(),
         SettingsCategory::Search => render_search_section(ws, p, cx).into_any_element(),
-        SettingsCategory::Keybindings => render_keybindings_section(ws, p, cx).into_any_element(),
+        SettingsCategory::Keybindings => {
+            div().children(ws.shortcuts_page.clone()).into_any_element()
+        }
     };
-
-    modal_card("settings-modal-card", 820., cx)
+    let scroll = ws.settings_scroll();
+    let panel = settings_panel(ws.settings_category, cx)
+        .track_scroll(scroll)
+        .child(content);
+    modal_card("settings-modal-card", WIDTH, cx)
         .h(px(560.))
-        // Header
+        .child(settings_title_bar(p, cx))
         .child(
-            h_flex()
-                .w_full()
-                .h(px(44.))
-                .px_4()
-                .flex_shrink_0()
-                .items_center()
-                .justify_between()
-                .border_b_1()
-                .border_color(solid(p.border_subtle))
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Icon::new(LucideIcon::Settings)
-                                .small()
-                                .text_color(solid(p.accent_primary)),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(solid(p.text_primary))
-                                .child("Settings"),
-                        ),
-                )
-                .child(modal_close_button("settings-close", cx)),
-        )
-        // Two-column split body: left category rail + right scrollable section content
-        .child(
-            h_flex()
+            crate::ui::scroll_pane(div().id("settings-panel").child(panel), scroll)
                 .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_hidden()
-                // Left Category Sidebar
-                .child(
-                    v_flex()
-                        .id("settings-category-rail")
-                        .w(px(214.))
-                        .h_full()
-                        .flex_shrink_0()
-                        .p_2p5()
-                        .gap_1()
-                        .bg(solid(p.bg_base))
-                        .border_r_1()
-                        .border_color(solid(p.border_subtle))
-                        .children(
-                            SettingsCategory::ALL
-                                .iter()
-                                .copied()
-                                .map(|cat| render_category_row(cat, active_category == cat, p, cx)),
-                        ),
-                )
-                // Right Scrollable Settings Content Pane
-                .child(
-                    crate::ui::scroll_pane(
-                        v_flex()
-                            .id("settings-content-pane")
-                            // Not overflow_y_scrollbar(): its wrapper tracks its own handle, and
-                            // PageUp / PageDown scroll through `settings_scroll`.
-                            .track_scroll(&ws.settings_scroll)
-                            .overflow_y_scroll()
-                            .p_4()
-                            .gap_4()
-                            .child(active_content),
-                        &ws.settings_scroll,
-                    )
-                    .flex_1()
-                    .min_w_0()
-                    .h_full(),
-                ),
+                .min_h_0(),
         )
 }
 
-/// One entry of the left category rail.
-fn render_category_row(
-    cat: SettingsCategory,
-    selected: bool,
-    p: Palette,
+/// The list of pages, with `picked` on show.
+fn settings_panel(
+    picked: SettingsCategory,
     cx: &mut Context<Workspace>,
-) -> impl IntoElement + use<> {
-    gpui_widgets::list_row(cat.id(), &gpui_widgets::Palette::of(cx), selected)
-        .w_full()
-        .h(gpui_widgets::dp(36.))
-        .px_2p5()
-        .gap_2()
-        .cursor_pointer()
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.set_settings_category(cat, cx);
-        }))
-        .child(category_row_label(cat, selected, p))
+) -> SettingsPanel<SettingsCategory> {
+    let workspace = cx.entity();
+    let pages = SettingsCategory::ALL.iter().map(|category| {
+        SettingsPage::new(*category, category.label()).icon(Icon::new(category.icon()).small())
+    });
+    SettingsPanel::new(pages.collect(), picked, move |category, _, cx| {
+        workspace.update(cx, |this, cx| this.set_settings_category(category, cx));
+    })
+    .width(px(WIDTH))
 }
 
-/// The category's icon and name: accent icon and primary text when `selected`.
-fn category_row_label(cat: SettingsCategory, selected: bool, p: Palette) -> impl IntoElement {
-    let (icon_hex, text_hex) = if selected {
-        (p.accent_primary, p.text_primary)
-    } else {
-        (p.text_secondary, p.text_secondary)
-    };
-    h_flex()
-        .flex_1()
-        .min_w_0()
-        .gap_2()
-        .items_center()
-        .child(Icon::new(cat.icon()).xsmall().text_color(solid(icon_hex)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .font_medium()
-                .text_color(solid(text_hex))
-                .child(cat.label()),
-        )
+fn settings_title_bar(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+    modal_title_bar("Settings", p.text_primary, p)
+        .flex_shrink_0()
+        .child(modal_close_button("settings-close", cx))
 }

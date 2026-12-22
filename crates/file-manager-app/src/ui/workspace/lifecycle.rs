@@ -59,7 +59,7 @@ impl Workspace {
         let mut ws = Self {
             focus_handle: cx.focus_handle(),
             modal_focus: cx.focus_handle(),
-            settings_scroll: ScrollHandle::new(),
+            settings_scrolls: Default::default(),
             quicklook_scroll: ScrollHandle::new(),
             saved_settings: Arc::new(settings.clone()),
             settings,
@@ -88,7 +88,7 @@ impl Workspace {
             active_modal: None,
             pending_open_with: None,
             settings_category: SettingsCategory::Appearance,
-            keybindings: KeybindingsState::new(window, cx),
+            shortcuts_page: None,
             titlebar_drag_armed: false,
             modal_subs: Vec::new(),
             global_search: None,

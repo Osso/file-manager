@@ -230,7 +230,7 @@ fn render_view_controls(
     let show_hidden = model.show_hidden;
     let local = matches!(model.location, Location::Local(_));
     let hidden_icon = hidden_files_icon(show_hidden);
-    let hint = crate::shortcuts::with_hint("Show hidden files", "toggle_hidden");
+    let hint = crate::shortcuts::with_hint("Show hidden files", "toggle_hidden", cx);
     [
         render_view_mode_group(ws, view_mode, local, cx).into_any_element(),
         render_group_button(ws, group_by, cx).into_any_element(),
@@ -320,7 +320,7 @@ fn render_history_buttons(
         .gap(ws.ui_px(2.))
         .children(HISTORY_BUTTONS.into_iter().zip(enabled).map(
             |((id, icon, tooltip, shortcut, go), enabled)| {
-                let tooltip = crate::shortcuts::with_hint(tooltip, shortcut);
+                let tooltip = crate::shortcuts::with_hint(tooltip, shortcut, cx);
                 icon_button(ws, id, icon, tooltip, enabled, go, cx)
             },
         ))

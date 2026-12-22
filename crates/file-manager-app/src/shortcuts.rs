@@ -4,24 +4,18 @@
 //! `[keybindings]`. Keys are written as GPUI writes them ("ctrl-shift-n").
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use anyhow::Context as _;
 use file_manager_core::{AppSettings, ConfigLoadResult};
-use gpui_kit::{
-    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Keystroke, NoAction,
-    OperatingSystem, SharedString,
-};
+use gpui_kit::{App, KeyBinding, Keystroke, NoAction, OperatingSystem, SharedString};
+use gpui_widgets::shortcuts::{self, Changes, Shortcuts, glyph};
 
 use crate::ui::workspace::*;
+use crate::window_management::ManagedWindow;
 
 mod table;
-pub use table::{Section, Shortcut, TABLE};
 
-/// Keys by action id, for the actions that differ from their defaults.
-pub type Overrides = BTreeMap<String, Vec<String>>;
-
-const OS: OperatingSystem = OperatingSystem::Linux;
 const WORKSPACE: &str = "FileManagerWorkspace";
 
 /// Keys the file list and the tabs handle themselves, which no action can take.
@@ -55,104 +49,66 @@ const FIXED_KEYS: &[(&str, &[&str])] = &[
     ("Open the context menu", &["shift-f10"]),
 ];
 
-thread_local! {
-    /// The overrides in effect, read by everything that shows a key on the GPUI thread.
-    static CURRENT: RefCell<Overrides> = RefCell::default();
+/// Binds every key, with the changes in `config`. Call once, after the toolkit's and the text
+/// fields' keys are bound.
+pub fn install(
+    config: &mut ConfigLoadResult,
+    windows: Rc<RefCell<Vec<ManagedWindow>>>,
+    cx: &mut App,
+) {
+    let result = Shortcuts::new(table::table())
+        .refuse(refusal)
+        .last(fixed_bindings())
+        .install_with(
+            config.settings.keybindings.clone(),
+            move |changes, cx| save(&windows.borrow(), changes, cx),
+            cx,
+        );
+    add_notice(config, result);
 }
 
-/// The bindings of the GPUI components, kept because a rebind clears the whole keymap.
-struct ComponentBindings(Vec<KeyBinding>);
-
-impl Global for ComponentBindings {}
-
-/// Remembers the component bindings. Call once, after `gpui_kit::init` and before [`apply`].
-pub fn init(cx: &mut App) {
-    let bindings = cx.key_bindings().borrow().bindings().cloned().collect();
-    cx.set_global(ComponentBindings(bindings));
+/// Saves through the window in use, which also tells the others.
+fn save(windows: &[ManagedWindow], changes: &Changes, cx: &mut App) -> anyhow::Result<()> {
+    let focused = cx.active_window();
+    let window = windows
+        .iter()
+        .max_by_key(|window| Some(window.handle) == focused)
+        .context("No window is open")?;
+    window
+        .workspace
+        .update(cx, |ws, cx| ws.save_keybindings(changes.clone(), cx))
 }
 
-/// Binds every key again with `overrides`.
-pub fn apply(overrides: &Overrides, cx: &mut App) {
-    CURRENT.with_borrow_mut(|current| current.clone_from(overrides));
-    let changeable = changeable_bindings(overrides, cx);
-    let components = cx.global::<ComponentBindings>().0.clone();
-    cx.clear_key_bindings();
-    cx.bind_keys(components);
-    cx.bind_keys(changeable);
-    // Later bindings win, so these come last.
-    cx.bind_keys(fixed_bindings());
-}
-
-/// Reads `config.toml`, leaving out (and naming) the shortcuts that cannot be used.
-pub fn load_settings() -> ConfigLoadResult {
+/// Reads `config.toml` and puts its shortcuts in effect. The notice names those that cannot
+/// be used.
+pub fn load_settings(cx: &mut App) -> ConfigLoadResult {
     let mut loaded = AppSettings::load_with_diagnostics();
-    let (valid, problems) = checked(&loaded.settings.keybindings);
-    loaded.settings.keybindings = valid;
-    if !problems.is_empty() {
-        let ignored = format!("ignored keybindings: {}", problems.join(", "));
-        loaded.notice = Some(match loaded.notice.take() {
-            Some(notice) => format!("{notice}; {ignored}"),
-            None => ignored,
-        });
+    if loaded.config_file_error().is_none() {
+        let result = shortcuts::replace(loaded.settings.keybindings.clone(), cx);
+        add_notice(&mut loaded, result);
     }
     loaded
 }
 
-pub fn find(id: &str) -> Option<&'static Shortcut> {
-    TABLE.iter().find(|shortcut| shortcut.id == id)
-}
-
-/// The action's keys with `overrides`.
-pub fn keys_in(overrides: &Overrides, shortcut: &Shortcut) -> Vec<String> {
-    overrides
-        .get(shortcut.id)
-        .cloned()
-        .unwrap_or_else(|| shortcut.default_keys())
-}
-
-/// The other actions that have one of `keys` now.
-pub fn users_of(overrides: &Overrides, keys: &[String], except: &str) -> Vec<&'static Shortcut> {
-    TABLE
-        .iter()
-        .filter(|s| s.id != except && keys_in(overrides, s).iter().any(|k| keys.contains(k)))
-        .collect()
-}
-
-/// `overrides` with `keys` given to `shortcut` and taken from every other action.
-pub fn assign(overrides: &Overrides, shortcut: &Shortcut, keys: Vec<String>) -> Overrides {
-    let mut next = overrides.clone();
-    for loser in users_of(overrides, &keys, shortcut.id) {
-        let mut left = keys_in(overrides, loser);
-        left.retain(|key| !keys.contains(key));
-        set_keys(&mut next, loser, left);
-    }
-    set_keys(&mut next, shortcut, keys);
-    next
-}
-
-/// Keeps `keys` only when they differ from the defaults.
-fn set_keys(overrides: &mut Overrides, shortcut: &Shortcut, keys: Vec<String>) {
-    if keys == shortcut.default_keys() {
-        overrides.remove(shortcut.id);
-    } else {
-        overrides.insert(shortcut.id.to_owned(), keys);
+fn add_notice(config: &mut ConfigLoadResult, result: anyhow::Result<()>) {
+    if let Err(problem) = result {
+        config.notice = Some(match config.notice.take() {
+            Some(notice) => format!("{notice}; {problem:#}"),
+            None => format!("{problem:#}"),
+        });
     }
 }
 
-/// `key` in GPUI's spelling, or why no action can have it.
-pub fn check_key(key: &str) -> Result<String, String> {
-    let stroke = Keystroke::parse_with_os(key, OS).map_err(|_| format!("{key:?} is not a key"))?;
-    let key = stroke.unparse(OS);
-    if let Some((name, _)) = FIXED_KEYS.iter().find(|(_, keys)| keys.contains(&&*key)) {
-        return Err(format!("{} is fixed: {name}", display(&key)));
+/// Why no action can have `key`.
+fn refusal(key: &str) -> Option<SharedString> {
+    if let Some((name, _)) = FIXED_KEYS.iter().find(|(_, keys)| keys.contains(&key)) {
+        return Some(format!("{} is fixed: {name}.", glyph(key)).into());
     }
-    if types_text(&stroke) {
-        return Err(format!(
-            "{} types or moves in the list. Add Ctrl, Alt or Super",
-            display(&key)
-        ));
-    }
-    Ok(key)
+    let stroke = Keystroke::parse_with_os(key, OperatingSystem::Linux).ok()?;
+    types_text(&stroke).then(|| {
+        let key = glyph(key);
+        format!("{key} types or moves in the list. Add Ctrl, Alt or Super.").into()
+    })
 }
 
 /// Whether the key belongs to typing and list movement. Function keys, Delete and Insert do not.
@@ -165,52 +121,6 @@ fn types_text(stroke: &Keystroke) -> bool {
     !(mods.control || mods.alt || mods.platform)
         && !function_key
         && !matches!(key, "delete" | "insert")
-}
-
-/// The usable part of the overrides in `config.toml`, and what was left out. A key set there
-/// leaves the action that has it by default.
-fn checked(raw: &Overrides) -> (Overrides, Vec<String>) {
-    let mut valid = Overrides::new();
-    let mut problems = Vec::new();
-    for (id, keys) in raw {
-        let Some(shortcut) = find(id) else {
-            problems.push(format!("{id} is not an action"));
-            continue;
-        };
-        let mut kept = Vec::new();
-        for key in keys {
-            match check_key(key) {
-                Err(why) => problems.push(format!("{id}: {why}")),
-                Ok(key) if valid.values().any(|taken| taken.contains(&key)) => {
-                    problems.push(format!("{id}: {} is set twice", display(&key)));
-                }
-                Ok(key) => kept.push(key),
-            }
-        }
-        if keys.is_empty() || !kept.is_empty() {
-            valid.insert(shortcut.id.to_owned(), kept);
-        }
-    }
-    for shortcut in TABLE.iter().filter(|s| !raw.contains_key(s.id)) {
-        let mut left = shortcut.default_keys();
-        left.retain(|key| !valid.values().any(|taken| taken.contains(key)));
-        set_keys(&mut valid, shortcut, left);
-    }
-    (valid, problems)
-}
-
-fn changeable_bindings(overrides: &Overrides, cx: &App) -> Vec<KeyBinding> {
-    let context = KeyBindingContextPredicate::parse(WORKSPACE)
-        .map(Rc::new)
-        .expect("the workspace context is valid");
-    TABLE
-        .iter()
-        .flat_map(|s| keys_in(overrides, s).into_iter().map(move |key| (s, key)))
-        .map(|(s, key)| {
-            KeyBinding::load(&key, (s.action)(), Some(context.clone()), false, None, cx)
-                .expect("keys are checked when they are loaded or typed")
-        })
-        .collect()
 }
 
 /// The keys Settings does not change: tab numbers, Escape, the picker's filters, and Tab in
@@ -245,66 +155,34 @@ fn fixed_bindings() -> Vec<KeyBinding> {
     keys
 }
 
-/// The first key of the action now, as menus and tooltips show it.
-pub fn hint(id: &str) -> Option<SharedString> {
-    let shortcut = find(id)?;
-    let keys = CURRENT.with_borrow(|current| keys_in(current, shortcut));
-    keys.first().map(|key| display(key).into())
+/// The key a menu row or palette command shows.
+#[derive(Clone, Copy)]
+pub enum KeyHint {
+    Fixed(&'static str),
+    /// The one the action with this id has now.
+    Of(&'static str),
 }
 
-/// `text` with the action's key after it: "New Tab (Ctrl+T)".
-pub fn with_hint(text: &str, id: &str) -> SharedString {
-    match hint(id) {
-        Some(key) => format!("{text} ({key})").into(),
-        None => text.to_owned().into(),
+impl KeyHint {
+    pub fn text(self, cx: &App) -> Option<SharedString> {
+        match self {
+            Self::Fixed(key) => Some(key.into()),
+            Self::Of(id) => hint(id, cx),
+        }
     }
 }
 
-/// The key a press gives, or `None` for a modifier pressed alone.
-pub fn typed_key(stroke: &Keystroke) -> Option<String> {
-    let modifier = matches!(
-        stroke.key.as_str(),
-        "" | "shift" | "control" | "alt" | "platform" | "function"
-    );
-    (!modifier).then(|| stroke.unparse(OS))
+/// The first key of the action now, as menus and tooltips show it.
+pub fn hint(id: &str, cx: &App) -> Option<SharedString> {
+    Some(shortcuts::hint(id, cx)).filter(|key| !key.is_empty())
 }
 
-/// "ctrl-shift-n" as "Ctrl+Shift+N".
-pub fn display(key: &str) -> String {
-    let Ok(stroke) = Keystroke::parse_with_os(key, OS) else {
-        return key.to_owned();
-    };
-    let mods = stroke.modifiers;
-    let mut parts: Vec<String> = [
-        (mods.control, "Ctrl"),
-        (mods.alt, "Alt"),
-        (mods.shift, "Shift"),
-        (mods.platform, "Super"),
-    ]
-    .into_iter()
-    .filter(|(held, _)| *held)
-    .map(|(_, name)| name.to_owned())
-    .collect();
-    parts.push(match stroke.key.as_str() {
-        "delete" => "Del".to_owned(),
-        "escape" => "Esc".to_owned(),
-        "pageup" => "PgUp".to_owned(),
-        "pagedown" => "PgDn".to_owned(),
-        name => {
-            let mut chars = name.chars();
-            chars
-                .next()
-                .into_iter()
-                .flat_map(char::to_uppercase)
-                .chain(chars)
-                .collect()
-        }
-    });
-    parts.join("+")
-}
-
-pub(crate) fn boxed<A: Action + Default>() -> Box<dyn Action> {
-    Box::new(A::default())
+/// `text` with the action's key after it: "New Tab (Ctrl+T)".
+pub fn with_hint(text: &str, id: &str, cx: &App) -> SharedString {
+    match hint(id, cx) {
+        Some(key) => format!("{text} ({key})").into(),
+        None => text.to_owned().into(),
+    }
 }
 
 #[cfg(test)]

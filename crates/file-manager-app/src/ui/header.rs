@@ -62,7 +62,7 @@ fn render_sidebar_toggle(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         ws,
         "hdr-toggle-sidebar",
         IconName::PanelLeft,
-        with_hint("Toggle Sidebar", "toggle_sidebar"),
+        with_hint("Toggle Sidebar", "toggle_sidebar", cx),
         true,
         |this, _, cx| this.toggle_sidebar(cx),
         cx,
@@ -94,7 +94,7 @@ fn render_new_tab_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         ws,
         "hdr-new-tab",
         LucideIcon::Plus,
-        with_hint("New Tab", "new_tab"),
+        with_hint("New Tab", "new_tab", cx),
         true,
         |this, window, cx| this.open_new_tab(Location::home(), window, cx),
         cx,
@@ -201,7 +201,7 @@ fn render_tab_close_button(
         .w(side)
         .h(side)
         .ghost()
-        .tooltip(with_hint("Close tab", "close_tab"))
+        .tooltip(with_hint("Close tab", "close_tab", cx))
         .icon(chrome_icon(ws, LucideIcon::X, 12.))
         // Do not select the enclosing tab on press.
         .own_press()

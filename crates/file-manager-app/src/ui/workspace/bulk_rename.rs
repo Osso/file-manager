@@ -220,7 +220,7 @@ impl Workspace {
         self.refresh_pane(cx);
         let renamed = format!("Renamed {}", count_noun(renamed_count, "item"));
         self.show_toast(
-            match crate::shortcuts::hint("undo") {
+            match crate::shortcuts::hint("undo", cx) {
                 Some(key) => format!("{renamed} ({key} to undo)"),
                 None => renamed,
             },

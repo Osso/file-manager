@@ -95,9 +95,9 @@ fn render_trash_title(summary: SharedString, p: Palette) -> impl IntoElement {
 fn render_trash_body(ws: &Workspace, p: Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let count = ws.listed_trash_items().len();
     if let Some(err) = ws.trash_error.clone() {
-        render_empty_state(false, Some(err), false, p).into_any_element()
+        render_empty_state(false, Some(err), false, p, cx).into_any_element()
     } else if ws.trash_loading && count == 0 {
-        render_empty_state(true, None, false, p).into_any_element()
+        render_empty_state(true, None, false, p, cx).into_any_element()
     } else if count == 0 {
         render_trash_empty(p).into_any_element()
     } else {

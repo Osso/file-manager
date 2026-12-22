@@ -41,7 +41,6 @@ mod volumes;
 
 pub(crate) use context_actions::new_tab_target;
 pub use directory::TransferFolders;
-pub use keybindings::{KeybindingQuestion, KeybindingsState};
 pub(crate) use session::{
     begin_window_restore, end_window_restore, forget_window_session, mark_secondary_process,
     owns_session_file,
@@ -115,7 +114,7 @@ use gpui_kit::{
     prelude::*,
     px,
 };
-use gpui_widgets::Button;
+use gpui_widgets::{Button, ShortcutsPage};
 use uuid::Uuid;
 
 use crate::preview::{
@@ -482,7 +481,8 @@ pub struct Workspace {
     /// stays inside the modal, and its keys reach the workspace key handler.
     modal_focus: FocusHandle,
     /// Scroll position of the Settings content pane (PageUp / PageDown).
-    pub settings_scroll: ScrollHandle,
+    /// How far each Settings page is scrolled, in the order of `SettingsCategory::ALL`.
+    settings_scrolls: [ScrollHandle; SettingsCategory::ALL.len()],
     /// Scroll position of a scrollable QuickLook preview: a zoomed PDF page, Markdown or code
     /// (Shift+↑ / ↓ by a line, Shift+PageUp / PageDown by a screen).
     pub quicklook_scroll: ScrollHandle,
@@ -518,7 +518,7 @@ pub struct Workspace {
     /// Lookups started before the next overlay share a ticket. Opening an overlay retires it.
     pending_open_with: Option<Uuid>,
     pub settings_category: SettingsCategory,
-    pub keybindings: KeybindingsState,
+    pub shortcuts_page: Option<Entity<ShortcutsPage>>,
     pub(crate) titlebar_drag_armed: bool,
     modal_subs: Vec<Subscription>,
     pub global_search: Option<GlobalSearchState>,

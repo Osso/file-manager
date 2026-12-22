@@ -21,7 +21,7 @@ pub fn render_grid_view(
     let canvas = pane_canvas(model, p, cx);
     if model.filtered_indices.is_empty() {
         let filtered = !model.quick_filter.trim().is_empty();
-        let empty = render_empty_state(model.loading, model.error.clone(), filtered, p);
+        let empty = render_empty_state(model.loading, model.error.clone(), filtered, p, cx);
         return canvas.child(empty).into_any_element();
     }
     let grid = GridRows::new(ws, model, p);

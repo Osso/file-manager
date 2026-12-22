@@ -27,7 +27,7 @@ impl Workspace {
 
     /// Scrolls the Settings content by 90% of its height, up (`-1.0`) or down (`1.0`).
     fn scroll_settings_page(&mut self, direction: f32, cx: &mut Context<Self>) {
-        let scroll = &self.settings_scroll;
+        let scroll = self.settings_scroll();
         scroll_down_by(scroll, scroll.bounds().size.height * 0.9 * direction);
         cx.notify();
     }
