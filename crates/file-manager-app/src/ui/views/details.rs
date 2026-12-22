@@ -4,7 +4,7 @@ use super::*;
 use crate::ui::workspace::PaneUiState;
 use file_manager_core::PaneModel;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Div, Role};
+use gpui_kit::{Div, Role, TestSupportExt as _};
 
 /// Renders the virtualized tabular Details view (`28px` uniform rows + Drag & Drop).
 pub fn render_details_view(
@@ -425,7 +425,7 @@ fn render_details_entry_row(
         .h(px(style.height))
         .pl(px(6.))
         .bg(p.row_outer_bg())
-        .child(row)
+        .child(row.test_support())
         .into_any_element()
 }
 

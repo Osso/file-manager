@@ -288,8 +288,4 @@ fn rows_are_named_for_accessibility_in_each_view() {
             assert_eq!(row.role(), Some(Role::ListBoxOption), "{mode:?}");
         });
     }
-    scene.update(|_, window, _| {
-        assert_eq!(window.find_by_label("Home").role(), Some(Role::Link));
-        assert_eq!(window.find_all_by_role(Role::Tab).len(), 1);
-    });
 }

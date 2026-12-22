@@ -1,6 +1,7 @@
 //! Virtualized Compact list and shared entry name.
 
 use super::*;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::ActiveTheme as _;
 
 /// Renders a high-density Compact virtualized list (`24px` rows + Drag & Drop), with group
@@ -132,7 +133,7 @@ fn render_compact_entry_row(
             el.child(compact_size_label(ws, entry, p))
         });
 
-    Some(compact_row_gutter(row, style).into_any_element())
+    Some(compact_row_gutter(row.test_support(), style).into_any_element())
 }
 
 /// The entry's size, right of its name outside the Columns view.

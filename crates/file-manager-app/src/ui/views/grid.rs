@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::*;
 use crate::ui::workspace::PaneUiState;
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::list;
@@ -343,6 +344,7 @@ fn render_grid_tile(
                 .text_color(solid(p.text_muted))
                 .child(grid_entry_subtitle(entry, ws.settings.size_unit)),
         )
+        .test_support()
 }
 
 fn grid_visual(
