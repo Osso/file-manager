@@ -51,6 +51,18 @@ pub(super) fn render_appearance_section(
                 .plate(&wp)
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
+                .child(render_interface_size(ws, p, cx))
+                // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
+                .child(render_theme_palette(ws, p, cx, theme_subtitle))
+                // Accent selector (Files colors first, then Obsidian colors)
+                .child(render_accent_palette(ws, p, cx, accent_override_note))
+                .child(render_grid_tile_size(ws, p, cx))
+                // File & Folder Icon Style selector (Freedesktop icon themes)
+                .child(render_icon_style(ws, p, cx))
+                // Size unit
+                .child(render_size_units(ws, p, cx))
+                // Default view mode
+                .child(render_default_view(ws, p, cx))
                 // Live-reloaded config.toml bar (custom colors, theme_file, fonts)
                 .child(render_config_controls(
                     ws,
@@ -58,20 +70,7 @@ pub(super) fn render_appearance_section(
                     cx,
                     config_status_note,
                     custom_color_count,
-                ))
-                // UI Scale & Grid Tile Size (configurable here and in config.toml)
-                .child(render_interface_size(ws, p, cx))
-                .child(render_grid_tile_size(ws, p, cx))
-                // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
-                .child(render_theme_palette(ws, p, cx, theme_subtitle))
-                // Accent selector (Files colors first, then Obsidian colors)
-                .child(render_accent_palette(ws, p, cx, accent_override_note))
-                // File & Folder Icon Style selector (Freedesktop icon themes)
-                .child(render_icon_style(ws, p, cx))
-                // Size unit
-                .child(render_size_units(ws, p, cx))
-                // Default view mode
-                .child(render_default_view(ws, p, cx)),
+                )),
         )
 }
 
@@ -96,6 +95,7 @@ fn render_config_controls(
         || custom_color_count > 0
         || ws.settings.theme_file.is_some();
     setting_section(p)
+        .border_b_0()
         .child(setting_label_shared(
             "Configuration File (config.toml)",
             config_status_note,
@@ -113,13 +113,11 @@ fn config_buttons(
         .flex_wrap()
         .gap_1p5()
         .child(
-            Button::new("settings-open-config-toml")
-                .xsmall()
-                .primary()
-                .label("Open config.toml")
-                .on_click(cx.listener(|this, _, _, cx| {
+            config_button("settings-open-config-toml", "Open config.toml").on_click(cx.listener(
+                |this, _, _, cx| {
                     this.open_config_file(cx);
-                })),
+                },
+            )),
         )
         .child(
             config_button("settings-reload-config-toml", "Reload").on_click(cx.listener(
@@ -371,7 +369,7 @@ fn icon_style_note(style: IconStyle) -> &'static str {
     }
 }
 
-/// A row with its label on the left and its choice control on the right.
+/// A row with its label on the left, its choice control on the right and a rule under it.
 fn setting_choice_row(
     title: &'static str,
     subtitle: &'static str,
@@ -383,6 +381,8 @@ fn setting_choice_row(
         .items_center()
         .justify_between()
         .gap_3()
+        .border_b_1()
+        .border_color(solid(p.border_subtle))
         .child(setting_label(title, subtitle, p))
         .child(control.flex_shrink_0())
 }
@@ -413,8 +413,6 @@ fn render_size_units(
         control,
         p,
     )
-    .border_b_1()
-    .border_color(solid(p.border_subtle))
 }
 
 fn render_default_view(

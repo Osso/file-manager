@@ -2,6 +2,21 @@
 
 use super::*;
 
+/// The groupings, with a check mark on the one in effect.
+pub(super) fn build_group_rows(ws: &Workspace) -> Vec<MenuRow> {
+    let current = ws.active_tab().map(|t| t.model.pane.group_by);
+    [
+        ("group-none", "No Grouping", GroupBy::None),
+        ("group-type", "Type", GroupBy::Type),
+        ("group-date", "Date Modified", GroupBy::DateModified),
+    ]
+    .map(|(id, label, group_by)| {
+        let icon = MenuIcon::Check(current == Some(group_by));
+        MenuRow::item(id, label, icon, MenuAction::SetGroupBy(group_by))
+    })
+    .into()
+}
+
 pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path) -> Vec<MenuRow> {
     vec![
         MenuRow::item(

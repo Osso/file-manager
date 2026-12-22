@@ -124,7 +124,7 @@ fn menu_item_frame(
     let highlight_bg = if danger {
         soft_tint(p.status_error, 0.14)
     } else {
-        solid(p.bg_hover)
+        gpui_widgets::Palette::of(cx).hover
     };
     h_flex()
         .id(id)
@@ -155,6 +155,10 @@ fn menu_item_label(
     let icon_el = match icon {
         MenuIcon::Lucide(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
         MenuIcon::Kit(i) => Icon::new(i).xsmall().text_color(solid(icon_hex)),
+        MenuIcon::Check(true) => Icon::new(LucideIcon::Check)
+            .xsmall()
+            .text_color(solid(p.accent_primary)),
+        MenuIcon::Check(false) => Icon::empty().xsmall(),
     };
     h_flex()
         .flex_1()

@@ -339,18 +339,6 @@ impl Workspace {
             cx.notify();
         }
     }
-
-    pub fn cycle_pane_group_by(&mut self, cx: &mut Context<Self>) {
-        let next = self
-            .active_tab()
-            .map(|t| match t.model.pane.group_by {
-                GroupBy::None => GroupBy::Type,
-                GroupBy::Type => GroupBy::DateModified,
-                GroupBy::DateModified => GroupBy::None,
-            })
-            .unwrap_or(GroupBy::None);
-        self.set_pane_group_by(next, cx);
-    }
 }
 
 /// Computes the next clamped horizontal scroll offset (`-max_x..=0.0`) and whether the

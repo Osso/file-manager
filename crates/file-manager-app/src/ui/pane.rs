@@ -1,10 +1,14 @@
 mod summary;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use file_manager_core::{BreadcrumbSegment, GroupBy, Location, PaneModel, ViewMode};
 use gpui_kit::{
     AnyElement, Context, ElementId, FontWeight, MouseButton, MouseDownEvent, Point, ScrollEvent,
     SharedString, Window,
     assets::IconName as LucideIcon,
+    base::ElementExt as _,
     component::{Icon, Sizable as _, Size, h_flex, v_flex},
     div,
     prelude::*,
@@ -13,6 +17,7 @@ use gpui_kit::{
 use gpui_widgets::{Button, Metal as _};
 
 use crate::theme::{InputWell, Palette, path_tooltip, solid};
+use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::disk_analyzer::render_disk_analyzer;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,
@@ -228,18 +233,7 @@ fn render_view_controls(
     let hint = crate::shortcuts::with_hint("Show hidden files", "toggle_hidden");
     [
         render_view_mode_group(ws, view_mode, local, cx).into_any_element(),
-        Button::new("toolbar-106")
-            .small()
-            .h(ws.ui_px(CONTROL_HEIGHT))
-            .selected(group_by != GroupBy::None)
-            .px(ws.ui_px(8.))
-            .on_click(cx.listener(|this, _, _, cx| this.cycle_pane_group_by(cx)))
-            .label(match group_by {
-                GroupBy::None => "Group",
-                GroupBy::Type => "Type",
-                GroupBy::DateModified => "Date",
-            })
-            .into_any_element(),
+        render_group_button(ws, group_by, cx).into_any_element(),
         Button::new("toolbar-107")
             .w(ws.ui_px(CONTROL_HEIGHT))
             .h(ws.ui_px(CONTROL_HEIGHT))
@@ -249,6 +243,34 @@ fn render_view_controls(
             .icon(chrome_icon(ws, hidden_icon, ICON_SIZE))
             .into_any_element(),
     ]
+}
+
+/// The grouping in effect; opens its menu right under it.
+fn render_group_button(
+    ws: &Workspace,
+    group_by: GroupBy,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let corner = Rc::new(Cell::new(Point::default()));
+    let drawn_at = corner.clone();
+    let button = Button::new("toolbar-106")
+        .small()
+        .h(ws.ui_px(CONTROL_HEIGHT))
+        .selected(group_by != GroupBy::None)
+        .px(ws.ui_px(8.))
+        .label(match group_by {
+            GroupBy::None => "Group",
+            GroupBy::Type => "Group: Type",
+            GroupBy::DateModified => "Group: Date",
+        })
+        .dropdown_caret(true)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.open_context_menu(corner.get(), ContextMenuTarget::GroupBy, cx);
+        }));
+    div()
+        .flex_shrink_0()
+        .on_prepaint(move |bounds, _, _| drawn_at.set(bounds.bottom_left()))
+        .child(button)
 }
 
 fn hidden_files_icon(visible: bool) -> LucideIcon {

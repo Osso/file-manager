@@ -16,8 +16,8 @@ use crate::ui::views::folder_drop_target;
 use crate::ui::workspace::{TabUiState, Workspace};
 
 /// Renders the integrated frameless title bar: sidebar toggle, scrollable tabs,
-/// a `WindowControlArea::Drag` spacer and the settings button. No minimize/maximize/close
-/// buttons: the window manager (niri) handles those.
+/// and a `WindowControlArea::Drag` spacer. No minimize/maximize/close buttons: the window
+/// manager (niri) handles those.
 pub fn render_header(
     ws: &Workspace,
     window: &Window,
@@ -50,7 +50,6 @@ pub fn render_header(
             client_decorated(window),
             cx,
         ))
-        .child(render_settings_button(ws, cx))
 }
 
 /// Whether the app draws its own window decorations, so the title bar handles its drag.
@@ -100,19 +99,6 @@ fn render_new_tab_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         |this, window, cx| this.open_new_tab(Location::home(), window, cx),
         cx,
     )
-}
-
-/// The settings button at the right end, outside the drag area.
-fn render_settings_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
-    div().flex_shrink_0().pr(ws.ui_px(8.)).child(icon_button(
-        ws,
-        "hdr-open-settings",
-        IconName::Settings,
-        with_hint("Settings", "settings"),
-        true,
-        |this, _, cx| this.open_settings_modal(cx),
-        cx,
-    ))
 }
 
 /// One tab in the title-bar strip: icon, title and close button. Left click selects, middle

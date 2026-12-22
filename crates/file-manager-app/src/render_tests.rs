@@ -4,6 +4,7 @@ use crate::{
     theme,
     ui::{
         context_menu::ContextMenuTarget,
+        modals::ActiveModal,
         workspace::{Workspace, mark_secondary_process},
     },
 };
@@ -104,13 +105,18 @@ impl Scene {
     }
 
     fn appearance(&mut self, preset: ThemePreset, scale: InterfaceSize) {
+        self.change_settings(|settings| {
+            settings.theme = preset;
+            settings.interface_size = scale;
+        });
+    }
+
+    /// In this window only: the actions that change settings also save them.
+    fn change_settings(&mut self, change: impl FnOnce(&mut AppSettings)) {
         self.update(|ws, window, cx| {
             ws.update(cx, |ws, cx| {
-                let settings = AppSettings {
-                    theme: preset,
-                    interface_size: scale,
-                    ..ws.settings.clone()
-                };
+                let mut settings = ws.settings.clone();
+                change(&mut settings);
                 ws.adopt_settings(Arc::new(settings), window, cx);
             })
         });
@@ -149,6 +155,13 @@ fn toolbar_click_keeps_file_keys_and_renders_each_palette() {
     assert!(rest != hover);
     scene.update(|ws, window, cx| {
         window.click("toolbar-106", cx);
+        assert!(ws.read(cx).context_menu.is_some());
+    });
+    scene.capture("group-menu");
+    scene.update(|ws, window, cx| {
+        // The first choice is highlighted; Type is under it.
+        window.press("down", cx);
+        window.press("enter", cx);
         let pane = &ws.read(cx).active_tab().unwrap().model.pane;
         assert_eq!(pane.group_by, GroupBy::Type);
         assert_eq!(pane.selection.cursor, Some(0));
@@ -168,6 +181,27 @@ fn toolbar_click_keeps_file_keys_and_renders_each_palette() {
     }
     scene.update(|_, window, cx| window.click("grid", cx));
     scene.capture("grid");
+}
+
+#[test]
+fn settings_open_from_the_sidebar_and_by_key_without_it() {
+    let mut scene = Scene::open();
+    let settings_open = |ws: &Entity<Workspace>, cx: &App| {
+        matches!(ws.read(cx).active_modal, Some(ActiveModal::Settings))
+    };
+    scene.update(|ws, window, cx| {
+        window.click("sb-settings", cx);
+        assert!(settings_open(ws, cx));
+        window.press("escape", cx);
+        assert!(!settings_open(ws, cx));
+    });
+    scene.change_settings(|settings| settings.show_sidebar = false);
+    scene.update(|ws, window, cx| {
+        window.press("ctrl-,", cx);
+        assert!(settings_open(ws, cx));
+        ws.read(cx).settings_scroll.scroll_to_bottom();
+    });
+    scene.capture("settings-end");
 }
 
 #[test]

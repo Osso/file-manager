@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use file_manager_core::{KnownFolderKind, Location, SidebarSection, VolumeInfo};
+use file_manager_core::{KnownFolder, KnownFolderKind, Location, SidebarSection, VolumeInfo};
 use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Window,
     assets::IconName as LucideIcon,
+    base::Button as BaseButton,
     component::{StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex},
     div,
     prelude::*,
@@ -28,9 +29,47 @@ pub(super) use drag::reorder_drag;
 use drag::sidebar_drop_highlight;
 pub use drag::{DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection};
 
+/// A folder row of the sidebar, by its place in its section.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FolderRow {
+    Home,
+    QuickAccess(usize),
+    Pinned(usize),
+    Bookmark(usize),
+    Drive(usize),
+}
+
 impl Workspace {
+    /// The one folder row marked as the current place: of the rows on show, the nearest at or
+    /// above the folder of the active tab.
+    fn current_folder_row(&self, visible_quick_access: &[KnownFolder]) -> Option<FolderRow> {
+        let location = &self.active_tab()?.model.pane.location;
+        let mut rows = Vec::new();
+        let open = |section| {
+            self.settings.is_sidebar_section_visible(section)
+                && !self.settings.is_sidebar_section_collapsed(section)
+        };
+        if open(SidebarSection::Pinned) {
+            let pinned = self.settings.pinned_folders.iter().cloned();
+            rows.extend(number_rows(pinned, FolderRow::Pinned));
+            let bookmarks = self.shown_gtk_bookmarks().into_iter().map(|(_, path)| path);
+            rows.extend(number_rows(bookmarks, FolderRow::Bookmark));
+        }
+        if open(SidebarSection::QuickAccess) {
+            let folders = visible_quick_access.iter().map(|f| f.path.clone());
+            rows.extend(number_rows(folders, FolderRow::QuickAccess));
+        }
+        let home = Location::home().as_local_path().map(Path::to_path_buf);
+        rows.extend(home.map(|path| (FolderRow::Home, path)));
+        if open(SidebarSection::Drives) {
+            let roots = self.volumes.iter().map(|vol| vol.root_path.clone());
+            rows.extend(number_rows(roots, FolderRow::Drive));
+        }
+        nearest_row(&rows, location.as_local_path()?)
+    }
+
     /// The Quick Access folders the sidebar lists, in their order.
-    fn visible_quick_access(&self) -> Vec<file_manager_core::KnownFolder> {
+    fn visible_quick_access(&self) -> Vec<KnownFolder> {
         self.settings
             .ordered_quick_access(&self.known_folders)
             .into_iter()
@@ -85,14 +124,26 @@ impl Workspace {
     }
 }
 
+fn number_rows(
+    paths: impl Iterator<Item = PathBuf>,
+    row: fn(usize) -> FolderRow,
+) -> impl Iterator<Item = (FolderRow, PathBuf)> {
+    paths.enumerate().map(move |(i, path)| (row(i), path))
+}
+
+/// The row with the longest path at or above `current`; the first of equals.
+fn nearest_row(rows: &[(FolderRow, PathBuf)], current: &Path) -> Option<FolderRow> {
+    rows.iter()
+        .rev()
+        .filter(|(_, path)| current.starts_with(path))
+        .max_by_key(|(_, path)| path.components().count())
+        .map(|(row, _)| *row)
+}
+
 /// Renders the flat left navigation rail containing Home and customizable, collapsible,
-/// drag-reorderable sections (Quick Access, Pinned folders and Drives).
+/// drag-reorderable sections (Quick Access, Pinned folders and Drives), over Settings.
 pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let p = ws.palette();
-    let current_loc = ws
-        .active_tab()
-        .map(|t| t.model.pane.location.clone())
-        .unwrap_or_else(Location::home);
     v_flex()
         .id("explorer-sidebar")
         .size_full()
@@ -106,23 +157,65 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
                 }
             }),
         )
-        .child(render_sidebar_rows(ws, &current_loc, cx))
+        .child(render_sidebar_rows(ws, cx))
+        .child(render_settings_row(ws, cx))
+}
+
+/// Settings, always in view under the scrolling rows, with its key.
+fn render_settings_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+    let p = ws.palette();
+    let wp = WidgetPalette::of(cx);
+    let row = BaseButton::new("sb-settings")
+        .accessibility_label("Settings")
+        .flex()
+        .items_center()
+        .justify_start()
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .hover(move |style| style.bg(wp.hover))
+        .focus_visible(move |style| style.border_color(wp.accent))
+        .w_full()
+        .h(ws.ui_px(30.))
+        .px(ws.ui_px(8.))
+        .gap(ws.ui_px(8.))
+        .rounded(ws.radius())
+        .cursor_pointer()
+        .on_click(cx.listener(|this, _, _, cx| this.open_settings_modal(cx)))
+        .child(sidebar_row_icon(
+            ws,
+            LucideIcon::Settings,
+            false,
+            p.text_secondary,
+            p,
+        ))
+        .child(
+            sidebar_row_label("Settings".into(), false, p)
+                .font_semibold()
+                .text_color(solid(p.text_primary)),
+        )
+        .children(crate::shortcuts::hint("settings").map(|key| gpui_widgets::kbd(&wp, &key)));
+    div()
+        .flex_shrink_0()
+        .p(ws.ui_px(8.))
+        .border_t_1()
+        .border_color(p.border_cut())
+        .child(row)
 }
 
 /// The scrolling column: Home, Trash, then the shown sections in their order.
-fn render_sidebar_rows(
-    ws: &Workspace,
-    current_loc: &Location,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+fn render_sidebar_rows(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let visible_quick_access = ws.visible_quick_access();
+    let current = ws.current_folder_row(&visible_quick_access);
+    let in_trash = ws
+        .active_tab()
+        .is_some_and(|tab| tab.model.pane.location == Location::Trash);
     let ordered_sections: Vec<AnyElement> = ws
         .settings
         .normalized_sidebar_order()
         .into_iter()
         .filter(|&section| ws.settings.is_sidebar_section_visible(section))
         .filter_map(|section| {
-            render_sidebar_section(ws, section, &visible_quick_access, current_loc, cx)
+            render_sidebar_section(ws, section, &visible_quick_access, current, cx)
         })
         .collect();
     let home = ("sb-home", LucideIcon::House, "Home", Location::home());
@@ -130,10 +223,11 @@ fn render_sidebar_rows(
     let trash = ("sb-trash", LucideIcon::Trash, "Trash", Location::Trash);
     let p = ws.palette();
     // Home takes drops like a pinned folder; a drop on Trash trashes, undoably.
-    let home_row = sidebar_shortcut(ws, home, current_loc, cx).when_some(home_path, |row, path| {
-        folder_drop_target(row, path, sidebar_drop_highlight(p), cx)
-    });
-    let trash_row = sidebar_shortcut(ws, trash, current_loc, cx)
+    let home_row = sidebar_shortcut(ws, home, current == Some(FolderRow::Home), cx)
+        .when_some(home_path, |row, path| {
+            folder_drop_target(row, path, sidebar_drop_highlight(p), cx)
+        });
+    let trash_row = sidebar_shortcut(ws, trash, in_trash, cx)
         .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx));
     v_flex()
         .flex_1()
@@ -150,8 +244,8 @@ fn render_sidebar_rows(
 fn render_sidebar_section(
     ws: &Workspace,
     section: SidebarSection,
-    visible_quick_access: &[file_manager_core::KnownFolder],
-    current_loc: &Location,
+    visible_quick_access: &[KnownFolder],
+    current: Option<FolderRow>,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
     let p = ws.palette();
@@ -161,14 +255,8 @@ fn render_sidebar_section(
             if visible_quick_access.is_empty() {
                 return None;
             }
-            let section = render_quick_access_section(
-                ws,
-                visible_quick_access,
-                current_loc,
-                collapsed,
-                p,
-                cx,
-            );
+            let section =
+                render_quick_access_section(ws, visible_quick_access, current, collapsed, p, cx);
             Some(section.into_any_element())
         }
         SidebarSection::Pinned => {
@@ -176,23 +264,22 @@ fn render_sidebar_section(
             if ws.settings.pinned_folders.is_empty() && ws.shown_gtk_bookmarks().is_empty() {
                 return None;
             }
-            Some(render_pinned_section(ws, current_loc, collapsed, p, cx).into_any_element())
+            Some(render_pinned_section(ws, current, collapsed, p, cx).into_any_element())
         }
         SidebarSection::Drives => {
-            Some(render_drives_section(ws, current_loc, collapsed, p, cx).into_any_element())
+            Some(render_drives_section(ws, current, collapsed, p, cx).into_any_element())
         }
     }
 }
 
-/// A fixed top-of-sidebar entry (Home, Trash): highlighted while `target` is shown.
+/// A fixed top-of-sidebar entry (Home, Trash): highlighted while `active`.
 fn sidebar_shortcut(
     ws: &Workspace,
     (id, icon, label, target): (&'static str, LucideIcon, &'static str, Location),
-    current: &Location,
+    active: bool,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let p = ws.palette();
-    let active = *current == target;
     let wp = WidgetPalette::of(cx);
     list_row(id, &wp, active)
         .w_full()
@@ -216,8 +303,8 @@ fn sidebar_shortcut(
 
 fn render_quick_access_section(
     ws: &Workspace,
-    visible_quick_access: &[file_manager_core::KnownFolder],
-    current_loc: &Location,
+    visible_quick_access: &[KnownFolder],
+    current: Option<FolderRow>,
     collapsed: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -237,7 +324,7 @@ fn render_quick_access_section(
                 visible_quick_access
                     .iter()
                     .enumerate()
-                    .map(|(i, folder)| render_quick_access_row(ws, i, folder, current_loc, p, cx)),
+                    .map(|(i, folder)| render_quick_access_row(ws, i, folder, current, p, cx)),
             )
         })
 }
@@ -246,13 +333,12 @@ fn render_quick_access_section(
 fn render_quick_access_row(
     ws: &Workspace,
     i: usize,
-    folder: &file_manager_core::KnownFolder,
-    current_loc: &Location,
+    folder: &KnownFolder,
+    current: Option<FolderRow>,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let target = Location::local(&folder.path);
-    let active = *current_loc == target;
+    let active = current == Some(FolderRow::QuickAccess(i));
     let kind = folder.kind;
     let folder_ctx = folder.clone();
     let label: SharedString = folder.name.clone().into();
@@ -281,7 +367,7 @@ fn render_quick_access_row(
 
 fn render_pinned_section(
     ws: &Workspace,
-    current_loc: &Location,
+    current: Option<FolderRow>,
     collapsed: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -302,19 +388,17 @@ fn render_pinned_section(
                     .pinned_folders
                     .iter()
                     .enumerate()
-                    .map(|(i, path)| render_pinned_row(ws, i, path, current_loc, p, cx)),
+                    .map(|(i, path)| render_pinned_row(ws, i, path, current, p, cx)),
             )
             .children(ws.shown_gtk_bookmarks().into_iter().enumerate().map(
-                |(gi, (label, path))| {
-                    render_gtk_bookmark_row(ws, gi, label, path, current_loc, p, cx)
-                },
+                |(gi, (label, path))| render_gtk_bookmark_row(ws, gi, label, path, current, p, cx),
             ))
         })
 }
 
 fn render_drives_section(
     ws: &Workspace,
-    current_loc: &Location,
+    current: Option<FolderRow>,
     collapsed: bool,
     p: Palette,
     cx: &mut Context<Workspace>,
@@ -330,12 +414,8 @@ fn render_drives_section(
             cx,
         ))
         .when(!collapsed, |el| {
-            let active_root = current_loc
-                .as_local_path()
-                .and_then(|path| containing_volume(&ws.volumes, path))
-                .map(|vol| vol.root_path.clone());
             el.children(ws.volumes.iter().enumerate().map(|(i, vol)| {
-                let active = active_root.as_ref() == Some(&vol.root_path);
+                let active = current == Some(FolderRow::Drive(i));
                 render_drive_row(ws, i, vol, active, cx)
             }))
             .children(
@@ -580,12 +660,12 @@ fn render_pinned_row(
     ws: &Workspace,
     i: usize,
     path: &PathBuf,
-    current_loc: &Location,
+    current: Option<FolderRow>,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let target = Location::local(path);
-    let active = *current_loc == target;
+    let active = current == Some(FolderRow::Pinned(i));
     let name = super::single_line_name(target.tab_title().into());
     let path_unpin = path.clone();
     let path_menu = path.clone();
@@ -640,11 +720,11 @@ fn render_gtk_bookmark_row(
     gi: usize,
     label: String,
     path: PathBuf,
-    current_loc: &Location,
+    current: Option<FolderRow>,
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let active = *current_loc == Location::local(&path);
+    let active = current == Some(FolderRow::Bookmark(gi));
     let path_menu = path.clone();
     sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::BookmarkFolder(path_menu), cx))
@@ -694,14 +774,6 @@ fn sidebar_row_label(text: SharedString, active: bool, p: Palette) -> gpui_kit::
             p.text_secondary
         }))
         .child(text)
-}
-
-/// The volume mounted deepest above `path`: `/mnt/data` for `/mnt/data/x`, `/` for `/home`.
-fn containing_volume<'a>(volumes: &'a [VolumeInfo], path: &Path) -> Option<&'a VolumeInfo> {
-    volumes
-        .iter()
-        .filter(|vol| path.starts_with(&vol.root_path))
-        .max_by_key(|vol| vol.root_path.components().count())
 }
 
 #[cfg(test)]

@@ -262,6 +262,8 @@ pub fn query_field(state: &Entity<InputState>) -> InputWell {
             .rounded_md()
             .flex_1()
             .min_w_0()
+            .flex()
+            .items_center()
             .child(field_editor(state, Size::Small)),
     }
 }

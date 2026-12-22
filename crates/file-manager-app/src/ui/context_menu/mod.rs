@@ -31,7 +31,7 @@ mod sidebar;
 mod types;
 
 use action::execute_action;
-use background::build_background_rows;
+use background::{build_background_rows, build_group_rows};
 use disk::build_disk_node_rows;
 use entry::build_entry_rows;
 use keys::first_item_row;
@@ -60,6 +60,7 @@ fn build_rows(ws: &Workspace, target: &ContextMenuTarget) -> Vec<MenuRow> {
         ContextMenuTarget::BookmarkFolder(path) => build_sidebar_folder_rows(path, false),
         ContextMenuTarget::Volume(vol) => build_volume_rows(vol),
         ContextMenuTarget::SidebarSection(section) => build_sidebar_section_rows(ws, section),
+        ContextMenuTarget::GroupBy => build_group_rows(ws),
         ContextMenuTarget::SidebarBackground => vec![MenuRow::item(
             "ctx-sb-bg-customize",
             "Customize Sidebar...",

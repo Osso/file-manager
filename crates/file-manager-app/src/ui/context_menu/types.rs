@@ -16,6 +16,8 @@ pub enum ContextMenuTarget {
     Volume(VolumeInfo),
     SidebarSection(SidebarSection),
     SidebarBackground,
+    /// The choices of the toolbar's Group button.
+    GroupBy,
     DiskNode {
         node_id: NodeId,
         path: Option<PathBuf>,
@@ -49,6 +51,8 @@ pub(super) enum MenuRow {
 pub(super) enum MenuIcon {
     Lucide(LucideIcon),
     Kit(IconName),
+    /// A check mark, or its empty space: the choice in effect among others.
+    Check(bool),
 }
 
 impl From<LucideIcon> for MenuIcon {
