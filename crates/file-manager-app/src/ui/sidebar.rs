@@ -231,9 +231,8 @@ fn sidebar_shortcut(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let p = ws.palette();
     let wp = WidgetPalette::of(cx);
-    list_row(id, &wp, active)
+    list_row(id, &wp, label, active)
         .role(Role::Link)
-        .aria_label(label)
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
@@ -605,7 +604,8 @@ fn sidebar_nav_row(
     let destination = drop_destination(&path);
     let p = ws.palette();
     let wp = WidgetPalette::of(cx);
-    list_row(id, &wp, active)
+    let label = label.into();
+    list_row(id, &wp, label.clone(), active)
         .when(destination.is_none(), |row| row.opacity(0.45))
         .w_full()
         .h(ws.ui_px(30.))

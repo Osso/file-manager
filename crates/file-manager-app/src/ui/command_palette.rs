@@ -501,7 +501,7 @@ fn render_palette_row(
     let shortcut = item.shortcut.and_then(|key| key.text(cx));
 
     let palette = gpui_widgets::Palette::of(cx);
-    gpui_widgets::list_row(("cp-row", idx), &palette, selected)
+    gpui_widgets::list_row(("cp-row", idx), &palette, item.title.clone(), selected)
         .w_full()
         .h(px(36.))
         .flex_shrink_0()
@@ -523,7 +523,6 @@ fn render_palette_row(
                 },
             )
         })
-        .aria_selected(selected)
         .child(render_palette_row_label(item, selected, p))
         .when_some(shortcut, |el, sc| {
             el.child(gpui_widgets::kbd(&palette, &sc))

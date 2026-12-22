@@ -73,10 +73,11 @@ pub(super) fn setting_switch(
 /// caller sets the height and the gap.
 pub(super) fn picker_row(
     id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
     highlighted: bool,
     cx: &gpui_kit::App,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    gpui_widgets::list_row(id, &gpui_widgets::Palette::of(cx), highlighted)
+    gpui_widgets::list_row(id, &gpui_widgets::Palette::of(cx), label, highlighted)
         .w_full()
         .flex_shrink_0()
         .px_2p5()

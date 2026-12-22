@@ -1,7 +1,6 @@
 //! Favorites modal card: pinned folders and their jump keys.
 
 use super::*;
-use gpui_kit::Role;
 
 pub(super) fn render_favorites_card(
     ws: &Workspace,
@@ -69,9 +68,7 @@ fn render_favorite_row(
     let name = modal_file_name(&path);
     let full_path: SharedString = path.display().to_string().into();
     let key_label: SharedString = key.map(String::from).unwrap_or_default().into();
-    picker_row(("favorite-row", index), highlighted, cx)
-        .role(Role::ListBoxOption)
-        .aria_label(name.clone())
+    picker_row(("favorite-row", index), name.clone(), highlighted, cx)
         .h(px(34.))
         .gap_3()
         .on_click(cx.listener(move |this, _, window, cx| {

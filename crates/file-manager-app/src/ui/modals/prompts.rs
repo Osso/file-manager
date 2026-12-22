@@ -1,7 +1,6 @@
 //! Text input, open-with and deletion confirmation cards.
 
 use super::*;
-use gpui_kit::Role;
 
 pub(super) fn render_text_prompt_card(
     title: &'static str,
@@ -149,9 +148,7 @@ fn render_open_with_app_row(
     let app_clone = app.clone();
     let target_path = path.to_path_buf();
     let id_str: SharedString = app.desktop_id.clone().into();
-    picker_row(("open-with-app", i), highlighted, cx)
-        .role(Role::ListBoxOption)
-        .aria_label(app.name.clone())
+    picker_row(("open-with-app", i), app.name.clone(), highlighted, cx)
         .h(px(36.))
         .gap_2()
         .justify_between()
