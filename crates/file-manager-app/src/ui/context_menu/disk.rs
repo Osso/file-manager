@@ -87,7 +87,7 @@ pub(super) fn build_disk_node_rows(
                 IconName::Delete,
                 MenuAction::Disk(DiskAction::PromptTrash(node_id)),
             )
-            .shortcut("Del")
+            .shortcut_of("trash")
             .danger(),
         );
         rows.push(
@@ -97,7 +97,7 @@ pub(super) fn build_disk_node_rows(
                 LucideIcon::TriangleAlert,
                 MenuAction::Disk(DiskAction::PromptPermanentDelete(node_id)),
             )
-            .shortcut("Shift+Del")
+            .shortcut_of("delete_permanently")
             .danger(),
         );
     }

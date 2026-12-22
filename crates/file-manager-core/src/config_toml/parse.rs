@@ -16,6 +16,7 @@ struct TomlConfigDocument {
     behavior: TomlBehavior,
     tools: TomlTools,
     favorite_keys: BTreeMap<String, PathBuf>,
+    keybindings: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -126,6 +127,7 @@ pub fn parse_config_toml(raw: &str) -> Result<ParsedConfig, String> {
     let mut settings = AppSettings {
         colors: doc.colors,
         favorite_keys: parse_favorite_keys(doc.favorite_keys)?,
+        keybindings: doc.keybindings,
         ..AppSettings::default()
     };
     apply_appearance(&mut settings, doc.appearance);

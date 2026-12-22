@@ -76,4 +76,8 @@ terminal_command = ""  # empty: $TERMINAL, then xdg-terminal-exec; commands run 
 editor_command = "code"
 quicklook_video_muted = true
 quicklook_video_volume = 70
+
+# Shortcuts changed in Settings → Keybindings, as lists of keys (an empty list: no shortcut):
+# [keybindings]
+# rename = ["f2", "ctrl-e"]
 "###;

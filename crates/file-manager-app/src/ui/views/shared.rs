@@ -109,7 +109,10 @@ pub(super) fn render_empty_state(
     } else {
         (
             "This folder is empty".into(),
-            "Create a new folder with Ctrl+Shift+N or drop items here.".into(),
+            match crate::shortcuts::hint("new_folder") {
+                Some(key) => format!("Create a new folder with {key} or drop items here.").into(),
+                None => "Create a new folder or drop items here.".into(),
+            },
         )
     };
 

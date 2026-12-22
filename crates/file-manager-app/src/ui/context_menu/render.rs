@@ -140,7 +140,7 @@ fn menu_item_frame(
 }
 
 /// The item's shortcut, right-aligned and muted.
-fn menu_item_shortcut(shortcut: &'static str, p: Palette) -> impl IntoElement {
+fn menu_item_shortcut(shortcut: SharedString, p: Palette) -> impl IntoElement {
     div()
         .flex_shrink_0()
         .text_size(px(12.))

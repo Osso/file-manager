@@ -1,6 +1,7 @@
 //! Every command the palette offers, built from the current workspace state.
 
 use super::*;
+use crate::shortcuts::hint;
 
 /// Every command, plus one analyzer entry per drive in `volumes` and one unlock entry per
 /// locked encrypted drive in `locked_drives`.
@@ -12,7 +13,7 @@ pub fn all_palette_items(
         PaletteItem {
             category: "Search",
             title: "Global File Search".into(),
-            shortcut: Some("Ctrl+K"),
+            shortcut: hint("global_search"),
             icon: LucideIcon::Search,
             cmd: PaletteCommand::GlobalSearch,
         },
@@ -47,14 +48,14 @@ pub fn all_palette_items(
         PaletteItem {
             category: "Tools",
             title: "Bulk Rename (selection or folder)".into(),
-            shortcut: Some("Ctrl+Shift+R"),
+            shortcut: hint("bulk_rename"),
             icon: LucideIcon::Pencil,
             cmd: PaletteCommand::Selection(SelectionCommand::BulkRename),
         },
         PaletteItem {
             category: "Preview",
             title: "Toggle QuickLook Preview".into(),
-            shortcut: Some("Space"),
+            shortcut: Some("Space".into()),
             icon: LucideIcon::Eye,
             cmd: PaletteCommand::Selection(SelectionCommand::QuickLook),
         },
@@ -201,14 +202,14 @@ pub fn all_palette_items(
         PaletteItem {
             category: "Navigation",
             title: "Open New Tab".into(),
-            shortcut: Some("Ctrl+T"),
+            shortcut: hint("new_tab"),
             icon: LucideIcon::Plus,
             cmd: PaletteCommand::NewTab,
         },
         PaletteItem {
             category: "Navigation",
             title: "Close Current Tab".into(),
-            shortcut: Some("Ctrl+W"),
+            shortcut: hint("close_tab"),
             icon: LucideIcon::X,
             cmd: PaletteCommand::CloseTab,
         },
@@ -222,14 +223,14 @@ pub fn all_palette_items(
         PaletteItem {
             category: "Layout",
             title: "Toggle Left Sidebar".into(),
-            shortcut: Some("Ctrl+B"),
+            shortcut: hint("toggle_sidebar"),
             icon: LucideIcon::List,
             cmd: PaletteCommand::View(ViewCommand::ToggleSidebar),
         },
         PaletteItem {
             category: "View",
             title: "Toggle Hidden Files".into(),
-            shortcut: Some("Ctrl+H"),
+            shortcut: hint("toggle_hidden"),
             icon: LucideIcon::EyeOff,
             cmd: PaletteCommand::View(ViewCommand::ToggleHidden),
         },
@@ -313,7 +314,7 @@ pub fn all_palette_items(
         PaletteItem {
             category: "File",
             title: "Create New Folder".into(),
-            shortcut: Some("Ctrl+Shift+N"),
+            shortcut: hint("new_folder"),
             icon: LucideIcon::FolderPlus,
             cmd: PaletteCommand::InFolder(FolderCommand::NewFolder),
         },
@@ -327,14 +328,14 @@ pub fn all_palette_items(
         PaletteItem {
             category: "Edit",
             title: "Undo Last File Operation".into(),
-            shortcut: Some("Ctrl+Z"),
+            shortcut: hint("undo"),
             icon: LucideIcon::Undo2,
             cmd: PaletteCommand::Undo,
         },
         PaletteItem {
             category: "Edit",
             title: "Redo Last File Operation".into(),
-            shortcut: Some("Ctrl+Y"),
+            shortcut: hint("redo"),
             icon: LucideIcon::Redo2,
             cmd: PaletteCommand::Redo,
         },
@@ -355,7 +356,7 @@ pub fn all_palette_items(
         PaletteItem {
             category: "App",
             title: "Open Settings".into(),
-            shortcut: Some("Ctrl+,"),
+            shortcut: hint("settings"),
             icon: LucideIcon::Settings,
             cmd: PaletteCommand::View(ViewCommand::OpenSettings),
         },

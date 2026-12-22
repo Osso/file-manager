@@ -29,6 +29,7 @@ use crate::ui::workspace::Workspace;
 mod appearance;
 mod favorites;
 mod interface;
+mod keybindings;
 mod prompts;
 mod properties;
 mod search;
@@ -39,6 +40,7 @@ mod widgets;
 use appearance::render_appearance_section;
 use favorites::render_favorites_card;
 use interface::render_interface_section;
+use keybindings::render_keybindings_section;
 use prompts::{
     render_delete_confirm_card, render_open_with_card, render_quit_transfers_card,
     render_replace_confirm_card, render_text_prompt_card, render_unmount_jobs_card,

@@ -218,11 +218,12 @@ impl Workspace {
                 .collect();
         }
         self.refresh_pane(cx);
+        let renamed = format!("Renamed {}", count_noun(renamed_count, "item"));
         self.show_toast(
-            format!(
-                "Renamed {} (Ctrl+Z to undo)",
-                count_noun(renamed_count, "item")
-            ),
+            match crate::shortcuts::hint("undo") {
+                Some(key) => format!("{renamed} ({key} to undo)"),
+                None => renamed,
+            },
             ToastKind::Success,
             cx,
         );

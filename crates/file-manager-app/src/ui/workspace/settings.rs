@@ -92,6 +92,7 @@ impl Workspace {
     pub fn set_settings_category(&mut self, category: SettingsCategory, cx: &mut Context<Self>) {
         if self.settings_category != category {
             self.settings_category = category;
+            self.keybindings.clear_prompts();
             cx.notify();
         }
     }
@@ -114,6 +115,7 @@ impl Workspace {
         self.bulk_rename_subs.clear();
         self.command_palette = None;
         self.command_palette_subs.clear();
+        self.keybindings.clear_prompts();
         self.active_modal = Some(ActiveModal::Settings);
         self.settings_scroll.set_offset(gpui_kit::Point::default());
         cx.notify();
@@ -224,7 +226,7 @@ impl Workspace {
         if let Some(bus) = cx.try_global::<AppCommandBus>() {
             let _ = bus.tx.unbounded_send(AppCommand::ReloadConfigFromDisk);
         } else {
-            let loaded = AppSettings::load_with_diagnostics();
+            let loaded = crate::shortcuts::load_settings();
             self.apply_reloaded_config(loaded, window, cx);
         }
     }
@@ -307,6 +309,9 @@ impl Workspace {
             &self.settings.pinned_folders,
             &settings.pinned_folders,
         );
+        if self.settings.keybindings != settings.keybindings {
+            crate::shortcuts::apply(&settings.keybindings, cx);
+        }
         self.settings.clone_from(&settings);
         self.saved_settings = settings;
         // The analyzer's lists, like its treemap, follow the setting.

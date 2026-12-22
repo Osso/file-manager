@@ -47,6 +47,9 @@ pub struct AppSettings {
     pub pinned_folders: Vec<PathBuf>,
     /// One-character jump keys of the Favorites modal (Ctrl+F); every pinned folder has one.
     pub favorite_keys: BTreeMap<char, PathBuf>,
+    /// Keys by action id, for the actions whose keys differ from their defaults. The app
+    /// knows the actions and checks the keys.
+    pub keybindings: BTreeMap<String, Vec<String>>,
     pub details_col_name: u16,
     pub details_col_modified: u16,
     pub details_col_type: u16,
@@ -91,6 +94,7 @@ impl Default for AppSettings {
             hidden_quick_access: Vec::new(),
             pinned_folders: Vec::new(),
             favorite_keys: BTreeMap::new(),
+            keybindings: BTreeMap::new(),
             details_col_name: 0,
             details_col_modified: 164,
             details_col_type: 144,

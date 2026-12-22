@@ -9,10 +9,16 @@ pub enum SettingsCategory {
     Appearance,
     Interface,
     Search,
+    Keybindings,
 }
 
 impl SettingsCategory {
-    pub const ALL: &'static [Self] = &[Self::Appearance, Self::Interface, Self::Search];
+    pub const ALL: &'static [Self] = &[
+        Self::Appearance,
+        Self::Interface,
+        Self::Search,
+        Self::Keybindings,
+    ];
 
     /// The category `delta` places away in `ALL`, wrapping around.
     pub fn stepped(self, delta: isize) -> Self {
@@ -24,6 +30,7 @@ impl SettingsCategory {
             Self::Appearance => "set-cat-appearance",
             Self::Interface => "set-cat-interface",
             Self::Search => "set-cat-search",
+            Self::Keybindings => "set-cat-keybindings",
         }
     }
 
@@ -32,6 +39,7 @@ impl SettingsCategory {
             Self::Appearance => "Appearance",
             Self::Interface => "Interface & Sidebar",
             Self::Search => "Search & Indexing",
+            Self::Keybindings => "Keybindings",
         }
     }
 
@@ -40,6 +48,7 @@ impl SettingsCategory {
             Self::Appearance => LucideIcon::Eye,
             Self::Interface => LucideIcon::LayoutList,
             Self::Search => LucideIcon::Search,
+            Self::Keybindings => LucideIcon::Keyboard,
         }
     }
 }

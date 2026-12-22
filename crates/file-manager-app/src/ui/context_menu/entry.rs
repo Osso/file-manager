@@ -95,7 +95,7 @@ fn append_delete_rows(rows: &mut Vec<MenuRow>) {
             IconName::Delete,
             MenuAction::TrashSelected,
         )
-        .shortcut("Del")
+        .shortcut_of("trash")
         .danger(),
     );
     rows.push(
@@ -105,7 +105,7 @@ fn append_delete_rows(rows: &mut Vec<MenuRow>) {
             IconName::Delete,
             MenuAction::PermanentDeleteSelected,
         )
-        .shortcut("Shift+Del")
+        .shortcut_of("delete_permanently")
         .danger(),
     );
 }
@@ -180,7 +180,7 @@ fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
             LucideIcon::Scissors,
             MenuAction::Clipboard(ClipboardAction::CutSelected),
         )
-        .shortcut("Ctrl+X"),
+        .shortcut_of("cut"),
     );
     rows.push(
         MenuRow::item(
@@ -189,7 +189,7 @@ fn append_clipboard_rows(rows: &mut Vec<MenuRow>, path_buf: &std::path::Path, is
             LucideIcon::Copy,
             MenuAction::Clipboard(ClipboardAction::CopySelected),
         )
-        .shortcut("Ctrl+C"),
+        .shortcut_of("copy"),
     );
     if is_dir {
         rows.push(MenuRow::item(
@@ -218,7 +218,7 @@ fn append_rename_rows(
                 name.to_owned(),
             )),
         )
-        .shortcut("F2"),
+        .shortcut_of("rename"),
     );
     rows.push(
         MenuRow::item(
@@ -227,7 +227,7 @@ fn append_rename_rows(
             LucideIcon::Pencil,
             MenuAction::Item(ItemAction::BulkRename),
         )
-        .shortcut("Ctrl+Shift+R"),
+        .shortcut_of("bulk_rename"),
     );
     if let Some(parent_dir) = shared_parent(&selected_paths) {
         rows.push(MenuRow::item(

@@ -153,7 +153,7 @@ pub enum TransferCommand {
 pub struct PaletteItem {
     pub category: &'static str,
     pub title: SharedString,
-    pub shortcut: Option<&'static str>,
+    pub shortcut: Option<SharedString>,
     pub icon: LucideIcon,
     pub cmd: PaletteCommand,
 }
@@ -510,7 +510,7 @@ fn render_palette_row(
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let cmd = item.cmd.clone();
-    let shortcut = item.shortcut;
+    let shortcut = item.shortcut.clone();
 
     h_flex()
         .id(("cp-row", idx))
@@ -577,7 +577,7 @@ fn render_palette_row_label(item: PaletteItem, selected: bool, p: Palette) -> im
 }
 
 /// The keyboard shortcut of a palette row, right-aligned.
-fn render_shortcut_chip(shortcut: &'static str, p: Palette) -> impl IntoElement {
+fn render_shortcut_chip(shortcut: SharedString, p: Palette) -> impl IntoElement {
     div()
         .flex_shrink_0()
         .px_1p5()

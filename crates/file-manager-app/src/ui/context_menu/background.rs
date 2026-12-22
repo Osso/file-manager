@@ -10,7 +10,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             LucideIcon::Clipboard,
             MenuAction::Clipboard(ClipboardAction::PasteInto(directory.to_path_buf())),
         )
-        .shortcut("Ctrl+V"),
+        .shortcut_of("paste"),
         MenuRow::item(
             "ctx-bg-paste-symlink",
             "Paste as Symlink",
@@ -55,7 +55,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             LucideIcon::FolderPlus,
             MenuAction::Item(ItemAction::NewFolder(directory.to_path_buf())),
         )
-        .shortcut("Ctrl+Shift+N"),
+        .shortcut_of("new_folder"),
         MenuRow::item(
             "ctx-bg-new-file",
             "New File",
@@ -69,7 +69,7 @@ pub(super) fn build_background_rows(ws: &Workspace, directory: &std::path::Path)
             LucideIcon::RefreshCw,
             MenuAction::RefreshPane,
         )
-        .shortcut("F5"),
+        .shortcut_of("refresh"),
         MenuRow::item(
             "ctx-bg-copy-path",
             "Copy Folder Path",

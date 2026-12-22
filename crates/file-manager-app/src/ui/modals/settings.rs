@@ -12,6 +12,7 @@ pub(super) fn render_settings_card(
         SettingsCategory::Appearance => render_appearance_section(ws, p, cx).into_any_element(),
         SettingsCategory::Interface => render_interface_section(ws, p, cx).into_any_element(),
         SettingsCategory::Search => render_search_section(ws, p, cx).into_any_element(),
+        SettingsCategory::Keybindings => render_keybindings_section(ws, p, cx).into_any_element(),
     };
 
     modal_card("settings-modal-card", 820., p, cx)

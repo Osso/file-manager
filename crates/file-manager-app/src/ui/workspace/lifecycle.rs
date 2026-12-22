@@ -88,6 +88,7 @@ impl Workspace {
             active_modal: None,
             pending_open_with: None,
             settings_category: SettingsCategory::Appearance,
+            keybindings: KeybindingsState::new(window, cx),
             titlebar_drag_armed: false,
             modal_subs: Vec::new(),
             global_search: None,

@@ -9,6 +9,7 @@ use gpui_kit::{
     px,
 };
 
+use crate::shortcuts::with_hint;
 use crate::theme::{Palette, path_tooltip, soft_tint, solid};
 use crate::ui::pane::{chrome_icon, icon_button};
 use crate::ui::views::folder_drop_target;
@@ -62,7 +63,7 @@ fn render_sidebar_toggle(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         ws,
         "hdr-toggle-sidebar",
         IconName::PanelLeft,
-        "Toggle Sidebar (Ctrl+B)",
+        with_hint("Toggle Sidebar", "toggle_sidebar"),
         true,
         |this, _, cx| this.toggle_sidebar(cx),
         cx,
@@ -94,7 +95,7 @@ fn render_new_tab_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl In
         ws,
         "hdr-new-tab",
         LucideIcon::Plus,
-        "New Tab (Ctrl+T)",
+        with_hint("New Tab", "new_tab"),
         true,
         |this, window, cx| this.open_new_tab(Location::home(), window, cx),
         cx,
@@ -107,7 +108,7 @@ fn render_settings_button(ws: &Workspace, cx: &mut Context<Workspace>) -> impl I
         ws,
         "hdr-open-settings",
         IconName::Settings,
-        "Settings (Ctrl+,)",
+        with_hint("Settings", "settings"),
         true,
         |this, _, cx| this.open_settings_modal(cx),
         cx,

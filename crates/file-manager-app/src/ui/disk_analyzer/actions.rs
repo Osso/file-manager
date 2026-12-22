@@ -291,7 +291,10 @@ fn render_permanent_delete_button(
                 .border_color(soft_tint(p.status_error, 0.45))
         })
         .tooltip(|window, cx| {
-            let tip: SharedString = "Delete Permanently without Trash (Shift+Del)".into();
+            let tip = crate::shortcuts::with_hint(
+                "Delete Permanently without Trash",
+                "delete_permanently",
+            );
             crate::theme::path_tooltip(tip, window, cx)
         })
         .on_click(cx.listener(move |this, _, _, cx| {

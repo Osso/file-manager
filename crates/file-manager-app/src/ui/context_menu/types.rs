@@ -39,7 +39,7 @@ pub(super) enum MenuRow {
     Item {
         id: &'static str,
         label: SharedString,
-        shortcut: Option<&'static str>,
+        shortcut: Option<SharedString>,
         icon: MenuIcon,
         danger: bool,
         action: MenuAction,
@@ -83,7 +83,15 @@ impl MenuRow {
 
     pub(super) fn shortcut(mut self, keys: &'static str) -> Self {
         if let Self::Item { shortcut, .. } = &mut self {
-            *shortcut = Some(keys);
+            *shortcut = Some(keys.into());
+        }
+        self
+    }
+
+    /// The key the action `id` of Settings → Keybindings has now.
+    pub(super) fn shortcut_of(mut self, id: &str) -> Self {
+        if let Self::Item { shortcut, .. } = &mut self {
+            *shortcut = crate::shortcuts::hint(id);
         }
         self
     }

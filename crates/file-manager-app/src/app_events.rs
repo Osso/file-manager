@@ -120,7 +120,7 @@ impl AppEventContext {
             return;
         }
 
-        let loaded = AppSettings::load_with_diagnostics();
+        let loaded = crate::shortcuts::load_settings();
         remember_config_stamp(loaded.stamp);
         *self.last_theme_stamp.borrow_mut() = loaded
             .resolved_theme_path
@@ -242,7 +242,7 @@ impl AppEventContext {
     /// parse, the settings the open windows kept at its reload (with the error, which the new
     /// window shows). Defaults would show a window without the pins and theme of the others.
     fn new_window_config(&self, cx: &App) -> ConfigLoadResult {
-        let mut loaded = AppSettings::load_with_diagnostics();
+        let mut loaded = crate::shortcuts::load_settings();
         if loaded.config_file_error().is_some()
             && let Some(open) = self.windows.borrow().last()
         {

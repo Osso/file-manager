@@ -1,18 +1,10 @@
 //! Application startup, configuration watches, IPC and event dispatch.
 
-use crate::ui::workspace::{
-    AcceptAddressSuggestion, AppCommand, AppCommandBus, CancelOrDismiss, CloseTab, CompleteAddress,
-    CopySelected, CreateNewFolder, CutSelected, DeletePermanent, DeleteToTrash, FocusAddressBar,
-    FocusTransfers, GoBack, GoForward, GoUp, NewTab, NextPickerFilter, NextTab, OpenBulkRename,
-    OpenCommandPalette, OpenFavorites, OpenGlobalSearch, OpenSettings, OpenWithSelected,
-    PasteItems, PrevPickerFilter, PrevTab, Quit, RedoActionCmd, RefreshPane, RenameSelected,
-    SelectAllItems, SelectTabNumber, ToggleHiddenFiles, ToggleSearchScope, ToggleSidebar,
-    UndoActionCmd, mark_secondary_process,
-};
+use crate::ui::workspace::{AppCommand, AppCommandBus, mark_secondary_process};
 use crate::{
     app_assets::FileManagerAssets,
     app_events::{AppEvent, AppEventContext, watch_config_folder},
-    theme,
+    shortcuts, theme,
     window_management::{StartupWindows, open_startup_windows},
 };
 use file_manager_core::{AppSettings, ConfigLoadResult, read_file_stamp, remember_config_stamp};
@@ -29,7 +21,7 @@ use std::rc::Rc;
 
 pub(crate) fn run() {
     let (launch_intent, force_new_window, standalone) = read_command_line();
-    let initial_config = AppSettings::load_with_diagnostics();
+    let initial_config = shortcuts::load_settings();
     let effective_new_window = force_new_window || opens_another_window(standalone, &launch_intent);
     if forwarded_to_running_instance(standalone, &launch_intent, effective_new_window) {
         return;
@@ -78,6 +70,7 @@ fn start_app(
     let (events, watch_errors) = start_app_events(&initial_config, app_ev_tx);
     theme::refresh_desktop_accent();
     apply_initial_theme(&initial_config, system_is_dark, cx);
+    shortcuts::apply(&initial_config.settings.keybindings, cx);
     install_command_bus(app_ev_tx, cx);
     open_startup_windows(
         initial_config,
@@ -100,7 +93,7 @@ fn opens_another_window(standalone: bool, launch_intent: &LaunchIntent) -> bool 
 fn init_app(owns_session: bool, cx: &mut App) {
     gpui_kit::init(cx);
     theme::register_bundled_fonts(cx);
-    register_workspace_key_bindings(cx);
+    shortcuts::init(cx);
     if !owns_session {
         mark_secondary_process(cx);
     }
@@ -165,89 +158,6 @@ fn intent_for(intent: &LaunchIntent, new_window: bool) -> LaunchIntent {
     } else {
         intent.clone()
     }
-}
-
-const WORKSPACE: Option<&str> = Some("FileManagerWorkspace");
-
-/// The app's key bindings. Later bindings win over earlier ones for the same keys, so the
-/// groups bind in this order.
-fn register_workspace_key_bindings(cx: &mut App) {
-    cx.bind_keys(tab_and_address_bar_keys());
-    cx.bind_keys(navigation_and_panel_keys());
-    cx.bind_keys(file_and_app_keys());
-    const TAB_KEYS: [&str; 9] = [
-        "ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5", "ctrl-6", "ctrl-7", "ctrl-8", "ctrl-9",
-    ];
-    cx.bind_keys(
-        TAB_KEYS
-            .into_iter()
-            .zip(1..)
-            .map(|(keys, n)| KeyBinding::new(keys, SelectTabNumber(n), WORKSPACE)),
-    );
-}
-
-/// Tabs, the address bar, and Tab in inputs and QuickLook.
-fn tab_and_address_bar_keys() -> Vec<KeyBinding> {
-    vec![
-        KeyBinding::new("ctrl-t", NewTab, WORKSPACE),
-        // In a picker with 2+ filters, Ctrl+T cycles the filter instead of opening a tab;
-        // the binding is registered after Ctrl+T, so it wins there when it fires.
-        KeyBinding::new("ctrl-t", NextPickerFilter, WORKSPACE),
-        KeyBinding::new("ctrl-shift-t", PrevPickerFilter, WORKSPACE),
-        KeyBinding::new("ctrl-w", CloseTab, WORKSPACE),
-        KeyBinding::new("ctrl-tab", NextTab, WORKSPACE),
-        KeyBinding::new("ctrl-shift-tab", PrevTab, WORKSPACE),
-        KeyBinding::new("ctrl-l", FocusAddressBar, WORKSPACE),
-        // Registered after the input defaults, so it wins over their Tab (IndentInline).
-        KeyBinding::new("tab", CompleteAddress, Some("AddressBar > Input")),
-        KeyBinding::new("tab", ToggleSearchScope, Some("GlobalSearch")),
-        // QuickLook has no tab stops: Tab must not move focus to the list behind it, where
-        // its keys stop working.
-        KeyBinding::new("tab", NoAction, Some("QuickLook")),
-        KeyBinding::new("shift-tab", NoAction, Some("QuickLook")),
-        KeyBinding::new("right", AcceptAddressSuggestion, Some("AddressBar > Input")),
-        KeyBinding::new("end", AcceptAddressSuggestion, Some("AddressBar > Input")),
-    ]
-}
-
-/// History, refresh, and the panels and modals.
-fn navigation_and_panel_keys() -> Vec<KeyBinding> {
-    vec![
-        KeyBinding::new("alt-d", FocusAddressBar, WORKSPACE),
-        KeyBinding::new("alt-left", GoBack, WORKSPACE),
-        KeyBinding::new("alt-right", GoForward, WORKSPACE),
-        KeyBinding::new("alt-up", GoUp, WORKSPACE),
-        KeyBinding::new("f5", RefreshPane, WORKSPACE),
-        KeyBinding::new("ctrl-r", RefreshPane, WORKSPACE),
-        KeyBinding::new("ctrl-f", OpenFavorites, WORKSPACE),
-        KeyBinding::new("ctrl-j", FocusTransfers, WORKSPACE),
-        KeyBinding::new("ctrl-k", OpenGlobalSearch, WORKSPACE),
-        KeyBinding::new("ctrl-shift-p", OpenCommandPalette, WORKSPACE),
-        KeyBinding::new("ctrl-shift-r", OpenBulkRename, WORKSPACE),
-        KeyBinding::new("ctrl-b", ToggleSidebar, WORKSPACE),
-        KeyBinding::new("ctrl-h", ToggleHiddenFiles, WORKSPACE),
-    ]
-}
-
-/// Selection, clipboard, undo, file operations, settings and quit.
-fn file_and_app_keys() -> Vec<KeyBinding> {
-    vec![
-        KeyBinding::new("ctrl-a", SelectAllItems, WORKSPACE),
-        KeyBinding::new("ctrl-c", CopySelected, WORKSPACE),
-        KeyBinding::new("ctrl-x", CutSelected, WORKSPACE),
-        KeyBinding::new("ctrl-v", PasteItems, WORKSPACE),
-        KeyBinding::new("ctrl-z", UndoActionCmd, WORKSPACE),
-        KeyBinding::new("ctrl-y", RedoActionCmd, WORKSPACE),
-        KeyBinding::new("ctrl-shift-z", RedoActionCmd, WORKSPACE),
-        KeyBinding::new("ctrl-shift-n", CreateNewFolder, WORKSPACE),
-        KeyBinding::new("f2", RenameSelected, WORKSPACE),
-        KeyBinding::new("alt-enter", OpenWithSelected, WORKSPACE),
-        KeyBinding::new("delete", DeleteToTrash, WORKSPACE),
-        KeyBinding::new("shift-delete", DeletePermanent, WORKSPACE),
-        KeyBinding::new("ctrl-,", OpenSettings, WORKSPACE),
-        KeyBinding::new("escape", CancelOrDismiss, WORKSPACE),
-        KeyBinding::new("ctrl-q", Quit, WORKSPACE),
-    ]
 }
 
 /// Serves the single-instance socket, unless `standalone`, so later launches reach this

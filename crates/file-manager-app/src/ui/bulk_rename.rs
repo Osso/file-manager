@@ -350,8 +350,7 @@ fn rename_status(
         let text = format!("{items} selected — enter a rule above to preview new names");
         (text.into(), p.text_muted, false)
     } else {
-        let text =
-            format!("Ready: {changed_count} of {items} will be renamed (undoable with Ctrl+Z)");
+        let text = format!("Ready: {changed_count} of {items} will be renamed (you can undo this)");
         (text.into(), p.status_success, true)
     }
 }

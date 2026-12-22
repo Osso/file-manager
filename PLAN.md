@@ -4,6 +4,8 @@
 
 # PLAN
 
+- [ ] Match the email client's Keybindings section in Settings. Verify keyboard access, defaults and the rendered section.
+
 ## Glint comparison — first priorities
 
 - [x] Precompute filename keys and sort indices. All 16 sort specifications preserved order on 62 mixed entries. On 25,228 shuffled names, median sort time over 31 samples fell from 11.9 to 9.9 ms (ASCII), 161.6 to 14.5 ms (accented), and 172.3 to 16.5 ms (CJK). Peak extra allocation fell from 5.65 MB to 1.01–1.56 MB.

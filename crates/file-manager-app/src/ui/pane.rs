@@ -256,23 +256,27 @@ fn render_view_controls(
 
 type Go = fn(&mut Workspace, &mut Window, &mut Context<Workspace>);
 
-const HISTORY_BUTTONS: [(&str, LucideIcon, &str, Go); 3] = [
+/// Id, icon, tooltip, shortcut and handler of each history button.
+const HISTORY_BUTTONS: [(&str, LucideIcon, &str, &str, Go); 3] = [
     (
         "toolbar-1",
         LucideIcon::ArrowLeft,
-        "Back (Alt+Left)",
+        "Back",
+        "back",
         Workspace::go_back,
     ),
     (
         "toolbar-2",
         LucideIcon::ArrowRight,
-        "Forward (Alt+Right)",
+        "Forward",
+        "forward",
         Workspace::go_forward,
     ),
     (
         "toolbar-3",
         LucideIcon::ArrowUp,
-        "Up (Alt+Up)",
+        "Up",
+        "up",
         Workspace::go_up,
     ),
 ];
@@ -288,7 +292,8 @@ fn render_history_buttons(
         .items_center()
         .gap(ws.ui_px(2.))
         .children(HISTORY_BUTTONS.into_iter().zip(enabled).map(
-            |((id, icon, tooltip, go), enabled)| {
+            |((id, icon, tooltip, shortcut, go), enabled)| {
+                let tooltip = crate::shortcuts::with_hint(tooltip, shortcut);
                 icon_button(ws, id, icon, tooltip, enabled, go, cx)
             },
         ))
@@ -441,12 +446,13 @@ pub(crate) fn icon_button(
     ws: &Workspace,
     id: impl Into<ElementId>,
     icon: impl Into<Icon>,
-    tooltip: &'static str,
+    tooltip: impl Into<SharedString>,
     enabled: bool,
     on_click: impl Fn(&mut Workspace, &mut Window, &mut Context<Workspace>) + 'static,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
     let p = ws.palette();
+    let tooltip: SharedString = tooltip.into();
     div()
         .id(id)
         .flex_shrink_0()
@@ -456,7 +462,7 @@ pub(crate) fn icon_button(
         .justify_center()
         .rounded(ws.radius())
         .text_color(solid(p.text_secondary))
-        .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .map(|el| {
             if !enabled {
                 return el.opacity(0.4);

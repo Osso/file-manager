@@ -128,6 +128,7 @@ fn apply_settings_to_toml_doc(doc: &mut DocumentMut, settings: &AppSettings) {
     update_behavior(doc, settings);
     update_tools(doc, settings);
     update_favorite_keys(doc, settings);
+    update_keybindings(doc, settings);
 }
 
 fn update_appearance(doc: &mut DocumentMut, settings: &AppSettings) {
@@ -282,6 +283,18 @@ fn update_tools(doc: &mut DocumentMut, settings: &AppSettings) {
         "quicklook_video_volume",
         i64::from(settings.quicklook_video_volume),
     );
+}
+
+/// Patches `[keybindings]` in place, so comments on the actions that stay are kept.
+fn update_keybindings(doc: &mut DocumentMut, settings: &AppSettings) {
+    if settings.keybindings.is_empty() && !doc.contains_key("keybindings") {
+        return;
+    }
+    let table = ensure_table(doc, "keybindings");
+    table.retain(|id, _| settings.keybindings.contains_key(id));
+    for (id, keys) in &settings.keybindings {
+        set_value(table, id, toml_str_array(keys.iter().cloned()));
+    }
 }
 
 /// Patches `[favorite_keys]` in place, so comments on the keys that stay are kept.
@@ -454,6 +467,20 @@ bg_base = "#1e1e2e"
         assert_eq!(reparsed.accent, AccentPreset::Emerald);
         assert_eq!(reparsed.interface_size, InterfaceSize::Biggest);
         assert_eq!(reparsed.colors.bg_base, Some(0x1e1e2e));
+    }
+
+    #[test]
+    fn keybindings_survive_a_save_and_a_reset_removes_them() {
+        let raw = "[keybindings]\nrename = [\"f6\"] # like mc\nfavorites = []\n";
+        let mut settings = parse_config_toml(raw).unwrap().settings;
+        assert_eq!(settings.keybindings["rename"], ["f6"]);
+        assert!(settings.keybindings["favorites"].is_empty());
+
+        settings.keybindings.remove("favorites");
+        let saved = render_settings_preserving_comments(Some(raw), &settings);
+        assert!(saved.contains("rename = [\"f6\"] # like mc"), "{saved}");
+        let reparsed = parse_config_toml(&saved).unwrap().settings;
+        assert_eq!(reparsed.keybindings, settings.keybindings);
     }
 
     #[test]

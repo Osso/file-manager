@@ -316,12 +316,17 @@ impl Workspace {
         }
         let count = paths.len();
         let tx = self.bg_tx.clone();
+        let undo_key = crate::shortcuts::hint("undo");
         tokio_runtime().spawn(async move {
             let (undo, result) = tokio::task::spawn_blocking(move || {
                 let (undo, result) = file_manager_ops::trash_with_undo(&paths);
-                let message = match count {
-                    1 => "Moved item to Trash (Ctrl+Z restores it)".to_string(),
-                    _ => format!("Moved {count} items to Trash (Ctrl+Z restores them)"),
+                let (moved, restored) = match count {
+                    1 => ("Moved item to Trash".to_string(), "it"),
+                    _ => (format!("Moved {count} items to Trash"), "them"),
+                };
+                let message = match undo_key {
+                    Some(key) => format!("{moved} ({key} restores {restored})"),
+                    None => moved,
                 };
                 (undo, result.map(|()| message))
             })

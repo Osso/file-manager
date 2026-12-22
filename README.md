@@ -58,6 +58,16 @@ Use `./deploy.sh --build-only` to build without installing. It still removes sta
 
 ## Keyboard shortcuts
 
+Change shortcuts in Settings → Keybindings. Select an action's keys and press new ones; `Escape` cancels. If another action has the key, File Manager asks before it moves the key. **Reset** restores one action and **Reset All** restores every action. A shortcut needs `Ctrl`, `Alt` or `Super`, or must be a function key, `Delete` or `Insert`, because other keys type in the file list. Tab numbers, `Escape`, list movement and dialog keys are fixed. Menus, tooltips and the command palette show the current keys. The tables below list the defaults.
+
+Changes are saved in `config.toml` as lists of keys. An empty list removes the shortcut. File Manager names and ignores entries it cannot use:
+
+```toml
+[keybindings]
+rename = ["f2", "ctrl-e"]
+bulk_rename = []
+```
+
 These shortcuts apply when the file list or workspace has focus. In Columns view:
 
 | Shortcut | Action |
