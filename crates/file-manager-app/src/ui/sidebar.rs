@@ -23,51 +23,16 @@ use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_widgets::{Palette as WidgetPalette, list_row};
 
+mod current;
 mod drag;
+
+use current::FolderRow;
 
 pub(super) use drag::reorder_drag;
 use drag::sidebar_drop_highlight;
 pub use drag::{DraggedPinnedFolder, DraggedQuickAccessItem, DraggedSidebarSection};
 
-/// A folder row of the sidebar, by its place in its section.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum FolderRow {
-    Home,
-    QuickAccess(usize),
-    Pinned(usize),
-    Bookmark(usize),
-    Drive(usize),
-}
-
 impl Workspace {
-    /// The one folder row marked as the current place: of the rows on show, the nearest at or
-    /// above the folder of the active tab.
-    fn current_folder_row(&self, visible_quick_access: &[KnownFolder]) -> Option<FolderRow> {
-        let location = &self.active_tab()?.model.pane.location;
-        let mut rows = Vec::new();
-        let open = |section| {
-            self.settings.is_sidebar_section_visible(section)
-                && !self.settings.is_sidebar_section_collapsed(section)
-        };
-        if open(SidebarSection::Pinned) {
-            let pinned = self.settings.pinned_folders.iter().cloned();
-            rows.extend(number_rows(pinned, FolderRow::Pinned));
-            let bookmarks = self.shown_gtk_bookmarks().into_iter().map(|(_, path)| path);
-            rows.extend(number_rows(bookmarks, FolderRow::Bookmark));
-        }
-        if open(SidebarSection::QuickAccess) {
-            let folders = visible_quick_access.iter().map(|f| f.path.clone());
-            rows.extend(number_rows(folders, FolderRow::QuickAccess));
-        }
-        let home = Location::home().as_local_path().map(Path::to_path_buf);
-        rows.extend(home.map(|path| (FolderRow::Home, path)));
-        if open(SidebarSection::Drives) {
-            let roots = self.volumes.iter().map(|vol| vol.root_path.clone());
-            rows.extend(number_rows(roots, FolderRow::Drive));
-        }
-        nearest_row(&rows, location.as_local_path()?)
-    }
-
     /// The Quick Access folders the sidebar lists, in their order.
     fn visible_quick_access(&self) -> Vec<KnownFolder> {
         self.settings
@@ -124,22 +89,6 @@ impl Workspace {
     }
 }
 
-fn number_rows(
-    paths: impl Iterator<Item = PathBuf>,
-    row: fn(usize) -> FolderRow,
-) -> impl Iterator<Item = (FolderRow, PathBuf)> {
-    paths.enumerate().map(move |(i, path)| (row(i), path))
-}
-
-/// The row with the longest path at or above `current`; the first of equals.
-fn nearest_row(rows: &[(FolderRow, PathBuf)], current: &Path) -> Option<FolderRow> {
-    rows.iter()
-        .rev()
-        .filter(|(_, path)| current.starts_with(path))
-        .max_by_key(|(_, path)| path.components().count())
-        .map(|(row, _)| *row)
-}
-
 /// Renders the flat left navigation rail containing Home and customizable, collapsible,
 /// drag-reorderable sections (Quick Access, Pinned folders and Drives), over Settings.
 pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
@@ -161,54 +110,51 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
         .child(render_settings_row(ws, cx))
 }
 
-/// Settings, always in view under the scrolling rows, with its key.
+/// Settings, always in view under the scrolling rows.
 fn render_settings_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
-    let p = ws.palette();
     let wp = WidgetPalette::of(cx);
-    let row = BaseButton::new("sb-settings")
+    let button = BaseButton::new("sb-settings")
         .accessibility_label("Settings")
         .flex()
         .items_center()
         .justify_start()
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
-        .hover(move |style| style.bg(wp.hover))
-        .focus_visible(move |style| style.border_color(wp.accent))
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
         .rounded(ws.radius())
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
         .cursor_pointer()
+        .hover(move |style| style.bg(wp.hover))
+        .focus_visible(move |style| style.border_color(wp.accent))
         .on_click(cx.listener(|this, _, _, cx| this.open_settings_modal(cx)))
-        .child(sidebar_row_icon(
-            ws,
-            LucideIcon::Settings,
-            false,
-            p.text_secondary,
-            p,
-        ))
-        .child(
-            sidebar_row_label("Settings".into(), false, p)
-                .font_semibold()
-                .text_color(solid(p.text_primary)),
-        )
-        .children(crate::shortcuts::hint("settings").map(|key| gpui_widgets::kbd(&wp, &key)));
+        .children(settings_row_content(ws, &wp));
     div()
         .flex_shrink_0()
         .p(ws.ui_px(8.))
         .border_t_1()
-        .border_color(p.border_cut())
-        .child(row)
+        .border_color(ws.palette().border_cut())
+        .child(button)
+}
+
+/// Icon, name and key.
+fn settings_row_content(ws: &Workspace, wp: &WidgetPalette) -> Vec<AnyElement> {
+    let p = ws.palette();
+    let icon = sidebar_row_icon(ws, LucideIcon::Settings, false, p.text_secondary, p);
+    let label = sidebar_row_label("Settings".into(), false, p)
+        .font_semibold()
+        .text_color(solid(p.text_primary));
+    let key = crate::shortcuts::hint("settings").map(|key| gpui_widgets::kbd(wp, &key));
+    let mut content = vec![icon.into_any_element(), label.into_any_element()];
+    content.extend(key.map(IntoElement::into_any_element));
+    content
 }
 
 /// The scrolling column: Home, Trash, then the shown sections in their order.
 fn render_sidebar_rows(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement {
     let visible_quick_access = ws.visible_quick_access();
     let current = ws.current_folder_row(&visible_quick_access);
-    let in_trash = ws
-        .active_tab()
-        .is_some_and(|tab| tab.model.pane.location == Location::Trash);
     let ordered_sections: Vec<AnyElement> = ws
         .settings
         .normalized_sidebar_order()
@@ -227,7 +173,7 @@ fn render_sidebar_rows(ws: &Workspace, cx: &mut Context<Workspace>) -> impl Into
         .when_some(home_path, |row, path| {
             folder_drop_target(row, path, sidebar_drop_highlight(p), cx)
         });
-    let trash_row = sidebar_shortcut(ws, trash, in_trash, cx)
+    let trash_row = sidebar_shortcut(ws, trash, current == Some(FolderRow::Trash), cx)
         .map(|row| trash_drop_target(row, sidebar_drop_highlight(p), cx));
     v_flex()
         .flex_1()
@@ -775,6 +721,3 @@ fn sidebar_row_label(text: SharedString, active: bool, p: Palette) -> gpui_kit::
         }))
         .child(text)
 }
-
-#[cfg(test)]
-mod tests;
