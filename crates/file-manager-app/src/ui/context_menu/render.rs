@@ -5,11 +5,12 @@ use crate::theme::Palette;
 use gpui_kit::base::Positioner;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{Anchor, AnyElement};
+use gpui_widgets::Metal as _;
 
 const MENU_W: f32 = 286.0;
 const ITEM_H: f32 = 31.0;
 
-/// Renders the flat floating context menu clamped cleanly inside the viewport.
+/// Renders the floating context menu clamped cleanly inside the viewport.
 pub fn render_context_menu(
     ws: &Workspace,
     menu: &ContextMenuState,
@@ -25,9 +26,7 @@ pub fn render_context_menu(
         .id("ctx-menu-card")
         .w(px(MENU_W))
         .p_1()
-        .bg(solid(p.bg_elevated))
-        .border_1()
-        .border_color(solid(p.border))
+        .plate(&gpui_widgets::Palette::of(cx))
         .rounded(cx.theme().radius_lg)
         .occlude()
         .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
@@ -107,7 +106,9 @@ fn render_menu_row(
             }),
         )
         .child(menu_item_label(icon, label, danger, p))
-        .when_some(shortcut, |el, sc| el.child(menu_item_shortcut(sc, p)))
+        .when_some(shortcut, |el, sc| {
+            el.child(gpui_widgets::kbd(&gpui_widgets::Palette::of(cx), &sc))
+        })
         .into_any_element()
 }
 
@@ -137,15 +138,6 @@ fn menu_item_frame(
         .cursor_pointer()
         .when(highlighted, |el| el.bg(highlight_bg))
         .hover(move |s| s.bg(highlight_bg))
-}
-
-/// The item's shortcut, right-aligned and muted.
-fn menu_item_shortcut(shortcut: SharedString, p: Palette) -> impl IntoElement {
-    div()
-        .flex_shrink_0()
-        .text_size(px(12.))
-        .text_color(solid(p.text_muted))
-        .child(shortcut)
 }
 
 /// Icon and label of a menu item; red for a `danger` item.

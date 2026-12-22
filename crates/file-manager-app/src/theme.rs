@@ -5,11 +5,11 @@ use file_manager_core::{
     SizeUnit, ThemePreset, count_noun, format_count,
 };
 use gpui_kit::{
-    AnyView, App, Axis, ElementId, Entity, Hsla, MouseButton, SharedString, Window,
+    AnyView, App, Axis, Entity, Focusable, Hsla, RenderOnce, SharedString, Window,
     assets::IconName as LucideIcon,
     base::{ResizeHandleContext, ResizeHandleRenderer, ResizeHandleState},
     component::{
-        Theme, ThemeColor, ThemeMode,
+        Sizable as _, Size, Theme, ThemeColor, ThemeMode,
         input::{Input, InputState},
         tooltip::Tooltip,
     },
@@ -17,6 +17,7 @@ use gpui_kit::{
     prelude::*,
     px, rgb,
 };
+use gpui_widgets::Metal as _;
 use pi_theme::colors as pi;
 
 /// Registers pi-desktop's DM Sans (bundled in pi-theme) so `font_family = "DM Sans"`
@@ -110,7 +111,6 @@ fn style_theme(theme: &mut Theme, p: Palette, settings: &AppSettings) {
     apply_shape_and_fonts(theme, settings);
     let c = &mut theme.colors;
     apply_base_colors(c, p);
-    apply_button_colors(c, p);
     apply_panel_colors(c, p);
 }
 
@@ -173,45 +173,14 @@ fn apply_base_colors(c: &mut ThemeColor, p: Palette) {
     c.danger_foreground = solid(p.danger_fg);
 }
 
-/// The plain, primary, secondary and danger buttons.
-fn apply_button_colors(c: &mut ThemeColor, p: Palette) {
-    let fg = solid(p.text_primary);
-    c.button = solid(p.bg_elevated);
-    c.button_hover = p.hover_bg();
-    c.button_active = p.hover_bg();
-    c.button_foreground = fg;
-
-    c.button_primary = solid(p.accent_primary);
-    c.button_primary_hover = solid(p.accent_hover);
-    c.button_primary_active = solid(p.accent_active);
-    c.button_primary_foreground = solid(p.accent_fg);
-
-    // Secondary (text) buttons: filled with the strong border color so they read as
-    // buttons on every surface, including the elevated header bars.
-    let button_fill = solid(p.border);
-    let button_fill_hover = solid(p.resize_hover);
-    c.secondary = button_fill;
-    c.secondary_hover = button_fill_hover;
-    c.secondary_active = button_fill_hover;
-    c.secondary_foreground = fg;
-    c.button_secondary = button_fill;
-    c.button_secondary_hover = button_fill_hover;
-    c.button_secondary_active = button_fill_hover;
-    c.button_secondary_foreground = fg;
-
-    c.button_danger = solid(p.status_error);
-    c.button_danger_hover = solid(p.danger_hover);
-    c.button_danger_active = solid(p.danger_active);
-    c.button_danger_foreground = solid(p.danger_fg);
-}
-
-/// Popovers, the sidebar, lists, tabs, title and status bars, scrollbars, switches and links.
+/// Popovers, the sidebar, lists, tabs, title and status bars, scrollbars and links.
 fn apply_panel_colors(c: &mut ThemeColor, p: Palette) {
     let bg_surface = p.sidebar_bg();
     let bg_elevated = solid(p.bg_elevated);
     let border = p.border_cut();
     let fg = solid(p.text_primary);
     let primary = solid(p.accent_primary);
+    c.group_box = bg_elevated;
     c.popover = bg_elevated;
     c.popover_foreground = fg;
 
@@ -233,8 +202,6 @@ fn apply_panel_colors(c: &mut ThemeColor, p: Palette) {
 
     apply_bar_colors(c, p);
 
-    c.switch = p.hover_bg();
-    c.switch_thumb = fg;
     c.link = primary;
     c.link_hover = solid(p.accent_hover);
     c.link_active = solid(p.accent_active);
@@ -261,26 +228,41 @@ fn apply_bar_colors(c: &mut ThemeColor, p: Palette) {
     c.scrollbar_thumb_hover = solid(p.resize_hover);
 }
 
-/// Wraps a borderless single-line `Input` so clicks anywhere in its vertical height focus it.
-pub fn full_hit_input(
-    id: impl Into<ElementId>,
-    state: &Entity<InputState>,
-    input: Input,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let target = state.clone();
-    div()
-        .id(id)
+/// Draw the edge around the whole field without registering the editor twice in Tab order.
+#[derive(IntoElement)]
+pub struct InputWell {
+    pub state: Entity<InputState>,
+    pub frame: gpui_kit::Stateful<gpui_kit::Div>,
+}
+
+impl RenderOnce for InputWell {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focused = self.state.focus_handle(cx).is_focused(window);
+        self.frame.well(&gpui_widgets::Palette::of(cx), focused)
+    }
+}
+
+pub fn field_editor(state: &Entity<InputState>, size: Size) -> Input {
+    Input::new(state)
+        .with_size(size)
+        .bordered(false)
+        .appearance(false)
         .h_full()
-        .flex()
-        .items_center()
-        .cursor_text()
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            if !window.default_prevented() {
-                target.update(cx, |s, cx| s.focus(window, cx));
-                window.prevent_default();
-            }
-        })
-        .child(input.h_full().py_0())
+        .py_0()
+}
+
+pub fn query_field(state: &Entity<InputState>) -> InputWell {
+    InputWell {
+        state: state.clone(),
+        frame: div()
+            .id("query-field")
+            .h(gpui_widgets::dp(32.))
+            .px_2()
+            .rounded_md()
+            .flex_1()
+            .min_w_0()
+            .child(field_editor(state, Size::Small)),
+    }
 }
 
 /// Returns the semantic Lucide icon and flat accent color for a file category.

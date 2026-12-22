@@ -2,17 +2,14 @@ use crate::ui::modals::{modal_backdrop, modal_card};
 use file_manager_core::SizeUnit;
 use file_manager_ops::{ConflictPrompt, ConflictResolution, TransferSnapshot, TransferStatus};
 use gpui_kit::{
-    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful,
+    Context, Div, SharedString, Stateful,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
-    },
+    component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex},
     div,
     prelude::*,
     px, relative,
 };
+use gpui_widgets::{Button, Metal as _};
 
 use crate::theme::{Palette, format_size, format_timestamp, soft_tint, solid};
 use crate::ui::workspace::{TransferJobState, Workspace};
@@ -25,7 +22,7 @@ pub fn render_transfer_drawer(ws: &Workspace, cx: &mut Context<Workspace>) -> im
     let has_finished = ws.transfers.iter().any(|t| t.snapshot.status.is_terminal());
     let cursor = ws.transfer_cursor();
 
-    modal_card("transfer-queue-drawer", 380., p, cx)
+    modal_card("transfer-queue-drawer", 380., cx)
         .absolute()
         .right(px(16.))
         .bottom(px(34.))
@@ -50,7 +47,6 @@ fn render_drawer_header(
         .px_3()
         .items_center()
         .justify_between()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -72,26 +68,18 @@ fn render_drawer_header(
             )
         })
         .when(has_finished, |el| {
-            el.child(render_clear_finished_button(p, cx))
+            el.child(render_clear_finished_button(cx))
         })
 }
 
-fn render_clear_finished_button(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
-    gpui_kit::base::Button::new("xfer-clear-done")
-        // Button sets a line height of 1; keep the text default.
-        .line_height(gpui_kit::phi())
-        .px_1p5()
-        .py_0p5()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .text_size(px(12.))
-        .text_color(solid(p.text_muted))
-        .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-        .focus_visible(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
+fn render_clear_finished_button(cx: &mut Context<Workspace>) -> impl IntoElement {
+    Button::new("xfer-clear-done")
+        .xsmall()
+        .ghost()
         .on_click(cx.listener(|this, _, _, cx| {
             this.clear_finished_transfers(cx);
         }))
-        .child("Clear finished")
+        .label("Clear finished")
 }
 
 /// Status text and progress-bar color for one transfer.
@@ -233,9 +221,9 @@ fn render_pause_button(
         (LucideIcon::Pause, "Pause")
     };
     Button::new(("xfer-pause", idx))
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(icon)
+        .icon(Icon::new(icon).xsmall())
         .tooltip(tooltip)
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_pause_transfer(job_id, cx);
@@ -245,9 +233,9 @@ fn render_pause_button(
 /// A small ghost × button with `tooltip`.
 fn job_button(id: (&'static str, usize), tooltip: &'static str) -> Button {
     Button::new(id)
-        .with_size(Size::XSmall)
+        .xsmall()
         .ghost()
-        .icon(LucideIcon::X)
+        .icon(Icon::new(LucideIcon::X).xsmall())
         .tooltip(tooltip)
 }
 
@@ -326,7 +314,7 @@ pub fn render_conflict_modal(
         .occlude()
         .child(modal_backdrop("conflict-backdrop", p, cx, |_, _, _| {}))
         .child(
-            modal_card("conflict-card", 500., p, cx)
+            modal_card("conflict-card", 500., cx)
                 .relative()
                 .child(render_conflict_header(p))
                 .child(render_conflict_body(ws, prompt, cx)),
@@ -398,7 +386,6 @@ fn render_conflict_header(p: Palette) -> impl IntoElement {
         .px_4()
         .items_center()
         .gap_2()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -421,51 +408,27 @@ fn render_apply_all_toggle(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
+    const LABEL: &str = "Apply this decision to all remaining conflicts";
+    let ws = cx.entity();
     h_flex()
-        .id("conflict-apply-all")
         .py_1()
         .gap_2()
         .items_center()
-        .cursor_pointer()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.toggle_conflict_apply_all(cx);
-            }),
+        .child(
+            gpui_widgets::Switch::new("conflict-apply-all")
+                .accessibility_label(LABEL)
+                .checked(apply_all)
+                .on_change(move |_, _, _, cx| ws.update(cx, Workspace::toggle_conflict_apply_all)),
         )
-        .child(render_check_box(apply_all, p))
         .child(
             div()
+                .id("conflict-all-label")
+                .cursor_pointer()
                 .text_xs()
                 .text_color(solid(p.text_secondary))
-                .child("Apply this decision to all remaining conflicts"),
+                .child(LABEL)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_conflict_apply_all(cx))),
         )
-}
-
-/// A 14 px box, accent-tinted with a check mark when `checked`.
-fn render_check_box(checked: bool, p: Palette) -> impl IntoElement {
-    let (box_bg, box_border) = if checked {
-        (soft_tint(p.accent_primary, 0.22), solid(p.accent_primary))
-    } else {
-        (solid(p.bg_base), solid(p.border))
-    };
-    div()
-        .w(px(14.))
-        .h(px(14.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(3.))
-        .bg(box_bg)
-        .border_1()
-        .border_color(box_border)
-        .when(checked, |el| {
-            el.child(
-                Icon::new(LucideIcon::Check)
-                    .xsmall()
-                    .text_color(solid(p.accent_primary)),
-            )
-        })
 }
 
 /// Key hint plus the Cancel / Skip / Keep Both / Overwrite buttons.
@@ -490,7 +453,7 @@ fn render_conflict_actions(p: Palette, cx: &mut Context<Workspace>) -> impl Into
                 ("cfl-overwrite", "Overwrite", ConflictResolution::Overwrite),
             ]
             .map(|(id, label, resolution)| {
-                let button = Button::new(id).with_size(Size::Small).label(label);
+                let button = Button::new(id).small().label(label);
                 match resolution {
                     ConflictResolution::Cancel => button.secondary(),
                     ConflictResolution::Overwrite => button.primary(),
@@ -511,15 +474,14 @@ fn compare_card(
     p: Palette,
     cx: &gpui_kit::App,
 ) -> impl IntoElement {
+    let wp = gpui_widgets::Palette::of(cx);
     v_flex()
         .flex_1()
         .min_w_0()
         .p_2p5()
         .gap_1()
         .rounded(cx.theme().radius_lg)
-        .bg(solid(p.bg_base))
-        .border_1()
-        .border_color(solid(p.border_subtle))
+        .plate(&wp)
         .child(render_card_heading(heading, dot_hex, p))
         .child(
             div()

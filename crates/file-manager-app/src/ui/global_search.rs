@@ -10,23 +10,17 @@ use gpui_kit::{
     Context, Div, Entity, KeyDownEvent, MouseButton, MouseDownEvent, RenderImage, SharedString,
     Stateful, UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::{Input, InputState},
-        v_flex,
-    },
+    component::{Icon, Sizable as _, StyledExt as _, h_flex, input::InputState, v_flex},
     div,
     prelude::*,
     px, uniform_list,
 };
+use gpui_widgets::Button;
 
 use crate::theme::{
-    Palette, file_kind_visual, format_size, format_timestamp, full_hit_input, soft_tint, solid,
+    Palette, file_kind_visual, format_size, format_timestamp, query_field, soft_tint, solid,
 };
 use crate::ui::workspace::{ToggleSearchScope, Workspace};
-use gpui_kit::component::ActiveTheme as _;
 
 /// Interactive state for the `Ctrl+K` Global Search overlay.
 pub struct GlobalSearchState {
@@ -140,7 +134,7 @@ fn render_search_card(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    modal_card("global-search-card", 760., p, cx)
+    modal_card("global-search-card", 760., cx)
         .relative()
         .h(px(540.))
         .child(render_search_bar(state, p, cx))
@@ -164,7 +158,6 @@ fn render_shortcut_line(p: Palette) -> impl IntoElement {
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .bg(solid(p.bg_elevated))
         .border_t_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -188,7 +181,6 @@ fn render_search_bar(
         .gap_2p5()
         .flex_shrink_0()
         .items_center()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -196,101 +188,48 @@ fn render_search_bar(
                 .small()
                 .text_color(solid(p.accent_primary)),
         )
-        .child(
-            full_hit_input(
-                "global-search-input-hit",
-                &state.input,
-                Input::new(&state.input)
-                    .with_size(Size::Small)
-                    .appearance(false),
-            )
-            .flex_1()
-            .min_w_0(),
-        )
-        .child(render_scope_switch(state, p, cx))
+        .child(query_field(&state.input))
+        .child(render_scope_switch(state, cx))
         .child(
             Button::new("gs-close")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .ghost()
-                .icon(LucideIcon::X)
+                .tooltip("Close")
+                .icon(Icon::new(LucideIcon::X).xsmall())
                 .on_click(cx.listener(|this, _, window, cx| this.close_global_search(window, cx))),
         )
 }
 
 /// Everywhere, and the current folder's name when the search opened on a folder.
-fn render_scope_switch(
-    state: &GlobalSearchState,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> impl IntoElement {
-    let is_global = matches!(state.scope, SearchScope::Global);
-    let folder_chip = state
-        .active_folder
-        .clone()
-        .map(|dir| folder_scope_chip(dir, !is_global, p, cx));
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap_1()
-        .p_0p5()
-        .rounded(cx.theme().radius)
-        .bg(solid(p.bg_base))
-        .border_1()
-        .border_color(solid(p.border_subtle))
-        .child(
-            scope_chip("gs-scope-global", is_global, p)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.set_global_search_scope(SearchScope::Global, cx);
-                }))
-                .child("Everywhere"),
-        )
-        .children(folder_chip)
+fn render_scope_switch(state: &GlobalSearchState, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let mut options = vec![(true, "Everywhere".into())];
+    if let Some(dir) = &state.active_folder {
+        let name = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Current Folder".into());
+        // Segments do not wrap; reserve room for the query next to a long folder name.
+        let mut label: String = name.chars().take(16).collect();
+        if label.len() < name.len() {
+            label.push('…');
+        }
+        options.push((false, label.into()));
+    }
+    let global = matches!(state.scope, SearchScope::Global);
+    let ws = cx.entity();
+    gpui_widgets::segmented(
+        "search-scope",
+        &gpui_widgets::Palette::of(cx),
+        options,
+        global,
+        move |picked, _, cx| {
+            if picked != global {
+                ws.update(cx, Workspace::toggle_global_search_scope);
+            }
+        },
+    )
 }
 
-/// The current folder's scope chip, labelled with its name.
-fn folder_scope_chip(
-    dir: PathBuf,
-    active: bool,
-    p: Palette,
-    cx: &mut Context<Workspace>,
-) -> Stateful<Div> {
-    let label: SharedString = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Current Folder".to_string())
-        .into();
-    scope_chip("gs-scope-folder", active, p)
-        .max_w(px(130.))
-        .truncate()
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.set_global_search_scope(SearchScope::Folder(dir.clone()), cx);
-        }))
-        .child(super::single_line_name(label))
-}
-
-fn scope_chip(id: &'static str, active: bool, p: Palette) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .px_2()
-        .py_0p5()
-        .rounded(px(3.))
-        .cursor_pointer()
-        .text_size(px(13.))
-        .font_medium()
-        .bg(if active {
-            soft_tint(p.accent_primary, 0.16)
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .text_color(solid(if active {
-            p.accent_primary
-        } else {
-            p.text_muted
-        }))
-}
-
-/// Query syntax hint or match count, plus "Open in Tab" once a query is entered.
 fn render_status_strip(
     state: &GlobalSearchState,
     p: Palette,
@@ -305,7 +244,6 @@ fn render_status_strip(
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .bg(solid(p.bg_surface))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -317,7 +255,7 @@ fn render_status_strip(
                 .text_color(solid(p.text_muted))
                 .child(status_summary(state)),
         )
-        .when(has_query, |el| el.child(render_open_in_tab_button(p, cx)))
+        .when(has_query, |el| el.child(render_open_in_tab_button(cx)))
 }
 
 /// The query syntax before a query, then "Searching..." or the match count and any note.
@@ -347,25 +285,13 @@ fn status_summary(state: &GlobalSearchState) -> SharedString {
     }
 }
 
-fn render_open_in_tab_button(p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
-    div()
-        .id("gs-open-tab")
-        .flex_shrink_0()
-        .px_2()
-        .py_0p5()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(solid(p.bg_elevated))
-        .border_1()
-        .border_color(solid(p.border_subtle))
-        .text_size(px(12.))
-        .font_medium()
-        .text_color(solid(p.text_primary))
-        .hover(move |s| s.bg(solid(p.bg_hover)))
+fn render_open_in_tab_button(cx: &mut Context<Workspace>) -> impl IntoElement {
+    Button::new("gs-open-tab")
+        .xsmall()
         .on_click(cx.listener(|this, _, window, cx| {
             this.open_global_search_in_tab(window, cx);
         }))
-        .child("Open in Tab")
+        .label("Open in Tab")
 }
 
 /// Syntax help before a query, "No matches" after an empty search, else the virtualized hits.
@@ -506,7 +432,7 @@ fn render_search_result_row(
         .child(render_hit_icon(entry, sys_icon, p))
         .child(render_name_and_folder(entry, p))
         .child(render_size_and_date(entry, unit, p))
-        .when(has_folder, |el| el.child(render_reveal_button(idx, p, cx)))
+        .when(has_folder, |el| el.child(render_reveal_button(idx, cx)))
 }
 
 /// The hit's system icon, else the icon of its kind.
@@ -585,30 +511,17 @@ fn render_size_and_date(entry: &FileEntry, unit: SizeUnit, p: Palette) -> impl I
 }
 
 /// Folder button that closes the search and shows the hit in its folder.
-fn render_reveal_button(idx: usize, p: Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
-    div()
-        .id(("gs-reveal", idx))
-        .w(px(24.))
-        .h(px(24.))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius)
-        .text_color(solid(p.text_muted))
-        .hover(move |s| {
-            s.bg(solid(p.bg_elevated))
-                .text_color(solid(p.accent_primary))
-        })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                if let Some(gs) = this.global_search.as_mut() {
-                    gs.selected_idx = idx;
-                }
-                this.reveal_global_search_selected(window, cx);
-            }),
-        )
-        .child(Icon::new(LucideIcon::FolderOpen).xsmall())
+fn render_reveal_button(idx: usize, cx: &mut Context<Workspace>) -> impl IntoElement {
+    Button::new(("gs-reveal", idx))
+        .small()
+        .ghost()
+        .tooltip("Reveal in folder")
+        .icon(Icon::new(LucideIcon::FolderOpen).xsmall())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if let Some(gs) = this.global_search.as_mut() {
+                gs.selected_idx = idx;
+            }
+            this.reveal_global_search_selected(window, cx);
+        }))
 }

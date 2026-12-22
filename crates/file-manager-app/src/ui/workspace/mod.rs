@@ -106,10 +106,8 @@ use gpui_kit::{
     ScrollEvent, ScrollHandle, ScrollStrategy, SharedString, Subscription, UniformListScrollHandle,
     Window, WindowBounds, WindowId,
     component::{
-        Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::{Input, InputEvent, InputState, MoveToEnd, SelectAll},
+        Size, StyledExt as _, h_flex,
+        input::{InputEvent, InputState, MoveToEnd, SelectAll},
         resizable::{h_resizable, resizable_panel},
         v_flex,
     },
@@ -117,6 +115,7 @@ use gpui_kit::{
     prelude::*,
     px,
 };
+use gpui_widgets::Button;
 use uuid::Uuid;
 
 use crate::preview::{

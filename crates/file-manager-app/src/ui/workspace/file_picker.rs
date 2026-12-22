@@ -277,7 +277,7 @@ pub(super) fn render_file_picker_bar(
         )
         .children(picker_filter_hints(picker, p))
         .when_some(picker.save_input.as_ref(), |bar, inp| {
-            bar.child(render_save_name_field(inp, p, cx))
+            bar.child(render_save_name_field(inp, cx))
         })
         .child(render_picker_buttons(confirm_label, cx))
 }
@@ -331,21 +331,18 @@ fn picker_labels(options: &FilePickerOptions) -> (SharedString, &'static str) {
     (title.into(), confirm_label)
 }
 
-fn render_save_name_field(
-    inp: &Entity<InputState>,
-    p: Palette,
-    cx: &Context<Workspace>,
-) -> impl IntoElement {
-    div()
-        .flex_1()
-        .max_w(px(420.))
-        .h(px(30.))
-        .px_2()
-        .rounded(cx.theme().radius_lg)
-        .bg(solid(p.bg_base))
-        .border_1()
-        .border_color(solid(p.border))
-        .child(Input::new(inp).with_size(Size::Small).appearance(false))
+fn render_save_name_field(inp: &Entity<InputState>, cx: &Context<Workspace>) -> impl IntoElement {
+    crate::theme::InputWell {
+        state: inp.clone(),
+        frame: div()
+            .id("save-well")
+            .flex_1()
+            .max_w(px(420.))
+            .h(gpui_widgets::dp(32.))
+            .px_2()
+            .rounded(cx.theme().radius_lg)
+            .child(crate::theme::field_editor(inp, Size::Small)),
+    }
 }
 
 fn render_picker_buttons(
@@ -357,7 +354,7 @@ fn render_picker_buttons(
         .items_center()
         .child(
             Button::new("picker-cancel")
-                .with_size(Size::Small)
+                .small()
                 .label("Cancel")
                 .on_click(cx.listener(|this, _, _, _| {
                     this.cancel_file_picker();
@@ -365,7 +362,7 @@ fn render_picker_buttons(
         )
         .child(
             Button::new("picker-confirm")
-                .with_size(Size::Small)
+                .small()
                 .primary()
                 .label(confirm_label)
                 .on_click(cx.listener(|this, _, _, cx| {

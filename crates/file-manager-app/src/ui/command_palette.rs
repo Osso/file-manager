@@ -8,23 +8,17 @@ use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
     Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
     assets::IconName as LucideIcon,
-    component::{
-        Icon, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::{Input, InputState},
-        v_flex,
-    },
+    component::{Icon, Sizable as _, StyledExt as _, h_flex, input::InputState, v_flex},
     div,
     prelude::*,
     px,
 };
 use gpui_kit::{Div, ScrollHandle, Stateful};
+use gpui_widgets::Button;
 use std::path::PathBuf;
 
-use crate::theme::{full_hit_input, soft_tint, solid};
+use crate::theme::{query_field, solid};
 use crate::ui::workspace::Workspace;
-use gpui_kit::component::ActiveTheme as _;
 
 mod items;
 
@@ -397,7 +391,7 @@ pub fn render_command_palette_modal(
             |this, window, cx| this.close_command_palette(window, cx),
         ))
         .child(
-            modal_card("cmd-palette-card", 620., p, cx)
+            modal_card("cmd-palette-card", 620., cx)
                 .relative()
                 .max_h(px(480.))
                 .child(render_palette_input_bar(state, p, cx))
@@ -427,9 +421,6 @@ fn render_palette_input_bar(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let input = Input::new(&state.input)
-        .with_size(Size::Small)
-        .appearance(false);
     h_flex()
         .w_full()
         .h(px(44.))
@@ -437,7 +428,6 @@ fn render_palette_input_bar(
         .gap_2()
         .flex_shrink_0()
         .items_center()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -445,16 +435,13 @@ fn render_palette_input_bar(
                 .small()
                 .text_color(solid(p.accent_primary)),
         )
-        .child(
-            full_hit_input("cmd-palette-input-hit", &state.input, input)
-                .flex_1()
-                .min_w_0(),
-        )
+        .child(query_field(&state.input))
         .child(
             Button::new("cp-close")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .ghost()
-                .icon(LucideIcon::X)
+                .tooltip("Close")
+                .icon(Icon::new(LucideIcon::X).xsmall())
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.close_command_palette(window, cx);
                 })),
@@ -512,8 +499,8 @@ fn render_palette_row(
     let cmd = item.cmd.clone();
     let shortcut = item.shortcut.clone();
 
-    h_flex()
-        .id(("cp-row", idx))
+    let palette = gpui_widgets::Palette::of(cx);
+    gpui_widgets::list_row(("cp-row", idx), &palette, selected)
         .w_full()
         .h(px(36.))
         .flex_shrink_0()
@@ -521,14 +508,7 @@ fn render_palette_row(
         .gap_2()
         .items_center()
         .justify_between()
-        .rounded(cx.theme().radius)
         .cursor_pointer()
-        .bg(if selected {
-            soft_tint(p.accent_primary, if p.is_dark { 0.16 } else { 0.12 })
-        } else {
-            gpui_kit::transparent_black()
-        })
-        .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -537,7 +517,9 @@ fn render_palette_row(
             }),
         )
         .child(render_palette_row_label(item, selected, p))
-        .when_some(shortcut, |el, sc| el.child(render_shortcut_chip(sc, p)))
+        .when_some(shortcut, |el, sc| {
+            el.child(gpui_widgets::kbd(&palette, &sc))
+        })
 }
 
 /// Icon, category chip and title of a palette row.
@@ -574,21 +556,6 @@ fn render_palette_row_label(item: PaletteItem, selected: bool, p: Palette) -> im
                 .text_color(solid(p.text_primary))
                 .child(item.title),
         )
-}
-
-/// The keyboard shortcut of a palette row, right-aligned.
-fn render_shortcut_chip(shortcut: SharedString, p: Palette) -> impl IntoElement {
-    div()
-        .flex_shrink_0()
-        .px_1p5()
-        .py_0p5()
-        .rounded(px(3.))
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border_subtle))
-        .text_size(px(12.))
-        .text_color(solid(p.text_muted))
-        .child(shortcut)
 }
 
 #[cfg(test)]

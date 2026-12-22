@@ -6,19 +6,14 @@ use file_manager_ops::{BulkRenamePreviewRow, BulkRenameSpec, RenameCasing};
 use gpui_kit::{
     Context, Entity, Hsla, KeyDownEvent, SharedString, UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
-    component::{
-        Disableable as _, Icon, Sizable as _, Size, StyledExt as _,
-        button::{Button, ButtonVariants as _},
-        h_flex,
-        input::{Input, InputState},
-        v_flex,
-    },
+    component::{Icon, Sizable as _, Size, StyledExt as _, h_flex, input::InputState, v_flex},
     div,
     prelude::*,
     px, uniform_list,
 };
+use gpui_widgets::Button;
 
-use crate::theme::{Palette, full_hit_input, soft_tint, solid};
+use crate::theme::{InputWell, Palette, soft_tint, solid};
 use crate::ui::workspace::Workspace;
 use file_manager_core::count_noun;
 use gpui_kit::component::ActiveTheme as _;
@@ -36,7 +31,7 @@ pub struct BulkRenameState {
     pub scroll_handle: UniformListScrollHandle,
 }
 
-/// Renders the flat Bulk Rename modal with live before -> after preview and collision checks.
+/// Renders the Bulk Rename modal with live before -> after preview and collision checks.
 pub fn render_bulk_rename_modal(
     ws: &Workspace,
     state: &BulkRenameState,
@@ -59,7 +54,7 @@ pub fn render_bulk_rename_modal(
             |this, window, cx| this.close_bulk_rename(window, cx),
         ))
         .child(
-            modal_card("bulk-rename-card", 860., p, cx)
+            modal_card("bulk-rename-card", 860., cx)
                 .relative()
                 .h(px(640.))
                 .child(render_header(state.preview_rows.len(), p, cx))
@@ -119,15 +114,15 @@ fn render_header(total: usize, p: Palette, cx: &mut Context<Workspace>) -> impl 
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(render_title(total, p))
         .child(
             Button::new("br-close")
-                .with_size(Size::XSmall)
+                .xsmall()
                 .ghost()
-                .icon(LucideIcon::X)
+                .tooltip("Close")
+                .icon(Icon::new(LucideIcon::X).xsmall())
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.close_bulk_rename(window, cx);
                 })),
@@ -152,7 +147,7 @@ fn render_title(total: usize, p: Palette) -> impl IntoElement {
         )
 }
 
-/// Find/Replace with Regex and case toggles, Template with Extension override, and casing pills.
+/// Find/Replace with Regex and case toggles, Template with Extension override, and casing choices.
 fn render_rule_controls(
     state: &BulkRenameState,
     p: Palette,
@@ -163,7 +158,6 @@ fn render_rule_controls(
         .flex_shrink_0()
         .p_3p5()
         .gap_2p5()
-        .bg(solid(p.bg_surface))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(render_find_replace_row(state, p, cx))
@@ -197,22 +191,21 @@ fn render_option_toggles(
         .child(
             h_flex()
                 .gap_1()
-                .child(toggle_chip(
-                    "br-toggle-regex",
-                    "Regex",
-                    state.spec.use_regex,
-                    p,
-                    cx.listener(|this, _, _, cx| this.toggle_bulk_rename_regex(cx)),
-                    cx,
-                ))
-                .child(toggle_chip(
-                    "br-toggle-case",
-                    "Aa",
-                    state.spec.case_sensitive,
-                    p,
-                    cx.listener(|this, _, _, cx| this.toggle_bulk_rename_case(cx)),
-                    cx,
-                )),
+                .child(
+                    Button::new("br-toggle-regex")
+                        .small()
+                        .label("Regex")
+                        .selected(state.spec.use_regex)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_bulk_rename_regex(cx))),
+                )
+                .child(
+                    Button::new("br-toggle-case")
+                        .small()
+                        .label("Aa")
+                        .tooltip("Case sensitive")
+                        .selected(state.spec.case_sensitive)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_bulk_rename_case(cx))),
+                ),
         )
 }
 
@@ -247,16 +240,15 @@ fn render_casing_row(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let casing_pills = RenameCasing::ALL.into_iter().map(|casing| {
-        toggle_chip(
-            casing.label(),
-            casing.label(),
-            state.spec.casing == casing,
-            p,
-            cx.listener(move |this, _, _, cx| this.set_bulk_rename_casing(casing, cx)),
-            cx,
-        )
-    });
+    let ws = cx.entity();
+    let options = RenameCasing::ALL.map(|casing| (casing, casing.label().into()));
+    let casing = gpui_widgets::segmented(
+        "rename-casing",
+        &gpui_widgets::Palette::of(cx),
+        options,
+        state.spec.casing,
+        move |value, _, cx| ws.update(cx, |this, cx| this.set_bulk_rename_casing(value, cx)),
+    );
     h_flex()
         .w_full()
         .items_center()
@@ -268,7 +260,7 @@ fn render_casing_row(
                 .text_color(solid(p.text_secondary))
                 .child("Casing (Alt+T):"),
         )
-        .child(h_flex().flex_wrap().gap_1().children(casing_pills))
+        .child(casing)
 }
 
 fn render_preview_header(p: Palette) -> impl IntoElement {
@@ -288,7 +280,6 @@ fn render_preview_header(p: Palette) -> impl IntoElement {
         .flex_shrink_0()
         .items_center()
         .gap_3()
-        .bg(solid(p.bg_elevated))
         .border_b_1()
         .border_color(solid(p.border_subtle))
         .child(title("Original Name"))
@@ -312,7 +303,6 @@ fn render_footer(
         .items_center()
         .justify_between()
         .gap_3()
-        .bg(solid(p.bg_elevated))
         .border_t_1()
         .border_color(solid(p.border_subtle))
         .child(
@@ -365,7 +355,7 @@ fn render_footer_buttons(
         .gap_2()
         .child(
             Button::new("br-cancel")
-                .with_size(Size::Small)
+                .small()
                 .label("Cancel")
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.close_bulk_rename(window, cx);
@@ -373,7 +363,7 @@ fn render_footer_buttons(
         )
         .child(
             Button::new("br-apply")
-                .with_size(Size::Small)
+                .small()
                 .primary()
                 .disabled(!can_apply)
                 .label(format!("Rename ({changed_count})"))
@@ -496,62 +486,14 @@ fn labeled_input(
         .min_w_0()
         .gap_1()
         .child(field_label(label, p))
-        .child(
-            div()
+        .child(InputWell {
+            state: input.clone(),
+            frame: div()
+                .id(hit_id)
                 .w_full()
-                .h(px(34.))
+                .h(gpui_widgets::dp(36.))
                 .px_2()
                 .rounded(cx.theme().radius)
-                .bg(solid(p.bg_base))
-                .border_1()
-                .border_color(solid(p.border_subtle))
-                .child(full_hit_input(
-                    hit_id,
-                    input,
-                    Input::new(input).with_size(Size::XSmall).appearance(false),
-                )),
-        )
-}
-
-fn toggle_chip(
-    id: &'static str,
-    label: &'static str,
-    active: bool,
-    p: Palette,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-    cx: &gpui_kit::App,
-) -> impl IntoElement {
-    let (bg, border, text) = if active {
-        (
-            soft_tint(p.accent_primary, 0.16),
-            p.accent_primary,
-            p.accent_primary,
-        )
-    } else {
-        (solid(p.bg_base), p.border_subtle, p.text_secondary)
-    };
-    div()
-        .id(id)
-        .h(px(34.))
-        .px_2p5()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-        .bg(bg)
-        .border_1()
-        .border_color(solid(border))
-        .text_xs()
-        .font_medium()
-        .text_color(solid(text))
-        .hover(move |s| {
-            if active {
-                s
-            } else {
-                s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary))
-            }
+                .child(crate::theme::field_editor(input, Size::XSmall)),
         })
-        .on_click(on_click)
-        .child(label)
 }
