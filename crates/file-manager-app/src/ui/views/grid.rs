@@ -334,7 +334,7 @@ fn render_grid_tile(
                 cx,
             )
         })
-        .map(|el| entry_click_handlers(el, vis_idx, cx))
+        .map(|el| entry_click_handlers(el, vis_idx, entry, tile.selected, cx))
         .child(visual)
         .child(grid_tile_name(entry.name.clone().into(), is_cut, p))
         .child(

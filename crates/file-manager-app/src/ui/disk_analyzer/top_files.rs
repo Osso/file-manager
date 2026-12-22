@@ -102,6 +102,7 @@ fn render_top_file_row(
     let row = disk_node_row(
         ("da-file-row", ix),
         node_id,
+        SharedString::new(Arc::clone(&node.name)),
         is_selected,
         Workspace::show_disk_node_in_pane,
         p,

@@ -16,10 +16,46 @@ pub mod workspace;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AppContext as _, Div, ElementId, EmptyView, InteractiveElement as _, ParentElement as _,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText,
-    div,
+    AccessibleAction, AppContext as _, Context, Div, ElementId, EmptyView, MouseButton,
+    MouseDownEvent, MouseUpEvent, ParentElement as _, Role, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled as _, StyledText, Window, div, prelude::*,
 };
+use std::rc::Rc;
+
+use workspace::Workspace;
+
+/// Runs `on_press` when the left mouse button goes down on `el`, and when an accessibility
+/// client (screen reader, agent) clicks it by its `role` and `label`. The latter arrives as a
+/// complete double click, so pressing an item twice opens it, as with the mouse.
+pub(crate) fn pressable<E: StatefulInteractiveElement>(
+    el: E,
+    role: Role,
+    label: impl Into<SharedString>,
+    cx: &Context<Workspace>,
+    on_press: impl Fn(&mut Workspace, &MouseDownEvent, &mut Window, &mut Context<Workspace>) + 'static,
+) -> E {
+    let on_press = Rc::new(on_press);
+    let on_accessible_press = on_press.clone();
+    let accessible_click = cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+        on_accessible_press(this, ev, window, cx);
+        this.handle_mouse_up(&MouseUpEvent::default(), window, cx);
+    });
+    el.role(role)
+        .aria_label(label)
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                on_press(this, ev, window, cx);
+            }),
+        )
+        .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+            let click = MouseDownEvent {
+                click_count: 2,
+                ..Default::default()
+            };
+            accessible_click(&click, window, cx);
+        })
+}
 
 /// Show line breaks without allowing a file name to occupy another row.
 fn single_line_name(name: SharedString) -> SharedString {

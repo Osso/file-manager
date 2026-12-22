@@ -7,9 +7,10 @@ use std::rc::Rc;
 use super::*;
 use file_manager_ops::TransferKind;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{App, StyleRefinement};
+use gpui_kit::{App, Role, StyleRefinement};
 use gpui_widgets::Metal as _;
 
+use crate::ui::pressable;
 use crate::ui::workspace::{drop_kind, is_valid_trash_drop_target, trash_drop_sources};
 
 /// Drag payload for internal file/folder drag & drop (into folders).
@@ -78,18 +79,24 @@ impl Render for DragBadgeView {
 }
 
 /// Left click selects / opens the entry at `vis_idx`; right click opens its context menu.
-pub(super) fn entry_click_handlers<E: InteractiveElement>(
+pub(super) fn entry_click_handlers<E: StatefulInteractiveElement>(
     el: E,
     vis_idx: usize,
+    entry: &file_manager_core::FileEntry,
+    selected: bool,
     cx: &mut Context<Workspace>,
 ) -> E {
-    el.on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+    pressable(
+        el,
+        Role::ListBoxOption,
+        entry.name.clone(),
+        cx,
+        move |this, ev, window, cx| {
             this.press_item(vis_idx);
             this.handle_entry_left_click(vis_idx, ev, window, cx);
-        }),
+        },
     )
+    .aria_selected(selected)
     .on_mouse_down(
         MouseButton::Right,
         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {

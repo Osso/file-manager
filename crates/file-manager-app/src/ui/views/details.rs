@@ -3,8 +3,8 @@
 use super::*;
 use crate::ui::workspace::PaneUiState;
 use file_manager_core::PaneModel;
-use gpui_kit::Div;
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{Div, Role};
 
 /// Renders the virtualized tabular Details view (`28px` uniform rows + Drag & Drop).
 pub fn render_details_view(
@@ -333,6 +333,8 @@ fn sort_header_cell(
 
     h_flex()
         .id(sort_header_id(column))
+        .role(Role::ColumnHeader)
+        .aria_label(label)
         .h_full()
         .gap_1()
         .items_center()
@@ -414,7 +416,7 @@ fn render_details_entry_row(
     );
     let row = details_row_box(drag_selection, item, p, layout.total_cols_w, cx)
         .map(|el| item_motion(el, ws, motion, cx))
-        .map(|el| entry_click_handlers(el, item.vis_idx, cx))
+        .map(|el| entry_click_handlers(el, item.vis_idx, &item.entry, item.selected, cx))
         .child(name_cell)
         .children(data_cells(item.entry, style));
 

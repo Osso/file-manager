@@ -1,4 +1,5 @@
 use crate::ui::modals::{modal_backdrop, modal_card};
+use crate::ui::pressable;
 use crate::ui::views::{RowIconAppearance, render_row_entry_icon};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -7,8 +8,8 @@ use std::sync::atomic::AtomicBool;
 
 use file_manager_core::{FileEntry, SearchScope, SizeUnit};
 use gpui_kit::{
-    Context, Div, Entity, KeyDownEvent, MouseButton, MouseDownEvent, RenderImage, SharedString,
-    Stateful, UniformListScrollHandle, Window,
+    Context, Div, Entity, KeyDownEvent, RenderImage, Role, SharedString, Stateful,
+    UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, StyledExt as _, h_flex, input::InputState, v_flex},
     div,
@@ -424,12 +425,16 @@ fn render_search_result_row(
         .border_b_1()
         .border_color(border)
         .hover(move |s| if selected { s } else { s.bg(solid(p.bg_hover)) })
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                this.click_global_search_row(idx, ev, window, cx);
-            }),
-        )
+        .map(|el| {
+            pressable(
+                el,
+                Role::ListBoxOption,
+                entry.name.clone(),
+                cx,
+                move |this, ev, window, cx| this.click_global_search_row(idx, ev, window, cx),
+            )
+        })
+        .aria_selected(selected)
         .child(render_hit_icon(entry, sys_icon, p))
         .child(render_name_and_folder(entry, p))
         .child(render_size_and_date(entry, unit, p))

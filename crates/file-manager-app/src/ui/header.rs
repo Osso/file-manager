@@ -1,7 +1,8 @@
 use file_manager_core::Location;
 use gpui_kit::{
     Context, Decorations, Div, Hsla, InteractiveElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, SharedString, Stateful, StatefulInteractiveElement, Window, WindowControlArea,
+    MouseMoveEvent, Role, SharedString, Stateful, StatefulInteractiveElement, Window,
+    WindowControlArea,
     assets::IconName as LucideIcon,
     component::{IconName, StyledExt as _, h_flex},
     div,
@@ -12,6 +13,7 @@ use gpui_widgets::OwnPress as _;
 use crate::shortcuts::with_hint;
 use crate::theme::{Palette, path_tooltip, soft_tint, solid};
 use crate::ui::pane::{chrome_icon, icon_button};
+use crate::ui::pressable;
 use crate::ui::views::folder_drop_target;
 use crate::ui::workspace::{TabUiState, Workspace};
 
@@ -127,12 +129,16 @@ fn render_tab(
         }
         _ => el,
     };
-    el.on_mouse_down(
-        MouseButton::Left,
-        cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+    pressable(
+        el,
+        Role::Tab,
+        tab.model.title(),
+        cx,
+        move |this, _, window, cx| {
             this.select_tab(idx, window, cx);
-        }),
+        },
     )
+    .aria_selected(is_active)
     .on_mouse_down(
         MouseButton::Middle,
         cx.listener(move |this, _: &MouseDownEvent, window, cx| {

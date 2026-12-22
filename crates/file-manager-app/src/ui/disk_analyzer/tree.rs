@@ -1,7 +1,9 @@
 //! Virtualized tree table and volume capacity columns.
 
 use super::*;
+use crate::ui::pressable;
 use file_manager_disk::FileNode;
+use gpui_kit::Role;
 use gpui_widgets::{OwnPress as _, dp};
 
 // ================================================================================================
@@ -177,6 +179,8 @@ fn tree_header_cell(
     };
     let base = div()
         .id(cell.id)
+        .role(Role::ColumnHeader)
+        .aria_label(cell.label)
         .h_full()
         .px_1p5()
         .flex()
@@ -358,6 +362,7 @@ fn render_tree_row(
     disk_node_row(
         ("da-row", ix),
         node_id,
+        SharedString::new(Arc::clone(&node.name)),
         is_selected,
         Workspace::activate_disk_node,
         p,
@@ -422,6 +427,7 @@ fn count_and_date_cells(node: &FileNode, p: Palette) -> [Div; 2] {
 pub(super) fn disk_node_row(
     id: (&'static str, usize),
     node_id: NodeId,
+    name: SharedString,
     is_selected: bool,
     open: fn(&mut Workspace, NodeId, &mut Window, &mut Context<Workspace>),
     p: Palette,
@@ -441,16 +447,22 @@ pub(super) fn disk_node_row(
         .border_b_1()
         .border_color(p.border_cut())
         .cursor_pointer()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                if this.register_disk_node_click(node_id, event.click_count) {
-                    open(this, node_id, window, cx);
-                } else {
-                    this.select_disk_node(node_id, false, cx);
-                }
-            }),
-        )
+        .map(|el| {
+            pressable(
+                el,
+                Role::ListBoxOption,
+                name,
+                cx,
+                move |this, event, window, cx| {
+                    if this.register_disk_node_click(node_id, event.click_count) {
+                        open(this, node_id, window, cx);
+                    } else {
+                        this.select_disk_node(node_id, false, cx);
+                    }
+                },
+            )
+        })
+        .aria_selected(is_selected)
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, event: &MouseDownEvent, _, cx| {

@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use file_manager_core::{KnownFolder, KnownFolderKind, Location, SidebarSection, VolumeInfo};
 use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
-    AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, SharedString, Window,
+    AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, SharedString,
+    Window,
     assets::IconName as LucideIcon,
     base::Button as BaseButton,
     component::{StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex},
@@ -18,6 +19,7 @@ use crate::theme::{
 };
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::pane::{ICON_SIZE, chrome_icon};
+use crate::ui::pressable;
 use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
@@ -230,6 +232,8 @@ fn sidebar_shortcut(
     let p = ws.palette();
     let wp = WidgetPalette::of(cx);
     list_row(id, &wp, active)
+        .role(Role::Link)
+        .aria_label(label)
         .w_full()
         .h(ws.ui_px(30.))
         .px(ws.ui_px(8.))
@@ -290,27 +294,34 @@ fn render_quick_access_row(
     let kind = folder.kind;
     let folder_ctx = folder.clone();
     let label: SharedString = folder.name.clone().into();
-    sidebar_nav_row(ws, ("sb-known", i), folder.path.clone(), active, cx)
-        .map(|row| {
-            reorder_drag(
-                row,
-                DraggedQuickAccessItem { kind },
-                label.clone(),
-                sidebar_drop_highlight(p),
-                |this, drag, target, cx| this.reorder_quick_access(drag.kind, target.kind, cx),
-                p,
-                cx,
-            )
-        })
-        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::KnownFolder(folder_ctx), cx))
-        .child(sidebar_row_icon(
-            ws,
-            known_folder_icon(kind),
-            active,
-            p.text_secondary,
+    sidebar_nav_row(
+        ws,
+        ("sb-known", i),
+        folder.name.clone(),
+        folder.path.clone(),
+        active,
+        cx,
+    )
+    .map(|row| {
+        reorder_drag(
+            row,
+            DraggedQuickAccessItem { kind },
+            label.clone(),
+            sidebar_drop_highlight(p),
+            |this, drag, target, cx| this.reorder_quick_access(drag.kind, target.kind, cx),
             p,
-        ))
-        .child(sidebar_row_label(label, active, p))
+            cx,
+        )
+    })
+    .map(|row| open_menu_on_right_click(row, ContextMenuTarget::KnownFolder(folder_ctx), cx))
+    .child(sidebar_row_icon(
+        ws,
+        known_folder_icon(kind),
+        active,
+        p.text_secondary,
+        p,
+    ))
+    .child(sidebar_row_label(label, active, p))
 }
 
 fn render_pinned_section(
@@ -385,17 +396,24 @@ fn render_drive_row(
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
     let vol_ctx = vol.clone();
-    sidebar_nav_row(ws, ("sb-drive", i), vol.root_path.clone(), active, cx)
-        .h(ws.ui_px(36.))
-        .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
-        .child(sidebar_row_icon(
-            ws,
-            drive_kind_icon(vol.kind),
-            active,
-            p.text_secondary,
-            p,
-        ))
-        .child(drive_name_and_usage(vol, active, p))
+    sidebar_nav_row(
+        ws,
+        ("sb-drive", i),
+        vol.display_name(),
+        vol.root_path.clone(),
+        active,
+        cx,
+    )
+    .h(ws.ui_px(36.))
+    .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
+    .child(sidebar_row_icon(
+        ws,
+        drive_kind_icon(vol.kind),
+        active,
+        p.text_secondary,
+        p,
+    ))
+    .child(drive_name_and_usage(vol, active, p))
 }
 
 /// The drive name above a thin bar filled to its used fraction.
@@ -451,12 +469,17 @@ fn render_locked_luks_row(
         .rounded(ws.radius())
         .cursor_pointer()
         .hover(move |s| s.bg(wp.hover))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.open_luks_unlock_prompt(luks_click.clone(), window, cx);
-            }),
-        )
+        .map(|el| {
+            pressable(
+                el,
+                Role::Button,
+                title.clone(),
+                cx,
+                move |this, _, window, cx| {
+                    this.open_luks_unlock_prompt(luks_click.clone(), window, cx);
+                },
+            )
+        })
         .child(chrome_icon(ws, LucideIcon::Lock, ICON_SIZE).text_color(solid(p.status_warning)))
         .child(sidebar_row_label(title, false, p))
         .child(luks_badge(ws, p))
@@ -488,6 +511,9 @@ fn collapsible_section_header(
 
     h_flex()
         .id(id)
+        .role(Role::Button)
+        .aria_label(section.header_label())
+        .aria_expanded(!collapsed)
         .w_full()
         .h(ws.ui_px(28.))
         .px(ws.ui_px(8.))
@@ -570,6 +596,7 @@ fn sidebar_drop_destination_follows_folder_availability() {
 fn sidebar_nav_row(
     ws: &Workspace,
     id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
     path: PathBuf,
     active: bool,
     cx: &mut Context<Workspace>,
@@ -586,12 +613,11 @@ fn sidebar_nav_row(
         .gap(ws.ui_px(8.))
         .rounded(ws.radius())
         .cursor_pointer()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+        .map(|el| {
+            pressable(el, Role::Link, label, cx, move |this, _, window, cx| {
                 this.navigate_pane(Location::local(&path), window, cx);
-            }),
-        )
+            })
+        })
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -618,7 +644,7 @@ fn render_pinned_row(
     let path_unpin = path.clone();
     let path_menu = path.clone();
 
-    sidebar_nav_row(ws, ("sb-pinned", i), path.clone(), active, cx)
+    sidebar_nav_row(ws, ("sb-pinned", i), name.clone(), path.clone(), active, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::PinnedFolder(path_menu), cx))
         .map(|row| {
             reorder_drag(
@@ -674,7 +700,7 @@ fn render_gtk_bookmark_row(
 ) -> impl IntoElement + use<> {
     let active = current == Some(FolderRow::Bookmark(gi));
     let path_menu = path.clone();
-    sidebar_nav_row(ws, ("sb-gtk-bm", gi), path, active, cx)
+    sidebar_nav_row(ws, ("sb-gtk-bm", gi), label.clone(), path, active, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::BookmarkFolder(path_menu), cx))
         .child(sidebar_row_icon(
             ws,

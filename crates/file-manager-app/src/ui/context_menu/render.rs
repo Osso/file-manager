@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::theme::Palette;
+use crate::ui::pressable;
 use gpui_kit::base::Positioner;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{Anchor, AnyElement};
+use gpui_kit::{Anchor, AnyElement, Role};
 use gpui_widgets::Metal as _;
 
 const MENU_W: f32 = 286.0;
@@ -98,13 +99,18 @@ fn render_menu_row(
         .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
             this.set_menu_highlight(row_idx, cx);
         }))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.dismiss_context_menu(cx);
-                execute_action(this, action.clone(), window, cx);
-            }),
-        )
+        .map(|el| {
+            pressable(
+                el,
+                Role::MenuItem,
+                label.clone(),
+                cx,
+                move |this, _, window, cx| {
+                    this.dismiss_context_menu(cx);
+                    execute_action(this, action.clone(), window, cx);
+                },
+            )
+        })
         .child(menu_item_label(icon, label, danger, p))
         .when_some(shortcut.and_then(|key| key.text(cx)), |el, sc| {
             el.child(gpui_widgets::kbd(&gpui_widgets::Palette::of(cx), &sc))

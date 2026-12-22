@@ -1,12 +1,13 @@
 use crate::theme::Palette;
 use crate::ui::modals::{modal_backdrop, modal_card};
+use crate::ui::pressable;
 use file_manager_core::{
     AccentPreset, GroupBy, Location, SortColumn, ThemePreset, ViewMode, VolumeInfo,
 };
 use file_manager_disk::{DiskScanTarget, DiskSortColumn};
 use file_manager_platform::LockedLuksVolume;
 use gpui_kit::{
-    Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
+    Context, Entity, KeyDownEvent, Role, SharedString, Window,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, StyledExt as _, h_flex, input::InputState, v_flex},
     div,
@@ -509,13 +510,20 @@ fn render_palette_row(
         .items_center()
         .justify_between()
         .cursor_pointer()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                this.close_command_palette(window, cx);
-                execute_palette_command(this, cmd.clone(), window, cx);
-            }),
-        )
+        .map(|el| {
+            let title = item.title.clone();
+            pressable(
+                el,
+                Role::ListBoxOption,
+                title,
+                cx,
+                move |this, _, window, cx| {
+                    this.close_command_palette(window, cx);
+                    execute_palette_command(this, cmd.clone(), window, cx);
+                },
+            )
+        })
+        .aria_selected(selected)
         .child(render_palette_row_label(item, selected, p))
         .when_some(shortcut, |el, sc| {
             el.child(gpui_widgets::kbd(&palette, &sc))

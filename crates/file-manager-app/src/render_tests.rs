@@ -13,8 +13,10 @@ use file_manager_core::{
 };
 use file_manager_platform::LaunchIntent;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, Focusable, HeadlessAppContext, Window,
-    base::Root, point, px, size, test::TestWindowExt as _,
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable, HeadlessAppContext, Role, Window,
+    base::Root,
+    point, px, size,
+    test::{TestQueryExt as _, TestWindowExt as _},
 };
 use std::{
     path::PathBuf,
@@ -267,4 +269,27 @@ fn dialog_focus_menu_and_interface_size() {
         assert!(ws.read(cx).shortcuts_page.is_some());
     });
     scene.capture("keybindings-focus");
+}
+
+/// Agents and screen readers find rows by accessible name and role.
+#[test]
+fn rows_are_named_for_accessibility_in_each_view() {
+    let mut scene = Scene::open();
+    for mode in [ViewMode::Details, ViewMode::Compact, ViewMode::Grid] {
+        scene.update(|ws, _, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.active_tab_mut().unwrap().model.pane.view_mode = mode;
+                cx.notify();
+            })
+        });
+        scene.capture(&format!("accessible-{mode:?}"));
+        scene.update(|_, window, _| {
+            let row = window.find_by_label("main.rs");
+            assert_eq!(row.role(), Some(Role::ListBoxOption), "{mode:?}");
+        });
+    }
+    scene.update(|_, window, _| {
+        assert_eq!(window.find_by_label("Home").role(), Some(Role::Link));
+        assert_eq!(window.find_all_by_role(Role::Tab).len(), 1);
+    });
 }

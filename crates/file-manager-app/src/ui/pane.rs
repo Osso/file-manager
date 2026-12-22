@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use file_manager_core::{BreadcrumbSegment, GroupBy, Location, PaneModel, ViewMode};
 use gpui_kit::{
-    AnyElement, Context, ElementId, FontWeight, MouseButton, MouseDownEvent, Point, ScrollEvent,
-    SharedString, Window,
+    AnyElement, Context, ElementId, FontWeight, MouseButton, MouseDownEvent, Point, Role,
+    ScrollEvent, SharedString, Window,
     assets::IconName as LucideIcon,
     base::ElementExt as _,
     component::{Icon, Sizable as _, Size, h_flex, v_flex},
@@ -19,6 +19,7 @@ use gpui_widgets::{Button, Metal as _};
 use crate::theme::{InputWell, Palette, path_tooltip, solid};
 use crate::ui::context_menu::ContextMenuTarget;
 use crate::ui::disk_analyzer::render_disk_analyzer;
+use crate::ui::pressable;
 use crate::ui::views::{
     render_compact_view, render_details_view, render_grid_view, render_trash_view,
 };
@@ -627,6 +628,7 @@ fn render_crumb_label(
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
     let target = seg.target;
+    let label = SharedString::from(seg.label);
     let (weight, color) = if is_last {
         (FontWeight::SEMIBOLD, p.text_primary)
     } else {
@@ -644,18 +646,23 @@ fn render_crumb_label(
         .font_weight(weight)
         .text_color(solid(color))
         .hover(move |s| s.bg(solid(p.bg_hover)).text_color(solid(p.text_primary)))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-                window.prevent_default();
-                if is_last {
-                    this.begin_edit_address(window, cx);
-                } else {
-                    this.navigate_pane(target.clone(), window, cx);
-                }
-            }),
-        )
-        .child(crate::ui::single_line_name(seg.label.into()))
+        .map(|el| {
+            pressable(
+                el,
+                Role::Link,
+                label.clone(),
+                cx,
+                move |this, _, window, cx| {
+                    window.prevent_default();
+                    if is_last {
+                        this.begin_edit_address(window, cx);
+                    } else {
+                        this.navigate_pane(target.clone(), window, cx);
+                    }
+                },
+            )
+        })
+        .child(crate::ui::single_line_name(label))
 }
 
 /// Typed text and inline suggestion, when the cursor sits at the end of the address.

@@ -236,7 +236,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn handle_mouse_up(
+    pub(in crate::ui) fn handle_mouse_up(
         &mut self,
         _ev: &MouseUpEvent,
         _window: &mut Window,
