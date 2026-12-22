@@ -1,0 +1,229 @@
+//! Exercise the real window without opening a desktop window or writing user settings.
+use crate::{
+    app_assets::FileManagerAssets,
+    theme,
+    ui::{
+        context_menu::ContextMenuTarget,
+        workspace::{Workspace, mark_secondary_process},
+    },
+};
+use file_manager_core::{
+    AccentPreset, AppSettings, ConfigLoadResult, GroupBy, InterfaceSize, ThemePreset, ViewMode,
+};
+use file_manager_platform::LaunchIntent;
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable, HeadlessAppContext, Window,
+    base::Root, point, px, size, test::TestWindowExt as _,
+};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+struct Scene {
+    app: HeadlessAppContext,
+    window: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    directory: PathBuf,
+}
+
+impl Scene {
+    fn open() -> Self {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+        let config = fixture_config(&directory);
+        let mut app = HeadlessAppContext::with_platform(
+            Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("DM Sans")),
+            Arc::new(FileManagerAssets),
+            gpui_kit::platform::current_headless_renderer,
+        );
+        app.update(|cx| {
+            gpui_kit::init(cx);
+            crate::shortcuts::init(cx);
+            crate::shortcuts::apply(&config.settings.keybindings, cx);
+            mark_secondary_process(cx);
+            theme::register_bundled_fonts(cx);
+            theme::apply_theme(
+                theme::resolve_palette(config.settings.theme, config.settings.accent, false),
+                &config.settings,
+                cx,
+            );
+        });
+        let mut workspace = None;
+        let intent = LaunchIntent::OpenLocation(directory.clone());
+        let window = app
+            .open_window(size(px(1180.), px(760.)), |window, cx| {
+                window.set_rem_size(px(theme::effective_rem_size(&config.settings)));
+                let view = cx.new(|cx| Workspace::new(config, false, intent, None, window, cx));
+                workspace = Some(view.clone());
+                cx.new(|cx| Root::new(view, window, cx))
+            })
+            .unwrap();
+        let mut scene = Self {
+            app,
+            window: window.into(),
+            workspace: workspace.unwrap(),
+            directory,
+        };
+        scene.wait_for_listing();
+        scene
+    }
+
+    fn update<T>(&mut self, f: impl FnOnce(&Entity<Workspace>, &mut Window, &mut App) -> T) -> T {
+        self.app
+            .update_window(self.window, |_, window, cx| f(&self.workspace, window, cx))
+            .unwrap()
+    }
+
+    fn wait_for_listing(&mut self) {
+        let start = Instant::now();
+        loop {
+            self.app.run_until_parked();
+            if self
+                .update(|ws, _, cx| ws.read(cx).active_tab().unwrap().model.pane.entries.len() >= 2)
+            {
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(5),
+                "fixture listing did not load"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn capture(&mut self, name: &str) -> image::RgbaImage {
+        self.app.run_until_parked();
+        self.update(|_, window, cx| window.render_frame(cx));
+        let frame = self.app.capture_screenshot(self.window).unwrap();
+        let out =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/file-manager-renders");
+        std::fs::create_dir_all(&out).unwrap();
+        frame.save(out.join(format!("{name}.png"))).unwrap();
+        frame
+    }
+
+    fn appearance(&mut self, preset: ThemePreset, scale: InterfaceSize) {
+        self.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.settings.theme = preset;
+                ws.settings.interface_size = scale;
+                theme::apply_theme(ws.palette(), &ws.settings, cx);
+                window.set_rem_size(px(theme::effective_rem_size(&ws.settings)));
+                cx.notify();
+            })
+        });
+    }
+}
+
+fn fixture_config(path: &std::path::Path) -> ConfigLoadResult {
+    ConfigLoadResult {
+        settings: AppSettings {
+            theme: ThemePreset::FilesDark,
+            reduce_motion: true,
+            accent: AccentPreset::FilesBlue,
+            pinned_folders: vec![path.to_owned()],
+            restore_tabs_on_startup: false,
+            calculate_folder_sizes: false,
+            default_view_mode: ViewMode::Details,
+            ..Default::default()
+        },
+        effective_colors: Default::default(),
+        theme_mode_override: None,
+        theme_name: None,
+        resolved_theme_path: None,
+        notice: None,
+        error: None,
+        stamp: None,
+    }
+}
+
+#[test]
+fn toolbar_click_keeps_file_keys_and_renders_each_palette() {
+    let mut scene = Scene::open();
+    scene.update(|_, window, cx| window.press("home", cx));
+    let rest = scene.capture("files_dark");
+    scene.update(|_, window, cx| window.hover("toolbar-106", cx));
+    let hover = scene.capture("hover");
+    assert!(rest != hover);
+    scene.update(|ws, window, cx| {
+        window.click("toolbar-106", cx);
+        let pane = &ws.read(cx).active_tab().unwrap().model.pane;
+        assert_eq!(pane.group_by, GroupBy::Type);
+        assert_eq!(pane.selection.cursor, Some(0));
+        window.press("down", cx);
+        let pane = &ws.read(cx).active_tab().unwrap().model.pane;
+        assert_eq!(pane.selection.cursor, Some(1));
+        assert!(pane.primary_selected_entry().is_some());
+    });
+    for preset in [
+        ThemePreset::FilesLight,
+        ThemePreset::ObsidianDark,
+        ThemePreset::PiDark,
+    ] {
+        scene.appearance(preset, InterfaceSize::Normal);
+        let frame = scene.capture(preset.as_toml_str());
+        assert_ne!(frame.get_pixel(2, 2), rest.get_pixel(2, 2));
+    }
+    scene.update(|_, window, cx| window.click("grid", cx));
+    scene.capture("grid");
+}
+
+#[test]
+fn dialog_focus_menu_and_interface_size() {
+    let mut scene = Scene::open();
+    scene.update(|ws, window, cx| ws.update(cx, |ws, cx| ws.open_global_search(window, cx)));
+    let focused = scene.capture("focus");
+    scene.update(|ws, window, cx| {
+        let input = ws
+            .read(cx)
+            .global_search
+            .as_ref()
+            .unwrap()
+            .input
+            .focus_handle(cx);
+        assert!(input.is_focused(window));
+        window.press("shift-tab", cx);
+        assert!(!input.is_focused(window));
+    });
+    assert!(focused != scene.capture("blur"));
+    let directory = scene.directory.clone();
+    scene.update(|ws, window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.close_global_search(window, cx);
+            ws.open_context_menu(
+                point(px(380.), px(180.)),
+                ContextMenuTarget::PaneBackground { directory },
+                cx,
+            );
+        })
+    });
+    let menu = scene.capture("menu");
+    scene.update(|ws, _, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.dismiss_context_menu(cx);
+            ws.open_settings_modal(cx);
+        });
+    });
+    assert!(menu != scene.capture("settings"));
+    let mut previous = px(0.);
+    for scale in [
+        InterfaceSize::Smallest,
+        InterfaceSize::Normal,
+        InterfaceSize::Biggest,
+    ] {
+        scene.appearance(ThemePreset::FilesDark, scale);
+        scene.capture(&format!("settings-{}", scale.as_toml_str()));
+        let height =
+            scene.update(|_, window, _| window.find("settings-close").bounds().size.height);
+        assert!(height > previous);
+        previous = height;
+    }
+    scene.appearance(ThemePreset::FilesLight, InterfaceSize::Normal);
+    scene.update(|ws, _, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.set_settings_category(crate::ui::modals::SettingsCategory::Keybindings, cx)
+        })
+    });
+    scene.capture("keybindings");
+}

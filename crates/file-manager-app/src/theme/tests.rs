@@ -1,5 +1,36 @@
 use super::{apply_shape_and_fonts, format_size, format_timestamp_in, override_notes};
-use file_manager_core::{ColorOverrides, ThemePreset};
+use super::{apply_theme, resolve_palette, solid};
+use file_manager_core::{AccentPreset, AppSettings, ColorOverrides, ThemePreset};
+use gpui_kit::TestAppContext;
+
+#[gpui_kit::test]
+fn widget_colours_follow_live_theme_and_accent_changes(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        for theme in [
+            ThemePreset::FilesLight,
+            ThemePreset::FilesDark,
+            ThemePreset::ObsidianDark,
+            ThemePreset::PiDark,
+        ] {
+            for accent in AccentPreset::ALL {
+                let settings = AppSettings {
+                    theme,
+                    accent,
+                    ..Default::default()
+                };
+                let colours = resolve_palette(theme, accent, false);
+                apply_theme(colours, &settings, cx);
+                let widgets = gpui_widgets::Palette::of(cx);
+                assert_eq!(widgets.dark, colours.is_dark);
+                assert_eq!(widgets.raised, solid(colours.bg_elevated));
+                assert_eq!(widgets.text, solid(colours.text_primary));
+                assert_eq!(widgets.accent, solid(colours.accent_primary));
+                assert_eq!(widgets.on_accent, solid(colours.accent_fg));
+            }
+        }
+    });
+}
 
 /// Which override wins over the Theme/Accent pills: a theme_file's mode overrides the
 /// Theme row; an accent override names `[colors]` when inline sets it, else the theme
