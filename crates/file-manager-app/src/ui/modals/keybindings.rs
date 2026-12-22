@@ -41,25 +41,13 @@ fn render_toolbar(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     let changed = !ws.settings.keybindings.is_empty();
-    let search = crate::theme::field_editor(&ws.keybindings.search, Size::Small);
     v_flex()
         .gap_1p5()
         .child(
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(
-                    div().flex_1().min_w_0().child(InputWell {
-                        state: ws.keybindings.search.clone(),
-                        frame: div()
-                            .id("keys-search-well")
-                            .w_full()
-                            .h(gpui_widgets::dp(36.))
-                            .px_2p5()
-                            .rounded(cx.theme().radius_lg)
-                            .child(search),
-                    }),
-                )
+                .child(crate::theme::query_field(&ws.keybindings.search))
                 .when(changed, |el| {
                     el.child(
                         Button::new("keys-reset-all")
@@ -123,9 +111,7 @@ fn render_group(
         .child(
             v_flex()
                 .rounded(cx.theme().radius_lg)
-                .bg(solid(p.bg_base))
-                .border_1()
-                .border_color(solid(p.border_subtle))
+                .plate(&gpui_widgets::Palette::of(cx))
                 .overflow_hidden()
                 .children(rows),
         );
@@ -168,7 +154,7 @@ fn render_shortcut(
                         .child(shortcut.name),
                 )
                 .when(changed, |el| el.child(render_reset(shortcut, cx)))
-                .children(render_keys_field(ws, shortcut, p, cx)),
+                .children(render_keys_field(ws, shortcut, cx)),
         )
         .children(render_take_question(ws, id, p, cx))
         .children(render_refusal(ws, id, p))
@@ -201,13 +187,21 @@ fn render_reset(shortcut: &'static Shortcut, cx: &mut Context<Workspace>) -> But
 fn render_keys_field(
     ws: &Workspace,
     shortcut: &'static Shortcut,
-    p: Palette,
     cx: &mut Context<Workspace>,
 ) -> Option<impl IntoElement + use<>> {
     let id = shortcut.id;
     let focus = ws.keybindings.row_focus(id)?;
     let recording = ws.keybindings.is_recording(id);
-    let field = keys_field_shell(shortcut, recording, cx)
+    let label = shortcut_label(ws, shortcut, recording);
+    let field = Button::new(SharedString::from(format!("keys-{id}")))
+        .small()
+        .relative()
+        .when(recording, |button| button.primary())
+        .accessibility_label(format!(
+            "Change the shortcut for {}: {label}",
+            shortcut.name
+        ))
+        .label(label)
         .track_focus(focus)
         .on_click(cx.listener(move |this, _, window, cx| {
             this.record_keybinding(id, window, cx);
@@ -217,50 +211,22 @@ fn render_keys_field(
                 this.stop_recording_keybinding(cx);
             }))
         })
-        .children(render_key_caps(ws, shortcut, recording, p))
         .child(reveal_on_focus(ws, focus.clone()));
     Some(field)
 }
 
-/// The empty keys button, outlined in the accent while it waits for keys.
-fn keys_field_shell(shortcut: &Shortcut, recording: bool, cx: &gpui_kit::App) -> Button {
-    Button::new(SharedString::from(format!("keys-{}", shortcut.id)))
-        .xsmall()
-        .selected(recording)
-        .accessibility_label(format!("Change the shortcut for {}", shortcut.name))
-        .relative()
-        .flex_shrink_0()
-        .min_h(px(28.))
-        .px_1p5()
-        .gap_1()
-        .rounded(cx.theme().radius)
-        .cursor_pointer()
-}
-
-fn render_key_caps(
-    ws: &Workspace,
-    shortcut: &Shortcut,
-    recording: bool,
-    p: Palette,
-) -> Vec<AnyElement> {
+fn shortcut_label(ws: &Workspace, shortcut: &Shortcut, recording: bool) -> String {
     if recording {
-        return vec!["Press keys...".into_any_element()];
+        return "Press keys...".into();
     }
     let keys = shortcuts::keys_in(&ws.settings.keybindings, shortcut);
     if keys.is_empty() {
-        return vec!["No shortcut".into_any_element()];
+        return "No shortcut".into();
     }
     keys.iter()
-        .map(|key| {
-            div()
-                .px_1p5()
-                .rounded(px(3.))
-                .bg(solid(p.bg_elevated))
-                .text_color(solid(p.text_secondary))
-                .child(shortcuts::display(key))
-                .into_any_element()
-        })
-        .collect()
+        .map(|key| shortcuts::display(key))
+        .collect::<Vec<_>>()
+        .join(" / ")
 }
 
 /// An empty layer over a keys field that scrolls it into view once after it got the focus.
