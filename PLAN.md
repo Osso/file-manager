@@ -4,7 +4,7 @@
 
 # PLAN
 
-- [ ] Match the email client's Keybindings section in Settings. Verify keyboard access, defaults and the rendered section.
+- [x] Add Settings → Keybindings, modeled on the email client: search, type a new key, move a used key after a question, reset one or all. `scripts/test-keybindings.py` checks recording, use, cancel, reset and live reload by keyboard.
 
 ## Glint comparison — first priorities
 
