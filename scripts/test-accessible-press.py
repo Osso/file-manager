@@ -1,5 +1,6 @@
 """Press rows by role and name over AT-SPI, as an agent does, in a private headless session."""
 
+import json
 import os
 from pathlib import Path
 import shlex
@@ -47,8 +48,64 @@ def step(name: str, *arguments: str) -> str:
     return f"{name}:@{shlex.join([sys.executable, __file__, 'client', *arguments])}"
 
 
+def view_steps(view: str) -> list[str]:
+    """In `view`: select a file, select and open a folder, go back by its path segment."""
+    name = view.lower()
+    return [
+        step(f"{name}-view", "press", "button", view),
+        step(f"{name}-file", "press", "list item", "note.txt"),
+        step(f"read-{name}-file", "list"),
+        step(f"{name}-select", "press", "list item", "outer"),
+        step(f"read-{name}-selected", "list"),
+        step(f"{name}-open", "press", "list item", "outer"),
+        step(f"read-{name}-opened", "list"),
+        step(f"{name}-crumb", "press", "link", "sample"),
+        step(f"read-{name}-crumb", "list"),
+    ]
+
+
+def view_expected(name: str) -> dict:
+    return {
+        f"read-{name}-file": (["list item|note.txt|True"], []),
+        f"read-{name}-selected": (["page tab|sample|True", "list item|outer|True"], []),
+        f"read-{name}-opened": (["page tab|outer|True", "list item|deep|False"], []),
+        f"read-{name}-crumb": (["page tab|sample|True"], []),
+    }
+
+
 STEPS = [
     f"enable:@{ENABLE}",
+    *view_steps("Details"),
+    *view_steps("Compact"),
+    *view_steps("Grid"),
+    step("columns-view", "press", "button", "Columns"),
+    # Sidebar rows: a standard folder, a pinned folder, Trash, a bookmark, a section title.
+    step("home", "press", "link", "Home"),
+    step("read-home", "list"),
+    step("pinned", "press", "link", "pinned"),
+    step("read-pinned", "list"),
+    step("trash", "press", "link", "Trash"),
+    step("read-trash", "list"),
+    step("bookmark", "press", "link", "marked"),
+    step("read-bookmark", "list"),
+    step("section", "press", "button", "PINNED"),
+    step("read-section", "list"),
+    step("section-again", "press", "button", "PINNED"),
+    # A locked volume asks for its passphrase.
+    step("luks", "press", "button", "Vault (sdz1)"),
+    step("read-luks", "list"),
+    f"close-luks:{ESCAPE}",
+    # An Open With row starts the application.
+    step("open-with-file", "press", "list item", "note.txt"),
+    "open-with:-M alt -k Return -m alt",
+    step("read-open-with", "list"),
+    step("open-with-row", "press", "list item", "Press Probe"),
+    "read-launched:@cat opened",
+    # A tab.
+    "new-tab:-M ctrl -k t -m ctrl",
+    step("read-new-tab", "list"),
+    step("tab", "press", "page tab", "sample"),
+    step("read-tab", "list"),
     # A file row: the first press selects, the second opens.
     step("select", "press", "list item", "outer"),
     step("read-selected", "list"),
@@ -93,10 +150,29 @@ STEPS = [
     step("read-node", "list"),
     step("open-node", "press", "list item", "big"),
     step("read-node-opened", "list"),
+    # A Top Files row.
+    step("top-files", "press", "radio button", "Top Files"),
+    step("read-top-files", "list"),
+    step("select-top-file", "press", "list item", "in-big.txt"),
+    step("read-top-file", "list"),
+    step("open-top-file", "press", "list item", "in-big.txt"),
+    step("read-top-file-opened", "list"),
 ]
 
 # Step: lines it must print, and must not.
 EXPECTED = {
+    **view_expected("details"),
+    **view_expected("compact"),
+    **view_expected("grid"),
+    "read-home": (["page tab|Home|True", "list item|sample|False"], []),
+    "read-pinned": (["page tab|pinned|True"], []),
+    "read-trash": (["page tab|Trash|True"], []),
+    "read-bookmark": (["page tab|sample|True"], []),
+    "read-section": (["link|Trash|False"], ["link|pinned|False"]),
+    "read-luks": (["button|Unlock & Mount|False"], []),
+    "read-launched": (["{home}/sample/note.txt"], []),
+    "read-new-tab": (["page tab|sample|False"], []),
+    "read-tab": (["page tab|sample|True"], []),
     "read-selected": (["page tab|sample|True", "list item|outer|True"], []),
     "read-opened": (["page tab|outer|True", "list item|deep|True"], []),
     "read-behind": (["page tab|outer|True"], []),
@@ -106,7 +182,31 @@ EXPECTED = {
     "read-favorite": (["page tab|pinned|True"], []),
     "read-node": (["list item|big|True"], ["list item|in-big.txt|False"]),
     "read-node-opened": (["list item|in-big.txt|False"], []),
+    "read-top-files": (["list item|in-big.txt|False"], ["list item|big|True"]),
+    "read-top-file": (["page tab|Disk Space Analyzer|True", "list item|in-big.txt|True"], []),
+    "read-top-file-opened": (["page tab|big|True", "list item|in-big.txt|True"], []),
 }
+
+
+def seed_files(home: Path, folder: Path, pinned: Path) -> None:
+    """Settings, a bookmark, an application for text files and an `lsblk` with a locked volume."""
+    lsblk = {"blockdevices": [
+        {"name": "sdz1", "path": "/dev/sdz1", "fstype": "crypto_LUKS", "size": 4096, "label": "Vault"}
+    ]}
+    files = {
+        "config/file-manager/config.toml": "[appearance]\nreduce_motion = true\n"
+        f"[layout]\npinned_folders = [{json.dumps(str(pinned))}]\n",
+        "config/gtk-3.0/bookmarks": f"{folder.as_uri()} marked\n",
+        "data/applications/press-probe.desktop": "[Desktop Entry]\nType=Application\n"
+        f"Name=Press Probe\nExec={home}/bin/press-probe %f\nMimeType=text/plain;\n",
+        "bin/press-probe": f'#!/bin/sh\necho "$1" > {shlex.quote(str(folder))}/opened\n',
+        "bin/lsblk": f"#!/bin/sh\necho {shlex.quote(json.dumps(lsblk))}\n",
+    }
+    for name, text in files.items():
+        path = home / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        path.chmod(0o755 if name.startswith("bin/") else 0o644)
 
 
 def main(binary: Path, home: Path) -> None:
@@ -118,13 +218,17 @@ def main(binary: Path, home: Path) -> None:
     (pinned / "in-pinned.txt").write_text("x")
     (pinned / "big").mkdir()
     (pinned / "big" / "in-big.txt").write_text("x" * 5000)
+    (folder / "note.txt").write_text("x")
+    seed_files(home, folder, pinned)
     out = home / "screens"
     env = {
         **os.environ,
         "HOME": str(home),
         "SMOKE_SESSION": "",
-        "SMOKE_SEED": 'mkdir -p "$XDG_CONFIG_HOME/file-manager"; '
-        f"printf '[appearance]\\nreduce_motion = true\\n[layout]\\npinned_folders = [\"{pinned}\"]\\n' > {CONFIG}",
+        "PATH": f"{home}/bin:{os.environ['PATH']}",
+        "SMOKE_SEED": 'mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"; '
+        f'cp -r {shlex.quote(str(home))}/config/. "$XDG_CONFIG_HOME"; '
+        f'cp -r {shlex.quote(str(home))}/data/. "$XDG_DATA_HOME"',
         "SMOKE_STARTUP": "8",
         "SMOKE_STEP": "1",
         "XDG_RUNTIME_DIR": str(home),
@@ -132,7 +236,7 @@ def main(binary: Path, home: Path) -> None:
     smoke = Path(__file__).resolve().with_name("smoke.sh")
     subprocess.run(
         ["dbus-run-session", "--", smoke, binary, folder, out, *STEPS],
-        cwd=folder, env=env, check=True, timeout=240,
+        cwd=folder, env=env, check=True, timeout=480,
     )
     names = [s.split(":", 1)[0] for s in STEPS]
     for name, (present, absent) in EXPECTED.items():
