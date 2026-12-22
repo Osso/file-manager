@@ -106,11 +106,12 @@ impl Scene {
     fn appearance(&mut self, preset: ThemePreset, scale: InterfaceSize) {
         self.update(|ws, window, cx| {
             ws.update(cx, |ws, cx| {
-                ws.settings.theme = preset;
-                ws.settings.interface_size = scale;
-                theme::apply_theme(ws.palette(), &ws.settings, cx);
-                window.set_rem_size(px(theme::effective_rem_size(&ws.settings)));
-                cx.notify();
+                let settings = AppSettings {
+                    theme: preset,
+                    interface_size: scale,
+                    ..ws.settings.clone()
+                };
+                ws.adopt_settings(Arc::new(settings), window, cx);
             })
         });
     }
@@ -199,19 +200,17 @@ fn dialog_focus_menu_and_interface_size() {
         })
     });
     let menu = scene.capture("menu");
+    scene.update(|ws, _, cx| ws.update(cx, Workspace::dismiss_context_menu));
+    let bare = scene.capture("list");
+    assert!(menu != bare);
     scene.update(|ws, _, cx| {
         ws.update(cx, |ws, cx| {
-            ws.dismiss_context_menu(cx);
             ws.open_settings_modal(cx);
         });
     });
-    assert!(menu != scene.capture("settings"));
+    assert!(bare != scene.capture("settings"));
     let mut previous = px(0.);
-    for scale in [
-        InterfaceSize::Smallest,
-        InterfaceSize::Normal,
-        InterfaceSize::Biggest,
-    ] {
+    for scale in InterfaceSize::ALL {
         scene.appearance(ThemePreset::FilesDark, scale);
         scene.capture(&format!("settings-{}", scale.as_toml_str()));
         let height =
@@ -226,4 +225,12 @@ fn dialog_focus_menu_and_interface_size() {
         })
     });
     scene.capture("keybindings");
+    scene.update(|ws, window, cx| {
+        ws.read(cx)
+            .keybindings
+            .search
+            .focus_handle(cx)
+            .focus(window, cx);
+    });
+    scene.capture("keybindings-focus");
 }
