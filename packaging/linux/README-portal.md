@@ -74,7 +74,7 @@ This uses the `xdg-desktop-portal-termfilechooser` backend (`/syncthing/Sync/Pro
 
 ```bash
 PORTAL_DIR=/tmp/fixture PORTAL_LOG=/tmp/out/response.txt PORTAL_OPTIONS="{'multiple': <true>}" \
-  dbus-run-session -- scripts/smoke.sh scripts/portal-request.sh OpenFile /tmp/out \
+  XDG_RUNTIME_DIR=$(mktemp -d) dbus-run-session -- scripts/smoke.sh scripts/portal-request.sh OpenFile /tmp/out \
   "down:-k Down" "ext:-M shift -k Down -m shift" "enter:-k Return"
 cat /tmp/out/response.txt   # 0 {'uris': [...]}; 1 = cancelled
 ```

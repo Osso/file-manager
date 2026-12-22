@@ -43,7 +43,13 @@ def check(binary: Path, home: Path, leave: str) -> None:
     subprocess.run(
         ["dbus-run-session", "--", smoke, binary, folder, out, *steps],
         cwd=folder,
-        env={**os.environ, "HOME": str(home), "SMOKE_SEED": "", "SMOKE_SESSION": ""},
+        env={
+            **os.environ,
+            "HOME": str(home),
+            "SMOKE_SEED": "",
+            "SMOKE_SESSION": "",
+            "XDG_RUNTIME_DIR": str(home),
+        },
         check=True,
         timeout=120,
     )

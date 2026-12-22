@@ -5,7 +5,7 @@
 #
 #   out=$(mktemp -d)
 #   PORTAL_DIR="$HOME" PORTAL_OPTIONS="{'multiple': <true>}" PORTAL_LOG="$out/response.txt" \
-#     dbus-run-session -- scripts/smoke.sh scripts/portal-request.sh OpenFile "$out" [steps...]
+#     XDG_RUNTIME_DIR=$(mktemp -d) dbus-run-session -- scripts/smoke.sh scripts/portal-request.sh OpenFile "$out" [steps...]
 #
 # The smoke start-dir argument is the portal method (OpenFile, SaveFile, SaveFiles).
 # PORTAL_DIR is the chooser default_dir. The portal Response (code and results) goes to PORTAL_LOG.
