@@ -2,6 +2,7 @@
 
 use super::*;
 use file_manager_disk::FileNode;
+use gpui_widgets::{OwnPress as _, dp};
 
 // ================================================================================================
 // Virtualized Tree-Table View
@@ -590,12 +591,17 @@ fn render_tree_expander(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
     if !row.has_children {
-        return div().w(px(16.)).flex_shrink_0().into_any_element();
+        return div().w(dp(16.)).flex_shrink_0().into_any_element();
     }
     let node_id = row.id;
     Button::new(("da-exp", ix))
-        .w(px(16.))
-        .h(px(16.))
+        .w(dp(16.))
+        .h(dp(16.))
+        .tooltip(if row.is_expanded {
+            "Collapse"
+        } else {
+            "Expand"
+        })
         .ghost()
         .icon(
             Icon::new(if row.is_expanded {
@@ -605,7 +611,7 @@ fn render_tree_expander(
             })
             .xsmall(),
         )
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .own_press()
         .on_click(cx.listener(move |this, _, _, cx| {
             this.toggle_disk_node_expand(node_id, cx);
         }))

@@ -19,7 +19,7 @@ pub(super) fn render_target_toolbar(
 
     h_flex()
         .w_full()
-        .h(px(42.))
+        .h(gpui_widgets::dp(42.))
         .px_2p5()
         .gap_2()
         .flex_shrink_0()
@@ -134,7 +134,7 @@ fn target_chip(
 ) -> impl IntoElement {
     Button::new(id)
         .xsmall()
-        .h(px(26.))
+        .h(gpui_widgets::dp(26.))
         .when(!active, |button| button.ghost())
         .selected(active)
         .icon(Icon::new(icon).xsmall())
