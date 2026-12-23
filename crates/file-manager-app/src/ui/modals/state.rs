@@ -28,7 +28,7 @@ impl SettingsCategory {
     pub fn label(self) -> &'static str {
         match self {
             Self::Appearance => "Appearance",
-            Self::Interface => "Interface & Sidebar",
+            Self::Interface => "Interface",
             Self::Search => "Search & Indexing",
             Self::Keybindings => "Keybindings",
         }
