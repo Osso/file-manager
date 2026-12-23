@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Active navigation section in the left rail of the Settings modal.
+/// The page of Settings on show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsCategory {
     #[default]
@@ -34,12 +34,13 @@ impl SettingsCategory {
         }
     }
 
-    pub fn icon(self) -> LucideIcon {
+    /// The name of its icon ("icons/<name>.svg").
+    pub fn icon(self) -> &'static str {
         match self {
-            Self::Appearance => LucideIcon::Eye,
-            Self::Interface => LucideIcon::LayoutList,
-            Self::Search => LucideIcon::Search,
-            Self::Keybindings => LucideIcon::Keyboard,
+            Self::Appearance => "sun",
+            Self::Interface => "layout-list",
+            Self::Search => "search",
+            Self::Keybindings => "keyboard",
         }
     }
 }
@@ -109,6 +110,15 @@ impl ActiveModal {
             scope,
             interrupted,
         }
+    }
+
+    /// Whether this is the quit question asked over Settings.
+    pub(crate) fn interrupts_settings(&self) -> bool {
+        matches!(
+            self,
+            Self::ConfirmQuitTransfers { interrupted: Some(dialog), .. }
+                if matches!(**dialog, Self::Settings)
+        )
     }
 
     /// Dialog to restore after dismissing a quit prompt, if this is one.
@@ -196,6 +206,7 @@ mod tests {
     fn repeated_quit_prompt_restores_original_dialog_on_dismissal() {
         let first = ActiveModal::quit_prompt(1, QuitScope::Window, Some(ActiveModal::Settings));
         let second = ActiveModal::quit_prompt(3, QuitScope::App, Some(first));
+        assert!(second.interrupts_settings());
 
         assert!(matches!(
             second,

@@ -6,7 +6,6 @@ use gpui_kit::{
     AnyElement, Context, MouseButton, MouseDownEvent, Pixels, Point, Render, Role, SharedString,
     Window,
     assets::IconName as LucideIcon,
-    base::Button as BaseButton,
     component::{StyledExt as _, h_flex, scroll::ScrollableElement as _, v_flex},
     div,
     prelude::*,
@@ -23,7 +22,7 @@ use crate::ui::pressable;
 use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_widgets::{Palette as WidgetPalette, list_row};
+use gpui_widgets::{Palette as WidgetPalette, list_row, settings_entry, sidebar_footer};
 
 mod current;
 mod drag;
@@ -109,50 +108,17 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
             }),
         )
         .child(render_sidebar_rows(ws, cx))
-        .child(render_settings_row(ws, cx))
+        .child(render_settings_row(cx))
 }
 
 /// Settings, always in view under the scrolling rows.
-fn render_settings_row(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
+fn render_settings_row(cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
     let wp = WidgetPalette::of(cx);
-    let button = BaseButton::new("sb-settings")
-        .accessibility_label("Settings")
-        // The button's own line height, 1, cuts the bottom of the "g".
-        .line_height(relative(1.25))
-        .flex()
-        .items_center()
-        .justify_start()
-        .w_full()
-        .h(ws.ui_px(30.))
-        .px(ws.ui_px(8.))
-        .gap(ws.ui_px(8.))
-        .rounded(ws.radius())
-        .border_1()
-        .border_color(gpui_kit::transparent_black())
-        .cursor_pointer()
-        .hover(move |style| style.bg(wp.hover))
-        .focus_visible(move |style| style.border_color(wp.accent))
-        .on_click(cx.listener(|this, _, _, cx| this.open_settings_modal(cx)))
-        .children(settings_row_content(ws, &wp, cx));
-    div()
-        .flex_shrink_0()
-        .p(ws.ui_px(8.))
-        .border_t_1()
-        .border_color(ws.palette().border_cut())
-        .child(button)
-}
-
-/// Icon, name and key.
-fn settings_row_content(ws: &Workspace, wp: &WidgetPalette, cx: &gpui_kit::App) -> Vec<AnyElement> {
-    let p = ws.palette();
-    let icon = sidebar_row_icon(ws, LucideIcon::Settings, false, p.text_secondary, p);
-    let label = sidebar_row_label("Settings".into(), false, p)
-        .font_semibold()
-        .text_color(solid(p.text_primary));
-    let key = crate::shortcuts::hint("settings", cx).map(|key| gpui_widgets::kbd(wp, &key));
-    let mut content = vec![icon.into_any_element(), label.into_any_element()];
-    content.extend(key.map(IntoElement::into_any_element));
-    content
+    let key = crate::shortcuts::hint("settings", cx).unwrap_or_default();
+    sidebar_footer(&wp).child(
+        settings_entry(&wp, "Settings", key, false)
+            .on_click(cx.listener(|this, _, _, cx| this.open_settings_modal(cx))),
+    )
 }
 
 /// The scrolling column: Home, Trash, then the shown sections in their order.

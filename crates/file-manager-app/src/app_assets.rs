@@ -41,7 +41,6 @@ icon_assets!(
         House,
         Image,
         Key,
-        Keyboard,
         Laptop,
         LayoutGrid,
         LayoutList,
@@ -65,7 +64,6 @@ icon_assets!(
         Search,
         Send,
         Server,
-        Settings,
         Share,
         ShieldCheck,
         Terminal,
@@ -99,6 +97,9 @@ impl AssetSource for FileManagerAssets {
         }
         if let Some(asset) = ExtraIcons.load(path)? {
             return Ok(Some(asset));
+        }
+        if let Some(icon) = gpui_widgets::icon_asset(path) {
+            return Ok(Some(Cow::Borrowed(icon)));
         }
         Assets.load(path)
     }

@@ -14,7 +14,7 @@ SEED = (
 )
 CTRL_B = "-M ctrl -k b -m ctrl"
 SETTINGS = "-M ctrl -k comma -m ctrl"
-# Past Close and the four pages.
+# Past the four pages and Done.
 TO_SEARCH = " ".join(["-k Tab"] * 6)
 
 # Each `read` step prints config.toml. Toggle Sidebar is saved there, so it shows which
@@ -35,7 +35,15 @@ STEPS = [
     f"ask-reset:{TO_SEARCH} -k Tab -k Return",
     "keep:-k Escape",
     f"read-kept:@cat {CONFIG}",
-    "reset:-k Tab -k Return -k Tab -k Tab -k Return",
+    # Settings closed on a question reopen without it, so one Escape closes them.
+    "ask-again:-k Tab -k Return",
+    f"close-asked:{SETTINGS}",
+    f"open-clean:{SETTINGS}",
+    "close-clean:-k Escape",
+    "clean-key:-k F7",
+    f"read-clean-key:@cat {CONFIG}",
+    "clean-key-back:-k F7",
+    f"reset:{SETTINGS} {TO_SEARCH} -k Tab -k Return -k Tab -k Tab -k Return",
     f"read-reset:@cat {CONFIG}",
     "close-again:-k Escape",
     f"default-key:{CTRL_B}",
@@ -51,6 +59,7 @@ EXPECTED = {
     "read-new-key": (["f7"], False),
     "read-old-key": (["f7"], False),
     "read-kept": (["f7"], False),
+    "read-clean-key": (["f7"], True),
     "read-reset": (None, False),
     "read-default-key": (None, True),
     "read-edited-key": (["f8"], False),

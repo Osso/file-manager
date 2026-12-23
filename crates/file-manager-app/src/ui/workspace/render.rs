@@ -284,8 +284,11 @@ fn bind_overlay_actions(el: Stateful<Div>, cx: &mut Context<Workspace>) -> State
     }))
     .map(|el| bind_overlay_toggles(el, cx))
     .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
-        // Like overlay_toggle: replacing an open dialog would lose what was typed in it.
-        if !this.blocks_overlay_toggle() {
+        let covered = !this.conflict_queue.is_empty();
+        if !covered && matches!(this.active_modal, Some(ActiveModal::Settings)) {
+            this.close_modal(cx);
+        } else if !this.blocks_overlay_toggle() {
+            // Like overlay_toggle: replacing an open dialog would lose what was typed in it.
             this.open_settings_modal(cx);
         }
     }))

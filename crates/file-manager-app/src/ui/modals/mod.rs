@@ -43,7 +43,7 @@ use prompts::{
 };
 use properties::render_properties_card;
 use search::render_search_section;
-use settings::render_settings_card;
+use settings::render_settings;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
 use widgets::{drag_grip_handle, picker_row, setting_label, setting_label_shared, setting_switch};
 
@@ -63,6 +63,9 @@ pub fn render_active_modal(
         .items_center()
         .justify_center()
         .occlude()
+        .when(modal.interrupts_settings(), |overlay| {
+            overlay.child(render_settings(ws, p, cx))
+        })
         .child(modal_backdrop(
             "modal-backdrop",
             p,
@@ -74,6 +77,7 @@ pub fn render_active_modal(
                 .relative()
                 .occlude()
                 .focus_trap("modal-focus-trap", ws.modal_focus())
+                .when(matches!(modal, ActiveModal::Settings), Styled::size_full)
                 .child(card),
         )
 }
@@ -86,7 +90,7 @@ fn render_modal_card(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::AnyElement {
     match modal {
-        ActiveModal::Settings => render_settings_card(ws, p, cx).into_any_element(),
+        ActiveModal::Settings => render_settings(ws, p, cx).into_any_element(),
         ActiveModal::TextPrompt {
             title,
             confirm_label,

@@ -13,7 +13,8 @@ use file_manager_core::{
 };
 use file_manager_platform::LaunchIntent;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, Focusable, HeadlessAppContext, Role, Window,
+    AnyWindowHandle, App, AppContext as _, Entity, Focusable, HeadlessAppContext, Pixels, Role,
+    Size, Window,
     base::Root,
     point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
@@ -33,6 +34,10 @@ struct Scene {
 
 impl Scene {
     fn open() -> Self {
+        Self::open_sized(size(px(1180.), px(760.)))
+    }
+
+    fn open_sized(window_size: Size<Pixels>) -> Self {
         let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut config = fixture_config(&directory);
         let mut app = HeadlessAppContext::with_platform(
@@ -55,7 +60,7 @@ impl Scene {
         let mut workspace = None;
         let intent = LaunchIntent::OpenLocation(directory.clone());
         let window = app
-            .open_window(size(px(1180.), px(760.)), |window, cx| {
+            .open_window(window_size, |window, cx| {
                 window.set_rem_size(px(theme::effective_rem_size(&config.settings)));
                 let view = cx.new(|cx| Workspace::new(config, false, intent, None, window, cx));
                 workspace = Some(view.clone());
@@ -186,17 +191,34 @@ fn toolbar_click_keeps_file_keys_and_renders_each_palette() {
 }
 
 #[test]
-fn settings_open_from_the_sidebar_and_by_key_without_it() {
+fn settings_open_from_the_sidebar_and_by_key_and_close_by_done_key_and_escape() {
     let mut scene = Scene::open();
     let settings_open = |ws: &Entity<Workspace>, cx: &App| {
         matches!(ws.read(cx).active_modal, Some(ActiveModal::Settings))
     };
-    scene.update(|ws, window, cx| {
-        window.click("sb-settings", cx);
-        assert!(settings_open(ws, cx));
-        window.press("escape", cx);
-        assert!(!settings_open(ws, cx));
-    });
+    for (open_by_key, close) in [(false, "done"), (true, "ctrl-,"), (false, "escape")] {
+        scene.update(|ws, window, cx| {
+            if open_by_key {
+                window.press("ctrl-,", cx);
+            } else {
+                window.click("sidebar-settings", cx);
+            }
+            assert!(settings_open(ws, cx));
+        });
+        scene.update(|ws, window, cx| {
+            match close {
+                "done" => window.click("settings-done", cx),
+                key => window.press(key, cx),
+            }
+            assert!(!settings_open(ws, cx), "{close}");
+        });
+        // The list has the keys again.
+        scene.update(|ws, window, cx| {
+            window.press("home", cx);
+            let pane = &ws.read(cx).active_tab().unwrap().model.pane;
+            assert_eq!(pane.selection.cursor, Some(0), "{close}");
+        });
+    }
     scene.change_settings(|settings| settings.show_sidebar = false);
     scene.update(|ws, window, cx| {
         window.press("ctrl-,", cx);
@@ -204,6 +226,28 @@ fn settings_open_from_the_sidebar_and_by_key_without_it() {
         ws.read(cx).settings_scroll().scroll_to_bottom();
     });
     scene.capture("settings-end");
+}
+
+#[test]
+fn settings_cover_the_whole_window_wide_and_narrow() {
+    for (name, width) in [("wide", 1180.), ("narrow", 500.)] {
+        let mut scene = Scene::open_sized(size(px(width), px(760.)));
+        scene.capture(&format!("sidebar-{name}"));
+        scene.update(|_, window, cx| window.click("sidebar-settings", cx));
+        scene.capture(&format!("settings-{name}"));
+        scene.update(|ws, window, cx| {
+            // The content reaches the window's edges: its top beside the pages, its left under them.
+            let content = ws.read(cx).settings_scroll().bounds();
+            let end = window.viewport_size();
+            assert_eq!(
+                content.bottom_right(),
+                point(end.width, end.height),
+                "{name}"
+            );
+            let (beside, under) = (content.top() == px(0.), content.left() == px(0.));
+            assert_eq!((beside, under), (name == "wide", name == "narrow"));
+        });
+    }
 }
 
 #[test]
@@ -249,8 +293,7 @@ fn dialog_focus_menu_and_interface_size() {
     for scale in InterfaceSize::ALL {
         scene.appearance(ThemePreset::FilesDark, scale);
         scene.capture(&format!("settings-{}", scale.as_toml_str()));
-        let height =
-            scene.update(|_, window, _| window.find("settings-close").bounds().size.height);
+        let height = scene.update(|_, window, _| window.find("settings-done").bounds().size.height);
         assert!(height > previous);
         previous = height;
     }
@@ -262,7 +305,7 @@ fn dialog_focus_menu_and_interface_size() {
     });
     scene.capture("keybindings");
     scene.update(|ws, window, cx| {
-        // Close, the four pages, then the search.
+        // The four pages, Done, then the search.
         for _ in 0..6 {
             window.press("tab", cx);
         }
