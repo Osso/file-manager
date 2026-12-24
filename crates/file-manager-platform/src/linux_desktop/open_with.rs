@@ -568,7 +568,8 @@ fn lists_family_type(db: &MimeDb, mime: &str, listed: &str) -> bool {
 }
 
 /// Launches `path` using a selected Freedesktop `DesktopAppEntry`; a `Terminal=true` app runs in
-/// the terminal chosen by `launch::spawn_in_terminal`. When the launched process exits with an
+/// the terminal chosen by `launch::spawn_in_terminal`. An app without `Path=` runs in this
+/// process's folder: in the file's folder it would keep that drive from being unmounted. When the launched process exits with an
 /// error, `on_failure` gets the toast text naming the app.
 pub fn launch_with_desktop_app(
     app: &DesktopAppEntry,
@@ -586,10 +587,6 @@ pub fn launch_with_desktop_app(
     let configure = |cmd: &mut std::process::Command| {
         if let Some(dir) = &app.working_dir {
             cmd.current_dir(dir);
-        } else if let Some(parent) = path.parent()
-            && parent.is_dir()
-        {
-            cmd.current_dir(parent);
         }
     };
     if app.terminal {

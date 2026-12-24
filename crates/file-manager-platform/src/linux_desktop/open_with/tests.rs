@@ -221,45 +221,57 @@ fn a_no_display_app_is_offered_only_for_the_types_it_lists() {
     );
 }
 
-/// `Path=` is the folder the app runs in, so an `Exec` relative to it starts.
+/// `Path=` is the folder the app runs in, so an `Exec` relative to it starts. Without it the
+/// app does not run in the file's folder, where it would keep a USB drive busy.
 #[test]
-fn an_app_runs_in_its_path_folder() {
+fn an_app_runs_in_its_path_folder_or_in_that_of_file_manager() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = temp_dir("app path");
     let script = dir.join("run.sh");
-    std::fs::write(&script, "#!/bin/sh\npwd > \"$1.out\"\n").unwrap();
+    std::fs::write(&script, "#!/bin/sh\npwd -P > \"$1.out\"\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Rel\nExec=./run.sh %f\nPath={}\n",
-        dir.to_str()
-            .unwrap()
-            .replace('\\', r"\\")
-            .replace(' ', r"\s")
-    );
-    let app = parse_desktop_entry("rel.desktop", &dir.join("rel.desktop"), &entry, "").unwrap();
-    // In another folder: an app without `Path` runs in the file's folder.
     let docs = dir.join("docs");
     std::fs::create_dir_all(&docs).unwrap();
+    let escaped = dir
+        .to_str()
+        .unwrap()
+        .replace('\\', r"\\")
+        .replace(' ', r"\s");
 
+    let with_path = format!("Exec=./run.sh %f\nPath={escaped}\n");
+    assert_eq!(
+        folder_an_app_runs_in(&with_path, &docs.join("a.txt")),
+        dir.canonicalize().unwrap()
+    );
+    let without_path = format!("Exec=\"{}\" %f\n", script.display());
+    assert_eq!(
+        folder_an_app_runs_in(&without_path, &docs.join("b.txt")),
+        std::env::current_dir().unwrap().canonicalize().unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Opens `file` with an app of the desktop entry lines `keys`, which writes its working
+/// directory to `<file>.out`.
+fn folder_an_app_runs_in(keys: &str, file: &Path) -> PathBuf {
+    let entry = format!("[Desktop Entry]\nType=Application\nName=Rel\n{keys}");
+    let app = parse_desktop_entry("rel.desktop", Path::new("/a/rel.desktop"), &entry, "").unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
-    launch_with_desktop_app(&app, &docs.join("in.txt"), "", move |msg| {
+    launch_with_desktop_app(&app, file, "", move |msg| {
         let _ = tx.send(msg);
     })
     .unwrap();
-    let out = docs.join("in.txt.out");
+    let mut out = file.as_os_str().to_owned();
+    out.push(".out");
     for _ in 0..100 {
         if std::fs::read_to_string(&out).is_ok_and(|text| text.ends_with('\n')) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(
-        std::fs::read_to_string(&out).unwrap().trim(),
-        dir.to_str().unwrap()
-    );
     // A clean exit reports nothing.
     assert!(rx.try_recv().is_err(), "a clean exit must not be reported");
-    std::fs::remove_dir_all(dir).unwrap();
+    PathBuf::from(std::fs::read_to_string(&out).unwrap().trim_end())
 }
 
 /// An Open With app that exits non-zero reports the app, its exit code and its last stderr
