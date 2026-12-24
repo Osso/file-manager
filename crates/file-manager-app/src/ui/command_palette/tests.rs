@@ -137,20 +137,28 @@ fn every_disk_analyzer_target_has_an_entry() {
 }
 
 #[test]
-fn each_locked_drive_gets_an_unlock_entry_found_by_its_label() {
-    let vault = LockedLuksVolume {
+fn each_unmounted_drive_gets_an_unlock_or_mount_entry_found_by_its_label() {
+    let vault = UnmountedVolume {
         device: "/dev/sdb1".into(),
         name: "sdb1".into(),
         label: "Vault".into(),
         size_bytes: 500_000_000,
+        locked: true,
     };
-    let items = filtered_palette_items(
-        "unlock vault",
-        &[],
-        std::slice::from_ref(&vault),
-        &[],
-        PaletteContext::default(),
-    );
+    let stick = UnmountedVolume {
+        device: "/dev/sdc".into(),
+        name: "sdc".into(),
+        label: "Stick".into(),
+        size_bytes: 500_000_000,
+        locked: false,
+    };
+    let drives = [vault.clone(), stick.clone()];
+    let mount = filtered_palette_items("mount stick", &[], &drives, &[], PaletteContext::default());
+    assert_eq!(mount.len(), 1);
+    assert_eq!(mount[0].title.as_ref(), "Mount Drive: Stick (sdc)");
+    assert_eq!(mount[0].cmd, PaletteCommand::MountDrive(stick));
+    let items =
+        filtered_palette_items("unlock vault", &[], &drives, &[], PaletteContext::default());
     let found: Vec<_> = items
         .iter()
         .map(|i| (i.title.to_string(), i.cmd.clone()))
@@ -159,7 +167,7 @@ fn each_locked_drive_gets_an_unlock_entry_found_by_its_label() {
         found,
         vec![(
             "Unlock Encrypted Drive: Vault (sdb1)".to_string(),
-            PaletteCommand::UnlockLuks(vault)
+            PaletteCommand::MountDrive(vault)
         )]
     );
     assert!(filtered_palette_items("unlock", &[], &[], &[], PaletteContext::default()).is_empty());

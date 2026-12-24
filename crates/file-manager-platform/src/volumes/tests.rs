@@ -118,22 +118,24 @@ fn parses_lsblk_luks_and_udisksctl_output() {
             }
         ]
     }"#;
-    let locked = parse_lsblk_locked_luks_json(json).unwrap();
-    assert!(parse_lsblk_locked_luks_json("not json").is_err());
+    let locked = parse_lsblk_unmounted_json(json).unwrap();
+    assert!(parse_lsblk_unmounted_json("not json").is_err());
     // JSON without the device list is an error, not "no encrypted drives".
-    assert!(parse_lsblk_locked_luks_json("{}").is_err());
+    assert!(parse_lsblk_unmounted_json("{}").is_err());
     assert_eq!(locked.len(), 1);
     assert_eq!(locked[0].device, "/dev/sdb1");
     assert_eq!(locked[0].label, "Vault");
     assert_eq!(locked[0].size_bytes, 500_000_000);
 
     // Older lsblk: no PATH column and SIZE as a string.
-    let old = parse_lsblk_locked_luks_json(
+    let old = parse_lsblk_unmounted_json(
         r#"{"blockdevices": [{"name": "sdc1", "fstype": "crypto_LUKS", "size": "4096"}]}"#,
     )
     .unwrap();
     assert_eq!(old[0].device, "/dev/sdc1");
     assert_eq!((old[0].label.as_str(), old[0].size_bytes), ("", 4096));
+
+    assert!(locked[0].locked && old[0].locked);
 
     assert_eq!(
         parse_udisksctl_unlocked_device("Unlocked /dev/sdb1 as /dev/dm-0.\n").as_deref(),
@@ -194,4 +196,41 @@ fn unescapes_and_filters_linux_proc_mounts() {
     );
     assert_eq!(linux_mounts::label_for_mount("/"), "Root");
     assert_eq!(linux_mounts::label_for_mount("/mnt/games"), "games");
+}
+
+/// Only removable drives: an unmounted partition of a built-in one is a system partition.
+#[test]
+fn lists_unmounted_file_systems_of_removable_drives() {
+    let json = r#"{"blockdevices": [
+        {"name": "sda", "fstype": null, "mountpoint": null, "rm": true, "hotplug": false,
+         "children": [
+            {"name": "sda1", "fstype": "exfat", "label": "CARD", "mountpoint": null, "rm": true, "hotplug": false},
+            {"name": "sda2", "fstype": "swap", "mountpoint": null, "rm": true, "hotplug": false},
+            {"name": "sda3", "fstype": "LVM2_member", "mountpoint": null, "rm": true, "hotplug": false}]},
+        {"name": "sdb", "fstype": "vfat", "label": null, "mountpoint": null, "rm": false, "hotplug": true},
+        {"name": "sdc", "fstype": "vfat", "label": "OPEN", "mountpoint": "/run/media/u/OPEN", "rm": true, "hotplug": true},
+        {"name": "nvme0n1p5", "fstype": "ext2", "mountpoint": null, "rm": false, "hotplug": false}
+    ]}"#;
+    let drives = parse_lsblk_unmounted_json(json).unwrap();
+    let titles: Vec<_> = drives
+        .iter()
+        .map(|d| (d.display_title(), d.locked))
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            ("CARD (sda1)".to_string(), false),
+            ("Drive (sdb)".to_string(), false)
+        ]
+    );
+}
+
+#[test]
+fn only_udev_events_of_block_devices_relist_the_drives() {
+    assert!(is_drive_event(
+        b"libudev\0\xfe\xed\0ACTION=add\0SUBSYSTEM=block\0DEVNAME=/dev/sdb\0"
+    ));
+    assert!(!is_drive_event(
+        b"libudev\0ACTION=add\0SUBSYSTEM=usb\0NAME=SUBSYSTEM=block\0"
+    ));
 }

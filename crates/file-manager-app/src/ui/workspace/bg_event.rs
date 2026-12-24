@@ -93,16 +93,16 @@ pub(super) enum DriveEvent {
     },
     /// Drives mounted or unmounted at these mount points.
     MountsChanged(Vec<PathBuf>),
-    /// Mounted drives and locked LUKS drives: at startup, at each mount table change and after
-    /// each transfer. `started`: when the listing began (see `send_volumes`).
+    /// Mounted and unmounted drives: at startup, when a drive is mounted, unmounted, plugged in
+    /// or removed, and after each transfer. `started`: when the listing began (see `send_volumes`).
     VolumesListed {
         started: u64,
         volumes: Result<Vec<VolumeInfo>, String>,
-        locked_luks: Result<Vec<LockedLuksVolume>, String>,
+        unmounted: Result<Vec<UnmountedVolume>, String>,
     },
     /// The mountpoint, or why unlocking or mounting failed.
-    /// `tab_id`: the tab active when the passphrase was given.
-    LuksUnlockFinished {
+    /// `tab_id`: the tab active when the mount began.
+    MountFinished {
         tab_id: Option<Uuid>,
         result: Result<PathBuf, String>,
     },

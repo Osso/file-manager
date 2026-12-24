@@ -4,9 +4,39 @@ use super::*;
 use file_manager_core::count_noun;
 
 impl Workspace {
-    pub fn open_luks_unlock_prompt(
+    /// Mounts `drive` and opens it in the active tab; a locked one asks for its passphrase first.
+    pub fn mount_drive(
         &mut self,
-        vol: LockedLuksVolume,
+        drive: UnmountedVolume,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if drive.locked {
+            return self.open_luks_unlock_prompt(drive, window, cx);
+        }
+        self.show_toast(
+            format!("Mounting \"{}\"...", drive.display_title()),
+            ToastKind::Info,
+            cx,
+        );
+        self.spawn_mount(move || mount_volume(&drive.device));
+    }
+
+    /// Runs `mount` in the background; the mountpoint it returns opens in the tab active now.
+    fn spawn_mount(&self, mount: impl FnOnce() -> Result<PathBuf, String> + Send + 'static) {
+        let tx = self.bg_tx.clone();
+        let tab_id = self.active_tab().map(|t| t.model.id);
+        tokio_runtime().spawn(async move {
+            let result = tokio::task::spawn_blocking(mount)
+                .await
+                .unwrap_or_else(|e| Err(format!("Mount task failed: {e}")));
+            let _ = tx.unbounded_send(BgEvent::Drive(DriveEvent::MountFinished { tab_id, result }));
+        });
+    }
+
+    fn open_luks_unlock_prompt(
+        &mut self,
+        vol: UnmountedVolume,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -288,18 +318,7 @@ impl Workspace {
         }
         self.close_modal(cx);
         self.show_toast(format!("Unlocking \"{label}\"..."), ToastKind::Info, cx);
-        let tx = self.bg_tx.clone();
-        let tab_id = self.active_tab().map(|t| t.model.id);
-        tokio_runtime().spawn(async move {
-            let result =
-                tokio::task::spawn_blocking(move || unlock_and_mount_luks(&device, &value))
-                    .await
-                    .unwrap_or_else(|e| Err(format!("LUKS unlock task failed: {e}")));
-            let _ = tx.unbounded_send(BgEvent::Drive(DriveEvent::LuksUnlockFinished {
-                tab_id,
-                result,
-            }));
-        });
+        self.spawn_mount(move || unlock_and_mount_luks(&device, &value));
         self.focus_handle.focus(window, cx);
     }
 

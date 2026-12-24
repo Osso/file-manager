@@ -44,7 +44,7 @@ pub use video_player::{
     spawn_video_player,
 };
 pub use volumes::{
-    LockedLuksVolume, MountWatcher, is_mount_root, list_known_folders, list_locked_luks_volumes,
-    list_volumes, mount_points, unlock_and_mount_luks, unmount_volume,
+    MountWatcher, UnmountedVolume, is_mount_root, list_known_folders, list_unmounted_volumes,
+    list_volumes, mount_points, mount_volume, unlock_and_mount_luks, unmount_volume,
 };
 pub use watcher::{DirectoryWatcher, WatchEvent};

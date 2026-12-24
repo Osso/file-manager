@@ -4,6 +4,7 @@ use file_manager_core::{
     AccentPreset, AppSettings, ColorOverrides, DriveKind, FileEntry, FileKind, KnownFolderKind,
     SizeUnit, ThemePreset, count_noun, format_count,
 };
+use file_manager_platform::UnmountedVolume;
 use gpui_kit::{
     AnyView, App, Axis, Entity, Focusable, Hsla, RenderOnce, SharedString, Window,
     assets::IconName as LucideIcon,
@@ -301,6 +302,14 @@ pub fn drive_kind_icon(kind: DriveKind) -> LucideIcon {
         DriveKind::Removable => LucideIcon::Usb,
         DriveKind::Network => LucideIcon::Network,
         DriveKind::Optical => LucideIcon::Disc,
+    }
+}
+
+pub fn unmounted_drive_icon(drive: &UnmountedVolume) -> LucideIcon {
+    if drive.locked {
+        LucideIcon::Lock
+    } else {
+        LucideIcon::Usb
     }
 }
 

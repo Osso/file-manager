@@ -76,7 +76,7 @@ impl Workspace {
         filtered_palette_items(
             query,
             &self.volumes,
-            &self.locked_luks_volumes,
+            &self.unmounted_volumes,
             &places,
             self.palette_context(),
         )
@@ -111,20 +111,20 @@ impl Workspace {
         items.into_iter().nth(idx).map(|i| i.cmd)
     }
 
-    /// Lists the drives `volumes` and `locked_luks`. An open palette keeps the command it
+    /// Lists the drives `volumes` and `unmounted`. An open palette keeps the command it
     /// highlights, or the first row when that drive is gone, since drive rows can move the
     /// others.
     pub(super) fn set_volumes(
         &mut self,
         volumes: Option<Vec<VolumeInfo>>,
-        locked_luks: Option<Vec<LockedLuksVolume>>,
+        unmounted: Option<Vec<UnmountedVolume>>,
     ) {
         let highlighted = self.selected_palette_command();
         if let Some(volumes) = volumes {
             self.volumes = volumes;
         }
-        if let Some(locked_luks) = locked_luks {
-            self.locked_luks_volumes = locked_luks;
+        if let Some(unmounted) = unmounted {
+            self.unmounted_volumes = unmounted;
         }
         let Some(query) = self.command_palette.as_ref().map(|cp| cp.query.clone()) else {
             return;

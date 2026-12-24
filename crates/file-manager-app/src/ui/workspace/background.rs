@@ -108,7 +108,7 @@ impl Workspace {
         &mut self,
         started: u64,
         volumes: Result<Vec<VolumeInfo>, String>,
-        locked_luks: Result<Vec<LockedLuksVolume>, String>,
+        unmounted: Result<Vec<UnmountedVolume>, String>,
         cx: &mut Context<Self>,
     ) {
         // Listings run on several threads (the mount watcher, the end of a transfer): one begun
@@ -117,13 +117,13 @@ impl Workspace {
             return;
         }
         self.volumes_listed = started;
-        for err in [volumes.as_ref().err(), locked_luks.as_ref().err()]
+        for err in [volumes.as_ref().err(), unmounted.as_ref().err()]
             .into_iter()
             .flatten()
         {
             self.show_toast(err.clone(), ToastKind::Error, cx);
         }
-        self.set_volumes(volumes.ok(), locked_luks.ok());
+        self.set_volumes(volumes.ok(), unmounted.ok());
         cx.notify();
     }
 
@@ -234,9 +234,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A drive unlocked from tab `tab_id` opens there when that tab is still the active one;
+    /// A drive mounted from tab `tab_id` opens there when that tab is still the active one;
     /// after a switch to another tab it only shows in Drives.
-    fn apply_luks_unlock_result(
+    fn apply_mount_result(
         &mut self,
         tab_id: Option<Uuid>,
         result: Result<PathBuf, String>,
@@ -246,7 +246,7 @@ impl Workspace {
         match result {
             Ok(path) => {
                 self.show_toast(
-                    format!("Unlocked and mounted {}", path.display()),
+                    format!("Mounted {}", path.display()),
                     ToastKind::Success,
                     cx,
                 );

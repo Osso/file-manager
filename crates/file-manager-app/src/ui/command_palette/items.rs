@@ -2,12 +2,13 @@
 
 use super::*;
 use crate::shortcuts::KeyHint;
+use crate::theme::unmounted_drive_icon;
 
-/// Every command, plus one analyzer entry per drive in `volumes` and one unlock entry per
-/// locked encrypted drive in `locked_drives`.
+/// Every command, plus one analyzer entry per drive in `volumes` and one mount or
+/// unlock entry per drive in `unmounted_drives`.
 pub fn all_palette_items(
     volumes: &[VolumeInfo],
-    locked_drives: &[LockedLuksVolume],
+    unmounted_drives: &[UnmountedVolume],
 ) -> Vec<PaletteItem> {
     let mut items = vec![
         PaletteItem {
@@ -416,12 +417,16 @@ pub fn all_palette_items(
             });
         }
     }
-    items.extend(locked_drives.iter().map(|drive| PaletteItem {
+    items.extend(unmounted_drives.iter().map(|drive| PaletteItem {
         category: "Drives",
-        title: format!("Unlock Encrypted Drive: {}", drive.display_title()).into(),
+        title: if drive.locked {
+            format!("Unlock Encrypted Drive: {}", drive.display_title()).into()
+        } else {
+            format!("Mount Drive: {}", drive.display_title()).into()
+        },
         shortcut: None,
-        icon: LucideIcon::Lock,
-        cmd: PaletteCommand::UnlockLuks(drive.clone()),
+        icon: unmounted_drive_icon(drive),
+        cmd: PaletteCommand::MountDrive(drive.clone()),
     }));
 
     items
