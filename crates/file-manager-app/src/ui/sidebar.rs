@@ -459,11 +459,6 @@ fn render_unmounted_row(
 ) -> impl IntoElement + use<> {
     let p = ws.palette();
     let title: SharedString = drive.display_title().into();
-    let action: SharedString = if drive.locked {
-        format!("Unlock {title}").into()
-    } else {
-        format!("Mount {title}").into()
-    };
     let to_mount = drive.clone();
     let icon_color = if drive.locked {
         p.status_warning
@@ -485,7 +480,7 @@ fn render_unmounted_row(
             pressable(
                 el,
                 Role::Button,
-                action.clone(),
+                title.clone(),
                 cx,
                 move |this, _, window, cx| {
                     this.mount_drive(to_mount.clone(), window, cx);
