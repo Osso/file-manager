@@ -469,7 +469,7 @@ fn render_unmounted_row(
     h_flex()
         .id(("sb-unmounted", i))
         .w_full()
-        .h(ws.ui_px(30.))
+        .h(ws.ui_px(36.))
         .px(ws.ui_px(8.))
         .gap(ws.ui_px(8.))
         .items_center()
@@ -490,8 +490,22 @@ fn render_unmounted_row(
         .child(
             chrome_icon(ws, unmounted_drive_icon(drive), ICON_SIZE).text_color(solid(icon_color)),
         )
-        .child(sidebar_row_label(title, false, p))
+        .child(unmounted_drive_name(ws, title, p))
         .when(drive.locked, |el| el.child(luks_badge(ws, p)))
+}
+
+/// The dimmed drive name above "Not mounted", where a mounted drive has its usage bar.
+fn unmounted_drive_name(
+    ws: &Workspace,
+    title: SharedString,
+    p: Palette,
+) -> impl IntoElement + use<> {
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .text_color(solid(p.text_muted))
+        .child(div().w_full().truncate().text_xs().child(title))
+        .child(div().text_size(ws.ui_px(10.)).child("Not mounted"))
 }
 
 fn luks_badge(ws: &Workspace, p: Palette) -> impl IntoElement + use<> {
