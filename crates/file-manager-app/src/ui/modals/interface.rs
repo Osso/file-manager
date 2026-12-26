@@ -9,17 +9,15 @@ pub(super) fn render_interface_section(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    let wp = gpui_widgets::Palette::of(cx);
-    v_flex()
-        .plate(&wp)
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .child(render_restore_session(ws, p, cx))
-        .child(render_sidebar_categories(ws, p, cx))
-        .child(render_quick_access_folders(ws, p, cx))
-        .when(!ws.settings.pinned_folders.is_empty(), |el| {
-            el.child(render_pinned_folders(ws, p, cx))
-        })
+    let mut rows = vec![
+        render_restore_session(ws, p, cx).into_any_element(),
+        render_sidebar_categories(ws, p, cx).into_any_element(),
+        render_quick_access_folders(ws, p, cx).into_any_element(),
+    ];
+    if !ws.settings.pinned_folders.is_empty() {
+        rows.push(render_pinned_folders(ws, p, cx).into_any_element());
+    }
+    gpui_widgets::group(&gpui_widgets::Palette::of(cx), None, rows)
 }
 
 fn render_restore_session(
@@ -28,12 +26,10 @@ fn render_restore_session(
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     h_flex()
-        .p_3()
+        .py_3()
         .items_center()
         .justify_between()
         .gap_3()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
         .child(setting_label(
             "Restore Tabs & Window on Startup",
             "Automatically reopen your previous tabs and window size.",
@@ -64,19 +60,16 @@ fn render_sidebar_categories(
         .normalized_sidebar_order()
         .into_iter()
         .enumerate()
-        .map(|(idx, section)| render_section_row(ws, idx, section, p, cx));
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+        .map(|(idx, section)| render_section_row(ws, idx, section, p, cx).into_any_element())
+        .collect();
+    setting_section()
         .child(list_heading(
             "Sidebar Categories",
             "Drag categories to reorder them, or toggle visibility. You can also drag category headers directly in the sidebar.",
             reset,
             p,
         ))
-        .child(v_flex().gap_1p5().children(rows))
+        .child(gpui_widgets::group(&gpui_widgets::Palette::of(cx), None, rows))
 }
 
 /// A list's label and description, with its Reset button once the list was changed.
@@ -214,17 +207,20 @@ fn render_quick_access_folders(
         .ordered_quick_access(&ws.known_folders)
         .into_iter()
         .enumerate()
-        .map(|(idx, folder)| render_quick_access_row(ws, idx, folder, p, cx));
-    v_flex()
-        .p_3()
-        .gap_2()
+        .map(|(idx, folder)| render_quick_access_row(ws, idx, folder, p, cx).into_any_element())
+        .collect();
+    setting_section()
         .child(list_heading(
             "Quick Access Folders",
             "Drag folders to reorder them, or toggle which default folders appear in Quick Access.",
             reset,
             p,
         ))
-        .child(v_flex().gap_1p5().children(rows))
+        .child(gpui_widgets::group(
+            &gpui_widgets::Palette::of(cx),
+            None,
+            rows,
+        ))
 }
 
 /// One draggable Quick Access folder with its visibility switch.
@@ -271,18 +267,15 @@ fn render_pinned_folders(
         .pinned_folders
         .iter()
         .enumerate()
-        .map(|(idx, path)| render_pinned_row(idx, path, p, cx));
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_t_1()
-        .border_color(solid(p.border_subtle))
+        .map(|(idx, path)| render_pinned_row(idx, path, p, cx).into_any_element())
+        .collect();
+    setting_section()
         .child(setting_label(
             "Pinned Folders",
             "Drag pinned folders to reorder them (you can also drag them directly inside the left sidebar).",
             p,
         ))
-        .child(v_flex().gap_1p5().children(rows))
+        .child(gpui_widgets::group(&gpui_widgets::Palette::of(cx), None, rows))
 }
 
 /// One draggable pinned folder with its Unpin button.
@@ -322,7 +315,7 @@ fn render_pinned_row(
     )
 }
 
-/// A bordered Settings row dragged by its grip to reorder a list. Dropping another row's
+/// A Settings row dragged by its grip to reorder a list. Dropping another row's
 /// payload on it calls `on_drop(this, dragged, target, cx)`.
 fn reorderable_row<T: Clone + PartialEq + 'static>(
     id: impl Into<gpui_kit::ElementId>,
@@ -335,26 +328,16 @@ fn reorderable_row<T: Clone + PartialEq + 'static>(
     let row = h_flex()
         .id(id)
         .w_full()
-        .px_2p5()
         .py_1p5()
         .gap_2()
         .items_center()
         .justify_between()
-        .rounded(cx.theme().radius)
-        .cursor_grab()
-        .bg(solid(p.bg_surface))
-        .border_1()
-        .border_color(solid(p.border_subtle))
-        .hover(move |s| s.border_color(solid(p.border)));
+        .cursor_grab();
     reorder_drag(
         row,
         payload,
         label,
-        move |style| {
-            style
-                .bg(soft_tint(p.accent_primary, 0.14))
-                .border_color(solid(p.accent_primary))
-        },
+        move |style| style.bg(soft_tint(p.accent_primary, 0.14)),
         on_drop,
         p,
         cx,

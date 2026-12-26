@@ -45,7 +45,10 @@ use properties::render_properties_card;
 use search::render_search_section;
 use settings::render_settings;
 pub use state::{ActiveModal, ArchivePasswordRetry, SettingsCategory, TextPromptKind};
-use widgets::{drag_grip_handle, picker_row, setting_label, setting_label_shared, setting_switch};
+use widgets::{
+    drag_grip_handle, picker_row, setting_label, setting_label_shared, setting_section,
+    setting_switch,
+};
 
 pub fn render_active_modal(
     ws: &Workspace,

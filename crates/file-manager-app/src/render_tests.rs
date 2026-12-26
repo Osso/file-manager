@@ -251,6 +251,26 @@ fn settings_cover_the_whole_window_wide_and_narrow() {
 }
 
 #[test]
+fn every_settings_page_renders_dark_and_light() {
+    let mut scene = Scene::open();
+    scene.change_settings(|settings| settings.pinned_folders = vec!["/tmp".into(), "/usr".into()]);
+    scene.update(|ws, _, cx| ws.update(cx, |ws, cx| ws.open_settings_modal(cx)));
+    let mut frames = Vec::new();
+    for (theme, preset) in [
+        ("dark", ThemePreset::FilesDark),
+        ("light", ThemePreset::FilesLight),
+    ] {
+        scene.appearance(preset, InterfaceSize::Normal);
+        for &page in crate::ui::modals::SettingsCategory::ALL {
+            scene.update(|ws, _, cx| ws.update(cx, |ws, cx| ws.set_settings_category(page, cx)));
+            let frame = scene.capture(&format!("page-{}-{theme}", page.label().to_lowercase()));
+            assert!(!frames.contains(&frame), "{} {theme}", page.label());
+            frames.push(frame);
+        }
+    }
+}
+
+#[test]
 fn dialog_focus_menu_and_interface_size() {
     let mut scene = Scene::open();
     scene.update(|ws, window, cx| ws.update(cx, |ws, cx| ws.open_global_search(window, cx)));

@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// A settings row with its control under the label.
+pub(super) fn setting_section() -> Div {
+    v_flex().py_3().gap_2()
+}
+
 pub(super) fn setting_label(
     title: &'static str,
     subtitle: &'static str,

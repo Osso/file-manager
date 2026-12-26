@@ -42,40 +42,18 @@ pub(super) fn render_appearance_section(
         format!("Live-reloaded TOML · {config_path_display}").into()
     };
 
-    let wp = gpui_widgets::Palette::of(cx);
-    v_flex()
-        .plate(&wp)
-        .rounded(cx.theme().radius_lg)
-        .overflow_hidden()
-        .child(render_interface_size(ws, p, cx))
-        // Theme Palette selector (Files System / Files Dark / Files Light / Obsidian)
-        .child(render_theme_palette(ws, p, cx, theme_subtitle))
-        // Accent selector (Files colors first, then Obsidian colors)
-        .child(render_accent_palette(ws, p, cx, accent_override_note))
-        .child(render_grid_tile_size(ws, p, cx))
-        // File & Folder Icon Style selector (Freedesktop icon themes)
-        .child(render_icon_style(ws, p, cx))
-        // Size unit
-        .child(render_size_units(ws, p, cx))
-        // Default view mode
-        .child(render_default_view(ws, p, cx))
-        // Live-reloaded config.toml bar (custom colors, theme_file, fonts)
-        .child(render_config_controls(
-            ws,
-            p,
-            cx,
-            config_status_note,
-            custom_color_count,
-        ))
-}
-
-/// A settings row with a rule under it.
-fn setting_section(p: Palette) -> gpui_kit::Div {
-    v_flex()
-        .p_3()
-        .gap_2()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
+    let rows = vec![
+        render_interface_size(ws, p, cx).into_any_element(),
+        render_theme_palette(ws, p, cx, theme_subtitle).into_any_element(),
+        render_accent_palette(ws, p, cx, accent_override_note).into_any_element(),
+        render_grid_tile_size(ws, p, cx).into_any_element(),
+        render_icon_style(ws, p, cx).into_any_element(),
+        render_size_units(ws, p, cx).into_any_element(),
+        render_default_view(ws, p, cx).into_any_element(),
+        render_config_controls(ws, p, cx, config_status_note, custom_color_count)
+            .into_any_element(),
+    ];
+    gpui_widgets::group(&gpui_widgets::Palette::of(cx), None, rows)
 }
 
 fn render_config_controls(
@@ -89,8 +67,7 @@ fn render_config_controls(
     let has_custom_colors = ws.active_theme_name.is_some()
         || custom_color_count > 0
         || ws.settings.theme_file.is_some();
-    setting_section(p)
-        .border_b_0()
+    setting_section()
         .child(setting_label_shared(
             "Configuration File (config.toml)",
             config_status_note,
@@ -152,7 +129,7 @@ fn render_interface_size(
     let options = file_manager_core::InterfaceSize::ALL
         .into_iter()
         .map(|size| (size, SharedString::from(size.label())));
-    setting_section(p)
+    setting_section()
         .child(setting_label(
             "Interface Size",
             "Scales text, toolbar, buttons, rows and icons in all windows (also interface_size in config.toml).",
@@ -176,7 +153,7 @@ fn render_grid_tile_size(
     p: Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
-    setting_section(p)
+    setting_section()
         .child(setting_label(
             "Grid Tile Size",
             "Controls card, icon, and thumbnail size in Grid view (grid_item_size in config.toml).",
@@ -223,7 +200,7 @@ fn render_theme_palette(
     cx: &mut Context<Workspace>,
     theme_subtitle: SharedString,
 ) -> impl IntoElement + use<> {
-    setting_section(p)
+    setting_section()
         .child(setting_label_shared("Theme Palette", theme_subtitle, p))
         .child(
             h_flex()
@@ -291,7 +268,7 @@ fn render_accent_palette(
         Some(note) => note.into(),
         None => "System follows Noctalia. Choose a color to keep it across themes.".into(),
     };
-    setting_section(p)
+    setting_section()
         .child(setting_label_shared("Accent Color", subtitle, p))
         .child(
             h_flex().flex_wrap().gap_1p5().children(
@@ -329,7 +306,7 @@ fn render_icon_style(
 ) -> impl IntoElement + use<> {
     let workspace = cx.entity();
     let options = ICON_STYLES.map(|(style, label)| (style, SharedString::from(label)));
-    setting_section(p)
+    setting_section()
         .child(setting_label(
             "File & Folder Icons",
             icon_style_note(ws.settings.icon_style),
@@ -364,7 +341,7 @@ fn icon_style_note(style: IconStyle) -> &'static str {
     }
 }
 
-/// A row with its label on the left, its choice control on the right and a rule under it.
+/// A row with its label on the left, its choice control on the right.
 fn setting_choice_row(
     title: &'static str,
     subtitle: &'static str,
@@ -372,12 +349,10 @@ fn setting_choice_row(
     p: Palette,
 ) -> gpui_kit::Div {
     h_flex()
-        .p_3()
+        .py_3()
         .items_center()
         .justify_between()
         .gap_3()
-        .border_b_1()
-        .border_color(solid(p.border_subtle))
         .child(setting_label(title, subtitle, p))
         .child(control.flex_shrink_0())
 }
