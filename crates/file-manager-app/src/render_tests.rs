@@ -329,7 +329,10 @@ fn sidebar_rows_render_dark_and_light_and_show_a_drop_target() {
                 }];
                 ws.gtk_bookmarks = vec![("A bookmark with a long name".into(), here.join("theme"))];
                 ws.volumes = vec![drive.clone()];
-                ws.unmounted_volumes = vec![unmounted("Stick", false), unmounted("Vault", true)];
+                ws.unmounted_volumes = vec![
+                    unmounted("Stick", false),
+                    unmounted("Vault with a long name", true),
+                ];
                 cx.notify();
             })
         });

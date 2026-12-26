@@ -24,7 +24,7 @@ use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_widgets::{
-    NAV_ICON, Palette as WidgetPalette, nav_label, nav_look, settings_entry, sidebar_footer,
+    NAV_ICON, Palette as WidgetPalette, dp, nav_label, nav_look, settings_entry, sidebar_footer,
 };
 
 mod current;
@@ -397,6 +397,7 @@ fn render_unmounted_row(
         p.text_muted
     };
     nav_look(div().id(("sb-unmounted", i)), &WidgetPalette::of(cx), false)
+        .h(dp(40.)) // two lines of text
         .cursor_pointer()
         .map(|el| {
             pressable(
