@@ -114,9 +114,8 @@ pub fn render_sidebar(ws: &Workspace, cx: &mut Context<Workspace>) -> impl IntoE
 /// Settings, always in view under the scrolling rows.
 fn render_settings_row(cx: &mut Context<Workspace>) -> impl IntoElement + use<> {
     let wp = WidgetPalette::of(cx);
-    let key = crate::shortcuts::hint("settings", cx).unwrap_or_default();
     sidebar_footer(&wp).child(
-        settings_entry(&wp, "Settings", key, false)
+        settings_entry(&wp, "Settings", false)
             .on_click(cx.listener(|this, _, _, cx| this.open_settings_modal(cx))),
     )
 }
