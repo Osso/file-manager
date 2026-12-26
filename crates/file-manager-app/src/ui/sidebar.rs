@@ -18,12 +18,14 @@ use crate::theme::{
     usage_bar_color,
 };
 use crate::ui::context_menu::ContextMenuTarget;
-use crate::ui::pane::{ICON_SIZE, chrome_icon};
+use crate::ui::pane::chrome_icon;
 use crate::ui::pressable;
 use crate::ui::views::{folder_drop_target, trash_drop_target};
 use crate::ui::workspace::Workspace;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_widgets::{Palette as WidgetPalette, list_row, settings_entry, sidebar_footer};
+use gpui_widgets::{
+    NAV_ICON, Palette as WidgetPalette, nav_label, nav_look, settings_entry, sidebar_footer,
+};
 
 mod current;
 mod drag;
@@ -195,27 +197,16 @@ fn sidebar_shortcut(
     active: bool,
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let p = ws.palette();
-    let wp = WidgetPalette::of(cx);
-    list_row(id, &wp, label, active)
+    nav_look(div().id(id), &WidgetPalette::of(cx), active)
         .role(Role::Link)
-        .w_full()
-        .h(ws.ui_px(30.))
-        .px(ws.ui_px(8.))
-        .gap(ws.ui_px(8.))
-        .rounded(ws.radius())
+        .aria_label(label)
+        .aria_selected(active)
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, window, cx| {
             this.navigate_pane(target.clone(), window, cx);
         }))
-        .child(sidebar_row_icon(ws, icon, active, p.text_secondary, p))
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(solid(p.text_primary))
-                .child(label),
-        )
+        .child(sidebar_row_icon(ws, icon, active, cx))
+        .child(nav_label(label, None))
 }
 
 fn render_quick_access_section(
@@ -279,14 +270,8 @@ fn render_quick_access_row(
         )
     })
     .map(|row| open_menu_on_right_click(row, ContextMenuTarget::KnownFolder(folder_ctx), cx))
-    .child(sidebar_row_icon(
-        ws,
-        known_folder_icon(kind),
-        active,
-        p.text_secondary,
-        p,
-    ))
-    .child(sidebar_row_label(label, active, p))
+    .child(sidebar_row_icon(ws, known_folder_icon(kind), active, cx))
+    .child(nav_label(label, None))
 }
 
 fn render_pinned_section(
@@ -369,20 +354,13 @@ fn render_drive_row(
         active,
         cx,
     )
-    .h(ws.ui_px(36.))
     .map(|row| open_menu_on_right_click(row, ContextMenuTarget::Volume(vol_ctx), cx))
-    .child(sidebar_row_icon(
-        ws,
-        drive_kind_icon(vol.kind),
-        active,
-        p.text_secondary,
-        p,
-    ))
-    .child(drive_name_and_usage(vol, active, p))
+    .child(sidebar_row_icon(ws, drive_kind_icon(vol.kind), active, cx))
+    .child(drive_name_and_usage(vol, p))
 }
 
 /// The drive name above a thin bar filled to its used fraction.
-fn drive_name_and_usage(vol: &VolumeInfo, active: bool, p: Palette) -> impl IntoElement + use<> {
+fn drive_name_and_usage(vol: &VolumeInfo, p: Palette) -> impl IntoElement + use<> {
     let frac = vol.used_fraction();
     let bar_hex = usage_bar_color(frac, p);
     let title: SharedString = vol.display_name().into();
@@ -390,18 +368,7 @@ fn drive_name_and_usage(vol: &VolumeInfo, active: bool, p: Palette) -> impl Into
         .flex_1()
         .min_w_0()
         .gap(px(3.))
-        .child(
-            div()
-                .w_full()
-                .truncate()
-                .text_xs()
-                .text_color(if active {
-                    solid(p.text_primary)
-                } else {
-                    solid(p.text_secondary)
-                })
-                .child(title),
-        )
+        .child(div().w_full().truncate().child(title))
         .child(
             div()
                 .w_full()
@@ -429,17 +396,8 @@ fn render_unmounted_row(
     } else {
         p.text_muted
     };
-    let wp = WidgetPalette::of(cx);
-    h_flex()
-        .id(("sb-unmounted", i))
-        .w_full()
-        .h(ws.ui_px(36.))
-        .px(ws.ui_px(8.))
-        .gap(ws.ui_px(8.))
-        .items_center()
-        .rounded(ws.radius())
+    nav_look(div().id(("sb-unmounted", i)), &WidgetPalette::of(cx), false)
         .cursor_pointer()
-        .hover(move |s| s.bg(wp.hover))
         .map(|el| {
             pressable(
                 el,
@@ -451,9 +409,7 @@ fn render_unmounted_row(
                 },
             )
         })
-        .child(
-            chrome_icon(ws, unmounted_drive_icon(drive), ICON_SIZE).text_color(solid(icon_color)),
-        )
+        .child(chrome_icon(ws, unmounted_drive_icon(drive), NAV_ICON).text_color(solid(icon_color)))
         .child(unmounted_drive_name(ws, title, p))
         .when(drive.locked, |el| el.child(luks_badge(ws, p)))
 }
@@ -468,7 +424,7 @@ fn unmounted_drive_name(
         .flex_1()
         .min_w_0()
         .text_color(solid(p.text_muted))
-        .child(div().w_full().truncate().text_xs().child(title))
+        .child(div().w_full().truncate().child(title))
         .child(div().text_size(ws.ui_px(10.)).child("Not mounted"))
 }
 
@@ -591,15 +547,9 @@ fn sidebar_nav_row(
     let path_mid = path.clone();
     let destination = drop_destination(&path);
     let p = ws.palette();
-    let wp = WidgetPalette::of(cx);
-    let label = label.into();
-    list_row(id, &wp, label.clone(), active)
+    nav_look(div().id(id), &WidgetPalette::of(cx), active)
+        .aria_selected(active)
         .when(destination.is_none(), |row| row.opacity(0.45))
-        .w_full()
-        .h(ws.ui_px(30.))
-        .px(ws.ui_px(8.))
-        .gap(ws.ui_px(8.))
-        .rounded(ws.radius())
         .cursor_pointer()
         .map(|el| {
             pressable(el, Role::Link, label, cx, move |this, _, window, cx| {
@@ -647,14 +597,8 @@ fn render_pinned_row(
                 cx,
             )
         })
-        .child(sidebar_row_icon(
-            ws,
-            LucideIcon::Pin,
-            active,
-            p.text_muted,
-            p,
-        ))
-        .child(sidebar_row_label(name, active, p))
+        .child(sidebar_row_icon(ws, LucideIcon::Pin, active, cx))
+        .child(nav_label(name, None))
         .child(render_unpin_button(ws, i, path_unpin, cx))
 }
 
@@ -690,14 +634,8 @@ fn render_gtk_bookmark_row(
     let path_menu = path.clone();
     sidebar_nav_row(ws, ("sb-gtk-bm", gi), label.clone(), path, active, cx)
         .map(|row| open_menu_on_right_click(row, ContextMenuTarget::BookmarkFolder(path_menu), cx))
-        .child(sidebar_row_icon(
-            ws,
-            LucideIcon::Folder,
-            active,
-            p.text_muted,
-            p,
-        ))
-        .child(sidebar_row_label(label.into(), active, p))
+        .child(sidebar_row_icon(ws, LucideIcon::Folder, active, cx))
+        .child(nav_label(label, None))
         .child(
             div()
                 .px_1()
@@ -709,31 +647,17 @@ fn render_gtk_bookmark_row(
         )
 }
 
-/// Row icon: accent colour when the row is the current location, `inactive_hex` otherwise.
+/// The icon of a [`nav_look`] row, in the colours of `nav_row`.
 fn sidebar_row_icon(
     ws: &Workspace,
     icon: LucideIcon,
     active: bool,
-    inactive_hex: u32,
-    p: Palette,
-) -> impl IntoElement {
-    chrome_icon(ws, icon, ICON_SIZE).text_color(solid(if active {
-        p.accent_primary
+    cx: &Context<Workspace>,
+) -> impl IntoElement + use<> {
+    let wp = WidgetPalette::of(cx);
+    chrome_icon(ws, icon, NAV_ICON).text_color(if active {
+        wp.accent_text()
     } else {
-        inactive_hex
-    }))
-}
-
-fn sidebar_row_label(text: SharedString, active: bool, p: Palette) -> gpui_kit::Div {
-    div()
-        .flex_1()
-        .min_w_0()
-        .truncate()
-        .text_xs()
-        .text_color(solid(if active {
-            p.text_primary
-        } else {
-            p.text_secondary
-        }))
-        .child(text)
+        wp.text_secondary
+    })
 }

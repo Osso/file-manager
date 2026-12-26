@@ -9,13 +9,13 @@ use crate::{
     },
 };
 use file_manager_core::{
-    AccentPreset, AppSettings, ConfigLoadResult, GroupBy, InterfaceSize, KnownFolder,
-    KnownFolderKind, ThemePreset, ViewMode,
+    AccentPreset, AppSettings, ConfigLoadResult, DriveKind, GroupBy, InterfaceSize, KnownFolder,
+    KnownFolderKind, ThemePreset, ViewMode, VolumeInfo,
 };
-use file_manager_platform::LaunchIntent;
+use file_manager_platform::{LaunchIntent, UnmountedVolume};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, Focusable, HeadlessAppContext, Pixels, Role,
-    Size, Window,
+    AnyWindowHandle, App, AppContext as _, Entity, ExternalPaths, FileDropEvent, Focusable,
+    HeadlessAppContext, Pixels, PlatformInput, Role, Size, Window,
     base::Root,
     point, px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
@@ -110,6 +110,11 @@ impl Scene {
         std::fs::create_dir_all(&out).unwrap();
         frame.save(out.join(format!("{name}.png"))).unwrap();
         frame
+    }
+
+    /// Files of another app, dragged over this window.
+    fn drag_files(&mut self, event: FileDropEvent) {
+        self.update(|_, window, cx| window.dispatch_event(PlatformInput::FileDrop(event), cx));
     }
 
     fn appearance(&mut self, preset: ThemePreset, scale: InterfaceSize) {
@@ -282,6 +287,61 @@ fn every_settings_page_renders_dark_and_light() {
             assert!(previous.as_ref() != Some(&frame), "{page:?} {theme}");
             previous = Some(frame);
         }
+    }
+}
+
+#[test]
+fn sidebar_rows_render_dark_and_light_and_show_a_drop_target() {
+    let mut scene = Scene::open();
+    let here = scene.directory.clone();
+    let folder = here.join("ui");
+    scene.change_settings(|settings| {
+        settings.pinned_folders = vec![here.clone(), folder.clone(), "/missing".into()]
+    });
+    let drive = VolumeInfo {
+        root_path: folder.clone(),
+        short_name: "sda1".into(),
+        label: "Backup".into(),
+        file_system: "ext4".into(),
+        kind: DriveKind::Removable,
+        total_bytes: 100,
+        free_bytes: 40,
+        can_unmount: true,
+    };
+    let unmounted = |label: &str, locked| UnmountedVolume {
+        device: "/dev/sdb1".into(),
+        name: "sdb1".into(),
+        label: label.into(),
+        size_bytes: 100,
+        locked,
+    };
+    for (theme, preset) in [
+        ("dark", ThemePreset::FilesDark),
+        ("light", ThemePreset::FilesLight),
+    ] {
+        scene.appearance(preset, InterfaceSize::Normal);
+        scene.update(|ws, _, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.known_folders = vec![KnownFolder {
+                    kind: KnownFolderKind::Downloads,
+                    name: "Downloads".into(),
+                    path: folder.clone(),
+                }];
+                ws.gtk_bookmarks = vec![("A bookmark with a long name".into(), here.join("theme"))];
+                ws.volumes = vec![drive.clone()];
+                ws.unmounted_volumes = vec![unmounted("Stick", false), unmounted("Vault", true)];
+                cx.notify();
+            })
+        });
+        let rest = scene.capture(&format!("sidebar-rows-{theme}"));
+        let target = scene.update(|_, window, _| window.find(("sb-unpin", 1_usize)).bounds());
+        scene.drag_files(FileDropEvent::Entered {
+            position: target.center(),
+            paths: ExternalPaths([PathBuf::from("/usr/lib/os-release")].into_iter().collect()),
+        });
+        let over = scene.capture(&format!("sidebar-drop-{theme}"));
+        assert!(rest != over, "{theme}: the drop target is not marked");
+        scene.drag_files(FileDropEvent::Exited);
     }
 }
 
